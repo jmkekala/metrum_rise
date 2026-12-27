@@ -144,6 +144,8 @@ pub(crate) trait RenderBackend {
     /// Sets an instance's material override to a material handle (`None`: the mesh's own), for
     /// materials that are not catalogue entries (a layer's own, or a resource's handed over).
     fn instance_set_material_handle(&mut self, _instance: Handle, _material: Option<Handle>) {}
+    /// The material an instance is drawn with a second time, over its own (none removes it).
+    fn instance_set_overlay_handle(&mut self, _instance: Handle, _material: Option<Handle>) {}
     /// Sets an instance shader parameter (a catalogue index) to an integer vector.
     fn instance_set_vector(&mut self, _instance: Handle, _parameter: u32, _value: Vector) {}
     // The graded pages' contents (`RENDER-32-K` part 2). A page's layered textures are
@@ -732,6 +734,14 @@ impl SlotPool {
         }
     }
 
+    /// How one instance casts, `Off` when not drawn.
+    pub(crate) fn shadow(&self, id: SlotId, role: Role) -> Shadow {
+        self.slots[id as usize]
+            .as_ref()
+            .and_then(|slot| slot.drawn[role as usize].as_ref())
+            .map_or(Shadow::Off, |drawn| drawn.shadow)
+    }
+
     /// Shows or hides one instance, if drawn.
     pub(crate) fn set_visible(
         &mut self,
@@ -1232,6 +1242,13 @@ mod godot_backend {
 
         fn instance_set_material_handle(&mut self, instance: Handle, material: Option<Handle>) {
             self.server.instance_geometry_set_material_override(
+                Rid::new(instance),
+                material.map_or(Rid::Invalid, Rid::new),
+            );
+        }
+
+        fn instance_set_overlay_handle(&mut self, instance: Handle, material: Option<Handle>) {
+            self.server.instance_geometry_set_material_overlay(
                 Rid::new(instance),
                 material.map_or(Rid::Invalid, Rid::new),
             );

@@ -162,6 +162,8 @@ fn anchor_kind(anchor: &Anchor) -> &'static str {
         AnchorType::LoadingBay => "loading_bay",
         AnchorType::LoadingDoor => "loading_door",
         AnchorType::ServiceDoor => "service_door",
+        AnchorType::Helipad => "helipad",
+        AnchorType::AmbulanceBay => "ambulance_bay",
     }
 }
 
@@ -177,8 +179,9 @@ pub(super) fn site_json(site: &PlotSite) -> Value {
     let surfaces: Vec<Value> = (site.surfaces.iter())
         .map(|s| {
             let material = match s.material {
-                SiteSurfaceMaterial::Asphalt => "asphalt",
+                SiteSurfaceMaterial::Asphalt | SiteSurfaceMaterial::LotAsphalt => "asphalt",
                 SiteSurfaceMaterial::Concrete => "concrete",
+                SiteSurfaceMaterial::Gravel => "gravel",
             };
             json!({"material": material, "name": s.name, "vertices": s.vertices,
                 "setback": s.setback})

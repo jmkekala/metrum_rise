@@ -137,6 +137,9 @@ pub struct MeshPartParams {
     /// `true` writes the key.
     #[serde(default)]
     pub yard: bool,
+    /// The yard prop's lamp (`PARCEL-101`), exported as `lamp` and validated with the manifest.
+    #[serde(default)]
+    pub lamp: Option<crate::assets::asset::YardLamp>,
 }
 
 /// Flat JSON payload sent by the building importer form.
@@ -146,6 +149,9 @@ pub struct ExportParams {
     /// Saved asset-wide HDR window emission strength, independent of preview multipliers.
     #[serde(default = "crate::assets::asset::BuildingData::default_window_brightness")]
     pub window_brightness: f32,
+    /// What is seen behind the windows (`[windows] interior`); omitted: automatic.
+    #[serde(default)]
+    pub interior: Option<String>,
     /// Coordinated building appearance metadata; omitted for source-only materials.
     #[serde(default)]
     pub appearance: Option<crate::assets::asset::BuildingAppearance>,
@@ -255,8 +261,8 @@ pub struct ExportParams {
     /// Optional field area mode. Version one supports `"player_polygon"`.
     #[serde(default)]
     pub field_area_mode: Option<String>,
-    /// Hedge a spawned building lines its yard with: `"low"`, `"medium"` or `"tall"`. Absent or
-    /// `"none"` exports no yard hedge.
+    /// Hedge a spawned building lines its yard with: `"clipped"`, or an old size name (`"low"`,
+    /// `"medium"`, `"tall"`) for the same hedge. Absent or `"none"` exports no yard hedge.
     #[serde(default)]
     pub yard_hedge: Option<String>,
     /// Lot edges the yard hedge lines (`"front"`, `"back"`, `"left"`, `"right"`); all four when
@@ -495,6 +501,12 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
         if part.yard {
             out.push_str("yard = true\n");
         }
+        if let Some(lamp) = part.lamp {
+            out.push_str(&format!(
+                "lamp = {{ height_m = {}, offset_m = {}, count = {} }}\n",
+                lamp.height_m, lamp.offset_m, lamp.count
+            ));
+        }
         // One ring a line; only a part with a footprint carries the key (`BUILD-06`).
         if !part.footprint.is_empty() {
             out.push_str("footprint = [\n");
@@ -592,6 +604,9 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
         out.push('\n');
         out.push_str(&encoded);
     }
+    if let Some(interior) = &p.interior {
+        out.push_str(&format!("\n[windows]\ninterior = {}\n", toml_string(interior)));
+    }
     Ok(out)
 }
 
@@ -619,13 +634,16 @@ fn anchor_type_key(anchor_type: AnchorType) -> &'static str {
         AnchorType::LoadingBay => "loading_bay",
         AnchorType::LoadingDoor => "loading_door",
         AnchorType::ServiceDoor => "service_door",
+        AnchorType::Helipad => "helipad",
+        AnchorType::AmbulanceBay => "ambulance_bay",
     }
 }
 
 fn site_surface_material_key(material: SiteSurfaceMaterial) -> &'static str {
     match material {
-        SiteSurfaceMaterial::Asphalt => "asphalt",
+        SiteSurfaceMaterial::Asphalt | SiteSurfaceMaterial::LotAsphalt => "asphalt",
         SiteSurfaceMaterial::Concrete => "concrete",
+        SiteSurfaceMaterial::Gravel => "gravel",
     }
 }
 
@@ -1053,11 +1071,14 @@ pub fn get_asset_manifest_json_internal(
         "get_asset_manifest_json: loading '{}'",
         qualified_id
     );
-    serde_json::to_string(&manifest_document(&entry.pack_id, &entry.manifest)).unwrap_or_default()
+    let mut params = manifest_document(&entry.pack_id, &entry.manifest);
+    crate::assets::asset::AssetWindows::of_asset(&entry.asset_dir).write_params(&mut params);
+    serde_json::to_string(&params).unwrap_or_default()
 }
 
 /// The editor document's `params` for manifest `m` of pack `pack_id`: what the editor opens
-/// (`get_asset_manifest_json`) and the asset command-line tool edits and checks. O(manifest).
+/// (`get_asset_manifest_json`) and the asset command-line tool edits and checks. The manifest does
+/// not hold `[windows]`: both add it (`AssetWindows::write_params`). O(manifest).
 pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json::Value {
     let mut obj = serde_json::json!({
         "pack_id": pack_id,
@@ -1081,10 +1102,13 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
                 "distance_max_m": l.distance_max_m,
             })).collect::<Vec<_>>(),
             });
-            // Only a part with a footprint, a yard mark or passages carries the key, so other
-            // documents stay as they were.
+            // Only a part with a footprint, a yard mark, a lamp or passages carries the key, so
+            // other documents stay as they were.
             if part.yard {
                 entry["yard"] = serde_json::json!(true);
+            }
+            if let Some(lamp) = part.lamp {
+                entry["lamp"] = serde_json::json!(lamp);
             }
             if !part.footprint.is_empty() {
                 entry["footprint"] = serde_json::json!(part.footprint);
@@ -1368,6 +1392,39 @@ mod tests {
                 validate_asset_params_internal(&data.to_string()).contains("window_brightness")
             );
         }
+    }
+
+    #[test]
+    fn the_word_behind_the_windows_round_trips_through_the_asset_folder() {
+        let mut data: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.residential.windows")).unwrap();
+        let plain: ExportParams = serde_json::from_value(data.clone()).unwrap();
+        assert!(!validated_tomls(&plain).unwrap().0.contains("[windows]"));
+        let folder = std::env::temp_dir().join(format!("metrum-windows-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for word in crate::assets::asset::windows::INTERIORS {
+            data["interior"] = serde_json::json!(word);
+            let params: ExportParams = serde_json::from_value(data.clone()).unwrap();
+            let (toml, _) = validated_tomls(&params).unwrap();
+            std::fs::write(folder.join("asset.toml"), &toml).unwrap();
+            let mut registry = crate::assets::registry::AssetRegistry::new();
+            registry.register(
+                "test-pack",
+                AssetManifest::from_str(&toml).unwrap(),
+                folder.to_string_lossy().into_owned(),
+            );
+            let loaded: serde_json::Value =
+                serde_json::from_str(&get_asset_manifest_json_internal(
+                    &registry,
+                    "test-pack:building.residential.windows",
+                ))
+                .unwrap();
+            assert_eq!(loaded["interior"], word);
+        }
+        std::fs::remove_file(folder.join("asset.toml")).unwrap();
+        std::fs::remove_dir(&folder).unwrap();
+        data["interior"] = serde_json::json!("castle");
+        assert!(validate_asset_params_internal(&data.to_string()).contains("'castle' is not known"));
     }
 
     // `BUILD-05`: a setback surface's mark exports, loads and opens again; an unmarked one
@@ -1889,7 +1946,7 @@ mod tests {
             .yard_hedge
             .clone()
             .unwrap();
-        assert_eq!(yard.hedge, YardHedgeKind::Medium);
+        assert_eq!(yard.hedge, YardHedgeKind::Clipped);
         // Written in manifest order, whatever order the editor listed them in.
         assert_eq!(yard.edges, vec![LotEdge::Front, LotEdge::Left]);
         // "none" exports no hedge at all.
@@ -1913,6 +1970,62 @@ mod tests {
         let manifest = AssetManifest::from_str(&toml(&data)).unwrap();
         assert!(manifest.mesh_parts[0].yard);
         assert_eq!(manifest.building.unwrap().yard_set.as_deref(), Some("grocery"));
+    }
+
+    /// `PARCEL-101`: a yard part's lamp goes through the document and the export and comes back; a
+    /// lamp on a part that is no yard prop, or one a yard prop may not state, is refused.
+    #[test]
+    fn a_yard_parts_lamp_exports_validates_and_reads_back() {
+        let mut data: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.commercial.lit")).unwrap();
+        let toml = |data: &serde_json::Value| {
+            build_asset_toml(&serde_json::from_value(data.clone()).unwrap()).unwrap()
+        };
+        assert!(!toml(&data).contains("lamp"));
+        let part = |data: &mut serde_json::Value, key: &str, value: serde_json::Value| {
+            data["mesh_parts"][0][key] = value;
+        };
+        let stated = serde_json::json!({"height_m": 3.3, "offset_m": 0.75, "count": 2});
+        part(&mut data, "yard", true.into());
+        part(&mut data, "lamp", stated);
+        let text = toml(&data);
+        assert!(text.contains("lamp = { height_m = 3.3, offset_m = 0.75, count = 2 }\n"), "{text}");
+        let manifest = AssetManifest::from_str(&text).unwrap();
+        let lamp = manifest.mesh_parts[0].yard_lamp().unwrap();
+        assert_eq!((lamp.height_m, lamp.offset_m, lamp.count), (3.3, 0.75, 2));
+        let mut document = data.clone();
+        document["mesh_parts"] = manifest_document("p", &manifest)["mesh_parts"].clone();
+        assert_eq!(toml(&document), text, "read back");
+        // the editor's own numbers are floats: the same file; a broken count is refused
+        part(&mut data, "lamp", serde_json::json!({"height_m": 3.3, "offset_m": 0.75, "count": 2.0}));
+        assert_eq!(toml(&data), text, "float count");
+        let mut broken = data.clone();
+        part(&mut broken, "lamp", serde_json::json!({"height_m": 3.3, "count": 1.5}));
+        assert!(serde_json::from_value::<ExportParams>(broken).is_err());
+        // half the size: half the lamp
+        part(&mut data, "scale", 0.5.into());
+        let half = AssetManifest::from_str(&toml(&data)).unwrap().mesh_parts[0].yard_lamp().unwrap();
+        assert_eq!((half.height_m, half.offset_m), (1.65, 0.375));
+        part(&mut data, "scale", 1.into());
+
+        let refused = |data: &serde_json::Value| {
+            AssetManifest::from_str(&toml(data)).unwrap_err().to_string()
+        };
+        for (lamp, wrong) in [
+            (serde_json::json!({"height_m": 12.5}), "height_m must be above 0, at most 12 m"),
+            (serde_json::json!({"height_m": 3.0, "count": 5}), "count must be 1 to 4"),
+            (serde_json::json!({"height_m": 3.0, "count": 2}), "several heads needs their offset_m"),
+            (serde_json::json!({"height_m": 3.0, "offset_m": 14.0}), "offset_m must be 0 or more"),
+        ] {
+            part(&mut data, "lamp", lamp);
+            let error = refused(&data);
+            assert!(error.contains(wrong), "{error}");
+        }
+        part(&mut data, "lamp", serde_json::json!({"height_m": 3.0}));
+        assert!(AssetManifest::from_str(&toml(&data)).is_ok());
+        part(&mut data, "yard", false.into());
+        let error = refused(&data);
+        assert!(error.contains("lamp needs yard = true"), "{error}");
     }
 
     /// `PARCEL-98`: a cemetery's beds go through the document and the export and come back bit for
@@ -2256,6 +2369,25 @@ mod tests {
             .0;
         assert!(asset_toml.contains("economy_profile = \"food_processor_basic\""));
         assert!(!asset_toml.contains("worker_capacity"));
+    }
+
+    // The exported document must pass the same filter as the editor's profile list (ECON-85).
+    #[test]
+    fn industrial_export_accepts_household_services_but_no_office_or_goods_store() {
+        let mut hall: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.industrial.hall")).unwrap();
+        hall["zone_type"] = serde_json::json!("industrial");
+        hall["household_capacity"] = serde_json::Value::Null;
+        for id in ["car_repair_small", "personal_service_small"] {
+            hall["economy_profile"] = serde_json::json!(id);
+            let result = validate_asset_params_internal(&hall.to_string());
+            assert!(result.is_empty(), "{id}: {result}");
+        }
+        for id in ["office_small", "grocery_basic", "grocery_kiosk", "fuel_station_small"] {
+            hall["economy_profile"] = serde_json::json!(id);
+            let result = validate_asset_params_internal(&hall.to_string());
+            assert!(result.contains("not an executable industrial profile"), "{id}: {result}");
+        }
     }
 
     // `TOOLS-38`: a profile supplies the workers, so a profiled building exports without the

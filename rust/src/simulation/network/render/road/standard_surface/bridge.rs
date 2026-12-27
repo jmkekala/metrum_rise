@@ -14,6 +14,7 @@ use super::super::{
 };
 use super::coverage::CompiledSurfaceCoverage;
 use super::geometry::{emit_chain_strips, triangle_is_too_small};
+use super::shoulder::ShoulderSlope;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{
     BRIDGE_DECK_DEPTH_M, RoadSection, RoadVec3, RoadbedSystem, SpanPiece, StripKind,
@@ -71,7 +72,14 @@ fn emit_compiled_bridge_concrete(
         return;
     };
     debug_assert_eq!(span.mesh().strip_kind(), Some(StripKind::Fascia));
-    emit_chain_strips(mesh, span.mesh(), MeshLayer::Concrete, concrete_color());
+    let slope = ShoulderSlope::of(span.mesh());
+    emit_chain_strips(
+        mesh,
+        span.mesh(),
+        MeshLayer::Concrete,
+        concrete_color(),
+        slope.as_ref(),
+    );
 
     // The slab: one quad per row pair between the fascias' bottom edges.
     let mut previous: Option<(f32, [RoadVec3; 2])> = None;

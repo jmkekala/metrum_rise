@@ -11,6 +11,9 @@ const PreviewGeometry = preload("res://scripts/editors/asset_editor/preview_geom
 const ColourSchemes = preload("res://scripts/editors/asset_editor/colour_schemes.gd")
 const ThumbnailCapture = preload("res://scripts/editors/asset_editor/thumbnail_capture.gd")
 
+# The sizes packs named a yard hedge by before there was one hedge; each means that hedge.
+const OLD_HEDGES := ["low", "medium", "tall"]
+
 var document := AssetAuthoringDocument.new()
 var policy := AssetAuthoringPolicy.new()
 var params: Dictionary = {}
@@ -76,7 +79,7 @@ func set_field(key: String, value: Variant) -> void:
 			if not tag.strip_edges().is_empty():
 				tags.append(tag.strip_edges())
 		value = tags
-	elif key in ["asset_set", "economy_profile"] and str(value).is_empty():
+	elif key in ["asset_set", "economy_profile", "interior"] and str(value).is_empty():
 		value = null
 	document.set_parameter(key, value, "Edit " + key)
 
@@ -102,6 +105,7 @@ func _document_changed() -> void:
 	descriptor = JSON.parse_string(policy.inspect_json(JSON.stringify(params)))["descriptor"]
 	var view = _editor._view
 	view._preview_panel.set_asset_window_profile(str(params.get("zone_type", "")) == "residential")
+	_editor._preview.set_window_interior(str(params["interior"]) if params.get("interior") != null else "")
 	view._preview_panel.set_asset_window_brightness(PreviewGeometry.number(params, "window_brightness", 3.0))
 	for key: String in view.fields:
 		if key.begins_with("_"):
@@ -171,10 +175,14 @@ func _update_choices(key: String, control: OptionButton, value: Variant) -> void
 		for density in _editor._density_types_by_zone.get(str(params.get("zone_type", "")), []):
 			choices.append({"id": density, "label": str(density).capitalize()})
 	elif key == "yard_hedge":
-		for hedge in ["none", "low", "medium", "tall"]:
-			choices.append({"id": hedge, "label": hedge.capitalize()})
+		choices.append_array([{"id": "none", "label": "None"}, {"id": "clipped", "label": "Hedge"}])
 		if selected.is_empty():
 			selected = "none"
+		elif selected in OLD_HEDGES:
+			selected = "clipped"
+	elif key == "interior":
+		choices.append_array([{"id": "", "label": "Automatic"}, {"id": "home", "label": "Home"}, {"id": "shop", "label": "Shop"},
+			{"id": "office", "label": "Office"}, {"id": "hall", "label": "Hall"}, {"id": "none", "label": "Nothing, plain glass"}])
 	elif key == "economy_profile":
 		choices.append({"id": "", "label": "Unassigned"})
 		for profile: Dictionary in descriptor.get("profiles", []):
@@ -541,8 +549,8 @@ func part_bounds() -> PackedFloat32Array:
 func _preview_yard_hedge() -> void:
 	# After rendering, so the rows keep off the walls of the meshes now shown, as the game's do.
 	var rows = JSON.parse_string(policy.yard_hedge_rows_json(yard_document(), part_bounds()))
-	_editor._preview.set_yard_hedge(rows if rows is Array else [],
-		["low", "medium", "tall"].find(str(params.get("yard_hedge", ""))))
+	var hedge := str(params.get("yard_hedge", ""))
+	_editor._preview.set_yard_hedge(rows if rows is Array and (hedge == "clipped" or hedge in OLD_HEDGES) else [])
 
 ## Every grave row of the beds, as the game lays them (`PARCEL-98`), or every stack of a log landing's
 ## pile bed (`ECON-82`): planned in Rust, the row props read from the pack the asset belongs to.

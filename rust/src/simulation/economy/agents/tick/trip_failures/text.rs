@@ -31,7 +31,7 @@ pub(super) fn failure_line(
 }
 
 /// Short names of the causes, by [`cause_index`], for the summaries.
-pub(super) const CAUSE_LABELS: [&str; 13] = [
+pub(super) const CAUSE_LABELS: [&str; 14] = [
     "no road to the next node",
     "no turn at a junction",
     "no turn into the exit lane",
@@ -45,6 +45,7 @@ pub(super) const CAUSE_LABELS: [&str; 13] = [
     "no plan",
     "no walk from the parking bay",
     "no road out of the freight yard",
+    "no free parking place at the destination",
 ];
 
 /// The cause's index in [`CAUSE_LABELS`].
@@ -63,6 +64,7 @@ pub(super) fn cause_index(cause: &FailureCause) -> u8 {
         FailureCause::NoPlan => 10,
         FailureCause::NoWalkFromBay => 11,
         FailureCause::NoRouteFromDock => 12,
+        FailureCause::NoFreeBay { .. } => 13,
     }
 }
 
@@ -197,6 +199,9 @@ impl fmt::Display for Cause<'_> {
                 "no walk from its parking bay to building {}",
                 failure.destination
             ),
+            FailureCause::NoFreeBay { building } => {
+                write!(f, "no free parking place at building {building}")
+            }
             FailureCause::NoRouteFromDock => {
                 write!(f, "no road from its loading bay's gate to ")?;
                 if failure.border == u32::MAX {
@@ -340,6 +345,11 @@ impl fmt::Display for Outcome {
                 }
                 write!(f, ", plans home again in {after_s:.0} s")
             }
+            FailureOutcome::LeavesCar { building } => write!(
+                f,
+                "no free bay to drive home to: its car waits off the map for one, and the driver \
+                 walks on to building {building}"
+            ),
             FailureOutcome::StaysParked { after_s } => write!(
                 f,
                 "no way home either: stays parked in its bay, plans the drive home again in \

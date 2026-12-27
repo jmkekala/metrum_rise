@@ -387,6 +387,7 @@ fn written(
                 start_key: s.start_key,
                 end_key: s.end_key,
                 dead_end: s.dead_end,
+                rim: s.rim,
             });
             map.len() - 1
         });

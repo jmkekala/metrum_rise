@@ -494,8 +494,7 @@ impl CellObjects {
                 if shown {
                     let objects = &mut self.sets[set as usize];
                     for at in CELL_BEHIND..CELL_MESHES {
-                        let material = objects.parts[at].material;
-                        Self::bind_part(backend, &mut objects.parts[at], material);
+                        Self::bind_variant(backend, objects, at, true);
                     }
                 }
                 return Applied::Variant { set };
@@ -586,7 +585,10 @@ impl CellObjects {
     // `_bind_materials`: the graded meshes take their materials (or none); unbound, the base
     // cells drop the patch's too.
     fn bind(backend: &mut impl RenderBackend, objects: &mut SetObjects, bound: bool) {
-        for (index, part) in objects.parts.iter_mut().enumerate() {
+        for index in CELL_BEHIND..objects.parts.len() {
+            Self::bind_variant(backend, objects, index, bound);
+        }
+        for (index, part) in objects.parts.iter_mut().take(CELL_PLAIN).enumerate() {
             if index != CELL_BASE {
                 let material = if bound { part.material } else { None };
                 Self::bind_part(backend, part, material);
@@ -594,6 +596,25 @@ impl CellObjects {
                 Self::bind_part(backend, part, None);
             }
         }
+    }
+
+    // A behind-the-road mesh draws its level's plain ground and, over it, the variant, which keeps
+    // only the ground at its seams: writing depth costs a pixel the early depth test, so the
+    // variant shades nothing else.
+    fn bind_variant(
+        backend: &mut impl RenderBackend,
+        objects: &mut SetObjects,
+        index: usize,
+        bound: bool,
+    ) {
+        let plain = objects.parts[index - CELL_BEHIND].material;
+        let part = &mut objects.parts[index];
+        let plain = if bound { plain } else { None };
+        if part.bound != plain {
+            let seams = if bound { part.material } else { None };
+            backend.instance_set_overlay_handle(part.instance, seams);
+        }
+        Self::bind_part(backend, part, plain);
     }
 
     fn bind_part(backend: &mut impl RenderBackend, part: &mut Part, material: Option<Handle>) {

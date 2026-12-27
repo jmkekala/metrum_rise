@@ -193,11 +193,13 @@ fn a_flagged_side_gives_parcels_with_drive_width_frontage() {
                 start_key: 11,
                 end_key: 12,
                 dead_end: false,
+                rim: None,
             },
             StreetSide {
                 start_key: 21,
                 end_key: 22,
                 dead_end,
+                rim: None,
             },
         ],
         built: Vec::new(),
@@ -240,6 +242,7 @@ fn street_rectangle(w: i64, h: i64) -> Block {
                 start_key: 100 + i,
                 end_key: 200 + i,
                 dead_end: false,
+                rim: None,
             })
             .collect(),
         built: Vec::new(),

@@ -59,14 +59,13 @@ func _run() -> void:
 		await process_frame
 	_expect(input_manager._world_ready, "the world must become ready for input")
 	var tool: Node = _main.get_node("RoadTool")
-	var ui: Node = _main.get_node_or_null("MainUI")
+	var ui: Node = _main.get_node("MainUI")
 	tool.active = true
 	tool.set_lanes(1, 1)
 	input_manager.current_tool = input_manager.Tool.ROAD
 	_press_t(input_manager)
 	_expect(tool.intent().straight_grade, "T must turn straight grade on")
-	if ui != null and ui.straight_grade_check != null:
-		_expect(ui.straight_grade_check.button_pressed, "the checkbox must follow the T key")
+	_expect(ui.build_menu.roads.road_options.straight_grade.button_pressed, "the option must follow the T key")
 
 	# A level stroke past the hill's flank never reaches the bore's cover: no tunnel stroke.
 	var shallow := PackedVector3Array([_ground(Vector2(-150.0, 120.0)), _ground(Vector2(150.0, 120.0))])

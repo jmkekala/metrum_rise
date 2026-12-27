@@ -15,12 +15,13 @@
 //!
 //! **Lamps** (`PARCEL-94`): a yard prop with `[prop.yard.lamp]` lights the ground at night: its
 //! heads ([`YardLamp`]) join the street lamps' book (`nodes/sim/render/street_lights/lots.rs`),
-//! and its model's emission mask is the lens. Render data only.
+//! and its model's emission mask is the lens. A building's own yard prop part states the same lamp
+//! (`MeshPart::lamp`, `PARCEL-101`). Render data only.
 
 use super::AssetManifest;
 use super::line::LineCutout;
 use crate::assets::ManifestError;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The largest a yard prop may be along any axis, metres (`PARCEL-92`: a light mast is 12.15 m).
 /// The renderer's far cut does not follow it (`fences.rs` `LOT_LAYER_DRAW_DISTANCE_M`).
@@ -66,7 +67,7 @@ pub struct PropYard {
 
 /// A yard prop's lamp (`[prop.yard.lamp]`, `PARCEL-94`): where its heads shine down from. A mast's
 /// lights side by side are one head: each head takes a place in every lamp cell it reaches.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct YardLamp {
     /// The lens' height over the pivot, metres, at most [`YARD_LAMP_MAX_M`].
@@ -74,8 +75,9 @@ pub struct YardLamp {
     /// How far the lens stands from the pivot's axis, metres.
     #[serde(default)]
     pub offset_m: f32,
-    /// The heads, turned evenly about the axis, the first toward the model's front (+Z).
-    #[serde(default = "default_count")]
+    /// The heads, turned evenly about the axis, the first toward the model's front (+Z). The
+    /// editor's document holds every number as a float, so `2.0` reads as 2.
+    #[serde(default = "default_count", deserialize_with = "whole_count")]
     pub count: u8,
 }
 
@@ -98,8 +100,21 @@ impl YardLamp {
         })
     }
 
+    /// Whether every head stands in the model's bounds `lo`..`hi`, to `tolerance` metres. O(heads).
+    pub(crate) fn within(self, lo: [f32; 3], hi: [f32; 3], tolerance: f32) -> bool {
+        self.heads().all(|head| {
+            (0..3).all(|i| head[i] >= lo[i] - tolerance && head[i] <= hi[i] + tolerance)
+        })
+    }
+
+    // The lamp as a sort key: by height, then offset, then heads (all positive, so their bits'
+    // order is theirs).
+    pub(crate) fn key(self) -> [u32; 3] {
+        [self.height_m.to_bits(), self.offset_m.to_bits(), u32::from(self.count)]
+    }
+
     // What is wrong with the lamp of a prop of bounds `bounds`, if anything. O(1).
-    fn wrong(&self, bounds: [f32; 3]) -> Option<&'static str> {
+    pub(super) fn wrong(&self, bounds: [f32; 3]) -> Option<&'static str> {
         let top = YARD_LAMP_MAX_M.min(bounds[1]);
         if !(self.height_m > 0.0 && self.height_m <= top) {
             Some("lamp height_m must be above 0, at most 12 m and within the prop's height")
@@ -148,6 +163,10 @@ fn default_count() -> u8 {
     1
 }
 
+fn whole_count<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {
+    crate::simulation::economy::definitions::deserialize_unsigned_from_number(deserializer, "u8")
+}
+
 /// A slot of a generated plot, in the order a plot fills them: a place its recipe knows without
 /// a search (`simulation/parcels/plot/lot_props.rs` gives each one's rooms).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -161,15 +180,19 @@ pub enum LotSlot {
     CourtSide,
     /// The same ground at its street end, facing the street.
     StreetCorner,
+    /// Beside a loading dock's lane, on its side away from the court: before a side dock's turning
+    /// yard, else before the bay's street end; on paving or not, facing the building.
+    DockSide,
 }
 
 impl LotSlot {
     /// Every slot, in the order a plot fills them.
-    pub const ALL: [LotSlot; 4] = [
+    pub const ALL: [LotSlot; 5] = [
         LotSlot::Island,
         LotSlot::DriveMouth,
         LotSlot::CourtSide,
         LotSlot::StreetCorner,
+        LotSlot::DockSide,
     ];
 
     /// The slot's name in a manifest.
@@ -179,6 +202,7 @@ impl LotSlot {
             LotSlot::DriveMouth => "drive_mouth",
             LotSlot::CourtSide => "court_side",
             LotSlot::StreetCorner => "street_corner",
+            LotSlot::DockSide => "dock_side",
         }
     }
 }

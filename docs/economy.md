@@ -308,8 +308,10 @@ day.
 | `peat` (19) | kg | 40 | Extracted from finite peat ground by `peat_field_basic`, which owns the 0.04/kg price; no import price, so bought peat costs 0.04 x 1.25 = 0.05/kg; a power plant's fuel (`power_fuel`, `ECON-51`); goes by truck and trailer (`carrier = "bulk_combination"`) |
 | `dining` (20) | service | — | Sold by `restaurant_small`, which owns the 30 price; bought by residents of level 2 and higher homes, visited |
 | `health_care` (21) | service | — | Sold by `clinic_small`, which owns the 60 price; bought by residents of level 2 and higher homes, visited |
-| `car_services` (22) | service | — | Sold by `service_station`, which owns the 20 price; bought by residents of level 2 and higher homes, visited |
+| `car_services` (22) | service | — | Sold by `service_station`, which owns the 20 price, and `car_repair_small`; bought by residents of level 2 and higher homes, visited |
 | `home_goods` (23) | service | — | Sold by `home_goods_store`, which owns the 30 price; bought by residents of level 2 and higher homes, visited |
+| `printed_goods` (24) | kg | 100 | Made by `print_shop_small`, which owns the 6.2/kg price; no import price, export only (`ECON-84`) |
+| `wall_elements` (25) | kg | 2,000 | Made by `element_factory_basic`, which owns the 1.8/kg price; no import price, export only; a batch above the van's 1,200 kg, so every load goes by truck (`ECON-84`) |
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
 
@@ -339,7 +341,7 @@ Vehicle volume is not modeled.
 | --- | --- |
 | `processor` | Converts inputs to stored goods (food processor, machinery factory) |
 | `store` | Retail goods sold to household shoppers (grocery, kiosk) |
-| `service_store` | Aggregate service capacity (barber, pharmacy); it may need goods, no shipped one does ([goods](#goods-of-a-service-store-econ-81)) |
+| `service_store` | Aggregate service capacity (barber, pharmacy), on commercial land or, sold to households, on [industrial](#a-service-store-on-industrial-land-econ-85); it may need goods, no shipped one does ([goods](#goods-of-a-service-store-econ-81)) |
 | `field_producer` | Player-drawn field or forest area; output and staffing scale with area (grain farm, log landing) |
 | `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
@@ -373,6 +375,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `restaurant_small` | 6 | 50 kg packaged food | 90 service (dining) | 30 |
 | `clinic_small` | 12 | — | 60 service (health care) | 60 |
 | `service_station` | 4 | 8 kg machinery | 80 service (car services) | 20 |
+| `car_repair_small` | 4 | 8 kg machinery | 80 service (car services) | 20 |
 | `home_goods_store` | 8 | 100 kg furniture + 5 kg electronics | 120 service (home goods) | 30 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `peat_power_plant_basic` | 20 | up to 24,000 kg peat + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
@@ -381,6 +384,11 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 27 |
 | `office_small` | 20 | 20 kg paper | 125 service (business services) | 40 |
 | `components_factory_basic` | 16 | 130 kg metals + 80 kg steel + 1 kg machinery | 180 kg components | 24 |
+| `print_shop_small` | 12 | 600 kg paper + 1 kg machinery | 540 kg printed goods | 6.2 |
+| `element_factory_basic` | 16 | 2,400 kg sawn timber + 1 kg machinery | 2,200 kg wall elements | 1.8 |
+| `machine_shop_small` | 6 | 45 kg steel + 15 kg metals + 3 kg machinery | 63 kg machinery (60 net) | 20 |
+| `joinery_small` | 6 | 252 kg sawn timber + 0.4 kg machinery | 210 kg furniture | 4.8 |
+| `bakery_small` | 8 | 200 kg grain + 2 kg machinery | 200 kg packaged food | 12 |
 
 Wages are authored ranges for a job without schooling (80–100 everywhere but 50–70 barber and 70–95
 pharmacy and restaurant); a job that asks for schooling pays its [level's factor](#job-levels-econ-35)
@@ -411,6 +419,12 @@ good's price is read per resource in places (`price_by_resource` keeps the first
 dearer kiosk would need those readers moved to the seller's price first. The profile is appended
 after every other profile, so no profile's runtime id moves. Which size of store opens is a demand
 rule ([store sizes](demand.md#store-sizes-econ-32)).
+
+**Small industries (`ECON-84`).** The print shop and the element factory make two goods nothing
+in the city buys yet. The machine shop, the joinery and the bakery are the large factories' recipes
+at a small crew, at their price; the first two work by day, the bakery keeps three shifts. The chain
+model of the balance tests counts the largest producer of a good with several sizes. No asset binds
+any of the five yet.
 
 The reference chain is grain farm → food processor → grocery → households. Farms, mines,
 processors and utilities consume machinery; the machinery factory imports steel and metals and
@@ -852,7 +866,7 @@ liquidation.
 #### Goods of a service store (`ECON-81`)
 
 A service store may state inputs in kilograms. The restaurant (packaged food), the home goods store
-(furniture and electronics), the service station (machinery, as spare parts) and the small office
+(furniture and electronics), the service station and the car repair (machinery, as spare parts) and the small office
 (paper) do; the rule's own tests stand on a test
 catalog (`TestEconomy::GoodsBarber`). Each holds 4 days of its full crew's use, orders below 2 and
 is critical below half a day, and receives by day. The store buys, stocks and pays for them as a factory
@@ -874,6 +888,42 @@ delivery at its dock or its kerb stop, inputs priced in its opening proof and in
 - **Stock lines** follow the full crew, not the sales: a store with one worker holds the same stock
   as a full one and orders less often.
 - **Cost.** O(inputs + outputs) per store-hour, no allocation, nothing more saved.
+
+#### A service store on industrial land (`ECON-85`)
+
+A business is run as a shop when its land is commercial, or when its land is industrial and its
+profile's kind is `service_store` (`EconomyProfileRuntime::sells_as_shop`: O(1), no state, nothing
+saved). `car_repair_small` is the shipped one: the service station's twin in volume, crew, parts and
+price, with one trained mechanic (0 / 1 / 3 jobs), 4 + 16 kWh a day idle and operating and the
+industrial land's property tax. No shipped asset is one yet.
+- **What reads it:** the hourly capacity and draw of the pool, the active worker slots, the visible
+  visits, the planner's committed store capacity, the queued and constructing projects, the open
+  shops of the growth bar, the asset editor's profile list and the `stores` query. On commercial
+  land each of them reads what it read before.
+- **What the land still decides:** the property tax, the construction hours, the use its projects are
+  counted under and the growth slot. A repair on a free lot is proven by today's proof alone, so it
+  opens only on demand no store holds; once queued it is proven again in the
+  [contest rounds](demand.md#contest-rounds-econ-36) first, as any store.
+- **One market with the station:** one demand, one capacity sum and one pool. Beside a store of car
+  services a second of either kind needs 40 unheld units a day (`ECON-70`), 400 residents of level 2
+  homes.
+- **Visitors drive** to both shops and home again, even next door. Families with and without a
+  car still pay for car services on the same terms. Neither the draw nor a missed visit moves money.
+- **An asset** on industrial land may name a producer, a processor or a service store that sells to
+  households; a store of goods and an office stay on commercial land.
+- **Cost.** One comparison more in each reader. A store's proof is always priced (`PERF-45` spares
+  factories alone), so an industrial lot that comes to a repair, as its first asset or after a
+  factory's proposal there failed, costs one priced proof a planning pass while the city lacks no car
+  service.
+- **Town test** (`repair_and_station_share_the_towns_car_services`, 2026-12-27). Over 60 days,
+  the station opens for 59 days and the repair shop for 60. The peak is two stores at 105 units
+  of demand a day, with no excess stores, closures or days without customers after day ten.
+  Distinct visitors fall from 128 to 20 at the station and from 36 to 3 at the repair shop.
+- **Commercial town without repairs** (`commercial_town_keeps_its_growth_record_without_repairs`).
+  Its station receives 32 visits instead of 56. Days 3–6 match and days 7–14 change, moving the
+  digest from `77355901b052ce6f` to `e047e0e929b57f9d`. Both runs deliver 82 local, 277 import
+  and 289 export loads with no bankruptcies. The manual `repair_town_report` prints the daily
+  records with `METRUM_TOWN_REPAIRS=0 METRUM_TOWN_WARM=1 METRUM_TOWN_DAYS=12 METRUM_TOWN_DIGEST=1`.
 
 **Landing record of the shops' goods (`ECON-81`, 2026-12-26).** Unprofiled release builds, the same
 boot, level L on the frozen Kuopio city of 30,000 residents; the control is the landing of the growth
@@ -913,8 +963,16 @@ while no store sells the other four.
 - **Store.** The hour's destination front has one list of stores per visited service. The visit
   goes to the quickest hosting store of its service in the visitor's mode by the same scan as the
   restock's (`ECON-22` part S step 2, its own eight kept, no claimer).
-- **Cost.** O(visited services) a household-hour, no allocation; the rates are compiled with the
-  catalog. The destination sweep tests each building once per visited service.
+- **Car-only visits** (`ECON-85`). Only `car_services` sets `visits_by_car = true`. Loading requires
+  `visits = true` and agreement among a store's visited outputs, since the trip names only the
+  store. When served, the visitor must be eligible to take the household car under the shopping
+  rule. Otherwise the request counts as `no_car` and ends without a retry or another draw.
+  The search reads only car lists and ranks the outward drive after proving both directions,
+  including the walks between doors and bays. If the car goes before departure, the visitor
+  stays free at home; if the drive home is impossible, it walks home as any driver. Store profile and activity determine the mode without new saved state.
+- **Cost.** O(visited services) a household-hour. The catalog compiles the rates and driving rule.
+  The rule adds O(1) per request or departure and no allocation. Each car candidate uses at most
+  two drive quotes within the existing scan cap. The sweep tests each building once per visited service.
 - **Saved** (format 144): `household_destinations.kind` is 0 for a grocery store, else the runtime
   id of the visited service.
 
@@ -1492,6 +1550,10 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
   saved; a load, an asset reload, a placement, an undo and docks published anew mark the yard.
 - **Measured** (`hearses_serve_an_ageing_town_for_a_hundred_days`, the starter town, two cemeteries of
   two bays, 100 days): 120 burials, 120 trips of 2.5 hours in the mean and 3.8 at most, none given up.
+- **The player's hearse** ([drive mode](vehicles.md#the-hearse)): while they drive one, each cemetery
+  leaves its latest waiting body of the day to them, and one they took is no hearse's and does not run
+  out of time before its grave is free (`graveyards/player.rs`). O(yards + open fetches) a call, none a tick;
+  nothing changes while nobody drives one.
 - **Given up:** a fetch still open when the day after the death ends, at the day close; at once with no
   route there or back; and when the home or the cemetery is removed. The hearse is taken off the
   road, the grave is free again and the death counts as buried outside, not fetched
@@ -1507,7 +1569,8 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
     utility's. Its wages are kept for the city only, not by building, so no wage line.
   - *Population page*: "Deaths yesterday: 125 (in the city 118, outside 7)": in the city are
     yesterday's dead who have a grave (O(yards)), outside the others.
-  - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), standing for the day after:
+  - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), shown for 8 s when a new day
+    changes them and never while the player drives (`daily_notice.gd`):
     "No free graves: N of yesterday's dead were buried outside the city. Build a churchyard." and
     "The hearses cannot keep up: N of the dead were not fetched in time yesterday and were buried
     outside the city." (`Graveyards::warnings`, in the render snapshot, O(1)). A city without a
@@ -1578,7 +1641,7 @@ schooling earned, the university), AE-S2 (the walk to school) and AE-V1b (what t
   work sends them (`maybe_schedule_work_trip`): only the destination and the work profile differ,
   `school_day`: arrive 08:05–08:55, leave 14:00–15:00, each at its own stable minute, 5-minute
   buffer, so that they are there from 08:00 to 09:00. A pupil leaves by its own walking pace, up to 18 % off the mean one a worker's departure
-  is estimated at (`seconds_at_own_pace`, round AE-S2b). A student of 18 or more is drawn as an
+  is estimated at (`seconds_at_own_pace`, round AE-S2b); one who rides leaves as for the walk and is early ([cycling](traffic.md#cycling-road-153)). A student of 18 or more is drawn as an
   adult, though it stays in the child group. A catalog with a school and without that profile fails to load.
 - **What ends the walk or the day.** Coming of age, a move, a household that leaves, a death and a
   demolished school take the paths a released worker takes (`leave_day_place`): who is inside goes
@@ -1673,13 +1736,12 @@ Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schoo
     and adults without a job by schooling. The residents are counted in the population page's own
     pass, for the visible page only; the places are summed over the hour's schools; jobs and jobless
     are the latest planning pass's count (`DemandSystem::labour_by_schooling`).
-  - *Two warnings* on the HUD's yellow plates (`schooling_notice.gd`, with the burial notice on
-    `daily_notice.gd`), standing for the day after: "N children have no school place. Build a
-    school.", the children who asked yesterday and got none, only where a school operates or from
-    100 of them on; and "N jobs need schooling that no jobless adult has.", the open jobs above the
-    lowest level left when every adult without a job takes the highest it may hold (`fill_jobs`), at
-    the day's last planning pass. O(1) a request, O(schools) at the day's close
-    (`households/schooling.rs`).
+  - *A warning* on the HUD's yellow plate (`schooling_notice.gd`, shown as the burial notice is):
+    "N children have no school place. Build a school.", the children who asked yesterday and got none,
+    only where a school operates or from 100 of them on. `get_schooling_warnings` also counts the open
+    jobs above the lowest level left when every adult without a job takes the highest it may hold
+    (`fill_jobs`), at the day's last planning pass; no notice shows them. O(1) a request, O(schools)
+    at the day's close (`households/schooling.rs`).
   - *Not saved*: a load counts the children without a place and the jobs as they stand, which hold
     until the first whole day closes. The refused university requests start at none.
 - **Saved** (format 147): `school_building` and `school_asks` of each agent, and the schools and
@@ -1832,6 +1894,8 @@ round AE-M1 (2026-12-25), the utilities' lowered in round AE-M2.
 | --- | --- | --- |
 | food processor, grocery, machinery factory, sawmill, furniture factory, home goods store | 0 / 20 / 80 | 80–100 |
 | restaurant | 0 / 20 / 80 | 70–95 |
+| print shop | 10 / 40 / 50 | 80–100 |
+| element factory, machine shop, joinery, bakery | 0 / 20 / 80 | 80–100 |
 | steel mill, components factory, pulp mill | 10 / 40 / 50 | 80–100 (110–140 before) |
 | electronics plant, paper mill | 30 / 40 / 30 | 80–100 (160–200 before) |
 | power plant, peat power plant | 0 / 20 / 80 (10 / 60 / 30 in AE-M1) | 80–100 (100–130 before) |
@@ -1841,6 +1905,7 @@ round AE-M1 (2026-12-25), the utilities' lowered in round AE-M2.
 | office | 50 / 50 / 0 | 80–100 (160–200 before) |
 | school | 50 / 40 / 10 | 80–100 |
 | university | 60 / 30 / 10 | 80–100 |
+| car repair | 0 / 25 / 75 | 80–100 |
 | farm, mine, peat field, barber, kiosk, gas station, service station, churchyard, cemetery | 0 / 0 / 100 | barber 50–70, others 80–100 |
 
 On the 80–100 band a job pays 90, 117 or 180 a day, at the pharmacy 82.5, 107.25 or 165.
@@ -2262,6 +2327,11 @@ outside price. Farms, mines, utilities, demand sinks and the office itself buy n
 | `paper_mill_small` | 4 | 200 |
 | `furniture_factory_basic` | 3.5 | 175 |
 | `components_factory_basic` | 4 | 200 |
+| `print_shop_small` | 3 | 150 |
+| `element_factory_basic` | 4 | 200 |
+| `machine_shop_small` | 1.5 | 75 |
+| `joinery_small` | 1.5 | 75 |
+| `bakery_small` | 2 | 100 |
 
 - **The input**: an ordinary `inputs` port whose resource has `quantity_unit = "service"`, on a
   processor, store or service store, with `units_per_day` the need at full authored staffing.
@@ -2428,8 +2498,10 @@ published then, [`traffic.md`](traffic.md#construction-sites-perf-25)).
 - **Committed capacity:** demand counts constructing and queued projects as committed, so no
   duplicate is started.
 - **Instant changes:** upgrades and downgrades are instant replacements; only fresh spawns build.
-- **Visuals:** MultiMesh site pad, foundation and scaffold, with the full-scale final asset rising
-  continuously with construction progress. It never scales, flattens or recolors.
+- **Visuals** follow the same continuous construction clock in every private zone.
+  A slab and starter bars precede the walls. From 12% to 72% the model is cut in place.
+  Netting starts coming down at 75%, scaffold lifts at 80% and yard sand clears in patches
+  over the last tenth. [Rendering details](terrain.md#private-construction-rendering).
 
 ## Building Bankruptcy
 

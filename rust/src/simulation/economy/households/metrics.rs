@@ -439,7 +439,7 @@ fn is_service_scaled_commercial_store(
     building: &Building,
     profile: &EconomyProfileRuntime,
 ) -> bool {
-    matches!(building.zone_type, ZoneType::Commercial)
+    profile.sells_as_shop(building.zone_type)
         && matches!(profile.kind, EconomyProfileRuntimeKind::ServiceStore)
 }
 

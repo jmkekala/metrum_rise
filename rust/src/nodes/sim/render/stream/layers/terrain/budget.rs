@@ -6,8 +6,8 @@
 //!
 //! - A **place** is the texels one terrain patch and its water patch ask the device for, from
 //!   sizes the game itself chooses: the height texture (R32F, the payload's border of
-//!   [`TERRAIN_RENDER_PATCH_BORDER_TEXELS`] a side), the land cover (R8 at the vegetation's 8 m
-//!   texel, one texel of border a side) and the water depth (R32F, [`WATER_RENDER_PATCH_BORDER_TEXELS`]
+//!   [`TERRAIN_RENDER_PATCH_BORDER_TEXELS`] a side), the land cover (the forest floor field,
+//!   RGBA8 at the vegetation's 8 m texel, one texel of border a side, `VEG-52`) and the water depth (R32F, [`WATER_RENDER_PATCH_BORDER_TEXELS`]
 //!   a side). Detail steps do not enter: a patch's textures are the same at every step.
 //! - For a budget `B` and the extras `M` the scripts report (spare textures, water meshes, pooled
 //!   resources), `N = floor((B - M) / P)` places.
@@ -25,6 +25,8 @@ use crate::simulation::water::WATER_RENDER_PATCH_BORDER_TEXELS;
 
 /// The vegetation's land cover texel, metres (`vegetation_api`'s `get_vegetation_land_cover`).
 const LAND_COVER_TEXEL_M: f64 = 8.0;
+/// Bytes a land cover texel: the floor field's RGBA8, as terrain.gd uploads it.
+const LAND_COVER_TEXEL_BYTES: u64 = 4;
 /// Patches of hysteresis between the keep and the release rectangle.
 pub(crate) const RELEASE_RING: i32 = 2;
 
@@ -35,7 +37,11 @@ pub(crate) fn place_kinds(grid: &PatchGrid) -> [u64; 3] {
     let height = samples + 2 * TERRAIN_RENDER_PATCH_BORDER_TEXELS as u64;
     let cover = (grid.span() / LAND_COVER_TEXEL_M).ceil() as u64 + 2;
     let depth = samples + 2 * WATER_RENDER_PATCH_BORDER_TEXELS as u64;
-    [height * height * 4, cover * cover, depth * depth * 4]
+    [
+        height * height * 4,
+        cover * cover * LAND_COVER_TEXEL_BYTES,
+        depth * depth * 4,
+    ]
 }
 
 /// The bytes of one place on `grid`: `[terrain patch, water patch]`.
@@ -107,9 +113,9 @@ mod tests {
 
     #[test]
     fn a_place_is_the_planned_texels() {
-        // 73 x 73 R32F heights, 66 x 66 R8 land cover, 67 x 67 R32F water depth.
-        assert_eq!(place_bytes(&WIDE), [21_316 + 4_356, 17_956]);
-        assert_eq!(places(&WIDE, Some(512_000_000), 0), 11_735);
+        // 73 x 73 R32F heights, 66 x 66 RGBA8 land cover, 67 x 67 R32F water depth.
+        assert_eq!(place_bytes(&WIDE), [21_316 + 17_424, 17_956]);
+        assert_eq!(places(&WIDE, Some(512_000_000), 0), 9_030);
         assert_eq!(places(&WIDE, Some(512_000_000), 512_000_001), 0);
         assert_eq!(places(&WIDE, None, 0), u64::MAX);
     }

@@ -43,6 +43,7 @@ use crate::nodes::sim::road_tool::validate_road_candidate_against_water;
 use crate::simulation::network::graph::RegionGraphUndoDelta;
 use crate::simulation::network::road_edit::validate_road_candidate_fast;
 use crate::simulation::network::road_types::RoadTypePockets;
+use crate::simulation::network::turning_circles::EndedCircle;
 use crate::simulation::network::roadbed::{RoadbedDelta, RoadbedSystem};
 
 /// An ordered list of strokes committed as one transaction and undone as one step.
@@ -533,8 +534,13 @@ impl SimCore {
         if let Some(overlap) = plotted {
             return Err(overlap.rejection(self));
         }
-        if keeps_zoned_land && let Some(refusal) = judge::zoned_land_refusal(self, &installed, &before) {
-            return Err(refusal);
+        if keeps_zoned_land {
+            let ended = (checkpoints.last())
+                .map(|checkpoint| EndedCircle::of_edit(checkpoint, &self.region_graph));
+            let ended = ended.unwrap_or_default();
+            if let Some(refusal) = judge::zoned_land_refusal(self, &installed, &before, &ended) {
+                return Err(refusal);
+            }
         }
         if let Some(&node) = roadbed.failed_nodes().first() {
             let reason = format!(

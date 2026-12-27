@@ -10,6 +10,8 @@ mod contract;
 mod frontage;
 #[cfg(test)]
 mod give_way_tests;
+#[cfg(test)]
+mod junction_tests;
 mod gridlock;
 mod lane_buckets;
 mod lane_nav;
@@ -44,6 +46,8 @@ pub(crate) use access::{
 mod route_preview;
 mod runtime;
 mod schedule;
+#[cfg(test)]
+pub(crate) use schedule::agent_arrival_minute;
 pub(crate) use schedule::{
     NoCarReturn, agent_out_for_work, agent_shift_end_minutes, agent_shift_end_slot,
     car_return_minutes,
@@ -53,6 +57,9 @@ mod slices;
 mod speed;
 mod stranded;
 mod traffic;
+pub(crate) use traffic::{Junctions, RoadBodies};
+pub(crate) use traffic::road_bodies::OnLane;
+pub use traffic::road_bodies::{BodySource, RoadBody};
 mod trip_failures;
 mod walk_lanes;
 
@@ -106,6 +113,29 @@ pub(crate) use trip_failures::FailurePlaces;
 #[cfg(test)]
 pub(crate) use trip_failures::probe_tally;
 
+// A released visit names the store on the outward leg and leaves from it on the return.
+// The activity pair excludes employees at that same store. O(1), no saved trip flag.
+fn visit_requires_car(
+    current: usize,
+    activity: u8,
+    target: usize,
+    planned_activity: u8,
+    allocator: &BuildingAllocator,
+) -> bool {
+    use super::{ACTIVITY_HOME, ACTIVITY_SHOPPING};
+    use crate::simulation::economy::definitions::load_runtime_economy_catalog;
+    let store = match (activity, planned_activity) {
+        (ACTIVITY_HOME, ACTIVITY_SHOPPING) => target,
+        (ACTIVITY_SHOPPING, ACTIVITY_HOME) => current,
+        _ => return false,
+    };
+    let Some(building) = allocator.buildings.get(store) else { return false };
+    let catalog = load_runtime_economy_catalog()
+        .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
+    catalog.profile_by_runtime_id(building.economy_profile_runtime_id)
+        .is_some_and(|profile| profile.visits_by_car)
+}
+
 impl AgentSystem {
     /// Advances the agent simulation by `delta` seconds.
     pub fn tick(
@@ -146,6 +176,10 @@ impl AgentSystem {
         self.scrub_building_refs_if_revised(allocator, n);
         let (lane_count, live_lane_agent_count) =
             self.prepare_lane_buckets_for_tick(transit_network, n);
+        transit_network.lane_system.refresh_turn_speeds();
+        transit_network.lane_system.refresh_frontage_lanes(graph);
+        self.prepare_road_bodies(transit_network, graph, delta);
+        self.prepare_junctions(transit_network, graph, delta);
         self.update_idm_speeds(delta, transit_network, graph, n, live_lane_agent_count);
 
         if let Some(parking) = parking.as_deref_mut() {

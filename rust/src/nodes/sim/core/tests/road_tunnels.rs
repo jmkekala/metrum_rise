@@ -9,6 +9,7 @@ use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::nodes::sim::core::road_preview::road_tool_snapshot_from_core;
 use crate::simulation::network::roadbed::{PieceId, RoadVec3, TUNNEL_LINING_HEIGHT_M};
 use crate::simulation::network::types::EdgeClass;
+use godot::prelude::Vector2;
 
 // The probes of `docs/roads.md` "Road tunnels": `(x, height)` at z = 0 on flat ground at 0.
 const PROBES: [&[(f32, f32)]; 3] = [
@@ -242,6 +243,29 @@ pub(super) const THROUGH_HILL: [Vector3; 2] = [
     Vector3::new(-100.0, 0.0, 0.0),
     Vector3::new(100.0, 0.0, 0.0),
 ];
+
+// A car in the bore stands on its road all the way, not on the hill nor on the ray's own start, and
+// the rock beside it holds nothing.
+#[test]
+fn a_car_in_a_tunnel_stands_on_its_road() {
+    let mut core = hill_core(80.0);
+    let result = run_stroke(&mut core, &THROUGH_HILL, true);
+    assert_eq!(result.committed, "committed", "{result:?}");
+    core.refresh_frame_queries();
+    let queries = core.frame_queries();
+    let surface = queries.surface.as_ref().expect("a published surface");
+    let mut covered = 0;
+    for step in 0..=360 {
+        let at = Vector2::new(-90.0 + 0.5 * step as f32, 1.0);
+        let y = surface.surface_below(at, 1.0).expect("the road below");
+        assert!(y.abs() < 0.3, "{at}: {y}");
+        if surface.surface_height_at(at) > 5.0 {
+            covered += 1;
+            assert_eq!(surface.surface_below(at + Vector2::new(0.0, 30.0), 1.0), None);
+        }
+    }
+    assert!(covered > 100, "{covered}");
+}
 
 // Acceptance 3: a straight stroke keeps the chord between its ends. Every physical point of the
 // committed road lies on it, the approaches in a cut up to the bore clearance deep and the bore

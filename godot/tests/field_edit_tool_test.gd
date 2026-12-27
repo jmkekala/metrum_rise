@@ -251,17 +251,15 @@ func _test_farm_inspector(scene: Node) -> void:
 		"inventory": [{"name": "machinery", "unit": "kg", "amount": 0.0, "daily_input_units": 1.0}]}
 	inspector._populate(entry, info)
 	var rows := {}
-	# Labels come in label/value pairs (KPI tiles, then the tabs' grids); the tabs' detail wins.
+	# Every row, line and cell puts the value right after its label.
 	var labels := body.find_children("*", "Label", true, false)
 	for i in range(labels.size() - 1):
 		rows[(labels[i] as Label).text] = (labels[i + 1] as Label).text
-	_expect(rows.get("Farm Household") == "1 / 1", "Farm inspector retains household occupancy")
-	_expect(rows.get("Children") == "2" and rows.get("Adults") == "2" and rows.get("Elders") == "1", "Farm inspector displays resident age groups independently of workers")
-	_expect(rows.get("Workers") == "7 / 8", "Household details preserve farm business staffing")
-	_expect(rows.get("Household Money") == "$125, $125 average", "Farm inspector shows household money")
-	_expect(rows.get("Stored Supplies") == "12.0 kg" and rows.get("Replenishment") == "Stable", "Farm inspector shows household supplies")
-
-	_expect(rows.get("Machinery") == "0.0 kg · uses 1.0 kg/day", "Farm inspector shows empty Machinery stock and upkeep rate")
+	_expect(rows.get("Residents") == "5", "Farm inspector displays its residents independently of workers")
+	_expect(rows.get("Workers") == "7 of 8", "Household details preserve farm business staffing")
+	_expect(rows.get("Family money") == "$125", "Farm inspector shows household money")
+	_expect(rows.has("Groceries") and rows.has("12 kg"), "Farm inspector shows household supplies")
+	_expect(rows.get("Machinery") == "None" and rows.has("0 kg"), "Farm inspector shows empty Machinery stock")
 
 func _test_one_inspector_at_a_time(scene: Node) -> void:
 	var inspector := FixtureInspector.new()

@@ -77,6 +77,11 @@
 ## edge asks about an external connection.
 extends "res://scripts/tools/network_tool.gd"
 
+const SoundEvents := preload("res://scripts/audio/sound_events.gd")
+const DRAG_TICK_SHARE := 0.04
+const DRAG_TICK_MIN_M := 4.0
+var _drag_tick_from: Variant = null
+
 const RoadChunkRenderer := preload("res://scripts/renderers/road_chunk_renderer.gd")
 const RoadToolGizmos := preload("res://scripts/renderers/road_tool_gizmos.gd")
 const RoadToolHud := preload("res://scripts/ui/road_tool_hud.gd")
@@ -487,6 +492,7 @@ func _show_preview() -> void:
 	var sequence: int = simulation_node.road_tool_show_preview()
 	if sequence == 0:
 		return
+	_drag_tick()
 	if sequence < 0:
 		_show_graded(_preview)
 		return
@@ -502,6 +508,24 @@ func _show_preview() -> void:
 		_preview_metric_row["stage_install_ms"] = float(Time.get_ticks_usec() - stage_us) / 1000.0
 		_preview_metric_row["graded_install_ms"] = graded_ms
 		preview_metrics.installed(sequence)
+
+# A soft tick (`world.road_drag`) each time the dragged end has moved DRAG_TICK_SHARE of the
+# camera distance (at least DRAG_TICK_MIN_M) since the last one, heard where the pointer is.
+func _drag_tick() -> void:
+	var cursor: Variant = simulation_node.road_tool_cursor()
+	if cursor == null:
+		return
+	if _drag_tick_from == null:
+		_drag_tick_from = cursor
+		return
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var distance := 200.0
+	if camera != null and camera.has_method("get_view_state"):
+		var view: PackedFloat32Array = camera.get_view_state()
+		distance = view[5] if view.size() >= 6 else distance
+	if (cursor as Vector3).distance_to(_drag_tick_from) >= maxf(distance * DRAG_TICK_SHARE, DRAG_TICK_MIN_M):
+		_drag_tick_from = cursor
+		SoundEvents.play_at("world.road_drag", cursor)
 
 # Outlines the built parcels a valid stroke removes (`PARCEL-10`: Rust's triangles and outline
 # pairs), as the bulldoze tool outlines what it removes; none clears them.
@@ -541,6 +565,7 @@ func _release_graded_preview() -> void:
 		graded.release_preview(epoch, epoch)
 
 func _clear_preview_visual() -> void:
+	_drag_tick_from = null
 	if _has_session():
 		simulation_node.road_tool_clear_chunks()
 	_show_demolition(PackedVector3Array())
@@ -630,6 +655,7 @@ func _poll_road_commit_result() -> void:
 # turned the standing preview into its rejection).
 func _draw_commit_answer(answer: Dictionary) -> void:
 	if bool(answer["committed"]):
+		SoundEvents.play_at_pointer("world.road_place")
 		# The preview shows until the commit's own chunks are installed (`ROAD-68-E`): Rust held
 		# its display and hue with the answer, released by the chunks' holds.
 		_clear_preview_visual()
@@ -646,6 +672,7 @@ func _draw_commit_answer(answer: Dictionary) -> void:
 	if graded != null and epoch >= 0:
 		graded.release_preview(epoch, epoch)
 	if answer.has("rejected"):
+		SoundEvents.play("ui.error")
 		# The rejection (Rust's display of it, numbered, now the standing preview) stays on the
 		# stroke until the pointer or the context moves.
 		_show_preview()

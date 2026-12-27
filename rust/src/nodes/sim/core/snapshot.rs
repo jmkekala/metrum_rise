@@ -6,13 +6,16 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 mod agents;
+mod clear_poles;
 mod frame_queries;
+mod gyms;
 
 pub(crate) use agents::AgentPoseScratch;
-pub(crate) use frame_queries::{FrameQueries, FrameQueriesPublisher};
+pub(crate) use frame_queries::{FrameQueries, FrameQueriesPublisher, SurfaceView};
+pub(crate) use gyms::Gyms;
 
 use super::state::{PendingDemandSpawnAction, SimCore};
-use crate::nodes::sim::render::mist::MistMap;
+use crate::nodes::sim::render::mist::MistSlot;
 #[cfg(test)]
 use crate::nodes::sim::render::vehicle_ground::ground_vehicle_basis;
 use crate::simulation::agriculture::FieldSite;
@@ -423,11 +426,20 @@ fn gate_radius(core: &SimCore, agent_idx: usize) -> f32 {
 // a car into or out of any lot place but a kerbside one (`PARK-05`, drawn as walked), a freight
 // carrier into a yard, and a freight carrier out of anywhere, whose trip keeps no record of the
 // dock it left once it is on its lane (`after_freight_pull_out`), so its door egress turns too;
-// but not out of a pull-over, whose swing is drawn as driven (`ECON-82`, `at_pull_over`). O(1).
+// but not out of a pull-over, whose swing is drawn as driven (`ECON-82`, `at_pull_over`), nor on a
+// turning circle's rim (`ROAD-149`), reached straight across the disc. O(1).
 fn turns_at_gate(core: &SimCore, agent_idx: usize, egress: bool, on_lane: bool) -> bool {
     use crate::simulation::parking::ParkingTripPhase::{Drive, None, PullIn, PullOut};
     let trip = &core.agents.parking_trip[agent_idx];
     if is_freight_carrier(core.agents.vehicle_type[agent_idx]) {
+        let building = if egress {
+            core.agents.current_building[agent_idx]
+        } else {
+            core.agents.target_building[agent_idx]
+        };
+        if core.allocator.entrances.get(building).is_some_and(|door| door.on_rim()) {
+            return false;
+        }
         return match (egress, on_lane) {
             (false, true) => trip.phase == None && trip.freight_gate,
             (false, false) => trip.phase == PullIn && trip.freight_gate,
@@ -441,7 +453,9 @@ fn turns_at_gate(core: &SimCore, agent_idx: usize, egress: bool, on_lane: bool) 
         (true, true) => (Drive, trip.source),
         (true, false) => (PullOut, trip.source),
     };
-    trip.phase == phase && core.parking.maneuver_turn_radius(place, false).is_some()
+    trip.phase == phase
+        && core.parking.maneuver_turn_radius(place, false).is_some()
+        && !core.parking.place_on_rim(place)
 }
 
 // Where car `agent_idx`'s gate turn meets its lane: its planned attach point (`egress`) or detach
@@ -615,6 +629,8 @@ pub(crate) enum SimulationRuntimeSnapshot {
     TerrainStroke(Box<crate::nodes::sim::editing::TerrainStrokeHeights>),
     /// Cells changed by one vegetation brush stroke.
     VegetationEdit(VegetationEditUndo),
+    /// Samples changed by one biome brush stroke (`VEG-53`).
+    BiomeEdit(crate::nodes::sim::editing::BiomeEditUndo),
     /// The buildings and occupancy a turn pocket edit moved between its pair of edges
     /// (`ROAD-95`), restored after its graph checkpoint.
     RoadDependents(crate::simulation::network::pockets::PocketDependentsUndo),
@@ -837,11 +853,8 @@ pub struct RenderSnapshot {
     /// Visible water depths along the world-edge terrain loop.
     pub water_border_depths: Arc<Vec<f32>>,
     /// Where morning mist can lie and the water level it lies on, rebuilt with the water or the
-    /// visual terrain.
-    pub mist_map: Arc<MistMap>,
-    /// World epoch and the water, terrain source and terrain visual generations
-    /// [`Self::mist_map`] was built from.
-    pub mist_map_key: [u64; 4],
+    /// visual terrain; shared with the core, so a finished rebuild shows at once.
+    pub mist_map: Arc<MistSlot>,
     /// Mirrors `SimCore::network_dirty` until the published generation is acknowledged.
     pub network_dirty: bool,
     /// Authoritative road-surface revision consumed by the network renderer.
@@ -907,6 +920,9 @@ pub struct RenderSnapshot {
     pub terrain_patch_interval_cells: usize,
     /// Terrain sample spacing in metres.
     pub terrain_cell_m: f32,
+    /// The biome map (`VEG-53`), so the renderer's patch textures never wait for the core;
+    /// `None` only in a snapshot never built.
+    pub(crate) biome_map: Option<Arc<crate::simulation::biome::BiomeMap>>,
     /// Terrain storage chunk span in metres.
     pub terrain_chunk_span_m: f32,
     /// Current terrain border top loop.
@@ -949,8 +965,7 @@ impl Default for RenderSnapshot {
             water_dirty_patch_states: Arc::new(Vec::new()),
             water_payload_generation: 0,
             water_border_depths: Arc::new(Vec::new()),
-            mist_map: Arc::new(MistMap::default()),
-            mist_map_key: [u64::MAX; 4],
+            mist_map: Arc::default(),
             network_dirty: false,
             network_generation: 0,
             road_mesh_chunks: Arc::new(BTreeMap::new()),
@@ -980,6 +995,7 @@ impl Default for RenderSnapshot {
             terrain_patch_rows: 0,
             terrain_patch_interval_cells: 0,
             terrain_cell_m: 0.0,
+            biome_map: None,
             terrain_chunk_span_m: 0.0,
             terrain_border_loop: Arc::new(Vec::new()),
             agriculture_field_revision: 0,
@@ -1142,7 +1158,6 @@ impl SimCore {
         snapshot.water_payload_generation = water_payload_generation;
         self.refresh_mist_map();
         snapshot.mist_map = Arc::clone(&self.mist_map);
-        snapshot.mist_map_key = self.mist_map_key;
         snapshot.network_dirty = self.network_dirty;
         snapshot.network_generation = self.cached_road_mesh_generation;
         snapshot.road_mesh_chunks = Arc::clone(&self.published_road_mesh_chunks);
@@ -1198,6 +1213,7 @@ impl SimCore {
         snapshot.terrain_patch_rows = patch_rows;
         snapshot.terrain_patch_interval_cells = self.heightmap.render_patch_interval_cells();
         snapshot.terrain_cell_m = self.config.terrain_cell_m;
+        snapshot.biome_map = Some(Arc::clone(&self.biome_map));
         snapshot.terrain_chunk_span_m = self.heightmap.chunk_span_m();
         if border_dirty {
             snapshot.terrain_border_loop = Arc::new(self.heightmap.border_loop_positions());

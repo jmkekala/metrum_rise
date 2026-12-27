@@ -4,7 +4,7 @@
 //! the loaded packs as the renderer draws them. Presentation only: the simulation never reads it,
 //! and nothing of it is saved.
 //!
-//! - **Models** are sorted by qualified asset id, and each **look** is one model in one albedo
+//! - **Models** are sorted by qualified asset id, those outside ordinary traffic last, and each **look** is one model in one albedo
 //!   variant. A car's drawn bucket is `look * 4 + tier`, so a `u8` key holds [`MAX_LOOKS`].
 //! - **Which look and paint a vehicle gets** is a stable hash of its identity inside its body
 //!   class ([`VehicleCatalogue::pick`]): the simulation's vehicle type says only car, delivery
@@ -231,7 +231,11 @@ impl VehicleCatalogue {
             .qualified_ids()
             .filter(|id| registry.get(id).is_some_and(|e| e.manifest.vehicle.is_some()))
             .collect();
-        ids.sort_unstable();
+        // Those that never drive by themselves come last, so the first look is an ordinary car.
+        ids.sort_unstable_by_key(|id| {
+            let vehicle = registry.get(id).and_then(|e| e.manifest.vehicle.as_ref());
+            (vehicle.is_some_and(|v| v.spawn_weight == 0.0), *id)
+        });
         let mut catalogue = Self::default();
         for id in ids {
             let entry = registry.get(id).expect("listed above");
@@ -256,13 +260,15 @@ impl VehicleCatalogue {
             } else {
                 data.paints.iter().map(|p| (p.colour, p.weight)).collect()
             };
-            let class = if data.vehicle_family == VehicleFamily::Hearse {
-                &mut catalogue.hearses
-            } else {
-                &mut catalogue.classes[data.body_class as usize]
-            };
-            class.weights.push(data.spawn_weight);
-            class.models.push(model);
+            if data.spawn_weight > 0.0 {
+                let class = if data.vehicle_family == VehicleFamily::Hearse {
+                    &mut catalogue.hearses
+                } else {
+                    &mut catalogue.classes[data.body_class as usize]
+                };
+                class.weights.push(data.spawn_weight);
+                class.models.push(model);
+            }
             let mut paint = Weights::default();
             palette.iter().for_each(|&(_, weight)| paint.push(weight));
             catalogue.models.push(CatalogueModel {
@@ -288,7 +294,7 @@ impl VehicleCatalogue {
         catalogue
     }
 
-    // Each leader's `towed` asset ids, of its own pack, as model indices. O(models + towed log models).
+    // Each leader's `towed` asset ids, of its own pack, as model indices. O(models x towed), once a load.
     fn resolve_towed(&mut self) {
         for index in 0..self.models.len() {
             let model = &self.models[index];
@@ -297,7 +303,7 @@ impl VehicleCatalogue {
             };
             let find = |asset: &String| {
                 let id = format!("{pack}:{asset}");
-                self.models.binary_search_by(|m| m.id.cmp(&id)).ok().map(|found| found as u8)
+                self.models.iter().position(|m| m.id == id).map(|found| found as u8)
             };
             let towed: Option<Vec<u8>> = model.data.towed.iter().map(find).collect();
             self.models[index].towed = towed.unwrap_or_default();
@@ -342,7 +348,6 @@ impl VehicleCatalogue {
     /// reach into its neighbours in a van's place), a car from car, then van, then truck. A timber
     /// truck falls back to a truck's order and a peat truck to a timber truck's; the towed and the
     /// off-road classes are never drawn by a pick. `None` with no model at all.
-    #[cfg(test)]
     pub(crate) fn pick(&self, class: BodyClass, identity: u64) -> Option<DrawnVehicle> {
         let hash = mix(identity);
         self.drawn(self.pick_model(class, hash)?, hash)
@@ -380,6 +385,18 @@ impl VehicleCatalogue {
             look: entry.first_look + variant,
             model,
             paint,
+            blink: (hash >> 60) as u8,
+        })
+    }
+
+    /// What vehicle `identity` of `model` is drawn as, whatever traffic it belongs to.
+    pub(crate) fn look_of(&self, model: u8, identity: u64) -> Option<DrawnVehicle> {
+        let hash = mix(identity);
+        let entry = self.models.get(usize::from(model))?;
+        Some(DrawnVehicle {
+            look: entry.first_look + entry.variants.rem(hash >> 24) as u8,
+            model,
+            paint: entry.paint.pick(mix(hash)) as u8,
             blink: (hash >> 60) as u8,
         })
     }

@@ -3,6 +3,8 @@ render_mode world_vertex_coords;
 
 #include "res://scripts/shaders/vegetation_wind.gdshaderinc"
 #include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
+#include "res://scripts/shaders/driven_press.gdshaderinc"
+#include "res://scripts/shaders/floor_fade.gdshaderinc"
 
 varying float canopy_light;
 varying float shadow_keep;
@@ -30,6 +32,9 @@ void vertex() {
 	float gust;
 	VERTEX += vegetation_wind_offset(MODEL_MATRIX[3].xz, COLOR.a, weather_wind.x, view_distance_m,
 		VIEWPORT_SIZE, gust);
+	if (rotor_wind.w > 0.0) {
+		VERTEX += rotor_wind_push(VERTEX, hands_over > 0.5 ? COLOR.a - 0.16 : COLOR.a);
+	}
 	// Understory is ground cover rather than a trunk under a crown, so it takes no base shade.
 	crown_height = (VERTEX.y - MODEL_MATRIX[3].y) / length(MODEL_MATRIX[1].xyz);
 	stand_closure = hands_over > 0.5 ? INSTANCE_CUSTOM.x : 0.0;
@@ -37,7 +42,8 @@ void vertex() {
 		? (VERTEX.y - MODEL_MATRIX[3].y) / length(MODEL_MATRIX[1].xyz) : CANOPY_BASE_TOP_M);
 	shadow_keep = vegetation_shadow_keep(view_distance_m);
 	float crossfade = hands_over > 0.5
-		? vegetation_crossfade(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz) : 0.0;
+		? vegetation_crossfade(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz,
+			vegetation_small_tree_reach(length(MODEL_MATRIX[1].xyz))) : 0.0;
 	// Wood takes no dither: a discard would move every trunk off the opaque fast path, and a
 	// trunk in the handover is about two pixels wide. It leaves at the middle of its tree's
 	// handover, when the impostor has drawn half the pixels and its own baked trunk. The same holds
@@ -51,19 +57,25 @@ void vertex() {
 		? hands_over < 0.5
 			|| vegetation_branched_casts(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz, reduced)
 		: crossfade < 0.5 && (reduced >= 0.5) == reduced_level;
-	if (!keeps) {
+	// A floor plant past the floor's ring is dropped as well.
+	if (!keeps || !floor_fade_keeps(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz)) {
 		VERTEX = MODEL_MATRIX[3].xyz;
 	} else if (shadow_pass && hands_over > 0.5) {
 		VERTEX = vegetation_caster_setback(VERTEX, MODEL_MATRIX[3].xyz, length(MODEL_MATRIX[1].xyz),
 			INV_VIEW_MATRIX[2].xyz);
 	}
+	if (hands_over < 0.5) {
+		VERTEX = driven_pressed(VERTEX, MODEL_MATRIX[3].y);
+	}
 	// A held terrain stroke's live change at the plant's foot: it stands on the live ground.
-	VERTEX.y += terrain_stroke_change_at(MODEL_MATRIX[3].xz);
+	VERTEX.y += terrain_stroke_change_since(MODEL_MATRIX[3].xz, floor_strokes);
 }
 
 void fragment() {
 	// Godot folds MultiMesh instance tint into COLOR before vertex(). Alpha is weight only.
-	ALBEDO = COLOR.rgb * texture(bark_albedo, UV).rgb / bark_mean * canopy_light;
+	// The floor's moss, litter and stone and the boulders draw here beside the bark; they take the
+	// leaf chroma like the floor's patches and its far colour, so the rings meet at one colour.
+	ALBEDO = foliage_colour(COLOR.rgb * texture(bark_albedo, UV).rgb / bark_mean) * canopy_light;
 	ROUGHNESS = 1.0;
 	BACKLIGHT = vegetation_backlight(COLOR.rgb) * canopy_light;
 }

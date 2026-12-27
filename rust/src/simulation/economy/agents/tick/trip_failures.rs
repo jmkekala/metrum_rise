@@ -72,6 +72,8 @@ pub(super) enum FailureCause {
     NoPlan,
     /// A driver who has parked finds no walk from its bay to its destination (`TRAFFIC-34`).
     NoWalkFromBay,
+    /// A driver's booked bay is gone and no other bay by `building` is free (`PARK-59`).
+    NoFreeBay { building: usize },
     /// A truck backing out of a dock finds no road from its yard's gate to where it goes
     /// (`PARK-20`).
     NoRouteFromDock,
@@ -124,6 +126,9 @@ pub(super) enum FailureOutcome {
     /// `usize::MAX`) and plans home again after `after_s`, then on the walkers' backoff
     /// (`TRAFFIC-34`).
     WaitsAtLaneEnd { lane: usize, after_s: f32 },
+    /// With no free bay to drive home to, a car in the road goes off the map until one by its
+    /// home is free, and the driver walks on to `building` (`PARK-59`).
+    LeavesCar { building: usize },
     /// A parked driver with no walk on and no way home stays in its bay and plans the drive home
     /// again after `after_s`, then on the walkers' backoff (`TRAFFIC-34`).
     StaysParked { after_s: f32 },
@@ -164,6 +169,30 @@ pub(super) struct TripFailure {
 }
 
 impl TripFailure {
+    // Why, as `TripTrouble::reason`. How it ends for a walker matters more than why.
+    fn trouble(&self) -> &'static str {
+        match (self.outcome, self.cause) {
+            (FailureOutcome::Stranded { .. }, _) => "stranded",
+            (FailureOutcome::WalksHome { .. }, _) => "walks_home",
+            (_, FailureCause::NoWalkFromBay) => "no_walk_from_bay",
+            (_, FailureCause::NoFreeBay { .. }) => "no_free_bay",
+            (_, FailureCause::StaleEntry { .. }) => "no_way_out",
+            (_, FailureCause::NoBorderRoute { .. }) => "no_way_out_of_city",
+            (_, FailureCause::NoImmigrationRoute { .. }) => "no_way_to_home",
+            (_, FailureCause::NoRouteFromDock) => "no_way_from_dock",
+            (_, FailureCause::NoPosition | FailureCause::NoPlan) => "lost",
+            (
+                _,
+                FailureCause::NoRoad { .. }
+                | FailureCause::NoTurnToEdge { .. }
+                | FailureCause::NoTurnToLane { .. }
+                | FailureCause::NoRoute(_)
+                | FailureCause::StaleExit { .. }
+                | FailureCause::NoDeparture { .. },
+            ) => "no_way",
+        }
+    }
+
     /// Agent `i`'s failure as it stands now, before the site changes its state.
     ///
     /// Safety: `i` must be unique to the current worker for every raw slice in `slices`.
@@ -396,6 +425,7 @@ pub(crate) mod probe_tally {
             FailureOutcome::ParksNearby { .. } => "parks nearby",
             FailureOutcome::DrivesHome { .. } => "drives home",
             FailureOutcome::WaitsAtLaneEnd { .. } => "waits at its lane end",
+            FailureOutcome::LeavesCar { .. } => "leaves its car",
             FailureOutcome::StaysParked { .. } => "stays parked",
             FailureOutcome::StandsInYard { .. } => "stands in its yard",
         };

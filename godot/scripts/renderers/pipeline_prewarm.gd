@@ -30,6 +30,12 @@ const BuildingLods := preload("res://scripts/renderers/building_lods.gd")
 const WorldMaterials := preload("res://scripts/renderers/world_materials.gd")
 const StreetLights := preload("res://scripts/renderers/street_lights.gd")
 const RoadSigns := preload("res://scripts/renderers/road_signs.gd")
+const HelicopterModel := preload("res://scripts/tools/helicopter_model.gd")
+const TyreMarks := preload("res://scripts/tools/tyre_marks.gd")
+const RainFall := preload("res://scripts/renderers/rain_fall.gd")
+const RotorDust := preload("res://scripts/tools/rotor_dust.gd")
+const StreetLitter := preload("res://scripts/tools/street_litter.gd")
+const StreetSpray := preload("res://scripts/tools/street_spray.gd")
 
 ## A group's name, its pairs' builder (a Callable answering `[Mesh, Material or null]` pairs) and
 ## whether the water mirror draws it (its pipelines are also wanted at the mirror's MSAA).
@@ -126,6 +132,15 @@ static func groups() -> Array[Dictionary]:
 		pairs.append_array(BuildingsRenderer.pipeline_prewarm_surfaces())
 		return pairs
 	out.append(_group("mirror", mirror, true))
+	# What the player drives and flies, seconds after a load at the soonest (`TOOLS-77`).
+	out.append(_group("driven", func() -> Array:
+		var pairs := HelicopterModel.pipeline_prewarm_surfaces()
+		pairs.append_array(TyreMarks.pipeline_prewarm_surfaces())
+		pairs.append_array(RotorDust.pipeline_prewarm_surfaces())
+		pairs.append_array(RainFall.pipeline_prewarm_surfaces())
+		pairs.append_array(StreetSpray.pipeline_prewarm_surfaces())
+		pairs.append_array(StreetLitter.pipeline_prewarm_surfaces())
+		return pairs))
 	return out
 
 ## Every group's pairs, in order (the benchmark's inventory). Builds them all at once.

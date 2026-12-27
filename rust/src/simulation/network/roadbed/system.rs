@@ -231,6 +231,11 @@ impl RoadbedRestore {
 }
 
 impl RoadbedSystem {
+    /// The mesh of every published road piece, in no order.
+    pub(crate) fn published_meshes(&self) -> impl Iterator<Item = &PieceMesh> + '_ {
+        self.pieces.values().map(PublishedPiece::mesh)
+    }
+
     /// Bounds of every published road piece, for rebuilding derived terrain-query tiles.
     pub(crate) fn terrain_query_input_bounds(&self) -> impl Iterator<Item = [f64; 4]> + '_ {
         self.pieces.values().map(|piece| piece.mesh().bounds_xz())

@@ -39,12 +39,18 @@ func setup(type: Dictionary) -> void:
 	_parking = int(type.get("parking", 0)) & 3 != 0
 	_gravel = bool(type.get("gravel", false))
 
-## Draws each surface and directional glyph inside the supplied square.
-func paint(canvas: CanvasItem, rect: Rect2) -> void:
+## Whether this is a walkway or a path rather than a road for cars.
+func is_path() -> bool:
+	return _parts.size() == 1 and String(_parts[0].get("kind", "")) == "footpath"
+
+## Draws each surface and directional glyph inside `rect`, at most `most_px_per_m` to the metre:
+## the cap keeps the footpath from looking as wide as a four-lane road, and one cap for a row of
+## pictures shows their widths to one scale. A `numbered` tile has its number key where the
+## parking badge goes; its lanes are large enough to show the parking themselves.
+func paint(canvas: CanvasItem, rect: Rect2, most_px_per_m := 7.0, numbered := false) -> void:
 	if _total <= 0.0 or _parts.size() != _widths.size():
 		return
-	# Cap pixels/metre so the footpath does not look as wide as a four-lane road.
-	var px_per_m := minf(rect.size.x / _total, 7.0)
+	var px_per_m := minf(rect.size.x / _total, most_px_per_m)
 	var x := rect.get_center().x - _total * px_per_m * 0.5
 	if _gravel:
 		Glyph.draw_gravel_road(canvas, Rect2(x, rect.position.y, _total * px_per_m, rect.size.y))
@@ -62,8 +68,8 @@ func paint(canvas: CanvasItem, rect: Rect2) -> void:
 				elif kind == "car_lane":
 					Glyph.draw_arrow(canvas, box.grow(-side * 0.18), bool(_parts[index].get("forward", true)))
 		x = band.end.x
-	var side := roundf(rect.size.x * 0.26)
-	if _parking:
+	var side := roundf(minf(rect.size.x, rect.size.y) * 0.26)
+	if _parking and not numbered:
 		var badge := _paint_badge(canvas, rect, side, 1, false)
 		var sign := Rect2(badge.position + Vector2.ONE * 2.0, Vector2.ONE * side)
 		Glyph.draw_glyph(canvas, sign.grow(-side * 0.08), {"kind": "parking"})

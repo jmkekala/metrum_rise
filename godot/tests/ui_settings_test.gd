@@ -142,6 +142,9 @@ func _test_shadow_quality() -> void:
 		and not sun.directional_shadow_blend_splits, "Low is unchanged")
 	lighting.apply_shadow_quality(sun, Settings.SHADOW_QUALITY_HIGH)
 	_expect(ProjectSettings.get_setting(filter_path) == 4, "High's soft filter is the project's quality 4 (VEG-25)")
+	_expect(lighting.soft_shadow_filter_quality(false) == RenderingServer.SHADOW_QUALITY_SOFT_HIGH
+		and lighting.soft_shadow_filter_quality(true) == RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
+		"A temporal upscaler takes the medium filter, native resolution the project's")
 	sun.free()
 
 func _test_refresh(style: Script) -> void:

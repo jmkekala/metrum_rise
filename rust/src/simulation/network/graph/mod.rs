@@ -10,11 +10,11 @@ pub mod rebuild;
 /// Chunk-based spatial index for fast distance and AABB queries.
 pub mod spatial;
 
-pub(crate) use cross_section::{MAX_LANES_PER_DIRECTION, POCKET_MEDIAN_STUB_M};
+pub(crate) use cross_section::{CycleHalf, MAX_LANES_PER_DIRECTION, POCKET_MEDIAN_STUB_M};
 pub use cross_section::{
-    MedianStyle, PARKING_LANE_WIDTH_M, PocketLanes, RoadMedian, RoadParking, RoadPocket,
-    RoundaboutRing, SIDEWALK_WIDTH_MAX_M, SIDEWALK_WIDTH_MIN_M, SIDEWALK_WIDTH_STEP_M,
-    SidewalkSides, SidewalkWidths,
+    CYCLING_MIN_WIDTH_M, CYCLING_NEEDS_WIDTH, MedianStyle, PARKING_LANE_WIDTH_M, PocketLanes, RoadMedian,
+    RoadParking, RoadPocket, RoundaboutRing, SIDEWALK_WIDTH_MAX_M, SIDEWALK_WIDTH_MIN_M,
+    SIDEWALK_WIDTH_STEP_M, SidewalkSides, SidewalkWidths, cycle_half_width_m,
 };
 pub(crate) use data::RegionGraphUndoDelta;
 pub use data::{Edge, Node, RegionGraph};

@@ -22,8 +22,8 @@ const SETBACK_MIN_M: f64 = crate::assets::asset::validation::SETBACK_MIN_RUN_M a
 /// The check's report: `verdict` (`ready` or `blocked`), the editor's `issues`, `warnings` and
 /// access-list `notes`, `access` (accepted spots and docks), `explanations`, `setback`, what
 /// meets the front line (`front`, `BUILD-07`), the walk plan's `foot_ways` (`PARK-40`) and the
-/// models' `bounds`, the `graves` its beds hold (`PARCEL-98`) and the stacks of its `pile`
-/// (`ECON-82`).
+/// models' `bounds`, the `graves` its beds hold (`PARCEL-98`), the stacks of its `pile`
+/// (`ECON-82`) and its lot's `lamps` (`PARCEL-101`).
 pub(super) fn report(asset: &Asset) -> Value {
     let inspection = crate::assets::authoring::inspect(
         &asset.params().to_string(),
@@ -109,7 +109,21 @@ pub(super) fn report(asset: &Asset) -> Value {
         "doors": doors_report(asset),
         "graves": graves,
         "pile": pile,
+        "lamps": lamps_report(asset),
     })
+}
+
+// The lamps of the asset's lot (`PARCEL-101`): its `yard` parts with a `lamp` and the heads they
+// light the ground with. Null without one, or when the document does not export.
+fn lamps_report(asset: &Asset) -> Value {
+    let lamps: Vec<_> = (bounded_manifest(asset).iter())
+        .flat_map(|manifest| &manifest.mesh_parts)
+        .filter_map(MeshPart::yard_lamp)
+        .collect();
+    if lamps.is_empty() {
+        return Value::Null;
+    }
+    json!({"parts": lamps.len(), "heads": lamps.iter().map(|l| u32::from(l.count)).sum::<u32>()})
 }
 
 // The stacks the asset's pile bed holds (`ECON-82`), null without one, and what is wrong with it
@@ -407,6 +421,9 @@ pub(super) fn text(report: &Value) -> String {
     }
     if let Some(pile) = report["pile"].as_object() {
         let _ = writeln!(out, "  pile: {} stack(s) of logs", pile["stacks"]);
+    }
+    if let Some(lamps) = report["lamps"].as_object() {
+        let _ = writeln!(out, "  lamps: {} on the lot, {} head(s) light the ground", lamps["parts"], lamps["heads"]);
     }
     doors_text(&report["doors"], &mut out);
     super::front::text(&report["front"], &mut out);

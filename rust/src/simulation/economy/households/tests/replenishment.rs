@@ -760,7 +760,7 @@ fn door_bays(
 }
 
 // Bays at every door, and one adult living in `home` whose household car stands there.
-fn one_car_town(
+pub(super) fn one_car_town(
     allocator: &mut BuildingAllocator,
     network: &TransitNetwork,
     graph: &RegionGraph,
@@ -2218,7 +2218,7 @@ fn car_away_world_at(store_x: f32, work_x: Option<f32>) -> CarAwayWorld {
 }
 
 // Household car `car` driven by `driver` to the free bay `bay` and left there, still borrowed.
-fn drive_car(
+pub(super) fn drive_car(
     parking: &mut crate::simulation::parking::ParkingSystem,
     car: Handle<crate::simulation::parking::Vehicle>,
     driver: AgentHandle,

@@ -111,6 +111,9 @@ fn edit_world() -> SimCore {
             open(-624.0, 480.0, 35.0),
         ],
         resource_deposits: ResourceDepositSystem::from_world_config(&core.config),
+        authored_biomes: crate::simulation::biome::AuthoredBiomes::from_world_config(&core.config),
+        starting_roads: Vec::new(),
+        starting_plants: Vec::new(),
     };
     core.apply_loaded_world_definition(
         loaded,

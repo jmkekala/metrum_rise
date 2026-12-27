@@ -7,6 +7,7 @@
 //! time → terrain (passive) → water → network (road edits) → pathing → grid (env) → buildings → agents.
 
 pub(crate) mod agriculture;
+pub(crate) mod biome;
 pub mod buildings;
 pub mod core;
 pub mod economy;

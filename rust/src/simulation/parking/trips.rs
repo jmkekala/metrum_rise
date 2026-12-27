@@ -469,8 +469,17 @@ impl ParkingSystem {
     /// O(1) curb lookup, shared by exact pedestrian detach and the validated lot maneuver.
     pub(crate) fn place_curb(&self, place: Handle<Place>) -> Option<godot::prelude::Vector2> {
         let p = self.place_handles.resolve(place)?;
+        // On a turning circle's rim the way starts at the disc's centre (`ROAD-149`).
+        if self.places.access[p].on_rim() {
+            return Some(self.places.access[p].curb_pos);
+        }
         let [x, z] = self.places.path[p][0];
         Some(godot::prelude::Vector2::new(x, z))
+    }
+
+    /// Whether `place` is reached over a turning circle's open disc (`ROAD-149`). O(1).
+    pub(crate) fn place_on_rim(&self, place: Handle<Place>) -> bool {
+        (self.place_handles.resolve(place)).is_some_and(|p| self.places.access[p].on_rim())
     }
 
     /// O(1) phase endpoint selection plus the host's existing frontage projection; a freight

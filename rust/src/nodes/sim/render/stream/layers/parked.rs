@@ -62,7 +62,7 @@ type Map<K, V> = HashMap<K, V, foldhash::fast::FixedState>;
 /// A parked chunk's key.
 pub(crate) type ChunkKey = (i32, i32);
 
-/// Slots the layer may hold, live and spare (one instance each, no instance uniform).
+/// Slots the parked cars may hold, live and spare (one instance each, no instance uniform).
 pub(crate) const SLOT_LIMIT: usize = 16_384;
 /// Spare slots kept for reuse.
 pub(crate) const SPARE_LIMIT: usize = 2_048;
@@ -84,9 +84,8 @@ pub(crate) const EDGE_DRAW_DISTANCE_M: f32 = 300.0;
 /// on the 30k city (`docs/vehicles.md`): 64 m cells shade 0.05 ms less on the GPU but take 3.3
 /// times the slots (5,860 for 1,758 with three looks) and more render CPU.
 pub(crate) const NEAR_CELLS: u16 = 4;
-/// The most cars of one look a chunk's near tier keeps in one batch (`RENDER-99`), and the most
-/// rows of one lot piece and variant each of its tiers does (`PARCEL-96`): more are split
-/// by [`NEAR_CELLS`]. Without it a chunk with a few cars of each of ten looks takes a batch a car.
+/// The most cars of one look a chunk's near tier keeps in one batch (`RENDER-99`). Larger
+/// batches split by [`NEAR_CELLS`]. Splitting a few cars of each of ten looks takes a batch a car.
 /// Measured on the 30k city (`docs/vehicles.md`).
 pub(crate) const SPLIT_ABOVE_CARS: u32 = 32;
 /// The tiers split by [`NEAR_CELLS`]: the two detailed ones.
@@ -210,15 +209,14 @@ impl ParkedLayer {
     /// data (the piece's code and variant), the sun's shadow cast (the posts plainly, the chain
     /// link by its cutout's rule), to [`fences::LOT_LAYER_DRAW_DISTANCE_M`]: the houses' yard
     /// props (round P13x) draw through it too, each piece's bands ending at its own far cut. A
-    /// piece and variant with few rows in a chunk keeps one batch a tier, and the limit is the
-    /// cars' (`PARCEL-96`).
+    /// piece and variant with few rows in a chunk keeps one batch per tier (`PARCEL-96`).
     pub(crate) fn lot_fences() -> Self {
         let mut layer = Self::new(
-            SLOT_LIMIT,
+            fences::SLOT_LIMIT,
             fences::FENCE_SPARE_LIMIT,
             fences::LOT_LAYER_DRAW_DISTANCE_M,
         )
-        .splitting_above(SPLIT_ABOVE_CARS);
+        .splitting_above(fences::SPLIT_ABOVE_LOT_ROWS);
         layer.stride = EDGE_STRIDE;
         layer
     }

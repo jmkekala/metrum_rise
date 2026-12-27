@@ -8,6 +8,10 @@
 //! end of a mouth it thins raggedly to the road's fringe over [`FADE_M`]. Two strips may overlap:
 //! the shader lifts the fuller one higher, so it is the one seen.
 //!
+//! The grass that creeps over the outer edge of a street's sidewalk or a walkway (`RENDER-106`)
+//! stays off a mouth the same way, under a shallower strip of the pavement's own paving; there a
+//! wall just outside the edge keeps it clean too.
+//!
 //! The planner is pure geometry on the lot's surfaces and the road's outer segments within reach;
 //! the rows stand on the segments' own heights, so nothing reads the ground.
 
@@ -39,29 +43,65 @@ const MAX_FADE_STEPS: usize = 8;
 // Two chain ends this close are one point; a shorter piece is none.
 const JOIN_M: f32 = 0.01;
 
-/// One outer segment of a gravel road's grounded top, the road on its left.
+/// The surface a mouth's strip continues.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MouthKind {
+    /// A gravel road, edge to edge (`ROAD-148`).
+    Gravel,
+    /// A street's sidewalk (`RENDER-106`).
+    Sidewalk,
+    /// A walkway (`RENDER-106`).
+    Walkway,
+}
+
+impl MouthKind {
+    /// How deep into the road the strip reaches from the outer edge, metres: past the last grass of
+    /// `FR_SIDEWALK_THIN_M` and `FR_PATH_THIN_M` on paving, with room to widen them.
+    pub(crate) const fn depth_m(self) -> f32 {
+        match self {
+            Self::Gravel => MOUTH_DEPTH_M,
+            Self::Sidewalk => 0.25,
+            Self::Walkway => 0.5,
+        }
+    }
+
+    /// The custom data's kind code.
+    pub(crate) const fn code(self) -> f32 {
+        match self {
+            Self::Gravel => KIND_GRAVEL,
+            Self::Sidewalk => KIND_GRAVEL + 1.0,
+            Self::Walkway => KIND_GRAVEL + 2.0,
+        }
+    }
+}
+
+/// One outer segment of a road's grounded top, the road on its left.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct GravelSeam {
+pub(crate) struct OuterSeam {
+    /// The surface along it.
+    pub kind: MouthKind,
     /// Its two ends, world metres.
     pub points: [[f32; 3]; 2],
     /// Whether it runs the way its road does; `None` on a junction, which has no direction.
     pub along: Option<bool>,
 }
 
-/// One strip of gravel over the fringe, along a part of one [`GravelSeam`].
+/// One strip of the road's surface over the fringe, along a part of one [`OuterSeam`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct MouthPiece {
+    /// [`OuterSeam::kind`] of its segment.
+    pub kind: MouthKind,
     /// Its outer line, on the road's outer edge: the road on its left, world metres.
     pub line: [[f32; 3]; 2],
-    /// Whether the gravel thins out to nothing at each end.
+    /// Whether the strip's surface thins out to nothing at each end.
     pub fades: [bool; 2],
     /// How far the inner side runs past each end to meet the next segment's, metres, signed.
     pub mitres: [f32; 2],
-    /// [`GravelSeam::along`] of its segment.
+    /// [`OuterSeam::along`] of its segment.
     pub along: Option<bool>,
 }
 
-impl GravelSeam {
+impl OuterSeam {
     fn flat(&self, end: usize) -> Vector2 {
         Vector2::new(self.points[end][0], self.points[end][2])
     }
@@ -86,20 +126,33 @@ impl GravelSeam {
     }
 }
 
-/// The strips along `seams` where one of `surfaces` lies just outside the road's edge, with their
-/// thinning ends. O(R x (N + R)) for the R segments and the N sides of the surfaces: both are the
-/// lot's own frontage, not the road's length.
-pub(crate) fn plan_mouths(
-    surfaces: &[BuildingSiteSurfaceClient],
-    seams: &[GravelSeam],
+/// The strips along `seams` where one of `surfaces` lies just outside the road's edge, beside a
+/// pavement one of `walls` too, with their thinning ends. O(R x (N + R)) for the R segments and
+/// the N sides of the surfaces and walls: both are the lot's own frontage, not the road's length.
+pub(crate) fn plan_mouths<'a>(
+    surfaces: &'a [BuildingSiteSurfaceClient],
+    walls: impl Iterator<Item = &'a [Vector2]>,
+    seams: &[OuterSeam],
 ) -> Vec<MouthPiece> {
-    let seams: Vec<GravelSeam> = (seams.iter().copied())
+    let seams: Vec<OuterSeam> = (seams.iter().copied())
         .filter(|seam| seam.length() > JOIN_M)
+        .collect();
+    if seams.is_empty() {
+        return Vec::new();
+    }
+    let beside: Vec<&[Vector2]> = (surfaces.iter().map(|s| &s.vertices_world[..]))
+        .chain(walls)
         .collect();
     let mut cuts = Vec::new();
     let runs: Vec<Vec<(f32, f32)>> = seams
         .iter()
-        .map(|seam| paved_runs(surfaces, seam, &mut cuts))
+        .map(|seam| {
+            let polygons = match seam.kind {
+                MouthKind::Gravel => &beside[..surfaces.len()],
+                MouthKind::Sidewalk | MouthKind::Walkway => &beside[..],
+            };
+            paved_runs(polygons, seam, &mut cuts)
+        })
         .collect();
     let mut pieces = Vec::new();
     for (index, runs_here) in runs.iter().enumerate() {
@@ -112,10 +165,10 @@ pub(crate) fn plan_mouths(
     pieces
 }
 
-// The parts of `seam` (fractions of it, sorted and disjoint) with a surface just outside.
+// The parts of `seam` (fractions of it, sorted and disjoint) with one of `polygons` just outside.
 fn paved_runs(
-    surfaces: &[BuildingSiteSurfaceClient],
-    seam: &GravelSeam,
+    polygons: &[&[Vector2]],
+    seam: &OuterSeam,
     cuts: &mut Vec<f32>,
 ) -> Vec<(f32, f32)> {
     let d = seam.direction();
@@ -123,14 +176,14 @@ fn paved_runs(
     let (a, b) = (seam.flat(0) + outward, seam.flat(1) + outward);
     cuts.clear();
     cuts.extend([0.0, 1.0]);
-    for surface in surfaces {
-        polygon_crossings(a, b, &surface.vertices_world, cuts);
+    for polygon in polygons {
+        polygon_crossings(a, b, polygon, cuts);
     }
     cuts.sort_unstable_by(f32::total_cmp);
     let mut runs: Vec<(f32, f32)> = Vec::new();
     for pair in cuts.windows(2) {
         let middle = a + (b - a) * ((pair[0] + pair[1]) * 0.5);
-        let paved = || (surfaces.iter()).any(|s| point_in_polygon_slice(middle, &s.vertices_world));
+        let paved = || (polygons.iter()).any(|polygon| point_in_polygon_slice(middle, polygon));
         if pair[1] <= pair[0] || !paved() {
             continue;
         }
@@ -143,17 +196,20 @@ fn paved_runs(
     runs
 }
 
-// The segment that continues `seams[index]` past its `end`.
-fn next_seam(seams: &[GravelSeam], index: usize, end: usize) -> Option<usize> {
+// The segment of its kind that continues `seams[index]` past its `end`.
+fn next_seam(seams: &[OuterSeam], index: usize, end: usize) -> Option<usize> {
     let at = seams[index].flat(end);
-    (0..seams.len())
-        .find(|&other| other != index && seams[other].flat(1 - end).distance_to(at) <= JOIN_M)
+    (0..seams.len()).find(|&other| {
+        other != index
+            && seams[other].kind == seams[index].kind
+            && seams[other].flat(1 - end).distance_to(at) <= JOIN_M
+    })
 }
 
-// Thins the gravel out from `t` on segment `index` towards its `end`, and on along the next
+// Thins the strip out from `t` on segment `index` towards its `end`, and on along the next
 // segments while the one at hand has too little left; none where the next is paved from its start.
 fn thin_out(
-    seams: &[GravelSeam],
+    seams: &[OuterSeam],
     runs: &[Vec<(f32, f32)>],
     mut index: usize,
     mut t: f32,
@@ -183,7 +239,7 @@ fn thin_out(
 }
 
 fn push_piece(
-    seams: &[GravelSeam],
+    seams: &[OuterSeam],
     index: usize,
     [t0, t1]: [f32; 2],
     fades: [bool; 2],
@@ -210,11 +266,12 @@ fn push_piece(
             if ahead <= 0.0 {
                 0.0
             } else {
-                -MOUTH_DEPTH_M * turn / (1.0 + ahead)
+                -seam.kind.depth_m() * turn / (1.0 + ahead)
             }
         })
     };
     pieces.push(MouthPiece {
+        kind: seam.kind,
         line: [seam.at(t0), seam.at(t1)],
         fades,
         mitres: [mitre(0, t0 <= 0.0), mitre(1, t1 >= 1.0)],
@@ -224,7 +281,7 @@ fn push_piece(
 
 /// Appends one instance row a piece to `rows`, as [`super::edge_rows`] lays them: x along the
 /// outer line, y up, z into the road (right-handed, the road on the line's left), then the
-/// mitres, the flags and [`KIND_GRAVEL`]. The road does not follow a held terrain stroke, so
+/// mitres, the flags and [`MouthKind::code`]. The road does not follow a held terrain stroke, so
 /// every piece carries the flag of one that stays. O(pieces).
 pub(crate) fn mouth_rows(pieces: &[MouthPiece], rows: &mut Vec<f32>) {
     for piece in pieces {
@@ -232,7 +289,7 @@ pub(crate) fn mouth_rows(pieces: &[MouthPiece], rows: &mut Vec<f32>) {
         let x: [f32; 3] = std::array::from_fn(|i| b[i] - a[i]);
         let middle: [f32; 3] = std::array::from_fn(|i| (a[i] + b[i]) * 0.5);
         let length = x[0].hypot(x[2]);
-        let stretch = MOUTH_DEPTH_M / UNIT_DEPTH_M / length;
+        let stretch = piece.kind.depth_m() / UNIT_DEPTH_M / length;
         let z = [-x[2] * stretch, 0.0, x[0] * stretch];
         let mut flags = FLAG_ON_PAD;
         for (fades, flag) in piece.fades.into_iter().zip([FLAG_START_LOW, FLAG_END_LOW]) {
@@ -246,7 +303,8 @@ pub(crate) fn mouth_rows(pieces: &[MouthPiece], rows: &mut Vec<f32>) {
         for (i, up) in [0.0, 1.0, 0.0].into_iter().enumerate() {
             rows.extend_from_slice(&[x[i], up, z[i], middle[i]]);
         }
-        rows.extend_from_slice(&[piece.mitres[0], piece.mitres[1], flags as f32, KIND_GRAVEL]);
+        let [start_m, end_m] = piece.mitres;
+        rows.extend_from_slice(&[start_m, end_m, flags as f32, piece.kind.code()]);
     }
     debug_assert!(rows.len().is_multiple_of(STRIDE));
 }
@@ -270,13 +328,22 @@ mod tests {
 
     // The road's edge through `points`, the road on the left of the way they run (z < 0 for a
     // run towards -x).
-    fn edge(points: &[(f32, f32, f32)]) -> Vec<GravelSeam> {
+    fn edge(points: &[(f32, f32, f32)]) -> Vec<OuterSeam> {
         (points.windows(2))
-            .map(|p| GravelSeam {
+            .map(|p| OuterSeam {
+                kind: MouthKind::Gravel,
                 points: [p[0], p[1]].map(|(x, y, z)| [x, y, z]),
                 along: Some(false),
             })
             .collect()
+    }
+
+    // The mouths of a lot without walls.
+    fn plan_mouths(
+        surfaces: &[BuildingSiteSurfaceClient],
+        seams: &[OuterSeam],
+    ) -> Vec<MouthPiece> {
+        super::plan_mouths(surfaces, std::iter::empty(), seams)
     }
 
     fn close(a: f32, b: f32) -> bool {
@@ -382,6 +449,40 @@ mod tests {
                 "{pieces:#?}"
             );
         }
+    }
+
+    // `RENDER-106`: beside a pavement a wall keeps the edge clean as paving does, beside gravel it
+    // does not; a strip never runs on from one surface to another.
+    #[test]
+    fn a_wall_keeps_a_pavements_edge_clean() {
+        let wall = drive(-2.0, 2.0).vertices_world;
+        for kind in [MouthKind::Gravel, MouthKind::Sidewalk, MouthKind::Walkway] {
+            let mut seams = edge(&[(50.0, 0.0, 0.0), (1.9, 0.0, 0.0), (-50.0, 0.0, 0.0)]);
+            seams[0].kind = MouthKind::Gravel;
+            seams[1].kind = kind;
+            let pieces = super::plan_mouths(&[], [&wall[..]].into_iter(), &seams);
+            let paved = kind != MouthKind::Gravel;
+            assert_eq!(pieces.len(), if paved { 2 } else { 0 }, "{pieces:#?}");
+            assert!(pieces.iter().all(|piece| piece.kind == kind));
+            assert!(close(fullness(&pieces, 0.0), if paved { 1.0 } else { 0.0 }));
+        }
+    }
+
+    // The strips are at least as deep as the grass they cover: `FR_GRAVEL_FILL_M` for gravel, and
+    // on paving 1.21 of the shader's widths, past which no grass is left near the camera.
+    #[test]
+    fn the_strips_cover_the_shaders_grass() {
+        let shader = include_str!(
+            "../../../../../../../godot/scripts/shaders/road_surface_finnish.gdshaderinc"
+        );
+        let width = |name: &str| -> f32 {
+            let at = shader.find(&format!("const float {name} = ")).expect(name);
+            let value = shader[at..].split(['=', ';']).nth(1).expect(name);
+            value.trim().parse().expect(name)
+        };
+        assert_eq!(MouthKind::Gravel.depth_m(), width("FR_GRAVEL_FILL_M"));
+        assert!(MouthKind::Sidewalk.depth_m() >= 1.21 * width("FR_SIDEWALK_THIN_M"));
+        assert!(MouthKind::Walkway.depth_m() >= 1.21 * width("FR_PATH_THIN_M"));
     }
 
     // A row's axes: x along the edge, z into the road and as long as its unit depth needs to

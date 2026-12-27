@@ -171,8 +171,16 @@ fn the_reader_takes_the_pilot_shape_and_is_strict() {
     for (what, edit) in refusals {
         assert!(facts_with(edit).is_err(), "{what} accepted");
     }
-    // A truck without its cargo box.
+    // A truck without its cargo box, and a service truck, whose beacon says it needs none.
     assert!(facts_with(|s| s["body"]["class"] = json!("truck")).is_err());
+    let service = facts_with(|s| {
+        s["body"]["class"] = json!("truck");
+        let mut beacon = s["lamps"][0].clone();
+        beacon["group"] = json!("beacon");
+        beacon["lamp"] = json!(13);
+        s["lamps"].as_array_mut().unwrap().push(beacon);
+    });
+    assert!(service.is_ok(), "{:?}", service.err());
 }
 
 #[test]

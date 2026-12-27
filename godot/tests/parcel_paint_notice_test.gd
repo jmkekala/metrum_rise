@@ -144,6 +144,19 @@ func _click(control: Control) -> void:
 		_send(event)
 	await process_frame
 
+# A land use of the open Zoning panel, or Street and Block where they are now: on the strip once a
+# land use is picked, else in the panel.
+func _pick(key: String) -> void:
+	var menu: Node = _ui.build_menu
+	if menu.strip.visible and key.begins_with("control:"):
+		await _click(menu.zoning.controls.button(int(key.get_slice(":", 1))))
+	else:
+		if menu.strip.visible:
+			await _click(menu.strip.show_all)
+			await process_frame
+		await _click(menu.panel.tile(key))
+	await process_frame
+
 func _buildings() -> int:
 	return int(_simulation.get_road_benchmark_state()["buildings"])
 
@@ -289,17 +302,15 @@ func _inside(points: PackedVector2Array, first: int, end: int) -> Vector2:
 # Bar X1-5.
 func _test_reason_line() -> void:
 	await _key(KEY_Z)
-	var view: Node = _ui.zoning_combined_hbox
-	_expect(_tool.active, "the paint tool runs")
-	var controls: Node = view.paint_controls
+	var controls: Node = _ui.build_menu.zoning
 	_camera.focus_on(Vector3(0, 0, 30), 160.0)
 	await _frames(3)
-	await _click(controls._controls.button(1))
+	await _pick("control:1")
 	# row houses (code 2): they leave parcels no building takes alone, so both kinds of line are
 	# shown; houses take a generated plot (`PARCEL-13` round P13c) on every house parcel of this
 	# land, and since round UN2 (`PARCEL-42`) the industry grain is sized for the largest
 	# factory, so a factory takes its parcel alone here too (code 7 before)
-	await _click(controls.value_tile(2))
+	await _pick("value:2")
 	var fill := _camera.unproject_position(Vector3(40, _simulation.get_height_at(Vector2(40, 30)), 30))
 	_move(fill)
 	for pressed in [true, false]:

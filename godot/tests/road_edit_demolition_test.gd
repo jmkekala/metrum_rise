@@ -154,8 +154,15 @@ func _test_road_properties(scene: Node3D) -> void:
 		var drawn: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		_expect(drawn == fill, "the drawn triangles are Rust's: %d of %d" % [drawn.size(), fill.size()])
 	var window: Node = RoadPropertiesWindow.new()
+	window.setup(simulation, null)
 	scene.add_child(window)
+	var roads: Array[int] = [edge]
+	window.show_for_edges(roads)
 	window.show_verdict(verdict)
-	var text: String = window.demolition_text()
+	_expect(not window._apply_button.disabled and not window._warning_label.visible, "The accepted widening enables Apply")
+	window._apply_button.pressed.emit()
+	var text: String = window._demolish_dialog.dialog_text
+	_expect(window._demolish_dialog.visible, "Apply opens the removal question")
+	window._demolish_dialog.hide()
 	_expect(text == "Apply removes %d building%s." % [removed, "" if removed == 1 else "s"], "the window asks, and the undo gives them back: '%s'" % text)
 	window.free()

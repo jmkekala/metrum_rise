@@ -58,11 +58,23 @@ func _check_schooling() -> void:
 	await process_frame
 	var none: Dictionary = simulation.get_schooling_warnings()
 	_expect(none == {"children": 0, "jobs": 0}, "An empty city warns of no schooling: %s" % none)
-	notice.show_warnings({"children": 22, "jobs": 1})
+	notice.show_warnings({"children": 22})
 	_expect(notice.texts() == PackedStringArray([
 		"22 children have no school place. Build a school.",
-		"1 job needs schooling that no jobless adult has.",
-	]), "Both schooling warnings show: %s" % notice.texts())
+	]), "The schooling warning shows: %s" % notice.texts())
+	var plate: Control = notice._notices[0]
+	_expect(plate.row == 1, "It stands in the topmost free row: %d" % plate.row)
+	notice.is_driving = func() -> bool: return true
+	notice._process(60.0)
+	_expect(not notice.visible, "Nothing blocks the view of a driver")
+	notice.is_driving = func() -> bool: return false
+	notice._process(1.0)
+	_expect(notice.visible and notice.texts().size() == 1, "It waits until the drive is over")
+	notice._process(notice.HOLD_S)
+	_expect(notice.texts().is_empty(), "It goes by itself")
+	notice.show_warnings({"children": 22})
+	_expect(notice.texts().is_empty(), "The same number does not come back")
+	notice.show_warnings({"children": 23})
 	notice.refresh()
 	_expect(notice.texts().is_empty(), "A new day without them hides both: %s" % notice.texts())
 	var overview := EconomyOverview.new()
@@ -113,8 +125,8 @@ func _run() -> void:
 	population.free()
 	overview.free()
 	var inspector := BuildingInspector.new()
-	_expect(inspector._resource_units(750.0) == "750.0 kg", "Small deposits display kilograms")
-	_expect(inspector._resource_units(20000.0) == "20.0 t", "Large deposits convert kilograms to tonnes")
+	_expect(inspector._quantity(750.0, "kg") == "750 kg", "Small deposits display kilograms")
+	_expect(inspector._quantity(20000.0, "kg") == "20 t", "Large deposits convert kilograms to tonnes")
 	_expect(inspector._electricity_quantity(1500.0, "kW", "MW") == "1.5 MW", "Capacity displays power rather than energy")
 	var window := Window.new()
 	var title := Label.new()
@@ -126,14 +138,20 @@ func _run() -> void:
 		"household_count": 3, "household_ages": [PackedInt32Array([44, 41, 9]), PackedInt32Array([70])],
 		"inventory": [{"name": "packaged_food", "unit": "kg", "amount": 100.0, "daily_input_units": 200.0}],
 	})
-	# Rows sit inside the inspector's tabs.
-	var labels := _label_texts(body)
-	_expect(labels.has("44, 41, 9") and labels.has("70") and labels.has("and 1 more"), "A home lists its households' ages: %s" % [labels])
-	_expect(labels.has("12.0 kg"), "Household supplies display kilograms")
-	_expect(labels.has("1.5 MWh") and labels.has("1.0 MWh") and labels.has("500.0 kWh"), "Building consumption, local supply and imports carry energy units")
-	_expect(labels.has("$325"), "Building electricity cost remains money")
-	_expect(labels.has("100.0 kg · uses 200.0 kg/day"), "Stock and recipe rate carry their resource unit")
-	# A cemetery shows its graves, hearses, staff and own power, and nothing of a business's.
+	var labels: Array[String] = []
+	for child in body.find_children("*", "Label", true, false):
+		labels.append((child as Label).text)
+	# Where the power came from and what it cost are the Power cell's tooltip.
+	var tooltips := ""
+	for child in body.find_children("*", "Control", true, false):
+		tooltips += (child as Control).tooltip_text + "\n"
+	_expect(labels.has("12 kg"), "Household supplies display kilograms")
+	_expect(labels.has("1.5 MWh") and "1 MWh local, 500 kWh imported" in tooltips, "Building consumption, local supply and imports carry energy units")
+	_expect("$325" in tooltips, "Building electricity cost remains money")
+	_expect(labels.has("100 kg") and "Uses 200 kg a day" in tooltips, "Stock and recipe rate carry their resource unit")
+	# A home's members by age are its Residents row's tooltip.
+	_expect("44, 41, 9\n70\nand 1 more" in tooltips, "A home lists its households' ages: %s" % tooltips)
+	# A cemetery shows its graves and hearses and nothing of a business's.
 	inspector._populate({"window": window, "title_label": title, "stats_body": body}, {
 		"zone_type": "utility", "business_summary": true, "business_status": "Running",
 		"worker_count": 5, "worker_capacity": 5, "graves": 390, "graves_used": 312,
@@ -141,12 +159,12 @@ func _run() -> void:
 		"hearses": 2, "hearses_out": 1, "bodies_waiting": 2, "electricity_cost": 3.0,
 	})
 	labels = _label_texts(body)
-	for text in ["312 of 390 in use (80 %)", "14, free again tomorrow: 13", "1 of 2 out, 2 bodies waiting", "5 / 5", "$3"]:
+	for text in ["312", "of 390", "14", "13", "1 of 2", "2", "5 of 5"]:
 		_expect(labels.has(text), "A cemetery shows %s: %s" % [text, labels])
-	for text in ["Output", "Stock", "Today", "Yesterday"]:
+	for text in ["Output", "Today", "Yesterday", "In the bank"]:
 		_expect(not labels.has(text), "A cemetery has no %s: %s" % [text, labels])
-	_expect(inspector._summary({"graves": 390}) == "" and inspector._eyebrow({"graves": 390}) == "Cemetery", "A cemetery has no budget line")
-	# A school shows its pupils, staff by level, wages and power, and nothing of a business's.
+	_expect(inspector._subtitle({"graves": 390}) == "Cemetery", "A cemetery is called one")
+	# A school shows its pupils, staff by level and wages, and nothing of a business's.
 	var school := {
 		"zone_type": "utility", "business_summary": true, "business_status": "Too few staff",
 		"worker_count": 4, "worker_capacity": 15, "business_active_worker_capacity": 14,
@@ -156,11 +174,11 @@ func _run() -> void:
 	}
 	inspector._populate({"window": window, "title_label": title, "stats_body": body}, school)
 	labels = _label_texts(body)
-	for text in ["Pupils", "132 of 150 places", "$612 a day", "University jobs", "1 of 7 filled", "School jobs", "3 of 6 filled", "4 / 14", "$3", "Too few staff: today does not count"]:
+	for text in ["Pupils", "132", "of 150 places", "$612", "University jobs", "1 of 7", "School jobs", "3 of 6", "Too few staff: today does not count"]:
 		_expect(labels.has(text), "A school shows %s: %s" % [text, labels])
-	for text in ["Output", "Stock", "Today", "Yesterday", "Other jobs", "Job slots"]:
+	for text in ["Output", "Today", "Yesterday", "Other jobs"]:
 		_expect(not labels.has(text), "A school has no %s: %s" % [text, labels])
-	_expect(inspector._summary(school) == "" and inspector._eyebrow(school) == "School", "A school has no budget line")
+	_expect(inspector._subtitle(school) == "School", "A school is called one")
 	inspector._populate({"window": window, "title_label": title, "stats_body": body}, school.merged({"is_university": true, "school_understaffed": false}, true))
 	labels = _label_texts(body)
 	_expect(labels.has("Students") and not labels.has("Too few staff: today does not count"), "A staffed university shows its students: %s" % [labels])

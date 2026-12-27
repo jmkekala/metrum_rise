@@ -3,14 +3,15 @@
 //! Undo/Redo system for simulation state.
 
 use crate::nodes::sim::core::{
-    BuildingRemovalUndo, SimCore, SimulationRuntimeSnapshot, SimulationSnapshot,
-    VegetationEditUndo, WaterRuntimeSnapshot,
+    BuildingRemovalUndo, CoreLand, RoadLandTake, SimCore, SimulationRuntimeSnapshot,
+    SimulationSnapshot, VegetationEditUndo, WaterRuntimeSnapshot,
 };
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::network::graph::RegionGraphUndoDelta;
 use crate::simulation::network::lanes::LaneSystem;
 use crate::simulation::network::roadbed::RebuiltOwners;
+use crate::simulation::network::turning_circles::EndedCircle;
 use godot::prelude::Vector3;
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -662,6 +663,8 @@ impl SimCore {
 
     /// [`Self::undo_action_internal`], saying why an undo was refused (round X1).
     pub(crate) fn undo_with_outcome(&mut self) -> UndoOutcome {
+        // A biome stroke still open moves its revision before anything is restored.
+        self.end_biome_stroke_internal();
         // A commit's deferred lots first: the undo restores what they changed (`ROAD-68-G`
         // part 7).
         self.adopt_book_and_seal_take();
@@ -876,6 +879,7 @@ impl SimCore {
         let mut fronting = Vec::new();
         // Whether `fronting` came from a stale chunk index, which names no candidates.
         let mut fronting_stale = false;
+        let mut round_ended = Vec::new();
 
         if let Some(t_data) = terrain {
             self.heightmap
@@ -908,6 +912,13 @@ impl SimCore {
                 fronting_stale = candidates.is_none();
                 fronting = candidates.unwrap_or_default();
             }
+            // The buildings that came to stand round a turning circle the restore ends (`ROAD-149`),
+            // by handle: they go with it below, as those of a road it takes away do.
+            let ended = EndedCircle::of_undo(&tr_graph, &self.region_graph);
+            let take = RoadLandTake::default();
+            let take = take.with_rims(&CoreLand::of(self), &self.region_graph, &ended);
+            let handles = &self.allocator.building_handles;
+            round_ended.extend(take.buildings.iter().map(|&index| handles.handle(index)));
             // `O(delta records * log edges)`; the same records as the full restore.
             self.region_graph.restore_undo_delta_local(&tr_graph);
             sync_trans_graph = true;
@@ -936,6 +947,9 @@ impl SimCore {
                 // way should one ever share a group.
                 SimulationRuntimeSnapshot::ParcelPaint(step) => {
                     self.apply_paint_step(&step, false);
+                }
+                SimulationRuntimeSnapshot::BiomeEdit(journal) => {
+                    self.restore_biome_edit(journal);
                 }
                 SimulationRuntimeSnapshot::VegetationEdit(journal) => {
                     // Every cell restores independently and every patch revision only has
@@ -1007,6 +1021,7 @@ impl SimCore {
                 (!fronting_stale).then_some(fronting.as_slice()),
                 false,
             );
+            self.remove_buildings_round_undone_circles(&round_ended);
         }
         // The yards of the buildings taken back above (`PARCEL-31`). A border reads its
         // parcel's frontage from the book, and the restore's roadbed publication lays the yards

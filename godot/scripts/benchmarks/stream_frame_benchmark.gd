@@ -129,6 +129,8 @@
 ## product waiting). With the perf channel on, the report's `trip.keys` holds per wanted patch its
 ## wanted, product ready, own drawn and left ms and its distance to the pivot
 ## (`tools/stream_benchmark.py trip`). With `trip` the only phase the base pose is the trip's start.
+## METRUM_STREAM_PROCESSES=1 (a diagnostic run) records per row every script's own `_process` time
+## (`processes`, `process_split.gd`).
 ## With METRUM_STREAM_GPU_PASSES=1 and Godot's `--gpu-profile` (Godot then captures its render
 ## timestamps) every sample records
 ## `gpu_passes`: per pass, named by its starting mark and that mark's occurrence in the frame, the
@@ -137,6 +139,7 @@ extends RefCounted
 
 const ShadowVariants := preload("res://scripts/benchmarks/shadow_variants.gd")
 const PipelineInventory := preload("res://scripts/benchmarks/pipeline_inventory.gd")
+const ProcessSplit := preload("res://scripts/benchmarks/process_split.gd")
 
 const SCHEMA_VERSION := 1
 const WARMUP_FRAMES := 120
@@ -232,6 +235,8 @@ var _parked: Node
 var _core_locks: Node
 # The simulation node, for each row's game minute (`PL1`: a frame joins the hour boundary it falls on).
 var _simulation: Node
+# Every script's own _process time (METRUM_STREAM_PROCESSES=1), else null.
+var _process_split: ProcessSplit
 # The frame's draw, bracketed by RenderingServer's frame_pre_draw and frame_post_draw (perf channel
 # on, `PL1`): each row splits its time into the frame's process (scripts, then the pre-draw hooks
 # connected before this benchmark), its draw and what follows the draw until the next frame resumes
@@ -297,6 +302,9 @@ func run(bench: Node) -> void:
 			return
 		_stream = main.get_node("StreamNode")
 		_camera = bench.camera
+	if OS.get_environment("METRUM_STREAM_PROCESSES") == "1":
+		_process_split = ProcessSplit.new()
+		bench.add_child(_process_split)
 	_digests = OS.get_environment("METRUM_STREAM_DIGESTS") == "1"
 	_wait_fill = OS.get_environment("METRUM_STREAM_WAIT_FILL") == "1"
 	_preload = OS.get_environment("METRUM_STREAM_PRELOAD") == "1"
@@ -1289,6 +1297,8 @@ static func _sha(bytes: PackedByteArray) -> String:
 # the drawn probe counts the frames that follow for `label`.
 func _begin(label: String) -> Array:
 	print("[STREAM] BEGIN %s" % label)
+	if _process_split != null:
+		_process_split.collect()
 	if _probe != null:
 		_probe.set_epoch(label)
 	if _scripts:
@@ -1430,6 +1440,8 @@ func _row(index: int) -> Dictionary:
 		# timed (its scripts and its pre-draw hooks), not of the one starting.
 		"scripts": PerfDebug.take_frame() if _scripts else {},
 	}
+	if _process_split != null:
+		row["processes"] = _process_split.last_ms()
 	if _scripts:
 		row["vegetation_drawn_frames"] = _vegetation_drawn_frames()
 		# [process, draw, after the draw] in ms; zeros when a hook did not fire inside this frame.

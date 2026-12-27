@@ -1024,6 +1024,20 @@ fn parking_medium_lot_accepts_all_twenty_bays() {
     assert_eq!(c.parking.counts().0, 20);
 }
 
+// A parking lot's asphalt is its own material on the ground, though its manifest says asphalt.
+#[test]
+fn a_placed_lot_is_paved_in_lot_asphalt() {
+    use crate::assets::SiteSurfaceMaterial;
+    let mut c = core();
+    let id = register_lot(&mut c);
+    let manifest = c.allocator.registry.get(&id).unwrap().manifest.clone();
+    assert_eq!(manifest.site_surfaces[0].material, SiteSurfaceMaterial::Asphalt);
+    c.place_service_building_internal(&id, 0.0, -30.0).unwrap();
+    let paving = &c.allocator.building_sites[0].surfaces;
+    assert!(!paving.is_empty());
+    assert!(paving.iter().all(|s| s.material == SiteSurfaceMaterial::LotAsphalt));
+}
+
 // `PARK-30`: a placed bundled lot draws the editor's bay paint, line for line, on its pad; a
 // load rebuilds it, and a demolition clears its chunk.
 #[test]
@@ -1121,7 +1135,7 @@ fn a_lots_paint_reads_the_gathered_surface_as_point_queries_do() {
     let bits = |rows: &[f32]| rows.iter().map(|f| f.to_bits()).collect::<Vec<_>>();
     for (building, _, rows) in c.paint_buildings(buildings) {
         assert!(rows.len() >= 16 * paint::STRIDE, "two rows of six bays");
-        let (lines, _) = c.parking.paint_lines(building);
+        let (lines, _) = c.parking.paint_lines(building, |_| true);
         let mut point = Vec::new();
         c.with_graded_surface(|surface, scratch| {
             let height =

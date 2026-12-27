@@ -34,8 +34,10 @@ const ROAD_SHADER := "res://assets/materials/road.gdshader"
 const ROAD_ASPHALT_SHADER := "res://assets/materials/road_asphalt.gdshader"
 const ROAD_MARKING_SHADER := "res://scripts/shaders/road_marking.gdshader"
 const ROAD_PATH_SHADER := "res://assets/materials/road_path.gdshader"
-# Procedural aggregate detail for road_surface_finnish.gdshaderinc: R aggregate, GB slopes, A relief.
+# Procedural aggregate detail for paths and kerbs: R aggregate, GB slopes, A relief.
 const ROAD_AGGREGATE_DETAIL := "res://assets/textures/road/finnish/aggregate_packed.png"
+# Packed stones for road_asphalt.gdshader: R stone tone / 2, GB slopes, A soft tone field.
+const ROAD_ASPHALT_GRAIN := "res://assets/textures/road/finnish/asphalt_grain.png"
 const ROAD_FACE_SHADER := "res://scripts/shaders/road_sidewalk_face.gdshader"
 const LOT_EDGE_SHADER := "res://scripts/shaders/lot_edge.gdshader"
 const CONCRETE_SHADER := "res://assets/materials/concrete.gdshader"
@@ -94,6 +96,7 @@ static func road_asphalt_material() -> ShaderMaterial:
 		_road_asphalt_material = ShaderMaterial.new()
 		_road_asphalt_material.resource_name = "road_asphalt_finnish"
 		_road_asphalt_material.shader = _load_shader(ROAD_ASPHALT_SHADER)
+		_road_asphalt_material.set_shader_parameter("grain_texture", load_texture(ROAD_ASPHALT_GRAIN))
 		_road_asphalt_material.set_shader_parameter("detail_texture", load_texture(ROAD_AGGREGATE_DETAIL))
 	return _road_asphalt_material
 
@@ -184,6 +187,10 @@ static func lot_edge_mesh() -> ArrayMesh:
 		# The road kerb's stone (`kerb_stone.gdshaderinc`) under the lots' own shader.
 		var stone := _new_road_face_material(LOT_EDGE_SHADER)
 		stone.resource_name = "lot_edge_granite"
+		# The mouths on sidewalks and walkways draw their paving (`RENDER-106`).
+		var paving := road_sidewalk_material()
+		for parameter: String in ["macro_uv_scale", "macro_influence", "brightness", "albedo_floor", "floor_influence"]:
+			stone.set_shader_parameter(parameter, paving.get_shader_parameter(parameter))
 		_lot_edge_mesh.surface_set_material(0, stone)
 	return _lot_edge_mesh
 
@@ -193,6 +200,7 @@ static func road_sidewalk_material() -> ShaderMaterial:
 		_road_sidewalk_material = _new_sidewalk_asphalt(ROAD_PATH_SHADER)
 		_road_sidewalk_material.resource_name = "road_sidewalk_asphalt_04"
 		_road_sidewalk_material.set_shader_parameter("detail_texture", load_texture(ROAD_AGGREGATE_DETAIL))
+		_road_sidewalk_material.set_shader_parameter("grain_texture", load_texture(ROAD_ASPHALT_GRAIN))
 	return _road_sidewalk_material
 
 static func road_sidewalk_face_material() -> ShaderMaterial:
@@ -273,6 +281,9 @@ static func flat_terrain_material() -> ShaderMaterial:
 		var flat_texture := ImageTexture.create_from_image(flat_image)
 		_flat_terrain_material.set_shader_parameter("heightmap", flat_texture)
 		_flat_terrain_material.set_shader_parameter("watermap", flat_texture)
+		# Open soil: the sampler's own black has full alpha, which is bare rock (VEG-48).
+		var open_ground := ImageTexture.create_from_image(Image.create(2, 2, false, Image.FORMAT_RGBA8))
+		_flat_terrain_material.set_shader_parameter("land_cover_texture", open_ground)
 		_flat_terrain_material.set_shader_parameter("heightmap_texture_size", Vector2(2.0, 2.0))
 		_flat_terrain_material.set_shader_parameter("inner_sample_offset_texels", Vector2.ZERO)
 		_flat_terrain_material.set_shader_parameter("terrain_grass_albedo", load_texture(GRASS_ALBEDO))
@@ -340,10 +351,13 @@ static func _new_sidewalk_asphalt(shader_path: String) -> ShaderMaterial:
 
 ## Bind the same paving textures and tone to the terrain's tagged frontage faces.
 static func apply_terrain_paving_parameters(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("site_lot_grain_tex", load_texture(ROAD_ASPHALT_GRAIN))
 	for kind: String in [MATERIAL_ASPHALT, MATERIAL_CONCRETE]:
 		var paving := site_surface_material(kind)
 		for parameter: String in ["albedo_tex", "normal_tex", "roughness_tex", "uv_scale", "macro_uv_scale", "macro_influence", "brightness", "albedo_floor", "floor_influence"]:
 			material.set_shader_parameter("site_" + kind + "_" + parameter, paving.get_shader_parameter(parameter))
+	# Yards on a gravel road draw the road's gravel (`RENDER-107`).
+	material.set_shader_parameter("site_gravel_detail_tex", load_texture(ROAD_AGGREGATE_DETAIL))
 
 static func _apply_pbr_textures(
 	material: ShaderMaterial,

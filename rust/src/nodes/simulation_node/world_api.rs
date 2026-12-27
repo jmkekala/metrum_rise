@@ -14,6 +14,15 @@ impl SimulationNode {
     }
 }
 
+// What the player reads when a save held plants the game no longer has.
+fn retired_plants_notice(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        1 => "1 bush in this save is no longer in the game and was removed".into(),
+        n => format!("{n} bushes in this save are no longer in the game and were removed"),
+    }
+}
+
 #[godot_api(secondary)]
 impl SimulationNode {
     /// Resets the runtime to a new blank authored world with the given terrain settings.
@@ -51,6 +60,13 @@ impl SimulationNode {
     #[func]
     pub fn get_world_load_error(&self) -> GString {
         GString::from(self.world_load_error.as_str())
+    }
+
+    /// One line on what the last [`Self::load_game`] left out of the save, for the UI to show
+    /// once the world is up; empty when it left out nothing, and once taken.
+    #[func]
+    pub fn take_world_load_notice(&mut self) -> GString {
+        GString::from(std::mem::take(&mut self.world_load_notice).as_str())
     }
 
     // Logs a refused world replacement and keeps its message for `get_world_load_error`.
@@ -96,6 +112,8 @@ impl SimulationNode {
     /// Loads a SQLite snapshot, replaces the live world, and restores its saved orbit camera.
     #[func]
     pub fn load_game(&mut self, path: GString) -> bool {
+        // To the end: the snapshot and the camera read the loaded core too.
+        let _pause = crate::debug::LoadPause::start();
         let result = {
             let mut core = self.lock_core();
             core.load_game_internal(&path.to_string())
@@ -103,10 +121,14 @@ impl SimulationNode {
         match result {
             Ok(camera_state) => {
                 self.world_load_error.clear();
+                let retired = self.lock_core().vegetation_edits.retired_on_load;
+                self.world_load_notice = retired_plants_notice(retired);
                 self.clear_runtime_render_async_jobs();
                 self.refresh_snapshot_from_core();
                 if let (Some(state), Some(mut camera)) = (camera_state, self.active_game_camera()) {
-                    camera.bind_mut().restore_saved_state(state);
+                    let mut camera = camera.bind_mut();
+                    camera.restore_saved_state(state);
+                    camera.clear_loaded_ground(self);
                 }
                 true
             }
@@ -126,10 +148,11 @@ impl SimulationNode {
     /// gameplay uses.
     #[func]
     pub fn load_world_definition(&mut self, path: GString) -> bool {
-        self.load_world_definition_with_vegetation(path, VegetationConfig::default())
+        self.load_world_definition_with_vegetation(path, VegetationConfig::default(), false)
     }
 
-    /// Starts a game on a world definition with player-chosen vegetation parameters.
+    /// Starts a game on a world definition with player-chosen vegetation parameters and the
+    /// world's starting roads (`TERRAIN-106`).
     ///
     /// `vegetation_seed` is taken as a 64-bit integer because that is what GDScript has, and
     /// wrapped into the generator's 32-bit seed. The remaining values are sanitised in Rust, so
@@ -149,21 +172,42 @@ impl SimulationNode {
             coverage: vegetation_coverage,
             canopy_stems_per_ha: vegetation_canopy_stems_per_ha,
         };
-        self.load_world_definition_with_vegetation(path, vegetation)
+        self.load_world_definition_with_vegetation(path, vegetation, true)
     }
 
     fn load_world_definition_with_vegetation(
         &mut self,
         path: GString,
         vegetation: VegetationConfig,
+        starting_roads: bool,
     ) -> bool {
         let result = {
+            let _pause = crate::debug::LoadPause::start();
             let mut core = self.lock_core();
             core.load_world_definition_internal(&path.to_string(), vegetation)
+                .map(|()| {
+                    if !starting_roads {
+                        return 0;
+                    }
+                    let left_out = core.lay_starting_roads_internal();
+                    // After the roads, so no tree is planted on one.
+                    let plants_left_out = super::vegetation_api::lay_starting_plants(&mut core);
+                    if plants_left_out > 0 {
+                        debug_log!("world-editor", "{plants_left_out} starting plants had no free site");
+                    }
+                    core.finalize_network_render_products();
+                    left_out
+                })
         };
         match result {
-            Ok(()) => {
+            Ok(roads_left_out) => {
                 self.world_load_error.clear();
+                self.world_load_notice = if roads_left_out > 0 {
+                    "This map's road could not be built. Draw one in from the map's edge."
+                        .to_owned()
+                } else {
+                    String::new()
+                };
                 self.clear_runtime_render_async_jobs();
                 self.refresh_snapshot_from_core();
                 if let Some(mut camera) = self.active_game_camera() {

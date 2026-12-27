@@ -31,12 +31,12 @@ struct Pass {
 }
 
 // The brush's scattered broadleaf-led trees, its six yard shrubs, its two flowering shrubs
-// (hydrangea and rhododendron) and its four perennial flowers (peony, lupine, phlox and a
-// clump of summer bedding plants).
+// (hydrangea and rhododendron) and its three perennial flowers (peony, lupine and a clump
+// of summer bedding plants).
 const TREE_PRESETS: &[i64] = &[9];
 const SHRUB_PRESETS: &[i64] = &[11, 12, 13, 14, 15, 16];
 const FLOWERING_SHRUB_PRESETS: &[i64] = &[23, 24];
-const PERENNIAL_PRESETS: &[i64] = &[20, 21, 22, 25];
+const PERENNIAL_PRESETS: &[i64] = &[20, 21, 25];
 // The garden's apple trees by its shares (`APPLE_MEMBERS`): the old tree twice, the leaning and
 // the young tree once each.
 const APPLE_PRESETS: &[i64] = &[27, 27, 29, 30];
@@ -618,7 +618,7 @@ mod tests {
         let key = (0x1234_5678_9abc_def0, 7);
         core.allocator.pending_yards.push(YardEvent::Placed {
             key,
-            hedge: Some(crate::assets::asset::YardHedgeKind::Medium),
+            hedge: Some(crate::assets::asset::YardHedgeKind::Clipped),
             rows: vec![
                 YardHedgeRowWorld {
                     from: Vector2::new(-20.0, -20.0),
@@ -666,7 +666,7 @@ mod tests {
         }
         assert_eq!(
             (hedges.len(), plants.len(), fingerprint),
-            (81, 904, 15_976_650_839_350_838_468)
+            (81, 904, 800_833_905_571_419_450)
         );
     }
 
@@ -753,15 +753,16 @@ mod tests {
     }
 
     /// `VEG-45`: the kinds before the small trees plant what they planted before it, bit for bit
-    /// (recorded on `int-7` before the change).
+    /// (recorded on `int-7` before the change; the two kinds with perennials again without the
+    /// phlox, the same number of plants).
     #[test]
     fn the_first_four_kinds_keep_their_plants() {
         let got = YardPlantKind::ALL[..4].iter().map(|&kind| kind_hash(kind, 0..64));
         let recorded = [
             (1626, 3_794_291_532_617_936_295),
             (5467, 16_383_968_387_403_624_158),
-            (19268, 2_873_914_642_047_422_097),
-            (44333, 14_016_224_783_287_133_309),
+            (19268, 1_579_887_098_147_429_547),
+            (44333, 9_213_817_825_698_033_243),
         ];
         assert_eq!(got.collect::<Vec<_>>(), recorded);
     }

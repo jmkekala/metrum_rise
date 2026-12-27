@@ -5,7 +5,8 @@ global uniform bool vegetation_brush_enabled;
 global uniform vec3 vegetation_brush_footprint;
 global uniform vec4 vegetation_brush_color : source_color;
 
-void apply_vegetation_brush(vec2 world_xz, inout vec3 albedo, inout vec3 emission) {
+// Return rim coverage so the unlit class map can outline same-colour stamps.
+float apply_vegetation_brush(vec2 world_xz, inout vec3 brush_albedo, inout vec3 brush_emission) {
 	float radius = vegetation_brush_footprint.z;
 	float edge_distance = distance(world_xz, vegetation_brush_footprint.xy) - radius;
 	float pixel_m = max(fwidth(edge_distance), 0.0001);
@@ -17,6 +18,7 @@ void apply_vegetation_brush(vec2 world_xz, inout vec3 albedo, inout vec3 emissio
 	float edge = smoothstep(-stroke - aa, -stroke + aa, edge_distance);
 	float opacity = disc * mix(0.24, 0.85, edge);
 	vec3 color = vegetation_brush_color.rgb;
-	albedo = mix(albedo, color, opacity);
-	emission = mix(emission, color * 0.6, opacity);
+	brush_albedo = mix(brush_albedo, color, opacity);
+	brush_emission = mix(brush_emission, color * 0.6, opacity);
+	return disc * edge;
 }

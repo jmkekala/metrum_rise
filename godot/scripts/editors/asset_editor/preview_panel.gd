@@ -257,7 +257,7 @@ func set_asset_window_brightness(brightness: float) -> void:
 
 ## Match the current asset's use while retaining explicit inspection overrides.
 func set_asset_window_profile(residential: bool) -> void:
-	var profile := 1.0 if residential else 2.0
+	var profile := 1.0 if residential else 3.0
 	if _asset_window_profile == profile:
 		return
 	_asset_window_profile = profile

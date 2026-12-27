@@ -23,32 +23,45 @@ const NOISE_SHADER := preload("res://scripts/shaders/weather_cloud_noise.glsl")
 const MARCH_SHADER := preload("res://scripts/shaders/weather_cloud_march.glsl")
 const COMPOSITE_SHADER := preload("res://scripts/shaders/weather_cloud_composite.glsl")
 const SHADOW_SHADER := preload("res://scripts/shaders/weather_cloud_shadow_map.glsl")
+const SOFTEN_SHADER := preload("res://scripts/shaders/weather_cloud_soften.glsl")
 const WeatherCloudShape := preload("res://scripts/renderers/weather_cloud_shape.gd")
 
 const NOISE_TEXELS := 128
 # The cloud buffer is this fraction of the render size on each axis.
 const VIEW_DIVISOR := 4
-const PANORAMA_TEXELS := 256
+# The reflection panorama's side. Each frame marches a quarter of it (weather_cloud_march.glsl).
+const PANORAMA_TEXELS := 512
+# The soft panorama's side, and the frames between its bakes: it shows only blurred, and the clouds
+# cross one of its texels in several seconds.
+const SOFT_TEXELS := 128
+const SOFT_FRAMES := 4
 const SHADOW_TEXELS := 1024
 const GROUP := 8
 
 ## xy: world offset, z: coverage, w: optical depth, as the `weather_clouds` global.
-var clouds := Vector4(0.0, 0.0, 0.45, 1.2)
+var clouds := Vector4(0.0, 0.0, 0.47, 1.05)
 ## xyz: towards the sun, w: 1 by day, as the `weather_sun` global.
 var sun := Vector4(0.0, 1.0, 0.0, 1.0)
 var shade := Color(0.52, 0.58, 0.64)
 var light := Color(0.88, 0.91, 0.94)
 var horizon := Color(0.7, 0.8, 0.9)
-## High cloud layer: world X/Z offset of its lookup in xy, cover in z.
+## High cloud layer: world X/Z offset of its lookup in xy, cover in z. SceneLighting consumes mist in w.
 var high_clouds := Vector4.ZERO
+var afterglow := 0.0
 ## Rain intensity in [0, 1]: a raining deck's base darkens.
 var rain := 0.0
 ## The hemisphere the water reflects. Valid once the pass has run.
 var reflection_texture := Texture2DRD.new()
+## The panorama blurred for ruffled water (`weather_cloud_reflection_soft`).
+var soft_texture := Texture2DRD.new()
 ## Window of the deck to bake the sun transmission over this frame: xy its corner's world X/Z,
 ## z metres per texel (0 skips the bake), w the separation of the reference receiver below the
 ## shadow-casting height. Written by [SceneLighting].
 var shadow_window := Vector4.ZERO
+## The brightness clouds level off at on an HDR screen; 0 on others.
+var ceiling := 0.0
+## The light of the sun's disk that the clouds before it spread, on an HDR screen; black on others.
+var sun_glow := Color.BLACK
 ## The baked transmission, read by every receiver the frame after it is made.
 var shadow_texture := Texture2DRD.new()
 
@@ -79,10 +92,18 @@ var _composite_colors: Array[RID] = []
 var _composite_depths: Array[RID] = []
 var _shadow_uniforms: Array[RDUniform] = []
 var _shape_rd: RID
+# Exact inputs of the retained shadow texture. A zero window has no bake.
+var _baked_window := Vector4.ZERO
+var _baked_clouds := Vector4.ZERO
+var _baked_sun := Vector4.ZERO
 # Ping-pong pairs: one is written each frame, the other read as history.
 var _view_textures: Array[RID] = [RID(), RID()]
 var _panorama_textures: Array[RID] = [RID(), RID()]
 var _reflection_rd: RID
+var _soften_shader: RID
+var _soften_pipeline: RID
+var _soft_rd: RID
+var _soften_uniforms: Array[RDUniform] = []
 var _view_size := Vector2i.ZERO
 var _frame := 0
 var _view_history_valid := false
@@ -102,10 +123,11 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_PREDELETE or _rd == null:
 		return
 	reflection_texture.texture_rd_rid = RID()
+	soft_texture.texture_rd_rid = RID()
 	shadow_texture.texture_rd_rid = RID()
-	_free_on_render_thread(_rd, _view_textures + _panorama_textures + [_reflection_rd, _shadow_rd,
+	_free_on_render_thread(_rd, _view_textures + _panorama_textures + [_reflection_rd, _soft_rd, _shadow_rd,
 		_noise_texture, _linear_repeat, _linear_clamp, _nearest_clamp, _view_params,
-		_panorama_params, _noise_shader, _march_shader, _composite_shader, _shadow_shader])
+		_panorama_params, _noise_shader, _march_shader, _composite_shader, _shadow_shader, _soften_shader])
 
 # Frees RenderingDevice resources on the render thread, which RenderingDevice requires. A static
 # function on the script, so a free queued from a destroyed effect does not call into it.
@@ -132,12 +154,14 @@ func _initialize() -> void:
 	_composite_pipeline = _rd.compute_pipeline_create(_composite_shader)
 	_shadow_shader = _rd.shader_create_from_spirv(SHADOW_SHADER.get_spirv())
 	_shadow_pipeline = _rd.compute_pipeline_create(_shadow_shader)
+	_soften_shader = _rd.shader_create_from_spirv(SOFTEN_SHADER.get_spirv())
+	_soften_pipeline = _rd.compute_pipeline_create(_soften_shader)
 	_linear_repeat = _create_sampler(RenderingDevice.SAMPLER_REPEAT_MODE_REPEAT, true)
 	_linear_clamp = _create_sampler(RenderingDevice.SAMPLER_REPEAT_MODE_CLAMP_TO_EDGE, true)
 	_nearest_clamp = _create_sampler(RenderingDevice.SAMPLER_REPEAT_MODE_CLAMP_TO_EDGE, false)
 	_view_bytes.resize(320)
 	_panorama_bytes.resize(320)
-	_composite_push.resize(16)
+	_composite_push.resize(48)
 	_shadow_push.resize(48)
 	_view_params = _rd.uniform_buffer_create(_view_bytes.size())
 	_panorama_params = _rd.uniform_buffer_create(_panorama_bytes.size())
@@ -146,6 +170,9 @@ func _initialize() -> void:
 		_panorama_textures[i] = _create_cloud_texture(Vector2i(PANORAMA_TEXELS, PANORAMA_TEXELS))
 	_reflection_rd = _create_cloud_texture(Vector2i(PANORAMA_TEXELS, PANORAMA_TEXELS))
 	reflection_texture.texture_rd_rid = _reflection_rd
+	_soft_rd = _create_cloud_texture(Vector2i(SOFT_TEXELS, SOFT_TEXELS))
+	soft_texture.texture_rd_rid = _soft_rd
+	_soften_uniforms = [_sampler_uniform(0, _linear_clamp, _reflection_rd), _image_uniform(1, _soft_rd)]
 	var shadow_format := RDTextureFormat.new()
 	shadow_format.format = RenderingDevice.DATA_FORMAT_R16_SFLOAT
 	shadow_format.width = SHADOW_TEXELS
@@ -244,6 +271,7 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 			_set_texture(_panorama_uniforms[i][2], shape_rd, _linear_repeat)
 		_set_texture(_shadow_uniforms[0], shape_rd, _linear_repeat)
 		_shape_rd = shape_rd
+		_baked_window = Vector4.ZERO
 
 	var projection := scene.get_cam_projection()
 	var camera := scene.get_cam_transform()
@@ -268,10 +296,15 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	var list := _rd.compute_list_begin()
 	_rd.compute_list_bind_compute_pipeline(list, _march_pipeline)
 	_dispatch_march(list, _view_uniforms[write], view_size)
-	_dispatch_march(list, _panorama_uniforms[write], Vector2i(PANORAMA_TEXELS, PANORAMA_TEXELS))
+	# One invocation per 2x2 block of the panorama.
+	_dispatch_march(list, _panorama_uniforms[write], Vector2i(PANORAMA_TEXELS, PANORAMA_TEXELS) / 2)
 	_rd.compute_list_add_barrier(list)
 	_rd.compute_list_bind_compute_pipeline(list, _composite_pipeline)
-	_pack_vec4(_composite_push, 0, size.x, size.y, 0.0, 0.0)
+	_pack_vec4(_composite_push, 0, size.x, size.y, ceiling, absf(projection.y.y) * size.y * 0.5)
+	var sun_view := camera.basis.inverse() * Vector3(sun.x, sun.y, sun.z)
+	_pack_vec4(_composite_push, 16, sun_view.x, sun_view.y, sun_view.z, 0.0)
+	_pack_vec4(_composite_push, 32, sun_glow.r, sun_glow.g, sun_glow.b,
+		1.0 if sun_glow.get_luminance() > 0.0 else 0.0)
 	for view in buffers.get_view_count():
 		var color_rd := buffers.get_color_layer(view)
 		var depth_rd := buffers.get_depth_layer(view)
@@ -298,7 +331,15 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 		_rd.compute_list_bind_uniform_set(list, composite_set, 0)
 		_rd.compute_list_set_push_constant(list, _composite_push, _composite_push.size())
 		_rd.compute_list_dispatch(list, ceili(size.x / float(GROUP)), ceili(size.y / float(GROUP)), 1)
-	if shadow_window.z > 0.0:
+	# A paused sky can still move across the snapped window. Only reuse
+	# transmission if every push constant and the shape texture agree.
+	var window := shadow_window
+	var field := clouds
+	var direction := sun
+	if window.z > 0.0 and (window != _baked_window or field != _baked_clouds or direction != _baked_sun):
+		_baked_window = window
+		_baked_clouds = field
+		_baked_sun = direction
 		_dispatch_shadow_bake(list)
 	_rd.compute_list_end()
 
@@ -307,6 +348,13 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	var panorama_size := Vector3(PANORAMA_TEXELS, PANORAMA_TEXELS, 1)
 	_rd.texture_copy(_panorama_textures[write], _reflection_rd, Vector3.ZERO, Vector3.ZERO,
 		panorama_size, 0, 0, 0, 0)
+	if _frame % SOFT_FRAMES == 0 or not _panorama_history_valid:
+		var soften := _rd.compute_list_begin()
+		_rd.compute_list_bind_compute_pipeline(soften, _soften_pipeline)
+		_rd.compute_list_bind_uniform_set(soften,
+			UniformSetCacheRD.get_cache(_soften_shader, 0, _soften_uniforms), 0)
+		_rd.compute_list_dispatch(soften, SOFT_TEXELS / GROUP, SOFT_TEXELS / GROUP, 1)
+		_rd.compute_list_end()
 	var view_rotation := Projection(Transform3D(camera.basis.inverse(), Vector3.ZERO))
 	_previous_view_projection = projection * view_rotation
 	_view_history_valid = true
@@ -317,9 +365,9 @@ func _dispatch_shadow_bake(list: int) -> void:
 	_rd.compute_list_bind_compute_pipeline(list, _shadow_pipeline)
 	var uniform_set := UniformSetCacheRD.get_cache(_shadow_shader, 0, _shadow_uniforms)
 	_rd.compute_list_bind_uniform_set(list, uniform_set, 0)
-	_pack_vec4(_shadow_push, 0, shadow_window.x, shadow_window.y, shadow_window.z, shadow_window.w)
-	_pack_vec4(_shadow_push, 16, clouds.x, clouds.y, clouds.z, clouds.w)
-	_pack_vec4(_shadow_push, 32, sun.x, sun.y, sun.z, 0.0)
+	_pack_vec4(_shadow_push, 0, _baked_window.x, _baked_window.y, _baked_window.z, _baked_window.w)
+	_pack_vec4(_shadow_push, 16, _baked_clouds.x, _baked_clouds.y, _baked_clouds.z, _baked_clouds.w)
+	_pack_vec4(_shadow_push, 32, _baked_sun.x, _baked_sun.y, _baked_sun.z, 0.0)
 	_rd.compute_list_set_push_constant(list, _shadow_push, _shadow_push.size())
 	_rd.compute_list_dispatch(list, SHADOW_TEXELS / GROUP, SHADOW_TEXELS / GROUP, 1)
 
@@ -348,7 +396,7 @@ func _pack_params(data: PackedByteArray, inv_projection: Projection, rotation: P
 	_pack_vec4(data, 224, sun.x, sun.y, sun.z, sun.w)
 	_pack_vec4(data, 240, shade.r, shade.g, shade.b, 1.0)
 	_pack_vec4(data, 256, light.r, light.g, light.b, 1.0)
-	_pack_vec4(data, 272, horizon.r, horizon.g, horizon.b, 1.0)
+	_pack_vec4(data, 272, horizon.r, horizon.g, horizon.b, afterglow)
 	_pack_vec4(data, 288, target.x, target.y, 1.0 if history_valid else 0.0, mode)
 	_pack_vec4(data, 304, high_clouds.x, high_clouds.y, high_clouds.z, rain)
 

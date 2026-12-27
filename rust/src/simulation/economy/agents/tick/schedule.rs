@@ -411,6 +411,29 @@ pub(crate) fn agent_shift_end_minutes(
     )
 }
 
+/// The minute of the day `agent` is due at its job, a pupil or a student at its school; `None`
+/// without one that keeps hours. O(work profiles), pure.
+#[cfg(test)]
+pub(crate) fn agent_arrival_minute(
+    agents: &crate::simulation::economy::agents::AgentSystem,
+    agent: usize,
+    allocator: &BuildingAllocator,
+    operational_clock: &OperationalClockRuntimeTuning,
+    economy_catalog: &RuntimeEconomyCatalog,
+) -> Option<u16> {
+    let works = crate::simulation::economy::agents::age_group_can_work(agents.age_group[agent]);
+    let (place, activity) = if works {
+        (agents.work_building[agent], ACTIVITY_WORK)
+    } else {
+        (agents.school_building[agent], ACTIVITY_SCHOOL)
+    };
+    let index = resolve_work_profile_index(
+        place, activity, allocator, operational_clock, economy_catalog,
+    )?;
+    let profile = operational_clock.work_profiles.get(index)?;
+    Some(shift_minutes(profile, agents.schedule_seed[agent])?.0)
+}
+
 /// The slot at which commuter `agent`, on shift at `slot`, leaves work at its shift end
 /// (`ECON-38`): the slot of the shift's last minute the scheduler sends it home at
 /// (`departure_slot_reached`). `None` as `agent_shift_end_minutes`, and at its cost; pure.

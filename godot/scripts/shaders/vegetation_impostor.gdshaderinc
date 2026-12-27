@@ -1,8 +1,14 @@
 // Shared by the impostor and its shadow caster: the hemi-octahedral view grid of the bake
 // (tools/bake_tree_impostors.py) and the crop of each camera-facing quad to its baked views.
 
-// Pixels per baked view.
-const float FRAME_PX = 64.0;
+// Pixels per baked view: the trees' own, which the pack's tree_impostors.json names (VEG-62), unless
+// the including shader defines IMPOSTOR_FRAME_PX first (the forest floor's 32,
+// tools/bake_floor_impostors.py in the vegetation repository).
+#ifndef IMPOSTOR_FRAME_PX
+uniform float tree_frame_px = 64.0;
+#define IMPOSTOR_FRAME_PX tree_frame_px
+#endif
+#define FRAME_PX (IMPOSTOR_FRAME_PX)
 
 vec3 hemi_decode(vec2 uv) {
 	vec2 p = vec2(uv.x + uv.y, uv.x - uv.y) * 0.5;

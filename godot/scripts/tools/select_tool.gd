@@ -36,7 +36,7 @@
 ## waits for a busy core: the hover then keeps the last road and asks again the next frame.
 extends Node3D
 
-const RoadTypeMenu := preload("res://scripts/ui/road_type_menu.gd")
+const RoadTypeText := preload("res://scripts/ui/road_type_text.gd")
 const HighlightMesh := preload("res://scripts/renderers/highlight_mesh.gd")
 const RoadHighlightShader := preload("res://assets/materials/road_highlight.gdshader")
 # The highlight runs this far past each kerb, in metres, so the outline frames the road.
@@ -47,6 +47,7 @@ const HIGHLIGHT_PAD_M := 0.8
 @onready var zoning_overlay = $"../ZoningOverlay"
 
 var _last_click_screen_pos := Vector2.ZERO
+var _opposite_edges := {}
 
 var active: bool = false:
 	set(value):
@@ -156,6 +157,7 @@ func clear_selection() -> bool:
 		building_inspector.close_window()
 	_clear_highlight()
 	selected_edges.clear()
+	_opposite_edges.clear()
 	_connected_nodes.clear()
 	_clear_node_visuals()
 	_select_node(-1)
@@ -439,6 +441,7 @@ func _draw_line(mesh_inst: MeshInstance3D, p1: Vector3, p2: Vector3, color: Colo
 
 func _set_selection(indices: Array[int]) -> void:
 	selected_edges = indices
+	_opposite_edges.clear()
 	_connected_nodes.clear()
 	for idx in selected_edges:
 		_register_nodes(idx)
@@ -501,8 +504,8 @@ func set_selected_edge_class(class_int: int) -> void:
 ## Rust's verdict on giving every selected road `fwd` + `bkw` lanes, the median `median_style`
 ## of `median_width` metres (`ROAD-80`), kerbside `parking` (`PARK-05`: bit 0 left, bit 1 right)
 ## and a road type's `speed_kmh`, `sidewalks` (Rust's side code in each road's own forward
-## direction, `ROAD-107`), `zoning`, `street_lights` (`ROAD-101`) and `gravel` (`ROAD-148`: 1 gravel,
-## 0 paved, -1 as each road is) in place: the first refusal
+## direction, `ROAD-107`), `zoning`, `street_lights` (`ROAD-101`), `cycling` sides (`ROAD-153`; -1
+## keeps them) and `gravel` (`ROAD-148`: 1 gravel, 0 paved, -1 as each road is) in place: the first refusal
 ## (`invalid_reason`, `detail`), else `is_valid` with the selection's totals of Rust's
 ## `buildings_removed` and `cost_delta`, and `demolition_permanent` when any road's is, and the
 ## built parcels the widenings take (`demolish_parcels`,
@@ -510,12 +513,13 @@ func set_selected_edge_class(class_int: int) -> void:
 ## stands, as Apply commits them one by one.
 func preview_selected_edge_cross_section(fwd: int, bkw: int, median_style: int, median_width: float, parking: int,
 		speed_kmh: int, sidewalks: int, zoning: bool, street_lights: bool,
-		sidewalk_widths := PackedFloat32Array(), footpath_width := PackedFloat32Array(), gravel := -1) -> Dictionary:
+		sidewalk_widths := PackedFloat32Array(), footpath_width := PackedFloat32Array(), cycling := -1,
+		gravel := -1) -> Dictionary:
 	var total := {"is_valid": true, "buildings_removed": 0, "cost_delta": 0.0, "demolition_permanent": false,
 		"demolish_parcels": PackedVector3Array(), "demolish_parcel_lines": PackedVector3Array()}
 	for idx in selected_edges:
 		var verdict: Dictionary = simulation_node.preview_edge_cross_section(idx, fwd, bkw, median_style, median_width,
-			parking, speed_kmh, sidewalks, zoning, street_lights, sidewalk_widths, footpath_width, gravel)
+			parking, speed_kmh, sidewalks, zoning, street_lights, sidewalk_widths, footpath_width, cycling, gravel)
 		if not bool(verdict.get("is_valid", false)):
 			show_demolition({})
 			return verdict
@@ -543,11 +547,12 @@ func show_demolition(verdict: Dictionary) -> void:
 ## publish their chunks at once; zoning off refreshes the no-build overlay, as the checkbox does.
 func set_selected_edge_cross_section(fwd: int, bkw: int, median_style: int, median_width: float, parking: int,
 		speed_kmh: int, sidewalks: int, zoning: bool, street_lights: bool,
-		sidewalk_widths := PackedFloat32Array(), footpath_width := PackedFloat32Array(), gravel := -1) -> int:
+		sidewalk_widths := PackedFloat32Array(), footpath_width := PackedFloat32Array(), cycling := -1,
+		gravel := -1) -> int:
 	var refused := 0
 	for idx in selected_edges:
 		if not simulation_node.set_edge_cross_section(idx, fwd, bkw, median_style, median_width, parking, speed_kmh,
-				sidewalks, zoning, street_lights, sidewalk_widths, footpath_width, gravel):
+				sidewalks, zoning, street_lights, sidewalk_widths, footpath_width, cycling, gravel):
 			refused += 1
 	show_demolition({})
 	_rebuild_highlight()
@@ -555,7 +560,13 @@ func set_selected_edge_cross_section(fwd: int, bkw: int, median_style: int, medi
 		_refresh_no_build_overlay()
 	return refused
 
-## Turns the kerbside parking lane `side_bit` (1 left, 2 right, looking along each road's drawn
+## Keep group hover and parking in the first selected road's frame.
+func set_opposite_edges(edges: Dictionary) -> void:
+	if edges != _opposite_edges:
+		_opposite_edges = edges
+		_rebuild_highlight()
+
+## Turns the kerbside parking lane `side_bit` (1 left, 2 right, looking along the first road's
 ## direction) on or off on every selected road, keeping its lanes, median and attributes (`PARK-05`), each
 ## with its undo record. Returns `refused` (how many roads Rust refused) and `verdict`, the first
 ## refusal, for the window to show.
@@ -565,13 +576,14 @@ func set_selected_edge_parking_side(side_bit: int, enabled: bool) -> Dictionary:
 	for idx in selected_edges:
 		var section: Dictionary = simulation_node.get_edge_cross_section(idx)
 		var code := int(section.get("parking", 0))
-		var wanted := (code | side_bit) if enabled else (code & ~side_bit)
+		var bit := 3 - side_bit if _opposite_edges.has(idx) else side_bit
+		var wanted := (code | bit) if enabled else (code & ~bit)
 		if wanted == code:
 			continue
 		var args := [idx, int(section.get("fwd_lanes", 0)), int(section.get("bkw_lanes", 0)),
 			int(section.get("median_style", 0)), float(section.get("median_width", 0.0)), wanted,
 			int(section.get("speed_kmh", 50)), int(section.get("sidewalks", 3)), bool(section.get("zoning", true)),
-			bool(section.get("street_lights", true)), RoadTypeMenu.sidewalk_width_pair(section)]
+			bool(section.get("street_lights", true)), RoadTypeText.sidewalk_width_pair(section)]
 		var verdict: Dictionary = simulation_node.callv("preview_edge_cross_section", args)
 		if not bool(verdict.get("is_valid", false)) or not simulation_node.callv("set_edge_cross_section", args):
 			refused += 1
@@ -594,7 +606,7 @@ func set_selected_edge_speed(speed_kmh: int) -> Dictionary:
 		var args := [idx, int(section.get("fwd_lanes", 0)), int(section.get("bkw_lanes", 0)),
 			int(section.get("median_style", 0)), float(section.get("median_width", 0.0)),
 			int(section.get("parking", 0)), speed_kmh, int(section.get("sidewalks", 3)),
-			bool(section.get("zoning", true)), bool(section.get("street_lights", true)), RoadTypeMenu.sidewalk_width_pair(section)]
+			bool(section.get("zoning", true)), bool(section.get("street_lights", true)), RoadTypeText.sidewalk_width_pair(section)]
 		var verdict: Dictionary = simulation_node.callv("preview_edge_cross_section", args)
 		if not bool(verdict.get("is_valid", false)) or not simulation_node.callv("set_edge_cross_section", args):
 			refused += 1
@@ -621,8 +633,7 @@ func _rebuild_highlight() -> void:
 	if selected_edges.has(_hover_edge):
 		_set_hover(-1)
 
-## Lights the left (`side_bit` 1) or right (2) half of the selected roads, looking along each
-## one's drawn direction, as the parking toggles name them; 0 lights neither.
+## Lights the left (1) or right (2) half in the first road's frame. Zero clears it.
 func light_side(side_bit: int) -> void:
 	(_highlight_mi.material_override as ShaderMaterial).set_shader_parameter("side_glow", clampi(side_bit, 0, 2))
 
@@ -643,7 +654,7 @@ func _highlight_material(fill: float, glow: float, edge: float, chevrons: float,
 
 # The mesh for `mi` (whose material gets the width): per road, a ribbon along its polyline,
 # mitred at the bends so the outline stays one line, with UV.x across (0 left, 1 right in the
-# drawn direction) and UV.y in metres along it. With `lanes`, each vehicle lane also gets a strip
+# selection frame) and UV.y in metres along it. With `lanes`, each vehicle lane also gets a strip
 # (vertex colour red 1) whose UV.y runs the way its traffic goes, for the shader's chevrons. The
 # shader's width uniform takes the widest road; on a mixed selection narrower roads get a
 # slightly thicker outline, which reads fine. Each road is one `get_edge_ribbon` call; without
@@ -683,7 +694,8 @@ func _ribbon_mesh(edges: Array[int], mi: MeshInstance3D, lanes := false, wait :=
 			centre.append(pts[i] + Vector3.UP * 0.05)
 			lateral.append(right)
 			along.append(run)
-		_add_strip(im, centre, lateral, along, -half_w, half_w, 1.0, Color.BLACK)
+		var outer := -half_w if lanes and _opposite_edges.has(edge_idx) else half_w
+		_add_strip(im, centre, lateral, along, -outer, outer, 1.0, Color.BLACK)
 		if not lanes:
 			continue
 		# Rust's lanes: (offset to the right of the centreline, 1 forward or -1 backward).

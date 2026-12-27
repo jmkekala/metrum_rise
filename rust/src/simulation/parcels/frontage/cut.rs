@@ -8,23 +8,24 @@
 //! The kernel is not changed: a block zoned whole with one land use is given to it byte for
 //! byte as today.
 
+use super::super::blocks::overlay::{Shape, difference};
 use super::super::blocks::{
-    BlockLand, DefectCause, Given, RoadBlock, Taken, claim_shapes, closed_block_key,
-    frontage_land, nearest_edge,
+    BlockLand, DefectCause, Given, RoadBlock, TAKE_OUT_SEAM_MM, Taken, claim_shapes,
+    closed_block_key, frontage_land, nearest_edge,
 };
 use super::super::box_split::{BoxSplit, box_split_tree_at_chords};
 use super::super::corner_cut::{corner_parts, live_marks};
 use super::super::check::frontage_flags;
 use super::super::geom::{
-    Place, cross, dot, inside_land, len2, point_in_polygon, polygons_overlap, round_inward, sub,
-    twice_area,
+    Place, cross, dot, inside_land, len2, point_in_polygon, polygons_overlap, round_inward,
+    round_len, sub, twice_area,
 };
 use super::super::hash::point_key;
 use super::super::land_use::LandUse;
 use super::super::strips::strips_beside_unzoned;
 use super::super::types::{
-    Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Parcel, Point, Profile, SplitMethod,
-    StreetSide,
+    Block, BlockInput, BlockSide, BuiltParcel, EdgeKind, NO_SIDE, Parcel, Point, Profile,
+    SplitMethod, StreetSide, UnzonedCurb,
 };
 use super::matching::{BlockZoning, edge_length, edge_starts, side_lengths};
 
@@ -94,8 +95,8 @@ pub struct CutRecord {
     /// Its copy of the block (step 2.1), in normal form, with the built parcels it keeps.
     pub copy: Block,
     /// For each edge of [`Self::copy`]'s outline: a land edge that is a street edge of the
-    /// block not zoned with this cut (unzoned curb).
-    pub unzoned: Vec<bool>,
+    /// block not zoned with this cut (unzoned curb), and whether it is a wide rim's.
+    pub unzoned: Vec<UnzonedCurb>,
     /// The frontage zoned with the cut's land uses, in millimetres.
     pub zoned_mm: i64,
     /// Its land, once the earlier cuts' were taken out, could not be made: no parcels.
@@ -212,7 +213,7 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
         return None;
     }
     let whole = Block::new(&block.input).ok()?;
-    let runs = cut_runs(zoning, whole.sides().len());
+    let runs = cut_runs(zoning, whole.sides());
     let lengths = side_lengths(&whole);
     let built_polygons = built_ccw(whole.built());
     let mut pieces = split_curb(&whole, &runs, &built_polygons);
@@ -304,6 +305,7 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
         };
         let from = parcels.len();
         let given_any = !given.is_empty();
+        let mut refused = None;
         for (g, chords) in given {
             let first = parcels.len() as u32;
             let tree = match profile.method {
@@ -318,6 +320,18 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
                     Some(split)
                 }
             };
+            if (parcels[first as usize..].iter())
+                .any(|p| off_its_land(&p.polygon, whole.outline(), &built_polygons))
+            {
+                crate::debug_log!(
+                    "spawn",
+                    "parcel_cut block={:#x} cut={cut:?} refused: a lot off its land",
+                    block.input.key
+                );
+                parcels.truncate(first as usize);
+                refused = Some(DefectCause::LotOffItsLand);
+                continue;
+            }
             parts.push(CutPart {
                 cut,
                 block: g,
@@ -327,6 +341,8 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
             });
         }
         taken.extend(parcels[from..].iter().map(|p| p.polygon.clone()));
+        // a part the guard refused is a failure only where no other part gave a parcel
+        let failed = failed.or(refused.filter(|_| parcels.len() == from));
         let no_parcels = match failed {
             Some(cause) => Some(NoParcels::Failed(cause)),
             None if parcels.len() > from => None,
@@ -355,6 +371,31 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
     Some(cut)
 }
 
+// The guard of a cut (`PARCEL-102`): whether the free parcel `lot` shares any area with one of the
+// block's `built` parcels (taken land among them), or more than a sliver of the rounding with land
+// outside its `outline`, all counter-clockwise. Such a lot, built, is land two buildings hold; the
+// land it was cut from gives no parcels. The test against built land is the load's own
+// (`ParcelBook::restore_saved`), so no lot stands here that a load would have to trim. `O(v n)` for
+// the lot's `v` vertices and the outline's `n` and `O(v m)` for each built parcel of `m` vertices
+// whose box meets the lot's, `O(1)` for each other: the order of reading the lot's land use
+// (`land_uses`). One overlay only for a lot not exactly inside the outline.
+pub(super) fn off_its_land(lot: &[Point], outline: &[Point], built: &[Vec<Point>]) -> bool {
+    built.iter().any(|b| polygons_overlap(b, lot))
+        || (!inside_land(outline, lot)
+            && difference(outline[0], &[lot.to_vec()], &[outline.to_vec()])
+                .is_none_or(|shapes| shapes.iter().any(wider_than_the_seam)))
+}
+
+// Whether `shape` is more than the rounding of a cut: its mean width (twice its area over its
+// outline's length) over the take-out seam. `O(n)`.
+fn wider_than_the_seam(shape: &Shape) -> bool {
+    let ring = &shape.outer;
+    let length: i128 = (0..ring.len())
+        .map(|i| i128::from(round_len(len2(sub(ring[(i + 1) % ring.len()], ring[i])))))
+        .sum();
+    twice_area(ring).abs() > i128::from(TAKE_OUT_SEAM_MM) * length
+}
+
 // A block the box split is given, cut at its live outer street corners (`PARCEL-80`, rule 5,
 // [`corner_parts`]): each part with its chord edges. The block whole with none, byte for byte,
 // when no mark is live or no chord is made. `O(n + m log m)` for the `m` marks' liveness, then
@@ -372,15 +413,19 @@ fn at_corners(g: Block, profile: &Profile) -> Vec<(Block, Vec<u32>)> {
 }
 
 // The runs of each cut along each side: neighbouring land-use pieces of one cut joined; keep
-// empty is no cut's. `O(k)`.
-fn cut_runs(zoning: &BlockZoning, sides: usize) -> Vec<Vec<Run>> {
-    let mut runs: Vec<Vec<Run>> = vec![Vec::new(); sides];
-    for (side, pieces) in zoning.sides.iter().enumerate().take(sides) {
+// empty is no cut's. A turning circle's rim is no box-split cut's either (`ROAD-149`): zoned with
+// one it is unzoned curb of every copy, and a cut zoned on rims alone is not made. `O(k)`.
+fn cut_runs(zoning: &BlockZoning, sides: &[BlockSide]) -> Vec<Vec<Run>> {
+    let mut runs: Vec<Vec<Run>> = vec![Vec::new(); sides.len()];
+    for (side, pieces) in zoning.sides.iter().enumerate().take(sides.len()) {
         for z in pieces {
             let Some(u) = z.value.land_use() else {
                 continue;
             };
             let cut = Cut::of(u);
+            if sides[side].rim.is_some() && cut.profile().method == SplitMethod::BoxSplit {
+                continue;
+            }
             let list = &mut runs[side];
             match list.last_mut() {
                 Some(last) if last.1 == z.start && last.2 == cut => last.1 = z.end,
@@ -580,7 +625,7 @@ fn copy_of(
     lengths: &[i64],
     cut: Cut,
     built: Vec<BuiltParcel>,
-) -> Option<(Block, Vec<bool>)> {
+) -> Option<(Block, Vec<UnzonedCurb>)> {
     let m = pieces.len();
     let zoned: Vec<bool> = (pieces.iter())
         .map(|p| {
@@ -638,6 +683,7 @@ fn copy_of(
                     start_key,
                     end_key,
                     dead_end: side.dead_end,
+                    rim: side.rim,
                 });
             }
             edge_side[i] = (sides.len() - 1) as u32;
@@ -670,13 +716,48 @@ fn copy_of(
     // the flags
     let first = copy.outline()[0];
     let turn = input.outline.iter().position(|&p| p == first)?;
+    let wide: Vec<bool> = whole.sides().iter().map(|s| is_wide_rim(whole, s)).collect();
     let unzoned = (0..m)
         .map(|i| {
             let j = (i + turn) % m;
-            pieces[j].side != NO_SIDE && !zoned[j]
+            match pieces[j].side {
+                NO_SIDE => UnzonedCurb::No,
+                _ if zoned[j] => UnzonedCurb::No,
+                s if wide[s as usize] => UnzonedCurb::WideRim,
+                _ => UnzonedCurb::Street,
+            }
         })
         .collect();
     Some((copy, unzoned))
+}
+
+// Whether `side` is the rim of a turning circle with the wide mouth (`ROAD-149`). Its fillets are
+// flatter than the rim, a narrow mouth's rounder (`fillet_radius_m`: 30 m against 3 m less than
+// the disc's radius, each at the walk's outer edge). The disc's centre `c`, the rim's end `t` and
+// the fillet's centre lie on one line, so a fillet through `q` has the greater radius when
+// `|q - t|^2 > 2 (q - t).(t - c)`: exact, and whatever the walk's width. `O(1)` for a side that is
+// no rim, else `O(r)` for the `r` curb returns beside it.
+fn is_wide_rim(block: &Block, side: &BlockSide) -> bool {
+    let Some(c) = side.rim else {
+        return false;
+    };
+    let n = block.outline().len();
+    let is_return = |e: usize| block.edge_kinds()[e] == EdgeKind::CurbReturn;
+    let first = side.first_edge as usize;
+    let last = (first + side.edge_count as usize) % n;
+    // the fillets' far ends, before the rim and after it; the rim's own where it has none there
+    let (mut before, mut after) = (first, last);
+    while is_return((before + n - 1) % n) {
+        before = (before + n - 1) % n;
+    }
+    while is_return(after) {
+        after = (after + 1) % n;
+    }
+    [(first, before), (last, after)].into_iter().any(|(t, q)| {
+        let (t, q) = (block.outline()[t], block.outline()[q]);
+        let d = sub(q, t);
+        dot(d, d) > 2 * dot(d, sub(t, c))
+    })
 }
 
 /// The input a normalised block was made from, in its normal form.
@@ -691,6 +772,7 @@ pub(super) fn input_of(block: &Block) -> BlockInput {
                 start_key: s.start_key,
                 end_key: s.end_key,
                 dead_end: s.dead_end,
+                rim: s.rim,
             })
             .collect(),
         built: block.built().to_vec(),

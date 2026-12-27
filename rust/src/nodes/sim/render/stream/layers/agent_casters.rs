@@ -38,12 +38,14 @@ pub(crate) enum AgentKind {
     Walkers = 0,
     /// Moving cars: 12 floats a row.
     Cars = 1,
+    /// Bicycles under the cyclists: the walkers' rows of the cyclists' buckets.
+    Bicycles = 2,
 }
 
 impl AgentKind {
     fn stride(self) -> usize {
         match self {
-            Self::Walkers => WALKER_STRIDE,
+            Self::Walkers | Self::Bicycles => WALKER_STRIDE,
             Self::Cars => CAR_ROW,
         }
     }
@@ -78,7 +80,7 @@ pub(crate) struct AgentCasterLayer {
     twins: Vec<Twin>,
     // Casting per kind (the shadow benchmark's caster classes; the game never clears them),
     // and the twins as a whole (cleared by the benchmark's `agents_all`: the bucket nodes cast).
-    cast: [bool; 2],
+    cast: [bool; 3],
     enabled: bool,
     // What the twins were last kept for: the feed's serial and the view.
     kept: Option<(u64, CasterView)>,
@@ -91,7 +93,7 @@ impl AgentCasterLayer {
         Self {
             pool: SlotPool::new(limit, spare_limit),
             twins: Vec::new(),
-            cast: [true; 2],
+            cast: [true; 3],
             enabled: true,
             kept: None,
             scratch: Vec::new(),
@@ -196,7 +198,7 @@ impl AgentCasterLayer {
             let twin = &self.twins[index];
             let stride = twin.kind.stride();
             let candidates = match twin.kind {
-                AgentKind::Walkers => &feed.candidates.walkers,
+                AgentKind::Walkers | AgentKind::Bicycles => &feed.candidates.walkers,
                 AgentKind::Cars => &feed.candidates.cars,
             }
             .get(usize::from(twin.key))

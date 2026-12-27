@@ -58,7 +58,8 @@ enum Op {
     FillParking,
     MoveIn,
     Border([f32; 2]),
-    Street(Vec<[f32; 2]>, RoadAttributes),
+    // Its points, lanes each way (none: a walkway) and attributes.
+    Street(Vec<[f32; 2]>, i32, RoadAttributes),
     Roundabout { at: [f32; 2], diameter_m: Option<f32> },
     Run(run::RunTo),
     Walk { seconds: f32 },
@@ -133,18 +134,20 @@ fn known(op: &Value, keys: &[&str]) -> Outcome<()> {
     Ok(())
 }
 
-// A street op's `type`: a built-in road type of one lane each way by its id; without one the plain
-// street of a scene (1.5 m sidewalks, 50 km/h).
-fn street_attributes(ty: Option<&Value>) -> Outcome<RoadAttributes> {
+// A street op's `type`: a built-in road type of one lane each way or the walkway by its id, as its
+// lanes each way and attributes; without one the plain street of a scene (1.5 m sidewalks, 50 km/h).
+fn street_type(ty: Option<&Value>) -> Outcome<(i32, RoadAttributes)> {
     let Some(ty) = ty else {
-        return Ok(RoadAttributes::DEFAULT);
+        return Ok((1, RoadAttributes::DEFAULT));
     };
     (BUILTIN_ROAD_TYPES.iter())
         .find(|builtin| ty.as_str() == Some(builtin.id))
         .and_then(|builtin| type_spec(&RoadType::from_builtin(builtin)).ok())
-        .filter(|spec| (spec.fwd_lanes, spec.bkw_lanes) == (1, 1))
-        .map(|spec| spec.attributes)
-        .ok_or_else(|| "op street: `type` is builtin:road_2l or builtin:gravel".into())
+        .filter(|spec| matches!((spec.fwd_lanes, spec.bkw_lanes), (1, 1) | (0, 0)))
+        .map(|spec| (i32::from(spec.fwd_lanes), spec.attributes))
+        .ok_or_else(|| {
+            "op street: `type` is builtin:road_2l, builtin:gravel or builtin:walkway".into()
+        })
 }
 
 fn parse(op: &Value) -> Outcome<Op> {
@@ -216,13 +219,13 @@ fn parse(op: &Value) -> Outcome<Op> {
         }
         "street" => {
             known(op, &["points", "type"])?;
-            let attributes = street_attributes(op.get("type"))?;
+            let (lanes, attributes) = street_type(op.get("type"))?;
             let points: Vec<[f32; 2]> = op
                 .get("points")
                 .and_then(|points| serde_json::from_value(points.clone()).ok())
                 .filter(|points: &Vec<[f32; 2]>| points.len() >= 2)
                 .ok_or("street expects \"points\": [[X, Z], [X, Z], ...], two or more")?;
-            Ok(Op::Street(points, attributes))
+            Ok(Op::Street(points, lanes, attributes))
         }
         "roundabout" => {
             known(op, &["at", "diameter"])?;
@@ -372,11 +375,12 @@ impl Stage<'_> {
                     }
                     self.report.push(json!({"op": "border", "node": node}));
                 }
-                Op::Street(points, attributes) => {
+                Op::Street(points, lanes, attributes) => {
                     let line: Vec<_> = (points.iter())
                         .map(|p| godot::prelude::Vector2::new(p[0], p[1]))
                         .collect();
-                    crate::nodes::sim::core::street_scene::add_road(self.core, &line, attributes)
+                    let scene = crate::nodes::sim::core::street_scene::add_typed_road;
+                    scene(self.core, &line, lanes, attributes)
                         .map_err(|why| format!("street {points:?}: {why}"))?;
                     self.report.push(json!({"op": "street", "points": points}));
                 }

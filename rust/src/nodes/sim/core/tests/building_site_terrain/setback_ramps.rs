@@ -92,7 +92,7 @@ struct Profile {
 }
 
 // A point's distance from a polygon: 0 inside. O(corners).
-pub(super) fn polygon_distance(p: Vector2, polygon: &[Vector2]) -> f32 {
+pub(in crate::nodes::sim::core::tests) fn polygon_distance(p: Vector2, polygon: &[Vector2]) -> f32 {
     let n = polygon.len();
     let mut inside = false;
     let mut nearest = f32::INFINITY;

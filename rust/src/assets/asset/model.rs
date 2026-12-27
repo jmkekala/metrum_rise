@@ -67,6 +67,10 @@ pub struct MeshPart {
     /// upright on the ground under its pivot. Its walls, box and hedge clearance stay the lot's.
     #[serde(default)]
     pub yard: bool,
+    /// The lamp of a yard prop that is one (`PARCEL-101`), as `[prop.yard]` states it: metres of
+    /// the model, before the part's scale. Its heads light the ground with the street lamps.
+    #[serde(default)]
+    pub lamp: Option<super::YardLamp>,
 }
 
 /// One opening in a mesh part that a vehicle drives into, or through when `through`.
@@ -96,6 +100,9 @@ pub struct Passage {
     #[serde(default)]
     pub through: bool,
 }
+
+// How far a lamp's head may stand outside its part's imported bounds, metres: the drafts' rounding.
+const LAMP_BOUNDS_TOLERANCE_M: f32 = 0.01;
 
 /// How far a passage's cut runs past its open ends, clearing the eaves the part's bounds hold.
 pub const PASSAGE_EAVES_MARGIN_M: f32 = 1.0;
@@ -132,6 +139,39 @@ impl MeshPart {
         plan
     }
 
+    /// The part's lamp at the part's scale (`PARCEL-101`); `None` for a part that lights nothing.
+    /// O(1).
+    pub fn yard_lamp(&self) -> Option<super::YardLamp> {
+        let scale = self.scale.max(0.001);
+        (self.lamp.filter(|_| self.yard)).map(|lamp| super::YardLamp {
+            height_m: lamp.height_m * scale,
+            offset_m: lamp.offset_m * scale,
+            count: lamp.count,
+        })
+    }
+
+    /// Refuses a lamp on a part that is no yard prop, one a yard prop may not state, and, once the
+    /// part's bounds are imported, a head outside them (`PARCEL-101`). O(heads).
+    pub(crate) fn check_lamp(&self) -> Result<(), String> {
+        let Some(lamp) = self.lamp else {
+            return Ok(());
+        };
+        let fail = |wrong: &str| Err(format!("mesh part '{}' {wrong}", self.name));
+        let Some(scaled) = self.yard_lamp() else {
+            return fail("lamp needs yard = true: only a prop of the lot lights the ground");
+        };
+        let size = (self.imported_bounds).map(|[lo, hi]| [0, 1, 2].map(|i| (hi[i] - lo[i]) * self.scale));
+        if let Some(wrong) = scaled.wrong(size.unwrap_or([super::yard_prop::YARD_PROP_MAX_M; 3])) {
+            return fail(wrong);
+        }
+        if let Some([lo, hi]) = self.imported_bounds
+            && !lamp.within(lo, hi, LAMP_BOUNDS_TOLERANCE_M)
+        {
+            return fail("lamp has a head outside the model's bounds");
+        }
+        Ok(())
+    }
+
     /// Creates a default-position building mesh part with one LOD0 mesh file.
     pub fn single_lod0(name: impl Into<String>, file: impl Into<String>) -> Self {
         Self {
@@ -149,6 +189,7 @@ impl MeshPart {
             passages: Vec::new(),
             footprint: Vec::new(),
             yard: false,
+            lamp: None,
         }
     }
 }
@@ -264,6 +305,15 @@ pub enum AnchorType {
     /// building's wall, `forward` out of the wall, named. A generated plot's recipe paves a path
     /// to it; walkers keep the main entrance, so it has no way of its own.
     ServiceDoor,
+    /// Where a helicopter touches down, on a deck of the building's own (`docs/vehicles.md`
+    /// "Medical flights"): the deck's middle at its height, `forward` and `length_m` the way
+    /// from there to the door people leave it by. Read by the helicopter's jobs only.
+    Helipad,
+    /// Where an ambulance stops to unload, inside the lot (`docs/vehicles.md` "Medical flights"):
+    /// the middle of the vehicle on the ground, `forward` the way its nose points. It drives in by
+    /// the driveway behind it and the patient goes in by the service door nearest its rear. Read by
+    /// the ambulance's jobs only.
+    AmbulanceBay,
 }
 
 /// Material for an authored building yard surface.
@@ -274,6 +324,14 @@ pub enum SiteSurfaceMaterial {
     Asphalt,
     /// Light hard surface, commonly used for authored walkways and service pads.
     Concrete,
+    /// Crushed rock: a placed site's asphalt where its street is gravel (`RENDER-107`,
+    /// `allocator/site/gravel.rs`). Derived there and never authored: no manifest names it.
+    #[serde(skip)]
+    Gravel,
+    /// A parking lot's asphalt (`docs/buildings.md` "Parking lot paving"). No manifest names it:
+    /// the game lays it where a parking lot's manifest says asphalt.
+    #[serde(skip)]
+    LotAsphalt,
 }
 
 /// The edge a site surface gets where it meets bare ground (`RENDER-83`): the generated stone
@@ -321,6 +379,18 @@ pub struct SiteSurface {
     pub setback: bool,
 }
 
+impl SiteSurfaceMaterial {
+    /// The edge a surface of the material gets unless one is authored (`RENDER-83`, decision
+    /// D1): a kerb round asphalt, a flush row round concrete, none round gravel.
+    pub(crate) fn default_edge(self) -> SiteSurfaceEdge {
+        match self {
+            Self::Asphalt | Self::LotAsphalt => SiteSurfaceEdge::Kerb,
+            Self::Concrete => SiteSurfaceEdge::Flush,
+            Self::Gravel => SiteSurfaceEdge::None,
+        }
+    }
+}
+
 impl SiteSurfaceEdge {
     /// The manifest's name of the kind: `kerb`, `flush` or `none`.
     pub fn name(self) -> &'static str {
@@ -338,13 +408,10 @@ impl SiteSurfaceEdge {
 const GENERATED_PAVING: SiteSurfaceMaterial = SiteSurfaceMaterial::Asphalt;
 
 impl SiteSurface {
-    /// The surface's edge: the authored one, else a kerb for asphalt and a flush row for
-    /// concrete (`RENDER-83`, decision D1).
+    /// The surface's edge: the authored one, else its material's
+    /// ([`SiteSurfaceMaterial::default_edge`]).
     pub fn edge_kind(&self) -> SiteSurfaceEdge {
-        self.edge.unwrap_or(match self.material {
-            SiteSurfaceMaterial::Asphalt => SiteSurfaceEdge::Kerb,
-            SiteSurfaceMaterial::Concrete => SiteSurfaceEdge::Flush,
-        })
+        self.edge.unwrap_or(self.material.default_edge())
     }
 
     /// A surface made by code rather than read from a manifest: a generated plot's paving
@@ -358,16 +425,12 @@ impl SiteSurface {
         vertices: Vec<[f32; 2]>,
         setback: bool,
     ) -> SiteSurface {
-        let edge = match class {
-            SiteSurfaceMaterial::Asphalt => SiteSurfaceEdge::Kerb,
-            SiteSurfaceMaterial::Concrete => SiteSurfaceEdge::Flush,
-        };
         SiteSurface {
             material: GENERATED_PAVING,
             name: name.to_owned(),
             _retired_y_m: IgnoredAny,
             vertices,
-            edge: Some(edge),
+            edge: Some(class.default_edge()),
             setback,
         }
     }
@@ -535,8 +598,21 @@ impl std::str::FromStr for AssetManifest {
     type Err = ManifestError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let manifest: Self = toml::from_str(s)?;
+        // `[windows]` is checked here and read where it is used (`AssetWindows`). Any other
+        // manifest parses straight from its text, so that errors name their line.
+        let mut table = toml::from_str::<toml::Table>(s)?;
+        let windows = super::windows::AssetWindows::take(&mut table)?;
+        let manifest: Self = match windows {
+            Some(_) => table.try_into()?,
+            None => toml::from_str(s)?,
+        };
         manifest.validate()?;
+        if windows.is_some() && manifest.building.is_none() {
+            return Err(ManifestError::Validation(format!(
+                "asset_id '{}': only a building has [windows]",
+                manifest.asset_id
+            )));
+        }
         Ok(manifest)
     }
 }

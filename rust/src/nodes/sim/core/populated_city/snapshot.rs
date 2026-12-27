@@ -330,23 +330,30 @@ fn warm_to_snapshot_boundary(city: &mut PopulatedCity, fixture: Fixture) {
 
 fn load_snapshot_from_path(residents: u32, path: &Path, fixture: Fixture) -> PopulatedCity {
     let (departures, clock) = read_departures(path, residents, fixture);
-    let mut core = SimCore {
-        benchmark_mode: true,
-        ..SimCore::new(WorldConfig::new(2048.0, 2048.0, 40.0, 10.0))
-    };
-    install_city_stock(&mut core);
-    core.load_game_internal(
+    let core = load_city_save(
         path.to_str()
             .expect("performance snapshot path must be UTF-8"),
-    )
-    .unwrap_or_else(|error| panic!("could not load populated-city snapshot: {error}"));
+    );
     assert_eq!(
         clock_columns((core.time.day_index, core.time.minute_of_day)),
         clock,
         "saved clock does not match the fixture boundary",
     );
-    core.time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
     PopulatedCity { core, departures }
+}
+
+/// The city of the save at `path`, at full speed, whichever build prepared it: two builds can
+/// so be compared on one city.
+pub(super) fn load_city_save(path: &str) -> SimCore {
+    let mut core = SimCore {
+        benchmark_mode: true,
+        ..SimCore::new(WorldConfig::new(2048.0, 2048.0, 40.0, 10.0))
+    };
+    install_city_stock(&mut core);
+    core.load_game_internal(path)
+        .unwrap_or_else(|error| panic!("could not load populated-city snapshot: {error}"));
+    core.time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
+    core
 }
 
 // The saved departures and clock columns, after checking the metadata against the fixture.

@@ -23,6 +23,7 @@ use super::{RoadRejection, SimCore};
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::network::graph::{RegionGraph, RegionGraphUndoDelta};
 use crate::simulation::network::roadbed::{RoadbedDelta, RoadbedScratch, RoadbedSystem};
+use crate::simulation::network::turning_circles::EndedCircle;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::water::WaterSystem;
 
@@ -91,7 +92,8 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
     /// scratch roadbed, and puts the graph back from a local checkpoint of `edges` and `nodes`,
     /// which must cover every record `apply` changes. `Ok` with that checkpoint, the edit's undo
     /// record, and the zoned land the closure's pieces and the `extra` footprints newly cover
-    /// (`ZONE-10`, [`RoadLandTake`]), when the closure compiles, covers no plotted reservation (a
+    /// (`ZONE-10`, [`RoadLandTake`]) with the buildings round every turning circle it ends
+    /// ([`RoadLandTake::with_rims`]), when the closure compiles, covers no plotted reservation (a
     /// field, an extraction area or an explicit site's lot) and steepens no profile past the 1:3
     /// maximum grade; nothing outside the graph has changed either way. O(local records +
     /// closure pieces * reservations in their bounds).
@@ -138,8 +140,12 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
             }
             Ok((take, inspect(self.graph, &delta)))
         });
+        let ended = EndedCircle::of_edit(&checkpoint, self.graph);
         self.graph.restore_undo_delta_local(&checkpoint);
-        tried.map(|(take, products)| (TriedGraphEdit { checkpoint, take }, products))
+        tried.map(|(take, products)| {
+            let take = take.with_rims(&self.land, self.graph, &ended);
+            (TriedGraphEdit { checkpoint, take }, products)
+        })
     }
 
     // What the pieces of a node-dirtying edit take (`ROAD-68` open questions 2 and 11 (c),

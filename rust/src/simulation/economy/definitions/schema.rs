@@ -80,6 +80,9 @@ pub(super) struct EconomyResource {
     /// Whether residents are seen visiting the stores that sell this service (`ECON-67`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) visits: bool,
+    /// A visible visit needs the household car, independent of who pays for the service.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) visits_by_car: bool,
 }
 
 /// A vehicle a resource may name as its only carrier; any other word fails the load.

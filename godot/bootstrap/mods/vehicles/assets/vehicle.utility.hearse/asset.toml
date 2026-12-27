@@ -47,6 +47,12 @@ weight = 3
 colour = [0.15, 0.16, 0.17]
 weight = 1
 
+[vehicle.closeup]
+file = "hearse_closeup.glb"
+albedo = "hearse_closeup_albedo.png"
+orm = "hearse_closeup_orm.png"
+emission = "hearse_closeup_emission.png"
+
 [[vehicle.wheels]]
 part = 1
 side = "left"

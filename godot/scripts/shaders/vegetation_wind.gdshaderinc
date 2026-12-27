@@ -5,8 +5,20 @@ uniform float tree_crossfade_end_m = 200.0;
 
 // Share of one tree drawn as its impostor. Measured to the main camera and not the rendering
 // one, so the shadow pass hands over the same tree at the same moment as the colour pass.
-float vegetation_crossfade(vec3 tree_origin, vec3 main_camera) {
-	return smoothstep(tree_crossfade_begin_m, tree_crossfade_end_m, distance(tree_origin, main_camera));
+// `reach` is the tree's share of the distances (vegetation_small_tree_reach).
+float vegetation_crossfade(vec3 tree_origin, vec3 main_camera, float reach) {
+	return smoothstep(tree_crossfade_begin_m, tree_crossfade_end_m,
+		distance(tree_origin, main_camera) / reach);
+}
+
+// Share of the handover distances a tree keeps, by its placement scale: a sapling of 4 m covers at
+// 70 m the pixels a grown tree does at 200 m, so it becomes its impostor there. Trees of the upper
+// storey, whose scales start at this one, keep the distances whole. The impostors of a patch are
+// submitted from SMALL_TREE_REACH_MIN of the handover (vegetation_product.rs, the same number).
+const float SMALL_TREE_FULL_SCALE = 0.66;
+const float SMALL_TREE_REACH_MIN = 0.4;
+float vegetation_small_tree_reach(float tree_scale) {
+	return clamp(tree_scale / SMALL_TREE_FULL_SCALE, SMALL_TREE_REACH_MIN, 1.0);
 }
 
 // Whether this vertex is drawn for a shadow map. Only the colour pass renders from the main
@@ -19,6 +31,16 @@ bool vegetation_shadow_pass(vec3 camera, vec3 main_camera) {
 // share. Interleaved gradient noise spreads the threshold evenly over small pixel blocks.
 float vegetation_dither_threshold(vec2 pixel) {
 	return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+}
+
+// The pixel a fragment takes its dither threshold from. With a temporal upscaler the engine moves
+// the projection by part of a pixel each frame (PROJECTION_MATRIX[2].xy, in clip units); the
+// pattern moves with it, so the upscaler averages a handover to its share. A pattern fixed to the
+// screen gave it the same holes every frame, and a tree handing over against the sky showed them as
+// a grid. Without the movement the pattern stays put. All passes of a frame share the projection.
+vec2 vegetation_dither_pixel(vec2 pixel, mat4 projection, vec2 viewport_size) {
+	vec2 moved = projection[2].xy * viewport_size;
+	return pixel + floor(64.0 * fract(moved * vec2(13.731, 17.317) + 0.5));
 }
 
 // Whether one pixel of one representation survives the handover. The branched level keeps the
@@ -84,6 +106,7 @@ vec3 vegetation_caster_setback(vec3 vertex, vec3 tree_origin, float tree_scale, 
 }
 
 #include "res://scripts/shaders/weather_wind.gdshaderinc"
+#include "res://scripts/shaders/grass_wind.gdshaderinc"
 
 // World XZ direction of the sway's travelling wave. Fixed: turning it with the weather would
 // swing every phase across a forest at once. Trees bend along weather_wind_direction.
@@ -261,6 +284,40 @@ vec3 vegetation_wind_offset(vec2 instance_xz, float weight, float clock, float d
 	return vec3(offset.x, 0.0, offset.y);
 }
 
+// The forest floor's upright plants (VEG-47; the lakeshore's reeds, sedge, meadowsweet, gale and
+// willow) bend as the grass at their root does: the tip angle grass_wind_lean gives there, taken
+// by a point in proportion to its height on the plant, as a blade's point takes it by its share
+// of the blade, so the base stays still and the tips move. Returns the world offset of a point
+// `y_m` above the root of a plant `height_m` tall. Only the root participates, so the plant
+// bends whole. Gated as the trees' sway is (vegetation_wind_visibility) by the tip's fair-weather
+// lean, FLOOR_WIND_TIP_LEAN of the plant's height, so distant reeds hold still instead of
+// flipping pixels. A helicopter's wind (rotor_wind.gdshaderinc) is far stronger and passes the gate.
+// O(1) per vertex: one gust lookup and four sines.
+const float FLOOR_WIND_TIP_LEAN = 0.2;
+
+vec3 floor_wind_bend(vec3 root, float y_m, float height_m, float distance_m, vec2 viewport) {
+	if (height_m <= 0.0 || y_m <= 0.0) {
+		return vec3(0.0);
+	}
+	float visible = vegetation_wind_visibility(distance_m, viewport, FLOOR_WIND_TIP_LEAN * height_m);
+	if (visible <= 0.0 && rotor_wind.w <= 0.0) {
+		return vec3(0.0);
+	}
+	float wave;
+	float lean = min(grass_wind_lean(root.xz, wave), 1.15) * visible;
+	vec2 downwind = vegetation_wind_direction();
+	if (rotor_wind.w > 0.0) {
+		vec2 wash = rotor_wind_at(root);
+		vec2 pushed = rotor_wind_lean(downwind * lean, wash, root);
+		lean = length(pushed);
+		downwind = pushed / max(lean, 0.0001);
+	}
+	float bend = lean * min(y_m / height_m, 1.0);
+	return vec3(downwind.x * sin(bend) * y_m, (cos(bend) - 1.0) * y_m, downwind.y * sin(bend) * y_m);
+}
+
+#include "res://scripts/shaders/foliage_colour.gdshaderinc"
+
 // Transmission tint for light passing through a leaf, not reflecting off it.
 uniform vec3 foliage_backlight : source_color = vec3(0.080, 0.150, 0.040);
 
@@ -268,8 +325,8 @@ uniform vec3 foliage_backlight : source_color = vec3(0.080, 0.150, 0.040);
 // would cost draw calls on a scatter that is already draw-call bound, so the authored
 // palette's green bias is the discriminator: every foliage colour has g well above r,
 // every bark and rock colour does not. No per-vertex tag and no extra attribute.
-vec3 vegetation_backlight(vec3 albedo) {
-	return foliage_backlight * smoothstep(0.0, 0.05, albedo.g - albedo.r);
+vec3 vegetation_backlight(vec3 leaf_albedo) {
+	return foliage_backlight * smoothstep(0.0, 0.05, leaf_albedo.g - leaf_albedo.r);
 }
 
 // Leaves a gust turns over show their paler undersides, so a strong wind's gusts roll across a

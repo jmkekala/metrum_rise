@@ -5,9 +5,10 @@
 mod lanes;
 pub(super) use lanes::{place_lanes_at_saved_ids, restore_lane_references};
 
-use crate::simulation::economy::agents::tick::{CROSSING_GAVE_UP, NO_JOIN_HOLD};
 use crate::config::DEFAULT_URBAN_ROAD_SPEED_MS;
 use crate::simulation::buildings::allocator::BuildingAllocator;
+use crate::simulation::economy::agents::tick::{CROSSING_GAVE_UP, NO_JOIN_HOLD};
+use crate::simulation::economy::agents::walker_gait::loaded_pedestrian_type;
 use crate::simulation::economy::definitions::EducationTier;
 use crate::simulation::economy::agents::{
     ACCESS_FREIGHT_BORDER_DESTINATION, ACCESS_IMMIGRATION_ORIGIN, ACCESS_PLAN_VALID,
@@ -66,6 +67,7 @@ pub(super) struct LoadedAgentRecord {
     pub activity: u8,
     pub transit: u8,
     pub transit_mode: u8,
+    pub cycling: bool,
     pub happiness: f32,
     pub journey_start_time: f32,
     pub schedule_seed: u32,
@@ -86,6 +88,10 @@ pub(super) struct LoadedAgentRecord {
     pub pedestrian_type: u8,
     pub walk_phase: f32,
 }
+
+// Set in the saved transit mode of a trip on foot taken by bicycle (`ROAD-153`). Saves from
+// before cycling never have it: everyone in them walks.
+const CYCLING_MODE_BIT: u8 = 2;
 
 pub(super) fn save_agents(
     tx: &Transaction,
@@ -158,7 +164,14 @@ pub(super) fn save_agents(
             agents.pos_y[i],
             i64::from(agents.activity[i]),
             i64::from(agents.transit[i]),
-            i64::from(agents.transit_mode[i]),
+            i64::from(
+                agents.transit_mode[i]
+                    | if agents.cycling[i] {
+                        CYCLING_MODE_BIT
+                    } else {
+                        0
+                    }
+            ),
             agents.happiness[i],
             agents.journey_start_time[i],
             i64::from(agents.schedule_seed[i]),
@@ -298,7 +311,8 @@ pub(super) fn load_agents(
                     pos_y: row.get(23)?,
                     activity: i64_to_u8(row.get(24)?)?,
                     transit: i64_to_u8(row.get(25)?)?,
-                    transit_mode: i64_to_u8(row.get(26)?)?,
+                    transit_mode: i64_to_u8(row.get(26)?)? & !CYCLING_MODE_BIT,
+                    cycling: i64_to_u8(row.get(26)?)? == MODE_WALK | CYCLING_MODE_BIT,
                     happiness: row.get(27)?,
                     journey_start_time: row.get(28)?,
                     schedule_seed: i64_to_u32(row.get(29)?)?,
@@ -316,7 +330,7 @@ pub(super) fn load_agents(
                     vehicle_type: i64_to_u8(row.get(40)?)?,
                     current_path_index: i64_to_usize(row.get(41)?)?,
                     current_path: car_paths.remove(&aid).unwrap_or_default(),
-                    pedestrian_type: 0,
+                    pedestrian_type: loaded_pedestrian_type(i64_to_u32(row.get(29)?)?),
                     walk_phase: 0.0,
                 },
             );
@@ -436,6 +450,7 @@ pub(super) fn push_loaded_agent(agents: &mut AgentSystem, rec: LoadedAgentRecord
         parking_trip: rec.parking_trip,
         vehicle_type: rec.vehicle_type,
         pedestrian_type: rec.pedestrian_type,
+        cycling: rec.cycling,
         walk_phase: rec.walk_phase,
         // Legacy saves lack these counters; current-format rows restore them after insertion.
         job_lock_until_day: 0,

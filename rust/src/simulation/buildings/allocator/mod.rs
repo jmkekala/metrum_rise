@@ -17,6 +17,7 @@ mod parcel_land;
 mod placement;
 mod production_changes;
 mod reseat;
+mod rim;
 mod site;
 pub(crate) mod site_source;
 pub(crate) mod walk_ways;
@@ -37,6 +38,7 @@ pub(crate) use entrance::{
 pub(crate) use index::SavedVacancyOrder;
 pub use parcel_land::{LandId, LandKind};
 pub(crate) use parcel_land::placed_need;
+pub(crate) use rim::RimEnd;
 #[allow(unused_imports)]
 pub(crate) use placement::{
     ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot, generated_plot_stands,
@@ -94,7 +96,7 @@ use crate::simulation::network::types::VehicleFrontageAccess;
 use crate::simulation::work_area::profile_kind_uses_explicit_work_area;
 use crate::simulation::zoning::{ZoneType};
 use godot::prelude::Vector2;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 /// Shipped baseline private-use families supported by the live zoning-driven runtime.
 pub(crate) const BASELINE_PRIVATE_ZONES: [ZoneType; 3] = [
@@ -742,8 +744,6 @@ pub struct BuildingAllocator {
     /// Log landings whose pile may look different since the last snapshot (`ECON-82`,
     /// `log_piles.rs`). Derived, never saved.
     pub(crate) changed_piles: Vec<Handle<Building>>,
-    /// Recent in-place level changes, read by the renderer to animate the replacement.
-    pub(crate) level_changes: LevelChangeLog,
     /// Maximum half-diagonal of placed lots in zoning cells, rebuilt with [`Self::building_chunks`].
     pub(crate) max_lot_radius_cells: f32,
     /// Indexed buildings whose lot radius equals [`Self::max_lot_radius_cells`] (`SIM-02-K`).
@@ -777,6 +777,9 @@ pub struct BuildingAllocator {
     /// building, in its parts' order, by handle bits: read with the lot's paving edges
     /// (`lot_edges.rs`), for drawing only, never saved.
     pub(crate) yard_part_ground: HashMap<u64, Box<[f32]>>,
+    /// The buildings with yard prop parts finished or deserted since the paving edges' last pass,
+    /// whose lamps come on or go out (`PARCEL-101`); for drawing only, never saved.
+    pub(crate) yard_lamp_changes: Vec<Handle<Building>>,
     /// Revision bumped whenever derived building entrance/access data changes.
     pub(crate) entrance_ref_revision: u64,
     /// Derived building entrance/access cache keyed by building index.
@@ -860,41 +863,6 @@ pub(crate) struct EconomyProfileBinding {
     pub runtime_id: u16,
     /// True when the asset referenced an economy profile that the live runtime cannot execute.
     pub economy_broken: bool,
-}
-
-/// Bounded record of in-place level changes for presentation only.
-///
-/// Keys are `(parcel_id, build_generation)`, which a level change keeps. Readers remember the
-/// running total they last saw; only the newest [`Self::CAPACITY`] keys are retained, so a
-/// headless run without a reader stays bounded and a reader that falls far behind merely skips
-/// animations. Never saved.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct LevelChangeLog {
-    keys: VecDeque<(u64, u32)>,
-    total: u64,
-}
-
-impl LevelChangeLog {
-    const CAPACITY: usize = 4096;
-
-    pub(crate) fn record(&mut self, key: (u64, u32)) {
-        if self.keys.len() == Self::CAPACITY {
-            self.keys.pop_front();
-        }
-        self.keys.push_back(key);
-        self.total += 1;
-    }
-
-    /// Returns the running total and the retained keys recorded after `seen`. O(new keys).
-    pub(crate) fn since(&self, seen: u64) -> (u64, impl Iterator<Item = &(u64, u32)>) {
-        let new = self.total.saturating_sub(seen).min(self.keys.len() as u64) as usize;
-        (self.total, self.keys.iter().skip(self.keys.len() - new))
-    }
-
-    // The total stays monotonic so a reader never mistakes later changes for seen ones.
-    fn clear(&mut self) {
-        self.keys.clear();
-    }
 }
 
 impl Building {
@@ -1274,7 +1242,6 @@ impl BuildingAllocator {
             last_city_input_day: CityInputDay::default(),
             pending_yards: Vec::new(),
             changed_piles: Vec::new(),
-            level_changes: LevelChangeLog::default(),
             max_lot_radius_cells: 0.0,
             max_lot_radius_count: 0,
             explicit_cell_sites: Vec::new(),
@@ -1290,6 +1257,7 @@ impl BuildingAllocator {
             production_changes: Default::default(),
             building_visual_revision: 0,
             yard_part_ground: HashMap::new(),
+            yard_lamp_changes: Vec::new(),
             entrance_ref_revision: 0,
             entrances: Vec::new(),
             walk_ways: Default::default(),
@@ -1503,6 +1471,7 @@ impl BuildingAllocator {
         building.construction_total_hours = 0;
         self.parking_site_changes
             .push(self.building_handles.handle(building_idx));
+        self.note_yard_lamps(building_idx);
         let building = &self.buildings[building_idx];
         debug_log!(
             "economy",
@@ -1522,6 +1491,15 @@ impl BuildingAllocator {
         }
     }
 
+    // Journals a building whose lot's lamps come on or go out without a site change (finished,
+    // deserted; `PARCEL-101`), when it holds yard prop parts. O(1).
+    fn note_yard_lamps(&mut self, building_idx: usize) {
+        let handle = self.building_handles.handle(building_idx);
+        if self.yard_part_ground.contains_key(&handle.to_bits()) {
+            self.yard_lamp_changes.push(handle);
+        }
+    }
+
     /// Completes every construction site at once and rebuilds the indices, for fixtures that
     /// need a finished city; their lots wait in the parking journal, as one completion's do.
     /// O(B).
@@ -1533,8 +1511,9 @@ impl BuildingAllocator {
                 if let Some(zone_idx) = baseline_private_zone_slot(building.zone_type) {
                     self.dirty_zones[zone_idx] = true;
                 }
-                self.parking_site_changes
-                    .push(self.building_handles.handle(idx));
+                let handle = self.building_handles.handle(idx);
+                self.parking_site_changes.push(handle);
+                self.yard_lamp_changes.push(handle);
             }
         }
         self.pending_construction.clear();
@@ -1566,7 +1545,7 @@ impl BuildingAllocator {
         self.removal_requests.clear();
         self.pending_yards.clear();
         self.changed_piles.clear();
-        self.level_changes.clear();
+        self.yard_lamp_changes.clear();
         self.building_sites.clear();
         self.freight_gates.clear();
         self.site_cells.clear();

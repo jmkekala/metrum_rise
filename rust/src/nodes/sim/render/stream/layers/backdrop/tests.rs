@@ -278,15 +278,15 @@ fn bytes_follow_the_plans_table() {
     // The shipped 18,432 m map and the 59,904 m test map: 8 m cells, 512 m patches.
     let shipped = Layout::new([36, 36], 64, [2305, 2305]).unwrap();
     let large = Layout::new([117, 117], 64, [14_977, 14_977]).unwrap();
-    assert_eq!(shipped.height_side(), 129);
+    assert_eq!(shipped.height_side(), 257);
     assert_eq!(shipped.cover_side(), 257);
-    assert_eq!(shipped.channel_bytes(Channel::Height), 66_564);
+    assert_eq!(shipped.channel_bytes(Channel::Height), 264_196);
     assert_eq!(shipped.channel_bytes(Channel::Cover), 66_049);
-    assert_eq!(shipped.block_bytes(), 199_177);
+    assert_eq!(shipped.block_bytes(), 594_441);
     assert_eq!(shipped.block_count(), 9);
-    assert_eq!(shipped.block_count() * shipped.block_bytes(), 1_792_593);
+    assert_eq!(shipped.block_count() * shipped.block_bytes(), 5_349_969);
     assert_eq!(large.block_count(), 64);
-    assert_eq!(large.block_count() * large.block_bytes(), 12_747_328);
+    assert_eq!(large.block_count() * large.block_bytes(), 38_044_224);
     // A built product holds exactly its blocks' bytes.
     let product = product(&terrain(), &lakes([1.0, 1.0]));
     assert_eq!(

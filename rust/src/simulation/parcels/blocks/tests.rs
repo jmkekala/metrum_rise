@@ -14,6 +14,7 @@ use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::network::roadbed::fixtures::{finalize, point, road_edge};
 use crate::simulation::network::types::NodeType;
 
+mod circles;
 mod city;
 mod closed;
 mod holes;
@@ -23,6 +24,7 @@ pub(in crate::simulation::parcels) mod reach;
 mod split;
 mod store;
 mod thin;
+mod wedges;
 mod zoned;
 mod zoned_window;
 
@@ -149,8 +151,8 @@ pub(super) fn check(blocks: &RoadBlocks) {
         for (side, got) in normal.sides().iter().enumerate() {
             let given = input.sides[side];
             assert_eq!(
-                (got.start_key, got.end_key, got.dead_end),
-                (given.start_key, given.end_key, given.dead_end),
+                (got.start_key, got.end_key, got.dead_end, got.rim),
+                (given.start_key, given.end_key, given.dead_end, given.rim),
                 "sides are in the normal form's order"
             );
         }
@@ -215,7 +217,10 @@ pub(super) fn record_products(blocks: &RoadBlocks) {
     let Some(file) = file else {
         return;
     };
+    // a side without a rim is written as it was before sides had one, so records of the two
+    // compare (`ROAD-149`)
     let hash = |text: &str| {
+        let text = text.replace(", rim: None", "");
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         text.hash(&mut hasher);
         hasher.finish()
@@ -237,14 +242,15 @@ pub(super) fn record_products(blocks: &RoadBlocks) {
         if full {
             let input = &block.input;
             let kinds: Vec<u8> = input.edge_kind.iter().map(|&kind| kind as u8).collect();
-            lines.push_str(&format!(
+            let line = format!(
                 "F {name} | {:?} | {at:?} | {:016x} | {:?} | {kinds:?} | {:?} | {:?}\n",
                 block.land,
                 input.key,
                 world_outline(block),
                 input.edge_side,
                 input.sides
-            ));
+            );
+            lines.push_str(&line.replace(", rim: None", ""));
         }
     }
     for defect in &blocks.defects {

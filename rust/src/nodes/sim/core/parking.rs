@@ -4,6 +4,7 @@
 
 use super::SimCore;
 use crate::assets::AnchorType;
+use crate::simulation::buildings::allocator::RimEnd;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::network::types::EdgeClass;
 use crate::simulation::parking::validation::is_combination_class;
@@ -73,6 +74,14 @@ impl SimCore {
         let mut buildings = Vec::new();
         for &edge in edges {
             if let Some(record) = self.region_graph.get_edge(edge) {
+                // The lots round a turning circle at one of its ends (`ROAD-149`) lie along the
+                // disc, farther out than any beside the road.
+                for rim in RimEnd::ends(&self.region_graph, record) {
+                    let reach = godot::prelude::Vector2::splat(rim.reach_m() + 8.0);
+                    let (min, max) = (rim.centre - reach, rim.centre + reach);
+                    (self.allocator.site_cells)
+                        .visit([min.x, min.y, max.x, max.y], |i| buildings.push(i));
+                }
                 for pair in record.physical_geometry.windows(2) {
                     self.allocator.site_cells.visit(
                         [
@@ -794,7 +803,13 @@ impl SimCore {
             buildings
                 .into_par_iter()
                 .map(|building| {
-                    let (lines, chunk) = self.parking.paint_lines(building);
+                    // No line is painted on gravel (`RENDER-107`). O(surface corners) a place.
+                    let site = (self.allocator.building_handles)
+                        .resolve(Handle::from_bits(building))
+                        .and_then(|index| self.allocator.building_sites.get(index));
+                    let (lines, chunk) = self.parking.paint_lines(building, |[x, z]| {
+                        !site.is_some_and(|s| s.gravel_at(godot::prelude::Vector2::new(x, z)))
+                    });
                     let mut rows = Vec::with_capacity(lines.len() * paint::STRIDE);
                     if let Some(([x, z], reach)) = paint::gather_square(&lines) {
                         self.with_graded_surface(|surface, scratch| {

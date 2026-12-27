@@ -31,6 +31,7 @@ fn case(built: bool) -> (RoadBlock, BlockZoning) {
                 start_key: s[0].as_u64().unwrap(),
                 end_key: s[1].as_u64().unwrap(),
                 dead_end: s[2].as_bool().unwrap(),
+                rim: None,
             })
             .collect(),
         built: (list("built").iter())

@@ -8,7 +8,7 @@
 use super::{Edge, RegionGraph};
 use crate::config;
 use crate::simulation::network::road_types::RoadAttributes;
-use crate::simulation::network::roadbed::{EdgeEnd, Level};
+use crate::simulation::network::roadbed::{CURB_BAND_WIDTH_M, EdgeEnd, Level};
 use crate::simulation::network::types::{
     EdgeClass, NodeType, TransitFlags, TransitType, VehicleFrontageAccess,
 };
@@ -130,10 +130,44 @@ pub const SIDEWALK_WIDTH_MAX_M: f32 = 4.0;
 /// Spacing of legal sidewalk widths in metres.
 pub const SIDEWALK_WIDTH_STEP_M: f32 = 0.5;
 
+/// Smallest width of a walkway or sidewalk (kerb included) that can be split between walking and
+/// cycling, in metres (`ROAD-153`): 1.5 m for walking and 2 m for cycling both ways.
+pub const CYCLING_MIN_WIDTH_M: f32 = 3.5;
+/// The refusal key of cycling on a narrower path.
+pub const CYCLING_NEEDS_WIDTH: &str = "cycling_needs_width";
+// The narrowest and widest cycling half of a split path.
+const CYCLE_HALF_MIN_M: f32 = 2.0;
+const CYCLE_HALF_MAX_M: f32 = 2.5;
+
+/// Width of the cycling half of a split walkway or sidewalk `width_m` wide, a sidewalk's kerb
+/// included (`ROAD-153`): half of it, held to 2-2.5 m, so at least 1.5 m is left for walking.
+/// `O(1)`.
+pub fn cycle_half_width_m(width_m: f32) -> f32 {
+    (width_m * 0.5).clamp(CYCLE_HALF_MIN_M, CYCLE_HALF_MAX_M)
+}
+
+/// The cycling half of a split walkway or sidewalk (`ROAD-153`), in the edge's forward frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CycleHalf {
+    /// Signed lateral offset of the line between walking and cycling, in metres.
+    pub(crate) line_m: f32,
+    /// Which way from the line cycling lies: 1 towards the right (positive lateral), -1 left.
+    pub(crate) towards: f32,
+    /// Width of the ridden surface, a sidewalk's kerb not counted, in metres.
+    pub(crate) width_m: f32,
+}
+
 /// Per-side sidewalk widths in the edge's forward frame, stored as two exact half-metre
 /// steps above the minimum. Absent sides retain the default; presence is `SidewalkSides`'s.
+///
+/// The two top bits say what is split between walking and cycling (`ROAD-153`,
+/// [`Self::cycling`]): on a car road the left and right sidewalk, on a walkway the side its
+/// cycling half lies on (at most one).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SidewalkWidths(u8);
+
+// Where the two cycling bits start, above two three-bit widths.
+const CYCLING_SHIFT: u8 = 6;
 
 impl SidewalkWidths {
     /// Legacy and new-part widths: 1.5 m on each side.
@@ -162,9 +196,68 @@ impl SidewalkWidths {
 
     /// Removes dimensions on absent sides, which always carry the default width. O(1).
     pub(crate) fn for_sides(self, sides: SidewalkSides) -> Self {
-        let left = if sides.left() { 7 } else { 0 };
-        let right = if sides.right() { 7 << 3 } else { 0 };
+        let left = if sides.left() {
+            7 | 1 << CYCLING_SHIFT
+        } else {
+            0
+        };
+        let right = if sides.right() {
+            7 << 3 | 2 << CYCLING_SHIFT
+        } else {
+            0
+        };
         Self(self.0 & (left | right))
+    }
+
+    /// What a walkway stores: the side its cycling half lies on, without sidewalk widths. O(1).
+    pub(crate) fn for_walkway(self) -> Self {
+        Self(self.0 & 3 << CYCLING_SHIFT)
+    }
+
+    /// The sides split between walking and cycling (`ROAD-153`): a car road's sidewalks, or the
+    /// side of a walkway its cycling half lies on; none on a walking-only path. O(1).
+    pub fn cycling(self) -> SidewalkSides {
+        SidewalkSides(self.0 >> CYCLING_SHIFT)
+    }
+
+    /// These widths with cycling on `sides` alone. O(1).
+    pub fn with_cycling(self, sides: SidewalkSides) -> Self {
+        Self(self.0 & !(3 << CYCLING_SHIFT) | sides.0 << CYCLING_SHIFT)
+    }
+
+    /// Whether the cycling sides may be built: on a walkway (`walkway_m` its width) at most one,
+    /// on a car road only sidewalks it has, and nowhere narrower than [`CYCLING_MIN_WIDTH_M`]
+    /// ([`CYCLING_NEEDS_WIDTH`]). Strokes, in-place edits and loads share it. O(1).
+    pub(crate) fn validate_cycling(
+        self,
+        walkway_m: Option<f32>,
+        sidewalks: SidewalkSides,
+    ) -> Result<(), &'static str> {
+        let cycling = self.cycling();
+        if !cycling.any() {
+            return Ok(());
+        }
+        if let Some(width_m) = walkway_m {
+            return if cycling.both() {
+                Err("cycling_side_invalid")
+            } else if width_m < CYCLING_MIN_WIDTH_M {
+                Err(CYCLING_NEEDS_WIDTH)
+            } else {
+                Ok(())
+            };
+        }
+        for positive in [false, true] {
+            if !cycling.on_lateral(positive) {
+                continue;
+            }
+            if !sidewalks.on_lateral(positive) {
+                return Err("cycling_needs_sidewalk");
+            }
+            if self.on_lateral(positive) < CYCLING_MIN_WIDTH_M {
+                return Err(CYCLING_NEEDS_WIDTH);
+            }
+        }
+        Ok(())
     }
 
     /// The larger stored width, for symmetric envelopes that use a default margin
@@ -186,7 +279,9 @@ impl SidewalkWidths {
 
     /// The widths in the opposite forward frame. O(1).
     pub fn reversed(self) -> Self {
-        Self((self.0 >> 3) | ((self.0 & 7) << 3))
+        let cycling = self.cycling();
+        Self((self.0 >> 3 & 7) | ((self.0 & 7) << 3))
+            .with_cycling(SidewalkSides::of_ends(cycling.right(), cycling.left()))
     }
 }
 
@@ -788,13 +883,67 @@ impl Edge {
             return if self.sidewalks.any() {
                 Err("sidewalks_without_car_road")
             } else {
-                Ok(())
+                self.sidewalk_widths
+                    .validate_cycling(Some(self.width), SidewalkSides::NONE)
             };
         }
         if (self.allowed_types & TransitFlags::FOOT != 0) != self.sidewalks.any() {
             return Err("sidewalk_flag_mismatch");
         }
-        Ok(())
+        self.sidewalk_widths.validate_cycling(None, self.sidewalks)
+    }
+
+    /// The cycling half (`ROAD-153`) of this walkway, or of a car road's sidewalk on the
+    /// `positive_lateral` side; `None` without cycling there. A walkway ignores
+    /// `positive_lateral`. On a sidewalk it is the half by the carriageway. `O(1)`,
+    /// allocation-free.
+    pub(crate) fn cycle_half(&self, positive_lateral: bool) -> Option<CycleHalf> {
+        let cycling = self.sidewalk_widths.cycling();
+        if !cycling.any() {
+            return None;
+        }
+        if self.primary_type == TransitType::Foot {
+            let towards = if cycling.right() { 1.0 } else { -1.0 };
+            let width_m = cycle_half_width_m(self.width);
+            return Some(CycleHalf {
+                line_m: towards * (self.width * 0.5 - width_m),
+                towards,
+                width_m,
+            });
+        }
+        if !cycling.on_lateral(positive_lateral) {
+            return None;
+        }
+        let (side, outwards) = if positive_lateral {
+            (-1, 1.0)
+        } else {
+            (1, -1.0)
+        };
+        let width_m = cycle_half_width_m(self.sidewalk_widths.on_lateral(positive_lateral));
+        // The line is measured outwards from the carriageway, on whichever side it runs.
+        let kerb_m = self.frontage_half_width_m(side);
+        Some(CycleHalf {
+            line_m: outwards * (kerb_m + width_m),
+            towards: -outwards,
+            width_m: width_m - CURB_BAND_WIDTH_M,
+        })
+    }
+
+    /// The signed lateral offset of the middle of the cycling part (`cycling`) or the walking part
+    /// beside [`Self::cycle_half`], in metres of the edge's forward frame; `None` without cycling
+    /// there. `O(1)`.
+    pub(crate) fn split_middle_m(&self, positive_lateral: bool, cycling: bool) -> Option<f32> {
+        let half = self.cycle_half(positive_lateral)?;
+        if cycling {
+            return Some(half.line_m + half.towards * half.width_m * 0.5);
+        }
+        let whole_m = if self.primary_type == TransitType::Foot {
+            self.width
+        } else {
+            self.sidewalk_widths.on_lateral(positive_lateral)
+        };
+        let walking_m = whole_m - cycle_half_width_m(whole_m);
+        Some(half.line_m - half.towards * walking_m * 0.5)
     }
 
     /// The sides of this edge with a sidewalk (`ROAD-107`): the stored mask on a walked road,
@@ -1007,6 +1156,8 @@ impl RegionGraph {
         if edge.primary_type == TransitType::Road {
             edge.set_sidewalks(attributes.sidewalks);
             edge.sidewalk_widths = attributes.sidewalk_widths.for_sides(attributes.sidewalks);
+        } else {
+            edge.sidewalk_widths = attributes.sidewalk_widths.for_walkway();
         }
         edge.no_building_spawn = !attributes.zoning;
         edge.no_street_lights = !attributes.street_lights;
@@ -1021,6 +1172,63 @@ impl RegionGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // `ROAD-153`: the cycling sides travel with the widths, mirrored with them and dropped with
+    // their sidewalk; the halves lie inside the path, by the carriageway on a road.
+    #[test]
+    fn cycling_follows_its_side() {
+        let widths = SidewalkWidths::new(4.0, 3.5).unwrap();
+        let split = widths.with_cycling(SidewalkSides::LEFT);
+        assert_eq!(
+            (split.on_lateral(false), split.on_lateral(true)),
+            (4.0, 3.5)
+        );
+        assert_eq!(split.cycling(), SidewalkSides::LEFT);
+        assert_eq!(
+            split.reversed(),
+            SidewalkWidths::new(3.5, 4.0)
+                .unwrap()
+                .with_cycling(SidewalkSides::RIGHT)
+        );
+        assert_eq!(
+            split.for_sides(SidewalkSides::RIGHT).cycling(),
+            SidewalkSides::NONE
+        );
+        assert_eq!(split.for_walkway().cycling(), SidewalkSides::LEFT);
+        assert_eq!(split.for_walkway().widest_m(), SIDEWALK_WIDTH_MIN_M);
+        assert_eq!(
+            split.validate_cycling(None, SidewalkSides::RIGHT),
+            Err("cycling_needs_sidewalk")
+        );
+        assert_eq!(
+            split.validate_cycling(Some(3.0), SidewalkSides::NONE),
+            Err(CYCLING_NEEDS_WIDTH)
+        );
+
+        let road = Edge {
+            primary_type: TransitType::Road,
+            allowed_types: TransitFlags::CAR | TransitFlags::FOOT,
+            width: 7.0,
+            fwd_lanes: 1,
+            bkw_lanes: 1,
+            sidewalks: SidewalkSides::BOTH,
+            sidewalk_widths: split,
+            ..Default::default()
+        };
+        assert_eq!(road.cycle_half(true), None);
+        let half = road.cycle_half(false).unwrap();
+        assert_eq!((half.line_m, half.towards), (-5.5, 1.0));
+        assert!((half.width_m - 1.85).abs() < 1e-6);
+        let path = Edge {
+            primary_type: TransitType::Foot,
+            allowed_types: TransitFlags::FOOT,
+            width: 3.5,
+            sidewalk_widths: SidewalkWidths::DEFAULT.with_cycling(SidewalkSides::RIGHT),
+            ..Default::default()
+        };
+        let half = path.cycle_half(false).unwrap();
+        assert_eq!((half.line_m, half.towards, half.width_m), (-0.25, 1.0, 2.0));
+    }
 
     #[test]
     fn median_validation_refuses_one_way_footpaths_and_invalid_dimensions() {

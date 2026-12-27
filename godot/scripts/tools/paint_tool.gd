@@ -6,7 +6,8 @@
 ## recolours a parcel within its cut) and Block (a click inside a block zones the unzoned curb
 ## nearest it, round F7). While Ctrl is held the Street control acts as Block (`control_in_force`):
 ## its hover and press are the Block's; a gesture keeps the control it was pressed with, so Ctrl
-## going down or up mid-drag changes nothing. Ctrl+Z and Ctrl+Shift+Z stay the undo's and redo's.
+## going down or up mid-drag changes nothing. macOS reports a Ctrl+click as the right button, so
+## there a right press with Ctrl held is the tool's press (`_is_tool_press`). Ctrl+Z and Ctrl+Shift+Z stay the undo's and redo's.
 ## The value is a code of `paint_values` (0 erase, 1 to 9 the land uses, 10 keep empty). Every
 ## pointer move goes to Rust, which answers with the stretch, its curb line and whether the
 ## release would write (`SimulationNode.paint_begin`); the release commits it as one undo step. Escape, right-click, a change of control or value, a
@@ -48,6 +49,8 @@
 ## hover_world_surface(), intersect_world_surface()
 extends Node3D
 
+const SoundEvents := preload("res://scripts/audio/sound_events.gd")
+
 ## The drag's last answer from Rust; empty when no drag runs.
 signal preview_changed(answer: Dictionary)
 ## The parcels the release would give landed: `paint_preview`'s result (`chunks`, `meshes`).
@@ -81,6 +84,10 @@ var hover: Dictionary = {}
 ## Hover questions asked of Rust (for tests).
 var hover_queries := 0
 var _dragging := false
+# The button the drag was pressed with: the release must be the same one's.
+var _drag_button := MOUSE_BUTTON_LEFT
+## Whether the platform turns a Ctrl+click into a right-click, as macOS does (set by tests).
+var ctrl_click_is_right := OS.get_name() == "macOS"
 # A pointer move with no drag waits for its hover question.
 var _hover_wanted := false
 # The drag's last ground point, for a release off the ground.
@@ -157,7 +164,8 @@ func cancel() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not active:
 		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+	if event is InputEventMouseButton and _is_tool_press(event):
+		_drag_button = event.button_index
 		var at = _mouse_world_pos(true)
 		if at == null:
 			return
@@ -200,12 +208,20 @@ func _input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 			cancel()
 			get_viewport().set_input_as_handled()
-		elif event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		elif event.button_index == _drag_button and not event.pressed:
 			# A release over a control still ends the drag, without an edit.
 			if get_viewport().gui_get_hovered_control() != null:
 				cancel()
 			else:
 				_finish()
+
+# A press that starts a gesture: the left button, or the right with Ctrl held where the platform
+# reports a Ctrl+click so.
+func _is_tool_press(event: InputEventMouseButton) -> bool:
+	if not event.pressed:
+		return false
+	return event.button_index == MOUSE_BUTTON_LEFT or (ctrl_click_is_right
+		and event.button_index == MOUSE_BUTTON_RIGHT and event.ctrl_pressed)
 
 # Ctrl's state from an event: the Ctrl key's own carries it in `pressed`, every other event in its
 # modifiers. A change with no drag asks the hover again (the control in force changed); none is
@@ -316,6 +332,10 @@ func _finish() -> void:
 		result = simulation_node.paint_commit(at)
 	else:
 		simulation_node.paint_cancel()
+	if int(result.get("written", 0)) > 0:
+		SoundEvents.play_at_pointer("world.zone_paint")
+	elif not String(result.get("reason", "")).is_empty():
+		SoundEvents.play("ui.error")
 	_publish({})
 	committed.emit(result)
 

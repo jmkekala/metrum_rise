@@ -25,7 +25,7 @@ pub(super) fn register_lawn_yard(core: &mut SimCore) -> String {
     let building = manifest.building.as_mut().unwrap();
     building.lot_depth_cells = 3;
     building.yard_hedge = Some(crate::assets::asset::YardHedge {
-        hedge: crate::assets::asset::YardHedgeKind::Medium,
+        hedge: crate::assets::asset::YardHedgeKind::Clipped,
         edges: crate::assets::asset::LotEdge::ALL.to_vec(),
     });
     let id = format!("test:{}", manifest.asset_id);
@@ -93,7 +93,7 @@ pub(super) fn hedge_modules(core: &SimCore, building: usize) -> Vec<(Vector2, f3
         .as_chunks::<6>()
         .0
         .iter()
-        // The three hedge modules' pins (13 to 15, `brush::hedge_index`), not the flowers and
+        // The three hedge modules' pins (13 to 15, `brush::is_hedge`), not the flowers and
         // garden plants after them (`PARCEL-54`): a garden's apple tree roots 0.25 m deep as a
         // tree does (`plant_sink`) and is no module of the hedge.
         .filter(|plant| plant[5] as u32 & 3 == 2 && (13..=15).contains(&(plant[5] as u32 >> 2)))

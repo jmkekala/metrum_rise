@@ -6,7 +6,7 @@ use super::runtime::{
     EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier,
     FoodAidProfile, HOME_LEVELS, QuantityUnit, ResourceMeasure,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
-    RuntimeServiceNeed, SchoolProfile, VisitedService,
+    RuntimeServiceNeed, SchoolProfile, VisitedService, WorkTimingProfile,
 };
 use super::schema::{
     AuthoredProfileKind, EconomyProfile, EconomyResource, FieldStand, PROFILE_KIND_DEMAND_SINK,
@@ -22,11 +22,11 @@ pub(super) fn compile_runtime_catalog(
     authored_resources: &[EconomyResource],
     runtime_tuning: &RuntimeEconomyTuning,
 ) -> Result<RuntimeEconomyCatalog, String> {
-    let shifts_by_work_profile: BTreeMap<&str, u32> = runtime_tuning
+    let work_profiles: BTreeMap<&str, &WorkTimingProfile> = runtime_tuning
         .operational_clock
         .work_profiles
         .iter()
-        .map(|profile| (profile.id.as_str(), profile.arrival_windows.len() as u32))
+        .map(|profile| (profile.id.as_str(), profile))
         .collect();
     let freight_profile_ids: BTreeSet<&str> = runtime_tuning
         .operational_clock
@@ -85,6 +85,12 @@ pub(super) fn compile_runtime_catalog(
                 resource.id
             ));
         }
+        if resource.visits_by_car && !resource.visits {
+            return Err(format!(
+                "resource '{}'.visits_by_car requires visits = true",
+                resource.id
+            ));
+        }
         catalog.resource_measures.push(ResourceMeasure {
             unit: resource.quantity_unit,
             shipment_batch_kg: batch,
@@ -111,7 +117,7 @@ pub(super) fn compile_runtime_catalog(
             ));
         }
         if let Some(work_profile) = profile.work_schedule_profile.as_deref()
-            && !shifts_by_work_profile.contains_key(work_profile)
+            && !work_profiles.contains_key(work_profile)
         {
             return Err(format!(
                 "profile '{}' references missing work_schedule_profile '{}'",
@@ -119,7 +125,7 @@ pub(super) fn compile_runtime_catalog(
             ));
         }
         if profile.authored_kind() == AuthoredProfileKind::School
-            && !shifts_by_work_profile.contains_key(SCHOOL_DAY_WORK_PROFILE)
+            && !work_profiles.contains_key(SCHOOL_DAY_WORK_PROFILE)
         {
             return Err(format!(
                 "profile '{}' is a school and there is no work profile '{SCHOOL_DAY_WORK_PROFILE}'",
@@ -144,7 +150,9 @@ pub(super) fn compile_runtime_catalog(
             runtime_tuning.education.higher_wage_factor,
         ];
         if let Some(work_profile) = profile.work_schedule_profile.as_deref() {
-            compiled.shifts = shifts_by_work_profile[work_profile].max(1);
+            let work_profile = work_profiles[work_profile];
+            compiled.shifts = (work_profile.arrival_windows.len() as u32).max(1);
+            compiled.closing_minute = work_profile.closing_minute();
         }
         compiled.food_aid = compile_food_aid(profile, compiled.kind, runtime_tuning)?;
         for port in compiled.inputs.iter_mut().chain(&mut compiled.outputs) {
@@ -201,7 +209,7 @@ pub(super) fn compile_runtime_catalog(
     }
     bind_service_needs(&mut catalog, runtime_tuning.owa_import_price_multiplier)?;
     bind_home_levels(&mut catalog)?;
-    bind_visited_services(&mut catalog, authored_resources);
+    bind_visited_services(&mut catalog, authored_resources)?;
     Ok(catalog)
 }
 
@@ -247,14 +255,14 @@ fn bind_home_levels(catalog: &mut RuntimeEconomyCatalog) -> Result<(), String> {
 fn bind_visited_services(
     catalog: &mut RuntimeEconomyCatalog,
     authored_resources: &[EconomyResource],
-) {
-    let mut resources: Vec<ResourceRuntimeId> = authored_resources
+) -> Result<(), String> {
+    let mut resources: Vec<_> = authored_resources
         .iter()
         .filter(|resource| resource.visits)
-        .map(|resource| resource.runtime_id)
+        .map(|resource| (resource.runtime_id, resource.visits_by_car))
         .collect();
     resources.sort_unstable();
-    for resource in resources {
+    for (resource, by_car) in resources {
         let rate_per_resident: f32 = catalog
             .profiles
             .iter()
@@ -273,10 +281,29 @@ fn bind_visited_services(
         }
         catalog.visited_services.push(VisitedService {
             resource,
+            by_car,
             home_class_min,
             rate_per_resident,
         });
     }
+    // At departure the plan names the store, not the drawn service.
+    for profile in &mut catalog.profiles {
+        if profile.kind != EconomyProfileRuntimeKind::ServiceStore {
+            continue;
+        }
+        let mut modes = catalog.visited_services.iter()
+            .filter(|service| profile.output_port(service.resource).is_some())
+            .map(|service| service.by_car);
+        let Some(by_car) = modes.next() else { continue };
+        if modes.any(|other| other != by_car) {
+            return Err(format!(
+                "profile '{}' mixes visited services with different visits_by_car rules",
+                profile.id
+            ));
+        }
+        profile.visits_by_car = by_car;
+    }
+    Ok(())
 }
 
 // The one fuel among a power profile's inputs (`ECON-51`).
@@ -666,8 +693,11 @@ fn compile_runtime_profile(
         runtime_id,
         id: profile.id.clone(),
         kind,
+        visits_by_car: false,
         work_schedule_profile: profile.work_schedule_profile.clone(),
+        // Both the work schedule's, set by catalog compilation.
         shifts: 1,
+        closing_minute: None,
         freight_timing_profile: profile.freight_timing_profile.clone(),
         unit_price_currency: profile.unit_price_currency,
         base_rate_units_per_day,

@@ -15,6 +15,7 @@ extends Node3D
 
 const TreeSpecies := preload("res://scripts/renderers/tree_species.gd")
 # The shadow caster band is bounded by the sun's own range.
+const GameSettings := preload("res://scripts/core/game_settings.gd")
 const SceneLightingConfig := preload("res://scripts/core/scene_lighting.gd")
 
 # Per-species draw ranges. Canopy trees use near meshes and impostors for the silhouette
@@ -62,7 +63,7 @@ const DETAIL_BLEND := 2
 const TREE_FAR_M := TreeSpecies.TREE_FAR_M
 const BUSH_RANGE_M := 420.0
 # Level of a patch's distant hedge runs. A hedge is part of a yard, so it stays as long as the
-# trees do: modules in the near band, one box per straight run beyond it.
+# trees do: modules in the near band, one body per straight run beyond it.
 const HEDGE_RUN_LOD := 3
 const ROCK_RANGE_M := 420.0
 # Bush and rock carry a single level, so a variant that stops early drops nothing into a gap:
@@ -78,9 +79,10 @@ const ROCK_RANGE_M := 420.0
 # needed that. Rust already takes an arbitrary origin and span in get_decorative_tree_patch,
 # so the finer grid costs no simulation change: a sub-patch key divides back to its owning
 # terrain key for both staleness questions, which leaves invalidation terrain-coarse and so
-# conservative. Subdividing raises the distant instance count by its square, which is the
-# cost this buys the near band's area reduction with.
-const PATCH_SUBDIVISION := 4
+# conservative. Subdividing raises the fine tier's instance count by its square, which is the
+# cost this buys the near band's area reduction with: at 8 a 64 m patch, whose trees draw far
+# less often from a level their own distance does not show (docs/terrain.md, "The 64 m grid").
+const PATCH_SUBDIVISION := 8
 
 ## Whether a patch casts. A canopy tree casts from its branched level within
 ## TreeSpecies.TREE_SHADOW_HANDOVER_M of the camera and from its impostor's silhouette, faced to
@@ -137,7 +139,7 @@ func _ready() -> void:
 
 ## Hands the stream node what it draws patches with, by RID (the scripts keep the resources
 ## alive): every near mesh, three levels a variant (a one-level species repeats its own), then the
-## impostor quad, the distant hedge boxes and each garden variant's far tier (`VEG-41` round V41b;
+## impostor quad, the distant hedge run and each garden variant's far tier (`VEG-41` round V41b;
 ## an empty mesh for a shrub); the impostor materials and their shadow casters; and the draw rules
 ## it applies. Again after `meshes` changes; installed patches keep theirs.
 func _register_catalogue() -> void:
@@ -148,8 +150,7 @@ func _register_catalogue() -> void:
 			for level in range(3):
 				mesh_rids.append((levels[mini(level, levels.size() - 1)] as Mesh).get_rid())
 	mesh_rids.append(TreeSpecies.impostor_mesh().get_rid())
-	for hedge in range(TreeSpecies.HEDGE_VARIANTS):
-		mesh_rids.append(TreeSpecies.hedge_run_mesh(hedge).get_rid())
+	mesh_rids.append(TreeSpecies.hedge_run_mesh().get_rid())
 	for variant in range(TreeSpecies.GARDEN_FIRST_VARIANT, TreeSpecies.VARIANT_COUNTS[TreeSpecies.BUSH]):
 		var garden := TreeSpecies.garden_meshes(TreeSpecies.GARDEN_MODEL_DIR,
 			variant - TreeSpecies.GARDEN_FIRST_VARIANT)
@@ -161,8 +162,7 @@ func _register_catalogue() -> void:
 		TreeSpecies.impostor_shadow_material(TreeSpecies.BROADLEAF).get_rid(),
 	]
 	var rules := PackedFloat64Array([near_detail_m(), TreeSpecies.TREE_DETAIL_FADE_M,
-		TreeSpecies.TREE_SHADOW_HANDOVER_M, TreeSpecies.LANDSCAPE_FIRST_VARIANT,
-		TreeSpecies.HEDGE_FIRST_VARIANT])
+		TreeSpecies.TREE_SHADOW_HANDOVER_M, TreeSpecies.LANDSCAPE_FIRST_VARIANT])
 	# The garden plants (`VEG-41`): their first variant, then each member's detail distances: past
 	# the first a patch draws its far mesh, past the second (round V41b; 0 for a shrub) its middle
 	# mesh. Nothing while there are none, so the rules stay as they were.
@@ -174,6 +174,9 @@ func _register_catalogue() -> void:
 	_catalogue_registered = stream.set_vegetation_catalogue(get_world_3d().scenario, mesh_rids,
 		material_rids, rules)
 	if _catalogue_registered:
+		stream.set_vegetation_scatter_detail(TreeSpecies.scatter_detail_m())
+		TreeSpecies.report_scatter_fallback()
+		TreeSpecies.report_hedge_fallback()
 		stream.set_vegetation_reflection_scenario(_reflection_scenario)
 		stream.set_vegetation_cast_shadows(cast_shadows)
 
@@ -190,8 +193,7 @@ static func pipeline_prewarm_surfaces(catalogue: Array) -> Array:
 	for species in [TreeSpecies.CONIFER, TreeSpecies.BROADLEAF]:
 		pairs.append([TreeSpecies.impostor_mesh(), TreeSpecies.impostor_material(species)])
 		pairs.append([TreeSpecies.impostor_mesh(), TreeSpecies.impostor_shadow_material(species)])
-	for hedge in range(TreeSpecies.HEDGE_VARIANTS):
-		pairs.append([TreeSpecies.hedge_run_mesh(hedge), null])
+	pairs.append([TreeSpecies.hedge_run_mesh(), null])
 	return pairs
 
 ## The water reflection's world, where the stream node also draws the impostors
@@ -212,8 +214,7 @@ func _sync_stream() -> void:
 		_stream_perf = perf
 		stream.set_perf_enabled(perf)
 	var viewport := get_viewport()
-	var fresh := viewport != null and (viewport.use_taa
-		or viewport.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2)
+	var fresh := viewport != null and GameSettings.draws_motion_vectors(viewport)
 	if fresh != _stream_fresh:
 		_stream_fresh = fresh
 		stream.set_vegetation_fresh_buffers(fresh)

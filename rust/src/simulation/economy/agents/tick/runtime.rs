@@ -23,6 +23,12 @@ pub(super) fn dispatch_agents<F: Fn(usize) + Send + Sync>(n: usize, f: F) {
     }
 }
 
+/// Runs `f` in a frame of its own: the loop around a rare, large case keeps its registers.
+#[inline(never)]
+pub(super) fn outlined(f: impl FnOnce()) {
+    f();
+}
+
 /// Agents per chunk of the movement pass's interleaved shards.
 const MOVEMENT_CHUNK: usize = 256;
 

@@ -22,10 +22,14 @@ func _initialize() -> void:
 	_test_solar_arc()
 	_test_determinism()
 	_test_key_light_never_shines_from_below()
-	_test_curve_is_continuous()
+	_test_curve_is_continuous(0.0)
+	_test_curve_is_continuous(1.0)
 	_test_night_is_dark_but_readable()
 	_test_moon_keeps_a_month()
 	_test_sky_turns_with_the_sun()
+	# A light has no global transform before the tree runs.
+	await process_frame
+	_test_moon_shadow()
 	quit(1 if _failures > 0 else 0)
 
 func _test_direction_conversion() -> void:
@@ -117,13 +121,13 @@ func _test_key_light_never_shines_from_below() -> void:
 			"the moonlit flag must match which body the key is following at step %d" % step
 		)
 
-func _test_curve_is_continuous() -> void:
+func _test_curve_is_continuous(aerosol: float) -> void:
 	var previous := DayCycleConfig.create_sample()
 	var current := DayCycleConfig.create_sample()
 	DayCycleConfig.sample_into(0.0, previous)
 	# Across midnight into the next day, as the clock carries the day number over.
 	for step in range(1, STEPS + 1):
-		DayCycleConfig.sample_into(float(step) / STEPS, current, int(step == STEPS))
+		DayCycleConfig.sample_into(float(step) / STEPS, current, int(step == STEPS), DayCycleConfig.MIDSUMMER, aerosol)
 		_expect(
 			absf(current.key_energy - previous.key_energy) <= MAX_ENERGY_STEP,
 			(
@@ -142,7 +146,9 @@ func _test_curve_is_continuous() -> void:
 			["sky_horizon", previous.sky_horizon, current.sky_horizon],
 			["fog", previous.fog_color, current.fog_color],
 			["ambient", previous.ambient_color, current.ambient_color],
-			["ambient_scale", previous.ambient_light_scale, current.ambient_light_scale],
+			# Without the tone curve's gain, which makes the whole scale larger, not steeper.
+			["ambient_scale", previous.ambient_light_scale / DayCycleConfig.tone_day.z,
+				current.ambient_light_scale / DayCycleConfig.tone_day.z],
 		]:
 			var before: Color = pair[1]
 			var after: Color = pair[2]
@@ -164,13 +170,21 @@ func _test_curve_is_continuous() -> void:
 					% [step, previous.key_direction.dot(current.key_direction)]
 				)
 			)
-		DayCycleConfig.sample_into(float(step) / STEPS, previous, int(step == STEPS))
+		DayCycleConfig.sample_into(float(step) / STEPS, previous, int(step == STEPS), DayCycleConfig.MIDSUMMER, aerosol)
 
 func _test_night_is_dark_but_readable() -> void:
 	var night := DayCycleConfig.create_sample()
 	var noon := DayCycleConfig.create_sample()
 	DayCycleConfig.sample_into(0.0, night)
 	DayCycleConfig.sample_into(0.5, noon)
+	var twilight := DayCycleConfig.create_sample()
+	DayCycleConfig.sample_into(23.0 / 24.0, twilight)
+	_expect(twilight.moon_disk_intensity > 0.0 and twilight.key_energy == 0.0,
+		"bright summer twilight should keep the moon disk without lunar shadow passes")
+	var august := DayCycleConfig.create_sample()
+	DayCycleConfig.sample_into(0.0, august, 0, 230)
+	_expect(august.sun_elevation_deg < night.sun_elevation_deg, "August sun must dip lower")
+	_expect(august.sky_zenith.b < night.sky_zenith.b, "August nights must darken")
 	_expect(night.is_moonlit, "midnight must be moonlit")
 	_expect(not noon.is_moonlit, "noon must be sunlit")
 	_expect(
@@ -225,7 +239,8 @@ func _test_night_is_dark_but_readable() -> void:
 		"the blue hour horizon must turn cool, got %s" % blue_hour.sky_horizon
 	)
 	_expect(
-		blue_hour.sky_horizon.get_luminance() < sunset.sky_horizon.get_luminance(),
+		blue_hour.sky_horizon.srgb_to_linear().get_luminance() * blue_hour.tonemap_exposure
+			< sunset.sky_horizon.srgb_to_linear().get_luminance() * sunset.tonemap_exposure,
 		"the blue hour must be darker than the sunset that precedes it"
 	)
 
@@ -280,7 +295,7 @@ func _test_sky_turns_with_the_sun() -> void:
 	# The night sky turns with the sun's hour angle, so the sun keeps one place among the stars
 	# (right ascension zero at its declination) all day, and the pole stands still.
 	var sample := DayCycleConfig.create_sample()
-	var declination := deg_to_rad(DayCycleConfig.SOLAR_DECLINATION_DEG)
+	var declination := DayCycleConfig.solar_declination()
 	var sun_fixed := Vector3(cos(declination), 0.0, sin(declination))
 	var pole := DayCycleConfig.direction_from_position(DayCycleConfig.LATITUDE_DEG, 0.0)
 	for step in range(STEPS):
@@ -290,6 +305,35 @@ func _test_sky_turns_with_the_sun() -> void:
 		_expect(sun.is_equal_approx(sun_fixed), "the sun must hold still among the stars at step %d, got %s" % [step, sun])
 		_expect(m.z.is_equal_approx(pole), "the celestial pole must stand due north at the latitude, step %d" % step)
 		_expect(is_equal_approx(m.determinant(), 1.0), "the celestial basis must be a rotation, step %d" % step)
+
+# A faint moon casts no shadow, a bright one a plain shadow, the sun its soft one again, and a low sun
+# an even blur (RENDER-121). At low shadow quality every edge stays hard.
+func _test_moon_shadow() -> void:
+	var lighting: Node = load("res://scripts/core/scene_lighting.gd").new()
+	var light := DirectionalLight3D.new()
+	root.add_child(light)
+	lighting._sun = light
+	lighting._apply_shadow_quality(light)
+	var soft := light.light_angular_distance
+	var sample := DayCycleConfig.create_sample()
+	for step: Array in [[true, 0.027, false, 0.0, 1.0, -9.0], [true, 0.2, true, 0.0, 1.0, -9.0],
+			[false, 1.0, true, soft, 1.0, 40.0], [false, 1.0, true, 0.0, lighting.LOW_SUN_SHADOW_BLUR, 5.0],
+			[false, 0.01, false, 0.0, lighting.LOW_SUN_SHADOW_BLUR, 0.2], [false, 1.0, true, 0.0, lighting.LOW_SUN_SHADOW_BLUR, 5.0]]:
+		sample.is_moonlit = step[0]
+		sample.key_energy = step[1]
+		sample.sun_elevation_deg = step[5]
+		lighting._apply_key_light(sample)
+		_expect(light.shadow_enabled == step[2] and is_equal_approx(light.light_angular_distance, step[3]),
+			"key light at energy %.3f has the wrong shadow" % step[1])
+		_expect(is_equal_approx(light.shadow_blur, step[4]), "sun at %.0f degrees has the wrong blur" % step[5])
+	lighting._sun_penumbra_deg = 0.0
+	lighting._sun_blur = 0.0
+	lighting._edges = lighting.Edges.SUN
+	lighting._apply_key_light(sample)
+	_expect(light.shadow_blur == 0.0, "low shadow quality must keep its hard edges under a low sun")
+	lighting.free()
+	light.free()
+
 
 func _digest(sample: DayCycleConfig.Sample) -> String:
 	return "%.6f|%.6f|%s|%s|%.6f|%s|%s|%s|%.6f|%s|%s|%.6f|%.6f" % [

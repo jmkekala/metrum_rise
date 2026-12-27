@@ -14,7 +14,6 @@
 extends SceneTree
 
 const PaintToolScript := preload("res://scripts/tools/paint_tool.gd")
-const PaintControlsScript := preload("res://scripts/ui/paint_controls.gd")
 const TIMEOUT_MS := 20000
 
 # Records the zoning calls the tool makes; answers every pointer query with `hit` (`false`, a
@@ -192,21 +191,6 @@ func _test_tool_events() -> void:
 	sim.calls.clear()
 	tool._unhandled_input(_press(true))
 	_expect(sim.calls.is_empty(), "An inactive tool ignores the press")
-	# The controls: Street and Block, the nine values in Rust's order with the unstocked one
-	# greyed, and Rust's tooltips.
-	tool.active = true
-	var controls: Control = PaintControlsScript.new()
-	controls.paint_tool = tool
-	scene.add_child(controls)
-	_expect(controls._values.get_child_count() == 9 and controls.value_codes() == [1, 2, 3, 4, 5, 6, 7, 10, 0], "Nine values in Rust's order: %s" % [controls.value_codes()])
-	_expect(controls.value_tile(3).tooltip_text == "tip 3" and controls.control_tile(1).tooltip_text == "click", "The tooltips are Rust's")
-	_expect(controls.value_tile(5).tooltip_text != "", "A value without stock says so")
-	controls._controls.button(1).pressed.emit()
-	_expect(tool.control == PaintToolScript.DragControl.BLOCK, "The Block tile picks the Block control")
-	controls.value_tile(7).pressed.emit()
-	_expect(tool.value == 7, "A value tile selects its code")
-	controls._controls.button(0).pressed.emit()
-	_expect(tool.control == PaintToolScript.DragControl.STREET, "The Street tile picks the drag")
 	scene.free()
 
 func _commit_road(a: Vector2, b: Vector2) -> bool:

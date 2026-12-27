@@ -46,6 +46,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 type Map<K, V> = HashMap<K, V, foldhash::fast::FixedState>;
 
+pub(crate) mod census;
 mod draw;
 pub(crate) mod lots;
 mod poles;

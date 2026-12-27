@@ -47,6 +47,7 @@ impl Asset {
             |pack| pack.pack_id.clone(),
         );
         let mut params = manifest_document(&pack_id, &manifest);
+        crate::assets::asset::AssetWindows::of_text(&text).write_params(&mut params);
         params["pack_name"] = json!(pack.as_ref().map_or(pack_id.as_str(), |p| &p.display_name));
         params["pack_author"] = json!(pack.as_ref().map_or("", |p| &p.author));
         let sources: Vec<Vec<String>> = manifest

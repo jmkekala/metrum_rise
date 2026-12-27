@@ -945,6 +945,50 @@ impl SimulationNode {
             .map_or(0.0, |surface| surface.surface_height_at(pos))
     }
 
+    /// The surface a car at `from_y` stands on at a position: the visible one, or the road or
+    /// open ground below where that is higher (a deck above, a tunnel's hill). NaN inside a hill
+    /// with no road. Bare bedrock stands on the ground it covers, as it is drawn. Read from the
+    /// published surface (`CODE-26`), never the core lock.
+    #[func]
+    pub fn get_surface_below(&self, pos: Vector2, from_y: f32) -> f32 {
+        let below = self
+            .frame_queries()
+            .surface
+            .and_then(|surface| surface.surface_below(pos, from_y));
+        below.map_or(f32::NAN, |y| self.on_bedrock(pos, y))
+    }
+
+    /// What the driven car at `at` rolls on: `road` (paving too), `verge` (a road's graded side),
+    /// `yard` (its unpaved part), or the open ground's biome name. Read from the published surface
+    /// (`CODE-26`), never the core lock; `road` before the first publication.
+    #[func]
+    pub fn get_drive_ground(&self, at: Vector3) -> GString {
+        use crate::simulation::terrain::graded::GroundClass;
+        let pos = Vector2::new(at.x, at.z);
+        let class = self
+            .frame_queries()
+            .surface
+            .map_or(GroundClass::Road, |surface| surface.ground_class_at(pos, at.y));
+        GString::from(match class {
+            GroundClass::Road | GroundClass::Paved(_) => "road",
+            GroundClass::Pad => "yard",
+            GroundClass::Graded => "verge",
+            GroundClass::Natural => self.biome_map().biome_at(at.x, at.z).primary.name(),
+        })
+    }
+
+    /// Where on the yards' paving `points` lie, for the leaves on it: each one's height and how
+    /// near the paving's edge it is, 0 to 1 (the share of the points `beside_m` from it that are
+    /// bare ground), or NaN off the paving and on roads. Read from the published surface
+    /// (`CODE-26`), never the core lock. `O(points)` surface queries.
+    #[func]
+    pub fn get_paved_lot(&self, points: PackedVector2Array, beside_m: f32) -> PackedVector2Array {
+        let queries = self.frame_queries();
+        let spots = (queries.surface.as_ref())
+            .map(|surface| surface.paved_lot_at(points.as_slice(), beside_m));
+        PackedVector2Array::from(spots.unwrap_or_default())
+    }
+
     /// Raycasts against the terrain heightmap: the hit, or `null` for none.
     ///
     /// Per-frame callers use it without `wait`: it never stalls the Godot main thread while the
@@ -973,8 +1017,8 @@ impl SimulationNode {
         )
     }
 
-    /// Raycasts against the visible world surface: the nearer of the road's hit and the
-    /// graded ground's, never ground a road covers (`TERRAIN-07-D`). The hit, or `null` for
+    /// Raycasts against the visible world surface: the closest slab, road or
+    /// graded ground, never ground a road covers (`TERRAIN-07-D`). The hit, or `null` for
     /// none; `wait` as for [`Self::intersect_terrain`].
     #[func]
     pub fn intersect_world_surface(
@@ -1048,7 +1092,8 @@ impl SimulationNode {
     // The visible world surface's hit as a `Vector3`, or `null` for none.
     fn world_surface_hit(core: &mut SimCore, ray_origin: Vector3, ray_dir: Vector3) -> Variant {
         core.prepare_site_queries();
-        core.intersect_world_surface_internal(ray_origin, ray_dir)
+        let ground = core.intersect_world_surface_internal(ray_origin, ray_dir);
+        super::vegetation_api::bedrock::pick(core, ray_origin, ray_dir, ground)
             .map_or_else(Variant::nil, |p| p.to_variant())
     }
 }

@@ -32,7 +32,6 @@ var _ui: Node
 var _camera: Camera3D
 var _tool: Node3D
 var _outlines: Node3D
-var _view: Node
 var _committed: Array[Dictionary] = []
 
 func _initialize() -> void:
@@ -57,7 +56,6 @@ func _run() -> void:
 	_camera = _main.get_node("CameraNode")
 	_tool = _main.get_node_or_null("PaintTool")
 	_outlines = _main.get_node_or_null("ParcelOutlines")
-	_view = _ui.zoning_combined_hbox
 	_expect(_tool != null and _outlines != null, "the scene holds PaintTool and ParcelOutlines")
 	if _tool == null or _outlines == null:
 		_finish()
@@ -152,6 +150,19 @@ func _click(control: Control) -> void:
 	await process_frame
 	_button(at, true)
 	_button(at, false)
+	await process_frame
+
+# A land use of the open Zoning panel, or Street and Block where they are now: on the strip once a
+# land use is picked, else in the panel.
+func _pick(key: String) -> void:
+	var menu: Node = _ui.build_menu
+	if menu.strip.visible and key.begins_with("control:"):
+		await _click(menu.zoning.controls.button(int(key.get_slice(":", 1))))
+	else:
+		if menu.strip.visible:
+			await _click(menu.strip.show_all)
+			await process_frame
+		await _click(menu.panel.tile(key))
 	await process_frame
 
 func _screen(world: Vector2) -> Vector2:
@@ -252,27 +263,24 @@ func _test_idle_off() -> void:
 # Step 3: the tiles as Rust lists them.
 func _test_tiles() -> void:
 	await _key(KEY_Z)
-	_expect(_input.is_land_paint() and _tool.active, "Z runs the zoning tool")
-	var controls: Node = _view.paint_controls
-	var codes: Array[int] = controls.value_codes()
-	_expect(codes == [1, 2, 3, 4, 5, 6, 7, 10, 0], "nine values, the seven land uses, keep empty, erase: %s" % [codes])
-	_expect(not (11 in codes) and controls.value_tile(11) == null, "no park tile")
-	var values: Array = _simulation.paint_values()
-	for i in range(values.size()):
-		var entry: Dictionary = values[i]
-		var button: Button = controls.value_tile(int(entry["code"]))
-		_expect(button.text == str(entry["name"]) and button.tooltip_text == str(entry["tooltip"]) and button.tooltip_text != "" and not ("\n" in button.tooltip_text), "value %d's tile: Rust's name and a one-line tooltip" % int(entry["code"]))
-		_expect(not str(entry["name"]).to_lower().contains("park"), "no park among the values")
-	var tiles: Array = _simulation.paint_control_tiles()
-	for code in range(2):
-		_expect(controls.control_tile(code).text == str(tiles[code]["name"]) and controls.control_tile(code).tooltip_text == str(tiles[code]["tooltip"]), "control %d's tile is Rust's" % code)
-	await _click(controls.control_tile(0))
-	await _click(controls.value_tile(SHOPS))
+	await process_frame
+	var panel: Node = _ui.build_menu.panel
+	_expect(_outlines.shown and not _tool.active, "Z shows the parcels and paints nothing yet")
+	var keys: Array = panel.tiles.map(func(tile: Button) -> String: return tile.item["key"])
+	_expect(keys == ["control:0", "control:1", "value:1", "value:2", "value:3", "value:4", "value:5", "value:6", "value:7", "value:10", "value:0"],
+		"Street, Block, the seven land uses, keep empty, erase: %s" % [keys])
+	for entry: Dictionary in _simulation.paint_values():
+		var item: Dictionary = panel.tile("value:%d" % int(entry["code"])).item
+		_expect(item["strip_name"] == str(entry["name"]), "value %d has Rust's name on the strip" % int(entry["code"]))
+	for tile: Dictionary in _simulation.paint_control_tiles():
+		_expect(panel.tile("control:%d" % int(tile["code"])).item["name"] == str(tile["name"]), "control %d has Rust's name" % int(tile["code"]))
+	await _pick("control:0")
+	await _pick("value:%d" % SHOPS)
 	_expect(_tool.control == 0 and _tool.value == SHOPS, "the tiles pick Street and shops")
 
 # Step 1: the hover, by pointer moves with no button held.
 func _test_hover() -> void:
-	var controls: Node = _view.paint_controls
+	var controls: Node = _ui.build_menu.zoning
 	await _hover_at(Vector2(-60, -98))
 	_expect(not _tool.hover.is_empty() and bool(_tool.hover.get("found", false)) and _outlines.hover_mesh() != null, "the hover draws the run a press there takes: %s" % [_tool.hover.keys()])
 	_expect(HOVER_LOOK in _looks(_tool.hover.get("curb", {})), "the hover's line is in its own look")
@@ -282,10 +290,10 @@ func _test_hover() -> void:
 	await _hover_at(Vector2(-40, -98))
 	_expect(_outlines.hover_uploads == uploads, "a pointer along one run uploads once: %d then %d" % [uploads, _outlines.hover_uploads])
 	# Block: the block's lines
-	await _click(controls.control_tile(1))
+	await _pick("control:1")
 	await _hover_at(Vector2(-60, -50))
 	_expect(bool(_tool.hover.get("found", false)) and _outlines.hover_mesh() != null, "the Block hover draws the block's sides")
-	await _click(controls.control_tile(0))
+	await _pick("control:0")
 	# idle with the tool on and the pointer still
 	await _hover_at(Vector2(-60, -98))
 	var before := _counters()
@@ -304,7 +312,7 @@ func _test_hover() -> void:
 # at undo; the words during a drag and at its release; the snap's mark; the parcel under the
 # pointer.
 func _test_curbs_and_words() -> void:
-	var controls: Node = _view.paint_controls
+	var controls: Node = _ui.build_menu.zoning
 	var shops_look := CURB_LOOK_BASE + SHOPS
 	var sw := Vector2i(-1, -1)
 	_expect(not (shops_look in await _chunk_looks(sw)), "no shops' curb line before the drag")
@@ -333,14 +341,14 @@ func _test_curbs_and_words() -> void:
 	# keep empty on block NE's south side: its own dashed look, and gone again at undo
 	var ne := Vector2i(0, 0)
 	var kept_look := CURB_LOOK_BASE + KEEP_EMPTY
-	await _click(controls.value_tile(KEEP_EMPTY))
+	await _pick("value:%d" % KEEP_EMPTY)
 	await _drag([Vector2(20, 3), Vector2(90, 3)])
 	_expect(str(_committed[-1].get("line", "")).begins_with("Kept"), "keep empty says so: %s" % [_committed[-1]])
 	_expect(await _await_chunk_look(ne, kept_look, true), "keep empty draws its curb line in its own look")
 	await _settle_outlines()
 	await _key(KEY_Z, true)
 	_expect(await _await_chunk_look(ne, kept_look, false), "undo takes the keep-empty line away")
-	await _click(controls.value_tile(SHOPS))
+	await _pick("value:%d" % SHOPS)
 
 # Step 4: Escape and right-click cancel with no line left on the ground.
 func _test_cancels() -> void:
@@ -380,13 +388,13 @@ func _same_curb(a: Dictionary, b: Dictionary) -> bool:
 # a Street drag leaves it a Street drag; Ctrl up gives the Street control back at the next event.
 # Block SE (x 0 to 120, z -100 to 0) is unzoned here.
 func _test_ctrl_block() -> void:
-	var controls: Node = _view.paint_controls
+	var controls: Node = _ui.build_menu.zoning
 	var at := Vector2(60, -90)
-	await _click(controls.control_tile(1))
+	await _pick("control:1")
 	await _hover_at(at)
 	var block_curb: Dictionary = _tool.hover.get("curb", {})
 	_expect(bool(_tool.hover.get("found", false)) and not block_curb.is_empty(), "the Block hover at %s draws the block's curb" % at)
-	await _click(controls.control_tile(0))
+	await _pick("control:0")
 	await _hover_at(at)
 	var street_curb: Dictionary = _tool.hover.get("curb", {})
 	_expect(not _same_curb(street_curb, block_curb), "the Street hover there is the run, not the block")
@@ -394,7 +402,7 @@ func _test_ctrl_block() -> void:
 	await _ctrl(true)
 	_move(_screen(at), false, true)
 	await _settle_tool()
-	_expect(_tool.control == 0 and controls.control_tile(0).button_pressed and _tool.control_in_force() == 1, "Ctrl puts Block in force and changes no tile")
+	_expect(_tool.control == 0 and controls.controls.selected == 0 and _tool.control_in_force() == 1, "Ctrl puts Block in force and changes no tile")
 	_expect(_same_curb(_tool.hover.get("curb", {}), block_curb), "the Ctrl hover is the Block hover")
 	# a Ctrl click zones the block; Ctrl+Z takes it back and starts nothing
 	var commits := _committed.size()
@@ -417,9 +425,25 @@ func _test_ctrl_block() -> void:
 	_move(_screen(at), false, true)
 	await _settle_tool()
 	_expect(_same_curb(_tool.hover.get("curb", {}), block_curb), "Ctrl+Z undid the Ctrl click: the block is whole again")
+	# macOS sends a Ctrl+click as the right button: it zones the same, whichever way Ctrl goes up,
+	# and leaves the tool running
+	_tool.ctrl_click_is_right = true
+	_button(_screen(at), true, MOUSE_BUTTON_RIGHT, true)
+	await process_frame
+	_button(_screen(at), false, MOUSE_BUTTON_RIGHT, false)
+	await process_frame
+	_expect(_committed.size() == commits + 2 and int(_committed[-1].get("written", -1)) == int(by_ctrl.get("written", -2)), "a macOS Ctrl click zones what a Ctrl click does: %s" % [_committed[-1]])
+	_expect(_tool.active, "a macOS Ctrl click keeps the Zoning tool")
+	commits += 1
+	await _settle_outlines()
+	await _key(KEY_Z, true)
+	await _settle_undo()
+	await _settle_tool()
+	_move(_screen(at), false, true)
+	await _settle_tool()
 	# the Block control's click there zones what the Ctrl click zoned
 	await _ctrl(false)
-	await _click(controls.control_tile(1))
+	await _pick("control:1")
 	_move(_screen(at))
 	_button(_screen(at), true)
 	await process_frame
@@ -432,7 +456,7 @@ func _test_ctrl_block() -> void:
 	await _settle_undo()
 	await _settle_tool()
 	# Ctrl up: the Street control's hover again at the next pointer event
-	await _click(controls.control_tile(0))
+	await _pick("control:0")
 	await _ctrl(false)
 	await _hover_at(at)
 	_expect(_tool.control_in_force() == 0 and _same_curb(_tool.hover.get("curb", {}), street_curb), "Ctrl up: the Street hover again")
@@ -457,12 +481,12 @@ func _test_ctrl_block() -> void:
 
 # Step 3: the chosen value and control survive leaving the tool and choosing it again.
 func _test_kept_choice() -> void:
-	var controls: Node = _view.paint_controls
-	await _click(controls.control_tile(1))
-	await _click(controls.value_tile(INDUSTRY))
+	await _pick("control:1")
+	await _pick("value:%d" % INDUSTRY)
 	await _key(KEY_R)
 	_expect(not _input.is_land_paint() and not _tool.active and _outlines.hover_mesh() == null, "R leaves the zoning tool and its hover")
 	await _key(KEY_ESCAPE)
 	await _key(KEY_Z)
-	_expect(_tool.active and _tool.control == 1 and _tool.value == INDUSTRY, "the control and value are kept: %d, %d" % [_tool.control, _tool.value])
-	_expect(controls.control_tile(1).button_pressed and controls.value_tile(INDUSTRY).button_pressed, "their tiles are marked")
+	await process_frame
+	_expect(_tool.control == 1 and _tool.value == INDUSTRY, "the control and value are kept: %d, %d" % [_tool.control, _tool.value])
+	_expect(_ui.build_menu.panel.tile("control:1").chosen, "the control's tile is marked")

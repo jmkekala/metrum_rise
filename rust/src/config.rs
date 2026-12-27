@@ -146,13 +146,15 @@ pub const MIN_ROUTE_SPEED_MS: f32 = 1.0;
 /// real second, so 4 m/s is 240 m a game hour, where a 5 km/h walk would be 84 m. Each walker
 /// walks it times its own pace (`walker_gait::walker_speed`) on foot lanes, on crossings and off
 /// the lanes alike, and every walking plan, quote and limit is priced at it: the routing metric,
-/// access and frontage times, the parking walk, the mode choice.
+/// access and frontage times, the parking walk, the mode choice. Who rides a trip on foot goes at
+/// a multiple of it, and only a commuter's departure is timed by that (`cycling`, `ROAD-153`).
 pub const AGENT_WALK_SPEED_MS: f32 = 4.0;
 
 /// Speed of a vehicle off the lanes (m/s): a car on a door's access path, a bay's manoeuvre, a
 /// drop-off's kerb stop and way out, a carrier driving to a door, and the speed any vehicle joins
 /// its lane with. 5 m/s so that a car is never slower than a walker beside it (the fastest walks
-/// `AGENT_WALK_SPEED_MS` times 1.18, 4.72 m/s) and stays under a junction connector's
+/// `AGENT_WALK_SPEED_MS` times 1.18, 4.72 m/s, and who rides walks off the lanes; on a lane it
+/// goes up to 8.36 m/s, past such a car) and stays under a junction connector's
 /// `CAR_JUNCTION_SPEED_MS`. A gameplay speed like the walkers' (`TRAFFIC-41`, `TRAFFIC-43`).
 /// Every plan and quote of an off-lane drive is priced at it.
 pub const AGENT_DRIVEWAY_SPEED_MS: f32 = 5.0;

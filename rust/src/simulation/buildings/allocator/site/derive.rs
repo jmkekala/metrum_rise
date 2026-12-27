@@ -6,7 +6,9 @@ use super::geometry::{
     SITE_POINT_EPS_SQUARED_M2, convex_hull_from_sorted_points, signed_polygon_area, site_radius_m,
 };
 use super::model::{BuildingSiteClient, BuildingSiteSurfaceClient};
-use crate::assets::{Anchor, AnchorType, AssetManifest, MeshPart, SiteSurface};
+use crate::assets::{
+    Anchor, AnchorType, AssetManifest, MeshPart, SiteSurface, SiteSurfaceMaterial,
+};
 use crate::simulation::buildings::allocator::entrance::{
     building_local_xz_basis, building_local_xz_pos,
 };
@@ -30,6 +32,53 @@ const LOT_LINE_EPS_M: f32 = 0.25;
 // How far paving run on to the road reaches past the sidewalk's outer edge, under the road's own
 // surface, so no sliver of grass shows at the seam.
 const APRON_TUCK_M: f32 = 0.1;
+
+/// The front line of a building's lot, where its paving runs on across the verge a curve leaves
+/// between the line and the road (`Building::front_gap_m`): what the drawn surfaces and, on a
+/// turning circle's rim, the border's opening read.
+pub(crate) struct ApronFront {
+    // The asset's frontage direction and the lot's reach along it, asset-local.
+    dir: Vector2,
+    limit: f32,
+    // The front line's world centre and half its run.
+    centre: Vector2,
+    half_width: f32,
+}
+
+impl ApronFront {
+    /// The front line of `building`'s `lot`, its site `site`. O(1).
+    pub(crate) fn of(building: &Building, site: &Site<'_>, lot: LotRect, zone_cell_m: f32) -> Self {
+        let dir = asset_frontage_dir_local(&site.asset.manifest);
+        let center = Vector2::new(building.center_x, building.center_y);
+        let front = site.world_front(zone_cell_m, center, building.facing_dir);
+        Self {
+            dir,
+            limit: lot.reach([dir.x, dir.y]),
+            centre: front.front,
+            half_width: front.half_width,
+        }
+    }
+
+    /// How far a paving vertex at asset-local `local`, in the world `world`, runs on along the
+    /// facing direction: over the verge before it when it is drawn to the lot line. `None` for
+    /// any other vertex and where there is no verge. O(1).
+    pub(crate) fn past_line_m(
+        &self,
+        building: &Building,
+        local: [f32; 2],
+        world: Vector2,
+    ) -> Option<f32> {
+        if frontage_projection(Vector2::new(local[0], local[1]), self.dir)
+            < self.limit - LOT_LINE_EPS_M
+        {
+            return None;
+        }
+        let s = (world - self.centre).dot(building.facing_dir.orthogonal())
+            / self.half_width.max(f32::EPSILON);
+        let gap = front_gap_at(building.front_gap_m, s.clamp(-1.5, 1.5));
+        (gap > 0.0).then_some(gap + APRON_TUCK_M)
+    }
+}
 
 // The lot a support point is kept in, asset-local, with the asset's frontage direction.
 #[derive(Clone, Copy)]
@@ -266,15 +315,16 @@ impl BuildingAllocator {
         let surfaces = site
             .as_ref()
             .map(|site| {
-                let front_dir = asset_frontage_dir_local(&site.asset.manifest);
-                let front_limit = lot.reach([front_dir.x, front_dir.y]);
-                let world_front =
-                    site.world_front(zone_cell_m, center, building.facing_dir);
-                let (lot_front, lot_half_width) = (world_front.front, world_front.half_width);
+                let apron = ApronFront::of(building, site, lot, zone_cell_m);
+                let parking = site.asset.manifest.building.as_ref()
+                    .is_some_and(|b| b.service_class.as_deref().map(str::trim) == Some("parking"));
                 site.surfaces
                     .iter()
                     .map(|surface| BuildingSiteSurfaceClient {
-                        material: surface.material,
+                        material: match surface.material {
+                            SiteSurfaceMaterial::Asphalt if parking => SiteSurfaceMaterial::LotAsphalt,
+                            material => material,
+                        },
                         setback: surface.setback,
                         name: surface.name.clone(),
                         vertices_world: surface
@@ -286,21 +336,10 @@ impl BuildingAllocator {
                                     [vertex[0], 0.0, vertex[1]],
                                     frontage_forward,
                                 );
-                                let local = Vector2::new(vertex[0], vertex[1]);
-                                if frontage_projection(local, front_dir)
-                                    < front_limit - LOT_LINE_EPS_M
-                                {
-                                    return world;
+                                match apron.past_line_m(building, *vertex, world) {
+                                    Some(past) => world + building.facing_dir * past,
+                                    None => world,
                                 }
-                                // Paving drawn to the lot line runs on across the verge a
-                                // curve leaves between the line and the road.
-                                let s = (world - lot_front).dot(building.facing_dir.orthogonal())
-                                    / lot_half_width.max(f32::EPSILON);
-                                let gap = front_gap_at(building.front_gap_m, s.clamp(-1.5, 1.5));
-                                if gap <= 0.0 {
-                                    return world;
-                                }
-                                world + building.facing_dir * (gap + APRON_TUCK_M)
                             })
                             .collect(),
                     })
@@ -424,6 +463,9 @@ fn carry_ramps(old: &mut BuildingSiteClient, new: &mut BuildingSiteClient) -> bo
         && old.support_height_m == new.support_height_m
         && setbacks(old).eq(setbacks(new));
     if same {
+        // The same site on the same street (`site/gravel.rs`); derived for a paved one, so none of
+        // `new` turns back.
+        super::gravel::lay_surfaces(&mut new.surfaces, old.on_gravel(), 0);
         new.ramps = std::mem::take(&mut old.ramps);
         // The yard reads the same pad, height and facing (`site/paving.rs`); its land is the
         // building's own, which no re-derivation moves.
@@ -555,7 +597,9 @@ fn append_anchor_support_points(anchor: &Anchor, lot: LocalLotSupport, points: &
         | AnchorType::Parking
         | AnchorType::LoadingBay
         | AnchorType::LoadingDoor
-        | AnchorType::ServiceDoor => {}
+        | AnchorType::ServiceDoor
+        | AnchorType::Helipad
+        | AnchorType::AmbulanceBay => {}
     }
 }
 

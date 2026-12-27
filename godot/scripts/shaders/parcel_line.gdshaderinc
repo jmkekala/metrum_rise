@@ -21,6 +21,8 @@
 // a faint fill. Marks are unlit, so at night their opacity is `night_dim` of the day's, following
 // the sun as the parcels' fills do (`parcel_fill.gdshader`).
 
+#include "res://scripts/shaders/ground_overlay_pull.gdshaderinc"
+
 const int LOOKS = 18;
 uniform vec4 colors[LOOKS] : source_color;
 // Line width in pixels; a band's least width on the screen.
@@ -66,13 +68,11 @@ varying float feather;
 varying float glow;
 
 // A model point pulled towards the camera along its ray (the screen position stays) by 5 cm plus
-// 0.2 % of the distance, as the footprint hue, so the ground it lies on does not cover it while a
-// hill in front still does; then projected.
-vec4 pulled(mat4 modelview, mat4 projection, vec3 point) {
-	vec4 view = modelview * vec4(point, 1.0);
-	float distance_m = length(view.xyz);
-	view.xyz *= max(distance_m - 0.05 - 0.002 * distance_m, 0.0) / max(distance_m, 1e-4);
-	return projection * view;
+// 0.2 % of the distance and past the floor's plants (`ground_overlay_pull.gdshaderinc`), so the
+// ground and the plants on it do not cover it while a hill in front still does; then projected.
+vec4 pulled(mat4 modelview, mat4 inv_view, mat4 projection, vec3 point) {
+	return ground_overlay_position((modelview * vec4(point, 1.0)).xyz, inv_view, projection, 0.05,
+		0.002);
 }
 
 void vertex() {
@@ -89,8 +89,8 @@ void vertex() {
 	glow = band_m > 0.0 ? glows[look] : 0.0;
 	vec3 other = vec3(UV.x, UV.y, UV2.x);
 	float side = sign(UV2.y);
-	vec4 here = pulled(MODELVIEW_MATRIX, PROJECTION_MATRIX, VERTEX);
-	vec4 there = pulled(MODELVIEW_MATRIX, PROJECTION_MATRIX, other);
+	vec4 here = pulled(MODELVIEW_MATRIX, INV_VIEW_MATRIX, PROJECTION_MATRIX, VERTEX);
+	vec4 there = pulled(MODELVIEW_MATRIX, INV_VIEW_MATRIX, PROJECTION_MATRIX, other);
 	vec2 here_px = here.xy / max(here.w, 1e-4) * VIEWPORT_SIZE * 0.5;
 	// Screen direction in pixels; a point behind the camera is held just in front of it.
 	vec2 along = (there.xy / max(there.w, 1e-4)) * VIEWPORT_SIZE * 0.5 - here_px;
@@ -104,7 +104,7 @@ void vertex() {
 		vec2 d = normalize(other.xz - VERTEX.xz) * (far_end ? -1.0 : 1.0);
 		bool left_corner = (side > 0.0) != far_end;
 		vec3 inner = VERTEX + vec3(-d.y, 0.0, d.x) * band_m;
-		vec4 inner_clip = pulled(MODELVIEW_MATRIX, PROJECTION_MATRIX, inner);
+		vec4 inner_clip = pulled(MODELVIEW_MATRIX, INV_VIEW_MATRIX, PROJECTION_MATRIX, inner);
 		vec2 inner_px = inner_clip.xy / max(inner_clip.w, 1e-4) * VIEWPORT_SIZE * 0.5;
 		vec2 band = inner_px - here_px;
 		float band_px = length(band);

@@ -6,6 +6,8 @@
 ## hover_world_surface(), preview_vegetation_pick_at(), get_vegetation_point_revision().
 extends Node3D
 
+const SoundEvents := preload("res://scripts/audio/sound_events.gd")
+
 enum Mode { PLANT, REMOVE }
 
 signal option_changed(index: int)
@@ -34,7 +36,9 @@ const POINT_REFUSALS := {
 # nameable, "conifer" is only an unnamed two-to-one mix of them, and a mix belongs in a mix
 # preset where its ratio is written down.
 #
-# "group" is the terrain menu's category the option is listed under (`terrain_panel.gd`), and
+# Preset 2, the scattered juniper and sapling, is absent too: the forest plants those itself.
+#
+# "group" is the Terrain page's list the option is in (`build_menu/terrain_page.gd`), and
 # "detail" the tooltip line a mix gets, saying what it plants.
 #
 # "ground" marks the presets Rust bounds to a 64 m brush. "line" marks the hedges: a press sets
@@ -45,6 +49,9 @@ const BRUSH_OPTIONS := [
 	{"label": "Spruce", "preset": 5, "group": "trees"},
 	{"label": "Birch", "preset": 6, "group": "trees"},
 	{"label": "Aspen", "preset": 7, "group": "trees"},
+	{"label": "Grey alder", "preset": 31, "group": "trees"},
+	{"label": "Rowan", "preset": 32, "group": "trees"},
+	{"label": "Dead tree", "preset": 33, "group": "trees"},
 	{"label": "Mixed forest", "preset": 8, "group": "trees", "detail": "Pine-led, with spruce, birch and some aspen"},
 	{"label": "Scattered trees", "preset": 9, "group": "trees", "detail": "Broadleaf-led trees standing apart"},
 	{"label": "Young forest", "preset": 10, "group": "trees", "detail": "Small birch and pine"},
@@ -54,17 +61,15 @@ const BRUSH_OPTIONS := [
 	{"label": "Cotoneaster", "preset": 14, "group": "shrubs", "ground": true},
 	{"label": "Mountain pine", "preset": 15, "group": "shrubs", "ground": true},
 	{"label": "Juniper", "preset": 16, "group": "shrubs", "ground": true},
-	{"label": "Bush", "preset": 2, "group": "shrubs", "ground": true},
 	{"label": "Peony", "preset": 20, "group": "flowers", "ground": true},
 	{"label": "Lupine", "preset": 21, "group": "flowers", "ground": true},
-	{"label": "Phlox", "preset": 22, "group": "flowers", "ground": true},
 	{"label": "Hydrangea", "preset": 23, "group": "flowers", "ground": true},
 	{"label": "Rhododendron", "preset": 24, "group": "flowers", "ground": true},
 	{"label": "Summer flowers", "preset": 25, "group": "flowers", "ground": true},
-	{"label": "Hedge, low", "preset": 17, "group": "hedges", "line": true},
-	{"label": "Hedge, medium", "preset": 18, "group": "hedges", "line": true},
-	{"label": "Hedge, tall", "preset": 19, "group": "hedges", "line": true},
+	{"label": "Hedge", "preset": 17, "group": "hedges", "line": true},
 	{"label": "Rock", "preset": 3, "group": "rocks"},
+	{"label": "Stump", "preset": 34, "group": "rocks"},
+	{"label": "Fallen trunk", "preset": 35, "group": "rocks"},
 ]
 const LABEL_HOLD_SECONDS := 1.0
 const LABEL_FADE_SECONDS := 0.25
@@ -355,8 +360,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		elif _line_start != Vector3.INF:
 			var end = _mouse_world_pos(true)
-			if end != null:
-				apply_line(Vector2(_line_start.x, _line_start.z), Vector2(end.x, end.z), _stroke)
+			if end != null and apply_line(Vector2(_line_start.x, _line_start.z), Vector2(end.x, end.z), _stroke) > 0:
+				SoundEvents.play_at("world.tree_plant", end)
 			_line_start = Vector3.INF
 			get_viewport().set_input_as_handled()
 		elif _painting:
@@ -486,7 +491,8 @@ func _stamp(click := false) -> bool:
 		return false
 	# A busy hover may still show the previous root or size. The click uses that visible answer.
 	if click and _is_point_planting() and _point_ghost != null and _point_ghost.visible:
-		_apply_point(_point_pos, _point_preview_step)
+		if _apply_point(_point_pos, _point_preview_step) > 0:
+			SoundEvents.play_at("world.tree_plant", hit)
 		return true
 	var pos := Vector2(hit.x, hit.z)
 	if _painting:
@@ -495,6 +501,8 @@ func _stamp(click := false) -> bool:
 		_last_stamp = pos
 	# A held drag is one action to the player, so all of its stamps carry one stroke id.
 	var changed := apply_at(pos, _stroke if _painting else 0)
+	if changed > 0 and mode != Mode.REMOVE:
+		SoundEvents.play_at("world.tree_plant", hit)
 	_idle_stamp = pos if changed == 0 else Vector2.INF
 	return true
 
@@ -560,6 +568,9 @@ func _hide_brush_preview() -> void:
 	_hide_point_preview()
 	if _preview_visible:
 		_preview_visible = false
+		# The biome brush shares the disc's globals: show sets them all again.
+		_preview_mode = -1
+		_preview_footprint = Vector3.INF
 		RenderingServer.global_shader_parameter_set("vegetation_brush_enabled", false)
 
 func _update_point_preview(pos: Vector2, delta := 0.0) -> void:
@@ -638,6 +649,8 @@ func _held_plant_name(packed: int) -> String:
 	var species := packed & VegetationPlacements.Vegetation.SPECIES_MASK
 	if species < TreeSpecies.BUSH:
 		var variant := VegetationPlacements.variant_pin(packed) - 1
+		if TreeSpecies.is_named_tree(species, variant):
+			return TreeSpecies.named_tree_label(variant)
 		return TreeSpecies.canopy_model(species, variant).get_slice("_", 0).capitalize()
 	return BRUSH_OPTIONS[option_index].label
 

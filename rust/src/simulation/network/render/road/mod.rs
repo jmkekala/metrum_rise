@@ -30,6 +30,7 @@ mod verge;
 mod preview_parts;
 
 pub(crate) use preview_parts::PreviewOverlayParts;
+pub(crate) use standard_surface::lane_line_offsets;
 
 pub(super) const MIN_SEGMENT_LEN: f32 = 0.01;
 pub(super) const MARKING_RENDER_Z_BIAS_M: f32 = ROAD_DECAL_RENDER_Z_BIAS_M;
@@ -787,68 +788,112 @@ impl NetworkMeshData {
     }
 }
 
-// The road shader's gravel flag in the red channel (`ROAD-148`).
-const GRAVEL_BIT: u8 = 1 << 6;
+// The road shader's gravel flag in the blue channel (`ROAD-148`), over the speed limit.
+const GRAVEL_BIT: u8 = 1 << 7;
 
 // Per-vertex road description for the asphalt shader (road_asphalt.gdshader), in 8-bit
 // channels. Red: forward lanes (bits 0-2), parking lanes on the left (bit 3) and right (bit 4)
-// kerb (`PARK-05`), left-hand traffic (bit 5), gravel (bit 6, `ROAD-148`). Green: backward lanes (bits 0-2) and the median's
+// kerb (`PARK-05`), left-hand traffic (bit 5), a shoulder instead of a sidewalk on the left (bit 6)
+// and right (bit 7). Green: backward lanes (bits 0-2) and the median's
 // width in half metres (bits 3-7), so the shader knows the carriageway is wider than its lanes.
-// Blue: the speed limit in km/h. Alpha: a cosmetic age in its upper half. Junction asphalt keeps
-// a zero alpha: it has no road space.
+// Blue: the speed limit in km/h (bits 0-6) and gravel (bit 7, `ROAD-148`). Alpha: the stretch's `road_condition` in its upper half.
 pub(super) fn road_space_color(edge: &crate::simulation::network::graph::Edge) -> Color {
     let channel = |value: f32| value.round().clamp(0.0, 255.0) / 255.0;
     let red = edge.fwd_lanes.min(7)
         | (u8::from(edge.parking.left) << 3)
         | (u8::from(edge.parking.right) << 4)
         | (u8::from(crate::config::DRIVE_ON_LEFT) << 5)
-        | if edge.lies_level() { GRAVEL_BIT } else { 0 };
+        | (u8::from(!edge.sidewalk_sides().left()) << 6)
+        | (u8::from(!edge.sidewalk_sides().right()) << 7);
     let median_halves = (edge.median_half_width() * 4.0).round().min(31.0) as u8;
     let green = edge.bkw_lanes.min(7) | (median_halves << 3);
     Color::from_rgba(
         channel(f32::from(red)),
         channel(f32::from(green)),
-        channel(edge.speed_limit * 3.6),
-        channel(128.0 + 127.0 * cosmetic_road_age(edge)),
+        channel(
+            (edge.speed_limit * 3.6).round().min(127.0)
+                + f32::from(if edge.lies_level() { GRAVEL_BIT } else { 0 }),
+        ),
+        channel(128.0 + 127.0 * road_condition(edge)),
     )
 }
 
-// Per-vertex footpath description for road_path.gdshader: half-width in decimetres, a full green
-// channel marking the vertex as footpath (roadside sidewalks keep `sidewalk_color`'s zero), the
-// surface kind (0 asphalt), and the cosmetic age as in `road_space_color`.
-pub(super) fn footpath_color(edge: Option<&crate::simulation::network::graph::Edge>) -> Color {
+// Per-vertex footpath description for road_path.gdshader: half-width in steps of 5 cm (exact on the
+// walkways' width grid), a full green channel marking the vertex as footpath (roadside sidewalks keep
+// `sidewalk_color`'s zero), the surface kind (0 asphalt) with bit 6 set where no bank lies
+// beside the stretch (`RENDER-106`), and the wear, `road_condition` turned round.
+pub(super) fn footpath_color(
+    edge: Option<&crate::simulation::network::graph::Edge>,
+    bank: bool,
+) -> Color {
     let channel = |value: f32| value.round().clamp(0.0, 255.0) / 255.0;
     Color::from_rgba(
         // A zero width is the world-space marker for joints and attached ribbons.
-        edge.map_or(0.0, |edge| channel(edge.width * 0.5 * 10.0)),
+        edge.map_or(0.0, |edge| channel(edge.width * 0.5 * 20.0)),
         1.0,
-        0.0,
+        if bank { 0.0 } else { 64.0 / 255.0 },
         edge.map_or(128.0 / 255.0, |edge| {
-            channel(128.0 + 127.0 * cosmetic_road_age(edge))
+            channel(128.0 + 127.0 * (1.0 - road_condition(edge)))
         }),
     )
 }
 
-// Junction asphalt: zero alpha, so the asphalt shader draws it without road space.
-pub(super) fn road_color() -> Color {
-    Color::from_rgba(0.0, 0.0, 0.0, 0.0)
+// Junction asphalt: no lanes, so the asphalt shader draws it without road space, in the condition
+// of the best kept road that meets there, whose paving runs through; a worse side road ends at a
+// paving joint. `O(degree)`.
+pub(super) fn road_color(
+    graph: &crate::simulation::network::graph::RegionGraph,
+    node: u32,
+) -> Color {
+    let condition = graph
+        .node_adjacency(node)
+        .iter()
+        .filter_map(|&edge| graph.get_edge(edge))
+        .filter(|edge| !edge.deleted && edge.fwd_lanes + edge.bkw_lanes > 0)
+        .map(road_condition)
+        .fold(0.0, f32::max);
+    Color::from_rgba(0.0, 0.0, 0.0, (128.0 + 127.0 * condition).round() / 255.0)
 }
 
 // A junction where only gravel meets: the gravel flag and, as junction asphalt, no road space.
 pub(super) fn gravel_junction_color() -> Color {
-    Color::from_rgba(f32::from(GRAVEL_BIT) / 255.0, 0.0, 0.0, 0.0)
+    Color::from_rgba(0.0, 0.0, f32::from(GRAVEL_BIT) / 255.0, 0.0)
 }
 
 pub(super) fn curb_color() -> Color {
     Color::from_rgba(0.56, 0.55, 0.53, 1.0)
 }
 
+// The kerb layer's gravel: alpha 0 tells the shader that the UVs are a shoulder's
+// (`ShoulderSlope::gravel_uv`).
+pub(super) fn shoulder_color() -> Color {
+    Color::from_rgba(0.56, 0.55, 0.53, 0.0)
+}
+
 pub(super) fn sidewalk_color() -> Color {
     Color::from_rgba(0.0, 0.0, 0.0, 1.0)
 }
 
-// A stable 0..1 look age from where the edge lies, so a road keeps its wear across saves, splits
-// of other roads and edge-id compaction. Cosmetic only: nothing in the simulation reads it.
+// The state of a stretch's surface and paint, 0 worn out to 1 newly surfaced: the only source of
+// it, so another rule can replace this body without touching the shaders. Cosmetic today: a field
+// that drifts over kilometres, as districts are paved in one contract, so neighbouring stretches
+// match. Half of the network lies within 0.34..0.56, middle-aged grey asphalt; one stretch in thirty
+// is nearly new and one in twenty worn out. Nothing in the simulation reads it.
+fn road_condition(edge: &crate::simulation::network::graph::Edge) -> f32 {
+    use crate::simulation::vegetation::value_noise;
+    let (Some(first), Some(last)) = (edge.geometry.first(), edge.geometry.last()) else {
+        return 0.45;
+    };
+    let (x, z) = ((first.x + last.x) * 0.5, (first.z + last.z) * 0.5);
+    let n = 0.7 * value_noise(x / 1500.0, z / 1500.0, 0x5ead_0001)
+        + 0.3 * value_noise(x / 600.0, z / 600.0, 0x5ead_0002);
+    let d = 2.0 * n - 1.0;
+    (0.45 + 0.45 * d + 0.5 * d * d * d).clamp(0.0, 1.0)
+}
+
+// A stable 0..1 random number from where the edge lies, so a road keeps its look across saves,
+// splits of other roads and edge-id compaction. It places damage and picks lamp posts; how worn a road is
+// comes from `road_condition`. Cosmetic only: nothing in the simulation reads it.
 fn cosmetic_road_age(edge: &crate::simulation::network::graph::Edge) -> f32 {
     let (Some(first), Some(last)) = (edge.geometry.first(), edge.geometry.last()) else {
         return 0.5;
@@ -861,6 +906,23 @@ fn cosmetic_road_age(edge: &crate::simulation::network::graph::Edge) -> f32 {
         hash = (hash ^ value as u64).wrapping_mul(0x0000_0100_0000_01b3);
     }
     (hash >> 40) as f32 / (1u64 << 24) as f32
+}
+
+// `color` of a path split between walking and cycling (`ROAD-153`): blue is 128 plus the
+// cycling half's width in decimetres, which tells road_path.gdshader that the UVs are metres from
+// the line between the halves, and red the walking half's width (`walking_m`) in steps of 5 cm,
+// zero where no bank lies beside it, from which the shader has the metres in from the outer edge
+// (`RENDER-106`).
+pub(super) fn split_color(
+    color: Color,
+    half: crate::simulation::network::graph::CycleHalf,
+    walking_m: Option<f32>,
+) -> Color {
+    Color {
+        r: walking_m.map_or(0.0, |m| (m * 20.0).round().min(255.0) / 255.0),
+        b: (128.0 + (half.width_m * 10.0).round()) / 255.0,
+        ..color
+    }
 }
 
 pub(super) fn concrete_color() -> Color {
@@ -880,7 +942,8 @@ pub(super) fn marking_dash_color() -> Color {
 #[cfg(test)]
 mod tests {
     use super::{marking_dash_color, road_space_color};
-    use crate::simulation::network::graph::{Edge, RoadMedian, RoadParking};
+    use crate::simulation::network::graph::{Edge, RoadMedian, RoadParking, SidewalkSides};
+    use crate::simulation::network::types::TransitFlags;
     use godot::prelude::Color;
 
     #[test]
@@ -892,7 +955,7 @@ mod tests {
     // forward lanes, green the backward), against what it writes now, vertex by vertex. A road
     // with no median and no parking stays bit for bit; a divided road moves green alone, on every
     // carriageway vertex of its spans, by the median's width in half metres, and nothing else in
-    // the colour moves. Junction asphalt (zero alpha) is untouched.
+    // the colour moves. Junction asphalt (no lanes) is left out.
     #[test]
     fn the_repack_moves_only_a_divided_roads_green_channel() {
         use crate::simulation::network::render::road::RoadRenderer;
@@ -904,8 +967,9 @@ mod tests {
             Color::from_rgba(
                 channel(f32::from(edge.fwd_lanes)),
                 channel(f32::from(edge.bkw_lanes)),
-                channel(edge.speed_limit * 3.6),
-                channel(128.0 + 127.0 * super::cosmetic_road_age(edge)),
+                // The top bit is the gravel flag's.
+                channel((edge.speed_limit * 3.6).round().min(127.0)),
+                channel(128.0 + 127.0 * super::road_condition(edge)),
             )
         };
         let bits = |color: Color| [color.r, color.g, color.b, color.a].map(f32::to_bits);
@@ -921,7 +985,7 @@ mod tests {
             let old: Vec<_> = (0..2).map(|e| before(graph.edge(e))).collect();
             let (mut spans, mut moved) = (0, 0);
             for color in vertices(graph) {
-                if color.a == 0.0 {
+                if color.r == 0.0 && color.g == 0.0 {
                     continue;
                 }
                 spans += 1;
@@ -959,10 +1023,17 @@ mod tests {
         let mut edge = Edge {
             fwd_lanes: 2,
             bkw_lanes: 1,
+            allowed_types: TransitFlags::CAR,
             ..Default::default()
         };
         let plain = road_space_color(&edge);
-        assert_eq!((byte(plain.r), byte(plain.g)), (2, 1));
+        // Without sidewalks both sides are gravel shoulders.
+        assert_eq!((byte(plain.r), byte(plain.g)), (2 | 64 | 128, 1));
+        edge.set_sidewalks(SidewalkSides::from_bits(1).unwrap());
+        let left = byte(road_space_color(&edge).r);
+        edge.set_sidewalks(SidewalkSides::from_bits(3).unwrap());
+        let both = byte(road_space_color(&edge).r);
+        assert_eq!((left, both), (2 | 128, 2));
         edge.parking = RoadParking {
             left: false,
             right: true,

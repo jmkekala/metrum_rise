@@ -612,15 +612,6 @@ save (no turning circle) is re-saved at format 149 as at 148; a second run write
 against the format-148 file only `save_meta` and the new, empty table differ; `placements.json`
 re-pinned.
 
-Save format 151 (`ECON-62`, 2026-12-26) adds `food_aid_days` to `city_fiscal_policy`, `food_aid` to
-`city_budget_history`, `aid_church` and `last_aid_day` (-1 = never) to `households`, the amount
-paid, the families and people served and the unserved by cause to the saved day totals, and the
-table `food_aid_lines` (church, position, household), empty until the line in front of the church is
-built. Saves of format 150 and older are refused. The Kuopio reference save (no household) is
-re-saved at format 151 as at 150: its `save_meta` set to 151 and the empty tables, the policy (3
-days) and the day totals given the fields, then `record_kuopio_reference_save` with
-`KUOPIO_RESAVE`; a second run writes the same bytes; `placements.json` re-pinned.
-
 Save format 150 (`ECON-82`, 2026-12-26) adds `productive_m2` and `opened_day` to
 `agriculture_field_sites`: the part of a drawn area that yields, all of it for a field, and the day
 it was first drawn ([`economy.md`](economy.md#forestry-econ-82)). A productive area larger than the
@@ -629,6 +620,28 @@ field) is re-saved at format 150 as at 149: its `save_meta` set to 150 and the e
 columns, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`; a second run writes the same
 bytes; against the format-149 file only `save_meta` and that table's schema differ;
 `placements.json` re-pinned.
+
+Save format 151 (2026-12-26) is the merge of two branches that had both used 143: the biome map
+(`biome_state`, `biome_chunks`, `VEG-53`) and formats 143 to 150 above. No older save loads. The
+Kuopio reference save is the format-150 file with the two biome tables, empty.
+
+Save format 152 (`SAVE-21`, 2026-12-27) adds `service_fleet(fleet, passes)`, one row of JSON texts: the
+[service vehicles](traffic.md#service-vehicles) as they drive, with the streets they served and the
+bins they set out for, and the cars on their way past one with their place across the lane. Neither
+follows from the rest of the save: a vehicle is where the traffic let it come. The player's vehicle and
+the way round it are not saved. A vehicle on a lane or edge the city has not is refused. Everything else
+of [yielding](traffic.md) (contests, claims, holds, sirens) is made anew each tick. Saves of format 151
+and older are refused. The Kuopio reference save (no service vehicle) is re-saved at format 152 as at
+150; a second run writes the same bytes; `placements.json` re-pinned.
+
+Save format 153 (`ECON-62`, 2026-12-27) adds `food_aid_days` to `city_fiscal_policy`, `food_aid` to
+`city_budget_history`, `aid_church` and `last_aid_day` (-1 = never) to `households`, the amount
+paid, the families and people served and the unserved by cause to the saved day totals, and the
+table `food_aid_lines` (church, position, household), empty until the line in front of the church is
+built. Saves of format 152 and older are refused. The Kuopio reference save (no household) is
+re-saved at format 153 as at 152: its `save_meta` set to 153 and the empty tables, the policy (3
+days) and the day totals given the fields, then `record_kuopio_reference_save` with
+`KUOPIO_RESAVE`; a second run writes the same bytes; `placements.json` re-pinned.
 
 ## Scheduler
 
@@ -2711,6 +2724,34 @@ gone (`PARCEL-12` round Z1f). Both cities were timed on one binary in one sessio
 and its three open defects (the load, `PARCEL-51`; a road commit, `PARCEL-52`; the contract that
 waits for the load) are in
 [`parcels.md` 22, round T](parcels.md#22-removing-the-old-zoning-parcel-12).
+
+### Landing record of the vegetation and driving merge (2026-12-27)
+
+Level L, unprofiled release builds, the same boot; the control is `dev` before the merge (tag `before-fork-merge`),
+its 1x day the one timed earlier the same night. Frozen Kuopio city of 30,000 residents:
+
+| Row | Before the merge | Merged | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 6.83 | 7.58 and 7.95 | limit 8 |
+| 1x mean / agent step, ms | 0.963 / 0.662 | 1.075 / 0.755 | +12 % / +14 % |
+| 32x worst unpreempted frame, ms | 12.30 and 12.33 | 10.63 and 11.12 | over the limit in both (`PERF-48`) |
+| 32x mean, ms | 3.92 | 4.07 | +4 % |
+
+The first timing of the merge missed the 1x limit (8.39 ms, mean 1.353); `PERF-51` made up about 70 % of the rise.
+What is left is work the merge brings: the right of way at junctions, service vehicles, riders and garbage. The K22
+click is acknowledged in 9.08 ms. The economy contract passed (30,000: 4.8 ms an hour); its control row was not timed.
+A frame with a moving camera takes about twice the control's, for the richer scene
+([a moving frame's waste](terrain.md#a-moving-frames-waste-2026-12-27-render-135)); levels of detail for older machines
+are `RENDER-134`.
+
+**City days.** All 56 recorded `SIM-02` days moved and were recorded anew; two runs give the same days. Homes and
+employed residents stay within 1 %; households out of food fall from 14.5 to 9.3 a day (30,000), 36 to 20.8 (30,000 under
+stress) and 2.5 to 1.1 (10,000). On the first full day of a prepared city, when every factory sends at once, fewer
+deliveries arrive (10,000: 796 to 512; 30,000: 2,084 to 1,611); from the second day on they are level.
+
+**Gate.** Passed whole except the two tests of the plant pack's art, `vegetation_appearance_test` (`VEG-43`) and
+`vegetation_level_match_test` (`VEG-65`), which need a new bake in the pack's own repository. Not run: the macOS build and
+the release workflow with the plant pack.
 
 ## GPU compute
 

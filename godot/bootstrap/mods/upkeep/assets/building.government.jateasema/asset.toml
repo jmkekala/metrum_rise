@@ -1,0 +1,193 @@
+asset_id = "building.government.jateasema"
+display_name = "Waste Station"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "explicit"
+lot_width_cells = 9
+lot_depth_cells = 9
+frontage_forward = [0, 0, 1]
+level = 1
+service_class = "government"
+
+[[mesh_parts]]
+name = "jateasema_lod0.glb"
+position = [0, 0, 0]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-33, -3], [-14, -3], [-14, 17], [-19, 17], [-19, 22.5], [-31, 22.5], [-31, 17], [-33, 17]],
+    [[-28.5, -8.1], [-33.2453, -9.0439], [-37.2681, -11.7319], [-39.9561, -15.7547], [-40.9, -20.5], [-40.9, -29.5], [-39.9561, -34.2453], [-37.2681, -38.2681], [-33.2453, -40.9561], [-28.5, -41.9], [28.5, -41.9], [33.2453, -40.9561], [37.2681, -38.2681], [39.9561, -34.2453], [40.9, -29.5], [40.9, -20.5], [39.9561, -15.7547], [37.2681, -11.7319], [33.2453, -9.0439], [28.5, -8.1]],
+    [[0.4, 21.8], [3.2, 21.8], [3.2, 29.5], [0.4, 29.5]],
+    [[9.55, 13.8], [16.9, 13.8], [16.9, 14.65], [9.55, 14.65]],
+    [[11.78, 32.9], [14.22, 32.9], [14.22, 38.9], [11.78, 38.9]],
+    [[16.98, 32.9], [19.42, 32.9], [19.42, 38.9], [16.98, 38.9]],
+    [[22.18, 32.9], [24.62, 32.9], [24.62, 38.9], [22.18, 38.9]],
+    [[27.38, 32.9], [29.82, 32.9], [29.82, 38.9], [27.38, 38.9]],
+    [[34, 8.7], [41.4, 8.7], [41.4, 27.3], [34, 27.3]],
+    [[-39.1161, 14.2839], [-40, 14.65], [-40.8839, 14.2839], [-41.25, 13.4], [-40.8839, 12.5161], [-40, 12.15], [-39.1161, 12.5161], [-38.75, 13.4]],
+    [[-39.6, 9], [-36.2, 9], [-36.2, 11.4], [-39.6, 11.4]],
+    [[-43.2, 40.37], [-5.1, 40.37], [-5.1, 40.43], [-43.2, 40.43]],
+    [[-43.23, -43], [-43.17, -43], [-43.17, 40.2], [-43.23, 40.2]],
+    [[-43.2, -43.23], [43.2, -43.23], [43.2, -43.17], [-43.2, -43.17]],
+    [[43.17, -43], [43.23, -43], [43.23, 40.2], [43.17, 40.2]],
+    [[7.85, 40.37], [43.2, 40.37], [43.2, 40.43], [7.85, 40.43]],
+    [[0.25, 40.28], [2.45, 40.28], [2.45, 40.52], [0.25, 40.52]],
+    [[-5.13, 35.3], [-5.07, 35.3], [-5.07, 40.2], [-5.13, 40.2]],
+    [[7.82, 35.3], [7.88, 35.3], [7.88, 40.2], [7.82, 40.2]],
+    [[8.72, 29.22], [9.28, 29.22], [9.28, 29.78], [8.72, 29.78]],
+    [[-11.28, -5.48], [-10.72, -5.48], [-10.72, -4.92], [-11.28, -4.92]],
+    [[40.92, -4.78], [41.48, -4.78], [41.48, -4.22], [40.92, -4.22]],
+    [[-37.28, 38.12], [-36.72, 38.12], [-36.72, 38.68], [-37.28, 38.68]],
+    [[11.7, 41.4], [16.7, 41.4], [16.7, 41.54], [11.7, 41.54]],
+    [[7.06, 16.44], [7.46, 16.44], [7.46, 16.66], [7.06, 16.66]],
+]
+
+[[mesh_parts.lods]]
+file = "jateasema_lod0.glb"
+distance_min_m = 0
+distance_max_m = 45
+
+[[mesh_parts.lods]]
+file = "jateasema_lod1.glb"
+distance_min_m = 45
+distance_max_m = 110
+
+[[mesh_parts.lods]]
+file = "jateasema_lod2.glb"
+distance_min_m = 110
+distance_max_m = 240
+
+[[mesh_parts.lods]]
+file = "jateasema_lod3.glb"
+distance_min_m = 240
+
+[[mesh_parts.passages]]
+name = "tipping hall"
+position = [-14, 0, 7]
+forward = [-1, 0, 0]
+width_m = 5.6
+length_m = 10.4
+clear_height_m = 5.4
+through = false
+
+[[mesh_parts]]
+name = "speed sign"
+position = [8.9, 0, 40.9]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+
+[[mesh_parts.lods]]
+file = "speed_sign_20.glb"
+distance_min_m = 0
+distance_max_m = 240
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-22, 0, 22.5]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "parking"
+name = "bay 1"
+position = [-31.5, 0, 29]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "bay 2"
+position = [-29, 0, 29]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "bay 3"
+position = [-26.5, 0, 29]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "bay 4"
+position = [-24, 0, 29]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "bay 5"
+position = [-21.5, 0, 29]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "driveway"
+name = "gate in"
+position = [5.1, 0, 45]
+forward = [0, 0, -1]
+width_m = 5
+vehicle_class = "freight"
+
+[[anchors]]
+type = "driveway"
+name = "gate out"
+position = [-2.3, 0, 45]
+forward = [0, 0, -1]
+width_m = 5
+vehicle_class = "freight"
+
+[[anchors]]
+type = "service_door"
+name = "tipping hall"
+position = [-14, 0, 7]
+forward = [1, 0, 0]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "yard"
+vertices = [[-35.5, 40], [9, 40], [9, 31.5], [42, 31.5], [42, -6.5], [-14, -6.5], [-14, 17], [-19, 17], [-19, 24], [-35.5, 24]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "container pad"
+vertices = [[9, 40], [42, 40], [42, 31.5], [9, 31.5]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "office walk"
+vertices = [[-33, 24], [-19, 24], [-19, 22.4], [-33, 22.4]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "hall floor"
+vertices = [[-32.8, 16.8], [-14, 16.8], [-14, -2.8], [-32.8, -2.8]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "gas station slab"
+vertices = [[-41.8, 16], [-35.2, 16], [-35.2, 7], [-41.8, 7]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[-5.1, 45], [7.9, 45], [7.9, 40], [-5.1, 40]]
+
+[windows]
+interior = "office"

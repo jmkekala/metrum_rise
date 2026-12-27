@@ -384,6 +384,11 @@ impl VehicleFacts {
         Ok(coupling)
     }
 
+    // The mark of a service vehicle: a beacon among its lamps.
+    fn has_beacon(&self) -> bool {
+        self.lamps.iter().any(|lamp| lamp.group == crate::assets::LampGroup::Beacon)
+    }
+
     fn check_cargo(&self) -> Result<(), String> {
         let door = self.cargo.as_ref().map(|cargo| cargo.door.as_deref());
         match (self.body.class.rules().cargo, door) {
@@ -391,6 +396,8 @@ impl VehicleFacts {
                 Ok(())
             }
             (CargoRule::Door(wanted), Some(door)) if door == wanted => Ok(()),
+            // A service vehicle's body is its working gear, no load box.
+            (CargoRule::Stated, None) if self.has_beacon() => Ok(()),
             (CargoRule::Stated, None) => Err("sidecar cargo must be stated for a van, truck or bus".into()),
             (CargoRule::Null, Some(_)) => Err(format!("sidecar cargo must be null for a {:?}", self.body.class)),
             (CargoRule::Door(_), None) => Err(format!("sidecar cargo must be stated for a {:?}", self.body.class)),

@@ -4,13 +4,25 @@
 
 use super::SlopeAnchors;
 use crate::nodes::sim::core::SimCore;
+use crate::simulation::core::sparse_chunk_grid::SparseChunkGrid;
 use crate::simulation::terrain::{TerrainSystem, rect_clip::clip_triangle_to_rect};
 use godot::prelude::{Vector2, Vector3};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+mod slump;
+
 const MAX_DAB_INTERVAL_SEC: f64 = 1.0 / 240.0;
 const RAISE_PER_DIAMETER: [f32; 3] = [0.03, 0.10, 0.30];
+// The fastest Raise and Lower, metres a second at the centre: a 200 m Strong brush otherwise
+// moved 60 m in a second (`TERRAIN-108`).
+const MAX_RAISE_M_S: f32 = 16.0;
+// The most one Raise or Lower stroke changes the ground, as a share of the diameter, and the part
+// of it after which the brush slows down towards it. Another stroke goes on from there.
+const MAX_CHANGE_PER_DIAMETER: f32 = 0.35;
+const CHANGE_EASE_FROM: f32 = 0.6;
+// Smooth averages the ground within this share of the radius.
+const SMOOTH_REACH: f32 = 0.25;
 const TARGET_SECONDS: [f32; 3] = [2.0, 0.7, 0.2];
 // The share of a target mode's radius (Flatten, Smooth, Ramp) that takes full weight, so a held
 // stroke reaches its target across that inner disc (`TERRAIN-67`, decision D1).
@@ -169,6 +181,10 @@ pub(crate) struct GameTerrainStroke {
     // samples (`SimCore::game_terrain_stroke_change`); kept, so a frame allocates only when the
     // rectangle grows.
     change: Vec<f32>,
+    // Smooth's targets, each averaged once: the pre-stroke ground does not change.
+    averages: HashMap<(usize, usize), f32>,
+    // The samples the slump has yet to visit, reused.
+    settling: Vec<[usize; 2]>,
 }
 
 fn union([x0, z0, x1, z1]: GridRect, [a0, b0, a1, b1]: GridRect) -> GridRect {
@@ -188,17 +204,48 @@ impl GameTerrainStroke {
         let count = (elapsed / MAX_DAB_INTERVAL_SEC).max(travel).ceil() as u32;
         let strength = self.dab.speed * (elapsed / f64::from(count)) as f32;
         let mut status = 0;
+        let mut moved = None;
         for part in 0..count {
             let fraction = (part as f32 + 0.5) / count as f32;
-            status |= self.apply(core, start.lerp(end, fraction), strength);
+            let (dab, rect) = self.apply(core, start.lerp(end, fraction), strength);
+            status |= dab;
+            if let Some(rect) = rect {
+                include(&mut moved, rect);
+            }
+        }
+        if let Some(rect) = moved {
+            self.settle(core, rect);
         }
         self.cursor = end;
         status
     }
 
-    fn apply(&mut self, core: &mut SimCore, pos: Vector2, amount: f32) -> i32 {
+    // Lets the ground this frame moved slump to the slope loose earth holds (`TERRAIN-108`).
+    fn settle(&mut self, core: &mut SimCore, rect: GridRect) {
+        let [x0, z0, x1, z1] = world_bounds(&core.heightmap, rect);
+        let reach = Vector2::new(5.0, 5.0) * self.dab.radius;
+        let reserved = core.protection_in_rect(
+            Vector2::new(x0, z0) - reach,
+            Vector2::new(x1, z1) + reach,
+            u8::MAX,
+        );
+        let settled = slump::settle(core, &self.original, reserved, rect, &mut self.settling);
+        if let Some(rect) = settled {
+            self.record_changes(&mut core.heightmap, rect);
+        }
+    }
+
+    // A Raise or Lower step slowed down near the most the stroke may change the ground.
+    fn eased(&self, change: f32, step: f32) -> f32 {
+        let most = MAX_CHANGE_PER_DIAMETER * self.dab.radius * 2.0;
+        let left = most - change.max(0.0);
+        (step * (left / (most * (1.0 - CHANGE_EASE_FROM))).clamp(0.0, 1.0)).min(left.max(0.0))
+    }
+
+    // Returns the dab's protection status and the rectangle of the samples it moved.
+    fn apply(&mut self, core: &mut SimCore, pos: Vector2, amount: f32) -> (i32, Option<GridRect>) {
         let Some((center, radius)) = core.game_terrain_brush_grid(pos, self.dab.radius) else {
-            return OUTSIDE;
+            return (OUTSIDE, None);
         };
         core.update_game_terrain_protection(center, radius + 0.5);
         let mut changed = None;
@@ -223,8 +270,12 @@ impl GameTerrainStroke {
             let current = terrain.get_height(x, z);
             let strength = amount * falloff;
             let next = match self.dab.mode {
-                TerrainBrushMode::Raise => current + strength,
-                TerrainBrushMode::Lower => current - strength,
+                TerrainBrushMode::Raise => {
+                    current + self.eased(current - self.original.get_height(x, z), strength)
+                }
+                TerrainBrushMode::Lower => {
+                    current - self.eased(self.original.get_height(x, z) - current, strength)
+                }
                 mode => {
                     let target = match mode {
                         TerrainBrushMode::Flatten => self.dab.target,
@@ -260,23 +311,32 @@ impl GameTerrainStroke {
         if let Some(rect) = changed {
             self.record_changes(terrain, rect);
         }
-        if !free && protected != 0 {
+        let status = if !free && protected != 0 {
             protected | ALL_PROTECTED
         } else {
             0
-        }
+        };
+        (status, changed)
     }
 
-    fn original_average(&self, terrain: &TerrainSystem, x: usize, z: usize) -> f32 {
-        let mut sum = 0.0;
-        let mut count = 0;
-        for j in z.saturating_sub(1)..=(z + 1).min(terrain.height - 1) {
-            for i in x.saturating_sub(1)..=(x + 1).min(terrain.width - 1) {
-                sum += self.original.get_height(i, j);
-                count += 1;
+    // The mean pre-stroke height within SMOOTH_REACH of the radius, at least the sample's
+    // neighbours, so the brush smooths alike at every cell size (`TERRAIN-72`).
+    fn original_average(&mut self, terrain: &TerrainSystem, x: usize, z: usize) -> f32 {
+        let reach = (self.dab.radius * SMOOTH_REACH / terrain.cell_size_m())
+            .round()
+            .max(1.0);
+        let r = reach as usize;
+        let original = &self.original;
+        *self.averages.entry((x, z)).or_insert_with(|| {
+            let (mut sum, mut count) = (0.0, 0);
+            for j in z.saturating_sub(r)..=(z + r).min(terrain.height - 1) {
+                for i in x.saturating_sub(r)..=(x + r).min(terrain.width - 1) {
+                    sum += original.get_height(i, j);
+                    count += 1;
+                }
             }
-        }
-        sum / count as f32
+            sum / count as f32
+        })
     }
 
     fn record_changes(&mut self, terrain: &mut TerrainSystem, rect: GridRect) {
@@ -598,7 +658,7 @@ impl SimCore {
         let index = strength as usize;
         let speed = match mode {
             TerrainBrushMode::Raise | TerrainBrushMode::Lower => {
-                RAISE_PER_DIAMETER[index] * radius * 2.0
+                (RAISE_PER_DIAMETER[index] * radius * 2.0).min(MAX_RAISE_M_S)
             }
             _ => TARGET_SECONDS[index].recip(),
         };
@@ -624,6 +684,8 @@ impl SimCore {
             visual_patches: HashSet::with_capacity(4),
             affected_patches: HashMap::with_capacity(4),
             change: Vec::new(),
+            averages: HashMap::new(),
+            settling: Vec::new(),
         });
     }
 
@@ -728,7 +790,7 @@ impl SimCore {
         }
         // An undone stroke's restore rebuilds its own dependents.
         if self.record_game_terrain_stroke(Box::new(heights)) {
-            self.finish_game_terrain_dependents();
+            self.finish_game_terrain_dependents(bounds);
         }
         // The yards over the changed ground (round YD2, marked by the payload bounds' base
         // record), or over the ground a refused stroke's undo restored.
@@ -969,16 +1031,47 @@ impl SimCore {
             x1 + margin,
             z1 + margin,
         ]);
-        self.finish_game_terrain_dependents();
+        self.finish_game_terrain_dependents(heights.bounds);
     }
 
-    fn finish_game_terrain_dependents(&mut self) {
+    // `bounds`: the source samples the stroke or its restore changed.
+    fn finish_game_terrain_dependents(&mut self, bounds: GridRect) {
         // The editor re-grades the whole RegionGraph with sync_to_terrain. Gameplay keeps the
         // source under road beds unless "Roads follow" moved the roads locally at release, and
         // that move placed their doors itself (`place_doors_on_lifted_lanes`). Entrances read
         // no terrain, so the stroke rebuilds none (`TERRAIN-67`).
         // The authored water follows the changed ground in place (`TERRAIN-37`/`38`).
+        let water_before = self.watermap.baseline_depth_snapshot();
         self.refresh_authored_water_after_terrain_change();
+        self.rebuild_bedrock_after_terrain(bounds, &water_before);
+    }
+
+    // The exposed bedrock (`VEG-48`) around the changed ground, and around every water chunk
+    // whose depths moved: a lake level the stroke changed can reach far past it. O(the stroke's
+    // rectangle and each moved water chunk, grown by the exposure's reach).
+    fn rebuild_bedrock_after_terrain(
+        &mut self,
+        [x0, z0, x1, z1]: GridRect,
+        water_before: &SparseChunkGrid<f32>,
+    ) {
+        let mut changed = self.rebuild_bedrock_over((x0, x1), (z0, z1));
+        let water = self.watermap.baseline_depth_grid();
+        let mut chunks = Vec::new();
+        water.diverged_chunks_since(water_before, &mut chunks);
+        chunks.sort_unstable();
+        let size = water.chunk_size();
+        let (width, height) = self.biome_map.grid_dimensions();
+        for (cx, cz) in chunks {
+            let (a, b) = (cx * size, cz * size);
+            if a < width && b < height {
+                let xs = (a, (a + size - 1).min(width - 1));
+                let zs = (b, (b + size - 1).min(height - 1));
+                changed |= self.rebuild_bedrock_over(xs, zs);
+            }
+        }
+        if changed {
+            Arc::make_mut(&mut self.biome_map).advance_revision();
+        }
     }
 }
 
@@ -1060,13 +1153,14 @@ mod tests {
                 }
             }
             assert!(levelled > 20);
-            // The ground just outside the brush is the slope it was.
+            // The ground just outside the brush is the slope it was, but for the shoulder's foot
+            // running out softly (`TERRAIN-108`).
             let (rim_x, rim_z) = core.heightmap.world_to_grid_coords(at.x + radius + cell_m, at.y);
             let rim = core.heightmap.get_height(rim_x.round() as usize, rim_z.round() as usize);
             let (rx, _) = core
                 .heightmap
                 .grid_to_world_coords(rim_x.round() as usize, rim_z.round() as usize);
-            assert_eq!(rim.to_bits(), (0.1 * rx).to_bits());
+            assert!((rim - 0.1 * rx).abs() < 0.1, "{rim} at {rx}");
         }
     }
 
@@ -1087,15 +1181,15 @@ mod tests {
                     at,
                     radius,
                     1.0,
-                    Vector3::new(-40.0, 10.0, 0.0),
-                    Vector3::new(40.0, 30.0, 0.0),
+                    Vector3::new(-40.0, 1.0, 0.0),
+                    Vector3::new(40.0, 3.0, 0.0),
                 );
-                core.game_terrain_stroke_step(at, 3.0);
+                core.game_terrain_stroke_step(at, 1.5);
                 let centre = core.get_height_at_internal(at);
                 let expected = match mode {
-                    TerrainBrushMode::Raise => 24.0,
-                    TerrainBrushMode::Lower => -24.0,
-                    _ => 20.0,
+                    TerrainBrushMode::Raise => 12.0,
+                    TerrainBrushMode::Lower => -12.0,
+                    _ => 2.0,
                 };
                 assert!((centre - expected).abs() < 0.001);
                 let (gx, gz) = core.heightmap.world_to_grid_coords(0.0, 0.0);
@@ -1103,7 +1197,7 @@ mod tests {
                 let edge_x = gx as usize + (radius / cell_m) as usize;
                 let edge = core.heightmap.get_height(edge_x, gz as usize).abs();
                 // The bell's rim keeps under 5 % of the centre's change; the target modes'
-                // shoulder (`TERRAIN-67` D1) is wider at 8 m cells: 2.4 m of a 30 m ramp end.
+                // shoulder (`TERRAIN-67` D1) is wider at 8 m cells: 0.24 m of a 3 m ramp end.
                 let rim_share = if matches!(mode, TerrainBrushMode::Ramp) { 0.15 } else { 0.05 };
                 assert!(edge > 0.0 && edge < centre.abs() * rim_share);
                 for z in 0..core.heightmap.height {
@@ -1151,6 +1245,100 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn hold(core: &mut SimCore, mode: TerrainBrushMode, at: Vector2, radius: f32, seconds: f64) {
+        core.begin_game_terrain_stroke(mode, at, radius, 2.0, Vector3::ZERO, Vector3::ZERO);
+        for _ in 0..(seconds * 60.0) as usize {
+            core.game_terrain_stroke_step(at, 1.0 / 60.0);
+        }
+        assert!(core.finish_game_terrain_stroke());
+    }
+
+    // The steepest step between two neighbours, rise over run.
+    fn steepest(core: &SimCore) -> f32 {
+        let map = &core.heightmap;
+        let mut most: f32 = 0.0;
+        for z in 0..map.height {
+            for x in 0..map.width {
+                let here = map.get_height(x, z);
+                if x + 1 < map.width {
+                    most = most.max((map.get_height(x + 1, z) - here).abs());
+                }
+                if z + 1 < map.height {
+                    most = most.max((map.get_height(x, z + 1) - here).abs());
+                }
+            }
+        }
+        most / map.cell_size_m()
+    }
+
+    // `TERRAIN-108`: however long Strong is held, one press changes the ground by a share of the
+    // brush's size and its sides stand no steeper than loose earth; a second press goes deeper
+    // and wider; undo restores every bit the slump moved outside the brush.
+    #[test]
+    fn a_long_hold_ends_in_a_pit_with_slumped_sides() {
+        for (cell_m, radii) in [(8.0, &[10.0, 100.0][..]), (2.0, &[30.0])] {
+            for (mode, sign) in [
+                (TerrainBrushMode::Raise, 1.0),
+                (TerrainBrushMode::Lower, -1.0),
+            ] {
+                for &radius in radii {
+                    let mut core = brush_core(cell_m);
+                    let before = core.heightmap.clone_source_dense();
+                    hold(&mut core, mode, Vector2::ZERO, radius, 12.0);
+                    let most = MAX_CHANGE_PER_DIAMETER * radius * 2.0;
+                    let once = core.get_height_at_internal(Vector2::ZERO) * sign;
+                    assert!(once > most * 0.9 && once < most + 0.01, "{once} of {most}");
+                    assert!(
+                        steepest(&core) < slump::MAX_SLOPE + 0.01,
+                        "{}",
+                        steepest(&core)
+                    );
+                    hold(&mut core, mode, Vector2::ZERO, radius, 12.0);
+                    let twice = core.get_height_at_internal(Vector2::ZERO) * sign;
+                    assert!(twice > once * 1.5);
+                    assert!(
+                        steepest(&core) < slump::MAX_SLOPE + 0.01,
+                        "{}",
+                        steepest(&core)
+                    );
+                    assert!(core.undo_action_internal() && core.undo_action_internal());
+                    let after = core.heightmap.clone_source_dense();
+                    assert!(
+                        after
+                            .iter()
+                            .zip(&before)
+                            .all(|(a, b)| a.to_bits() == b.to_bits())
+                    );
+                }
+            }
+        }
+    }
+
+    // A cliff already in the ground stays: a stroke beside it moves only what it steepened.
+    #[test]
+    fn a_stroke_beside_a_cliff_leaves_the_cliff() {
+        let mut core = brush_core(8.0);
+        for z in 0..core.heightmap.height {
+            for x in 0..core.heightmap.width {
+                let (wx, _) = core.heightmap.grid_to_world_coords(x, z);
+                core.heightmap
+                    .set_height(x, z, if wx > 100.0 { 40.0 } else { 0.0 });
+            }
+        }
+        let before = core.heightmap.clone_source_dense();
+        hold(&mut core, TerrainBrushMode::Raise, Vector2::ZERO, 30.0, 1.0);
+        for z in 0..core.heightmap.height {
+            for x in 0..core.heightmap.width {
+                let (wx, _) = core.heightmap.grid_to_world_coords(x, z);
+                if wx > 90.0 {
+                    let was = before[z * core.heightmap.width + x];
+                    assert_eq!(core.heightmap.get_height(x, z).to_bits(), was.to_bits());
+                }
+            }
+        }
+        assert!(core.get_height_at_internal(Vector2::ZERO) > 10.0);
     }
 
     // Without "Roads follow" a stroke's release, undo and redo rebuild no entrance: entrances

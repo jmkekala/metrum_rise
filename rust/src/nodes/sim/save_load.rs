@@ -5,6 +5,7 @@
 use crate::debug_log;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::core::SimEvent;
+use crate::nodes::sim::core::service_fleet::saved::SavedFleet;
 use crate::simulation::core::time::TimeSystem;
 use crate::simulation::core::timing_wheel::{TimedEvent, TimingWheel};
 use crate::simulation::save::{
@@ -90,6 +91,8 @@ impl SimCore {
         );
         let path = PathBuf::from(path);
         let events = self.aligned_events();
+        let garbage = self.saved_garbage();
+        let services = self.saved_services()?;
         save_to_sqlite(
             &path,
             SaveGameView {
@@ -100,9 +103,12 @@ impl SimCore {
                 vegetation_edits: &self.vegetation_edits,
                 time: &self.time,
                 weather: &self.weather,
+                garbage: &garbage,
+                services: &services,
                 terrain: &self.heightmap,
                 water: &self.watermap,
                 resource_deposits: &self.resource_deposits,
+                biome_map: &self.biome_map,
                 graph: &self.region_graph,
                 parcels: &self.parcels,
                 pollution: &self.pollution,
@@ -170,6 +176,11 @@ impl SimCore {
         let mut loaded = load_from_sqlite(&PathBuf::from(path), &self.allocator.registry)
             .map_err(|err| err.to_string())?;
         let events = restore_events(&loaded.scheduler, &loaded.time)?;
+        let services = SavedFleet::read(
+            &loaded.services,
+            loaded.transit_network.lane_system.lanes.len(),
+            loaded.graph.edge_count(),
+        )?;
         // Vacancy capacity and admission eligibility require the live asset registry; the saved
         // vacancy order is restored over that rebuild (`SIM-02`).
         std::mem::swap(&mut loaded.allocator.registry, &mut self.allocator.registry);
@@ -180,6 +191,7 @@ impl SimCore {
         let stale_index = loaded.vacancy_order.stale;
         let camera = loaded.camera;
         self.apply_loaded_simulation(loaded, events);
+        self.adopt_loaded_services(services);
         // Loading itself reads the index, which rebuilds a stale one; it stays stale for the
         // saved game's next reader.
         if stale_index {
@@ -198,6 +210,10 @@ impl SimCore {
         self.heightmap = loaded.terrain;
         self.watermap = loaded.water;
         self.resource_deposits = loaded.resource_deposits;
+        // A save holds the resolved map, not the world definition's layer it came from.
+        self.authored_biomes =
+            crate::simulation::biome::AuthoredBiomes::from_world_config(&self.config);
+        self.replace_biome_map(loaded.biome_map);
         self.region_graph = loaded.graph;
         self.parking = loaded.parking;
         self.transit_network = loaded.transit_network;
@@ -277,6 +293,7 @@ impl SimCore {
         self.time.speed_multiplier = 0.0;
         self.transit_network.flow_fields.mark_all_dirty();
         self.clear_world_transient_state();
+        self.adopt_loaded_garbage(loaded.garbage);
         self.heightmap.mark_all_render_patches_dirty();
         // A load is a world-scale road change: the reset below takes every road, not the
         // first road edit after it.
@@ -289,6 +306,8 @@ impl SimCore {
         // the loaded roads and terrain, read through the gather reference (the query index is
         // rebuilt below, from the sites with their yards).
         self.resolve_all_yards();
+        // And whether a site lies on a gravel road (`RENDER-107`).
+        self.allocator.lay_all_sites(&self.region_graph);
         self.terrain_dirty = true;
         self.water_dirty = true;
         self.mark_network_render_dirty();

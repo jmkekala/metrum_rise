@@ -15,9 +15,11 @@ func _expect(condition: bool, message: String) -> void:
 		_failures += 1
 		push_error(message)
 
+# Whether any texel has crown cover: the RGBA8 land cover's R bytes (G and B are the forest
+# floor's stand and open-ground shares, which the biome classes move without a crown).
 func _nonzero(data: PackedByteArray) -> bool:
-	for value in data:
-		if value > 0:
+	for i in range(0, data.size(), 4):
+		if data[i] > 0:
 			return true
 	return false
 
@@ -59,7 +61,11 @@ func _run() -> void:
 	for key in keys:
 		var material := ShaderMaterial.new()
 		material.shader = TerrainScript.TERRAIN_SHADER
-		terrain.patches[key] = {"material": material, "land_cover": {}, "spare_land_cover": {}}
+		# As a built patch: its node and the empty cover it draws until its own lands.
+		var node := MeshInstance3D.new()
+		terrain.add_child(node)
+		terrain.patches[key] = {"key": key, "node": node, "material": material,
+			"land_cover": terrain._empty_land_cover_stage(), "spare_land_cover": {}}
 	# A patch without a current land cover asks for it and stages nothing until it lands.
 	_expect(terrain._stage_patch_land_cover(keys[0], terrain.patches[keys[0]]).is_empty(), "a stale land cover must wait for its job")
 	_expect(await _settle(terrain, simulation), "initial coverage must land")
@@ -83,7 +89,7 @@ func _run() -> void:
 	_expect(await _settle(terrain, simulation), "the neighbour's coverage must land")
 	for key in keys:
 		var cover: Dictionary = terrain.patches[key]["land_cover"]
-		_expect(cover["image"].get_format() == Image.FORMAT_R8, "coverage must upload as R8")
+		_expect(cover["image"].get_format() == Image.FORMAT_RGBA8, "coverage must upload as RGBA8")
 		_expect(_nonzero(cover["image"].get_data()), "crown must contribute across the patch boundary")
 		_expect(simulation.is_vegetation_land_cover_current(key, cover["generations"]), "both edited patches must refresh")
 	_expect(simulation.remove_vegetation_at(target, 0.01, 0) == 1, "remove boundary tree")

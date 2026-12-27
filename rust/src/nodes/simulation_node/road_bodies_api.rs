@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Drive mode publishes only its latest pose, through a mailbox that never takes the core lock,
+//! and asks who waits behind it.
+
+use super::*;
+use crate::simulation::economy::agents::RoadBody;
+
+#[godot_api(secondary)]
+impl SimulationNode {
+    /// Publishes the player's footprint in metres and the drive-mode yaw in radians.
+    #[func]
+    pub fn set_player_vehicle(
+        &self, pos: Vector3, heading: f32, half_length: f32, half_width: f32, speed: f32, siren: bool,
+    ) {
+        let (s, c) = heading.sin_cos();
+        let body = RoadBody {
+            id: u32::MAX, pos, dir: Vector2::new(-s, -c),
+            half_length, half_width, speed, siren,
+        };
+        *self.player_vehicle.lock().unwrap_or_else(|e| e.into_inner()) = Some(body);
+    }
+
+    /// Removes the player's footprint at the next simulation tick.
+    #[func]
+    pub fn clear_player_vehicle(&self) {
+        *self.player_vehicle.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// The driver whom the player's standing car holds up though the street before it is free:
+    /// where they are, for how many seconds and whether in one of the city's own vehicles (1), or empty. `false` while the simulation holds the
+    /// core. `O(road bodies)`.
+    #[func]
+    pub fn get_driver_held_up(&self) -> Variant {
+        let Some(core) = self.try_lock_core() else {
+            return false.to_variant();
+        };
+        core.driver_held_up()
+            .map_or_else(PackedFloat32Array::new, |(at, s, heavy)| {
+                PackedFloat32Array::from([at.x, at.y, at.z, s, f32::from(u8::from(heavy))])
+            })
+            .to_variant()
+    }
+}

@@ -17,6 +17,7 @@ import hashlib
 import json
 import math
 from multiprocessing import get_context
+import os
 from pathlib import Path
 import re
 import struct
@@ -40,8 +41,15 @@ def distant_coverage():
     return float(re.search(r"uniform float crown_coverage[^;]*=\s*([0-9.]+);", source)[1])
 
 
-def atlas_mips(path="res://assets/textures/vegetation/foliage_atlas.dds"):
-    data = (ROOT / "godot" / path.removeprefix("res://")).read_bytes()
+def mask_path(path):
+    """The file a card surface's mask names: one in the pack, or one in the game."""
+    if path.startswith("pack://"):
+        return Path(os.environ["METRUM_VEGETATION_PACK"]) / "vegetation" / path.removeprefix("pack://")
+    return ROOT / "godot" / path.removeprefix("res://")
+
+
+def atlas_mips(path):
+    data = mask_path(path).read_bytes()
     header = struct.unpack_from("<31I", data, 4)
     assert data[:4] == b"DDS " and header[0] == 124 and header[21] == 32
     h, w, count = header[2], header[3], header[6]
@@ -165,7 +173,7 @@ def raster(mesh, yaw, height, offset, mode, mips, elevation=45.):
             if cards and mode != "opaque_cards":
                 uv = surface["uv"][tri]
                 derivatives = (uv[1:]-uv[0]).T @ inv
-                keep &= sample_alpha(mips, bary @ uv, derivatives) >= .4
+                keep &= sample_alpha(surface.get("mips", mips), bary @ uv, derivatives) >= .4
             if shader == "vegetation_distant.gdshader":
                 color = bary @ surface["colors"][tri, :3]
                 derivatives = (vertices[tri[1:]]-vertices[tri[0]]).T @ inv
@@ -304,15 +312,24 @@ def main():
     sources = [ROOT / "godot/scripts/renderers/tree_species.gd", Path(__file__),
                ROOT / "godot/tests/vegetation_lod_measure.gd"]
     sources += list((ROOT / "godot/scripts/shaders").glob("vegetation*"))
-    sources.append(ROOT / "godot/assets/textures/vegetation/foliage_atlas.dds")
     hashes = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
               for p in sources if p.suffix != ".uid"}
     meshes = [prepare(m) for m in data["meshes"]]
+    # Each card surface is cut by its own tree's mask, which the pack holds.
+    masks = {}
+    for mesh in meshes:
+        for surface in mesh["surfaces"]:
+            if surface["shader"] == "vegetation_wind_cards.gdshader":
+                path = surface["parameters"]["foliage_mask"]
+                if path not in masks:
+                    masks[path] = atlas_mips(path)
+                    hashes[path] = hashlib.sha256(mask_path(path).read_bytes()).hexdigest()
+                surface["mips"] = masks[path]
     for mesh in meshes:
         for surface in mesh["surfaces"]:
             if surface["shader"] == "vegetation_distant.gdshader":
                 surface["coverage"] = surface.get("parameters", {}).get("crown_coverage", distant_coverage())
-    rows = measure(meshes, args.height, atlas_mips(), args.elevation)
+    rows = measure(meshes, args.height, [], args.elevation)
     summary = summarize(rows)
     deltas = transitions(summary)
     (args.output / "measurements.json").write_text(json.dumps(dict(height=args.height,
@@ -330,7 +347,7 @@ def main():
     # Spawn avoids inheriting NumPy's thread state; ordered futures keep CSV deterministic.
     with ProcessPoolExecutor(max_workers=min(4, len(set(args.height_sweep))),
                              mp_context=get_context("spawn")) as pool, (args.output / "sweep.csv").open("w") as stream:
-        pending = {height: pool.submit(measure, meshes, height, atlas_mips(), args.elevation)
+        pending = {height: pool.submit(measure, meshes, height, [], args.elevation)
                    for height in dict.fromkeys(args.height_sweep) if height != args.height}
         fields = ["species", "lod", "mode", "height", "coverage", "footprint", "rgb", "covered_pixels", "bbox_pixels"]
         writer = csv.DictWriter(stream, fieldnames=fields)

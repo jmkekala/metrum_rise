@@ -399,6 +399,12 @@ fn shipped_job_shares_and_wage_bands_match_the_table() {
         ("sawmill_basic", (0, 20), (80.0, 100.0)),
         ("furniture_factory_basic", (0, 20), (80.0, 100.0)),
         ("home_goods_store", (0, 20), (80.0, 100.0)),
+        ("print_shop_small", (10, 40), (80.0, 100.0)),
+        ("element_factory_basic", (0, 20), (80.0, 100.0)),
+        ("machine_shop_small", (0, 20), (80.0, 100.0)),
+        ("joinery_small", (0, 20), (80.0, 100.0)),
+        ("bakery_small", (0, 20), (80.0, 100.0)),
+        ("car_repair_small", (0, 25), (80.0, 100.0)),
         ("restaurant_small", (0, 20), (70.0, 95.0)),
         ("steel_mill_basic", (10, 40), (80.0, 100.0)),
         ("components_factory_basic", (10, 40), (80.0, 100.0)),
@@ -509,6 +515,29 @@ fn a_job_levels_wage_is_its_factor_of_the_average_and_bad_shares_fail_the_load()
 // `ECON-41`: a service input on a business compiles out of `inputs` into `service_inputs`,
 // priced at the catalog price locally and at the import multiplier outside.
 #[test]
+fn offices_schools_and_cemeteries_close_and_no_other_workplace_does() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    let closing: Vec<_> = (catalog.all_profiles().iter())
+        .filter_map(|profile| Some((profile.id.as_str(), catalog.closing_minute(profile.runtime_id)?)))
+        .collect();
+    assert_eq!(
+        closing,
+        [
+            ("office_small", 1080),
+            ("churchyard_basic", 1080),
+            ("cemetery_large", 1080),
+            ("school_town", 1080),
+            ("university", 1080),
+        ]
+    );
+    // No profile, as of a home.
+    assert_eq!(catalog.closing_minute(0), None);
+    // The night shift departs in the morning.
+    let mill = catalog.profile_for_id("steel_mill_basic").unwrap();
+    assert_eq!((mill.shifts, mill.closing_minute), (3, None));
+}
+
+#[test]
 fn a_business_service_input_compiles_out_of_the_physical_inputs() {
     let catalog = super::compile_test_catalog(&super::business_service_town_source()).unwrap();
     let svc = catalog.resource_runtime_id_for_id("svc").unwrap();
@@ -557,8 +586,92 @@ fn a_business_service_input_compiles_out_of_the_physical_inputs() {
             ("clinic_small", 3.0),
             ("service_station", 1.0),
             ("home_goods_store", 2.0),
+            ("print_shop_small", 3.0),
+            ("element_factory_basic", 4.0),
+            ("machine_shop_small", 1.5),
+            ("joinery_small", 1.5),
+            ("bakery_small", 2.0),
+            ("car_repair_small", 1.0),
         ]
     );
+}
+
+// Saves retain the profile id of an hourly service draw. Keep the catalogue order from
+// 78bfddeea through the bakery, then append the repair (ECON-85).
+#[test]
+fn saved_profile_ids_survive_the_addition_of_car_repair() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    let names = [
+        "grain_farm_basic",
+        "food_processor_basic",
+        "grocery_basic",
+        "personal_service_small",
+        "health_essentials_small",
+        "basic_household_demand",
+        "personal_service_demand",
+        "health_essentials_demand",
+        "coal_mine_basic",
+        "power_plant_basic",
+        "water_plant_basic",
+        "wastewater_treatment_basic",
+        "machinery_factory_basic",
+        "building_electricity_default",
+        "grocery_kiosk",
+        "steel_mill_basic",
+        "electronics_plant_basic",
+        "fuel_station_small",
+        "sawmill_basic",
+        "pulp_mill_basic",
+        "paper_mill_small",
+        "furniture_factory_basic",
+        "office_small",
+        "components_factory_basic",
+        "peat_field_basic",
+        "peat_power_plant_basic",
+        "restaurant_small",
+        "clinic_small",
+        "dining_demand",
+        "health_care_demand",
+        "service_station",
+        "home_goods_store",
+        "car_services_demand",
+        "home_goods_demand",
+        "churchyard_basic",
+        "cemetery_large",
+        "school_town",
+        "university",
+        "forestry_basic",
+        "print_shop_small",
+        "element_factory_basic",
+        "machine_shop_small",
+        "joinery_small",
+        "bakery_small",
+        "car_repair_small",
+    ];
+    for (id, name) in (1..).zip(names) {
+        assert_eq!(catalog.profile_for_id(name).unwrap().runtime_id, id, "{name}");
+    }
+}
+
+// `ECON-85`: on commercial land every profile sells as a shop, as before; on industrial land a
+// service store alone does, and nowhere else does any.
+#[test]
+fn only_a_service_store_sells_as_a_shop_on_industrial_land() {
+    use crate::simulation::zoning::ZoneType;
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    for profile in catalog.all_profiles() {
+        let service = profile.kind == super::EconomyProfileRuntimeKind::ServiceStore;
+        for (zone, shop) in [
+            (ZoneType::Commercial, true),
+            (ZoneType::Industrial, service),
+            (ZoneType::Residential, false),
+            (ZoneType::Office, false),
+            (ZoneType::Mixed, false),
+            (ZoneType::None, false),
+        ] {
+            assert_eq!(profile.sells_as_shop(zone), shop, "{} on {zone:?}", profile.id);
+        }
+    }
 }
 
 // `ECON-41`, the five load failures: each message names the profile and the rule.
@@ -772,6 +885,30 @@ fn the_visits_flag_compiles_onto_the_services_and_the_home_classes_rates() {
         panic!("a visited good must fail the load");
     };
     assert!(error.contains("resource 'household_supplies'.visits requires a service"), "{error}");
+}
+
+#[test]
+fn visits_by_car_requires_visits_and_an_unambiguous_store() {
+    let source = include_str!("../../../../../economy/profiles.toml");
+    let catalog = super::compile_test_catalog(source).unwrap();
+    for service in catalog.visited_services() {
+        let id = catalog.resource_id_for_runtime_id(service.resource).unwrap();
+        assert_eq!(service.by_car, id == "car_services", "{id}");
+    }
+    for id in ["service_station", "car_repair_small", "personal_service_small"] {
+        assert_eq!(catalog.profile_for_id(id).unwrap().visits_by_car, id != "personal_service_small");
+    }
+    let invalid = source.replace("visits = true\nvisits_by_car", "visits_by_car");
+    let error = super::compile_test_catalog(&invalid).unwrap_err();
+    assert!(error.contains("'car_services'.visits_by_car requires visits = true"), "{error}");
+
+    let mixed = source.replacen(
+        "resource = \"car_services\"",
+        "resource = \"dining\"\nunits_per_day = 1.0\n[[profiles.outputs]]\nresource = \"car_services\"",
+        1,
+    );
+    let error = super::compile_test_catalog(&mixed).unwrap_err();
+    assert!(error.contains("'service_station' mixes visited services"), "{error}");
 }
 
 // `ECON-74`: a cemetery hires and uses electricity, no more; one that buys, sells, serves a

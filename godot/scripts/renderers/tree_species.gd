@@ -8,6 +8,8 @@ extends RefCounted
 # global class cache, which a freshly cloned checkout has not built yet.
 const SceneLightingConfig := preload("res://scripts/core/scene_lighting.gd")
 const WindowMaterials := preload("res://scripts/renderers/window_materials.gd")
+const FlowerDrift := preload("res://scripts/renderers/flower_drift.gd")
+const VegetationPack := preload("res://scripts/renderers/vegetation_pack.gd")
 
 # Species ordinals must match vegetation_api.rs.
 const CONIFER := 0
@@ -15,11 +17,12 @@ const BROADLEAF := 1
 const BUSH := 2
 const ROCK := 3
 const SPECIES_COUNT := 4
-# The bushes end with the garden members: GARDEN_FIRST_VARIANT plus GARDEN_MEMBERS' count
-# (garden_plant_test.gd checks it).
-const VARIANT_COUNTS := [12, 12, 26, 6]
+# The bushes end with the garden members from GARDEN_FIRST_VARIANT (garden_plant_test.gd checks
+# them).
+const VARIANT_COUNTS := [12, 21, 26, 12]
 # Variants the appearance seed may pick when no brush named one. Bush variants past these are
-# named yard plants, which the generator must never scatter through a forest.
+# named yard plants, which the generator must never scatter through a forest, and the broadleaves
+# past these are the NAMED_TREES, which a mix or a brush names.
 const SEED_VARIANT_COUNTS := [12, 12, 6, 6]
 
 # Distances over which trees stop receiving cast shadows, as metres inside the sun's shadow range.
@@ -29,7 +32,8 @@ const TREE_RECEIVE_FADE_M := 80.0
 const TREE_RECEIVE_MARGIN_M := 20.0
 # Distances over which each tree hands over from its branched level to its impostor, by its own
 # distance to the camera; see vegetation_wind.gdshaderinc. At 1080p and a 75-degree field of view
-# a 15 m tree covers 70 px at the start and 53 px at the end, against 64 px baked views.
+# a 15 m tree covers 70 px at the start and 53 px at the end, against 128 px baked views (64 in
+# older packs); a high-resolution screen shows it at twice that or more.
 const TREE_CROSSFADE_M := 50.0
 # Distance past which no tree is drawn, and the band each tree dissolves over before it. The
 # ground takes the stand over across the same band; see CANOPY_FAR_SIDE_RATIO.
@@ -45,15 +49,14 @@ const CROWN_GROWTH_SPAN_M := 1000.0
 # Past the trees the terrain shader stands in for them by mixing toward one crown albedo by the
 # share of each sight line a random stand of the published crown coverage would stop; see
 # terrain.gdshader. The ratio is a crown's side area over its top area, which is near one for
-# these crowns. The albedo is fitted to the Kuopio forests drawn as trees to 12 km, seen 6-8 km
-# away from straight down, 46 degrees and 20 degrees, at 10:00 and 15:00, against the stand-in with
-# this albedo and with a black one, which splits the coverage from the crown brightness. Per
-# channel the drawn crowns come to about half the earlier fit (0.162, 0.222, 0.063), which was
-# taken from one shallow view where the stand-in is a thin fogged band and so drew far forest
-# about 10 levels of 255 brighter than its trees from above. At this albedo forest blocks match
-# the trees within 6 levels both in the benchmark world's forest and at the "More" density.
+# these crowns. The drawn crowns have grown by CROWN_GROWTH there, so the stand-in's crowns take
+# its square as their area. The albedo is fitted to the Kuopio forests drawn as trees to 16 km, seen
+# from 7 km straight down and 9 km at 46 degrees, at 7:47, at midday and overcast, against the
+# stand-in with a black albedo, which splits the coverage from the crown brightness. One albedo
+# cannot meet every weather: it is weighted to the sun, and overcast forest is 2-3 levels of 255 light.
 const CANOPY_FAR_SIDE_RATIO := 1.0
-const CANOPY_FAR_ALBEDO := Vector3(0.075, 0.117, 0.034)
+const CANOPY_FAR_CROWN_AREA := CROWN_GROWTH * CROWN_GROWTH
+const CANOPY_FAR_ALBEDO := Vector3(0.110, 0.156, 0.098)
 # Relative albedo spread between neighbouring far crowns. Drawn trees differ crown to crown
 # where one albedo draws a flat patch.
 const CANOPY_FAR_SPECKLE := 0.8
@@ -64,45 +67,33 @@ const TREE_NEAR_DETAIL_M := 45.0
 const TREE_DETAIL_FADE_M := 10.0
 # Distance a canopy tree casts from its branched level out to; past it, from its impostor. See
 # vegetation_wind.gdshaderinc for why, and vegetation.gd for the patches that submit to the shadow
-# pass. Shadow cost grows with the area of this disc.
-const TREE_SHADOW_HANDOVER_M := 60.0
+# pass. Shadow cost grows with the area of this disc: 30 m instead of 60 m saves 0.7-1.7 ms of a
+# frame on Kuopio's roads, for slightly more solid tree shadows between the two.
+const TREE_SHADOW_HANDOVER_M := 30.0
 # Distance within which an impostor's shadow blends the three baked views around the light; see
 # vegetation_impostor_shadow.gdshader.
 const TREE_SHADOW_BLEND_M := 150.0
 
-# Understory cards sample the shared foliage_atlas.dds. Its mip 0, alpha >= 102/255 (0.4),
-# measured 2026-09-26, has these half-open pixel bounds within each 256x256 cell: (11,24)-(233,230),
-# (12,5)-(251,234), (24,5)-(250,234), (8,38)-(249,250).
-# UV and position use the SAME affine crop, retaining the opaque content's size/location.
-const FOLIAGE_ALPHA_RECTS := [
-	Rect2(11.0/256.0, 24.0/256.0, 222.0/256.0, 206.0/256.0),
-	Rect2(12.0/256.0, 5.0/256.0, 239.0/256.0, 229.0/256.0),
-	Rect2(24.0/256.0, 5.0/256.0, 226.0/256.0, 229.0/256.0),
-	Rect2(8.0/256.0, 38.0/256.0, 241.0/256.0, 212.0/256.0),
-]
-
 # Share of its baked albedo an impostor keeps, conifer first, so that it renders to the near
 # level's luminance. Fitted over the poses of vegetation_level_match_test.gd.
-const IMPOSTOR_RADIANCE_MATCH := [1.100, 1.060]
+const IMPOSTOR_RADIANCE_MATCH := [1.025, 1.188]
 # Volume response of an impostor, conifer first, as (lift gain, wrap floor, wrap gain); see
 # vegetation_impostor.gdshader. Fitted with the radiance match above over the same poses, on
-# the authored trees without a sun highlight. Both species fit best at a low lift. The round-5
-# pine's sparser crown needs more wrap gain on the conifer, which keeps all poses within 0.103;
-# broadleaf stays within 0.066.
-const IMPOSTOR_VOLUME := [Vector3(0.75, 0.0, 1.25), Vector3(0.75, 0.0, 1.0)]
+# the authored trees. Crown normals already turn upward toward the tip.
+const IMPOSTOR_VOLUME := [Vector3(0.0, 0.0, 1.55), Vector3(0.0, 0.0, 1.60)]
 # One baked impostor per near variant, so a tree keeps its own shape across the handover. Four
 # shared forms stood in for 24 variants, and each tree changed into another as the camera closed.
 const IMPOSTOR_SPECIES_NAMES := ["conifer", "broadleaf"]
 
-static var _wind_material: ShaderMaterial
-static var _card_material: ShaderMaterial
-static var _card_texture: Texture2D
 
+# The art and the tools these comments name (tools/model_trees.py and the rest) live in the
+# vegetation repository, which builds the vegetation packs (VEG-54).
 # Canopy trees are authored in Blender by tools/model_trees.py and converted by
-# tools/prepare_tree_models.py. Each species has a major and a minor form: two of each three
+# tools/prepare_tree_models.py into the vegetation pack (vegetation_pack.gd); the folder
+# constants are relative to its vegetation/ folder. Each species has a major and a minor form: two of each three
 # variants take the major one, which matches the order of Finnish growing stock (pine leads
 # spruce, birch leads aspen). Each form has FORM_MODELS models, which its variants cycle through.
-const TREE_MODEL_DIR := "res://assets/models/vegetation/trees/"
+const TREE_MODEL_DIR := "trees/"
 const CANOPY_FORMS := [["pine", "spruce"], ["birch", "aspen"]]
 # Share of its texture-mean leaf albedo each form keeps. The texture means came from bright
 # photo foliage and put a lone pine or birch above the meadow under it: from the air a closed
@@ -111,36 +102,71 @@ const CANOPY_FORMS := [["pine", "spruce"], ["birch", "aspen"]]
 # renders at 0.35 of the meadow and anchors the set. The others keep their reflectance relative
 # to it as typical green-band leaf reflectance puts it: pine 1.4, birch 1.8 and aspen 1.7 times
 # spruce. Applied by the near cards' material and, per layer, by the baked impostors.
-const LEAF_ALBEDO_SCALE := {"pine": 0.874, "birch": 0.585, "aspen": 0.618}
+# The grey alder and the rowan keep the aspen's share.
+const LEAF_ALBEDO_SCALE := {"pine": 0.874, "birch": 0.585, "aspen": 0.529, "alder": 0.529,
+	"rowan": 0.529}
+# The rock variants past the boulders: three stumps, then three fallen trunks (edits.rs).
+const STUMP_FIRST_VARIANT := 6
+const TRUNK_FIRST_VARIANT := 9
 const FORM_MODELS := 3
+# The trees only a mix or a brush names: FORM_MODELS models each, one broadleaf variant a model
+# from NAMED_FIRST_VARIANT on, and their heights (edits.rs mirrors them). A pack draws the leading
+# ones it models; for the others it draws the birch of NAMED_STAND_INS, scaled to the named tree's
+# height, at every distance.
+const NAMED_TREES: Array[String] = ["alder", "rowan", "snag"]
+const NAMED_TREE_LABELS: Array[String] = ["Grey alder", "Rowan", "Dead tree"]
+const NAMED_FIRST_VARIANT := 12
+const NAMED_HEIGHTS_M: Array[float] = [11.170, 9.645, 13.767, 7.922, 10.617, 7.029,
+	16.500, 7.624, 13.502]
+const NAMED_STAND_INS: Array[int] = [0, 1, 3, 0, 1, 3, 0, 1, 3]
 # Sway weight of the trunk top, as the procedural trunks carried it. Everything farther from the
 # trunk takes the rest in proportion to its reach, so branch tips and their cards sway fully.
 const TRUNK_TOP_WEIGHT := 0.16
 
 # Yard plants from tools/model_landscape.py, converted like the trees: the bush variants from
 # LANDSCAPE_FIRST_VARIANT on, in the order of the named brush presets in vegetation_api/brush.rs.
-# Then three clipped hedge modules, one metre long, which a line lays end to end, and the yard
-# flowers from tools/model_flowers.py.
-const LANDSCAPE_MODEL_DIR := "res://assets/models/vegetation/landscape/"
+# Then the clipped hedge's three models from tools/model_hedge.py, one metre long, which a line lays
+# end to end, and the yard flowers from tools/model_flowers.py. The patch product picks a module's
+# model from its position (vegetation_product.rs): every model shares its end profiles, so any one
+# joins any other. The three hedge pins were a low, a medium and a tall hedge once; saves still
+# name all three, and all three draw the one hedge.
+const LANDSCAPE_MODEL_DIR := "landscape/"
 const LANDSCAPE_FORMS := ["lilac", "spirea", "rose", "cotoneaster", "mugo", "juniper",
-	"hedge_low", "hedge_mid", "hedge_tall",
+	"hedge", "hedge", "hedge",
 	"peony", "lupine", "phlox", "hydrangea", "rhododendron", "summer_flowers"]
 const LANDSCAPE_FIRST_VARIANT := 6
 const HEDGE_FIRST_VARIANT := 12
-const HEDGE_VARIANTS := 3
+const HEDGE_MODELS := 3
 # Sway weight per metre above the ground. A shrub bends from its base like the ground plants; a
 # clipped hedge is a dense block and barely moves.
 const SHRUB_SWAY_PER_M := 0.18
 const HEDGE_SWAY_PER_M := 0.03
-# The distant hedge: one box per straight run of modules, from get_vegetation_hedge_runs. Height
-# and width of the low, medium and tall bodies as tools/model_landscape.py builds them, and the
-# colour each module reads as from far enough away that its leaf cards blend.
-const HEDGE_RUN_SIZES: Array[Vector2] = [Vector2(0.90, 0.60), Vector2(1.40, 0.80), Vector2(1.90, 0.90)]
-const HEDGE_RUN_COLORS: Array[Color] = [
-	Color(0.25, 0.35, 0.16), Color(0.33, 0.44, 0.20), Color(0.21, 0.32, 0.24)]
-static var _hedge_run_meshes: Array[BoxMesh] = []
-# The authored material of each hedge run; the meshes draw its cloud-lit conversion.
-static var _hedge_run_sources: Array[StandardMaterial3D] = []
+# Where a hedge module leaves its full and its middle level, metres, each switch dissolving over
+# SCATTER_FADE times its distance (hedge.gdshaderinc's): it is 32 pixels tall at the first and 12
+# at the second.
+const HEDGE_SWITCH_M: Array[float] = [24.0, 90.0]
+# Where its shadow goes from the middle level to the last; the stream node keeps the middle one
+# submitted 2 m further (HEDGE_SHADOW_M in layers/vegetation.rs).
+const HEDGE_SHADOW_SWITCH_M := 16.0
+# The distant hedge: one body per straight run of modules, from get_vegetation_hedge_runs. Its
+# cross-section from foot to foot (across, up) follows tools/model_hedge.py's PROFILE, a little
+# outside it where the leaves stand; its colour on top, linear, is what the last level's leaves
+# average there, and the foot keeps HEDGE_RUN_FOOT_SHADE of it.
+const HEDGE_RUN_HEIGHT_M := 1.55
+const HEDGE_RUN_PROFILE: Array[Vector2] = [Vector2(-0.40, 0.0), Vector2(-0.60, 0.55), Vector2(-0.58, 1.05),
+	Vector2(-0.26, 1.52), Vector2(0.26, 1.52), Vector2(0.58, 1.05), Vector2(0.60, 0.55), Vector2(0.40, 0.0)]
+const HEDGE_RUN_COLOR := Color(0.052, 0.125, 0.017)
+const HEDGE_RUN_FOOT_SHADE := 0.47
+# The leaf chroma every foliage shader keeps (FOLIAGE_CHROMA, foliage_colour.gdshaderinc).
+const FOLIAGE_CHROMA := 0.78
+# The leaf chroma share per tree form where it is not FOLIAGE_CHROMA: birch and aspen are a
+# lighter yellow-green than the conifers in the Kuopio references (foliage_colour.gdshaderinc).
+# At their full chroma, 1.0, they drew lime crowns through every stand (VEG-51).
+const LEAF_CHROMA := {"birch": 0.8, "aspen": 0.8, "alder": 0.8, "rowan": 0.8,
+	"snag": 1.0}
+# modelled_named_trees(), once counted: the drawn pack is fixed for the run.
+static var _named_tree_count := -1
+static var _hedge_run_mesh: ArrayMesh
 # Garden and yard plants (`VEG-41`): the models repository's plants, converted by
 # tools/prepare_garden_models.py into GARDEN_MODEL_DIR with garden.json. They are bush variants
 # from GARDEN_FIRST_VARIANT on, after the flowers, in garden.json's member order: the converter's
@@ -167,11 +193,34 @@ const GARDEN_FADE := 1.2
 static var _garden_meshes: Dictionary = {}
 static var _garden_materials: Dictionary = {}
 static var _garden_material_list: Array[ShaderMaterial] = []
+static var _scatter_reported := false
+# The junipers and spruce saplings scattered through forests, from tools/model_saplings.py: bush
+# variants SCATTER_FIRST_VARIANT on, three levels each. A pack without them draws none.
+const SAPLING_MODEL_DIR := "saplings/"
+const SCATTER_FIRST_VARIANT := 4
+const SCATTER_FORMS: Array[String] = ["wild_juniper", "sapling"]
+# Where a plant leaves its full and its middle level, metres; each switch dissolves over
+# SCATTER_FADE times its distance (scatter_plant.gdshaderinc's). A 1.6 m sapling is 28 pixels
+# tall at the first and 9 at the second.
+const SAPLING_SWITCH_M: Array[float] = [40.0, 120.0]
+const SCATTER_FADE := 1.2
+const SCATTER_SWAY_PER_M := 0.25
+static var _hedge_reported := false
 # Granite boulders from tools/model_landscape.py, on one tiled stone texture.
-const ROCK_MODEL_DIR := "res://assets/models/vegetation/rocks/"
+const ROCK_MODEL_DIR := "rocks/"
+# The forest floor from tools/model_understory.py. Card plants (bilberry, fern) convert like the
+# trees; moss, mossy granite, litter and logs are opaque on one shared atlas. They are drawn as
+# composed patches (scripts/benchmarks/understory_patch.gd), never one by one in the plant pool.
+const UNDERSTORY_MODEL_DIR := "understory/"
+const IMPOSTOR_DIR := "impostors/"
+# The opaque floor models' materials by "fade"/"solid" and level ("_lod1" for the reduced one):
+# understory_floor.gd sets each level its own hand-over band.
+static var _understory_materials := {}
+static var _understory_source: StandardMaterial3D
 
 # Per model directory, the converter's measured means of each form.
 static var _model_info: Dictionary = {}
+static var _empty_mesh: ArrayMesh
 static var _rock_material: ShaderMaterial
 static var _form_meshes: Dictionary = {}
 # Per form, and per form plus "_lod1" for the reduced level: [wood, cards]. Every one of them is
@@ -205,7 +254,15 @@ static func build_meshes() -> Array:
 						# reduced and blend levels.
 						variants[variant] = [garden[0], garden[1], garden[2]]
 						continue
-					variants[variant] = [_bush(variant) if variant < LANDSCAPE_FIRST_VARIANT
+					if is_hedge(species, variant) and has_hedge_model():
+						variants[variant] = _hedge_meshes(variant - HEDGE_FIRST_VARIANT)
+						continue
+					if has_scatter_model(variant):
+						variants[variant] = _scatter_meshes(variant)
+						continue
+					# The ground forms below SCATTER_FIRST_VARIANT are retired: their slots stay, so
+					# every later variant keeps its number, and draw nothing.
+					variants[variant] = [_no_pack_mesh() if variant < LANDSCAPE_FIRST_VARIANT
 						else _landscape_plant(variant)]
 				ROCK:
 					variants[variant] = [_rock(variant)]
@@ -214,14 +271,71 @@ static func build_meshes() -> Array:
 
 ## Authored form of one canopy variant, as "<form>_<model>".
 static func canopy_model(species: int, variant: int) -> String:
+	if is_named_tree(species, variant):
+		var index := variant - NAMED_FIRST_VARIANT
+		return "%s_%d" % [NAMED_TREES[index / FORM_MODELS], index % FORM_MODELS]
 	var minor := variant % 3 == 2
 	# Position of this variant among the variants that share its form.
 	var index := variant / 3 if minor else variant / 3 * 2 + variant % 3
 	return "%s_%d" % [CANOPY_FORMS[species][1 if minor else 0], index % FORM_MODELS]
 
+static func is_named_tree(species: int, variant: int) -> bool:
+	return species == BROADLEAF and variant >= NAMED_FIRST_VARIANT
+
+## The player's name of a named tree's variant.
+static func named_tree_label(variant: int) -> String:
+	return NAMED_TREE_LABELS[(variant - NAMED_FIRST_VARIANT) / FORM_MODELS]
+
+## How many of NAMED_TREES the drawn pack models, counted up to the first it lacks.
+static func modelled_named_trees() -> int:
+	if _named_tree_count < 0:
+		_named_tree_count = 0
+		while VegetationPack.available() and _named_tree_count < NAMED_TREES.size() \
+				and FileAccess.file_exists(VegetationPack.path(
+					TREE_MODEL_DIR + NAMED_TREES[_named_tree_count] + "_0.glb")):
+			_named_tree_count += 1
+	return _named_tree_count
+
+## The named trees the drawn pack has no models for, as a player reads them: "grey alder or rowan".
+static func missing_named_trees() -> String:
+	return " or ".join(PackedStringArray(
+		NAMED_TREE_LABELS.slice(modelled_named_trees()))).to_lower()
+
+## Canopy variants of a species the drawn pack models itself; any past them draw a stand-in.
+static func modelled_variants(species: int) -> int:
+	return NAMED_FIRST_VARIANT + modelled_named_trees() * FORM_MODELS if species == BROADLEAF \
+		else VARIANT_COUNTS[species]
+
+## What a named tree draws where the pack lacks it: the birch variant and its scale.
+static func _named_stand_in(variant: int) -> Array:
+	var index := variant - NAMED_FIRST_VARIANT
+	var birch := NAMED_STAND_INS[index]
+	return [birch, NAMED_HEIGHTS_M[index] / _canopy_tree(BROADLEAF, birch, 0).get_aabb().size.y]
+
+## One level of a stand-in: the birch's surfaces and materials, scaled. Startup only, O(vertices).
+static func _named_stand_in_tree(variant: int, level: int) -> ArrayMesh:
+	if not VegetationPack.available():
+		return _no_pack_mesh()
+	var key := canopy_model(BROADLEAF, variant) + ("_lod1" if level == 1 else "")
+	if _form_meshes.has(key):
+		return _form_meshes[key]
+	var stand_in := _named_stand_in(variant)
+	var source := _canopy_tree(BROADLEAF, stand_in[0], level)
+	var grow := Transform3D(Basis.from_scale(Vector3.ONE * stand_in[1]), Vector3.ZERO)
+	var mesh := ArrayMesh.new()
+	for surface in range(source.get_surface_count()):
+		var arrays := source.surface_get_arrays(surface)
+		arrays[Mesh.ARRAY_VERTEX] = grow * (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(surface, source.surface_get_material(surface))
+	_form_meshes[key] = mesh
+	return mesh
+
 ## One authored tree at one level, loaded once per model and shared by the variants that cycle
 ## onto it. Level 1 is the reduced tree tools/model_trees.py exports beside the full one.
 static func _canopy_tree(species: int, variant: int, level: int) -> ArrayMesh:
+	if variant >= modelled_variants(species):
+		return _named_stand_in_tree(variant, level)
 	return _authored_mesh(TREE_MODEL_DIR, "trees.json",
 		canopy_model(species, variant) + ("_lod1" if level == 1 else ""), -1.0)
 
@@ -245,13 +359,64 @@ static func _canopy_blend(species: int, variant: int) -> ArrayMesh:
 ## hedges in the variant table, so the hedges are a range rather than everything past the first.
 static func is_hedge(species: int, variant: int) -> bool:
 	return species == BUSH and variant >= HEDGE_FIRST_VARIANT \
-		and variant < HEDGE_FIRST_VARIANT + HEDGE_VARIANTS
+		and variant < HEDGE_FIRST_VARIANT + HEDGE_MODELS
 
-## One yard plant. A hedge module stays rigid apart from a faint sway at its top.
+## One yard plant. In a pack from before the one hedge (tools/model_hedge.py) every hedge module
+## draws its medium one, rigid apart from a faint sway at its top.
 static func _landscape_plant(variant: int) -> ArrayMesh:
-	return _authored_mesh(LANDSCAPE_MODEL_DIR, "landscape.json",
-		LANDSCAPE_FORMS[variant - LANDSCAPE_FIRST_VARIANT] + "_0",
-		HEDGE_SWAY_PER_M if is_hedge(BUSH, variant) else SHRUB_SWAY_PER_M)
+	if is_hedge(BUSH, variant):
+		return _authored_mesh(LANDSCAPE_MODEL_DIR, "landscape.json", "hedge_mid_0", HEDGE_SWAY_PER_M)
+	return _planted_mesh(LANDSCAPE_FORMS[variant - LANDSCAPE_FIRST_VARIANT],
+		variant >= HEDGE_FIRST_VARIANT + HEDGE_MODELS)
+
+## One planted flower or shrub: the pack's model as FlowerDrift deals its cards out, and a
+## shrub's own wood. Startup only, O(vertices).
+static func _planted_mesh(form: String, blooming: bool) -> ArrayMesh:
+	if not VegetationPack.available():
+		return _no_pack_mesh()
+	var key := form + "_planted"
+	if _form_meshes.has(key):
+		return _form_meshes[key]
+	var info: Dictionary = _form_info(LANDSCAPE_MODEL_DIR, "landscape.json")[form]
+	var authored := _authored_mesh(LANDSCAPE_MODEL_DIR, "landscape.json", form + "_0", SHRUB_SWAY_PER_M)
+	var source := VegetationPack.mesh(LANDSCAPE_MODEL_DIR + form + "_0.glb")
+	var mesh := ArrayMesh.new()
+	for surface in range(source.get_surface_count()):
+		if source.surface_get_material(surface).resource_name.ends_with("_foliage"):
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
+				FlowerDrift.surface(form, source.surface_get_arrays(surface), info.leaf_mean, blooming), [], {},
+				Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+			mesh.surface_set_material(mesh.get_surface_count() - 1, _planted_material(form, info,
+				source.get_aabb().end.y))
+		elif not FlowerDrift.DRIFTS.has(form):
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, authored.surface_get_arrays(surface))
+			mesh.surface_set_material(mesh.get_surface_count() - 1, authored.surface_get_material(surface))
+	_form_meshes[key] = mesh
+	return mesh
+
+static func _planted_material(form: String, info: Dictionary, height_m: float) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://scripts/shaders/flower_drift.gdshader")
+	material.set_shader_parameter("leaves", VegetationPack.texture(LANDSCAPE_MODEL_DIR + form + "_foliage.dds"))
+	material.set_shader_parameter("leaf_mean", Vector3(info.leaf_mean[0], info.leaf_mean[1], info.leaf_mean[2]))
+	material.set_shader_parameter("height_m", height_m)
+	# A flower's leaves are modelled darker than the turf they stand in; a shrub's are not.
+	material.set_shader_parameter("leaf_gain", 1.7 if FlowerDrift.DRIFTS.has(form) else 1.0)
+	material.set_shader_parameter("thinning", 0.5 if FlowerDrift.DRIFTS.has(form) else 0.0)
+	_apply_hedge_light(material)
+	return material
+
+## Authored model of one yard plant variant, as "<form>_<model>".
+static func landscape_model(variant: int) -> String:
+	return "%s_%d" % [LANDSCAPE_FORMS[variant - LANDSCAPE_FIRST_VARIANT],
+		variant - HEDGE_FIRST_VARIANT if is_hedge(BUSH, variant) else 0]
+
+## Without a vegetation pack every authored plant draws this: a mesh with no surfaces, so the
+## catalogue and the plants stay as they are and nothing of them is drawn.
+static func _no_pack_mesh() -> ArrayMesh:
+	if _empty_mesh == null:
+		_empty_mesh = ArrayMesh.new()
+	return _empty_mesh
 
 ## Loads one converted model once and gives it the form's wind materials. `sway_per_m` below
 ## zero weights sway as a tree's: the trunk top takes TRUNK_TOP_WEIGHT and everything farther
@@ -261,9 +426,9 @@ static func _authored_mesh(directory: String, info_file: String, model: String,
 		sway_per_m: float) -> ArrayMesh:
 	if _form_meshes.has(model):
 		return _form_meshes[model]
-	var scene: Node = (load(directory + model + ".glb") as PackedScene).instantiate()
-	var source: Mesh = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
-	scene.free()
+	if not VegetationPack.available():
+		return _no_pack_mesh()
+	var source := VegetationPack.mesh(directory + model + ".glb")
 	# The form is the model name without its level suffix and its index.
 	var base := model.trim_suffix("_lod1")
 	var form := base.substr(0, base.rfind("_"))
@@ -288,6 +453,8 @@ static func _authored_mesh(directory: String, info_file: String, model: String,
 				+ (1.0 - TRUNK_TOP_WEIGHT) * Vector2(at.x, at.z).length() / reach, 0.0, 1.0) \
 				if sway_per_m < 0.0 else clampf(at.y * sway_per_m, 0.0, 0.8)
 			colors[i] = Color(colors[i].r * key[0], colors[i].g * key[1], colors[i].b * key[2], weight)
+			if directory == UNDERSTORY_MODEL_DIR:
+				colors[i] = _floor_contact_shade(colors[i], at.y)
 		var kept := []
 		kept.resize(Mesh.ARRAY_MAX)
 		for channel in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_INDEX]:
@@ -300,7 +467,7 @@ static func _authored_mesh(directory: String, info_file: String, model: String,
 
 static func _form_info(directory: String, info_file: String) -> Dictionary:
 	if not _model_info.has(directory):
-		_model_info[directory] = JSON.parse_string(FileAccess.get_file_as_string(directory + info_file))
+		_model_info[directory] = VegetationPack.json(directory + info_file)
 	return _model_info[directory]
 
 ## One wood and one card material per form and level, shared by its models and by every patch.
@@ -311,17 +478,20 @@ static func _form_material_pair(directory: String, info_file: String, form: Stri
 		var info: Dictionary = _form_info(directory, info_file)[form]
 		var wood := ShaderMaterial.new()
 		wood.shader = preload("res://scripts/shaders/vegetation_wind.gdshader")
-		wood.set_shader_parameter("bark_albedo", load(directory + form + "_bark.png"))
+		wood.set_shader_parameter("bark_albedo", VegetationPack.texture(directory + form + "_bark.png"))
 		wood.set_shader_parameter("bark_mean", Vector3(info.bark_mean[0], info.bark_mean[1], info.bark_mean[2]))
 		var cards := ShaderMaterial.new()
 		cards.shader = preload("res://scripts/shaders/vegetation_wind_cards.gdshader")
-		cards.set_shader_parameter("foliage_mask", load(directory + form + "_foliage.dds"))
+		cards.set_shader_parameter("foliage_mask", VegetationPack.texture(directory + form + "_foliage.dds"))
 		cards.set_shader_parameter("leaf_mean", Vector3(info.leaf_mean[0], info.leaf_mean[1], info.leaf_mean[2]))
 		cards.set_shader_parameter("leaf_depth_mean", info.leaf_depth_mean)
+		if directory == UNDERSTORY_MODEL_DIR:
+			cards.set_shader_parameter("leaf_specular", 0.0)
 		# A uniform rather than the vertex colour, so the mesh the impostor bake reads, and its
 		# digest, keep the unscaled leaves; the impostor takes the same share per layer.
 		if directory == TREE_MODEL_DIR:
 			cards.set_shader_parameter("leaf_albedo_scale", LEAF_ALBEDO_SCALE.get(form, 1.0))
+			cards.set_shader_parameter("leaf_chroma", LEAF_CHROMA.get(form, FOLIAGE_CHROMA))
 		for material in [wood, cards]:
 			_apply_canopy_shading(material)
 			_apply_wind_visibility(material)
@@ -330,9 +500,197 @@ static func _form_material_pair(directory: String, info_file: String, form: Stri
 		_form_materials[key] = [wood, cards]
 	return _form_materials[key]
 
+## Whether the drawn pack carries the models of a scattered variant.
+static func has_scatter_model(variant: int) -> bool:
+	return variant >= SCATTER_FIRST_VARIANT and variant < LANDSCAPE_FIRST_VARIANT \
+		and VegetationPack.available() and FileAccess.file_exists(VegetationPack.path(
+			SAPLING_MODEL_DIR + SCATTER_FORMS[variant - SCATTER_FIRST_VARIANT] + "_0.glb"))
+
+## Whether the drawn pack carries the hedge.
+static func has_hedge_model() -> bool:
+	return VegetationPack.available() \
+		and FileAccess.file_exists(VegetationPack.path(LANDSCAPE_MODEL_DIR + "hedge_0.glb"))
+
+## The stream node's detail distances of the scattered variants and the hedge
+## (set_vegetation_scatter_detail): for each, where every plant draws its last level alone, then
+## where none draws its full one.
+static func scatter_detail_m() -> PackedFloat64Array:
+	var distances := PackedFloat64Array()
+	for variant in range(SCATTER_FIRST_VARIANT, LANDSCAPE_FIRST_VARIANT):
+		var modelled := has_scatter_model(variant)
+		for switch in [1, 0]:
+			distances.append(SAPLING_SWITCH_M[switch] * SCATTER_FADE if modelled else 0.0)
+	var hedge := has_hedge_model()
+	for switch in [1, 0]:
+		distances.append(HEDGE_SWITCH_M[switch] * SCATTER_FADE if hedge else 0.0)
+	return distances
+
+## One hedge model's meshes for the stream node's full, reduced and blend levels, merged as a
+## scattered plant's. Its vertex colour is its own shade, which its material multiplies the leaf
+## texture by.
+static func _hedge_meshes(model: int) -> Array:
+	var targets := [_scatter_buffers(), _scatter_buffers(), _scatter_buffers()]
+	for level in range(3):
+		var source := VegetationPack.mesh(LANDSCAPE_MODEL_DIR + "hedge_%d%s.glb" % [model, ["", "_lod1", "_lod2"][level]])
+		var begin := 0.0 if level == 0 else HEDGE_SWITCH_M[level - 1]
+		var end := HEDGE_SWITCH_M[level] if level < 2 else 100000.0
+		var arrays := source.surface_get_arrays(0)
+		# The merged mesh takes every level, the reduced one the last, the blend the two last.
+		for target: int in [[0], [0, 2], [0, 1, 2]][level]:
+			_scatter_append(targets[target], arrays, [1.0, 1.0, 1.0], Vector3(level, begin, end), HEDGE_SWAY_PER_M)
+	var materials := [_hedge_material()]
+	return targets.map(func(buffers: Dictionary) -> ArrayMesh: return _scatter_mesh([buffers], materials))
+
+static func _hedge_material() -> ShaderMaterial:
+	if not _form_materials.has("hedge"):
+		var material := ShaderMaterial.new()
+		material.shader = preload("res://scripts/shaders/hedge.gdshader")
+		material.set_shader_parameter("leaves", VegetationPack.texture(LANDSCAPE_MODEL_DIR + "hedge_foliage.dds"))
+		material.set_shader_parameter("shadow_switch_m", HEDGE_SHADOW_SWITCH_M)
+		_apply_hedge_light(material)
+		_form_materials["hedge"] = [material]
+	return _form_materials["hedge"][0]
+
+static func _apply_hedge_light(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("ground_shadow_ambient", SceneLightingConfig.GROUND_SHADOW_AMBIENT)
+	_apply_canopy_shading(material)
+	_apply_wind_visibility(material)
+	_canopy_materials.append(material)
+
+## Says once, in the log, that the drawn pack still has the old hedges.
+static func report_hedge_fallback() -> void:
+	if _hedge_reported or not VegetationPack.available() or has_hedge_model():
+		return
+	_hedge_reported = true
+	print("Vegetation pack has no model for the hedge: drawing its old medium hedge")
+
+## One scattered plant's meshes for the stream node's full, reduced and blend levels: all three
+## levels merged, the last alone, and the two last. Two surfaces, wood and needles, each vertex
+## carrying (level, takes over at, hands over at, 0) in CUSTOM0. Startup only, O(vertices).
+static func _scatter_meshes(variant: int) -> Array:
+	var form := SCATTER_FORMS[variant - SCATTER_FIRST_VARIANT]
+	var info: Dictionary = _form_info(SAPLING_MODEL_DIR, "saplings.json")[form]
+	var materials := _scatter_material_pair(form, info)
+	var near := [_scatter_buffers(), _scatter_buffers()]
+	var far := [_scatter_buffers(), _scatter_buffers()]
+	var middle := [_scatter_buffers(), _scatter_buffers()]
+	for level in range(3):
+		var source := VegetationPack.mesh(SAPLING_MODEL_DIR + form + ["_0", "_0_lod1", "_0_lod2"][level] + ".glb")
+		var begin := 0.0 if level == 0 else SAPLING_SWITCH_M[level - 1]
+		# The last level hands over to nothing: the batch's own range ends it.
+		var end := SAPLING_SWITCH_M[level] if level < 2 else 100000.0
+		for surface in range(source.get_surface_count()):
+			var cards := source.surface_get_material(surface).resource_name.ends_with("_foliage")
+			var mean: Array = info["leaf_mean" if cards else "bark_mean"]
+			var arrays := source.surface_get_arrays(surface)
+			for target: Array in [near] + ([middle] if level > 0 else []) + ([far] if level == 2 else []):
+				_scatter_append(target[1 if cards else 0], arrays, mean, Vector3(level, begin, end))
+	return [_scatter_mesh(near, materials), _scatter_mesh(far, materials), _scatter_mesh(middle, materials)]
+
+static func _scatter_buffers() -> Dictionary:
+	return {"vertex": PackedVector3Array(), "normal": PackedVector3Array(), "color": PackedColorArray(),
+		"uv": PackedVector2Array(), "uv2": PackedVector2Array(), "custom": PackedFloat32Array(),
+		"index": PackedInt32Array()}
+
+# Appends one level's surface, its colour scaled by the texture mean as _authored_mesh does.
+static func _scatter_append(buffers: Dictionary, arrays: Array, mean: Array, level: Vector3,
+		sway_per_m := SCATTER_SWAY_PER_M) -> void:
+	# Packed arrays are values: each is taken out, grown and stored back.
+	var points: PackedVector3Array = buffers.vertex
+	var normals: PackedVector3Array = buffers.normal
+	var colors: PackedColorArray = buffers.color
+	var uvs: PackedVector2Array = buffers.uv
+	var custom: PackedFloat32Array = buffers.custom
+	var indices: PackedInt32Array = buffers.index
+	var first := points.size()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var shades: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	for i in range(vertices.size()):
+		colors.append(Color(shades[i].r * mean[0], shades[i].g * mean[1], shades[i].b * mean[2],
+			clampf(vertices[i].y * sway_per_m, 0.0, 0.8)))
+		for lane: float in [level.x, level.y, level.z, 0.0]:
+			custom.append(lane)
+	points.append_array(vertices)
+	normals.append_array(arrays[Mesh.ARRAY_NORMAL])
+	uvs.append_array(arrays[Mesh.ARRAY_TEX_UV])
+	for index: int in arrays[Mesh.ARRAY_INDEX]:
+		indices.append(first + index)
+	buffers.vertex = points
+	buffers.normal = normals
+	buffers.color = colors
+	buffers.uv = uvs
+	if arrays[Mesh.ARRAY_TEX_UV2] != null:
+		var anchors: PackedVector2Array = buffers.uv2
+		anchors.append_array(arrays[Mesh.ARRAY_TEX_UV2])
+		buffers.uv2 = anchors
+	buffers.custom = custom
+	buffers.index = indices
+
+static func _scatter_mesh(surfaces: Array, materials: Array) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	for slot in range(surfaces.size()):
+		var buffers: Dictionary = surfaces[slot]
+		if buffers.vertex.is_empty():
+			continue
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = buffers.vertex
+		arrays[Mesh.ARRAY_NORMAL] = buffers.normal
+		arrays[Mesh.ARRAY_COLOR] = buffers.color
+		arrays[Mesh.ARRAY_TEX_UV] = buffers.uv
+		if not buffers.uv2.is_empty():
+			arrays[Mesh.ARRAY_TEX_UV2] = buffers.uv2
+		arrays[Mesh.ARRAY_CUSTOM0] = buffers.custom
+		arrays[Mesh.ARRAY_INDEX] = buffers.index
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+			Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, materials[slot])
+	return mesh
+
+static func _scatter_material_pair(form: String, info: Dictionary) -> Array:
+	if not _form_materials.has(form):
+		var wood := ShaderMaterial.new()
+		wood.shader = preload("res://scripts/shaders/scatter_plant_wood.gdshader")
+		wood.set_shader_parameter("bark_albedo", VegetationPack.texture(SAPLING_MODEL_DIR + form + "_bark.png"))
+		wood.set_shader_parameter("bark_mean", Vector3(info.bark_mean[0], info.bark_mean[1], info.bark_mean[2]))
+		var cards := ShaderMaterial.new()
+		cards.shader = preload("res://scripts/shaders/scatter_plant_cards.gdshader")
+		cards.set_shader_parameter("foliage_mask", VegetationPack.texture(SAPLING_MODEL_DIR + form + "_foliage.dds"))
+		cards.set_shader_parameter("leaf_mean", Vector3(info.leaf_mean[0], info.leaf_mean[1], info.leaf_mean[2]))
+		cards.set_shader_parameter("leaf_depth_mean", info.leaf_depth_mean)
+		for material in [wood, cards]:
+			material.set_shader_parameter("ground_shadow_ambient", SceneLightingConfig.GROUND_SHADOW_AMBIENT)
+			_apply_canopy_shading(material)
+			_apply_wind_visibility(material)
+			_canopy_materials.append(material)
+		_form_materials[form] = [wood, cards]
+	return _form_materials[form]
+
+## Says once, in the log, which scattered plants the drawn pack has no models for.
+static func report_scatter_fallback() -> void:
+	if _scatter_reported or not VegetationPack.available():
+		return
+	_scatter_reported = true
+	var missing := PackedStringArray()
+	for variant in range(SCATTER_FIRST_VARIANT, LANDSCAPE_FIRST_VARIANT):
+		if not has_scatter_model(variant):
+			missing.append(SCATTER_FORMS[variant - SCATTER_FIRST_VARIANT])
+	if not missing.is_empty():
+		print("Vegetation pack has no models for %s: they are not drawn" % " or ".join(missing))
+	if modelled_named_trees() < NAMED_TREES.size():
+		print("Vegetation pack has no %s: small birches are drawn instead" % missing_named_trees())
+	for variant in range(NAMED_FIRST_VARIANT, modelled_variants(BROADLEAF), FORM_MODELS):
+		if _impostor_source(BROADLEAF, variant)[1] != variant:
+			print("Vegetation pack has no distant %s: small birches are drawn instead far away"
+				% named_tree_label(variant).to_lower())
+
 ## garden.json of one garden directory (GARDEN_MODEL_DIR, or a test's fixture), parsed once.
 static func garden_info(directory: String) -> Dictionary:
-	return _form_info(directory, "garden.json")
+	# The garden ships in the game, not the vegetation pack: read its directory as it is.
+	if not _model_info.has(directory):
+		_model_info[directory] = JSON.parse_string(
+			FileAccess.get_file_as_string(directory + "garden.json"))
+	return _model_info[directory]
 
 ## Per tier of a garden.json member, (the distance it takes over at, the distance it hands over
 ## at), metres for 1080p and 75 degrees: tier n takes over at its switch_px, tier 0 at once; the
@@ -537,34 +895,58 @@ static func _garden_material_pair(directory: String, family: String) -> Array:
 		_garden_materials[key] = [opaque, cutout]
 	return _garden_materials[key]
 
-## Baked form name of one near variant, as the bake tool and the texture files spell it.
-## Box for one distant hedge run of the given hedge index, a unit metre long along +X with its
-## base on the origin; the run's transform stretches it to the run and shears it up the slope.
-static func hedge_run_mesh(hedge: int) -> BoxMesh:
-	if _hedge_run_meshes.is_empty():
-		for index in HEDGE_RUN_SIZES.size():
-			var size: Vector2 = HEDGE_RUN_SIZES[index]
-			var mesh := BoxMesh.new()
-			mesh.size = Vector3(1.0, size.x, size.y)
-			var material := StandardMaterial3D.new()
-			material.albedo_color = HEDGE_RUN_COLORS[index]
-			material.roughness = 0.9
-			mesh.material = WindowMaterials.create(material, false,
-				WindowMaterials.DEFAULT_BRIGHTNESS, Vector2.ZERO, true)
-			_hedge_run_sources.append(material)
-			_hedge_run_meshes.append(mesh)
-	return _hedge_run_meshes[hedge]
-
-## The authored material behind hedge_run_mesh(), for views that vary it.
-static func hedge_run_source_material(hedge: int) -> StandardMaterial3D:
-	hedge_run_mesh(hedge)
-	return _hedge_run_sources[hedge]
+## The distant hedge run: a rounded body a unit metre long along +X, its base on the origin, light on
+## top and dark at the foot as the modules are. The run's transform stretches it along the run and
+## shears it up the slope; its shader varies it along the ground as the modules' does.
+static func hedge_run_mesh() -> ArrayMesh:
+	if _hedge_run_mesh != null:
+		return _hedge_run_mesh
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var points := HEDGE_RUN_PROFILE.size()
+	# hedge_run.gdshader moves the second ring from either end to HEDGE_RUN_TAPER_M inside it.
+	for along: float in [-0.5, -0.49, 0.0, 0.49, 0.5]:
+		for i in points:
+			var at := HEDGE_RUN_PROFILE[i]
+			var out := HEDGE_RUN_PROFILE[mini(i + 1, points - 1)] - HEDGE_RUN_PROFILE[maxi(i - 1, 0)]
+			tool.set_normal(Vector3(0.0, -out.x, out.y).normalized())
+			var shade: float = HEDGE_RUN_FOOT_SHADE + (1.0 - HEDGE_RUN_FOOT_SHADE) * smoothstep(
+				0.0, HEDGE_RUN_HEIGHT_M, at.y)
+			tool.set_color(Color(shade, shade, shade))
+			tool.add_vertex(Vector3(along, at.y, at.x))
+	for ring in 4:
+		for i in points - 1:
+			var first := ring * points + i
+			for corner: int in [0, 1, points, 1, points + 1, points]:
+				tool.add_index(first + corner)
+	for i in range(1, points - 1):
+		for corner: int in [0, i + 1, i, 4 * points, 4 * points + i, 4 * points + i + 1]:
+			tool.add_index(corner)
+	_hedge_run_mesh = tool.commit()
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://scripts/shaders/hedge_run.gdshader")
+	material.set_shader_parameter("run_color", Vector3(HEDGE_RUN_COLOR.r, HEDGE_RUN_COLOR.g, HEDGE_RUN_COLOR.b))
+	_apply_hedge_light(material)
+	_hedge_run_mesh.surface_set_material(0, material)
+	return _hedge_run_mesh
 
 static func impostor_form(species: int, variant: int) -> String:
 	return "%s_%02d" % [IMPOSTOR_SPECIES_NAMES[species], variant]
 
+## The baked form a variant's layer draws, the variant it was baked from and its scale: its own,
+## or the stand-in's for a named tree the pack has not baked.
+static func _impostor_source(species: int, variant: int) -> Array:
+	var form := impostor_form(species, variant)
+	if impostor_metadata().forms.has(form) or not is_named_tree(species, variant):
+		return [form, variant, 1.0]
+	var stand_in := _named_stand_in(variant)
+	return [impostor_form(species, stand_in[0]), stand_in[0], stand_in[1]]
+
 ## One quad shared by every form; the shader reconstructs its object-space vertices.
-static func impostor_mesh() -> QuadMesh:
+## Without a vegetation pack, the mesh with no surfaces: the distant trees are not drawn either.
+static func impostor_mesh() -> Mesh:
+	if not VegetationPack.available():
+		return _no_pack_mesh()
 	if _impostor_quad == null:
 		_impostor_quad = QuadMesh.new()
 	return _impostor_quad
@@ -572,22 +954,28 @@ static func impostor_mesh() -> QuadMesh:
 ## Baked bounds and source digest, loaded once alongside the texture arrays.
 static func impostor_metadata() -> Dictionary:
 	if _impostor_metadata.is_empty():
-		_impostor_metadata = JSON.parse_string(FileAccess.get_file_as_string(
-			"res://assets/textures/vegetation/tree_impostors.json"))
+		_impostor_metadata = VegetationPack.json(IMPOSTOR_DIR + "tree_impostors.json")
 	return _impostor_metadata
 
 ## Each species shares two texture arrays and one material across all resident patches. The
 ## array layer is the near variant.
 static func impostor_material(species: int) -> ShaderMaterial:
 	if _impostor_materials[species] == null:
-		var metadata := impostor_metadata()
 		var material := ShaderMaterial.new()
 		material.shader = preload("res://scripts/shaders/vegetation_impostor.gdshader")
+		_impostor_materials[species] = material
+		# Nothing draws it without a pack (impostor_mesh): no textures, and no baked forms for
+		# the product catalogue to bound.
+		if not VegetationPack.available():
+			material.set_shader_parameter("bounds_centre", PackedVector3Array())
+			material.set_shader_parameter("bounds_size", PackedFloat32Array())
+			return material
+		var metadata := impostor_metadata()
 		for channel in ["albedo", "normal"]:
 			var images: Array[Image] = []
 			for variant in range(VARIANT_COUNTS[species]):
-				var texture: Texture2D = load("res://assets/textures/vegetation/tree_impostor_%s_%s.dds"
-					% [impostor_form(species, variant), channel])
+				var texture := VegetationPack.texture(IMPOSTOR_DIR + "tree_impostor_%s_%s.dds"
+					% [_impostor_source(species, variant)[0], channel])
 				images.append(texture.get_image())
 			var array := Texture2DArray.new()
 			var error := array.create_from_images(images)
@@ -596,16 +984,22 @@ static func impostor_material(species: int) -> ShaderMaterial:
 		var centres := PackedVector3Array()
 		var sizes := PackedFloat32Array()
 		var leaf_scales := PackedFloat32Array()
+		var leaf_chromas := PackedFloat32Array()
 		for variant in range(VARIANT_COUNTS[species]):
-			var bounds: Dictionary = metadata.forms[impostor_form(species, variant)]
-			centres.append(Vector3(bounds.centre[0], bounds.centre[1], bounds.centre[2]))
-			sizes.append(bounds.size)
-			var model := canopy_model(species, variant)
-			leaf_scales.append(LEAF_ALBEDO_SCALE.get(model.substr(0, model.rfind("_")), 1.0))
+			var source := _impostor_source(species, variant)
+			var bounds: Dictionary = metadata.forms[source[0]]
+			centres.append(Vector3(bounds.centre[0], bounds.centre[1], bounds.centre[2]) * source[2])
+			sizes.append(bounds.size * source[2])
+			var model := canopy_model(species, source[1])
+			var form := model.substr(0, model.rfind("_"))
+			leaf_scales.append(LEAF_ALBEDO_SCALE.get(form, 1.0))
+			leaf_chromas.append(LEAF_CHROMA.get(form, FOLIAGE_CHROMA))
 		material.set_shader_parameter("bounds_centre", centres)
 		material.set_shader_parameter("bounds_size", sizes)
 		material.set_shader_parameter("leaf_albedo_scale", leaf_scales)
+		material.set_shader_parameter("leaf_chroma", leaf_chromas)
 		material.set_shader_parameter("frame_bounds", _impostor_frame_bounds(species, metadata))
+		material.set_shader_parameter("tree_frame_px", float(metadata.frame_px))
 		material.set_shader_parameter("impostor_radiance_match", IMPOSTOR_RADIANCE_MATCH[species])
 		var volume: Vector3 = IMPOSTOR_VOLUME[species]
 		material.set_shader_parameter("volume_lift_gain", volume.x)
@@ -617,7 +1011,6 @@ static func impostor_material(species: int) -> ShaderMaterial:
 		material.set_shader_parameter("crown_growth_end_m", growth_begin + CROWN_GROWTH_SPAN_M)
 		_apply_canopy_shading(material)
 		_apply_far(material, TREE_FAR_M)
-		_impostor_materials[species] = material
 	return _impostor_materials[species]
 
 ## Each baked view's coverage rectangle, one texel per view and one row per form; the impostor
@@ -625,7 +1018,7 @@ static func impostor_material(species: int) -> ShaderMaterial:
 static func _impostor_frame_bounds(species: int, metadata: Dictionary) -> ImageTexture:
 	var image := Image.create(64, VARIANT_COUNTS[species], false, Image.FORMAT_RGBAF)
 	for variant in range(VARIANT_COUNTS[species]):
-		var bounds: Array = metadata.forms[impostor_form(species, variant)].frame_bounds
+		var bounds: Array = metadata.forms[_impostor_source(species, variant)[0]].frame_bounds
 		for view in range(64):
 			var rect: Array = bounds[view]
 			image.set_pixel(view, variant, Color(rect[0], rect[1], rect[2], rect[3]))
@@ -638,7 +1031,8 @@ static func impostor_shadow_material(species: int) -> ShaderMaterial:
 		var visible := impostor_material(species)
 		var material := ShaderMaterial.new()
 		material.shader = preload("res://scripts/shaders/vegetation_impostor_shadow.gdshader")
-		for parameter in ["albedo_atlas", "bounds_centre", "bounds_size", "frame_bounds"]:
+		for parameter in ["albedo_atlas", "bounds_centre", "bounds_size", "frame_bounds",
+				"tree_frame_px"]:
 			material.set_shader_parameter(parameter, visible.get_shader_parameter(parameter))
 		material.set_shader_parameter("tree_shadow_handover_m", TREE_SHADOW_HANDOVER_M)
 		material.set_shader_parameter("tree_shadow_blend_m", TREE_SHADOW_BLEND_M)
@@ -661,13 +1055,14 @@ static func apply_far_canopy(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("canopy_far_begin_m", TREE_FAR_M - TREE_FAR_FADE_M)
 	material.set_shader_parameter("canopy_far_end_m", TREE_FAR_M)
 	material.set_shader_parameter("canopy_far_side_ratio", CANOPY_FAR_SIDE_RATIO)
+	material.set_shader_parameter("canopy_far_crown_area", CANOPY_FAR_CROWN_AREA)
 	material.set_shader_parameter("canopy_far_albedo", CANOPY_FAR_ALBEDO)
 	material.set_shader_parameter("canopy_far_speckle", CANOPY_FAR_SPECKLE)
 
 ## Moves the handover of every tree material to end on `end_m`. The renderer calls this with its
 ## own near range, so a probe override moves the shaders with the patch ranges.
 static func set_crossfade(end_m: float) -> void:
-	for material in [_wind_material, _card_material, _impostor_materials[0], _impostor_materials[1]] \
+	for material in [_impostor_materials[0], _impostor_materials[1]] \
 			+ _canopy_materials + _garden_material_list:
 		if material != null:
 			_apply_crossfade(material, end_m)
@@ -686,138 +1081,12 @@ static func _apply_detail(material: ShaderMaterial, begin_m: float) -> void:
 	material.set_shader_parameter("tree_detail_begin_m", begin_m)
 	material.set_shader_parameter("tree_detail_end_m", begin_m + TREE_DETAIL_FADE_M)
 
-# Understory and rocks are procedural: ragged radius profiles and crossed cards.
-
-## Deterministic value in [0,1) from two integers. Cosmetic only; never feeds simulation.
-static func _noise(a: int, b: int) -> float:
-	var h := a * 374761393 + b * 668265263
-	h = (h ^ (h >> 13)) * 1274126177
-	return float((h ^ (h >> 16)) & 0xFFFFFF) / 16777216.0
-
-## Builds a lathe from `profile` entries of (height_m, radius_m), ordered base upward.
-static func _lathe(
-	surface: SurfaceTool,
-	profile: PackedVector2Array,
-	segments: int,
-	color: Color,
-	ragged: float,
-	seed_offset: int,
-	shade: float = 0.0,
-	weights: PackedFloat32Array = PackedFloat32Array()
-) -> void:
-	# Flat shading: the existing art is faceted, and smooth normals on a ragged lathe read
-	# as a melted blob rather than as foliage.
-	surface.set_smooth_group(-1)
-	var radii: Array[PackedFloat32Array] = []
-	for ring in range(profile.size()):
-		var row := PackedFloat32Array()
-		for segment in range(segments):
-			var jitter := (_noise(ring + seed_offset, segment) - 0.5) * 2.0 * ragged
-			row.append(maxf(profile[ring].y * (1.0 + jitter), 0.0))
-		radii.append(row)
-	# A profile that does not close to a point leaves an open end, which reads as a hollow
-	# ring from above. Cap both ends with a fan whenever they still have radius.
-	for end_ring in [0, profile.size() - 1]:
-		if profile[end_ring].y <= 0.02:
-			continue
-		var cap_color := color
-		if not weights.is_empty():
-			cap_color.a = weights[end_ring]
-		var centre := Vector3(0.0, profile[end_ring].x, 0.0)
-		for segment in range(segments):
-			var next_segment := (segment + 1) % segments
-			var a0 := TAU * float(segment) / float(segments)
-			var a1 := TAU * float(next_segment) / float(segments)
-			var rim_a := Vector3(
-				cos(a0) * radii[end_ring][segment],
-				profile[end_ring].x,
-				sin(a0) * radii[end_ring][segment]
-			)
-			var rim_b := Vector3(
-				cos(a1) * radii[end_ring][next_segment],
-				profile[end_ring].x,
-				sin(a1) * radii[end_ring][next_segment]
-			)
-			# Wind the base cap the other way so both caps face outward.
-			if end_ring == 0:
-				_tri(surface, cap_color, centre, rim_b, rim_a)
-			else:
-				_tri(surface, cap_color, centre, rim_a, rim_b)
-	for ring in range(profile.size() - 1):
-		var y0 := profile[ring].x
-		var y1 := profile[ring + 1].x
-		for segment in range(segments):
-			var next_segment := (segment + 1) % segments
-			var a0 := TAU * float(segment) / float(segments)
-			var a1 := TAU * float(next_segment) / float(segments)
-			var lower_a := Vector3(cos(a0) * radii[ring][segment], y0, sin(a0) * radii[ring][segment])
-			var lower_b := Vector3(cos(a1) * radii[ring][next_segment], y0, sin(a1) * radii[ring][next_segment])
-			var upper_a := Vector3(
-				cos(a0) * radii[ring + 1][segment], y1, sin(a0) * radii[ring + 1][segment]
-			)
-			var upper_b := Vector3(
-				cos(a1) * radii[ring + 1][next_segment], y1, sin(a1) * radii[ring + 1][next_segment]
-			)
-			# Degenerate rings appear where a profile closes to a point, so skip zero-area
-			# triangles rather than emitting normals that cannot be computed.
-			if not (lower_a.is_equal_approx(lower_b) and upper_a.is_equal_approx(upper_b)):
-				# Per-face shade. A crown of one flat colour reads as a solid object; real
-				# foliage is a mass of differently lit surfaces.
-				var face := color.lerp(
-					color * 1.35, _noise(ring * 31 + seed_offset, segment * 7) * shade
-				)
-				if weights.is_empty():
-					_tri(surface, face, lower_a, upper_a, upper_b)
-					_tri(surface, face, lower_a, upper_b, lower_b)
-				else:
-					_weighted_tri(surface, face, lower_a, upper_a, upper_b,
-						Vector3(weights[ring], weights[ring + 1], weights[ring + 1]))
-					_weighted_tri(surface, face, lower_a, upper_b, lower_b,
-						Vector3(weights[ring], weights[ring + 1], weights[ring]))
-
-static func _tri(surface: SurfaceTool, color: Color, a: Vector3, b: Vector3, c: Vector3) -> void:
-	# Godot treats clockwise-from-the-front as the front face. The lathe walks rings in
-	# increasing angle, which is counter-clockwise seen from outside, so the order is
-	# reversed here. Emitted the other way every surface is inside out: back-face culling
-	# then leaves only the far inner wall, and a small dome reads as a hollow ring.
-	for vertex in [a, c, b]:
-		surface.set_color(color)
-		surface.add_vertex(vertex)
-
-# Same winding as _tri; only alpha varies between vertices, preserving face RGB.
-static func _weighted_tri(surface: SurfaceTool, color: Color,
-	a: Vector3, b: Vector3, c: Vector3, weights: Vector3) -> void:
-	color.a = weights.x
-	surface.set_color(color)
-	surface.add_vertex(a)
-	color.a = weights.z
-	surface.set_color(color)
-	surface.add_vertex(c)
-	color.a = weights.y
-	surface.set_color(color)
-	surface.add_vertex(b)
-
-static func _finish(surface: SurfaceTool, material: Material) -> ArrayMesh:
-	surface.generate_normals()
-	surface.set_material(material)
-	# Primitive expansion duplicates shared vertices. Restore indexing for vertex-cache reuse.
-	surface.index()
-	return surface.commit()
-
-static func _wind_branch_material() -> ShaderMaterial:
-	if _wind_material == null:
-		_wind_material = ShaderMaterial.new()
-		_wind_material.shader = preload("res://scripts/shaders/vegetation_wind.gdshader")
-		_apply_canopy_shading(_wind_material)
-		_apply_wind_visibility(_wind_material)
-	return _wind_material
-
 ## Ties the canopy shading ramp to the distance trees stop receiving cast shadows. The term
 ## replaces the darkening those shadows stop supplying, so both use one pair of distances.
 ## Every material is built once at startup, so this is not on a per-frame path.
-## Vertical field of view of the player camera, in degrees. Nothing in the project assigns
-## `Camera3D.fov`, so the camera runs on the engine default and this is that value. It feeds the
-## one projection term the wind gate cannot read from a vertex built-in.
+## Vertical field of view of the player camera, in degrees. The camera runs
+## on the engine default, which this is; only a fast drive widens it, by too little to matter here.
+## It feeds the one projection term the wind gate cannot read from a vertex built-in.
 const CAMERA_FOV_DEG := 75.0
 
 ## Supplies the wind gate its projection term. The gate decides how much sway a tree keeps from
@@ -839,206 +1108,94 @@ static func _apply_canopy_shading(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("tree_receive_end_m", receive_end)
 	material.set_shader_parameter("canopy_shade", SceneLightingConfig.canopy_shade_strength())
 
-## One cached atlas serves every card; DDS retains the baked coverage-corrected mips.
-static func _foliage_material() -> ShaderMaterial:
-	if _card_material == null:
-		if _card_texture == null:
-			_card_texture = load("res://assets/textures/vegetation/foliage_atlas.dds")
-		_card_material = ShaderMaterial.new()
-		_card_material.shader = preload("res://scripts/shaders/vegetation_wind_cards.gdshader")
-		_card_material.set_shader_parameter("foliage_mask", _card_texture)
-		_apply_canopy_shading(_card_material)
-		_apply_wind_visibility(_card_material)
-	return _card_material
-
-## Three crossed quads share a tilted growth axis, lit as a cluster facing out of `crown_centre`.
-## Colour is per plant; sway grows with height above the plant's base at `sway_per_m`.
-static func _foliage_cards(surface: SurfaceTool, centre: Vector3, crown_centre: Vector3,
-	direction: Vector3, size: Vector3, conifer: bool, seed: int, color: Color,
-	growth_axis: Vector3, sway_per_m: float) -> void:
-	var along := Vector3(direction.x, 0.0, direction.z).normalized()
-	var axis := growth_axis.normalized()
-	var right := along.cross(axis).normalized()
-	var normal := (centre - crown_centre).normalized()
-	var phase := _noise(seed, 307) * PI
-	# Top left broadleaf cell, bottom left spruce frond.
-	var uv_origin := Vector2(0.0, 0.5 if conifer else 0.0)
-	var trim: Rect2 = FOLIAGE_ALPHA_RECTS[2 if conifer else 0]
-	var local_uvs := [Vector2(trim.position.x, trim.end.y), trim.end,
-		Vector2(trim.end.x, trim.position.y), trim.position]
-	for plane in range(3):
-		var radial := right.rotated(axis, phase + float(plane) * PI / 3.0)
-		var half_width := lerpf(size.x, size.z, float(plane) / 2.0)
-		var bottom := centre - axis * size.y * (0.50 if conifer else 0.72)
-		var top := centre + axis * size.y
-		var face := color.lerp(color * 1.35, _noise(seed + plane, 271) * 0.60)
-		surface.set_normal(normal)
-		for vertex in [0, 2, 1, 0, 3, 2]:
-			var local_uv: Vector2 = local_uvs[vertex]
-			var position := top.lerp(bottom, local_uv.y) + radial * half_width * (2.0 * local_uv.x - 1.0)
-			# Ground shoots bend from their base.
-			position.y = maxf(position.y, 0.0)
-			face.a = clampf(position.y * sway_per_m, 0.0, 0.8)
-			surface.set_color(face)
-			surface.set_uv(uv_origin + local_uv * 0.5)
-			surface.add_vertex(position)
-
-## Four low ground-layer forms, spreading juniper and an airy spruce sapling.
-## Fixed loops emit at most 64 triangles per variant, once at catalogue construction.
-static func _bush(variant: int) -> ArrayMesh:
-	if variant == 2:
-		return _bush_grass(variant)
-	if variant == 3:
-		return _bush_fern(variant)
-	var cards := SurfaceTool.new()
-	cards.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var stems := SurfaceTool.new()
-	stems.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var phase := _noise(variant, 211) * TAU
-	var mesh: ArrayMesh
-	match variant:
-		0, 1:
-			# Blueberry and lingonberry: scattered overlapping lobes, no trunk or apex.
-			# Oblique shoots expose leaf surfaces from above as well as at eye level.
-			var count := 6 + variant
-			var color := Color(0.246, 0.294, 0.090) if variant == 0 else Color(0.26, 0.30, 0.105)
-			for shoot in range(count):
-				var seed := variant * 149 + shoot * 11
-				var angle := phase + float(shoot) * 2.39996323
-				var radial := Vector3(cos(angle), 0, sin(angle))
-				var reach := sqrt(float(shoot) / float(count)) * (0.42 if variant == 0 else 0.36)
-				var at := radial * reach + Vector3.UP * lerpf(0.06, 0.09, _noise(seed, 227))
-				var size := Vector3(0.17, lerpf(0.08, 0.12, _noise(seed, 229)), 0.14)
-				_foliage_cards(cards, at, Vector3.DOWN * 0.15, radial, size, false, seed,
-					color, radial * 0.8 + Vector3.UP, 0.16)
-		4:
-			# Prostrate juniper: uneven, outward-growing sprays through the whole volume.
-			for shoot in range(7):
-				var seed := variant * 149 + shoot * 11
-				var angle := phase + float(shoot) * 2.39996323
-				var radial := Vector3(cos(angle), 0, sin(angle))
-				var at := radial * lerpf(0.08, 0.42, _noise(seed, 227))
-				at.y = lerpf(0.15, 0.36, _noise(seed, 229))
-				var axis := radial * 0.9 + Vector3.UP * lerpf(0.35, 1.2, _noise(seed, 233))
-				_bush_stem(stems, radial * 0.04, at + axis.normalized() * 0.12,
-					Color(0.32, 0.23, 0.15), 0.24)
-				_foliage_cards(cards, at, Vector3.ZERO, radial, Vector3(0.20, 0.38, 0.15),
-					true, seed, Color(0.199, 0.261, 0.155), axis, 0.24)
-		5:
-			# A 24 mm stem and separated branch whorls, never a crown shell.
-			# Exact 8-bit endpoints (0 and 102/255); cards use the same 0.25/m gradient.
-			_lathe(stems, PackedVector2Array([Vector2(0, 0.012), Vector2(1.6, 0.003)]),
-				5, Color(0.30, 0.20, 0.12), 0.0, variant, 0.0, PackedFloat32Array([0.0, 0.4]))
-			for whorl in range(3):
-				for branch in range(2):
-					var seed := variant * 149 + whorl * 23 + branch * 11
-					var angle := phase + float(whorl) * 2.39996323 + float(branch) * PI
-					var radial := Vector3(cos(angle), 0, sin(angle))
-					var length := (0.36 - float(whorl) * 0.08) * lerpf(0.9, 1.1, _noise(seed, 227))
-					var at := radial * length * 0.48 + Vector3.UP * (0.30 + float(whorl) * 0.40)
-					_bush_stem(stems, Vector3.UP * at.y, at + radial * length * 0.3,
-						Color(0.30, 0.20, 0.12), 0.25)
-					_foliage_cards(cards, at, Vector3.UP * at.y - Vector3.UP * 0.1, radial,
-						Vector3(0.12, length, 0.09), true, seed,
-						Color(0.186, 0.237, 0.085), radial + Vector3.UP * 0.25, 0.25)
-			_foliage_cards(cards, Vector3.UP * 1.40, Vector3.UP, Vector3.RIGHT,
-				Vector3(0.075, 0.20, 0.06), true, variant,
-				Color(0.18, 0.29, 0.11), Vector3.UP, 0.25)
-	# Card-only plants need one surface. Append to the same mesh when a stem is present.
-	if variant >= 4:
-		mesh = _finish(stems, _wind_branch_material())
-	cards.set_material(_foliage_material())
-	cards.index()
-	return cards.commit(mesh)
-
-## Two-sided tapered stem ribbon, narrow enough to remain support rather than silhouette.
-static func _bush_stem(surface: SurfaceTool, start: Vector3, end: Vector3,
-	color: Color, sway_per_m: float) -> void:
-	surface.set_smooth_group(-1)
-	var across := (end - start).cross(Vector3.UP).normalized() * 0.006
-	var weights := Vector3(start.y, start.y, end.y) * sway_per_m
-	_weighted_tri(surface, color, start - across, start + across, end, weights)
-	_weighted_tri(surface, color, start + across, start - across, end, weights)
-
-## Eight bent, tapered blades with open gaps; reversed faces share the opaque material.
-static func _bush_grass(variant: int) -> ArrayMesh:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	surface.set_smooth_group(-1)
-	for blade in range(8):
-		var seed := variant * 149 + blade * 11
-		var angle := _noise(variant, 211) * TAU + float(blade) * 2.39996323
-		var radial := Vector3(cos(angle), 0, sin(angle))
-		var across := radial.cross(Vector3.UP) * lerpf(0.012, 0.022, _noise(seed, 233))
-		var height := lerpf(0.34, 0.65, _noise(seed, 227))
-		var root := radial * 0.035
-		var bend := radial * 0.16 + Vector3.UP * height * 0.78
-		var tip := radial * lerpf(0.24, 0.40, _noise(seed, 229)) + Vector3.UP * height
-		var color := Color(0.292, 0.328, 0.116).lerp(Color(0.46, 0.40, 0.22), _noise(seed, 239))
-		var vertices := [root - across, root + across, bend - across * 0.55, bend + across * 0.55, tip]
-		for triangle in [Vector3i(0, 2, 3), Vector3i(0, 3, 1), Vector3i(2, 4, 3)]:
-			var a: Vector3 = vertices[triangle.x]
-			var b: Vector3 = vertices[triangle.y]
-			var c: Vector3 = vertices[triangle.z]
-			_weighted_tri(surface, color, a, b, c, Vector3(a.y, b.y, c.y) * 0.2)
-			_weighted_tri(surface, color, a, c, b, Vector3(a.y, c.y, b.y) * 0.2)
-	return _finish(surface, _wind_branch_material())
-
-## Three arching fronds with six narrow leaflet pairs each, within 48 triangles.
-static func _bush_fern(variant: int) -> ArrayMesh:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	surface.set_smooth_group(-1)
-	var leaves := SurfaceTool.new()
-	leaves.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# A solid texel in the atlas's central conifer twig lets the existing two-sided
-	# material render geometric leaflets without doubling triangles for their backs.
-	leaves.set_uv(Vector2(0.25, 0.78125))
-	for frond in range(3):
-		var seed := variant * 149 + frond * 11
-		var angle := _noise(variant, 211) * TAU + float(frond) * TAU / 3.0 + (_noise(seed, 227) - 0.5) * 0.4
-		var radial := Vector3(cos(angle), 0, sin(angle))
-		var across := radial.cross(Vector3.UP)
-		var height := lerpf(0.45, 0.60, _noise(seed, 229))
-		var bend := radial * 0.40 + Vector3.UP * height
-		var tip := radial * 0.68 + Vector3.UP * height * 0.72
-		_bush_stem(surface, Vector3.ZERO, bend, Color(0.30, 0.27, 0.12), 0.20)
-		_bush_stem(surface, bend, tip, Color(0.30, 0.27, 0.12), 0.20)
-		leaves.set_normal((radial * 0.3 + Vector3.UP).normalized())
-		for pair in range(6):
-			var t := float(pair + 1) / 6.5
-			var at := bend * (t * 1.5) if t <= 2.0 / 3.0 else bend.lerp(tip, (t - 2.0 / 3.0) * 3.0)
-			var along := bend.normalized() if t <= 2.0 / 3.0 else (tip - bend).normalized()
-			var width := lerpf(0.19, 0.07, t)
-			var color := Color(0.291, 0.339, 0.099) * lerpf(0.94, 1.12, _noise(seed, 239 + pair))
-			for side in [-1.0, 1.0]:
-				# Leaflets share the bent rachis and spread in its plane, including overhead.
-				var a := at - along * 0.012
-				var b: Vector3 = at + across * width * side + along * 0.08 - Vector3.UP * 0.025
-				var c := at + along * 0.035
-				_weighted_tri(leaves, color, a, b, c, Vector3(a.y, b.y, c.y) * 0.20)
-	var mesh := _finish(surface, _wind_branch_material())
-	leaves.set_material(_foliage_material())
-	leaves.index()
-	return leaves.commit(mesh)
+## A stone or floor tile with mipmaps. These import without them, so past a few metres every pixel
+## point-sampled the full tile: the albedo shimmered and the normals came out as noise, much of it
+## facing away from the sun, which drew the rocks and the bedrock dark and blotchy from 30 m on.
+## A normal map's mips are renormalised. Startup only: O(texels), once per tile.
+static func _mipmapped(path: String, normal: bool) -> Texture2D:
+	var texture := VegetationPack.texture(path)
+	var image := texture.get_image()
+	if image == null or image.has_mipmaps() or image.is_compressed():
+		return texture
+	image.generate_mipmaps(normal)
+	return ImageTexture.create_from_image(image)
 
 ## One granite boulder. The shared stone tile carries the surface; vertex colour carries the
 ## lichen, the moss at the foot and the occlusion under it. Startup only.
 static func _rock(variant: int) -> ArrayMesh:
+	if not VegetationPack.available():
+		return _no_pack_mesh()
+	if variant >= STUMP_FIRST_VARIANT:
+		# A pack from before the dead wood draws none.
+		var model := "stump_%d" % (variant - STUMP_FIRST_VARIANT) if variant < TRUNK_FIRST_VARIANT \
+			else "trunk_%d" % (variant - TRUNK_FIRST_VARIANT)
+		if not FileAccess.file_exists(VegetationPack.path(UNDERSTORY_MODEL_DIR + model + ".glb")):
+			return _no_pack_mesh()
+		return _understory_opaque(model, "deadwood")
 	if _rock_material == null:
 		var source := StandardMaterial3D.new()
 		source.vertex_color_use_as_albedo = true
-		source.albedo_texture = load(ROCK_MODEL_DIR + "rock_albedo.png")
+		source.albedo_texture = _mipmapped(ROCK_MODEL_DIR + "rock_albedo.png", false)
 		source.normal_enabled = true
-		source.normal_texture = load(ROCK_MODEL_DIR + "rock_normal.png")
+		source.normal_texture = _mipmapped(ROCK_MODEL_DIR + "rock_normal.png", true)
 		source.roughness = 0.9
 		_rock_material = WindowMaterials.create(source)
-	var scene: Node = (load(ROCK_MODEL_DIR + "rock_%d.glb" % variant) as PackedScene).instantiate()
-	var source: Mesh = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
-	scene.free()
+	var source := VegetationPack.mesh(ROCK_MODEL_DIR + "rock_%d.glb" % variant)
 	# The normal map needs tangents, which the exported model does not carry.
 	var surface := SurfaceTool.new()
 	surface.create_from(source, 0)
 	surface.generate_tangents()
 	surface.set_material(_rock_material)
 	return surface.commit()
+
+## One opaque forest-floor model on the shared understory atlas: vertex colour tints the atlas,
+## as the rock material does. A model that fades (floor_fade.gdshaderinc) thins out with the
+## carpet; a large one (bedrock, a log) keeps to its ring without thinning, because the ground it
+## covers has no far colour of its own and showed through as the bedrock's square texels. Each
+## level of a `kind` has its own material, so a full model and its reduced one hand over by distance.
+## Startup only: O(vertices) for the tangents.
+static func _understory_opaque(model: String, kind := "fade") -> ArrayMesh:
+	if _form_meshes.has(model):
+		return _form_meshes[model]
+	if not VegetationPack.available():
+		return _no_pack_mesh()
+	var material_key := kind + ("_lod1" if model.ends_with("_lod1") else "")
+	if _understory_source == null:
+		_understory_source = StandardMaterial3D.new()
+		_understory_source.vertex_color_use_as_albedo = true
+		_understory_source.albedo_texture = _mipmapped(UNDERSTORY_MODEL_DIR + "understory_albedo.png", false)
+		_understory_source.normal_enabled = true
+		_understory_source.normal_texture = _mipmapped(UNDERSTORY_MODEL_DIR + "understory_normal.png", true)
+		_understory_source.roughness = 0.92
+	if not _understory_materials.has(material_key):
+		# Dead wood stands and falls past the carpet's ring, as the boulders do.
+		_understory_materials[material_key] = WindowMaterials.create(_understory_source) \
+			if kind == "deadwood" else WindowMaterials.create(_understory_source, false,
+			WindowMaterials.DEFAULT_BRIGHTNESS, Vector2.ZERO, false, true)
+	var source_mesh := VegetationPack.mesh(UNDERSTORY_MODEL_DIR + model + ".glb")
+	var surface := SurfaceTool.new()
+	surface.create_from(source_mesh, 0)
+	var arrays := surface.commit_to_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	for i in vertices.size():
+		colors[i] = _floor_contact_shade(colors[i], vertices[i].y)
+	arrays[Mesh.ARRAY_COLOR] = colors
+	surface = SurfaceTool.new()
+	surface.create_from_arrays(arrays)
+	surface.generate_tangents()
+	surface.set_material(_understory_materials[material_key])
+	var mesh := surface.commit()
+	_form_meshes[model] = mesh
+	return mesh
+
+## The floor's contact shade: a carpet a hand high is lit at its top and dark at its foot, where
+## its neighbours hide the sky and the sun. The renderer has no occlusion of its own for it, so
+## the models carry it in their colour, from FLOOR_FOOT_SHADE at the ground to none at
+## FLOOR_SHADE_TOP_M. Alpha (the sway weight) is kept.
+const FLOOR_FOOT_SHADE := 0.6
+const FLOOR_SHADE_TOP_M := 0.3
+
+static func _floor_contact_shade(color: Color, height_m: float) -> Color:
+	var shade := lerpf(FLOOR_FOOT_SHADE, 1.0, smoothstep(-0.05, FLOOR_SHADE_TOP_M, height_m))
+	return Color(color.r * shade, color.g * shade, color.b * shade, color.a)

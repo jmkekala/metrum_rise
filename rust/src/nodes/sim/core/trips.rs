@@ -352,7 +352,7 @@ impl SimCore {
     /// for its oldest: after a burial and after the day close, which may have taken a hearse off
     /// the road. A hearse's own return sends its cemetery's next (`Graveyards::check_hearse`).
     /// O(yards + hearses out) plus one route plan a hearse sent.
-    pub(super) fn send_hearses(&mut self) {
+    pub(crate) fn send_hearses(&mut self) {
         self.households.graveyards.send_hearses(
             &mut self.agents,
             &mut self.parking,
@@ -658,7 +658,7 @@ impl SimCore {
             }
             TripEvent::VisitDeparture { visitor } => {
                 if let Some(agent_idx) = self.agents.resolve_agent(visitor)
-                    && self.agents.release_departure(agent_idx)
+                    && self.agents.release_visitor(agent_idx, &self.allocator, &self.parking)
                 {
                     // A visit lasts until the hour after the visitor set out, as visits that
                     // all left on the hour ended at the next one.

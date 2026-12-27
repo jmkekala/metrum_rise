@@ -521,6 +521,7 @@ pub(crate) fn bend_block(radius: i64, outside: bool) -> crate::simulation::parce
             start_key: 0xB1,
             end_key: 0xB2,
             dead_end: false,
+            rim: None,
         }],
         built: Vec::new(),
     };

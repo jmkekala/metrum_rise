@@ -27,6 +27,7 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::parcels::blocks::WorldFrame;
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::pathing::cch::CchGraph;
+use crate::simulation::biome::BiomeMap;
 use crate::simulation::resources::ResourceDepositSystem;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::vegetation::{VegetationConfig, edits::VegetationEdits};
@@ -50,6 +51,8 @@ mod camera;
 mod census_inputs;
 mod congestion;
 mod demand_queues;
+pub(crate) mod garbage;
+mod service_fleet;
 pub(crate) mod gridlock;
 mod handles;
 pub mod network;
@@ -84,9 +87,15 @@ pub(crate) struct SaveGameView<'a> {
     pub vegetation_edits: &'a VegetationEdits,
     pub time: &'a TimeSystem,
     pub weather: &'a WeatherState,
+    /// How full the garbage bins are.
+    pub garbage: &'a garbage::SavedGarbage,
+    /// The service vehicles, as text their owner reads back.
+    pub services: &'a str,
     pub terrain: &'a TerrainSystem,
     pub water: &'a WaterSystem,
     pub resource_deposits: &'a ResourceDepositSystem,
+    /// The resolved biome map (`VEG-53`).
+    pub biome_map: &'a BiomeMap,
     pub graph: &'a RegionGraph,
     /// The parcel system's book (`docs/parcels.md` section 19.6): its paint and built parcels;
     /// no job may hold it.
@@ -125,9 +134,15 @@ pub(crate) struct LoadedSimulation {
     pub time: TimeSystem,
     /// Saved deterministic weather and cloud-drift state.
     pub weather: WeatherState,
+    /// How full the garbage bins are, absent in a save from before they were kept.
+    pub garbage: Option<garbage::SavedGarbage>,
+    /// The service vehicles, as their owner wrote them.
+    pub services: String,
     pub terrain: TerrainSystem,
     pub water: WaterSystem,
     pub resource_deposits: ResourceDepositSystem,
+    /// The resolved biome map as saved, at revision 0.
+    pub biome_map: BiomeMap,
     pub graph: RegionGraph,
     pub transit_network: TransitNetwork,
     /// The built-in zoning-profile registry the loaded buildings were checked against.
@@ -448,6 +463,7 @@ fn write_snapshot(
     )?;
     vegetation::save(tx, view.vegetation_edits)?;
     weather::save_weather_state(tx, view.weather)?;
+    garbage::save(tx, view.garbage)?;
     tx.execute("INSERT INTO time_state(time_elapsed, speed_multiplier, day_index, minute_of_day, seconds_per_day, agent_sim_time) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![view.time.time_elapsed, view.time.speed_multiplier, i64::from(view.time.day_index), i64::from(view.time.minute_of_day), view.time.seconds_per_day, view.agents.sim_time])?;
     tx.execute(
         "INSERT INTO city_treasury(balance, lifetime_build_cost, lifetime_tax_revenue, last_daily_upkeep, last_daily_income_tax, last_daily_household_vat, last_daily_business_profit_tax, last_daily_property_tax, last_daily_residential_property_tax, last_daily_commercial_property_tax, last_daily_industrial_property_tax, pending_income_tax, pending_household_vat, pending_business_profit_tax, pending_property_tax, pending_residential_property_tax, pending_commercial_property_tax, pending_industrial_property_tax, ledger_build_cost) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
@@ -512,6 +528,7 @@ fn write_snapshot(
         view.noise,
         maps,
     )?;
+    world::save_biome_map(tx, view.biome_map)?;
     world::save_supplier_roll(tx, &view.logistics.saved_supplier_roll(view.network))?;
     // Rolling buffers count as current while the CCH matches the saved road graph.
     let layout = view
@@ -540,6 +557,7 @@ fn write_snapshot(
         .save_json_with_households(|source| source, &view.households.parking_changes)?;
     tx.execute("INSERT INTO parking_state VALUES (1,?1)", [parking])?;
     agents::save_agents(tx, view.agents, view.graph, view.network, maps)?;
+    service_fleet::save(tx, view.services, view.agents)?;
     gridlock::save(tx, view.agents, view.graph, view.network)?;
     congestion::save(tx, view.graph, view.network, maps)?;
     workplace_quotes::save(tx, view.households, view.allocator, view.network, maps)?;
@@ -684,10 +702,20 @@ pub(crate) fn load_from_sqlite(
     };
     validate_time_state(&time, time_r.5)?;
     let weather = weather::load_weather_state(&conn)?;
+    let garbage = garbage::load(&conn)?;
 
     let terrain = world::load_terrain(&conn, &config)?;
     let water = world::load_water(&conn, &config, terrain.width, terrain.height)?;
     let resource_deposits = world::load_resource_deposits(&conn, &config)?;
+    let mut biome_map = world::load_biome_map(&conn, &config)?;
+    // The exposed bedrock is derived, not saved: rebuilt from what the save holds, as the live
+    // game keeps it through its edits (`VEG-48`).
+    crate::simulation::biome::bedrock::rebuild_all(
+        &mut biome_map,
+        &terrain,
+        &water,
+        vegetation.seed,
+    );
     let demand_row = conn.query_row(
         "SELECT households_to_admit_today, households_to_remove_today, persistent_exit_action_credit, upgrade_action_credit_residential, upgrade_action_credit_commercial, upgrade_action_credit_industrial, downgrade_action_credit_residential, downgrade_action_credit_commercial, downgrade_action_credit_industrial, despawn_action_credit_residential, despawn_action_credit_commercial, despawn_action_credit_industrial, cheat_max_demands_enabled, exit_eligible_today FROM demand_state LIMIT 1",
         [],
@@ -867,7 +895,7 @@ pub(crate) fn load_from_sqlite(
     demand.restore_parcel_owners(&std::mem::take(&mut saved_parcels.owners));
     let mut parcel_book = ParcelBook::from_roads(world_frame, &graph, &transit_network.roadbed);
     let drives = std::mem::take(&mut saved_parcels.drives);
-    parcels::restore(&mut parcel_book, saved_parcels, &allocator)?;
+    parcels::restore(&mut parcel_book, saved_parcels, &allocator, registry, &drives)?;
     parcels::attach_buildings(&mut allocator, &parcel_book, registry, &drives)?;
 
     // The loaded store's own registry is empty until the load hands the live one over: the
@@ -883,6 +911,7 @@ pub(crate) fn load_from_sqlite(
         placed_lanes,
     )?;
     gridlock::load(&conn, &mut agents, &lane_remap)?;
+    let services = service_fleet::load(&conn, &mut agents)?;
     allocator.rebuild_zone_index();
     allocator.dirty = true;
     transit_network.cch_graph = CchGraph::build(&graph);
@@ -942,9 +971,12 @@ pub(crate) fn load_from_sqlite(
         config,
         time,
         weather,
+        garbage,
+        services,
         terrain,
         water,
         resource_deposits,
+        biome_map,
         graph,
         transit_network,
         zone_profiles,

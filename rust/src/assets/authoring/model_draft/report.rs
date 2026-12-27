@@ -268,6 +268,10 @@ fn changed_facts(facts: &Facts, ledger: &Facts) -> Vec<Line> {
     );
     compare(facts.variants != ledger.variants, "variants", "appearance");
     compare(facts.passages != ledger.passages, "passages", "mesh_parts");
+    // As door floors: only between two sidecars that both list them (version 7).
+    if let (Some(new), Some(old)) = (&facts.balconies, &ledger.balconies) {
+        compare(new != old, "balconies", "mesh_parts");
+    }
     let old: BTreeMap<_, _> = ledger.doors.iter().map(|d| (d.id.as_str(), d)).collect();
     let new: BTreeMap<_, _> = facts.doors.iter().map(|d| (d.id.as_str(), d)).collect();
     for id in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
@@ -277,15 +281,15 @@ fn changed_facts(facts: &Facts, ledger: &Facts) -> Vec<Line> {
         };
         compare(!same, &format!("door '{id}'"), "anchors");
     }
-    // A model rebuilt to version 4 states door floors and storeys the version 1 ledger copy has
-    // not: new facts, not a change to the asset, so information only.
+    // A model rebuilt to a later version states door floors and storeys (4) or balconies (7) the
+    // ledger copy has not: new facts, not a change to the asset, so information only.
     if facts.version != ledger.version {
         lines.push(info(
             "facts",
             "ledger",
             format!(
-                "the model's sidecar is version {}, the ledger's copy version {}: door floors and \
-                 storeys are compared only when both state them",
+                "the model's sidecar is version {}, the ledger's copy version {}: door floors, \
+                 storeys and balconies are compared only when both state them",
                 facts.version, ledger.version
             ),
         ));

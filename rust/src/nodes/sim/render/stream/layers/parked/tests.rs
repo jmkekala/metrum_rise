@@ -300,6 +300,7 @@ fn every_car_draws_at_the_tier_of_its_own_distance_through_its_batch() {
         (whole, few, Some(4)),
         (lots(), 600, None),
         (lots(), few, Some(4)),
+        (lots(), fences::SPLIT_ABOVE_LOT_ROWS as usize, Some(4)),
     ] {
         each_car_in_its_tiers_batch(layer, count, batches);
     }
@@ -438,5 +439,8 @@ fn a_look_with_few_cars_in_a_chunk_keeps_one_batch_a_tier() {
     }
     // The game's own layer has the rule and the room.
     assert_eq!(ParkedLayer::cars().split_above, SPLIT_ABOVE_CARS);
-    assert_eq!(ParkedLayer::lot_fences().split_above, SPLIT_ABOVE_CARS);
+    assert_eq!(ParkedLayer::cars().pool().available(), SLOT_LIMIT);
+    let lots = ParkedLayer::lot_fences();
+    assert_eq!(lots.split_above, fences::SPLIT_ABOVE_LOT_ROWS);
+    assert_eq!(lots.pool().available(), fences::SLOT_LIMIT);
 }

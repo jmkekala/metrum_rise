@@ -2,11 +2,16 @@ shader_type sky;
 
 #include "res://scripts/shaders/weather_clouds.gdshaderinc"
 #include "res://scripts/shaders/night_sky.gdshaderinc"
+#include "res://scripts/shaders/sky_atmosphere.gdshaderinc"
 
-uniform vec4 sky_zenith_color : source_color;
-uniform vec4 sky_horizon_color : source_color;
-uniform vec4 sky_nadir_color : source_color;
-uniform float hemisphere_curve = 0.2;
+uniform sampler2D sky_view : filter_linear, repeat_disable;
+uniform float solar_slice;
+uniform vec3 sky_gain;
+uniform float sky_saturation;
+uniform float haze;
+uniform vec3 twilight;
+// Share of the visible sky the radiance cubemap keeps.
+uniform float radiance_scale = 1.0;
 // The day cycle's authored cloud colours: the shaded body and the sunlit side.
 uniform vec4 cloud_shadow_color : source_color = vec4(0.52, 0.58, 0.64, 1.0);
 uniform vec4 cloud_light_color : source_color = vec4(0.88, 0.91, 0.94, 1.0);
@@ -14,9 +19,14 @@ uniform float sun_curve = 0.12;
 // The weather's coverage as SceneLighting last applied it. A material parameter rather than the
 // weather_clouds global, because only a material change refreshes the radiance cubemap.
 uniform float cloud_cover = 0.45;
+uniform vec4 deck_air; // Linear horizon radiance and closed fraction.
 // The disks are placed explicitly rather than read from LIGHT0 so that disk brightness and
 // key-light energy can disagree. A sun on the horizon has to stay visible long after it has
 // stopped being a useful key light, and the moon is not a Godot light at all.
+global uniform vec2 scene_hdr_sky; // light and colour the drawn day sky keeps there
+// AgX turns a bright blue towards violet; this turns the drawn day sky back.
+const vec3 HDR_SKY_TINT = vec3(0.8, 1.15, 1.0);
+global uniform float scene_hdr_sources; // light sources on an HDR screen, scene_lighting.gd
 uniform vec3 sun_disk_direction = vec3(0.0, 1.0, 0.0);
 uniform vec4 sun_disk_color : source_color = vec4(1.0, 0.97, 0.92, 1.0);
 uniform float sun_disk_intensity = 1.45;
@@ -36,12 +46,17 @@ const float MOON_EARTHSHINE = 0.015;
 uniform float sun_horizon_fade_start = -0.060;
 uniform float sun_horizon_fade_end = -0.010;
 
-vec3 hemisphere_gradient(vec3 direction) {
-	float elevation = pow(abs(direction.y), 1.0 / max(hemisphere_curve, 0.001));
-	vec3 upper = mix(sky_horizon_color.rgb, sky_zenith_color.rgb, elevation);
-	vec3 lower = mix(sky_horizon_color.rgb, sky_nadir_color.rgb, elevation);
-	return mix(lower, upper, step(0.0, direction.y));
+vec3 atmosphere(vec3 eye) {
+	return sky_atmosphere(sky_view, eye, sun_disk_direction, solar_slice, sky_gain, sky_saturation,
+		haze, twilight);
 }
+
+// The glare round the sun on an HDR screen: shares of the disk's extra light, and their reach.
+const float GLARE_NEAR = 0.42;
+const float GLARE_NEAR_DEG = 1.1;
+const float GLARE_FAR = 0.07;
+const float GLARE_FAR_DEG = 5.0;
+const float GLARE_LOW_SUN = 0.4;
 
 vec3 add_disk(
 	vec3 color,
@@ -52,7 +67,8 @@ vec3 add_disk(
 	float diameter_deg,
 	float halo_deg,
 	float halo_strength,
-	vec3 lit_from
+	vec3 lit_from,
+	float disk_gain
 ) {
 	if (intensity <= 0.0) {
 		return color;
@@ -72,6 +88,13 @@ vec3 add_disk(
 		disk *= mix(MOON_EARTHSHINE, 1.0, lit);
 		halo_strength *= illumination * illumination;
 	}
+	disk *= disk_gain;
+	// On an HDR screen the light round the disk is as real as the disk: the air's glare, steep near
+	// its edge and long towards the sky.
+	float past = degrees(max(angle - radius, 0.0));
+	// A low sun has a wide bright halo of its own.
+	float glare = (disk_gain - 1.0) * mix(GLARE_LOW_SUN, 1.0, smoothstep(0.08, 0.3, body.y));
+	disk += glare * (GLARE_NEAR * exp(-past / GLARE_NEAR_DEG) + GLARE_FAR * exp(-past / GLARE_FAR_DEG));
 	float halo_range = radians(max(halo_deg, 0.01));
 	float halo_base = clamp(1.0 - angle / halo_range, 0.0, 1.0);
 	float halo = pow(halo_base, 1.0 / max(sun_curve, 0.02));
@@ -84,16 +107,23 @@ vec3 add_disk(
 // The visible clouds are laid over the sky by weather_cloud_effect.gd. Radiance sees the deck
 // only as its mean cover. It reads no texture and no drift, so moving clouds never dirty the
 // radiance map; it changes only with the gated palette and coverage (`cloud_cover`).
+// The air under a deck is brighter along the horizon than the clouds over it that wet roads mirror.
+const float DECK_MIRRORED = 0.6;
+
 vec4 cloud_mean_cover(vec3 eye) {
-	float above = smoothstep(0.02, 0.25, eye.y);
+	// A closed deck (deck_air.w) leaves no blue, down to the horizon.
+	float above = mix(smoothstep(0.02, 0.25, eye.y), 1.0, deck_air.w);
 	float coverage = cloud_cover;
-	vec3 colour = mix(cloud_shadow_color.rgb, cloud_light_color.rgb, 0.45);
-	return vec4(colour, coverage * mix(0.35, 0.85, coverage) * above);
+	vec3 colour = mix(cloud_shadow_color.rgb, cloud_light_color.rgb, mix(0.45, 0.2, deck_air.w));
+	return vec4(colour, mix(coverage * mix(0.35, 0.85, coverage), 1.0, deck_air.w) * above);
 }
 
 void sky() {
-	vec3 base_color = hemisphere_gradient(EYEDIR);
+	vec3 base_color = atmosphere(EYEDIR);
 	if (!AT_CUBEMAP_PASS) {
+		base_color = mix(vec3(dot(base_color, vec3(0.2126, 0.7152, 0.0722))), base_color,
+			scene_hdr_sky.y) * scene_hdr_sky.x;
+		base_color *= mix(HDR_SKY_TINT, vec3(1.0), scene_hdr_sky.y);
 		base_color += night_sky(EYEDIR, length(fwidth(EYEDIR)));
 	}
 	base_color = add_disk(
@@ -105,7 +135,8 @@ void sky() {
 		sun_disk_deg,
 		sun_halo_deg,
 		sun_halo_strength,
-		vec3(0.0)
+		vec3(0.0),
+		AT_CUBEMAP_PASS ? 1.0 : scene_hdr_sources
 	);
 	base_color = add_disk(
 		base_color,
@@ -116,11 +147,15 @@ void sky() {
 		moon_disk_deg,
 		moon_halo_deg,
 		moon_halo_strength,
-		normalize(sun_disk_direction)
+		normalize(sun_disk_direction),
+		1.0
 	);
 	if (AT_CUBEMAP_PASS) {
 		vec4 clouds = cloud_mean_cover(EYEDIR);
-		base_color = mix(base_color, clouds.rgb, clouds.a);
+		base_color = mix(base_color, clouds.rgb, clouds.a) * radiance_scale;
 	}
-	COLOR = base_color;
+	// The compositor loses optical depth at grazing angles. Keep the
+	// same diffuse air behind the horizon, including in the water sky.
+	COLOR = mix(base_color, deck_air.rgb * (AT_CUBEMAP_PASS ? radiance_scale * DECK_MIRRORED : 1.0),
+		deck_air.w * (1.0 - smoothstep(0.0, 0.16, EYEDIR.y)));
 }

@@ -24,6 +24,9 @@
 ## from a road held square (round UI2: the right-angle square), an oblique branch's corner arc,
 ## and the alignment guide of a dead end shown faint near the cursor before it captures, then
 ## captured.
+## `METRUM_ROAD_TOOL_CAPTURE_SET=forest_floor` writes `VEG-51`'s: a straight draft through a stand
+## seen from 30 m and from 12 m, whose footprint hue must show whole over the grass blades (the
+## blank world's open stand grows grass, not the 3D forest floor).
 ## `METRUM_ROAD_TOOL_CAPTURE_HOUR` pins another hour of the day than noon (round JS5e's night
 ## stills of the join marks).
 ## `METRUM_ROAD_TOOL_CAPTURE_SET=joins` writes round JS5b's (`ROAD-118`): with the Roads snap off,
@@ -43,7 +46,6 @@
 extends SceneTree
 
 const RoadToolScript := preload("res://scripts/tools/road_tool.gd")
-const RoadTypeMenu := preload("res://scripts/ui/road_type_menu.gd")
 
 var _output := ""
 var _main: Node3D
@@ -98,8 +100,10 @@ func _run() -> void:
 	_tool.active = true
 	_tool.begin_preview_measurement()
 	var capture_set := OS.get_environment("METRUM_ROAD_TOOL_CAPTURE_SET")
-	if capture_set in ["snapping", "scurve_freeform", "restyle", "batch_ghost", "scurve_steps", "continuous_chains", "ui1", "joins", "crossings", "road_tiles"]:
-		if capture_set == "road_tiles":
+	if capture_set in ["snapping", "scurve_freeform", "restyle", "batch_ghost", "scurve_steps", "continuous_chains", "ui1", "joins", "crossings", "road_tiles", "forest_floor"]:
+		if capture_set == "forest_floor":
+			await _capture_forest_floor()
+		elif capture_set == "road_tiles":
 			await _capture_road_tiles()
 		elif capture_set == "crossings":
 			await _capture_crossings()
@@ -238,9 +242,8 @@ func _capture_snapping() -> void:
 	_camera.look_at(Vector3(290.0, 0.0, 25.0))
 	var ui: CanvasLayer = _main.get_node("MainUI")
 	ui.visible = true
-	ui.road_combined_hbox.visible = true
-	ui.get_meta("options_panel").visible = true
-	ui.get_meta("road_sep").visible = true
+	ui.build_menu.pick_in("roads", "type:builtin:road_2l")
+	await _frames(2)
 	_tool.set_process(false)
 	_tool.set_scripted_pointer(false)
 	_ray(Vector3(280.0, 0.0, 50.0))
@@ -249,14 +252,12 @@ func _capture_snapping() -> void:
 	_expect(String(_simulation.road_tool_snapshot()["snap"]) == "guide", "the dead end's extension takes the cursor")
 	_ray(Vector3(310.0, 0.0, 0.8))
 	await _capture("snapping_guide_line")
-	ui.angle_step_option.select(1)
-	ui.angle_step_option.item_selected.emit(1)
+	ui.build_menu.roads.road_options.angle_step.button(1).pressed.emit()
 	_ray(Vector3(340.0, 0.0, 35.0))
 	_expect(String(_simulation.road_tool_snapshot()["snap"]) == "angle", "the 15 degree lock takes the cursor")
 	_ray(Vector3(340.0, 0.0, 35.0))
 	await _capture("snapping_angle_lock")
-	ui.angle_step_option.select(0)
-	ui.angle_step_option.item_selected.emit(0)
+	ui.build_menu.roads.road_options.angle_step.button(0).pressed.emit()
 	_tool.cancel_road()
 	_tool.set_process(true)
 
@@ -522,6 +523,20 @@ func _capture_restyle() -> void:
 	_tool.set_road_type("builtin:road_2l")
 	_tool.set_process(true)
 
+# VEG-51: a straight draft through the blank world's stand north of the origin, from 30 m and
+# from 12 m up; the grass grows only near the camera.
+func _capture_forest_floor() -> void:
+	_tool.draw_mode = RoadToolScript.DrawMode.STRAIGHT
+	_camera.position = Vector3(-10.0, 30.0, -100.0)
+	_camera.look_at(Vector3(-10.0, 0.0, -150.0))
+	_tool._begin_stroke(Vector3(-45.0, 0.0, -150.0))
+	_tool.set_scripted_pointer(true, Vector3(25.0, 0.0, -158.0))
+	await _capture("forest_floor_30m")
+	_camera.position = Vector3(-10.0, 12.0, -125.0)
+	_camera.look_at(Vector3(-10.0, 0.0, -152.0))
+	await _capture("forest_floor_12m")
+	_tool.cancel_road()
+
 # Round V2: a valley sculpted 12 m deep under a level 400 m draft (as `road_batch_preview_test`),
 # whose segmentation is ground, a bridge and ground; tier 1's ghost of that pose in the gizmos.
 func _capture_batch_ghost() -> void:
@@ -619,22 +634,16 @@ func _capture_road_tiles() -> void:
 	_expect(not id.is_empty(), "the parking type is created: %s" % [created])
 	if id.is_empty():
 		return
-	var layer := CanvasLayer.new()
-	root.add_child(layer)
-	var panel := PanelContainer.new()
-	panel.position = Vector2(40.0, 40.0)
-	# Three times the toolbar's size, so the badges read in the still.
-	panel.scale = Vector2.ONE * 3.0
-	layer.add_child(panel)
-	var menu := RoadTypeMenu.new()
-	panel.add_child(menu)
-	menu.setup(_simulation)
-	menu.mark(id)
-	_expect(menu.custom_marked(), "the parking type is marked on the drop-down")
+	var ui: CanvasLayer = _main.get_node("MainUI")
+	ui.visible = true
+	ui.refresh_road_types()
+	ui.build_menu.pick_in("roads", "type:" + id)
+	ui.build_menu.show_all()
 	await _frames(10)
 	await RenderingServer.frame_post_draw
 	_expect(root.get_texture().get_image().save_png(_output.path_join("road_tiles.png")) == OK, "Capture road_tiles saves")
-	layer.queue_free()
+	ui.build_menu.close()
+	ui.visible = false
 	_expect(_simulation.delete_road_type(id).is_empty(), "the parking type is deleted")
 
 func _capture_crossings() -> void:

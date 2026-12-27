@@ -206,6 +206,21 @@ vec4 cell_vertex_texel(CellFrame frame, ivec2 p) {
 	return cell_texel(ivec2(cell_index_at(p.x, frame.spacing.x), cell_index_at(p.y, frame.spacing.y)), frame.slot);
 }
 
+#ifdef TERRAIN_GRADED_BEHIND
+// Whether the behind-the-road variant keeps nothing of any triangle of a mesh vertex (hm, its
+// texel), `RENDER-113`. The texel holds the seam's distance up to the bake's band, three spacings
+// or more (tile.rs `band_m`), and a triangle reaches 1.42 spacings: beyond the band all of it lies
+// over 1.58 from a seam. Under a road that must also be more than `pixel_m`, a pixel's reach on
+// the ground, as the variant keeps that much inside the seam. Not for a vertex moved onto a wall,
+// nor beside a tile side, where a coarser neighbour's lattice stretches triangles.
+bool cell_far_from_seam(CellFrame frame, ivec2 p, vec4 texel, float pixel_m) {
+	int spacing = frame.spacing.x;
+	float sdf = texel.g > 0.0 || pixel_m < 0.79 * float(spacing) ? abs(texel.g) : 0.0;
+	return sdf > 1.5 * float(spacing) - 0.001 && texel.a < 8192.0
+		&& min(p.x, p.y) > spacing && max(p.x, p.y) < CELL_SIDE_HM - spacing;
+}
+#endif
+
 // Whether a mesh vertex (hm) takes a building pad's height: the pad bit of its texel's material
 // word (tile.rs `PAD_BIT`, `TERRAIN-74`).
 bool cell_pad_vertex(CellFrame frame, ivec2 p) {
@@ -345,6 +360,15 @@ bool cell_inside_edge(CellSeamHit hit) {
 		|| (hit.line_distance == 0.0 && hit.along > 0.0 && hit.along < 1.0);
 }
 
+// Whether a segment's ends lie on the two sides of the line through p and q, or on it: with p and
+// q on the two sides of the segment's own line, the segment lies between them.
+bool cell_segment_crosses(vec4 seg, vec2 p, vec2 q) {
+	vec2 to = q - p;
+	vec2 a = seg.xy - p;
+	vec2 b = seg.zw - p;
+	return (to.x * a.y - to.y * a.x) * (to.x * b.y - to.y * b.x) <= 0.0;
+}
+
 struct CellMask {
 	float sdf;
 	int class_id;
@@ -356,20 +380,30 @@ struct CellMask {
 // The exact seam mask and the material class at a fragment of a graded cell (docs/terrain.md
 // "The exact seam mask"): bilinear sdf of the four samples around it; within two texels of zero
 // the exact signed distance to the nearest of their seams and their square's extra candidates.
-// The class: the nearest sample's away from a material edge; near one, the nearest sample on the
-// fragment's side of the nearest edge.
+// The class: the four samples' where they agree; else the nearest sample's with no named material
+// edge between it and the fragment (`RENDER-108`), and where an edge hides every sample, the
+// nearest sample's on the fragment's side of the nearest edge. Without a named edge, the nearest's.
 CellMask cell_mask(CellFrame frame, vec2 p) {
 	vec2 sx = cell_axis_stop(frame, p.x, 0);
 	vec2 sz = cell_axis_stop(frame, p.y, 1);
 	ivec2 i0 = ivec2(int(sx.x), int(sz.x));
-	vec4 t[4];
-	for (int c = 0; c < 4; c++) {
-		t[c] = cell_texel(i0 + ivec2(c & 1, c >> 1), frame.slot);
-	}
+	vec4 t00 = cell_texel(i0, frame.slot);
+	vec4 t10 = cell_texel(i0 + ivec2(1, 0), frame.slot);
+	vec4 t01 = cell_texel(i0 + ivec2(0, 1), frame.slot);
+	vec4 t11 = cell_texel(i0 + ivec2(1, 1), frame.slot);
 	CellMask mask;
-	mask.sdf = mix(mix(t[0].g, t[1].g, sx.y), mix(t[2].g, t[3].g, sx.y), sz.y);
+	mask.sdf = mix(mix(t00.g, t10.g, sx.y), mix(t01.g, t11.g, sx.y), sz.y);
 	mask.road_top = -1e30;
 	float spacing_m = float(min(frame.spacing.x, frame.spacing.y)) * 0.5;
+	// Most ground is near no seam and no material edge (a word of 16 or more names one): it is done
+	// before the arrays and loops below, which are dear on a GPU (`RENDER-122`).
+	int words = cell_material_word(t00.a) | cell_material_word(t10.a)
+		| cell_material_word(t01.a) | cell_material_word(t11.a);
+	if (abs(mask.sdf) >= 2.0 * spacing_m && words < 16) {
+		mask.class_id = int(sz.y < 0.5 ? (sx.y < 0.5 ? t00.a : t10.a) : (sx.y < 0.5 ? t01.a : t11.a)) & 7;
+		return mask;
+	}
+	vec4 t[4] = { t00, t10, t01, t11 };
 	// The rows are read through the slot's header, fetched once, where a fragment needs them.
 	ivec4 header = ivec4(0);
 	bool headed = false;
@@ -412,9 +446,24 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 	// The material word: 16 (edge + 1) + 8 pad + class, under a moved point's pad mark.
 	int nearest = (sx.y < 0.5 ? 0 : 1) + (sz.y < 0.5 ? 0 : 2);
 	mask.class_id = int(t[nearest].a) & 7;
+	ivec4 classes = ivec4(vec4(t[0].a, t[1].a, t[2].a, t[3].a)) & ivec4(7);
+	if (all(equal(classes, ivec4(mask.class_id)))) {
+		return mask;
+	}
+	// The edges the samples name, each once: its row (-1: none, or named before), its segment and
+	// whether the fragment is on its surface's side.
+	int rows[4];
+	vec4 segs[4];
+	bool inside[4];
 	CellSeamHit edge = CellSeamHit(1e30, 0.0, 1e30, 1 << 30, 0.0);
 	for (int c = 0; c < 4; c++) {
 		int index = cell_material_word(t[c].a) / 16 - 1;
+		for (int k = 0; k < c; k++) {
+			if (rows[k] == index) {
+				index = -1;
+			}
+		}
+		rows[c] = index;
 		if (index < 0) {
 			continue;
 		}
@@ -422,27 +471,43 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 			header = cell_header(frame.slot);
 			headed = true;
 		}
-		vec4 seg = cell_row(header.y + index, header);
-		CellSeamHit hit = cell_segment_at(seg, p, index);
+		segs[c] = cell_row(header.y + index, header);
+		CellSeamHit hit = cell_segment_at(segs[c], p, index);
+		inside[c] = cell_inside_edge(hit);
 		if (cell_nearer(hit, edge)) {
 			edge = hit;
 		}
 	}
 	if (edge.index < (1 << 30)) {
-		vec4 seg = cell_row(header.y + edge.index, header);
-		bool inside = cell_inside_edge(edge);
-		float best_d = 1e30;
+		float seen_d = 1e30;
+		float side_d = 1e30;
+		int side_class = mask.class_id;
 		for (int c = 0; c < 4; c++) {
 			vec2 corner = vec2(
 				float(cell_index_hm(i0.x + (c & 1), frame.spacing.x)),
 				float(cell_index_hm(i0.y + (c >> 1), frame.spacing.y))
 			) * 0.5;
-			bool corner_inside = cell_inside_edge(cell_segment_at(seg, corner, edge.index));
-			float d = distance(corner, p);
-			if (corner_inside == inside && d < best_d) {
-				best_d = d;
-				mask.class_id = int(t[c].a) & 7;
+			bool seen = true;
+			bool same_side = true;
+			for (int k = 0; k < 4; k++) {
+				if (rows[k] < 0 || cell_inside_edge(cell_segment_at(segs[k], corner, rows[k])) == inside[k]) {
+					continue;
+				}
+				seen = seen && !cell_segment_crosses(segs[k], p, corner);
+				same_side = same_side && rows[k] != edge.index;
 			}
+			float d = distance(corner, p);
+			if (seen && d < seen_d) {
+				seen_d = d;
+				mask.class_id = classes[c];
+			}
+			if (same_side && d < side_d) {
+				side_d = d;
+				side_class = classes[c];
+			}
+		}
+		if (seen_d == 1e30) {
+			mask.class_id = side_class;
 		}
 	}
 	return mask;

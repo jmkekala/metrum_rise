@@ -15,6 +15,7 @@ use crate::nodes::sim::core::day_record::{
 use crate::nodes::sim::core::populated_city::envelope::{MoneyCheck, reference_violations};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::time::MINUTES_PER_DAY;
+use crate::simulation::economy::agents::ages::{ELDER_AGE, age_on};
 use crate::simulation::economy::agents::tick::agent_out_for_work;
 use crate::simulation::economy::agents::{AgentHandle, TRANSIT_IN_BUILDING, age_group_can_shop};
 use crate::simulation::economy::definitions::{
@@ -458,13 +459,19 @@ fn a_family_at_work_in_the_churchs_hours_buys_what_it_can() {
                     })
             })
         };
+        let end = core.time.day_index + 10;
+        // Who turns 65 on the way stops working, and may come (`ECON-69`).
+        let stays_at_work = |core: &SimCore, hid: usize| {
+            core.agents.household_members(hid).all(|member| {
+                age_on(core.agents.birth_day[member], end).is_some_and(|age| age < ELDER_AGE)
+            })
+        };
         let hid = (0..core.households.households.len())
-            .filter(|&hid| away(core, hid))
+            .filter(|&hid| away(core, hid) && stays_at_work(core, hid))
             .min_by_key(|&hid| core.households.households[hid].member_count)
             .expect("a family at work all day");
         let family = core.households.handles.handle(hid);
         let price = unit_price(core) as f32 * (1.0 + core.fiscal_policy.household_vat_rate);
-        let end = town.day() + 10;
         let (mut bought, mut hungry_frames) = (0.0_f64, 0_u32);
         while town.day() < end {
             let core = &mut town.core;
