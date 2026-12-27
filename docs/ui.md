@@ -529,8 +529,11 @@ opened last stays.
   name; bins that have overflowed for two days or more, as the signs over the buildings count them;
   yesterday's burials outside the city for want of a grave; and no free lot for homes while homes are
   wanted. Choosing a row moves the camera to its place, for bins the worst street, and opens its button
-  under it: *Drive the hearse* puts the player [in the hearse](vehicles.md#the-hearse) by the cemetery
-  with the job taken. A row goes when the thing is solved. It is asked once a second while the phone is
+  under it. *Drive the hearse* puts the player [in the hearse](vehicles.md#the-hearse) by the cemetery
+  with the job taken, *Drive the garbage truck* in [the truck](vehicles.md#garbage-truck) by the waste
+  station nearest the worst street. Without a station that button is *Build a waste station*; it, *Build
+  a cemetery* and *Zone homes* close the phone and open the bottom menu with that picked. What no
+  installed pack has gets no button. A row goes when the thing is solved. It is asked once a second while the phone is
   open and every 4 s while it is down; an answer that could not be given at that moment leaves the row
   as it was.
 - **City**: money, people, homes wanted, vacant homes, open jobs and free lots of all zones. *Growth*

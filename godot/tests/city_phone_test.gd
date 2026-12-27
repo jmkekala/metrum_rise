@@ -18,6 +18,7 @@ class City extends Node:
 	var figures := {}
 	var is_busy := false
 	var is_told := false
+	var station := {}
 
 	func get_waiting_dead(_near: Vector3, _most: int) -> Variant:
 		return false if is_busy else {"has_cemetery": true, "dead": dead}
@@ -26,6 +27,13 @@ class City extends Node:
 		if not is_busy:
 			is_told = on
 		return not is_busy
+
+	func get_nearest_waste_station(_near: Vector3) -> Variant:
+		return false if is_busy else station
+
+	func get_service_building_assets() -> Array:
+		return [{"asset_id": "a:building.government.varikko", "service_class": "government"},
+			{"asset_id": "a:building.government.jateasema", "service_class": "government"}]
 
 	func get_garbage_overview(_most: int) -> Variant:
 		return false if is_busy else {"streets": streets}
@@ -49,6 +57,10 @@ func _expect(ok: bool, what: String) -> void:
 
 func _kinds(phone: CityPhone) -> Array:
 	return phone.to_do.rows.map(func(row: Dictionary) -> String: return row["kind"])
+
+
+func _deeds(phone: CityPhone) -> Array:
+	return phone.to_do.rows.map(func(row: Dictionary) -> String: return row["deed"].get("text", ""))
 
 
 func _click(phone: CityPhone, what: String, which: Variant = null) -> void:
@@ -144,6 +156,15 @@ func _test_bell(city: City) -> void:
 	phone.deed_chosen.connect(func(row: Dictionary) -> void: deeds.append(row))
 	_click(phone, "deed")
 	_expect(deeds.size() == 1 and deeds[0]["dead"]["home_key"] == 3, "the button under a row is for the first who died")
+	city.figures = {"housing_needed": 1, "free_lots": 0}
+	phone.to_do.ask()
+	_expect(_deeds(phone) == ["Drive the hearse", "Build a waste station", "", "Zone homes"], "what can be done, and no button for what cannot: %s" % [_deeds(phone)])
+	_expect(phone.to_do.rows[1]["deed"]["key"] == "a:a:building.government.jateasema", "it picks the station")
+	city.station = {"stop": Vector3.ZERO}
+	phone.to_do.ask()
+	_expect(_deeds(phone)[1] == "Drive the garbage truck", "with a station the truck")
+	phone._press("row", phone.to_do.rows[2])
+	_expect(not phone._targets().any(func(target: Array) -> bool: return target[1] == "deed"), "no dead button")
 	city.is_told = false
 	phone.forget_city()
 	phone.to_do.ask()

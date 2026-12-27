@@ -5,7 +5,8 @@
 ## while it is down. A view only: Rust counts, this words it.
 ##
 ## Rust methods called: get_waiting_dead(), get_garbage_overview(), get_burial_warnings(),
-## get_growth_overview(), set_player_is_told_of_dead()
+## get_growth_overview(), set_player_is_told_of_dead(), get_nearest_waste_station(),
+## get_service_building_assets()
 extends Node
 
 const DriveTaxi := preload("res://scripts/tools/drive_taxi.gd")
@@ -21,6 +22,10 @@ const ASK_DOWN_S := 4.0
 # Bins count from so many days on, as the signs over the buildings do.
 const BINS_DAYS := 2
 const MOST_DEAD := 20
+# What the buttons build, as Rust knows them: a class, and the end of an asset's id.
+const CEMETERY := "cemetery"
+const STATION := "building.government.jateasema"
+const HOMES := "value:1"
 const MOST_STREETS := 1000
 
 var simulation_node: Node
@@ -29,6 +34,8 @@ var is_watched := false:
 	set(value):
 		if value and not is_watched:
 			_wait_s = 0.0
+			# The packs can change between two looks.
+			_assets = null
 		is_watched = value
 ## Whether the player is told of the dead: the cemeteries leave a body to them then.
 var tells := false:
@@ -37,12 +44,14 @@ var tells := false:
 			_wait_s = 0.0
 		tells = value
 ## What there is: `kind`, `title`, `detail`, and `at`, the place, where it has one. The dead have
-## `dead`, the first as Rust gave them, and `who`, all of them.
+## `dead`, the first as Rust gave them, and `who`, all of them. `deed` is what the player can do about
+## it: its `text`, and `drive`, the vehicle, or `page` and `key`, what to pick in the build menu.
 var rows: Array[Dictionary] = []
 
 var _wait_s := 0.0
 var _found := {}
 var _told := false
+var _assets: Variant
 
 
 func _process(delta: float) -> void:
@@ -70,8 +79,14 @@ func ask() -> void:
 		_found["dead"] = dead_row(dead["dead"])
 	var garbage: Variant = simulation_node.get_garbage_overview(MOST_STREETS)
 	if garbage is Dictionary:
-		_found["bins"] = bins_row(garbage["streets"])
-	_found["graves"] = graves_row(simulation_node.get_burial_warnings())
+		var bins := bins_row(garbage["streets"])
+		if not bins.is_empty():
+			bins["deed"] = _bins_deed(bins["at"])
+		_found["bins"] = bins
+	var graves := graves_row(simulation_node.get_burial_warnings())
+	if not graves.is_empty():
+		graves["deed"] = _build_deed("Build a cemetery", func(asset: Dictionary) -> bool: return asset.get("service_class", "") == CEMETERY)
+	_found["graves"] = graves
 	_found["lots"] = lots_row(simulation_node.get_growth_overview())
 	_list()
 	asked.emit()
@@ -87,6 +102,31 @@ func _list() -> void:
 		changed.emit()
 
 
+# Collecting them needs a station to bring them to.
+func _bins_deed(at: Vector3) -> Dictionary:
+	# Nobody sees the button while the phone is down.
+	if not is_watched:
+		return {}
+	var station: Variant = simulation_node.get_nearest_waste_station(at)
+	if station is bool:
+		return _found.get("bins", {}).get("deed", {})
+	if not station.is_empty():
+		return {"text": "Drive the garbage truck", "drive": "garbage"}
+	return _build_deed("Build a waste station", func(asset: Dictionary) -> bool: return str(asset["asset_id"]).ends_with(STATION))
+
+
+# Picks the first building `fits` takes; without one there is no button.
+func _build_deed(text: String, fits: Callable) -> Dictionary:
+	if not is_watched:
+		return {}
+	if _assets == null:
+		_assets = simulation_node.get_service_building_assets()
+	for asset: Dictionary in _assets:
+		if fits.call(asset):
+			return {"text": text, "page": "buildings", "key": "a:" + str(asset["asset_id"])}
+	return {}
+
+
 ## Those who died and wait: the first by name, all of them in the second line.
 static func dead_row(dead: Array) -> Dictionary:
 	if dead.is_empty():
@@ -94,7 +134,7 @@ static func dead_row(dead: Array) -> Dictionary:
 	var home: Dictionary = dead[0]["home"]
 	var who := DriveTaxi.name_of(home["id"], int(home["id"]) % 4)
 	return {"kind": "dead", "title": who + " has died", "at": home["stop"], "dead": dead[0],
-		"who": dead.map(func(one: Dictionary) -> int: return one["home_key"]),
+		"deed": {"text": "Drive the hearse", "drive": "hearse"}, "who": dead.map(func(one: Dictionary) -> int: return one["home_key"]),
 		"detail": "Waiting to be fetched" if dead.size() == 1 else "%d waiting to be fetched" % dead.size()}
 
 
@@ -121,4 +161,5 @@ static func lots_row(growth: Dictionary) -> Dictionary:
 	# Without `free_lots` nothing has been assessed yet.
 	if wanted == 0 or int(figures.get("free_lots", 1)) > 0:
 		return {}
-	return {"kind": "lots", "title": "No free lots for homes", "detail": "%d home%s wanted" % [wanted, "" if wanted == 1 else "s"]}
+	return {"kind": "lots", "title": "No free lots for homes", "detail": "%d home%s wanted" % [wanted, "" if wanted == 1 else "s"],
+		"deed": {"text": "Zone homes", "page": "zoning", "key": HOMES}}

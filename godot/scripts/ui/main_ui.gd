@@ -219,10 +219,21 @@ func toggle_city_phone(view := CityPhone.View.TO_DO) -> void:
 
 # The button under a row of the phone.
 func _do_deed(row: Dictionary) -> void:
+	var deed: Dictionary = row["deed"]
+	if deed.has("page"):
+		city_phone.close()
+		build_menu.pick_in(deed["page"], deed["key"])
+		return
 	if _does_deed:
 		return
 	_does_deed = true
-	if await input_manager.drive_mode.fetch_dead(row["dead"]):
+	var drive: Node = input_manager.drive_mode
+	var is_off := false
+	if deed["drive"] == "hearse":
+		is_off = await drive.fetch_dead(row["dead"])
+	else:
+		is_off = await drive.collect_garbage(row["at"])
+	if is_off:
 		city_phone.close()
 	else:
 		city_phone.to_do.ask()

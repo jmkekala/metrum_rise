@@ -39,9 +39,6 @@ const FIGURES := [
 ]
 const People := preload("res://assets/ui/icons/agents.svg")
 
-# What the player can do about a row, on a button under it.
-const DEEDS := {"dead": "Drive the hearse"}
-
 enum View { TO_DO, CITY, GROWTH }
 
 ## The player chose a row that has a place.
@@ -230,7 +227,7 @@ func _targets() -> Array[Array]:
 				continue
 			found.append([Rect2(BEZEL + 8.0, y, _wide(), ROW - 6.0), "row", row])
 			y += ROW
-			if row["kind"] == _chosen and DEEDS.has(_chosen):
+			if row["kind"] == _chosen and not row.get("deed", {}).is_empty():
 				found.append([Rect2(BEZEL + 8.0, y - 2.0, _wide(), DEED_H), "deed", row])
 				y += DEED_H + 6.0
 	elif view == View.CITY:
@@ -302,7 +299,7 @@ func _draw() -> void:
 				_draw_tab(box, targets[i][2], is_here, i == _hover)
 			"row":
 				_draw_row(box, targets[i][2], i == _hover)
-			"deed": _draw_button(box, DEEDS[targets[i][2]["kind"]], Color(UIStyle.HUD_ACCENT, 0.85) if i == _hover else UIStyle.HUD_ACCENT, BODY)
+			"deed": _draw_button(box, targets[i][2]["deed"]["text"], Color(UIStyle.HUD_ACCENT, 0.85) if i == _hover else UIStyle.HUD_ACCENT, BODY)
 			"bell":
 				if i == _hover:
 					_panel(box, LIT, 14)

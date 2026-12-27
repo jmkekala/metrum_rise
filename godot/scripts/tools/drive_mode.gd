@@ -248,8 +248,8 @@ const STICK_DEADZONE := 0.15
 const STICK_LOOK := Vector2(1.9, 0.5)
 const MOST_LOOK_UP := 0.1
 # How long what a passenger says stays at the bottom.
-# How long the simulation is asked for a body the player goes for.
-const TAKE_DEAD_MS := 3000
+# How long the simulation is asked before the player sets out from the city's phone.
+const ASK_CITY_MS := 3000
 const SAID_S := 7.0
 # Held down this long over a place that takes no landing, the player is told why.
 const HELD_DOWN_S := 0.4
@@ -851,29 +851,57 @@ func start_on_edge(edge: int, near: Vector3, towards: Vector2) -> void:
 ## Puts the player in the hearse on the road by the cemetery with the job of `dead` (a row of
 ## get_waiting_dead()) taken; false when it is the city's hearse that fetches them.
 func fetch_dead(dead: Dictionary) -> bool:
-	stop()
-	_build()
-	var look := _resources.looks.find_custom(func(entry: Dictionary) -> bool: return entry["id"] == HearseFacts.LOOK_ID)
-	if look < 0 or _camera() == null:
+	if not _has_ready(HearseFacts.LOOK_ID):
 		_say("There is no hearse to drive")
 		return false
 	var got: int = simulation_node.take_dead(dead["home_key"], dead["cemetery_key"])
 	# The simulation may be busy for a few frames.
-	var until := Time.get_ticks_msec() + TAKE_DEAD_MS
+	var until := Time.get_ticks_msec() + ASK_CITY_MS
 	while got < 0 and Time.get_ticks_msec() < until:
 		await get_tree().process_frame
 		got = simulation_node.take_dead(dead["home_key"], dead["cemetery_key"])
 	if got != 1:
 		_say("The city's hearse is on its way there already" if got == 0 else "The city is busy, try again")
 		return false
-	_look = look
-	_paint = 0
-	var at: Vector3 = dead["cemetery"]["stop"]
-	var towards: Vector3 = dead["home"]["stop"] - at
-	start_on_edge(simulation_node.get_hovered_edge(at.x, at.z), at, Vector2(towards.x, towards.z))
-	_fill_menu()
+	_set_out_in(HearseFacts.LOOK_ID, dead["cemetery"]["stop"], dead["home"]["stop"])
 	_taxi.go_for_dead(dead)
 	return true
+
+
+## Puts the player in the garbage truck on the road by the waste station nearest to `bins`, facing
+## them; false when there is none to start from.
+func collect_garbage(bins: Vector3) -> bool:
+	if not _has_ready(GarbageFacts.LOOK_ID):
+		_say("There is no garbage truck to drive")
+		return false
+	var station: Variant = simulation_node.get_nearest_waste_station(bins)
+	var until := Time.get_ticks_msec() + ASK_CITY_MS
+	while station is bool and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		station = simulation_node.get_nearest_waste_station(bins)
+	if station is bool or station.is_empty():
+		_say("The city is busy, try again" if station is bool else "The city has no waste station by a street")
+		return false
+	_set_out_in(GarbageFacts.LOOK_ID, station["stop"], bins)
+	return true
+
+
+func _look_of(id: String) -> int:
+	return _resources.looks.find_custom(func(entry: Dictionary) -> bool: return entry["id"] == id)
+
+
+func _has_ready(id: String) -> bool:
+	stop()
+	_build()
+	return _look_of(id) >= 0 and _camera() != null
+
+
+# Starts in the vehicle `id` on the road at `at`, facing `towards`.
+func _set_out_in(id: String, at: Vector3, towards: Vector3) -> void:
+	_look = _look_of(id)
+	_paint = 0
+	start_on_edge(simulation_node.get_hovered_edge(at.x, at.z), at, Vector2(towards.x - at.x, towards.z - at.z))
+	_fill_menu()
 
 
 ## Starts the drive at `at`, facing `yaw` (0 is -Z, left turns positive).
