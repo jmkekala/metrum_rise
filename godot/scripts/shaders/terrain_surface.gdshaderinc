@@ -759,6 +759,11 @@ void vertex() {
 #ifdef TERRAIN_GRADED
 		var_cell_delta = cell_texel_here.r;
 		ditch_depth = fract(cell_texel_here.a);
+		// The point between a ditch and its road is no deeper than the bank; a trace of depth there
+		// lets the road's spilled stones reach the road's edge.
+		if (ditch_depth == 0.0 && cell_beside_ditch(cell, cell_p)) {
+			ditch_depth = 0.01;
+		}
 		vec2 away = vec2(cell_p) * 0.5 - var_cell_local_m;
 		cell_delta_gradient_m = (cell_texel_here.a >= 8192.0)
 			? cell_delta_gradient_moved(cell, cell_p, away) : cell_delta_gradient(cell, cell_p);
@@ -1236,6 +1241,19 @@ void fragment() {
 				vec3 gravel = vec3(0.188, 0.184, 0.176)
 					* (1.0 + 0.14 * wash + 0.55 * grit * (1.0 - smoothstep(0.42, 1.4, span)));
 				color = mix(color, gravel, smoothstep(0.08, 0.44, granite) * (1.0 - smoothstep(1.55, 2.25, cell_mask_here.sdf)));
+			}
+			// Beside a road with a ditch its stones have spilled onto the bank and thin out over 0.8 m,
+			// so the gravel's end is ragged and not the road's own straight edge.
+			if (ditch_depth > 0.0 && cell_mask_here.sdf < 0.9) {
+				vec2 stones = var_world_pos.xz * 23.0;
+				float span = max(length(dFdx(stones)), length(dFdy(stones)));
+				float close = 1.0 - smoothstep(0.42, 1.4, span);
+				float grit = mix(0.5, noise2d(stones), close);
+				float clump = noise2d(var_world_pos.xz * 1.7 + 5.0);
+				float reach = max(cell_mask_here.sdf, 0.0) / 0.8;
+				float spilled = (1.0 - smoothstep(-0.12, 0.12, reach - clump * 0.55 - grit * 0.45))
+					* smoothstep(0.0, 0.006, ditch_depth);
+				color = mix(color, vec3(0.228, 0.213, 0.174) * (1.0 + 0.55 * (grit - 0.5)), spilled);
 			}
 #endif
 #ifndef TERRAIN_BACKDROP

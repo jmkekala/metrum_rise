@@ -62,8 +62,10 @@ void fr_street_fittings(bool road_space, float s, float l, float half_width, flo
 	}
 	// Manholes: a 0.62 m cast-iron cover in a lighter frame, on the centreline or a lane centre.
 	float mc = floor(s / 43.0);
-	float m0 = fr_hash(mc * 7.7 + 3.0);
-	float m1 = fr_hash(mc * 7.7 + 41.0);
+	// Rounded before the adds as the grates' key below: a wheel is heard on it (gutter_api.rs).
+	float mkey = max(0.0, mc * 7.7);
+	float m0 = fr_hash(mkey + 3.0);
+	float m1 = fr_hash(mkey + 41.0);
 	float ml = m1 < 0.35 ? 0.0 : (m1 < 0.68 ? 1.0 : -1.0) * min(lane_width * 0.5, half_width * 0.5);
 	vec2 mq = vec2(s - (mc * 43.0 + 6.0 + m0 * 31.0), l - ml);
 	float mr = length(mq);
@@ -355,8 +357,10 @@ void fr_gravel(vec4 d, vec4 fine, vec2 world_xz, bool road_space, float l, float
 	float ragged = fr_noise2(world_xz * 1.7 + 5.0) * 0.35 + tufts * 0.35 + pebble * 0.30;
 	float cover = surface.w / FR_GRAVEL_THIN_M;
 	float grass = 1.0 - smoothstep(-0.07, 0.07 + aa, cover - ragged);
-	// The bank's mean colour under the noon sun, mottled as its turf is.
-	vec3 turf = vec3(0.110, 0.166, 0.021) * (1.0 + (tufts - 0.5) * 0.6 + (pebble - 0.5) * 0.5 + (d.r - 0.34) * 0.8);
+	// Only here and there, thin and dusty with the stones showing through: a closed strip of it
+	// draws a green line along the road, since the bare bank outside is paler than any turf.
+	grass *= 0.55 * smoothstep(0.50, 0.78, fr_noise2(world_xz * 0.35 + 23.0));
+	vec3 turf = vec3(0.158, 0.168, 0.068) * (1.0 + (tufts - 0.5) * 0.6 + (pebble - 0.5) * 0.5 + (d.r - 0.34) * 0.8);
 	albedo = mix(albedo, turf, grass);
 	roughness = mix(roughness, 1.0, grass);
 	micro_slope *= 1.0 - 0.6 * grass;
