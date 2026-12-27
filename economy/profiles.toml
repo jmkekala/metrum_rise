@@ -1099,38 +1099,6 @@ resource = "business_services"
 units_per_day = 1.0
 
 [[profiles]]
-id = "car_repair_small"
-electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 16.0, per_resident_kwh_per_day = 0.0 }
-display_name = "Car Repair Shop"
-kind = "service_store"
-description = "Car repair shop on industrial land, servicing the cars of residents of better homes beside the service stations. Outputs aggregate service capacity rather than stored goods."
-worker_capacity = 4
-job_shares = { higher = 0, secondary = 25 }
-base_rate_units_per_day = 80.0
-wage_min_currency_per_day = 80.0
-wage_max_currency_per_day = 100.0
-unit_price_currency = 20.0
-stock_target_days = 4.0
-reorder_threshold_days = 2.0
-critical_threshold_days = 0.5
-consumption_rate_per_resident = 0.0
-starting_inventory_days = 0.0
-work_schedule_profile = "daytime_work"
-freight_timing_profile = "daytime_receive"
-
-[[profiles.inputs]]
-resource = "machinery"
-units_per_day = 8.0
-
-[[profiles.outputs]]
-resource = "car_services"
-units_per_day = 80.0
-
-[[profiles.inputs]]
-resource = "business_services"
-units_per_day = 1.0
-
-[[profiles]]
 id = "home_goods_store"
 electricity = { idle_kwh_per_day = 6.0, operating_kwh_per_day = 20.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Home Goods Store"
@@ -1479,6 +1447,38 @@ units_per_day = 200.0
 [[profiles.inputs]]
 resource = "business_services"
 units_per_day = 2.0
+
+[[profiles]]
+id = "car_repair_small"
+electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 16.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Car Repair Shop"
+kind = "service_store"
+description = "Car repair shop on industrial land, servicing the cars of residents of better homes beside the service stations. Outputs aggregate service capacity rather than stored goods."
+worker_capacity = 4
+job_shares = { higher = 0, secondary = 25 }
+base_rate_units_per_day = 80.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 20.0
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 0.5
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "daytime_work"
+freight_timing_profile = "daytime_receive"
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 8.0
+
+[[profiles.outputs]]
+resource = "car_services"
+units_per_day = 80.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 1.0
 
 [runtime_tuning]
 owa_import_price_multiplier = 1.25

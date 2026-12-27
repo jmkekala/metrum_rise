@@ -2718,12 +2718,12 @@ mod tests {
                 "restaurant_small",
                 "clinic_small",
                 "service_station",
-                "car_repair_small",
                 "home_goods_store",
                 "churchyard_basic",
                 "cemetery_large",
                 "school_town",
                 "university",
+                "car_repair_small",
             ],
             "an office sells to businesses, not to households"
         );

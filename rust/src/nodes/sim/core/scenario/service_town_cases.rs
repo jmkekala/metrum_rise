@@ -51,6 +51,11 @@ fn register(core: &mut SimCore, services: bool, better_homes: bool) {
     }
 }
 
+// Keep the original road through four home streets. Leave 200 m beyond the last junction.
+pub(super) fn main_street_end(streets: usize) -> i32 {
+    (300 * streets as i32 - 1100).max(100)
+}
+
 // `rows` sides of 16 full row houses, six homes each, on the south halves of `streets` streets
 // along a main street from the border, `works` sides of factory land on two streets west of them,
 // and `warm` days (none at 0) to fill the jobs; then the buildings `register` adds, shop land on the main
@@ -58,8 +63,19 @@ fn register(core: &mut SimCore, services: bool, better_homes: bool) {
 pub(super) fn town(
     services: bool,
     better_homes: bool,
+    size: [usize; 3],
+    warm: u32,
+) -> GrowthScenario {
+    build_town(services, better_homes, size, warm, None)
+}
+
+// The repair town reserves the station's stretches to zone after industry starts building.
+pub(super) fn build_town(
+    services: bool,
+    better_homes: bool,
     [rows, streets, works]: [usize; 3],
     warm: u32,
+    mut later: Option<&mut Vec<[[i64; 2]; 2]>>,
 ) -> GrowthScenario {
     let zone = |from: [i32; 2], to: [i32; 2]| {
         json!({"op": "zone", "value": "industrial_low", "from": from, "to": to})
@@ -77,7 +93,8 @@ pub(super) fn town(
     if warm > 0 {
         ops.push(json!({"op": "run", "days": warm}));
     }
-    let mut roads = vec![json!({"points": [[-2047, 0], [100, 0]]})];
+    let end = main_street_end(streets);
+    let mut roads = vec![json!({"points": [[-2047, 0], [end, 0]]})];
     for x in homes_x.iter().copied().chain([-1600, -1850]) {
         roads.push(json!({"points": [[x, 0], [x, 900]]}));
         roads.push(json!({"points": [[x, 0], [x, -900]]}));
@@ -100,6 +117,10 @@ pub(super) fn town(
     register(&mut core, services, better_homes);
     let mut zone = |land_use, from: [i32; 2], to: [i32; 2]| {
         let mm = |at: [i32; 2]| at.map(|m| i64::from(m) * 1000);
+        if land_use == LandUse::CommercialLow && let Some(sites) = &mut later {
+            sites.push([mm(from), mm(to)]);
+            return;
+        }
         let done = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));
         assert!(matches!(done, Some(Ok(lines)) if lines > 0), "{land_use:?} {from:?}: {done:?}");
     };

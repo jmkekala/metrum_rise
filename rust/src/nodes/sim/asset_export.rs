@@ -2371,6 +2371,25 @@ mod tests {
         assert!(!asset_toml.contains("worker_capacity"));
     }
 
+    // The exported document must pass the same filter as the editor's profile list (ECON-85).
+    #[test]
+    fn industrial_export_accepts_household_services_but_no_office_or_goods_store() {
+        let mut hall: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.industrial.hall")).unwrap();
+        hall["zone_type"] = serde_json::json!("industrial");
+        hall["household_capacity"] = serde_json::Value::Null;
+        for id in ["car_repair_small", "personal_service_small"] {
+            hall["economy_profile"] = serde_json::json!(id);
+            let result = validate_asset_params_internal(&hall.to_string());
+            assert!(result.is_empty(), "{id}: {result}");
+        }
+        for id in ["office_small", "grocery_basic", "grocery_kiosk", "fuel_station_small"] {
+            hall["economy_profile"] = serde_json::json!(id);
+            let result = validate_asset_params_internal(&hall.to_string());
+            assert!(result.contains("not an executable industrial profile"), "{id}: {result}");
+        }
+    }
+
     // `TOOLS-38`: a profile supplies the workers, so a profiled building exports without the
     // asset's own number and a manifest that still carries it loads with the same workers; a
     // zoned workplace needs its profile; a building without one keeps its authored number.

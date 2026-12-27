@@ -4,7 +4,7 @@
 //! commercial land: both are service stores of one good, `car_services`, and share its customers.
 //! See `docs/economy.md#a-service-store-on-industrial-land-econ-85`.
 
-use super::service_town_cases::{residents_by_level, town};
+use super::service_town_cases::{build_town, main_street_end, residents_by_level, town};
 use super::*;
 use crate::nodes::sim::core::frame::EconomyObserver;
 use crate::simulation::economy::agents::{ACTIVITY_SHOPPING, TRANSIT_IN_BUILDING};
@@ -21,22 +21,22 @@ const DAYS: u32 = 60;
 // Units a day of either store at full crew.
 const STORE_UNITS: f32 = 80.0;
 
-// The town of the better homes' services after `warm` days, all of them buildable on its shop
-// land; if `repairs`, also the repair's test building and a street of free industrial land at the
-// main street's end, beside the last home street.
-fn repair_town(repairs: bool, size: [usize; 3], warm: u32) -> GrowthScenario {
-    let mut scenario = town(true, true, size, warm);
-    if !repairs {
-        return scenario;
-    }
+// Register both twins before growth. Hold back low-density shop land until the first repair
+// starts, since the commercial slot would otherwise offer the first customers to a station.
+fn repair_town(size: [usize; 3], warm: u32, later: &mut Vec<[[i64; 2]; 2]>) -> GrowthScenario {
+    let mut scenario = build_town(true, true, size, warm, Some(later));
     let core = &mut scenario.core;
     let registry = &mut core.allocator.registry;
     let mut manifest = registry.get(HALL).unwrap().manifest.clone();
     manifest.asset_id = REPAIR.to_owned();
     manifest.building.as_mut().unwrap().economy_profile = Some(REPAIR.to_owned());
     registry.register("test", manifest, String::new());
-    commit_road(core, (100.0, 0.0), (100.0, -900.0));
-    for x in [88, 112] {
+    // Let the first level-two families move in before factories can fill the new street.
+    scenario.run_days(1);
+    let core = &mut scenario.core;
+    let end = i64::from(main_street_end(size[1]));
+    commit_road(core, (end as f32, 0.0), (end as f32, -900.0));
+    for x in [end - 12, end + 12] {
         let land = [-60, -850].map(|z| [x * 1000, z * 1000]);
         let done = core.zone_stretch(land[0], land[1], LineValue::Land(LandUse::IndustrialLow));
         assert!(matches!(done, Some(Ok(lines)) if lines > 0), "{x}: {done:?}");
@@ -48,7 +48,6 @@ fn repair_town(repairs: bool, size: [usize; 3], warm: u32) -> GrowthScenario {
 #[derive(Default)]
 struct Store {
     repair: bool,
-    industrial: bool,
     failed: bool,
     // Units claimed at the end of each day it stood open.
     claimed: Vec<f64>,
@@ -60,75 +59,112 @@ struct Store {
 struct Watch {
     profiles: [u16; 2],
     stores: BTreeMap<(u64, u32), Store>,
-    visitors: BTreeSet<u64>,
-    // The most stores open or under construction beyond the demand's own count and one more.
+    visitors: [BTreeSet<u64>; 2],
+    // Peak count including construction, and demand when first reached.
     most_stores: (usize, f32),
     over: Vec<String>,
 }
 
 impl EconomyObserver for Watch {
+    fn buildings_changed(&mut self, core: &SimCore) {
+        self.standing(core);
+    }
+
     fn hourly_economy(&mut self, core: &SimCore) {
+        self.standing(core);
+    }
+}
+
+impl Watch {
+    // Check between midnights too, including a site as soon as construction starts.
+    fn standing(&mut self, core: &SimCore) {
+        let mut standing = BTreeSet::new();
+        for b in &core.allocator.buildings {
+            if !self.profiles.contains(&b.economy_profile_runtime_id) {
+                continue;
+            }
+            let key = (b.parcel_id.raw(), b.build_generation);
+            let store = self.stores.entry(key).or_default();
+            store.repair = b.economy_profile_runtime_id == self.profiles[1];
+            let zone = if store.repair { ZoneType::Industrial } else { ZoneType::Commercial };
+            assert_eq!(b.zone_type, zone);
+            if !b.is_deserted {
+                standing.insert(key);
+            }
+        }
+        for (key, store) in &mut self.stores {
+            store.failed |= !standing.contains(key);
+        }
+        let residents = residents_by_level(core);
+        let demand = (residents[1] + residents[2]) as f32 * 0.10;
+        let count = standing.len();
+        if count > (demand / STORE_UNITS).ceil() as usize + 1 {
+            let day = core.time.day_index;
+            self.over.push(format!("day {day}: {count} stores, {demand:.1} units"));
+        }
+        if count > self.most_stores.0 {
+            self.most_stores = (count, demand);
+        }
+    }
+
+    // A visit can begin and end between hourly samples. Count distinct residents actually
+    // inside either shop, excluding freight carriers, which share the shopping activity.
+    fn visits(&mut self, core: &SimCore) {
         let a = &core.agents;
         for i in 0..a.len() {
             if a.activity[i] == ACTIVITY_SHOPPING
                 && a.transit[i] == TRANSIT_IN_BUILDING
-                && (core.allocator.buildings.get(a.current_building[i]))
-                    .is_some_and(|b| b.economy_profile_runtime_id == self.profiles[1])
+                && a.household_id[i] != usize::MAX
+                && a.freight_shipment_id[i] == u64::MAX
+                && let Some(b) = core.allocator.buildings.get(a.current_building[i])
+                && let Some(kind) = self.profiles.iter().position(|&id| id == b.economy_profile_runtime_id)
             {
-                self.visitors.insert(a.handles.handle(i).to_bits());
+                self.visitors[kind].insert(a.handles.handle(i).to_bits());
             }
         }
     }
 }
 
-fn watch(scenario: &mut GrowthScenario, days: u32, print: bool) -> Watch {
+fn watch(scenario: &mut GrowthScenario, mut later: Vec<[[i64; 2]; 2]>, days: u32, print: bool) -> Watch {
     let catalog = load_runtime_economy_catalog().unwrap();
     let mut seen = Watch {
         profiles: [STATION, REPAIR].map(|id| catalog.profile_for_id(id).unwrap().runtime_id),
         stores: BTreeMap::new(),
-        visitors: BTreeSet::new(),
+        visitors: Default::default(),
         most_stores: (0, 0.0),
         over: Vec::new(),
     };
     for _ in 0..days {
-        while scenario.core.step_frame_observed(FRAME_DT_S, &mut seen).daily_ticks == 0 {}
+        loop {
+            let frame = scenario.core.step_frame_observed(FRAME_DT_S, &mut seen);
+            seen.visits(&scenario.core);
+            if frame.daily_ticks > 0 {
+                break;
+            }
+        }
         let core = &scenario.core;
         let mut claimed = BTreeMap::<usize, f64>::new();
         core.households
             .job_funding
             .customers
             .visit_committed(|owner, _, _, units| *claimed.entry(owner).or_default() += units);
-        let mut standing = BTreeSet::new();
+        seen.standing(core);
         for (index, building) in core.allocator.buildings.iter().enumerate() {
             if !seen.profiles.contains(&building.economy_profile_runtime_id) {
                 continue;
             }
             let key = (building.parcel_id.raw(), building.build_generation);
-            let store = seen.stores.entry(key).or_default();
-            store.repair = building.economy_profile_runtime_id == seen.profiles[1];
-            store.industrial = building.zone_type == ZoneType::Industrial;
+            let store = seen.stores.get_mut(&key).unwrap();
             store.workers = building.worker_count;
             store.cash = building.operating_budget;
-            if !building.is_deserted {
-                standing.insert(key);
-            }
             if !building.is_under_construction() {
                 store.claimed.push(claimed.get(&index).copied().unwrap_or(0.0));
             }
         }
-        for (key, store) in &mut seen.stores {
-            store.failed |= !standing.contains(key);
-        }
-        let residents = residents_by_level(core);
-        let demand = (residents[1] + residents[2]) as f32 * 0.10;
-        let day = core.time.day_index;
-        if standing.len() > (demand / STORE_UNITS).ceil() as usize + 1 {
-            seen.over.push(format!("day {day}: {} stores, {demand:.1} units", standing.len()));
-        }
-        if standing.len() > seen.most_stores.0 {
-            seen.most_stores = (standing.len(), demand);
-        }
         if print {
+            let residents = residents_by_level(core);
+            let demand = (residents[1] + residents[2]) as f32 * 0.10;
+            let day = core.time.day_index;
             eprintln!("day {day} residents by level {residents:?}, {demand:.1} units of demand");
             for store in seen.stores.values() {
                 eprintln!(
@@ -140,6 +176,12 @@ fn watch(scenario: &mut GrowthScenario, days: u32, print: bool) -> Watch {
                     store.cash,
                     if store.failed { ", failed" } else { "" }
                 );
+            }
+        }
+        if !later.is_empty() && seen.stores.values().any(|store| store.repair) {
+            for [from, to] in later.drain(..) {
+                let done = scenario.core.zone_stretch(from, to, LineValue::Land(LandUse::CommercialLow));
+                assert!(matches!(done, Some(Ok(lines)) if lines > 0), "{from:?}: {done:?}");
             }
         }
     }
@@ -169,6 +211,40 @@ fn digest(scenario: &mut GrowthScenario, days: u32) -> (GrowthDayRecord, u64) {
     (last.unwrap(), fnv1a(text.as_bytes()))
 }
 
+// Recorded on dev 78bfddeea, with no repair twin and no extra industrial street.
+#[test]
+fn commercial_town_keeps_its_growth_record_without_repairs() {
+    let mut scenario = town(true, true, [2, 2, 3], 1);
+    let (last, digest) = digest(&mut scenario, 12);
+    assert_eq!(digest, 0x7735_5901_b052_ce6f, "{last:?}");
+}
+
+#[test]
+fn repair_and_station_share_the_towns_car_services() {
+    let mut later = Vec::new();
+    let mut scenario = repair_town([8, 7, 8], 5, &mut later);
+    let seen = watch(&mut scenario, later, DAYS, false);
+    let mut open = [0; 2];
+    let mut empty = 0;
+    let mut closed = 0;
+    for store in seen.stores.values() {
+        let kind = usize::from(store.repair);
+        open[kind] += store.claimed.len();
+        empty += store.claimed.iter().skip(10).filter(|&&units| units <= 0.0).count();
+        closed += usize::from(store.failed);
+    }
+    let visitors = seen.visitors.each_ref().map(BTreeSet::len);
+    eprintln!(
+        "Station and repair over {DAYS} days: peak {:?}, excess {}, open days {open:?}, empty after ten {empty}, closed {closed}, visitors {visitors:?}",
+        seen.most_stores, seen.over.len()
+    );
+    assert!(seen.over.is_empty(), "{:?}", seen.over);
+    assert_eq!(closed, 0);
+    assert!(open.iter().all(|&days| days > 10), "open days {open:?}");
+    assert_eq!(empty, 0);
+    assert!(visitors[1] > 0, "no resident arrived at a repair");
+}
+
 #[test]
 #[ignore = "manual ECON-85 report: the stores of car services, by the METRUM_TOWN_* knobs"]
 fn repair_town_report() {
@@ -178,16 +254,22 @@ fn repair_town_report() {
     let size = [("ROWS", 2), ("STREETS", 2), ("WORKS", 3)]
         .map(|(name, default)| knob(name, default) as usize);
     let repairs = knob("REPAIRS", 1) == 1;
-    let mut scenario = repair_town(repairs, size, knob("WARM", 5));
+    let warm = knob("WARM", 5);
+    let mut later = Vec::new();
+    let mut scenario = if repairs {
+        repair_town(size, warm, &mut later)
+    } else {
+        town(true, true, size, warm)
+    };
     if knob("DIGEST", 0) == 1 {
         let (last, digest) = digest(&mut scenario, knob("DAYS", DAYS));
         eprintln!("DIGEST {digest:#018x} {last:?}");
         return;
     }
-    let seen = watch(&mut scenario, knob("DAYS", DAYS), true);
+    let seen = watch(&mut scenario, later, knob("DAYS", DAYS), true);
     eprintln!(
-        "VISITORS {} MOST {:?} OVER {:?}",
-        seen.visitors.len(),
+        "VISITORS {:?} MOST {:?} OVER {:?}",
+        seen.visitors.each_ref().map(BTreeSet::len),
         seen.most_stores,
         seen.over
     );

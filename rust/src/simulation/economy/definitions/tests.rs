@@ -404,6 +404,7 @@ fn shipped_job_shares_and_wage_bands_match_the_table() {
         ("machine_shop_small", (0, 20), (80.0, 100.0)),
         ("joinery_small", (0, 20), (80.0, 100.0)),
         ("bakery_small", (0, 20), (80.0, 100.0)),
+        ("car_repair_small", (0, 25), (80.0, 100.0)),
         ("restaurant_small", (0, 20), (70.0, 95.0)),
         ("steel_mill_basic", (10, 40), (80.0, 100.0)),
         ("components_factory_basic", (10, 40), (80.0, 100.0)),
@@ -584,15 +585,72 @@ fn a_business_service_input_compiles_out_of_the_physical_inputs() {
             ("restaurant_small", 1.5),
             ("clinic_small", 3.0),
             ("service_station", 1.0),
-            ("car_repair_small", 1.0),
             ("home_goods_store", 2.0),
             ("print_shop_small", 3.0),
             ("element_factory_basic", 4.0),
             ("machine_shop_small", 1.5),
             ("joinery_small", 1.5),
             ("bakery_small", 2.0),
+            ("car_repair_small", 1.0),
         ]
     );
+}
+
+// Saves retain the profile id of an hourly service draw. Keep the catalogue order from
+// 78bfddeea through the bakery, then append the repair (ECON-85).
+#[test]
+fn saved_profile_ids_survive_the_addition_of_car_repair() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    let names = [
+        "grain_farm_basic",
+        "food_processor_basic",
+        "grocery_basic",
+        "personal_service_small",
+        "health_essentials_small",
+        "basic_household_demand",
+        "personal_service_demand",
+        "health_essentials_demand",
+        "coal_mine_basic",
+        "power_plant_basic",
+        "water_plant_basic",
+        "wastewater_treatment_basic",
+        "machinery_factory_basic",
+        "building_electricity_default",
+        "grocery_kiosk",
+        "steel_mill_basic",
+        "electronics_plant_basic",
+        "fuel_station_small",
+        "sawmill_basic",
+        "pulp_mill_basic",
+        "paper_mill_small",
+        "furniture_factory_basic",
+        "office_small",
+        "components_factory_basic",
+        "peat_field_basic",
+        "peat_power_plant_basic",
+        "restaurant_small",
+        "clinic_small",
+        "dining_demand",
+        "health_care_demand",
+        "service_station",
+        "home_goods_store",
+        "car_services_demand",
+        "home_goods_demand",
+        "churchyard_basic",
+        "cemetery_large",
+        "school_town",
+        "university",
+        "forestry_basic",
+        "print_shop_small",
+        "element_factory_basic",
+        "machine_shop_small",
+        "joinery_small",
+        "bakery_small",
+        "car_repair_small",
+    ];
+    for (id, name) in (1..).zip(names) {
+        assert_eq!(catalog.profile_for_id(name).unwrap().runtime_id, id, "{name}");
+    }
 }
 
 // `ECON-85`: on commercial land every profile sells as a shop, as before; on industrial land a
@@ -608,6 +666,7 @@ fn only_a_service_store_sells_as_a_shop_on_industrial_land() {
             (ZoneType::Industrial, service),
             (ZoneType::Residential, false),
             (ZoneType::Office, false),
+            (ZoneType::Mixed, false),
             (ZoneType::None, false),
         ] {
             assert_eq!(profile.sells_as_shop(zone), shop, "{} on {zone:?}", profile.id);
