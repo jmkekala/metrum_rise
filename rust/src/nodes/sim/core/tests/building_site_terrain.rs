@@ -332,7 +332,7 @@ fn assert_frame_queries_current(core: &mut SimCore, stage: &str) {
     let epoch = core
         .terrain_payload_generation_counter
         .wrapping_add(core.vegetation_edits.epoch())
-        // The forest floor follows the water too (`VEG-43`).
+        // The forest floor follows the water too (`VEG-64`).
         .wrapping_add(core.watermap.render_generation());
     assert_eq!(queries.land_cover_epoch, epoch, "{stage}: land cover epoch");
     for pz in 0..core.heightmap.render_patch_rows() as i32 {
