@@ -1634,7 +1634,7 @@ line in front of the church and are served one family after another.
   (18.2 m), its stone church 18 (13.7 m); the last one of each stands on the edge of the sidewalk,
   where the kerb point lies.
   - They stand on the ground, and before a door with steps on the steps, whose height the asset
-    states ([steps before a door](asset_editor.md#steps-before-a-door-render-141), `RENDER-149`), as
+    states ([steps before a door](asset_editor.md#steps-before-a-door-render-149), `RENDER-149`), as
     every walker does who comes to such a door.
   - After a serving the line walks up one place in 8 slots (half a second at 1x, 1.6 m/s), or in the
     serving interval when that is shorter. It is read off the clock and the line's last turn, so a

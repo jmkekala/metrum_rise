@@ -723,7 +723,7 @@ Runtime use in v1:
 - A `helipad` anchor, stated in the manifest, says where a helicopter touches down
   ([medical flights](vehicles.md#medical-flights)); the editor keeps it but has no tool for it.
 - `entrance/main` may carry `steps`, the height of the steps before the door, which every export
-  measures from the model ([Steps before a door](#steps-before-a-door-render-141)).
+  measures from the model ([Steps before a door](#steps-before-a-door-render-149)).
 - `driveway`, `parking`, and `loading_bay` anchors do not create asphalt, concrete, paths, pads, yards, parking markings, loading markings, or other
   visuals by themselves.
 - Building yard polygons are authored explicitly through `[[site_surfaces]]`. Live gameplay treats
