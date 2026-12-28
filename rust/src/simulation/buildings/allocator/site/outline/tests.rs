@@ -426,8 +426,16 @@ struct Census {
     sites: usize,
     corners: BTreeMap<String, usize>,
     sides: usize,
-    gained: Vec<(usize, String)>,
+    edges: Vec<SiteEdges>,
     odd: Vec<String>,
+}
+
+struct SiteEdges {
+    name: String,
+    sides: usize,
+    gained: usize,
+    rounded: bool,
+    wall_or_road: usize,
 }
 
 impl Census {
@@ -507,6 +515,7 @@ impl Census {
         );
         let ends = run_ends(site);
         let kept = |e: &&RunEnd| e.length >= MIN_STRETCH_M;
+        let mut wall_or_road = 0;
         for (i, polygon) in site.surfaces.iter().map(|s| &s.vertices_world).enumerate() {
             for (k, &at) in polygon.iter().enumerate() {
                 let n = polygon.len();
@@ -531,6 +540,7 @@ impl Census {
                 } else {
                     "at other paving"
                 };
+                wall_or_road += usize::from(matches!(beside, "at a wall" | "at the road"));
                 self.count(format!("{}: sharp, {beside}", way(turn > 0.0)));
             }
         }
@@ -540,18 +550,24 @@ impl Census {
         });
         self.sites += 1;
         self.sides += sides;
-        self.gained.push((drawn - sides, name.to_owned()));
+        self.edges.push(SiteEdges {
+            name: name.to_owned(),
+            sides,
+            gained: drawn - sides,
+            rounded: corners.iter().any(|c| c.radius.is_ok()),
+            wall_or_road,
+        });
     }
 
-    fn print(&mut self, title: &str) {
-        self.gained.sort();
-        let gained: usize = self.gained.iter().map(|(n, _)| n).sum();
+    fn print(&self, title: &str) {
+        let gained: usize = self.edges.iter().map(|site| site.gained).sum();
+        let most = self.edges.iter().map(|site| (site.gained, &site.name)).max();
         println!(
             "{title}: {} sites, {} sides, {gained} edges gained, {:.1} a site, most {:?}",
             self.sites,
             self.sides,
             gained as f32 / self.sites.max(1) as f32,
-            self.gained.last()
+            most
         );
         for (what, count) in &self.corners {
             println!("  {count:6} {what}");
@@ -610,7 +626,17 @@ fn check_packs(mods: &Path) -> [Census; 2] {
 fn every_property_holds_on_the_bundled_packs() {
     let bundled = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/bootstrap/mods");
     let [authored, _] = check_packs(Path::new(bundled));
-    assert!(authored.sites >= 2 && authored.gained.iter().all(|(n, _)| *n > 0));
+    for site in &authored.edges {
+        assert_eq!(site.gained > 0, site.rounded, "{}", site.name);
+    }
+    assert!(authored.edges.iter().filter(|site| site.gained > 0).count() >= 2);
+    let helipad = authored
+        .edges
+        .iter()
+        .find(|site| site.name == "aviation:building.transit.helipad")
+        .expect("bundled helipad");
+    assert!(helipad.sides > 0);
+    assert_eq!(helipad.wall_or_road, helipad.sides);
     assert!(authored.odd.is_empty(), "{:?}", authored.odd);
 }
 
@@ -618,7 +644,7 @@ fn every_property_holds_on_the_bundled_packs() {
 #[ignore = "record: PAVING_MODS=<folder of packs> cargo test --lib record_the_packs_outlines -- --ignored --nocapture"]
 fn record_the_packs_outlines() {
     let mods = std::env::var_os("PAVING_MODS").expect("PAVING_MODS names a folder of packs");
-    let [mut authored, mut generated] = check_packs(Path::new(&mods));
+    let [authored, generated] = check_packs(Path::new(&mods));
     authored.print("authored");
     generated.print("generated");
 }
