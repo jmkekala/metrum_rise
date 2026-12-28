@@ -547,11 +547,9 @@ impl Profile {
         Profile::strips(17, 30_000, 30_000, 35_000, 5_000, 60_000, 40_000);
     /// City centre: 24.71 x 15 m, grain 1,300 m2 (placeholder values).
     pub const CITY: Profile = Profile::box_split(12, 24_710, 15_000, 1_300_000_000);
-    /// Industry: 24.2 x 31.0 m, the least generated plot of a factory the user's pack has (the
-    /// small bakery's, 24.150 x 30.956 m, rounded up to whole 100 mm; `PARCEL-105`,
-    /// `docs/parcels.md` 21.4; a placeholder of 21.1 x 27.5 m before), so no parcel is cut that
-    /// no factory fits. Grain 8,000 m2, sized for the largest factory (`PARCEL-42` round UN2,
-    /// `docs/parcels.md` 20.33 point 8, the user's decision of 2026-12-12).
+    /// Industry: 21.1 x 27.5 m (placeholder rectangle), grain 8,000 m2, sized for the largest
+    /// factory (`PARCEL-42` round UN2, `docs/parcels.md` 20.33 point 8, the user's decision of
+    /// 2026-12-12).
     ///
     /// The grain's rule: twice the widest factory need along the street times the depth of
     /// open land zoned for a box-split land use, rounded up to whole 500 m2. The widest need of
@@ -562,9 +560,9 @@ impl Profile {
     /// to the whole of it, and half the grain at that depth is the widest factory's frontage;
     /// a factory then lands on one parcel and its lot leaves the rest free (20.28). A hashed
     /// cut off the middle can leave a narrower parcel, and a pack with a wider factory gets
-    /// joined plots for it, as every factory did before. The rectangle is the least frontage of a
-    /// parcel and the least frontage the rest of a lot must keep (20.28 rule 4).
-    pub const INDUSTRY: Profile = Profile::box_split(13, 24_200, 31_000, 8_000_000_000);
+    /// joined plots for it, as every factory did before. The rectangle stays: it is the least
+    /// frontage of a parcel and the least frontage the rest of a lot must keep (20.28 rule 4).
+    pub const INDUSTRY: Profile = Profile::box_split(13, 21_100, 27_500, 8_000_000_000);
     /// Shops: 23.35 x 32.5 m, grain 2,200 m2 (placeholder values).
     pub const SHOPS: Profile = Profile::box_split(16, 23_350, 32_500, 2_200_000_000);
 }
@@ -840,10 +838,9 @@ mod tests {
         assert_eq!(h.greatest_area, 1_600_000_000);
         assert_eq!(h.drive_width, 5_000);
         assert_eq!(Profile::SHOPS.method, SplitMethod::BoxSplit);
-        // round UN2 (`PARCEL-42`): the industry grain sized for the largest factory, was
-        // 2,000 m2; `PARCEL-105`: the rectangle the least factory plot's, was 21,100 x 27,500
+        // round UN2 (`PARCEL-42`): the industry grain sized for the largest factory, was 2,000 m2
         assert_eq!(Profile::INDUSTRY.greatest_area, 8_000_000_000);
-        assert_eq!((Profile::INDUSTRY.rect_width, Profile::INDUSTRY.rect_depth), (24_200, 31_000));
+        assert_eq!((Profile::INDUSTRY.rect_width, Profile::INDUSTRY.rect_depth), (21_100, 27_500));
         assert_eq!(EdgeKind::from_code(2), Some(EdgeKind::CurbReturn));
         assert_eq!(EdgeKind::from_code(3), None);
     }

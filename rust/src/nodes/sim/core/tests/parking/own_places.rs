@@ -2,7 +2,8 @@
 
 //! `PARK-56`: a place on a building's lot is taken only for a trip to that building; kerb places
 //! and parking lots stay open to all. Every choice reads the door's list, so the lists carry the
-//! rule, and the wider arrival search beyond them keeps it too.
+//! rule, and the wider arrival search beyond them keeps it too. `PARCEL-105`: the workers a
+//! factory's own few places do not hold park at its street's kerb.
 
 use super::*;
 use crate::simulation::core::handles::Handle;
@@ -263,6 +264,67 @@ fn a_worker_whose_workplace_is_full_takes_the_lot_past_the_neighbours_free_place
 fn a_worker_with_only_a_neighbours_places_free_walks() {
     let (c, _, place) = commute(false, true);
     assert_eq!(host_of(&c, place), Some(0), "the car stays at home");
+}
+
+// A factory of the frozen pack, its yard cut to four of its six places, on a generated plot
+// beside a street with kerb places, a neighbour with places and a home 690 m away; six workers, one shift's crew, drive to
+// work with the kerb's places all taken when `full`. Where each car stands once all are inside:
+// the building hosting it, `None` at the kerb, and the factory's index.
+fn a_shift_drives_to_a_factory_of_four_places(full: bool) -> (Vec<Option<usize>>, usize) {
+    use crate::nodes::sim::core::street_scene::{place_kind_at, test_pack_manifest};
+    // the neighbour stands before the factory: its door lists the kerb the factory's site is in
+    // reach of, which the audit of a site's edit reads
+    let mut c = street(BOTH, 600.0, &[("home", true, true, -450.0), ("house", true, true, 340.0)]);
+    let mut manifest = test_pack_manifest("building.industrial.machinery_factory_1");
+    let mut places = 0;
+    manifest.anchors.retain(|a| {
+        places += usize::from(a.anchor_type == crate::assets::AnchorType::Parking);
+        a.anchor_type != crate::assets::AnchorType::Parking || places <= 4
+    });
+    assert_eq!((places, manifest.car_places()), (6, 4));
+    let id = manifest.qualified_id("test");
+    c.allocator.registry.register("test", manifest, String::new());
+    let factory = place_kind_at(&mut c, &id, 0, 240.0, 1.0, None).expect("a generated plot");
+    assert!(c.allocator.buildings[factory].plot_choice.is_some());
+    let own = c.parking.building_place_count(handle(&c, factory));
+    assert_eq!(own, 4, "the plot's places are the workers' supply");
+    if full {
+        assert!(!fill(&mut c, factory, |host| host.is_none()).is_empty());
+    }
+    let workers: Vec<_> = (0..6)
+        .map(|_| {
+            let agent = c.debug_add_parking_commuter(0, factory).unwrap();
+            c.agents.assign_work_building(agent, factory, 0);
+            c.agents.release_departure(agent);
+            c.agents.agents.planned_activity[agent] = ACTIVITY_WORK;
+            c.agents.agent_handle(agent)
+        })
+        .collect();
+    for &worker in &workers {
+        until_inside(&mut c, worker, factory);
+    }
+    let hosts = (workers.iter())
+        .map(|&worker| {
+            let agent = c.agents.resolve_agent(worker).unwrap();
+            let car = c.agents.parking_trip[agent].vehicle;
+            host_of(&c, c.parking.vehicle_place(car).expect("parked"))
+        })
+        .collect();
+    (hosts, factory)
+}
+
+#[test]
+fn a_factorys_workers_past_its_own_places_park_at_the_kerb() {
+    let (hosts, factory) = a_shift_drives_to_a_factory_of_four_places(false);
+    let at = |host| hosts.iter().filter(|&&h| h == host).count();
+    assert_eq!((at(Some(factory)), at(None)), (4, 2), "{hosts:?}");
+}
+
+#[test]
+fn a_factorys_workers_past_its_own_places_leave_the_car_at_home_beside_a_full_kerb() {
+    let (hosts, factory) = a_shift_drives_to_a_factory_of_four_places(true);
+    let at = |host| hosts.iter().filter(|&&h| h == host).count();
+    assert_eq!((at(Some(factory)), at(Some(0))), (4, 2), "{hosts:?}");
 }
 
 #[test]

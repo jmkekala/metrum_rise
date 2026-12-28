@@ -3304,7 +3304,7 @@ Values in force:
 | Houses | 18 x 22 m | middle width 23 m, spread 5 m, greatest width 40 m, depth 40 m | The user, 2026-12-08: the smallest generated house plot (17.70 x 21.44 m, `PARCEL-13` round P13a) with a margin, in round numbers ([section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)). Was 14 x 18 m, decided 2026-12-05 as the floor for a house placed with generated surroundings. With authored sites the rectangle is the smallest house need: today's cell lots are 20 x 20 and 20 x 30 m (`PARCEL-07` part 1, [section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)), trimmed sites come with `PARCEL-12`; the price of each is in [section 18](#18-the-plot-inside-a-parcel). Gaps: 4 m on every side; 2 m at the sides where 4 m does not fit. One small house model is wanted later for the plots that still take none. |
 | Apartment blocks | 30 x 30 m | middle width 35 m, spread 5 m, greatest width 60 m, depth 40 m | The user, 2026-12-22 (`PARCEL-86`, [20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)): the rectangle is the smallest apartment house's need; was the city centre's placeholder. |
 | City centre | 24.71 x 15 m | grain about 1,300 m2 | Placeholder: no office model exists yet. |
-| Industry | 24.2 x 31.0 m | grain 8,000 m2 | The least generated plot of a factory in the user's pack, the small bakery's 24.150 x 30.956 m, rounded up (`PARCEL-105`, [21.4](#214-shops-and-industry)); the grain `PARCEL-42`'s ([20.33](#2033-design-one-rule-for-the-land-a-building-takes-parcel-42)). Was a placeholder, 21.1 x 27.5 m and 2,000 m2. |
+| Industry | 21.1 x 27.5 m | grain about 2,000 m2 | Placeholder. With today's factory lots (50 x 40 m and 60 x 40 m) the smallest need is 50 x 40 m. |
 | Shops | 23.35 x 32.5 m | grain about 2,200 m2 | Placeholder. |
 
 Each profile has an id that is mixed into the strips' hashed widths
@@ -21063,6 +21063,24 @@ industry profile's grain is sized by, are as before. The limits with the ladder
 now holds; 12 at 7.75 m before).
 A factory in a save made before stands from its saved street line by the new layout, 2.5 m nearer
 the street.
+
+*A factory's own few places (`PARCEL-105`, 2026-12-28; the user: three or four places in one row
+beside the truck's lane, who does not fit parks on the street or in a car park).* The rule is input
+3's, in `BuildingAllocator::staff_places_of` alone (`AssetManifest::car_places` counts the asset's
+own): the plot, its site's `parking` anchors and so the workers' places all follow it. Shops keep a
+place a worker. Of the user's pack two factories change, both with six workers and four places of
+their own; every other factory of that pack and of the two test packs keeps its plot to the
+millimetre:
+
+| Factory | Places before, after | Court `c x r` | `R` before, after |
+| --- | --- | --- | --- |
+| `machine_shop_1` | 6, 4 | 2 x 3, 1 x 4 | 27.838 x 33.432, 23.788 x 33.432 |
+| `joinery_1` | 6, 4 | 2 x 3, 1 x 4 | 27.751 x 33.431, 23.602 x 33.431 |
+| `bakery_1` (three workers a shift, four places) | 3, 3 | 1 x 3 | 24.150 x 30.956 |
+
+A machine shop or a joinery in a save made before keeps its built parcel and its saved street
+corner and stands by the new layout: the building about 2 m along the street, the freed 4 m of the
+parcel grass; cars parked on the old places are put back at home by the load.
 
 **Industry's yard, generated or authored.** Decided by the user on 2026-12-08: generated, the last
 stage, with no intermediate stage that places an authored yard by recipe; with it no spawned asset
