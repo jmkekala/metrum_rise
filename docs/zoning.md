@@ -13,9 +13,9 @@ describes the running game.
 
 ## Authority
 
-- The parcel book (`rust/src/simulation/parcels/`) is the authority for zoned land and for where
+- The parcel book (`rust/sim/src/simulation/parcels/`) is the authority for zoned land and for where
   a private building may grow.
-- The zoning module (`rust/src/simulation/zoning/`) owns the zone profile registry
+- The zoning module (`rust/sim/src/simulation/zoning/`) owns the zone profile registry
   (`profiles.rs`, `profiles/`) and the broad land-use families (`zone_type.rs`), and nothing
   else: no land, no ids, no save table.
 - `WorldConfig::zone_cell_m` (10 m by default) is a unit of measure: an asset's

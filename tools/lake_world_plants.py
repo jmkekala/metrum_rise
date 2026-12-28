@@ -3,7 +3,7 @@ The lake world's hand-placed trees, bushes and boulders, for `author_lake_world.
 
 Everything that stands on the world's open ground is in the tables here: the game leaves its own
 lone meadow trees out of a world with starting plants (`lay_starting_plants`,
-`rust/src/nodes/simulation_node/vegetation_api.rs`). World X is east, Z is south, metres.
+`rust/game/src/nodes/simulation_node/vegetation_api.rs`). World X is east, Z is south, metres.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 # Models per kind: (species ordinal, mesh variant, height in metres), as `canopy_model` in
-# `rust/src/simulation/vegetation/edits.rs` numbers them.
+# `rust/sim/src/simulation/vegetation/edits.rs` numbers them.
 MODELS = {
     "pine": [(0, 0, 21.26), (0, 1, 19.89), (0, 3, 9.55)],
     "spruce": [(0, 2, 21.10), (0, 5, 14.10), (0, 8, 12.60)],

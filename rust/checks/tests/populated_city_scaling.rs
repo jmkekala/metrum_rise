@@ -4,7 +4,7 @@
 //!
 //! Each phase's growth exponent comes from the two largest tiers, so a phase that scales worse
 //! than linearly shows before a multi-hour run is attempted. Run alone, release, nothing else
-//! running: `cargo test --release --test populated_city_scaling -- --ignored --nocapture`.
+//! running: `cargo test --release -p metrum_rise_checks --test populated_city_scaling -- --ignored --nocapture`.
 //! `POPULATED_CITY_TIERS=10000,30000` (the default) selects the tiers. See
 //! `docs/economy.md#econ-13-economy-tick-baseline`.
 

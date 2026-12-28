@@ -3,7 +3,7 @@ render_mode cull_back, depth_draw_opaque, specular_disabled;
 
 // Sidewalks and footpaths (`ROAD-56`). Roadside sidewalks keep the shared paving look
 // (paving_surface.gdshaderinc's uniforms and sampling). Footpath stretches carry road-space
-// UVs and COLOR.g = 1 (footpath_color in rust/src/simulation/network/render/road/mod.rs). A
+// UVs and COLOR.g = 1 (footpath_color in rust/sim/src/simulation/network/render/road/mod.rs). A
 // paved walkway (surface kind 0) takes the sidewalk paving; the unpaved kinds draw as a Finnish
 // light-traffic path instead. Over both the grass creeps raggedly in from the outer edge
 // (`RENDER-106`, fr_walk_edge): every other UV of this layer is the metres in from it.

@@ -10,7 +10,7 @@ centre. The output is deterministic: the same numpy and scipy give the same byte
 
 The trees of the open ground are placed one by one or grove by grove in `lake_world_plants.py`; the
 forests are areas here, which the game fills. The file is a `WorldDefinition` of format 9
-(`rust/src/simulation/world_definition.rs`), the first with `world_starting_plants`.
+(`rust/sim/src/simulation/world_definition.rs`), the first with `world_starting_plants`.
 Needs numpy and scipy. `--preview FILE.npz` also writes the
 grids, for drawing the map outside the game.
 """
@@ -38,7 +38,7 @@ N = int(SIDE / CELL) + 1
 AXIS = np.linspace(-SIDE / 2, SIDE / 2, N)
 X, Z = np.meshgrid(AXIS, AXIS)
 
-# Class ids and flags, `rust/src/simulation/biome.rs`. A painted sample keeps its class in the
+# Class ids and flags, `rust/sim/src/simulation/biome.rs`. A painted sample keeps its class in the
 # game's own shore band; a beach counts only as painted.
 MESIC, HERB, ROCKY, OPEN_MIRE, MEADOW, WATER = 0, 1, 3, 6, 8, 11
 PAINTED, ROCK_ADD = 0x40, 0x10

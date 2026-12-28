@@ -66,6 +66,43 @@ The weather and Finnish-road feature merge keeps this scheduler authoritative an
 current-only save format to 107. The committed Kuopio fixture carries deterministic default
 weather in that format.
 
+## Crates (`CODE-43`)
+
+The Rust code is three packages in one workspace (`rust/Cargo.toml`), so that an edit rebuilds only
+what it can change.
+
+| Package | Crate | Holds | May name |
+|---|---|---|---|
+| `rust/sim` | `metrum_rise_sim` | `simulation`, `assets`, `config`, `debug`, `thread_pools`, `utils` | nothing above it |
+| `rust/game` | `metrum_rise` (`libmetrum_rise`) | the Godot bridge `nodes`, `metrum-game`, `metrum-asset` | `sim` |
+| `rust/checks` | `metrum_rise_checks` | integration tests, benchmarks | both, as they ship |
+
+`game` re-exports `sim`'s modules at its root, so `crate::simulation::…` reads the same in both.
+
+**Rules**
+
+- `sim` never names the bridge; the compiler holds that. What a whole city must run (`SimCore`)
+  to be tested is tested from `game`, in `nodes::sim::city_tests`.
+- An item of `sim` is `pub` only when `game` or `checks` names it, and then has a doc comment.
+- A test module lends to no other module. What tests share stands in fixture modules that hold no
+  tests. `tools/rust_test_modules.py` checks it in the gate: before the split 133 test modules lent
+  to others, which tied the simulation's parts to each other and to the bridge.
+- `sim`'s fixtures and hooks that `game`'s unit tests use are under
+  `cfg(any(test, feature = "test-support"))`. `game` turns the feature on only as a
+  dev-dependency; `metrum_rise_sim::TEST_SUPPORT` says whether a build has it.
+
+**Why `checks` is apart.** Cargo turns a feature on for everything one command builds. Beside the
+unit tests, the benchmarks, the integration tests and the library Godot loads in the gate would
+carry the unit tests' hooks: test economies, and books fingerprinted after every pass. So `checks`
+is no default member, the gate builds it with a command of its own, and an optimised build of it
+with the hooks fails to compile. The other gain: building the unit tests no longer builds the
+Godot library.
+
+**Commands.** `cargo test`, `cargo build` and `cargo clippy` in `rust/` act on `sim` and `game`;
+`-p metrum_rise_checks` on the integration tests and benchmarks; `--workspace` on all. A library
+test build now gives two executables; `tools/game.py build --what test` keeps them as `lib-test`
+(the bridge's) and `sim-test`, side by side, and the runners pick by the test's name.
+
 ## SIM-02 scheduler refactor
 
 ### Problem
@@ -4646,7 +4683,7 @@ on a fresh `$ARTIFACTS` directory.
 - **Tests:** 2,540 release and 2,540 debug library tests and the 4 growth integration tests pass;
   clippy adds nothing (the 59 warnings in `agents/data.rs` and
   `asset_document.rs` remain); rustfmt adds nothing in the touched lines. The step changes no
-  code under `rust/src/nodes/` or GDScript; the isolated `./run.sh --test` ran anyway, since a
+  code under `rust/game/src/nodes/` or GDScript; the isolated `./run.sh --test` ran anyway, since a
   re-sorted tie can change a later movement: the 2,540 debug library tests, the 4 growth tests
   and every headless bridge, asset and shader test pass with no script errors (run without a
   display, so the rendered vegetation tests skip).

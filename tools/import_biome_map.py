@@ -5,7 +5,7 @@ Write the authored biome layer (`VEG-53`) into an existing `WorldDefinition` SQL
 The layer holds one class id per terrain sample (`world_biome_chunks`, world format 7), from real
 open data where a source classifies the sample and 255 (unknown) elsewhere; the game fills the
 gaps, the shore band and the water from its own rules when a world is created
-(`rust/src/simulation/biome/derive.rs`). Class ids follow `rust/src/simulation/biome.rs`.
+(`rust/sim/src/simulation/biome/derive.rs`). Class ids follow `rust/sim/src/simulation/biome.rs`.
 
 Sources, all in ETRS-TM35FIN (EPSG:3067), all CC BY 4.0 (attribution in CREDITS.md):
 
@@ -49,7 +49,7 @@ UNKNOWN = 255
 WORLD_FORMAT_WITH_BIOMES = 7
 TERRAIN_CHUNK_M = 512.0
 
-# Class ids, `rust/src/simulation/biome.rs`.
+# Class ids, `rust/sim/src/simulation/biome.rs`.
 MESIC_FOREST = 0
 HERB_RICH_FOREST = 1
 DRY_HEATH_FOREST = 2

@@ -18,11 +18,11 @@ PHASES = ("census", "planning", "execution", "logistics", "settlement", "routing
 # This map narrows isolated diagnostics only. Any economy selection also runs the complete
 # next day: downstream workload changes cannot be inferred safely from changed paths alone.
 PATH_PHASES = (
-    ("rust/src/simulation/economy/hiring", {"census", "planning", "execution", "settlement"}),
-    ("rust/src/simulation/economy/demand/", {"census", "planning", "execution", "settlement"}),
-    ("rust/src/simulation/economy/logistics/", {"census", "planning", "execution", "logistics", "settlement", "routing"}),
-    ("rust/src/simulation/economy/households/employment", {"census", "planning", "execution", "settlement", "routing"}),
-    ("rust/src/simulation/zoning/", {"planning", "execution"}),
+    ("rust/sim/src/simulation/economy/hiring", {"census", "planning", "execution", "settlement"}),
+    ("rust/sim/src/simulation/economy/demand/", {"census", "planning", "execution", "settlement"}),
+    ("rust/sim/src/simulation/economy/logistics/", {"census", "planning", "execution", "logistics", "settlement", "routing"}),
+    ("rust/sim/src/simulation/economy/households/employment", {"census", "planning", "execution", "settlement", "routing"}),
+    ("rust/sim/src/simulation/zoning/", {"planning", "execution"}),
 )
 BOUNDED = ("census_buildings", "owner_slots_prepared",
            "buyer_sites_built", "staffing_trials",
@@ -59,6 +59,8 @@ PER_EVENT_MARGIN = 1.2
 # count. A verdict inside it is noted and kept exact, never relaxed.
 SPREAD = {"cch_searches": 0.001}
 TEST_PREFIX = "nodes::sim::core::populated_city::contract::"
+# The name each crate's library test executable is kept under.
+TEST_EXECUTABLES = {"metrum_rise": "lib-test", "metrum_rise_sim": "sim-test"}
 AGENT_TEST = "simulation::economy::agents::tick::contract::benchmark_agent_tick_contract"
 
 
@@ -68,8 +70,8 @@ def selected_phases(paths):
     for path in paths:
         if path.startswith("docs/") or path in ("README.md", "CLAUDE.md", "AGENTS.md"):
             continue
-        if path.startswith(("rust/src/simulation/economy/customers",
-                            "rust/src/simulation/economy/logistics/recurring_supply")):
+        if path.startswith(("rust/sim/src/simulation/economy/customers",
+                            "rust/sim/src/simulation/economy/logistics/recurring_supply")):
             return list(PHASES)
         for prefix, phases in PATH_PHASES:
             if path.startswith(prefix):
@@ -238,11 +240,25 @@ def codegen_units(binary):
             return {int(match.group(1)) for match in CODEGEN_UNIT.finditer(data)}
 
 
+def test_executables(binary):
+    """`binary`, the bridge's library test executable, and the simulation's when it is kept beside
+    it as `sim-test`. An executable built before the crate split holds both crates' tests."""
+    beside = Path(binary).with_name("sim-test")
+    return [Path(binary)] + ([beside] if beside.is_file() else [])
+
+
+def executable_of(binary, test):
+    """The one of `binary`'s test executables that holds the test of this full name."""
+    files = test_executables(binary)
+    return files[0] if test.startswith("nodes::") else files[-1]
+
+
 def require_release(*binaries):
     """Refuses to time a file the release profile did not build (`TOOLS-75`): release code is one
     codegen unit (`CODE-39`), the `quick` and debug profiles are many, and their times compare with
     nothing. Read from the file itself, so a copied or renamed one is refused as well."""
-    for binary in dict.fromkeys(map(str, binaries)):
+    files = [file for binary in binaries for file in test_executables(binary)]
+    for binary in dict.fromkeys(map(str, files)):
         units = codegen_units(binary)
         if units != {0}:
             found = f"it has {len(units)} codegen units" if units else "it names no codegen unit of the crate"
@@ -252,10 +268,11 @@ def require_release(*binaries):
 
 
 def build_binary(output):
+    """Builds the release library test executables into `output`/bin and returns the bridge's."""
     started = time.monotonic()
     command = ["cargo", "test", "--release", "--lib", "--no-run", "--message-format=json"]
     process = subprocess.Popen(command, cwd=ROOT / "rust", stdout=subprocess.PIPE, text=True)
-    binary = None
+    built = {}
     with (output / "build.jsonl").open("w") as log:
         for line in process.stdout:
             log.write(line)
@@ -266,11 +283,14 @@ def build_binary(output):
             if item.get("reason") == "compiler-message":
                 print(item["message"].get("rendered", ""), file=sys.stderr, end="")
             if item.get("reason") == "compiler-artifact" and item.get("executable") and item["profile"]["test"]:
-                binary = Path(item["executable"])
-    if process.wait() or binary is None:
+                built[item["target"]["name"]] = item["executable"]
+    if process.wait() or set(built) != set(TEST_EXECUTABLES):
         raise RuntimeError("release contract build failed")
+    for crate, name in TEST_EXECUTABLES.items():
+        (output / "bin").mkdir(exist_ok=True)
+        shutil.copy2(built[crate], output / "bin" / name)
     print(f"Build: {time.monotonic() - started:.1f}s (outside runtime budget)", flush=True)
-    return binary
+    return output / "bin/lib-test"
 
 
 REPORT_TAGS = ("PERF_DAY ", "PERF_PHASE ", "PERF_PREPARE ",
@@ -279,7 +299,7 @@ REPORT_TAGS = ("PERF_DAY ", "PERF_PHASE ", "PERF_PREPARE ",
 
 
 def run_test(binary, name, env, output, label, expected_tag, expected_records=1, deadline=None):
-    command = [str(binary), name, "--exact", "--ignored", "--nocapture", "--test-threads=1"]
+    command = [str(executable_of(binary, name)), name, "--exact", "--ignored", "--nocapture", "--test-threads=1"]
     timeout = None if deadline is None else max(0.001, deadline - time.monotonic())
     print(f"Running {label}", flush=True)
     with (output / f"{label}.log").open("w") as log:
@@ -321,7 +341,7 @@ def main():
     parser.add_argument("--plan", action="store_true", help="print selection without compiling or executing")
     parser.add_argument("--prepare", action="store_true", help="only prepare/verify revision-checked snapshots")
     parser.add_argument("--agents", action="store_true", help="run only the short PERF-06 agent contract")
-    parser.add_argument("--binary", type=Path, help="use a prebuilt release library test executable")
+    parser.add_argument("--binary", type=Path, help="use a prebuilt release library test executable, with the simulation's beside it as `sim-test`")
     parser.add_argument("--keep-baseline", action="store_true", help="retain this executable and build identity, without replacing an existing baseline")
     parser.add_argument("--artifacts", type=Path, default=ROOT / "rust/target/perf-contract")
     args = parser.parse_args()
@@ -339,6 +359,7 @@ def main():
     binary = args.binary.resolve() if args.binary else build_binary(output)
     require_release(binary)
     identity = {"binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+                "sim_binary_sha256": hashlib.sha256(test_executables(binary)[-1].read_bytes()).hexdigest(),
                 "git_head": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
                 "diff_sha256": hashlib.sha256(subprocess.check_output(["git", "diff", "HEAD"], cwd=ROOT)).hexdigest(),
                 "workers": os.environ.get("RAYON_NUM_THREADS", "8"),
@@ -348,7 +369,8 @@ def main():
     if args.keep_baseline:
         baseline = output / "baseline"
         baseline.mkdir(exist_ok=False)
-        shutil.copy2(binary, baseline / "contract-tests")
+        for file, name in zip(test_executables(binary), ("contract-tests", "sim-test")):
+            shutil.copy2(file, baseline / name)
         shutil.copy2(output / "identity.json", baseline / "identity.json")
     baseline_identity = output / "baseline/identity.json"
     baseline = json.loads(baseline_identity.read_text()) if baseline_identity.exists() else None

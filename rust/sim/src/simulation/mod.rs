@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! All simulation subsystems. Driven by [`crate::nodes::simulation_node::SimulationNode`].
+//! All simulation subsystems. Driven by the bridge crate's `SimulationNode`.
 //!
 //! Subsystems communicate by passing references to each other in `simulate_tick` —
 //! there is no shared global state. The canonical tick order is:

@@ -13,13 +13,14 @@
 #                        A round's timing session (tools/timing_session.py; docs/simulation.md,
 #                        timing levels): prepares snapshots, then times the level's rows
 #   --test               The full gate. Serial: Python unit tests, the crate licence check,
-#                        `cargo check --bench '*'`, the
-#                        test build. Godot loads the test build's own library (test profile:
-#                        opt-level 1, debug assertions), so the gate builds the crate once; with
+#                        `cargo check` of the benchmarks, the
+#                        two test builds: the unit tests, then rust/checks, whose library, without
+#                        the unit tests' hooks, is the one Godot loads (test profile:
+#                        opt-level 1, debug assertions); with
 #                        --release it builds and loads the release library. A later plain
-#                        ./run.sh rebuilds the dev library once. Then three stages side by
-#                        side: the Rust suite under cargo-nextest with RAYON_NUM_THREADS=2
-#                        (lib, integration and doc tests; settings in rust/.config/nextest.toml)
+#                        ./run.sh rebuilds the dev library once. Then four stages side by
+#                        side: the Rust unit tests and the integration tests under cargo-nextest
+#                        with RAYON_NUM_THREADS=2 (settings in rust/.config/nextest.toml)
 #                        and two chains of headless and rendered Godot regressions, each in its
 #                        own throwaway profile; a Godot test that hits a SCRIPT ERROR or runs
 #                        past 300 s is stopped and fails its chain by name (docs/debug.md, Godot
@@ -773,9 +774,9 @@ run_godot_chain() {
 
 # The gate's serial part, in rust/: the Python unit tests, the bench check, then the test build.
 # Every build happens here, one at a time: two crate builds at once need too much memory. Sets
-# lib_test_binary (the library's unit tests, for the fixture generators) and gate_library: the
+# lib_test_binary (the bridge's unit tests, for the fixture generators) and gate_library: the
 # test profile's own cdylib, which the Godot stages load. A dev `cargo build` here would rebuild
-# the crate twice per gate: the dev and test-profile cdylibs share one output, and each build
+# the bridge twice per gate: the dev and test-profile cdylibs share one output, and each build
 # finds the other's profile there (`CODE-27`). Cargo leaves that cdylib in target/debug/deps
 # without copying it to target/debug, so its path comes from cargo's build messages.
 build_gate_targets() {
@@ -810,6 +811,10 @@ build_gate_targets() {
     if ! python3 -m unittest discover -s "$PROJECT_ROOT/tools" -p test_game.py; then
         return 1
     fi
+    # No Rust test file lends to another module (docs/simulation.md, "Crates").
+    if ! python3 -m unittest discover -s "$PROJECT_ROOT/tools" -p test_rust_test_modules.py; then
+        return 1
+    fi
     # A linked crate whose licence cannot be combined with the game's fails here, not at release
     # time (`TOOLS-31`, docs/release.md).
     if ! python3 "$PROJECT_ROOT/tools/ci/third_party_licenses.py" --check "$PROJECT_ROOT/rust"; then
@@ -818,12 +823,14 @@ build_gate_targets() {
     echo "Checking benchmark targets for API drift..."
     # `--bench '*'`, not `--benches`: the latter also checks the library as a bench harness,
     # which the test build compiles anyway.
-    if ! cargo check --bench '*'; then
+    if ! cargo check -p metrum_rise_checks --bench '*'; then
         return 1
     fi
     # Listing the test binaries builds them all. Cargo's own JSON messages come first on stdout,
-    # one per line, then nextest's list.
-    echo "Building Rust tests..."
+    # one per line, then nextest's list. Two builds, because the unit tests turn on the
+    # simulation's `test-support` hooks and cargo gives a feature to everything one command
+    # builds: the integration tests and the library Godot loads are to be what ships.
+    echo "Building Rust unit tests..."
     if ! test_build_json="$(cargo nextest list --list-type binaries-only --message-format json \
         --cargo-message-format json-render-diagnostics)"; then
         echo "Rust test build failed!"
@@ -833,6 +840,12 @@ build_gate_targets() {
         'import json, sys; print(json.loads(sys.stdin.readlines()[-1])["rust-binaries"]["metrum_rise"]["binary-path"])')" || \
         [ ! -x "$lib_test_binary" ]; then
         echo "Error: could not find the library test binary in cargo-nextest's list." >&2
+        return 1
+    fi
+    echo "Building Rust integration tests and the library Godot loads..."
+    if ! test_build_json="$(cargo nextest list -p metrum_rise_checks --list-type binaries-only \
+        --message-format json --cargo-message-format json-render-diagnostics)"; then
+        echo "Rust integration test build failed!"
         return 1
     fi
     if ! gate_library="$(printf '%s\n' "$test_build_json" | python3 -c '
@@ -853,16 +866,12 @@ print(paths.pop())' "$METRUM_LIBRARY_SUFFIX")" || [ ! -f "$gate_library" ]; then
     fi
 }
 
-# Every library and integration test under nextest, then the doc tests, which nextest does not
-# run. Two Rayon workers per test process: at the default size the small test towns spend most
-# of a frame in pool overhead, and no result depends on the pool size.
+# The unit tests, or with `-p metrum_rise_checks` the integration tests, under nextest. No doc
+# comment holds a runnable example. Two Rayon workers per test process: at the default size the
+# small test towns spend most of a frame in pool overhead, and no result depends on the pool size.
 run_rust_test_stage() {
-    local status=0
     cd "$PROJECT_ROOT/rust" || return 1
-    export RAYON_NUM_THREADS=2
-    cargo nextest run || status=1
-    cargo test --doc || status=1
-    return $status
+    RAYON_NUM_THREADS=2 cargo nextest run "$@"
 }
 
 # Starts a test stage in the background. Its output goes to <name>.log in $test_log_dir, its exit
@@ -1889,7 +1898,7 @@ fi
 
 if [ $ROAD_CHUNK_BENCHMARK -eq 1 ]; then
     echo "Running deterministic Rust road-chunk benchmark..."
-    if ! cargo bench --bench road_chunk_benchmark; then
+    if ! cargo bench -p metrum_rise_checks --bench road_chunk_benchmark; then
         echo "Rust road-chunk benchmark failed!"
         exit 1
     fi
@@ -1927,13 +1936,14 @@ if [ $TEST -eq 1 ]; then
         echo "Error: could not create $test_log_dir." >&2
         exit 1
     fi
-    echo "Running the Rust tests and two Godot chains side by side; logs in $test_log_dir"
+    echo "Running the Rust unit tests, the integration tests and two Godot chains side by side; logs in $test_log_dir"
     # Background stages ignore SIGINT in a script, so an interrupt stops them explicitly.
     trap 'trap - INT TERM; echo "Interrupted: stopping the test stages." >&2; kill -TERM 0' INT TERM
     test_stage_pids=()
     test_stage_names=()
     stages_start=$(date +%s)
     start_test_stage rust run_rust_test_stage
+    start_test_stage rust-checks run_rust_test_stage -p metrum_rise_checks
     start_test_stage godot-main run_godot_chain godot_main_chain
     start_test_stage godot-vehicle run_godot_chain godot_vehicle_chain
     # Every stage runs to its end, whatever the others do; the report reads their result files.

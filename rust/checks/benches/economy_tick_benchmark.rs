@@ -12,7 +12,7 @@
 //! state during a run. Criterion warns that the target time is too short; that is intended.
 //! Only the 10k tier runs by default. The 1M build takes minutes in release and hours in a debug
 //! `cargo test --all-targets`, so it runs only on request:
-//! `ECONOMY_TICK_TIERS=10k,1m cargo bench --bench economy_tick_benchmark`.
+//! `ECONOMY_TICK_TIERS=10k,1m cargo bench -p metrum_rise_checks --bench economy_tick_benchmark`.
 
 use criterion::{BenchmarkId, Criterion, SamplingMode, criterion_group, criterion_main};
 use metrum_rise::nodes::sim::core::PopulatedCity;

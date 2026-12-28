@@ -70,7 +70,7 @@ The type vocabulary for current and planned transport modes lives in `simulation
 
 | Surface | Command / coverage | Notes |
 |---------|---------------------|-------|
-| Criterion microbenchmarks | `cd rust && cargo bench` | Runs `rust/benches/agent_benchmark.rs`. |
+| Criterion microbenchmarks | `cd rust && cargo bench -p metrum_rise_checks` | Runs `rust/checks/benches/agent_benchmark.rs`. |
 | Pure road movement | `AgentSystem::tick/on_road/*` | Measures pre-pathed `TRANSIT_NETWORK` throughput. |
 | Idle SoA scan cost | `AgentSystem::tick/idle_scaling/*` | Measures idle/no-trip scan overhead. |
 | Access egress | `AgentSystem::tick_access/access_egress_car/*` | Measures the live `ACCESS_EGRESS` car path using a real entrance cache and lane handoff. |
@@ -172,7 +172,7 @@ Benchmark-history rule:
 
 ## Runtime Boundary Note
 
-Godot is a rendering, input, and editor bridge. Authoritative simulation state and gameplay decisions live in Rust. This file intentionally does not maintain an exhaustive script-to-`SimulationNode` inventory; that API changes too quickly for a hand-written reference. Use `rust/src/nodes/simulation_node.rs` and `rg "simulation_node\.|sim\." godot/scripts` when auditing current bridge calls.
+Godot is a rendering, input, and editor bridge. Authoritative simulation state and gameplay decisions live in Rust. This file intentionally does not maintain an exhaustive script-to-`SimulationNode` inventory; that API changes too quickly for a hand-written reference. Use `rust/game/src/nodes/simulation_node.rs` and `rg "simulation_node\.|sim\." godot/scripts` when auditing current bridge calls.
 
 ## Debug Launch Reference
 
