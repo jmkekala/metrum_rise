@@ -519,7 +519,7 @@ impl AssetAuthoringFiles {
     }
 
     /// The note an export of `document` leaves on the steps before its main entrance
-    /// (`RENDER-141`): why they were not measured or cannot be walked, empty when there is nothing
+    /// (`RENDER-149`): why they were not measured or cannot be walked, empty when there is nothing
     /// to say. Measures as the export does.
     #[func]
     pub fn door_steps_note(document: GString) -> GString {

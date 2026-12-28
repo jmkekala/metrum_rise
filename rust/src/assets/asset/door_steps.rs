@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The steps before a door as the manifest keeps them (`RENDER-141`): `steps = [[distance_m,
+//! The steps before a door as the manifest keeps them (`RENDER-149`): `steps = [[distance_m,
 //! height_m], ...]` on an entrance anchor, the height of the walked surface at growing distances
 //! from the door, straight between the points, the ground from the last one on. Measured from the
 //! model by [`crate::assets::authoring::door_steps`]; only where a person is drawn reads it.

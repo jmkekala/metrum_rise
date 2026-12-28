@@ -948,7 +948,7 @@ recipe's plot on the five sample parcels of `metrum-asset plot`, drawn on the mo
 call made once a document edit. An asset that still carries an authored site is offered "Drop the
 authored site", one undoable edit. A new house, shop or factory opens on the page.
 
-### Steps before a door (`RENDER-141`)
+### Steps before a door (`RENDER-149`)
 
 The steps before a door are part of the building's model, and the game's ground does not know
 them. The main entrance's anchor states them:
@@ -987,7 +987,7 @@ writes it into one asset or a whole pack, touching only the files whose steps ch
 - Only the main entrance is measured. The game's walkers use no other door: a dwelling's own
   entrance and a service door only shape the generated plot's paths.
 
-A game made before `RENDER-141` refuses an asset with the key, as it does any key it does not know.
+A game made before `RENDER-149` refuses an asset with the key, as it does any key it does not know.
 
 ### Asset command-line tool (`TOOLS-52`)
 

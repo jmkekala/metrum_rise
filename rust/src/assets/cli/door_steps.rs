@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `door-steps` (`RENDER-141`): what the export's measuring finds before a building's main
+//! `door-steps` (`RENDER-149`): what the export's measuring finds before a building's main
 //! entrance, for one asset or every building of a pack, and with `--write` the export written.
 //! The measurement is `authoring::door_steps`; this only asks and says. O(the models' triangles).
 

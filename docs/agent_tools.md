@@ -27,7 +27,7 @@ saves: work on copies.
 | An asset's generated plot on five sample parcels, as the game lays it out (`PARCEL-13`) | `metrum-asset plot` |
 | Two pack copies' checks side by side (before and after an edit), with each asset's ways | `tools/game.py compare asset-check A B --tag T [--pair OLD=NEW]` |
 | A turned model and its entrance; an asset's upgrade family | `metrum-asset part PART --yaw DEG --carry main`; `metrum-asset asset-set FAMILY` |
-| The steps before a building's door, measured from its model (`RENDER-141`) | `metrum-asset door-steps ASSET\|PACK [--write]` |
+| The steps before a building's door, measured from its model (`RENDER-149`) | `metrum-asset door-steps ASSET\|PACK [--write]` |
 | A pack's version | `metrum-asset pack-version PACK [VERSION\|major\|minor\|patch]` |
 | A fence piece or a back-yard prop drafted from its model's facts into a pack (`PARCEL-13`) | `metrum-asset line-draft PACK MODEL...`; `metrum-asset yard-draft PACK MODEL... [--front] [--use SET:SLOT]...` |
 | Every asset's grade sweep on two pack copies, the cells the new one refuses | `tools/game.py compare place A B --tag T [--pair OLD=NEW]` |

@@ -76,7 +76,7 @@ pub struct AnchorParams {
     /// Retired (`PARCEL-12`): accepted when a document still holds it, never written.
     #[serde(default)]
     pub street: Option<serde_json::Value>,
-    /// The steps before an entrance (`RENDER-141`): what the document held is replaced by the
+    /// The steps before an entrance (`RENDER-149`): what the document held is replaced by the
     /// measurement at every export (`assets::authoring::door_steps`).
     #[serde(default)]
     pub steps: Vec<[f32; 2]>,

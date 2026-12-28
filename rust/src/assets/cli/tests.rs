@@ -955,7 +955,7 @@ fn check_counts_and_refuses_a_pile_bed() {
     assert!(report.contains("only a building whose economy profile harvests forest"), "{report}");
 }
 
-// `RENDER-141`: a 20 x 10 x 6 m block with a landing 0.3 m high and one step 0.15 m high before a
+// `RENDER-149`: a 20 x 10 x 6 m block with a landing 0.3 m high and one step 0.15 m high before a
 // door in the middle of its front, asset-local z 0 at the wall.
 const STEPPED: [[f32; 6]; 3] = [
     [-10.0, 0.0, -5.0, 10.0, 6.0, 5.0],

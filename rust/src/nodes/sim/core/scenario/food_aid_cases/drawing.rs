@@ -284,7 +284,7 @@ fn nobody_jumps_on_the_way_to_the_line_in_it_or_from_it() {
     assert!(closest > 0.5, "{closest} m between two who stand");
 }
 
-// The churchyard with steps before its door (`RENDER-141`): 0.6 m high for a metre, then a flight
+// The churchyard with steps before its door (`RENDER-149`): 0.6 m high for a metre, then a flight
 // to the ground 2.4 m out.
 const STEPS: [[f32; 2]; 3] = [[0.0, 0.6], [1.0, 0.6], [2.4, 0.0]];
 

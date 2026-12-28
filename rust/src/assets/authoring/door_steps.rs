@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The steps before a building's main entrance, measured from its model (`RENDER-141`,
+//! The steps before a building's main entrance, measured from its model (`RENDER-149`,
 //! docs/asset_editor.md "Steps before a door"). The one measurement behind the asset editor's
 //! export, the model draft (which publishes through that export) and `metrum-asset`: the same
 //! parts and door give the same value from each, and nobody types it.

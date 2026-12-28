@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! How high a person off the lanes stands (`RENDER-141`): on the ground the game knows, or on the
+//! How high a person off the lanes stands (`RENDER-149`): on the ground the game knows, or on the
 //! steps of the building's model before the door it leaves, enters or waits at. Drawing only: the
 //! simulation's walkers stay on the ground.
 

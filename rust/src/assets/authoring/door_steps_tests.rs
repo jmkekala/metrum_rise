@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The steps before a door on small made-up models: boxes before a door at `[0, 0]`, the way out
-//! along `+z` (`RENDER-141`).
+//! along `+z` (`RENDER-149`).
 
 use super::*;
 use crate::assets::asset::door_steps::height_at;
