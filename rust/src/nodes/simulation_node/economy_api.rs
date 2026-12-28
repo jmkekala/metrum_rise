@@ -113,14 +113,17 @@ impl SimulationNode {
     /// Returns the population page's figures: the housed residents by group (`children`,
     /// `adults`, `elders`), their `mean_age` in years, and the last closed day's `born`, `died`,
     /// `arrived`, `departed`, `came_of_age` and `retired`; of the `died`, those with a grave in the
-    /// city (`buried_in_city`) and the others (`buried_outside`). O(residents + cemeteries), for a
-    /// visible page only.
+    /// city (`buried_in_city`) and the others (`buried_outside`); and the housed `households`, with
+    /// those `on_food_aid` (`ECON-62`). O(residents + cemeteries), for a visible page only.
     #[func]
     pub fn get_population_overview(&self) -> VarDictionary {
         let core = self.lock_core();
-        let population =
-            core.households
-                .population_overview(&core.agents, &core.allocator, core.time.day_index);
+        let population = core.households.population_overview(
+            &core.agents,
+            &core.allocator,
+            core.time.day_index,
+            core.fiscal_policy.food_aid_days,
+        );
         let yesterday = &core.households.last_day_totals;
         let in_city = core.households.graveyards.buried_yesterday(core.time.day_index);
         vdict! {
@@ -136,6 +139,8 @@ impl SimulationNode {
             "departed": yesterday.departed as i64,
             "came_of_age": yesterday.came_of_age as i64,
             "retired": yesterday.retired as i64,
+            "households": i64::from(population.households),
+            "on_food_aid": i64::from(population.on_food_aid),
         }
     }
 

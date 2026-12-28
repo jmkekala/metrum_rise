@@ -1657,6 +1657,24 @@ line in front of the church and are served one family after another.
   hand-out loses the basket as it loses any purchase: at the end of the time a way home may take.
 - **Counts.** The day totals hold what was paid, the families and people served, and the asks of
   families in need that were not served, by cause (an ask an hour, not a family).
+- **What the player reads** (round AID-3; `households/food_aid_card.rs`, read when a window asks).
+  There is no notice and no warning.
+  - *The church's card* (`get_building_info_at`): "In line: 14, on the way: 6", where on the way is
+    every family with a basket reserved and nobody in line yet, one about to leave home included;
+    "Served today: 52 households", the day total, which is kept for the city and not by church, so
+    with several churches it reads "Served today, all churches"; and "Open 10:00 to 16:00, 5 of 5
+    workers", the hours being the profile's. In place of the hours stands the first of these that
+    applies: "Closed by policy" (slider at 0), "Closed: no workers", "Stopped: the city has no
+    money", "The shops have no food" (no grocery of the city has any on its shelf). A building
+    without the service, or one out of use, shows none of it.
+  - *Who is on food aid* (`Household::is_on_food_aid`), one rule for a home and the city: a family
+    bound for a church now, or whose last basket is of today or of the slider's days less one before
+    it, the days the basket is for (3 days: the day it was served and the two after). With the slider
+    at 0 only those still bound count.
+  - *A home's card*: "Food aid: Last on day 41", or "First basket on the way"; a house of several
+    households "Food aid: 3 of 12 households"; nothing when none is.
+  - *The population page*: "On food aid: 43 households (1.8%)" of the housed households, counted in
+    the page's own pass over the residents.
 
 Cost: nothing runs on a tick. A restock plan opens the service once a batch, O(cemeteries), and a
 family short of money tests the churches nearest first, O(churches x members), with one trip estimate
@@ -1665,7 +1683,9 @@ of the departure alone. A departure
 adds one trip estimate, a check of a shopper is O(1) and a hand-out adds one route-cost query. A
 line has one pending event (`TripEvent::AidServe`), at the next turn, and none while nobody waits;
 a turn is O(1), leaving the line in the middle O(line). Without a staffed church, or with the slider
-at 0, no family asks and no event is ever armed.
+at 0, no family asks and no event is ever armed. A church's card costs O(cemeteries) and the buildings
+up to the first grocery with food, on opening it and once a game hour; a home's nothing beyond the
+pass that finds its households.
 
 ### Schools (`ECON-78`)
 

@@ -118,11 +118,15 @@ func _run() -> void:
 	_check_food_aid(overview)
 	var population: Control = overview._build_population_tab()
 	overview._show_population({"children": 25, "adults": 50, "elders": 25, "mean_age": 41.2,
-		"born": 1, "died": 1250, "buried_in_city": 1180, "buried_outside": 70, "arrived": 3, "departed": 4, "came_of_age": 5, "retired": 6})
+		"born": 1, "died": 1250, "buried_in_city": 1180, "buried_outside": 70, "arrived": 3, "departed": 4, "came_of_age": 5, "retired": 6,
+		"households": 2389, "on_food_aid": 43})
 	var shown := _label_texts(population)
-	for text in ["25  25%", "50  50%", "41.2", "Born", "1", "Deaths yesterday", "1,250 (in the city 1,180, outside 70)", "Arrived", "3", "Departed", "4", "Came of age", "5", "Retired", "6"]:
+	for text in ["25  25%", "50  50%", "41.2", "Born", "1", "Deaths yesterday", "1,250 (in the city 1,180, outside 70)", "Arrived", "3", "Departed", "4", "Came of age", "5", "Retired", "6", "On food aid", "43 households (1.8%)"]:
 		_expect(shown.has(text), "The population page shows %s: %s" % [text, shown])
 	population.free()
+	var bridge := SimulationNode.new()
+	_expect(bridge.get_population_overview().has_all(["households", "on_food_aid"]), "The page reads the bridge's keys")
+	bridge.free()
 	overview.free()
 	var inspector := BuildingInspector.new()
 	_expect(inspector._quantity(750.0, "kg") == "750 kg", "Small deposits display kilograms")

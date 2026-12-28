@@ -495,8 +495,9 @@ func _refresh_resident_tabs() -> void:
 	elif page == _education_tab and simulation_node.has_method("get_education_overview"):
 		_show_education(simulation_node.get_education_overview())
 
-# Three bars of the residents by age group with count and share, their mean age, and the six
-# counts of the last closed day, the deaths with where the dead were buried.
+# Three bars of the residents by age group with count and share, their mean age, the households on
+# food aid with their share, and the six counts of the last closed day, the deaths with where the
+# dead were buried.
 func _show_population(population: Dictionary) -> void:
 	var counts: Array[int] = []
 	for group in ["children", "adults", "elders"]:
@@ -509,6 +510,11 @@ func _show_population(population: Dictionary) -> void:
 		_add_metric(_population_groups, labels[i], "%s  %s" % [UIStyle.thousands(counts[i]), _percent(share)])
 		_population_groups.add_child(Card.meter([[share, Card.AGE_COLORS[i]]], 8))
 	_add_metric(_population_groups, "Mean age", "%.1f" % float(population.get("mean_age", 0.0)))
+	# A tenth of a percent: a well-run city has few of them.
+	var aided := int(population.get("on_food_aid", 0))
+	_add_metric(_population_groups, "On food aid", "%s %s (%.1f%%)" % [UIStyle.thousands(aided),
+		"household" if aided == 1 else "households",
+		100.0 * aided / maxi(int(population.get("households", 0)), 1)])
 
 	_clear(_population_changes)
 	_add_metric(_population_changes, "Born", UIStyle.thousands(int(population.get("born", 0))))

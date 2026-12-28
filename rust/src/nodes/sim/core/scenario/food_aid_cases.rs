@@ -26,8 +26,8 @@ use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 use crate::simulation::economy::households::{
-    Household, REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE,
-    household_reserve_days,
+    FoodAidCard, FoodAidState, Household, REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE,
+    household_is_housed, household_reserve_days,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -1310,6 +1310,112 @@ fn waiting_town() -> (GrowthScenario, Baskets, usize) {
     assert!(line.len() >= 3, "{line:?}");
     assert_eq!(baskets.families(), 0, "nobody is served before the opening");
     (town, baskets, church)
+}
+
+// The card of `building` as its inspector asks for it.
+fn card(core: &SimCore, building: usize) -> Option<FoodAidCard> {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let days = core.fiscal_policy.food_aid_days;
+    core.households.food_aid_card(building, &core.allocator, &catalog, days, core.treasury.balance)
+}
+
+// What the windows say is what the town does: a church's line, those on their way and the day's
+// households, with the first reason that stops the hand-out; and the page counts the housed
+// households bound for a church or with a basket of the slider's last days.
+#[test]
+fn the_windows_show_the_line_the_day_and_why_a_church_hands_nothing_out() {
+    let (mut town, mut baskets, church) = waiting_town();
+    let page_agrees = |core: &SimCore| {
+        let (day, days) = (core.time.day_index, core.fiscal_policy.food_aid_days);
+        let page = core.households.population_overview(&core.agents, &core.allocator, day, days);
+        let housed: Vec<_> = (core.households.households.iter())
+            .filter(|family| household_is_housed(family, &core.allocator))
+            .collect();
+        let aided = housed.iter().filter(|family| {
+            let aid = &family.food_aid;
+            aid.church != usize::MAX || aid.last_day.is_some_and(|last| last + days > day)
+        });
+        let aided = aided.count() as u32;
+        assert_eq!((page.households, page.on_food_aid), (housed.len() as u32, aided), "day {day}");
+        aided
+    };
+    assert!(page_agrees(&town.core) >= 3);
+    let core = &town.core;
+    let bound = |in_line| {
+        let families = core.households.households.iter();
+        let here = families.filter(|family| family.food_aid.church == church);
+        here.filter(|family| family.food_aid.in_line == in_line).count() as u32
+    };
+    let (opens, closes) = church_hours();
+    let open = FoodAidCard {
+        in_line: bound(true),
+        on_way: bound(false),
+        served_today: 0,
+        churches: 2,
+        open_minute: opens,
+        close_minute: closes,
+        state: FoodAidState::Open,
+    };
+    assert!(open.in_line >= 3);
+    assert_eq!(card(core, church), Some(open));
+    let home = core.households.households[0].home_building_id;
+    assert_eq!(card(core, home), None, "a home has no such service");
+
+    // The causes one on top of another, the least first: each hides those before it.
+    let core = &mut town.core;
+    let says = |core: &SimCore, state| assert_eq!(card(core, church), Some(FoodAidCard { state, ..open }));
+    let supplies = load_runtime_economy_catalog().unwrap().resource_runtime_id_for_id(SUPPLIES).unwrap();
+    let shelves: Vec<f32> =
+        core.allocator.buildings.iter().map(|store| store.inventory_units(supplies)).collect();
+    for store in &mut core.allocator.buildings {
+        store.add_inventory_units(supplies, -store.inventory_units(supplies));
+    }
+    says(core, FoodAidState::NoFood);
+    let balance = std::mem::replace(&mut core.treasury.balance, 0.0);
+    says(core, FoodAidState::NoMoney);
+    let crew = std::mem::replace(&mut core.allocator.buildings[church].worker_count, 0);
+    says(core, FoodAidState::NoWorkers);
+    assert!(core.fiscal_policy.set_value("food_aid_days", 0.0));
+    says(core, FoodAidState::ClosedByPolicy);
+    core.allocator.buildings[church].is_deserted = true;
+    assert_eq!(card(core, church), None, "a deserted church says only that");
+    core.allocator.buildings[church].is_deserted = false;
+    core.allocator.buildings[church].worker_count = crew;
+    core.treasury.balance = balance;
+    for (store, units) in core.allocator.buildings.iter_mut().zip(shelves) {
+        store.add_inventory_units(supplies, units);
+    }
+    assert!(core.fiscal_policy.set_value("food_aid_days", 3.0));
+    says(core, FoodAidState::Open);
+
+    while core.time.minute_of_day < 13 * 60 {
+        baskets.step(core);
+    }
+    assert!(baskets.families() >= 3);
+    assert_eq!(card(core, church).unwrap().served_today, baskets.families());
+    for _ in 0..4 {
+        baskets.until_midnight(core);
+        assert_eq!(card(core, church).unwrap().served_today, 0, "a new day");
+        page_agrees(core);
+    }
+    a_basket_counts_for_its_days(core.households.households[0].clone());
+}
+
+// Who counts as on food aid: the days the basket is for, from the day it was handed out, or a
+// shopper bound for a church; a slider at 0 leaves only the latter.
+fn a_basket_counts_for_its_days(mut family: Household) {
+    family.food_aid = Default::default();
+    let counted = |family: &Household, days| {
+        (41..46).filter(|&day| family.is_on_food_aid(day, days)).collect::<Vec<_>>()
+    };
+    assert!(counted(&family, 3).is_empty(), "never served");
+    family.food_aid.last_day = Some(41);
+    assert_eq!(counted(&family, 3), [41, 42, 43]);
+    assert_eq!(counted(&family, 1), [41]);
+    assert!(counted(&family, 0).is_empty());
+    family.food_aid = Default::default();
+    family.food_aid.church = 7;
+    assert_eq!(counted(&family, 0).len(), 5, "on its way");
 }
 
 // People in line whose service ends, by the slider or with the last worker, leave within the hour,

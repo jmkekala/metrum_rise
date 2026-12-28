@@ -191,7 +191,8 @@ impl HouseholdSystem {
         EducationOverview {
             schools,
             universities,
-            population: self.population_overview(agents, allocator, day),
+            // The page shows no food aid.
+            population: self.population_overview(agents, allocator, day, 0),
         }
     }
 }

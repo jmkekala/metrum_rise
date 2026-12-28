@@ -15,6 +15,7 @@ mod electricity;
 mod employment;
 mod enrolment;
 pub(crate) mod food_aid;
+mod food_aid_card;
 mod food_aid_count;
 pub(crate) mod food_aid_line;
 mod home_level;
@@ -46,6 +47,8 @@ pub(crate) use data::{
     DailyPowerSettlementSummary, HouseholdBuildingUndo, PendingHouseholdArrivals,
 };
 pub use data::{Household, HouseholdSystem};
+#[cfg(test)]
+pub(crate) use food_aid_card::{FoodAidCard, FoodAidState};
 pub(crate) use destinations::{
     DestinationRoll, SavedDestination, SavedDestinationRoll, SavedDestinationSweep,
 };

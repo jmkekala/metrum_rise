@@ -256,6 +256,7 @@ func _populate(entry: Dictionary, info: Dictionary) -> void:
 	# A site being built holds nobody and nothing yet.
 	if not info.get("under_construction", false) or _residents(info) + int(info.get("worker_count", 0)) > 0:
 		_add_service(card, info)
+		_add_food_aid(card, info)
 		_add_people(card, info)
 		_add_goods(card, info)
 		_add_utility(card, info)
@@ -350,6 +351,26 @@ func _add_service(card: Card, info: Dictionary) -> void:
 		card.row("Students" if info.get("is_university", false) else "Pupils", UIStyle.thousands(pupils),
 			Card.meter(float(pupils) / maxi(places, 1)), "of %s places" % UIStyle.thousands(places))
 
+# A church's food aid: its line, the households served today, and its hours and crew or, in their
+# place, why it hands nothing out.
+func _add_food_aid(card: Card, info: Dictionary) -> void:
+	if not info.has("food_aid_state"):
+		return
+	var state: String = {
+		"closed_by_policy": "Closed by policy",
+		"no_workers": "Closed: no workers",
+		"no_money": "Stopped: the city has no money",
+		"no_food": "The shops have no food",
+	}.get(info["food_aid_state"], "Open %s to %s, %d of %d workers" % [
+		_time(int(info["food_aid_open_minute"])), _time(int(info["food_aid_close_minute"])),
+		int(info.get("worker_count", 0)), int(info.get("worker_capacity", 0))])
+	# The day's count is the city's, so it says so where there are several churches.
+	card.row("Food aid", "In line: %s, on the way: %s" % [
+		UIStyle.thousands(int(info["food_aid_in_line"])), UIStyle.thousands(int(info["food_aid_on_way"]))],
+		null, "", "", Card.Tone.PLAIN, "Served today%s: %s\n%s" % [
+			", all churches" if int(info["food_aid_churches"]) > 1 else "",
+			_households(int(info["food_aid_served_today"])), state])
+
 # The households' members by age, oldest first, a line each; Rust lists the first twelve.
 func _household_ages(info: Dictionary) -> String:
 	var lines: PackedStringArray = []
@@ -413,6 +434,7 @@ func _add_goods(card: Card, info: Dictionary) -> void:
 			Card.shelf("household_supplies", days, Card.SHELF_DAYS),
 			_quantity(float(info.get("household_stock_total", 0.0)), "kg"), "",
 			Card.Tone.WARN if days < HOME_LOW_DAYS and not dead else Card.Tone.PLAIN, _shopping_note(info))
+		_add_home_food_aid(card, info)
 	var inputs := []
 	var others := []
 	for item: Dictionary in info.get("inventory", []):
@@ -437,6 +459,18 @@ func _add_goods(card: Card, info: Dictionary) -> void:
 	for item: Dictionary in others:
 		card.line(_resource_label(str(item.get("name", "?"))),
 			_quantity(float(item.get("amount", 0.0)), str(item.get("unit", ""))))
+
+# A home whose household is on food aid says when it last got a basket, one of several how many are.
+func _add_home_food_aid(card: Card, info: Dictionary) -> void:
+	var aided := int(info.get("households_on_food_aid", 0))
+	if aided <= 0:
+		return
+	var households := int(info.get("household_count", 0))
+	var last := int(info.get("food_aid_last_day", -1))
+	if households > 1:
+		card.line("Food aid", "%d of %d households" % [aided, households])
+	else:
+		card.line("Food aid", "Last on day %d" % last if last >= 0 else "First basket on the way")
 
 # What the households are doing about their food, and the worst off of several.
 func _shopping_note(info: Dictionary) -> String:
@@ -596,6 +630,13 @@ func _days(days: float) -> String:
 		return "%d %s" % [hours, "hour" if hours == 1 else "hours"]
 	var text := str(roundi(days)) if days >= 9.95 else _short(days)
 	return "%s %s" % [text, "day" if text == "1" else "days"]
+
+# A minute of the day as the clock shows it.
+func _time(minute: int) -> String:
+	return "%02d:%02d" % [minute / 60, minute % 60]
+
+func _households(count: int) -> String:
+	return "%s %s" % [UIStyle.thousands(count), "household" if count == 1 else "households"]
 
 func _area(square_metres: float) -> String:
 	return "%s m²" % UIStyle.thousands(roundi(maxf(square_metres, 0.0)))
