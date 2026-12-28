@@ -694,7 +694,7 @@ mod tests {
     #[test]
     fn every_turning_circle_refusal_has_its_words() {
         const SOURCES: [&str; 2] = [
-            include_str!("../../../simulation/network/turning_circles.rs"),
+            include_str!("../../../../../sim/src/simulation/network/turning_circles.rs"),
             include_str!("../turning_circles.rs"),
         ];
         let keys: std::collections::BTreeSet<&str> = SOURCES
