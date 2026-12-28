@@ -136,31 +136,31 @@ pub const VARIANT_COUNTS: [u8; 4] =
 pub const SEED_VARIANT_COUNTS: [u8; 4] = [12, 12, 6, 6];
 
 /// The grey alder's first broadleaf variant: one variant per model, up to the rowan's.
-pub(crate) const ALDER_FIRST_VARIANT: u8 = SEED_VARIANT_COUNTS[1];
+pub const ALDER_FIRST_VARIANT: u8 = SEED_VARIANT_COUNTS[1];
 
 /// The rowan's first broadleaf variant: the many-stemmed yard tree, the single stem of a forest
 /// edge and the young tree.
-pub(crate) const ROWAN_FIRST_VARIANT: u8 = ALDER_FIRST_VARIANT + 3;
+pub const ROWAN_FIRST_VARIANT: u8 = ALDER_FIRST_VARIANT + 3;
 
 /// The standing dead tree's first broadleaf variant: a dead spruce with its twigs on, a stem
 /// snapped low and an old bare pine.
-pub(crate) const SNAG_FIRST_VARIANT: u8 = ROWAN_FIRST_VARIANT + 3;
+pub const SNAG_FIRST_VARIANT: u8 = ROWAN_FIRST_VARIANT + 3;
 
 /// The first rock variant that is a stump: a sawn one, a grey one and a rotten, mossed one.
-pub(crate) const STUMP_FIRST_VARIANT: u8 = SEED_VARIANT_COUNTS[3];
+pub const STUMP_FIRST_VARIANT: u8 = SEED_VARIANT_COUNTS[3];
 
 /// The first rock variant that is a fallen trunk, lying along its yaw: an uprooted spruce, a
 /// mossed old trunk and a short piece.
-pub(crate) const TRUNK_FIRST_VARIANT: u8 = STUMP_FIRST_VARIANT + 3;
+pub const TRUNK_FIRST_VARIANT: u8 = STUMP_FIRST_VARIANT + 3;
 
 /// Whether a biased pin names a stump or a fallen trunk.
-pub(crate) fn is_dead_wood(species: u8, variant: u8) -> bool {
+pub fn is_dead_wood(species: u8, variant: u8) -> bool {
     species == 3 && variant & !FIXED_LOOK > STUMP_FIRST_VARIANT
 }
 
 /// Whether a biased pin names a fallen trunk, whose record carries the ground's rise a metre
 /// along it instead of a scale.
-pub(crate) fn is_fallen_trunk(species: u8, variant: u8) -> bool {
+pub fn is_fallen_trunk(species: u8, variant: u8) -> bool {
     species == 3 && variant & !FIXED_LOOK > TRUNK_FIRST_VARIANT
 }
 
@@ -183,7 +183,7 @@ pub fn garden_variant(name: &str) -> Option<(u8, &'static GardenMember)> {
 
 /// The tree kind represented by one canopy mesh variant.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum CanopyKind {
+pub enum CanopyKind {
     /// Scots pine, including the young form.
     Pine,
     /// Norway spruce.
@@ -221,12 +221,12 @@ const NAMED_MODEL_HEIGHTS_M: [(CanopyKind, [f32; 3]); 3] = [
 ];
 
 /// Resolves a zero-based canopy variant to its full-level mesh height using `TreeSpecies.canopy_model`'s ordering.
-pub(crate) fn canopy_model_height_m(species: usize, variant: usize) -> Option<f32> {
+pub fn canopy_model_height_m(species: usize, variant: usize) -> Option<f32> {
     canopy_model(species, variant).map(|(_, height)| height)
 }
 
 /// Resolves a zero-based canopy variant to its kind and full-level mesh height.
-pub(crate) fn canopy_model(species: usize, variant: usize) -> Option<(CanopyKind, f32)> {
+pub fn canopy_model(species: usize, variant: usize) -> Option<(CanopyKind, f32)> {
     let forms = CANOPY_MODEL_HEIGHTS_M.get(species)?;
     if variant >= usize::from(VARIANT_COUNTS[species]) {
         return None;
@@ -285,7 +285,7 @@ fn cell_block(cell: VegetationCell) -> (VegetationLayer, i32, i32) {
 /// A cell that the generator still owns has no entry at all, so the journal stores an
 /// `Option` of this and a `None` costs no heap allocation.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct CellEdit {
+pub struct CellEdit {
     generated_removed: bool,
     added: Vec<AuthoredPlant>,
 }
@@ -311,7 +311,7 @@ pub struct VegetationEdits {
     yard_planting: BTreeMap<(u64, u32), Vec<(VegetationCell, AuthoredPlant)>>,
     /// Authored plants the load that made this store left out ([`retired_ground_form`]). Runtime
     /// only: the player is told once.
-    pub(crate) retired_on_load: usize,
+    pub retired_on_load: usize,
 }
 
 impl VegetationEdits {
@@ -322,13 +322,13 @@ impl VegetationEdits {
 
     /// Every patch revision that is not zero, as (packed key, generation), in no fixed order.
     /// `O(edited patches)`.
-    pub(crate) fn patch_generations(&self) -> impl Iterator<Item = (i64, u64)> + '_ {
+    pub fn patch_generations(&self) -> impl Iterator<Item = (i64, u64)> + '_ {
         self.patch_generations.iter().map(|(&key, &generation)| (key, generation))
     }
 
     /// The part of each patch revision that biome strokes made, as (packed key, count), for the
     /// patches a stroke reached. `O(stroked patches)`.
-    pub(crate) fn biome_patch_generations(&self) -> impl Iterator<Item = (i64, u64)> + '_ {
+    pub fn biome_patch_generations(&self) -> impl Iterator<Item = (i64, u64)> + '_ {
         self.biome_patch_generations
             .iter()
             .map(|(&key, &count)| (key, count))
@@ -343,7 +343,7 @@ impl VegetationEdits {
     ///
     /// A false answer lets a query skip the per-cell lookups entirely, which is the whole
     /// per-cell cost of the untouched patches that make up nearly every query.
-    pub(crate) fn any_in_cell_range(
+    pub fn any_in_cell_range(
         &self,
         layer: VegetationLayer,
         x: (i32, i32),
@@ -362,7 +362,7 @@ impl VegetationEdits {
     /// those ranges [`Self::cell`] and [`Self::any_in_cell_range`] answer as here
     /// (`RENDER-32-D`, the vegetation snapshot). No revisions, epoch or yard bookkeeping.
     /// `O(blocks in the ranges + 256 lookups per edited block)`.
-    pub(crate) fn window(&self, ranges: [CellRange; 2]) -> Self {
+    pub fn window(&self, ranges: [CellRange; 2]) -> Self {
         let mut window = Self::default();
         if self.cells.is_empty() {
             return window;
@@ -390,21 +390,21 @@ impl VegetationEdits {
     }
 
     /// Borrows a cell delta with one expected O(1) lookup, without allocating.
-    pub(crate) fn cell(&self, cell: VegetationCell) -> (bool, &[AuthoredPlant]) {
+    pub fn cell(&self, cell: VegetationCell) -> (bool, &[AuthoredPlant]) {
         self.cells.get(&cell).map_or((false, &[]), |edit| {
             (edit.generated_removed, edit.added.as_slice())
         })
     }
 
     /// Reserves batch capacity before committing edits and touched patch revisions.
-    pub(crate) fn reserve(&mut self, cells: usize, patches: usize) {
+    pub fn reserve(&mut self, cells: usize, patches: usize) {
         self.cells.reserve(cells);
         self.blocks.reserve(cells);
         self.patch_generations.reserve(patches);
     }
 
     /// Advances one vegetation revision without changing any terrain payload.
-    pub(crate) fn bump_patch(&mut self, key: i64) {
+    pub fn bump_patch(&mut self, key: i64) {
         let generation = self.patch_generations.entry(key).or_default();
         *generation = generation.wrapping_add(1);
         self.epoch = self.epoch.wrapping_add(1);
@@ -412,14 +412,14 @@ impl VegetationEdits {
 
     /// [`Self::bump_patch`] for a biome stroke or its undo, counted apart as well, so a reader
     /// that follows the biome map's generations can leave these out.
-    pub(crate) fn bump_patch_for_biome(&mut self, key: i64) {
+    pub fn bump_patch_for_biome(&mut self, key: i64) {
         self.bump_patch(key);
         let count = self.biome_patch_generations.entry(key).or_default();
         *count = count.wrapping_add(1);
     }
 
     /// Sets a generated-cell tombstone, pruning a restored cell with no additions.
-    pub(crate) fn set_removed(&mut self, cell: VegetationCell, removed: bool) {
+    pub fn set_removed(&mut self, cell: VegetationCell, removed: bool) {
         if removed {
             self.cells.entry(cell).or_default().generated_removed = true;
             self.blocks.insert(cell_block(cell));
@@ -434,13 +434,13 @@ impl VegetationEdits {
     // Persistent allocation happens only when committing an actual authored edit, never
     // while evaluating generator cells. The mandatory per-cell Vec retains insertion order.
     /// Commits one validated authored placement in its owning cell, preserving order.
-    pub(crate) fn add(&mut self, cell: VegetationCell, plant: AuthoredPlant) {
+    pub fn add(&mut self, cell: VegetationCell, plant: AuthoredPlant) {
         self.cells.entry(cell).or_default().added.push(plant);
         self.blocks.insert(cell_block(cell));
     }
 
     /// Removes matching authored plants and advances the patch keys returned by the predicate.
-    pub(crate) fn remove_added(
+    pub fn remove_added(
         &mut self,
         cell: VegetationCell,
         mut remove: impl FnMut(&AuthoredPlant) -> Option<i64>,
@@ -467,7 +467,7 @@ impl VegetationEdits {
     }
 
     /// Clones one cell's whole delta so an edit can be reversed, or `None` when untouched.
-    pub(crate) fn snapshot_cell(&self, cell: VegetationCell) -> Option<CellEdit> {
+    pub fn snapshot_cell(&self, cell: VegetationCell) -> Option<CellEdit> {
         self.cells
             .get(&cell)
             .filter(|edit| edit.generated_removed || !edit.added.is_empty())
@@ -478,7 +478,7 @@ impl VegetationEdits {
     ///
     /// The block index is a conservative superset and is never pruned, so a restore that
     /// empties a cell leaves its block entry standing exactly as a removal does.
-    pub(crate) fn restore_cell(&mut self, cell: VegetationCell, prior: Option<CellEdit>) {
+    pub fn restore_cell(&mut self, cell: VegetationCell, prior: Option<CellEdit>) {
         match prior {
             Some(edit) => {
                 self.cells.insert(cell, edit);
@@ -491,7 +491,7 @@ impl VegetationEdits {
     }
 
     /// Records the hedge modules a building's yard laid, under its yard's key (`YardKey`).
-    pub(crate) fn record_yard_hedge(
+    pub fn record_yard_hedge(
         &mut self,
         key: (u64, u32),
         modules: Vec<(VegetationCell, AuthoredPlant)>,
@@ -502,7 +502,7 @@ impl VegetationEdits {
     }
 
     /// Forgets a yard's record and returns the modules it laid. O(log Y) in recorded yards.
-    pub(crate) fn take_yard_hedge(
+    pub fn take_yard_hedge(
         &mut self,
         key: (u64, u32),
     ) -> Option<Vec<(VegetationCell, AuthoredPlant)>> {
@@ -510,7 +510,7 @@ impl VegetationEdits {
     }
 
     /// Every yard record in key order, for saving.
-    pub(crate) fn yard_hedges(
+    pub fn yard_hedges(
         &self,
     ) -> impl Iterator<Item = (&(u64, u32), &Vec<(VegetationCell, AuthoredPlant)>)> {
         self.yard_hedges.iter()
@@ -518,7 +518,7 @@ impl VegetationEdits {
 
     /// What the yard of `key` laid: its hedge's modules and its planting areas' plants, as
     /// recorded. O(log yards).
-    pub(crate) fn yard_record(
+    pub fn yard_record(
         &self,
         key: (u64, u32),
     ) -> [Option<&Vec<(VegetationCell, AuthoredPlant)>>; 2] {
@@ -526,7 +526,7 @@ impl VegetationEdits {
     }
 
     /// Records the plants a building's yard planting areas planted, keyed as its hedge.
-    pub(crate) fn record_yard_planting(
+    pub fn record_yard_planting(
         &mut self,
         key: (u64, u32),
         plants: Vec<(VegetationCell, AuthoredPlant)>,
@@ -537,7 +537,7 @@ impl VegetationEdits {
     }
 
     /// Forgets a yard's planting record and returns what it planted. O(log Y) in recorded yards.
-    pub(crate) fn take_yard_planting(
+    pub fn take_yard_planting(
         &mut self,
         key: (u64, u32),
     ) -> Option<Vec<(VegetationCell, AuthoredPlant)>> {
@@ -545,7 +545,7 @@ impl VegetationEdits {
     }
 
     /// Every yard planting record in key order, for saving.
-    pub(crate) fn yard_planting(
+    pub fn yard_planting(
         &self,
     ) -> impl Iterator<Item = (&(u64, u32), &Vec<(VegetationCell, AuthoredPlant)>)> {
         self.yard_planting.iter()
@@ -553,21 +553,22 @@ impl VegetationEdits {
 
     // Sorting is confined to save time; query and edit paths never scan the whole store.
     /// Returns save-order keys in O(E log E); never used by local queries or editing.
-    pub(crate) fn sorted_cells(&self) -> Vec<VegetationCell> {
+    pub fn sorted_cells(&self) -> Vec<VegetationCell> {
         let mut cells: Vec<_> = self.cells.keys().copied().collect();
         cells.sort_unstable_by_key(|cell| (cell.layer, cell.z, cell.x));
         cells
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     /// Returns the number of edited cells for sparse-store regressions.
-    pub(crate) fn len(&self) -> usize {
+    #[allow(clippy::len_without_is_empty)] // a count for reports and tests; nothing asks whether it is zero
+    pub fn len(&self) -> usize {
         self.cells.len()
     }
 }
 
 /// Packs signed render-patch coordinates without losing either coordinate's bits.
-pub(crate) fn pack_patch_key(x: i32, z: i32) -> i64 {
+pub fn pack_patch_key(x: i32, z: i32) -> i64 {
     (i64::from(x) << 32) | i64::from(z as u32)
 }
 
@@ -580,7 +581,7 @@ mod garden_tests {
     // the same mesh (the bush variants only grew at their end).
     #[test]
     fn garden_members_mirror_garden_json() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/assets/models/vegetation/garden/garden.json");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../godot/assets/models/vegetation/garden/garden.json");
         let document: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let members = document["members"].as_array().unwrap();
         assert_eq!(members.len(), GARDEN_MEMBERS.len());

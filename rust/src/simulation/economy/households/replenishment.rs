@@ -905,7 +905,7 @@ impl HouseholdSystem {
     /// the recount of its members, service purchases and metered electricity (`SIM-02-I`),
     /// consumption, utilities, the replenishment state's hourly transitions and the timeout of a
     /// shopping leg still under way. O(members of the households in the phase).
-    pub(crate) fn run_household_phase(
+    pub fn run_household_phase(
         &mut self,
         phase_households: &[Handle<Household>],
         agents: &mut AgentSystem,
@@ -1061,7 +1061,7 @@ impl HouseholdSystem {
     /// line could still beat the kept times, and passes over as many that left or sold out,
     /// after a front built at once if the hour had none; O(stores) for the batch's bounds.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn serve_restock_requests(
+    pub fn serve_restock_requests(
         &mut self,
         slot: u64,
         quota: usize,
@@ -1390,7 +1390,7 @@ impl HouseholdSystem {
 
     /// Whether agent `agent_idx` is household `hid`'s shopper and stands where its current leg
     /// ends, so the trip's check settles the leg: what an arrival note asks (`PERF-40`). O(1).
-    pub(crate) fn shopper_arrived(&self, hid: usize, agent_idx: usize, agents: &AgentSystem) -> bool {
+    pub fn shopper_arrived(&self, hid: usize, agent_idx: usize, agents: &AgentSystem) -> bool {
         shopping_carrier(&self.households[hid], hid, agents) == Some(agent_idx)
             && self.shopping_leg_arrived(hid, agents)
     }
@@ -1419,7 +1419,7 @@ impl HouseholdSystem {
     /// A shopper at work (`ECON-38`) leaves at its shift end whatever the car does.
     /// O(1), plus at most one walk and one car estimate with the car away.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn release_shopper(
+    pub fn release_shopper(
         &mut self,
         slot: u64,
         hid: usize,
@@ -1531,7 +1531,7 @@ impl HouseholdSystem {
     /// up and heads home, one at home delivers. Returns whether the trip goes on and the
     /// household VAT collected at pickup. O(1) plus one route-cost query at pickup.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn check_shopping_trip(
+    pub fn check_shopping_trip(
         &mut self,
         hid: usize,
         agents: &mut AgentSystem,
@@ -1806,14 +1806,14 @@ impl HouseholdSystem {
 impl HouseholdSystem {
     /// Whether household `hid`'s shopper is on its way to a church, or in its line, for a basket
     /// reserved at its grocery (`ECON-62`). O(1).
-    pub(crate) fn food_aid_under_way(&self, hid: usize) -> bool {
+    pub fn food_aid_under_way(&self, hid: usize) -> bool {
         let household = &self.households[hid];
         household.replenishment_state == REPLENISHMENT_SHOPPING_TO_STORE
             && household.food_aid.church != usize::MAX
     }
 
     /// The shopper of `family` where it stands in a church's line: for the drawing. O(1).
-    pub(crate) fn shopper_in_line(
+    pub fn shopper_in_line(
         &self,
         family: Handle<Household>,
         agents: &AgentSystem,
@@ -1825,7 +1825,7 @@ impl HouseholdSystem {
 
     /// Whether agent `agent_idx` is the shopper of a family on its way to the line of `church`,
     /// or there and not in it yet: for the drawing. O(1).
-    pub(crate) fn joins_line_of(&self, church: usize, agent_idx: usize, agents: &AgentSystem) -> bool {
+    pub fn joins_line_of(&self, church: usize, agent_idx: usize, agents: &AgentSystem) -> bool {
         let hid = agents.household_id[agent_idx];
         self.households.get(hid).is_some_and(|household| {
             household.food_aid.church == church
@@ -1839,7 +1839,7 @@ impl HouseholdSystem {
 
     /// The slot at which the line of `church` last moved up as its head was served, and the slots
     /// until it may again; `None` while nobody serves it. O(log churches).
-    pub(crate) fn last_aid_turn(&self, church: usize, allocator: &BuildingAllocator) -> Option<(u64, u64)> {
+    pub fn last_aid_turn(&self, church: usize, allocator: &BuildingAllocator) -> Option<(u64, u64)> {
         let catalog = load_runtime_economy_catalog().ok()?;
         let building = allocator.buildings.get(church)?;
         let an_hour = staffed_food_aid(building, &catalog)?.serves_per_hour(building.worker_count);
@@ -1859,7 +1859,7 @@ impl HouseholdSystem {
     /// without the grocery the basket goes back to its shelf and no failure is counted. Returns
     /// the church when nobody serves its line yet ([`Self::serve_food_aid`]). O(1), and O(line)
     /// for a family that leaves it.
-    pub(crate) fn check_food_aid_trip(
+    pub fn check_food_aid_trip(
         &mut self,
         slot: u64,
         hid: usize,
@@ -1906,7 +1906,7 @@ impl HouseholdSystem {
     /// basket. Returns the VAT of what the treasury paid and the slot of the next turn while
     /// somebody waits. O(1) and one route-cost query a turn; O(line) once when the line ends.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn serve_food_aid(
+    pub fn serve_food_aid(
         &mut self,
         slot: u64,
         church: usize,
@@ -2696,7 +2696,7 @@ fn progress_household_hour(
 impl HouseholdSystem {
     /// An hour without supplies costs each member of an empty household some happiness, at the
     /// member's own hourly phase (`SIM-02-F`). O(agents in the phase).
-    pub(crate) fn starve_phase_agents(
+    pub fn starve_phase_agents(
         &self,
         phase_agents: &[AgentHandle],
         agents: &mut AgentSystem,

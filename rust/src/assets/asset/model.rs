@@ -108,9 +108,9 @@ const LAMP_BOUNDS_TOLERANCE_M: f32 = 0.01;
 pub const PASSAGE_EAVES_MARGIN_M: f32 = 1.0;
 
 impl MeshPart {
-    // Shared with rendered instances and structural support. Match Godot's positive-Y yaw:
-    // +X rotates toward -Z; the pivot correction is scaled and rotated before translation.
-    pub(crate) fn local_transform(&self) -> glam::Affine3A {
+    /// Shared with rendered instances and structural support. Match Godot's positive-Y yaw:
+    /// +X rotates toward -Z; the pivot correction is scaled and rotated before translation.
+    pub fn local_transform(&self) -> glam::Affine3A {
         let basis = glam::Mat3::from_rotation_y(self.rotation_degrees[1].to_radians())
             * self.scale.max(0.001);
         glam::Affine3A::from_mat3_translation(
@@ -120,9 +120,9 @@ impl MeshPart {
         )
     }
 
-    // The plan rectangle `[min, max]` (`[x, z]`) of mesh-root `bounds` through this part's
-    // transform: the eight corners transformed, as the editor's native AABB transform does.
-    pub(crate) fn plan_bounds(&self, bounds: [[f32; 3]; 2]) -> [[f32; 2]; 2] {
+    /// The plan rectangle `[min, max]` (`[x, z]`) of mesh-root `bounds` through this part's
+    /// transform: the eight corners transformed, as the editor's native AABB transform does.
+    pub fn plan_bounds(&self, bounds: [[f32; 3]; 2]) -> [[f32; 2]; 2] {
         let transform = self.local_transform();
         let mut plan = [[f32::INFINITY; 2], [f32::NEG_INFINITY; 2]];
         for corner in 0..8 {
@@ -152,7 +152,7 @@ impl MeshPart {
 
     /// Refuses a lamp on a part that is no yard prop, one a yard prop may not state, and, once the
     /// part's bounds are imported, a head outside them (`PARCEL-101`). O(heads).
-    pub(crate) fn check_lamp(&self) -> Result<(), String> {
+    pub fn check_lamp(&self) -> Result<(), String> {
         let Some(lamp) = self.lamp else {
             return Ok(());
         };
@@ -389,7 +389,7 @@ pub struct SiteSurface {
 impl SiteSurfaceMaterial {
     /// The edge a surface of the material gets unless one is authored (`RENDER-83`, decision
     /// D1): a kerb round asphalt, a flush row round concrete, none round gravel.
-    pub(crate) fn default_edge(self) -> SiteSurfaceEdge {
+    pub fn default_edge(self) -> SiteSurfaceEdge {
         match self {
             Self::Asphalt | Self::LotAsphalt => SiteSurfaceEdge::Kerb,
             Self::Concrete => SiteSurfaceEdge::Flush,

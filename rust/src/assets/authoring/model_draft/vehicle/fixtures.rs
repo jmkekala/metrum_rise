@@ -5,22 +5,22 @@
 use crate::assets::AssetManifest;
 use crate::assets::authoring::files::token;
 use crate::assets::authoring::model_draft::fixtures::glb;
-use crate::assets::authoring::model_draft::vehicle::{
-    VehicleFacts, VehicleInputs, VehicleRole, asset_toml, read_inputs,
-};
+use crate::assets::authoring::model_draft::vehicle::{VehicleFacts, VehicleRole, asset_toml};
+#[cfg(test)]
+use crate::assets::authoring::model_draft::vehicle::{VehicleInputs, read_inputs};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
 
-pub(crate) const PACK: &str = "vehicle-test";
+pub const PACK: &str = "vehicle-test";
 
-pub(crate) const ASSET: &str = "vehicle.civil.estate_compact";
+pub const ASSET: &str = "vehicle.civil.estate_compact";
 
 const NAME: &str = "estate_compact";
 
 /// A temporary vehicle export, its sidecar and a packs folder with one empty pack.
-pub(crate) struct VehicleFixture {
-    pub(crate) root: PathBuf,
+pub struct VehicleFixture {
+    pub root: PathBuf,
     pub(crate) sidecar: Value,
 }
 
@@ -31,7 +31,8 @@ pub(super) fn lens(group: &str, id: u8, side: &str, x: f32, z: f32, facing_z: f3
 }
 
 impl VehicleFixture {
-    pub(crate) fn new() -> Self {
+    #[allow(clippy::new_without_default)] // a fixture: it writes files, which a default should not
+    pub fn new() -> Self {
         let root = std::env::temp_dir().join(format!("metrum-vehicle-draft-{}", token()));
         let export = root.join("models/export");
         fs::create_dir_all(&export).unwrap();
@@ -65,11 +66,11 @@ impl VehicleFixture {
         fixture
     }
 
-    pub(crate) fn sidecar_path(&self) -> PathBuf {
+    pub fn sidecar_path(&self) -> PathBuf {
         self.root.join(format!("models/export/{NAME}.model.json"))
     }
 
-    pub(crate) fn mods(&self) -> PathBuf {
+    pub fn mods(&self) -> PathBuf {
         self.root.join("mods")
     }
 
@@ -77,7 +78,7 @@ impl VehicleFixture {
         fs::write(self.sidecar_path(), serde_json::to_string_pretty(&self.sidecar).unwrap()).unwrap();
     }
 
-    pub(crate) fn role(&self) -> Value {
+    pub fn role(&self) -> Value {
         json!({"pack_id": PACK, "asset_id": ASSET, "vehicle_class": "civil",
                "vehicle_family": "estate", "seats": 5})
     }
@@ -137,6 +138,7 @@ impl VehicleFixture {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn inputs(&self) -> VehicleInputs {
         read_inputs(&self.sidecar_path(), self.sidecar.clone(), self.role()).unwrap()
     }
@@ -188,7 +190,7 @@ pub(super) fn drafted(sidecar: Value, role: Value) -> Result<String, String> {
 }
 
 /// The timber train's three drafted assets: truck, dolly, trailer.
-pub(crate) fn timber_assets() -> [AssetManifest; 3] {
+pub fn timber_assets() -> [AssetManifest; 3] {
     [TRUCK, DOLLY, TRAILER].map(|unit| AssetManifest::from_str(&timber_toml(unit, |_, _| {}).unwrap()).unwrap())
 }
 
@@ -207,6 +209,6 @@ pub(super) fn machine_toml(sidecar: &str, edit: impl FnOnce(&mut Value)) -> Resu
 }
 
 /// The harvester's and the forwarder's drafted assets.
-pub(crate) fn forest_assets() -> [AssetManifest; 2] {
+pub fn forest_assets() -> [AssetManifest; 2] {
     [HARVESTER, FORWARDER].map(|sidecar| AssetManifest::from_str(&machine_toml(sidecar, |_| {}).unwrap()).unwrap())
 }

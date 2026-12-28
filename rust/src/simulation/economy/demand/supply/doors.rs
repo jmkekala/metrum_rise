@@ -97,7 +97,7 @@ impl crate::simulation::economy::demand::DemandSystem {
     /// Derives and keeps the door of each free business lot's preferred asset, as the first
     /// commercial and industrial plans after a load will ask for them (`PERF-45`). Load only:
     /// O(candidates), each one derivation and its lane projection.
-    pub(crate) fn warm_free_land_doors(
+    pub fn warm_free_land_doors(
         &mut self,
         candidates: &DemandSpawnCandidatesByUse,
         allocator: &BuildingAllocator,
@@ -115,15 +115,15 @@ impl crate::simulation::economy::demand::DemandSystem {
     }
 
     /// How many free parcels of the parcel system have a kept door now.
-    #[cfg(test)]
-    pub(crate) fn kept_free_land_doors_for_test(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn kept_free_land_doors_for_test(&self) -> usize {
         self.construction_execution.reservations.doors.free_land.len()
     }
 
     /// Derives and keeps the door of `asset` on free land `parcel`, as a business plan's probe
     /// of it does (`PERF-38`).
-    #[cfg(test)]
-    pub(crate) fn keep_free_land_door_for_test(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn keep_free_land_door_for_test(
         &mut self,
         parcel: LandId,
         asset: &str,

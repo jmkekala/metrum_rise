@@ -24,13 +24,13 @@ use crate::simulation::buildings::allocator::{BuildingAllocator, EdgeOccupancy};
 use godot::prelude::Vector3;
 
 /// The shortest pocket body, from the junction node (D7).
-pub(crate) const POCKET_BODY_MIN_M: f32 = 20.0;
+pub const POCKET_BODY_MIN_M: f32 = 20.0;
 /// The longest pocket body (D7).
-pub(crate) const POCKET_BODY_MAX_M: f32 = 300.0;
+pub const POCKET_BODY_MAX_M: f32 = 300.0;
 /// The pocket body's step (D7).
-pub(crate) const POCKET_BODY_STEP_M: f32 = 10.0;
+pub const POCKET_BODY_STEP_M: f32 = 10.0;
 /// The Road Properties window's default pocket body (D7).
-pub(crate) const POCKET_BODY_DEFAULT_M: f32 = 60.0;
+pub const POCKET_BODY_DEFAULT_M: f32 = 60.0;
 /// Half the roadbed's taper for a one-lane step (D4: `clamp(3 x 7 m, 12, 28) / 2`): the
 /// transition's mouths stand this far from its node, so the split lies this far beyond the body.
 pub(crate) const POCKET_TAPER_HALF_M: f32 = 10.5;
@@ -41,32 +41,32 @@ const BASE_REMAINDER_MIN_M: f32 = 2.0 * POCKET_TAPER_HALF_M + 1.0;
 /// `right` with a `body_m` metre body from the junction node; both roles off removes the pocket.
 /// The end of a road joined to a pocket's transition node edits that pocket.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct PocketRequest {
+pub struct PocketRequest {
     /// The selected road.
-    pub(crate) edge: usize,
+    pub edge: usize,
     /// Its end the pocket is at, or whose transition leads to the pocket.
-    pub(crate) end: EdgeEnd,
+    pub end: EdgeEnd,
     /// A pocket lane on the drivers' left.
-    pub(crate) left: bool,
+    pub left: bool,
     /// A pocket lane on the drivers' right.
-    pub(crate) right: bool,
+    pub right: bool,
     /// The body length from the junction node, [`POCKET_BODY_MIN_M`] to [`POCKET_BODY_MAX_M`] in
     /// [`POCKET_BODY_STEP_M`] steps.
-    pub(crate) body_m: f32,
+    pub body_m: f32,
 }
 
 /// A pocket as the graph holds it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct PocketState {
+pub struct PocketState {
     /// The pocket edge, between the junction and the transition.
-    pub(crate) edge: usize,
+    pub edge: usize,
     /// Its roles and the end at the junction.
-    pub(crate) pocket: RoadPocket,
+    pub pocket: RoadPocket,
     /// The body from the junction node along the control polyline (the pocket edge's length
     /// less the taper half).
-    pub(crate) body_m: f32,
+    pub body_m: f32,
     /// The junction the pocket lanes turn at.
-    pub(crate) junction: u32,
+    pub junction: u32,
 }
 
 // An existing pair: `first` runs into the transition, `second` out of it; `pocket` is the one
@@ -93,7 +93,7 @@ struct Cut {
 /// The planned pocket edit: the base road (the joined pair, or the selected road as it is) and,
 /// unless the pocket is removed, where it is cut and which half takes the pocket.
 #[derive(Clone)]
-pub(crate) struct PocketPlan {
+pub struct PocketPlan {
     pair: Option<Pair>,
     base: Edge,
     // The base road's id: the selected road's, or the pair's first.
@@ -103,25 +103,25 @@ pub(crate) struct PocketPlan {
 }
 
 /// What [`PocketPlan::apply_to_graph`] changed.
-pub(crate) struct PocketApplied {
+pub struct PocketApplied {
     /// The base road's id, kept by the half from its start.
-    pub(crate) first: usize,
+    pub first: usize,
     /// The pair's second edge before the edit (joined into `first`), if there was a pair.
-    pub(crate) joined: Option<usize>,
+    pub joined: Option<usize>,
     /// The split, unless the pocket was removed.
-    pub(crate) split: Option<SplitHalves>,
+    pub split: Option<SplitHalves>,
     /// The transition node: kept, moved, added, or retired by a removal (`ROAD-124`).
-    pub(crate) transition: Option<u32>,
+    pub transition: Option<u32>,
     /// The pocket edge, unless the pocket was removed.
-    pub(crate) pocket_edge: Option<usize>,
+    pub pocket_edge: Option<usize>,
     /// `first`'s physical length before the edit, for the join's frontage offset.
-    pub(crate) first_length_m: f32,
+    pub first_length_m: f32,
 }
 
 impl PocketApplied {
     /// The edges whose records the edit replaced: the base road and the pair's or split's second
     /// edge.
-    pub(crate) fn edges(&self) -> impl Iterator<Item = usize> + '_ {
+    pub fn edges(&self) -> impl Iterator<Item = usize> + '_ {
         [
             Some(self.first),
             self.joined,
@@ -157,7 +157,7 @@ fn xz_length_m(points: &[Vector3]) -> f32 {
 impl PocketState {
     /// The pocket at end `end` of road `edge`, or reached through the transition at that end;
     /// `None` without one. `O(degree)`.
-    pub(crate) fn find(graph: &RegionGraph, edge: usize, end: EdgeEnd) -> Option<Self> {
+    pub fn find(graph: &RegionGraph, edge: usize, end: EdgeEnd) -> Option<Self> {
         let pair = find_pair(graph, edge, end).ok().flatten()?;
         let pocket_edge = graph.edge(pair.pocket);
         let pocket = pocket_edge.pocket?;
@@ -251,24 +251,24 @@ fn pocket_piece(base: &Edge, pocket: RoadPocket) -> Result<Edge, &'static str> {
 /// One road end as the Junction window's Turn pockets rows show it (`ROAD-95`, round R5c2):
 /// the junction there, the road from it outwards (the pocket edge and its base road joined) and
 /// whether the road can carry a pocket lane on each side, from the edit's own role checks.
-pub(crate) struct PocketEndView {
+pub struct PocketEndView {
     /// The node at this end: the pocket's junction, else the road's own end node.
-    pub(crate) junction: u32,
+    pub junction: u32,
     /// The road's physical polyline from the junction outwards.
-    pub(crate) road: Vec<Vector3>,
+    pub road: Vec<Vector3>,
     /// The widest of its edges, metres.
-    pub(crate) width_m: f32,
+    pub width_m: f32,
     /// A left pocket's refusal on this road whatever its length (`Ok` when the road can carry
     /// one): [`Edge::validate_pocket`] and the median rule the edit applies.
-    pub(crate) left: Result<(), &'static str>,
+    pub left: Result<(), &'static str>,
     /// The same for a right pocket.
-    pub(crate) right: Result<(), &'static str>,
+    pub right: Result<(), &'static str>,
 }
 
 impl PocketEndView {
     /// End `end` of road `edge` (or the pocket reached through its transition there), `None`
     /// for an edge that is not live. `O(edge points + degree)`, allocating: a UI query.
-    pub(crate) fn of(graph: &RegionGraph, edge: usize, end: EdgeEnd) -> Option<Self> {
+    pub fn of(graph: &RegionGraph, edge: usize, end: EdgeEnd) -> Option<Self> {
         let selected = graph.get_edge(edge).filter(|edge| !edge.deleted)?;
         let (base, end, width_m) = match find_pair(graph, edge, end).ok().flatten() {
             Some(pair) => {
@@ -337,7 +337,7 @@ impl PocketPlan {
     /// turn), `pocket_road_too_short` (the base road keeps less than two taper halves and a metre
     /// beyond the transition), `pocket_unchanged`, `pocket_transition_changed`. The compile's own refusals come later.
     /// `O(edge points + degree)`.
-    pub(crate) fn prepare(
+    pub fn prepare(
         graph: &RegionGraph,
         request: PocketRequest,
     ) -> Result<Self, &'static str> {
@@ -413,12 +413,12 @@ impl PocketPlan {
     }
 
     /// The planned pocket (its end and roles), unless the pocket is removed. `O(1)`.
-    pub(crate) fn pocket(&self) -> Option<RoadPocket> {
+    pub fn pocket(&self) -> Option<RoadPocket> {
         self.cut.map(|cut| cut.pocket)
     }
 
     /// The pair's edges, or the selected road: what the edit replaces.
-    pub(crate) fn source_edges(&self) -> Vec<usize> {
+    pub fn source_edges(&self) -> Vec<usize> {
         match self.pair {
             Some(pair) => vec![pair.first, pair.second],
             None => vec![self.first],
@@ -427,7 +427,7 @@ impl PocketPlan {
 
     /// The nodes the edit lays out again: the junction, the transition (when it exists) and the
     /// base road's far end.
-    pub(crate) fn nodes(&self) -> Vec<u32> {
+    pub fn nodes(&self) -> Vec<u32> {
         let far = node_at(
             &self.base,
             if self.junction == self.base.start_node {
@@ -447,7 +447,7 @@ impl PocketPlan {
     /// the second half in the pair's old slot, and gives the junction's half the pocket. The
     /// caller lays out the nodes ([`Self::nodes`]) and moves the dependents. `O(points + far
     /// node rules)`.
-    pub(crate) fn apply_to_graph(&self, graph: &mut RegionGraph) -> PocketApplied {
+    pub fn apply_to_graph(&self, graph: &mut RegionGraph) -> PocketApplied {
         let first_length_m = self
             .pair
             .map_or(graph.edge(self.first).physical_length, |pair| {
@@ -552,7 +552,7 @@ fn join_pair(graph: &mut RegionGraph, pair: &Pair, base: Edge) {
 
 /// Joins the two directed halves of a zebra split using the pocket pair's record and arm remaps.
 /// The caller already checked the node's other roles and both road profiles. O(points + rules).
-pub(crate) fn join_zebra_pair(
+pub fn join_zebra_pair(
     graph: &mut RegionGraph,
     [first, second]: [usize; 2],
     node: u32,
@@ -599,7 +599,7 @@ fn install_joined_pair(
 
 /// The inverse journal of one pocket edit's dependents, or a roundabout's on its trimmed arms: the
 /// join's, the split's and the trims' entries in the order they were applied.
-pub(crate) struct PocketDependentsUndo {
+pub struct PocketDependentsUndo {
     entries: Vec<DependentsEntry>,
 }
 
@@ -618,7 +618,7 @@ enum DependentsEntry {
 
 impl PocketDependentsUndo {
     /// Composes chronological pocket migrations; restore still runs in reverse order.
-    pub(crate) fn combine(edits: impl IntoIterator<Item = Self>) -> Self {
+    pub fn combine(edits: impl IntoIterator<Item = Self>) -> Self {
         Self {
             entries: edits.into_iter().flat_map(|edit| edit.entries).collect(),
         }
@@ -626,7 +626,7 @@ impl PocketDependentsUndo {
 
     /// Puts the buildings and occupancy back as they were before the edit, entries in reverse.
     /// O(rows + occupancy cells).
-    pub(crate) fn restore(self, allocator: &mut BuildingAllocator) {
+    pub fn restore(self, allocator: &mut BuildingAllocator) {
         for entry in self.entries.into_iter().rev() {
             match entry {
                 DependentsEntry::Split(split) => split.restore(allocator),
@@ -659,7 +659,7 @@ impl PocketDependentsUndo {
 /// and occupancy move onto the first behind its cells (`join_split_dependents`), then a split's
 /// partition at the new station as a stroke's split does (`topology::migrate_split_dependents`).
 /// `O(the pair's buildings + occupancy cells)`, plus the chunk candidates' test.
-pub(crate) fn migrate_pocket_dependents(
+pub fn migrate_pocket_dependents(
     graph: &RegionGraph,
     applied: &PocketApplied,
     zone_cell_m: f32,
@@ -702,7 +702,7 @@ pub(crate) fn migrate_pocket_dependents(
 /// A road a turning circle lengthened (`ROAD-149`) drops nothing: its buildings keep their
 /// distance from its other end, their stations and its columns shifted by a growth at its start.
 /// `O(the arms' buildings + occupancy cells)`, plus the chunk candidates' test.
-pub(crate) fn migrate_arm_trims(
+pub fn migrate_arm_trims(
     graph: &RegionGraph,
     trims: &[ArmTrim],
     zone_cell_m: f32,
@@ -842,7 +842,7 @@ fn join_split_dependents(
 
 /// Stable new-stroke approach traversal shared by hover and commit (`ROAD-128`).
 /// Stores only stroke descendants; each next request resolves through one junction's incidence.
-pub(crate) struct StrokePocketTargets {
+pub struct StrokePocketTargets {
     approaches: std::vec::IntoIter<(usize, u32)>,
     descendants: std::collections::HashMap<usize, usize>,
     setting: super::road_types::RoadTypePockets,
@@ -850,7 +850,7 @@ pub(crate) struct StrokePocketTargets {
 
 impl StrokePocketTargets {
     /// Captures incoming car approaches, in edge order then start/end order. O(edges * degree).
-    pub(crate) fn new(
+    pub fn new(
         graph: &RegionGraph,
         edges: &[usize],
         setting: super::road_types::RoadTypePockets,
@@ -893,7 +893,7 @@ impl StrokePocketTargets {
     }
 
     /// Whether no approach remains.
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.approaches.len() == 0
     }
 
@@ -903,7 +903,7 @@ impl StrokePocketTargets {
     /// A pocket at one end of a stroke edge cuts it, and [`Self::record`] adds the half it
     /// appended, so the edge's other junction still has a descendant arm. An approach left without
     /// one is skipped, the same on hover and commit, rather than stopping the commit.
-    pub(crate) fn next(&mut self, graph: &RegionGraph) -> Option<(usize, u32, PocketRequest)> {
+    pub fn next(&mut self, graph: &RegionGraph) -> Option<(usize, u32, PocketRequest)> {
         for (original, node) in self.approaches.by_ref() {
             let Some(edge) = graph.node_adjacency(node).iter().copied().find(|id| {
                 self.descendants.get(id) == Some(&original) && !graph.edge(*id).deleted
@@ -935,7 +935,7 @@ impl StrokePocketTargets {
     }
 
     /// Records only the new edges appended by this accepted pocket. O(appended edges).
-    pub(crate) fn record(&mut self, original: usize, appended: std::ops::Range<usize>) {
+    pub fn record(&mut self, original: usize, appended: std::ops::Range<usize>) {
         self.descendants.extend(appended.map(|id| (id, original)));
     }
 }

@@ -94,7 +94,7 @@ pub(super) fn neighbourhood(cell: (i32, i32)) -> impl Iterator<Item = (i32, i32)
 /// cell that has curb of its own. Cells are independent and are worked in parallel;
 /// the result is in the cells' order. The costs are stated at [`cell_curb`] and
 /// [`cell_blocks`].
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
 pub(super) fn large_land(
     traced: &Traced,
     gathered: &Gathered,
@@ -279,7 +279,7 @@ pub(super) fn corner_triangle(a: Point, v: Point, w: Point, depth: i64, out: &mu
 
 // How many curb edges a walk over a curb return reads at most: a return is the samples of one
 // sector, cut by cell lines at most a few times.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
 const RETURN_WALK: usize = 64;
 
 /// The stretches a cell reads, with the stretch each open one runs on into across a cell's
@@ -295,7 +295,7 @@ pub(super) struct Near<'a> {
 
 impl<'a> Near<'a> {
     /// `O(s^2)` for `s` stretches: each open stretch's follower is found among all of them.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
     pub(super) fn new(stretches: Vec<&'a Stretch>) -> Near<'a> {
         let follower: Vec<Option<u32>> = (stretches.iter())
             .map(|s| {
@@ -316,7 +316,7 @@ impl<'a> Near<'a> {
         }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
     fn kind(&self, (s, e): (u32, usize)) -> EdgeKind {
         self.stretches[s as usize].edges[e].kind
     }
@@ -349,7 +349,7 @@ impl<'a> Near<'a> {
     // on in a land edge that is no road end's cap, `None` where it ends in a cap, does not
     // link, or goes on past what the cell reads in a curb return (only far from the cell, at a
     // line of the cells round it). `O(length of the curb return)`.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
     fn past(&self, s: u32, e: usize, forward: bool) -> Option<bool> {
         let mut at = (s, e);
         for _ in 0..RETURN_WALK {
@@ -420,7 +420,7 @@ impl<'a> Near<'a> {
 
     /// The shapes of every curb edge of stretch `s` (see [`street_shapes`]), in the order of
     /// its edges, appended to `out`.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
     pub(super) fn shapes(&self, s: u32, out: &mut Vec<Vec<Point>>) {
         for e in 0..self.stretches[s as usize].edges.len() {
             self.edge_shapes(s, e, out);
@@ -428,7 +428,7 @@ impl<'a> Near<'a> {
     }
 
     /// The shapes of curb edge `e` of stretch `s`, appended to `out`: none for a land edge.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
     pub(super) fn edge_shapes(&self, s: u32, e: usize, out: &mut Vec<Vec<Point>>) {
         let st = self.stretches[s as usize];
         let kind = st.edges[e].kind;
@@ -455,7 +455,7 @@ impl<'a> Near<'a> {
     /// Cuts the shapes `out[from..]` of the curb return edge `e` of stretch `s` to its two
     /// streets' aprons (section 3.5, step 2), as [`cut_return_to_streets`] says, with the street
     /// edges the curb reaches past the return each way.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
     pub(super) fn cut_return(&self, s: u32, e: usize, from: usize, out: &mut Vec<Vec<Point>>) {
         let beside = |forward: bool| {
             let mut at = (s, e);
@@ -747,7 +747,7 @@ enum SideEnd {
 #[derive(Clone, Copy)]
 pub(super) enum Ends {
     /// The key of the line of world cell `cell` it lies on (section 3.5): large land.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
     Lines(Cell),
     /// The key `mix(mix(x) ^ y)` of its point in world millimetres: a zoned block (section
     /// 20.32, rule 6).
@@ -775,7 +775,7 @@ pub(super) enum Ends {
 /// the `c` curb edges in their 8 m lookup cell, and `O(n^2)` for each outline's exact test. A
 /// part with a hole costs what [`cut_holes`] states besides. A cell without a curb edge inside
 /// it reads the `R` vertices of its rings once, `O(R)`.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
 pub(super) fn cell_blocks(
     cell: Cell,
     curbs: &[(Cell, &Curb)],
@@ -1033,7 +1033,7 @@ pub(super) fn cell_blocks(
 }
 
 // Whether the box `b` and the rectangle `r` (both `[x0, y0, x1, y1]`) share area.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
 pub(super) fn overlaps(b: [i64; 4], r: [i64; 4]) -> bool {
     b[0] < r[2] && r[0] < b[2] && b[1] < r[3] && r[1] < b[3]
 }
@@ -1566,23 +1566,23 @@ pub(in crate::simulation::parcels) fn needles_dropped(outline: &[Point], land: &
 // Round P74-B1's report-only count of the holes `Part::read` drops, over the process (test
 // builds only): those no wider than the overlay's rounding, and those the rear sag thins to
 // nothing (wider than the rounding, as the first are not read). The records print it.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static HOLES_DROPPED: [std::sync::atomic::AtomicU64; 2] =
     [const { std::sync::atomic::AtomicU64::new(0) }; 2];
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn count_hole_dropped(thinned: bool) {
     HOLES_DROPPED[usize::from(thinned)].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Test only: the holes [`Part::read`] dropped in this process so far, as no wider than the
 /// overlay's rounding and as thinned to nothing by the rear sag (round P74-B1, report only).
-#[cfg(test)]
-pub(crate) fn holes_dropped() -> [u64; 2] {
+#[cfg(any(test, feature = "test-support"))]
+pub fn holes_dropped() -> [u64; 2] {
     HOLES_DROPPED.each_ref().map(|n| n.load(std::sync::atomic::Ordering::Relaxed))
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     // A test's switch: `Part::read` reads every hole as before round P74-B1 (fix (i) off), so
     // that a gesture on a case it mends makes its defect again (round P74-B2's refusal).
@@ -1591,8 +1591,8 @@ thread_local! {
 
 /// Test only: with `on`, [`Part::read`] on this thread reads every hole, as before round
 /// P74-B1 (its fix (i) off), so that the cases it mends make their defects again.
-#[cfg(test)]
-pub(crate) fn read_every_hole(on: bool) {
+#[cfg(any(test, feature = "test-support"))]
+pub fn read_every_hole(on: bool) {
     EVERY_HOLE.with(|k| k.set(on));
 }
 
@@ -1615,21 +1615,21 @@ impl Part {
     // read, `O(n_h)` for each hole's `n_h` vertices; no allocation added.
     pub(super) fn read(shape: &Shape, pieces: &[Piece], lookup: &Lookup, q: [i64; 4]) -> Part {
         let mut rings = Vec::with_capacity(1 + shape.holes.len());
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let every_hole = EVERY_HOLE.with(|k| k.get());
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         let every_hole = false;
         for (i, outline) in std::iter::once(&shape.outer).chain(&shape.holes).enumerate() {
             let hole = i > 0 && !every_hole;
             if hole && rounding_hole(outline) {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 count_hole_dropped(false);
                 continue;
             }
             let mut ring = PartRing::read(outline, pieces, lookup, q);
             ring.drop_needles();
             if hole && (ring.points.len() < 3 || twice_area(&ring.points) == 0) {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 count_hole_dropped(true);
                 continue;
             }

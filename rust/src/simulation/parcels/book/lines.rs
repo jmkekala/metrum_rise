@@ -35,9 +35,10 @@ use super::super::paint::holds;
 use super::super::types::{Block, EdgeKind, Point};
 use std::cmp::Ordering;
 
-pub(crate) mod fill;
+pub mod fill;
 
-pub use fill::{BlockFill, RunFill, block_fill, run_fill};
+pub use fill::{BlockFill, block_fill, run_fill};
+pub use fill::RunFill;
 
 /// One line step as the undo history keeps it (`docs/parcels.md` section 20.2): the lines it
 /// drew and kept, and the older lines it dropped, each with its id.

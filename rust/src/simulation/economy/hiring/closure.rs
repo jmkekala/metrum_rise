@@ -21,7 +21,7 @@ pub(super) struct PotentialCustomers {
     sources: Vec<usize>,
     prepared: bool,
     /// Retains full-replay behavior for exact comparison tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) disabled: bool,
 }
 
@@ -168,7 +168,7 @@ impl JobFunding {
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
     ) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.potential_customers.disabled {
             return;
         }
@@ -282,7 +282,7 @@ impl JobFunding {
             if self.potential_customers.stale.is_empty() {
                 break;
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             {
                 self.propagation_rounds += 1;
             }

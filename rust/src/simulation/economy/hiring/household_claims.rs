@@ -126,16 +126,16 @@ pub(super) struct HouseholdQuotes {
     replaying: bool,
     pending: bool,
     /// Test oracle that runs ordinary budget reset and quotation for every attempt.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) disabled: bool,
     /// Requests replayed without touching the retained customer book in this census.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) reused: usize,
     /// Prefix reconstructions caused by a changed request or acceptance decision.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) rebuilt: usize,
     /// Quoted prefixes reused specifically from the preceding census's final book.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) census_reused: usize,
     // Exact request keys need comparison once across censuses, not on immutable retries.
     previous_census: bool,
@@ -146,10 +146,10 @@ pub(super) struct HouseholdQuotes {
     pending_direct: bool,
     pending_rejected_replay: bool,
     /// Cross-owner rejected queries reused in this census.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) rejected_reused: usize,
     /// Reused rejected queries subsequently reserved normally before acceptance.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) rejected_accepted: usize,
 }
 
@@ -192,7 +192,7 @@ impl HouseholdQuotes {
         self.replaying = retained;
         self.previous_census = retained;
         self.pending = false;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.rejected_reused = 0;
             self.rejected_accepted = 0;
@@ -219,7 +219,7 @@ impl HouseholdQuotes {
         self.cursor = 0;
         self.replaying = true;
         self.previous_census = false;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.disabled {
             self.quotes.clear();
             self.units.clear();
@@ -294,15 +294,15 @@ impl HouseholdQuotes {
         if self.replaying {
             let quote = self.quotes[self.cursor];
             units.copy_from_slice(&self.units[quote.first..quote.first + quote.ports]);
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             {
                 self.reused += 1;
                 self.census_reused += usize::from(self.previous_census);
             }
         } else {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             let reuse_enabled = !self.disabled;
-            #[cfg(not(test))]
+            #[cfg(not(any(test, feature = "test-support")))]
             let reuse_enabled = true;
             if reuse_enabled && profile.outputs.len() == 1 {
                 let output = &profile.outputs[0];
@@ -326,7 +326,7 @@ impl HouseholdQuotes {
             {
                 units[0] = value;
                 self.pending_rejected_replay = true;
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 {
                     self.rejected_reused += 1;
                 }
@@ -402,7 +402,7 @@ impl HouseholdQuotes {
                         &self.scratch[..quote.ports],
                         &self.units[quote.first..quote.first + quote.ports]
                     );
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "test-support"))]
                     {
                         self.rejected_accepted += 1;
                     }
@@ -459,7 +459,7 @@ impl HouseholdQuotes {
             accept(customers, *quote);
         }
         self.replaying = false;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.rebuilt += 1;
         }

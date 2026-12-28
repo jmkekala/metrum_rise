@@ -67,7 +67,7 @@ const MIRE_KIND_SALT: u32 = 0xb10e_0001;
 
 /// Resolves every sample of the world's biome map; see the module docs for the rules. The
 /// returned map is at revision 0; the caller stamps it.
-pub(crate) fn resolve_biome_map(
+pub fn resolve_biome_map(
     config: &WorldConfig,
     terrain: &TerrainSystem,
     water: &WaterSystem,

@@ -52,23 +52,23 @@ const SCAN_CHUNK: usize = 4_096;
 
 /// What the last check found and did, for the bridge and the audits.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct GridlockReport {
+pub struct GridlockReport {
     /// Checks run since the checker was created or loaded with its state.
-    pub(crate) checks: u64,
+    pub checks: u64,
     /// Lanes whose head waited for another lane at the last check.
-    pub(crate) waiting_lanes: u32,
+    pub waiting_lanes: u32,
     /// Wait-for cycles at the last check.
-    pub(crate) cycles: u32,
+    pub cycles: u32,
     /// Cycles the last check confirmed (unchanged since the check before).
-    pub(crate) confirmed: u32,
+    pub confirmed: u32,
     /// Confirmed cycles the last check found no detour for: genuine saturation.
-    pub(crate) saturated: u32,
+    pub saturated: u32,
     /// Detours taken, over all checks.
-    pub(crate) detours: u64,
+    pub detours: u64,
     /// Saturated cycles reported, summed over all checks.
-    pub(crate) saturation_reports: u64,
+    pub saturation_reports: u64,
     /// Junction nodes of the last check's saturated cycles, ascending and unique.
-    pub(crate) junctions: Vec<u32>,
+    pub junctions: Vec<u32>,
 }
 
 /// The checker's state that carries from one check to the next, as the save file's
@@ -181,7 +181,7 @@ impl CycleSet {
 
 /// The checker: per-lane arrays sized to the lane topology plus the previous check's cycles.
 #[derive(Default)]
-pub(crate) struct GridlockChecker {
+pub struct GridlockChecker {
     report: GridlockReport,
     // Lane topology the arrays describe: `(lane count, LaneSystem::revision)`.
     bound: Option<(usize, u64)>,
@@ -217,7 +217,7 @@ enum Entry {
 
 impl GridlockChecker {
     /// What the last check found and did.
-    pub(crate) fn report(&self) -> &GridlockReport {
+    pub fn report(&self) -> &GridlockReport {
         &self.report
     }
 
@@ -354,7 +354,7 @@ impl AgentSystem {
     /// each confirmed cycle that has a free way out, and reports the junctions of the confirmed
     /// cycles that have none. Skipped while the bucket snapshot does not describe the current
     /// lanes (a topology edit since the last tick). Cost in the module header.
-    pub(crate) fn check_gridlock(
+    pub fn check_gridlock(
         &mut self,
         allocator: &BuildingAllocator,
         network: &TransitNetwork,

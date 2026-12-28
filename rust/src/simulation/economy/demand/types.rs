@@ -26,8 +26,8 @@ impl DemandUse {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct UseTuningF32 {
-    pub(crate) residential: f32,
+pub struct UseTuningF32 {
+    pub residential: f32,
     pub(crate) commercial: f32,
     pub(crate) industrial: f32,
 }

@@ -713,6 +713,34 @@ dependencies = [
  "godot",
  "i_overlay",
  "imbl",
+ "metrum_rise_sim",
+ "rand",
+ "rayon",
+ "robust",
+ "rstar",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "soa_derive",
+ "spade",
+ "toml",
+ "wide",
+ "zip",
+]
+
+[[package]]
+name = "metrum_rise_sim"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "criterion",
+ "flate2",
+ "foldhash",
+ "glam",
+ "godot",
+ "i_overlay",
+ "imbl",
  "rand",
  "rayon",
  "robust",

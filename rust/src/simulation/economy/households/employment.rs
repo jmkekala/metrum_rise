@@ -114,14 +114,14 @@ impl WorkplaceCommute {
 
 // Test counts of the job searches by the level sought: keys, board members looked at and
 // commutes asked for, cached ones included.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static SEARCH_WORK: [[std::sync::atomic::AtomicU64; 3]; EDUCATION_TIERS] =
     [const { [const { std::sync::atomic::AtomicU64::new(0) }; 3] }; EDUCATION_TIERS];
 
 /// Keys, board members looked at and commutes asked for by the job searches since the process
 /// started, for each level sought, lowest first.
-#[cfg(test)]
-pub(crate) fn job_search_work() -> [[u64; 3]; EDUCATION_TIERS] {
+#[cfg(any(test, feature = "test-support"))]
+pub fn job_search_work() -> [[u64; 3]; EDUCATION_TIERS] {
     SEARCH_WORK
         .each_ref()
         .map(|level| level.each_ref().map(|count| count.load(std::sync::atomic::Ordering::Relaxed)))
@@ -130,7 +130,7 @@ pub(crate) fn job_search_work() -> [[u64; 3]; EDUCATION_TIERS] {
 // Adds one to count `_kind` of [`SEARCH_WORK`]. Test builds only; otherwise compiled out.
 #[inline(always)]
 fn count_search_work(_level: EducationTier, _kind: usize) {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     SEARCH_WORK[_level as usize][_kind].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -278,15 +278,15 @@ type JobSupplyKey = (u64, Option<u32>, u32, u64, usize, u64, u64);
 
 /// One day's wage paid at a worker's daily phase (`SIM-02-G`).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct WagePayment {
+pub struct WagePayment {
     /// The employer.
-    pub(crate) building: usize,
+    pub building: usize,
     /// Gross wage, before income tax.
-    pub(crate) gross: f32,
+    pub gross: f32,
     /// Income tax withheld for the treasury.
-    pub(crate) income_tax: f32,
+    pub income_tax: f32,
     /// Whether the treasury paid it.
-    pub(crate) city_funded: bool,
+    pub city_funded: bool,
 }
 
 // Ends `agent_idx`'s assignment to `work` and updates the workplace's count. O(1).
@@ -363,8 +363,8 @@ impl HouseholdSystem {
     }
 
     /// Test driver: ends the job of every member of household `hid`. O(members).
-    #[cfg(test)]
-    pub(crate) fn dismiss_household_for_test(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn dismiss_household_for_test(
         &mut self,
         hid: usize,
         agents: &mut AgentSystem,
@@ -568,7 +568,7 @@ impl HouseholdSystem {
     /// assignment to a workplace that stopped operating, or of an agent who cannot work, ends;
     /// then an agent in a building who may look for work queues its search, once its job lock
     /// has passed, while unemployed or after unpaid days. O(phase agents).
-    pub(crate) fn queue_job_requests(
+    pub fn queue_job_requests(
         &mut self,
         phase_agents: &[AgentHandle],
         slot: u64,
@@ -606,7 +606,7 @@ impl HouseholdSystem {
     /// runs them against the hour's job board. A request whose agent left is dropped. Returns
     /// the requests taken. O(1) with nothing queued; see [`Self::search_jobs`].
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn serve_job_requests(
+    pub fn serve_job_requests(
         &mut self,
         slot: u64,
         quota: usize,
@@ -679,7 +679,7 @@ impl HouseholdSystem {
     /// current pool, as [`Self::serve_job_requests`] sizes them. Neither changes a result:
     /// legs are exact under one revision and the scratch only memoizes storage. O(lanes) per
     /// scratch on a new revision, O(1) otherwise.
-    pub(crate) fn prepare_job_search_scratch(
+    pub fn prepare_job_search_scratch(
         &mut self,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
@@ -695,8 +695,8 @@ impl HouseholdSystem {
     }
 
     /// Whether [`Self::prepare_job_search_scratch`] left its storage current for `network`.
-    #[cfg(test)]
-    pub(crate) fn job_search_scratch_prepared_for_test(&self, network: &TransitNetwork) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn job_search_scratch_prepared_for_test(&self, network: &TransitNetwork) -> bool {
         self.workplace_network_quotes.synced_for_test(network)
             && !self.workplace_query_shards.is_empty()
             && self
@@ -706,16 +706,16 @@ impl HouseholdSystem {
     }
 
     /// Drops the job search's scratch and network-leg storage, as before the first search.
-    #[cfg(test)]
-    pub(crate) fn discard_job_search_scratch_for_test(&mut self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn discard_job_search_scratch_for_test(&mut self) {
         self.workplace_network_quotes = Default::default();
         self.workplace_query_shards.clear();
         self.job_targets = Default::default();
     }
 
     /// Route targets of the job boards kept and still to search (`PERF-47`).
-    #[cfg(test)]
-    pub(crate) fn job_target_counts_for_test(&self) -> (usize, usize) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn job_target_counts_for_test(&self) -> (usize, usize) {
         let quotes = &self.workplace_network_quotes;
         (quotes.targets_for_test(), quotes.unsearched_targets())
     }
@@ -911,7 +911,9 @@ impl HouseholdSystem {
         );
     }
 
-    pub(crate) fn enforce_service_funding_staffing(
+    /// Lets go the workers a power plant's funding no longer covers. Buildings of other kinds keep
+    /// theirs.
+    pub fn enforce_service_funding_staffing(
         &mut self,
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
@@ -1041,7 +1043,7 @@ impl HouseholdSystem {
     /// worker left unpaid on `JOB_UNPAID_ABANDON_DAYS` days in a row quits. Wages never push a
     /// private budget negative. Returns the wage paid. O(output ports).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn pay_agent_daily_wage(
+    pub fn pay_agent_daily_wage(
         &mut self,
         agent_idx: usize,
         agents: &mut AgentSystem,
@@ -2023,7 +2025,7 @@ fn build_home_job_options(
     BTreeMap<CurrentJobOptionKey, HomeJobOption>,
     Vec<WorkplaceRouteCacheEntry>,
 ) {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let _contract_phase = crate::debug::work::phases::enter("workplace_queries");
     let exact_entrance_cache_available = allocator.entrances.len() == allocator.buildings.len();
     // Preparation is outside the per-key loops. Storage is bounded by worker count and

@@ -15,7 +15,7 @@ use godot::prelude::Vector2;
 
 /// Fixed-size polyline for door-to-lane or lane-to-door access movement.
 #[derive(Clone, Copy)]
-pub(crate) struct LocalAccessPath {
+pub struct LocalAccessPath {
     /// Ordered access points followed by the agent.
     pub(crate) points: [Vector2; 5],
     /// Number of valid entries in `points`.
@@ -32,13 +32,13 @@ impl LocalAccessPath {
 
 /// The most points a parking manoeuvre walks: a dock's authored way and the lane point
 /// (`PARK-21`).
-pub(crate) const MANEUVER_POINTS: usize = crate::assets::asset::validation::MAX_ROUTE_POINTS + 1;
+pub const MANEUVER_POINTS: usize = crate::assets::asset::validation::MAX_ROUTE_POINTS + 1;
 
 /// A parking manoeuvre's polyline, lane point included (`ParkingSystem::maneuver_path`): a bay's
 /// fixed five points, or a dock's authored way (`PARK-21`), built on the stack per access step,
 /// so a car or a stage A truck copies the five points it always did.
 #[derive(Clone, Copy)]
-pub(crate) enum ManeuverPath {
+pub enum ManeuverPath {
     /// A bay's or a stage A dock's route and the lane point, in travel order.
     Bay(LocalAccessPath),
     /// A dock's authored way and the lane point, in travel order: `count` valid `points`.
@@ -52,7 +52,7 @@ pub(crate) enum ManeuverPath {
 
 impl ManeuverPath {
     /// The valid points, in travel order. O(1).
-    pub(crate) fn as_slice(&self) -> &[Vector2] {
+    pub fn as_slice(&self) -> &[Vector2] {
         match self {
             Self::Bay(path) => path.as_slice(),
             Self::Way { points, count } => &points[..*count],
@@ -64,7 +64,7 @@ impl ManeuverPath {
 /// way between its door and kerb point (`PARK-40`), borrowed as the building's column holds it
 /// (leaving the door) or copied reversed on the stack (arriving).
 #[derive(Clone, Copy)]
-pub(crate) enum AccessPath<'a> {
+pub enum AccessPath<'a> {
     /// The door's fixed polyline.
     Fixed(LocalAccessPath),
     /// A paved way from the door to the kerb point, as stored.
@@ -88,7 +88,7 @@ pub(crate) enum AccessPath<'a> {
 
 impl AccessPath<'_> {
     /// The valid points, in travel order. O(1).
-    pub(crate) fn as_slice(&self) -> &[Vector2] {
+    pub fn as_slice(&self) -> &[Vector2] {
         match self {
             Self::Fixed(path) => path.as_slice(),
             Self::Way(points) => points,
@@ -104,7 +104,7 @@ impl AccessPath<'_> {
 /// empty `way` for any entrance that is not a building's own door (a place, a kerb stop).
 /// O(way points), no allocation.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn local_access_path<'a>(
+pub fn local_access_path<'a>(
     mode: u8,
     entrance: &BuildingEntrance,
     way: &'a [Vector2],
@@ -229,7 +229,7 @@ pub(in crate::simulation::economy::agents::tick) fn point_back_along(
 
 /// Returns the next segment endpoint index the agent should move toward on the polyline
 /// `points`. O(points).
-pub(crate) fn local_access_target_segment(current: Vector2, points: &[Vector2]) -> Option<usize> {
+pub fn local_access_target_segment(current: Vector2, points: &[Vector2]) -> Option<usize> {
     let count = points.len();
     if count <= 1 {
         return None;

@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 mod query;
 pub(super) use query::RouteStart;
-pub(crate) use query::{SharedNetworkQuotes, TripQueryScratch};
+pub use query::{SharedNetworkQuotes, TripQueryScratch};
 
 #[cfg(test)]
 mod owned_oracle;

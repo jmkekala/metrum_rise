@@ -75,7 +75,7 @@ struct ArmRecord {
 
 /// The arms of one node, owning the knot and band buffers their [`ArmInput`]s borrow.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct NodeArms {
+pub struct NodeArms {
     /// Node id.
     pub(super) node: u32,
     /// Node position in world XZ; every arm's first knot.
@@ -116,7 +116,7 @@ impl NodeArms {
     /// bridge or tunnel terminal. At a node with a road arm, footpath arms are attached (D5):
     /// they bound no sector and join the sidewalk ring; where only footpaths meet, they are
     /// ordinary arms. The crossing rule counts road arms only.
-    pub(crate) fn collect(graph: &RegionGraph, node: u32) -> Option<Self> {
+    pub fn collect(graph: &RegionGraph, node: u32) -> Option<Self> {
         let mut arms = Self::default();
         arms.collect_into(graph, node, &mut ArmsScratch::default())
             .then_some(arms)
@@ -371,7 +371,7 @@ impl NodeArms {
     /// (`ROAD-74`); the arms then say so too ([`Self::input`]). Any other error, or the same
     /// after the move, fails the node with the first arm's error (D8, `ROAD-68` open question
     /// 13). Node pieces, clips and lanes all lay out through here.
-    pub(crate) fn layout(&mut self) -> Result<JunctionLayout, LayoutError> {
+    pub fn layout(&mut self) -> Result<JunctionLayout, LayoutError> {
         let mut layout = JunctionLayout::empty();
         self.layout_into(&mut layout, &mut ArmsScratch::default())?;
         Ok(layout)
@@ -604,7 +604,7 @@ pub(crate) fn empty_joint(graph: &RegionGraph, node: u32) -> Option<[ArmKey; 2]>
 }
 
 /// The physical and lane-role checks for dissolving a two-arm joint, before crossing overrides.
-pub(crate) fn plain_road_joint(graph: &RegionGraph, node: u32) -> Option<[ArmKey; 2]> {
+pub fn plain_road_joint(graph: &RegionGraph, node: u32) -> Option<[ArmKey; 2]> {
     let record = graph.node(node);
     if record.node_type != NodeType::Junction || has_vehicle_turn_rules(graph, node) {
         return None;
@@ -921,7 +921,7 @@ pub(super) fn transition_median_through(graph: &RegionGraph, node: u32) -> bool 
 /// is the D8 rule's
 /// ([`NodeArms::collect`], [`pass_through_crossings`]); this is the set that rule ranges over, so
 /// a toggle never stores an override that rule ignores. `O(degree)`.
-pub(crate) fn crossing_arm_eligible(graph: &RegionGraph, node: u32, edge: usize) -> bool {
+pub fn crossing_arm_eligible(graph: &RegionGraph, node: u32, edge: usize) -> bool {
     let node = graph.get_valid_node(node);
     let Some(incidents) = node_incidents(graph, node) else {
         return false;
@@ -1046,7 +1046,7 @@ pub(crate) fn arm_max_station_m(edge_m: f64, far_reserve_m: Option<f64>) -> f64 
 /// What a standard edge's far end is to the arm along it (`ROAD-118`, `ROAD-145`), where it
 /// reserves less than half the edge.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) enum FarEnd {
+pub enum FarEnd {
     /// A node no other live surface edge meets (a self-loop meets its node twice).
     RoadEnd,
     /// A straight joint ([`edges_pass_through`]) of the edge and one bridge or tunnel: the
@@ -1057,7 +1057,7 @@ pub(crate) enum FarEnd {
 /// What node `node` is to standard edge `edge_idx` ending there ([`FarEnd`]), `None` where it is
 /// anything else (and for an edge of another class); `ignore` is an edge already added and not
 /// yet part of the network (the stroke). `O(degree)`, allocation free.
-pub(crate) fn far_end_kind(
+pub fn far_end_kind(
     graph: &RegionGraph,
     node: u32,
     edge_idx: usize,
@@ -1133,7 +1133,7 @@ fn structure_joint_of(
 /// edge has a sidewalk on both sides (whether the joint's crossing lies on this arm or not, so a
 /// crossing toggle never moves it, D8), and, for a raised median, its nose's clearance and its
 /// width (the nose's semicircle with the radius to spare, `ROAD-80`). `O(1)`.
-pub(crate) fn joint_reserve_m(edge: &Edge) -> f64 {
+pub fn joint_reserve_m(edge: &Edge) -> f64 {
     let crossing_m = if edge_has_sidewalks(edge) {
         CROSSWALK_DEPTH_M
     } else {
@@ -1171,7 +1171,7 @@ pub(crate) fn far_end_reserve_m(graph: &RegionGraph, key: ArmKey) -> Option<f64>
 
 /// The one live surface edge end at valid node `node`, `ignore` aside, or `None` where none or
 /// more than one meet it. `O(degree)`.
-pub(crate) fn sole_edge(graph: &RegionGraph, node: u32, ignore: Option<usize>) -> Option<usize> {
+pub fn sole_edge(graph: &RegionGraph, node: u32, ignore: Option<usize>) -> Option<usize> {
     if node as usize >= graph.node_adjacency_count() {
         return None;
     }
@@ -1258,7 +1258,7 @@ pub(crate) fn road_end_neighbours(
 /// class, its cross-section), or one that makes a road one, lays them out again: whether the
 /// joint passes through and is a structure joint follows the structures' class and profile. A
 /// superset (bends and plain joints included; their layouts come out the same). `O(degree)`.
-pub(crate) fn nodes_beyond_joints(graph: &RegionGraph, edge_idx: usize) -> Vec<u32> {
+pub fn nodes_beyond_joints(graph: &RegionGraph, edge_idx: usize) -> Vec<u32> {
     let edge = graph.edge(edge_idx);
     let far_from = |key: ArmKey| {
         let edge = graph.edge(key.edge);

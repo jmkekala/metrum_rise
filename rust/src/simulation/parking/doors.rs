@@ -22,7 +22,7 @@ use crate::assets::{DoorRow, DoorSide, VehicleDoor};
 
 /// The simulated car's doors in the contract frame (nose at `+Z`, `+X` the driver's left): the
 /// bundled pilot estate's (`vehicle.civil.estate_compact`, models commit 0f4757e).
-pub(crate) const CAR_DOORS: [VehicleDoor; 5] = [
+pub const CAR_DOORS: [VehicleDoor; 5] = [
     door(DoorSide::Left, DoorRow::Front, 0.895, 0.3675, 1.135),
     door(DoorSide::Right, DoorRow::Front, -0.895, 0.3675, 1.135),
     door(DoorSide::Left, DoorRow::Rear, 0.895, -0.58, 0.76),
@@ -48,7 +48,7 @@ const fn door(side: DoorSide, row: DoorRow, x: f32, z: f32, width_m: f32) -> Veh
 /// `None` when `doors` has no driver's door (no door data). Member 0 is the driver, unless
 /// `driver_stays`: a drop-off's driver is no member and stays in the car (`PARK-34`), so nobody
 /// leaves by the driver's door and member 0 takes the front passenger door. O(doors).
-pub(crate) fn exit_point(
+pub fn exit_point(
     doors: &[VehicleDoor],
     member: usize,
     left_hand_drive: bool,
@@ -100,7 +100,7 @@ pub(crate) fn exit_point(
 /// `point` (`[x, z]`, contract frame) of a car parked at `position` with `heading`, as the world
 /// `[x, z]` under the parked pose. The parked pose turns the model half a turn (its local `-Z`
 /// points along travel), then by `heading` about `Y`. O(1).
-pub(crate) fn world_point(position: [f32; 3], heading: f32, [x, z]: [f32; 2]) -> [f32; 2] {
+pub fn world_point(position: [f32; 3], heading: f32, [x, z]: [f32; 2]) -> [f32; 2] {
     let (s, c) = heading.sin_cos();
     [position[0] - c * x - s * z, position[2] + s * x - c * z]
 }
@@ -109,7 +109,7 @@ impl super::ParkingSystem {
     /// Where member `member` of a household whose car stands at `place` steps out, world
     /// `[x, z]`, under the place's saved pose ([`exit_point`]: member 0 the driver unless
     /// `driver_stays`); `None` for a place that is gone. O(1).
-    pub(crate) fn car_exit_point(
+    pub fn car_exit_point(
         &self,
         place: super::Handle<super::Place>,
         member: usize,
@@ -132,7 +132,7 @@ mod tests {
 
     fn bundled_doors(asset: &str) -> Vec<VehicleDoor> {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../godot/bootstrap/mods/vehicles/assets")
+            .join("../../godot/bootstrap/mods/vehicles/assets")
             .join(asset)
             .join("asset.toml");
         let text = std::fs::read_to_string(path).unwrap();

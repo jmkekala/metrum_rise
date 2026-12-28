@@ -44,7 +44,7 @@ impl DemandSystem {
     /// plan does. Books not valid for the live city hold nothing, and the plan then skips as it
     /// does without a setup. O((H + B + P)/p) in parallel, the pass's own count and scans.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare_planning_setup(
+    pub fn prepare_planning_setup(
         &mut self,
         slot: PlanningSlot,
         setup_at: u64,
@@ -121,7 +121,7 @@ impl DemandSystem {
                 )
             });
             // Test builds: the counted workforce's snapshot ranks the lots alike.
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if crate::debug::work::city_checks() {
                 let ranks = |snapshot: DailyDemandSnapshot| {
                     super::building_actions::commercial_spawn_priorities(&snapshot, &catalog)
@@ -167,7 +167,7 @@ impl DemandSystem {
     /// player's edit removed buildings between its setup slot and its plan) is not saved
     /// (`SAVE-16`): its indices may name buildings past the store's end, and its plan never reads
     /// it, since the published books are not valid for the shifted store either. O(setup).
-    pub(crate) fn saved_planning_setup(&self, households: &HouseholdSystem) -> Option<Vec<u8>> {
+    pub fn saved_planning_setup(&self, households: &HouseholdSystem) -> Option<Vec<u8>> {
         let live = households.structure.buildings;
         self.planning_setup
             .as_ref()
@@ -288,10 +288,10 @@ impl SavedReader<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl DemandSystem {
     /// Drops the held planning setup, so the next plan counts and scans itself.
-    pub(crate) fn drop_planning_setup_for_test(&mut self) {
+    pub fn drop_planning_setup_for_test(&mut self) {
         self.planning_setup = None;
     }
 }

@@ -30,31 +30,31 @@ use crate::simulation::economy::definitions::{
 /// Service-sales aggregates and money between hourly phases (`SIM-02-I`). Per-resource vectors
 /// hold slot `resource_runtime_id - 1`. Saved, so a game loaded mid-hour continues identically.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct ServiceSales {
+pub struct ServiceSales {
     /// Housed residents the last finished hour counted, by home class: entry `c` holds those in
     /// homes of level `c + 1` or higher. This hour's shares divide by them.
-    pub(crate) residents: [u32; HOME_LEVELS],
+    pub residents: [u32; HOME_LEVELS],
     /// Hourly gross revenue per resource those residents and the last hour's stores allowed;
     /// this hour's payments are priced by it.
-    pub(crate) gross_by_resource: Vec<f32>,
+    pub gross_by_resource: Vec<f32>,
     /// Sum of [`Self::gross_by_resource`].
-    pub(crate) gross_revenue: f32,
+    pub gross_revenue: f32,
     /// [`Self::gross_revenue`] by the lowest home class that buys each resource; a household pays
     /// its share of the entries up to its home's class.
-    pub(crate) gross_by_class: [f32; HOME_LEVELS],
+    pub gross_by_class: [f32; HOME_LEVELS],
     /// Store capacity per resource the last finished hour recorded; this hour's draws divide
     /// by it.
-    pub(crate) capacity_by_resource: Vec<f32>,
+    pub capacity_by_resource: Vec<f32>,
     /// Money per resource the stores share this hour, fixed at the hour's start.
-    pub(crate) drawable_by_resource: Vec<f64>,
+    pub drawable_by_resource: Vec<f64>,
     /// What of [`Self::drawable_by_resource`] no store has drawn yet.
-    pub(crate) undrawn_by_resource: Vec<f64>,
+    pub undrawn_by_resource: Vec<f64>,
     /// Housed residents counted so far this hour, by home class as [`Self::residents`].
-    pub(crate) hour_residents: [u32; HOME_LEVELS],
+    pub hour_residents: [u32; HOME_LEVELS],
     /// Store capacity per resource recorded so far this hour.
-    pub(crate) hour_capacity_by_resource: Vec<f32>,
+    pub hour_capacity_by_resource: Vec<f32>,
     /// Money households have paid so far this hour.
-    pub(crate) hour_collected: f64,
+    pub hour_collected: f64,
     /// Business-service need per resource the last finished hour summed, in units an hour
     /// (`ECON-41`); this hour's local shares divide the recorded capacity by it.
     pub(crate) business_need_by_resource: Vec<f32>,
@@ -70,8 +70,8 @@ pub(crate) struct ServiceSales {
 impl ServiceSales {
     /// Money held between households and stores: this hour's collections and what stores have
     /// not drawn. Money-conservation checks count it with city cash.
-    #[cfg(test)]
-    pub(crate) fn money(&self) -> f64 {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn money(&self) -> f64 {
         self.hour_collected
             + self.undrawn_by_resource.iter().sum::<f64>()
             + self.hour_business_collected_by_resource.iter().sum::<f64>()
@@ -362,7 +362,7 @@ impl HouseholdSystem {
     /// a service store draws its share of the pool with the capacity it recorded in the last
     /// finished hour, which sets its activity for this hour's electricity, then records this
     /// hour's capacity. O(ports).
-    pub(crate) fn settle_store_service_sales(
+    pub fn settle_store_service_sales(
         &mut self,
         catalog: &RuntimeEconomyCatalog,
         building: &mut Building,

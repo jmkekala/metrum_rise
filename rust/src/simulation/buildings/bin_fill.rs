@@ -22,29 +22,37 @@ const MOST_SACKS: f32 = 3.0;
 
 /// The centre on the ground, direction of the mouth and fraction spilled at impact.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Fall {
-    pub(crate) since: u32,
-    pub(crate) at: [f32; 3],
-    pub(crate) yaw: f32,
-    pub(crate) fraction: f32,
+pub struct Fall {
+    /// The minute it fell.
+    pub since: u32,
+    /// Centre on the ground, world metres.
+    pub at: [f32; 3],
+    /// Direction its mouth points, radians.
+    pub yaw: f32,
+    /// Share of the bin's volume that came out, 0 to 1.
+    pub fraction: f32,
 }
 
 impl Fall {
-    pub(crate) fn spilled(self) -> bool {
+    /// Whether enough came out to lie on the ground as litter.
+    pub fn spilled(self) -> bool {
         self.fraction >= 0.1
     }
 }
 
 /// One bin.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct FilledBin {
-    pub(crate) kind: BinKind,
+pub struct FilledBin {
+    /// The bin's size and lid.
+    pub kind: BinKind,
     /// What is in and beside it.
-    pub(crate) litres: f32,
+    pub litres: f32,
     /// The minute it was last emptied, or came there, and since when it is full.
     pub(crate) emptied: u32,
-    pub(crate) full_since: u32,
-    pub(crate) fall: Option<Fall>,
+    /// The minute it became full; before that, when it was last emptied.
+    pub full_since: u32,
+    /// How it lies, while it is knocked over.
+    pub fall: Option<Fall>,
 }
 
 impl FilledBin {
@@ -52,21 +60,23 @@ impl FilledBin {
         Self { kind, litres: 0.0, emptied: now, full_since: now, fall: None }
     }
 
-    pub(crate) fn is_full(&self) -> bool {
+    /// Whether it holds all it can.
+    pub fn is_full(&self) -> bool {
         self.litres >= self.kind.litres()
     }
 
-    pub(crate) fn spilled(&self) -> bool {
+    /// Whether it lies with garbage beside it.
+    pub fn spilled(&self) -> bool {
         self.fall.is_some_and(Fall::spilled)
     }
 
     /// Whether a helper or a truck can empty it: it is full, or its garbage lies beside it.
-    pub(crate) fn is_ready(&self) -> bool {
+    pub fn is_ready(&self) -> bool {
         self.is_full() || self.spilled()
     }
 
-    // Spills precede ordinary pickups, then oldest first within either group.
-    pub(crate) fn pickup(&self, now: u32, wait: u32) -> Option<(bool, u32)> {
+    /// Spills precede ordinary pickups, then oldest first within either group.
+    pub fn pickup(&self, now: u32, wait: u32) -> Option<(bool, u32)> {
         if let Some(fall) = self.fall.filter(|f| f.spilled()) {
             return (now.saturating_sub(fall.since) >= 60).then_some((false, fall.since));
         }
@@ -75,18 +85,18 @@ impl FilledBin {
     }
 
     /// The sacks beside it, 0 to 3.
-    pub(crate) fn sacks(&self) -> u32 {
+    pub fn sacks(&self) -> u32 {
         let over = self.litres / self.kind.litres() - 1.0;
         (over * SACKS_PER_BIN).clamp(0.0, MOST_SACKS) as u32
     }
 
     /// Whether sacks have to lie beside it, and it has been full for `days`.
-    pub(crate) fn is_left(&self, days: u32, now: u32) -> bool {
+    pub fn is_left(&self, days: u32, now: u32) -> bool {
         self.sacks() > 0 && now.saturating_sub(self.full_since) >= days * 1_440
     }
 
     /// What it fills of a truck, in small bins, its sacks counted.
-    pub(crate) fn load(&self) -> u32 {
+    pub fn load(&self) -> u32 {
         let size = if self.kind.is_big() { 4.0 } else { 1.0 };
         (self.litres / self.kind.litres() * size).round().max(size) as u32
     }
@@ -106,21 +116,22 @@ impl FilledBin {
 
 /// The bins of one building, in the order of [`bins_of`], without the shed.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct BinStore {
-    pub(crate) bins: Vec<FilledBin>,
+pub struct BinStore {
+    /// One entry a bin, full or not.
+    pub bins: Vec<FilledBin>,
     /// Who they were chosen for.
     pub(crate) who: Household,
 }
 
 impl BinStore {
     /// Empty bins for `who` in the building of `key`.
-    pub(crate) fn new(who: Household, key: u64, now: u32) -> Self {
+    pub fn new(who: Household, key: u64, now: u32) -> Self {
         let bins = bins_of(who, key).into_iter().map(|kind| FilledBin::new(kind, now)).collect();
         Self { bins, who }
     }
 
     /// The building became one for `who`: other bins when it was another's before.
-    pub(crate) fn belong_to(&mut self, who: Household, key: u64, now: u32) {
+    pub fn belong_to(&mut self, who: Household, key: u64, now: u32) {
         if std::mem::replace(&mut self.who, who) != who {
             self.fit(&bins_of(who, key), now);
         }
@@ -128,7 +139,7 @@ impl BinStore {
 
     /// Only the bins of `kinds` stand there. The garbage of one that goes is shared among those
     /// of its kind of waste that stay. O(bins²), without allocating when nothing changes.
-    pub(crate) fn fit(&mut self, kinds: &[BinKind], now: u32) {
+    pub fn fit(&mut self, kinds: &[BinKind], now: u32) {
         if self.bins.iter().map(|bin| bin.kind).eq(kinds.iter().copied()) {
             return;
         }
@@ -147,7 +158,7 @@ impl BinStore {
     }
 
     /// A day's garbage of so many people.
-    pub(crate) fn throw_away(&mut self, residents: u32, workers: u32, now: u32) {
+    pub fn throw_away(&mut self, residents: u32, workers: u32, now: u32) {
         let (residents, workers) = (residents as f32, workers as f32);
         self.share(residents * RESIDENT_MIXED_L + workers * WORKER_MIXED_L, false, now);
         self.share(residents * RESIDENT_FOOD_L, true, now);
@@ -167,7 +178,7 @@ impl BinStore {
 
     /// As full as bins of a city that ran without this: each by chance from empty to nearly full,
     /// and emptied as long ago as `residents` and `workers` need for it. Empty where nobody is.
-    pub(crate) fn fill_by_chance(&mut self, key: u64, residents: u32, workers: u32, now: u32) {
+    pub fn fill_by_chance(&mut self, key: u64, residents: u32, workers: u32, now: u32) {
         let mut day = self.clone();
         day.bins.iter_mut().for_each(|bin| bin.empty(now));
         day.throw_away(residents, workers, now);
@@ -181,7 +192,7 @@ impl BinStore {
     }
 
     /// Empties bin `k`.
-    pub(crate) fn empty(&mut self, k: usize, now: u32) {
+    pub fn empty(&mut self, k: usize, now: u32) {
         if let Some(bin) = self.bins.get_mut(k) {
             bin.empty(now);
         }
@@ -189,7 +200,7 @@ impl BinStore {
 
     /// Whole days since the bin with sacks beside it that waits longest was emptied, or `None`
     /// without one.
-    pub(crate) fn days_overfull(&self, now: u32) -> Option<u32> {
+    pub fn days_overfull(&self, now: u32) -> Option<u32> {
         (self.bins.iter())
             .filter(|bin| bin.sacks() > 0)
             .map(|bin| now.saturating_sub(bin.emptied) / 1_440)

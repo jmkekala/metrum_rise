@@ -36,7 +36,7 @@ impl HouseholdSystem {
     /// sewage and electricity bills, distress liquidation, then business profit tax. The caller
     /// reports the window and then rolls its accumulators. Workers are paid at their own
     /// phases. O(ports).
-    pub(crate) fn settle_building_day(
+    pub fn settle_building_day(
         &mut self,
         building_idx: usize,
         allocator: &mut BuildingAllocator,
@@ -385,7 +385,7 @@ impl HouseholdSystem {
 
 /// `building`'s activity cap at its hourly phase, before production (`SIM-02-I`): from its
 /// funded share of output in the hour's census, as the census published it. O(1).
-pub(crate) fn refresh_activity_floor(catalog: &RuntimeEconomyCatalog, building: &mut Building) {
+pub fn refresh_activity_floor(catalog: &RuntimeEconomyCatalog, building: &mut Building) {
     building.commercial_activity_floor_scale =
         commercial_activity_floor(catalog, building, building.funded_activity);
 }
@@ -393,7 +393,7 @@ pub(crate) fn refresh_activity_floor(catalog: &RuntimeEconomyCatalog, building: 
 /// What every daily settlement in one slot shares (`SIM-02-G`): catalog and tuning, utility
 /// prices, and the water and sewage coverage and provider revenue shares the last closed day
 /// left. Built once per slot in O(profiles).
-pub(crate) struct DaySettlement {
+pub struct DaySettlement {
     pub(crate) catalog: Arc<RuntimeEconomyCatalog>,
     pub(crate) tuning: Arc<RuntimeEconomyTuning>,
     // Local unit price of power, water and sewage.
@@ -444,7 +444,7 @@ impl DaySettlement {
 
 impl HouseholdSystem {
     /// The inputs this slot's daily settlements share, from the last closed day.
-    pub(crate) fn day_settlement(&self) -> DaySettlement {
+    pub fn day_settlement(&self) -> DaySettlement {
         let catalog = load_runtime_economy_catalog()
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
         let tuning = load_runtime_economy_tuning()
@@ -602,7 +602,7 @@ fn settle_building_profit_tax(
 /// inputs consumed and outputs stocked up to the output buffer. Power plants generate in their
 /// electricity phase, explicit work areas through their sites and service stores sell through
 /// the service-sales pool, which also uses their goods (`SIM-02-I`, `ECON-81`). O(ports).
-pub(crate) fn produce_building_hour(catalog: &RuntimeEconomyCatalog, building: &mut Building) {
+pub fn produce_building_hour(catalog: &RuntimeEconomyCatalog, building: &mut Building) {
     let zone = building.zone_type;
     if building.broken
         || building.economy_broken

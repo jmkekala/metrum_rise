@@ -98,16 +98,17 @@ const JOIN_S: f32 = 2.5;
 
 /// Where a road body is on a lane.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct OnLane {
+pub struct OnLane {
     /// Its middle along the lane, metres.
-    pub(crate) d: f32,
+    pub d: f32,
     /// Half of what it covers along the lane.
-    pub(crate) half: f32,
+    pub half: f32,
     /// How far right of the lane's middle it is, and half its width across.
-    pub(crate) side: f32,
-    pub(crate) width: f32,
+    pub side: f32,
+    /// Half of its width across the lane, metres.
+    pub width: f32,
     /// Its speed along the lane, m/s.
-    pub(crate) speed: f32,
+    pub speed: f32,
 }
 
 /// Transient input and reusable traffic projection buffers.
@@ -191,7 +192,7 @@ impl AgentSystem {
 
     /// The cars on their way past a body, for a save: of the road bodies the part that no
     /// controller publishes and no tick derives. O(such cars).
-    pub(crate) fn saved_passes(&self) -> serde_json::Result<String> {
+    pub fn saved_passes(&self) -> serde_json::Result<String> {
         serde_json::to_string(&self.road_bodies.passes)
     }
 
@@ -209,18 +210,18 @@ impl AgentSystem {
     }
 
     /// Keeps cars out of the stretches `held` (lane, from, to) that service vehicles pass others in.
-    pub(crate) fn hold_lanes(&mut self, held: impl Iterator<Item = (usize, f32, f32)>) {
+    pub fn hold_lanes(&mut self, held: impl Iterator<Item = (usize, f32, f32)>) {
         self.road_bodies.held.clear();
         self.road_bodies.held.extend(held);
     }
 
     /// The player's vehicle, driven or left standing.
-    pub(crate) fn player_body(&self) -> Option<&RoadBody> {
+    pub fn player_body(&self) -> Option<&RoadBody> {
         self.road_bodies.sources[BodySource::Player as usize].iter().find(|b| b.id == u32::MAX)
     }
 
     /// The player's vehicle where it is in the way on `lane`. O(points of the lane).
-    pub(crate) fn player_on_lane(&self, lane: usize, network: &TransitNetwork) -> Option<OnLane> {
+    pub fn player_on_lane(&self, lane: usize, network: &TransitNetwork) -> Option<OnLane> {
         let s = Span::project(*self.player_body()?, network.lane_system.lanes.get(lane)?, lane)?;
         s.blocks(0.).then_some(OnLane {
             d: s.d, half: s.half, side: s.side, width: s.width, speed: s.along * s.body.speed,
@@ -229,7 +230,7 @@ impl AgentSystem {
 
     /// `road_gap_ahead` for service vehicle `ignore` as it drives round the player's vehicle.
     /// O(bodies + log cars).
-    pub(crate) fn road_gap_past_player(
+    pub fn road_gap_past_player(
         &self, lane: usize, d: f32, half: f32, ignore: u32, network: &TransitNetwork,
     ) -> f32 {
         let l = &network.lane_system.lanes[lane];
@@ -244,7 +245,7 @@ impl AgentSystem {
 
     /// Whether no car and no body but those of `ignore` is on `lane` from `from` to `to`, and nobody
     /// passes in it. O(bodies + log cars).
-    pub(crate) fn lane_stretch_is_free(
+    pub fn lane_stretch_is_free(
         &self, lane: usize, from: f32, to: f32, ignore: &[u32], network: &TransitNetwork,
     ) -> bool {
         let l = &network.lane_system.lanes[lane];
@@ -436,7 +437,7 @@ mod handle_bits {
 }
 
 // How a car passes a body: its speed, how long it takes and where its front is when it is back.
-struct Plan {
+pub struct Plan {
     pace: f32,
     seconds: f32,
     finish: f32,
@@ -729,7 +730,7 @@ const AT_JUNCTION_S: f32 = 4.;
 
 /// How long a driver has been impatient who has waited for `waited` seconds behind a body with its
 /// front at `front` of `lane`.
-pub(crate) fn patience_at(lane: &Lane, front: f32, waited: f32) -> f32 {
+pub fn patience_at(lane: &Lane, front: f32, waited: f32) -> f32 {
     if lane.length - front > FREE_M { waited } else { waited - AT_JUNCTION_S }
 }
 
@@ -764,14 +765,14 @@ impl AgentSystem {
     }
 
     /// What agent `i` has free before the bodies in its lane.
-    #[cfg(test)]
-    pub(crate) fn body_gap_of(&self, i: usize) -> f32 {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn body_gap_of(&self, i: usize) -> f32 {
         let (lane, d) = (self.current_lane_id[i], self.lane_distance[i]);
         self.road_bodies.agent_gap(lane, self.render_id[i], self.lane_body_of(i).centre(d), self.lane_body_of(i).half)
     }
 
     /// Signed offset in metres to the right of the simulated travel direction.
-    pub(crate) fn road_offset(&self, i: usize) -> f32 {
+    pub fn road_offset(&self, i: usize) -> f32 {
         if self.road_bodies.idle() {
             return 0.;
         }
@@ -781,7 +782,7 @@ impl AgentSystem {
     }
 
     /// Metres agent `i` moves to the right for each metre ahead while it steers past a body.
-    pub(crate) fn road_slope(&self, i: usize) -> f32 {
+    pub fn road_slope(&self, i: usize) -> f32 {
         self.road_bodies.passing(self.current_lane_id[i], self.render_id[i])
             .map_or(0., |p| p.slope(self.speed[i]))
     }

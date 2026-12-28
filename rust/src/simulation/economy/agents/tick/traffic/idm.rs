@@ -18,7 +18,7 @@ pub(in crate::simulation::economy::agents::tick) fn idm_new_speed(
 /// to the car ahead (`f32::MAX` with none): the step [`idm_new_speed`] takes, before its clamp.
 /// The vehicle renderer reads its sign for the brake lamps (`RENDER-66`).
 #[inline(always)]
-pub(crate) fn idm_acceleration(v: f32, v_max: f32, gap: f32) -> f32 {
+pub fn idm_acceleration(v: f32, v_max: f32, gap: f32) -> f32 {
     let free = (v / v_max.max(0.1)).powi(4);
     if gap < f32::MAX / 2.0 {
         let s_star = IDM_S_MIN + v * IDM_T_HEAD;

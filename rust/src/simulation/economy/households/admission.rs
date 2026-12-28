@@ -23,15 +23,15 @@ use crate::simulation::economy::definitions::{
 /// it and its arrival carrier (`SIM-02-J`): its claimed home, size and composition and the
 /// border it arrives from. Saved in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct QueuedAdmission {
+pub struct QueuedAdmission {
     /// The home whose vacancy admission claimed.
-    pub(crate) home: Handle<Building>,
+    pub home: Handle<Building>,
     /// Members, at least one.
-    pub(crate) size: u16,
+    pub size: u16,
     /// Approved adults, elders and children, and the adults' schooling.
-    pub(crate) composition: HouseholdAgeComposition,
+    pub composition: HouseholdAgeComposition,
     /// Border node the carrier sets out from; `u32::MAX` when a save found it gone.
-    pub(crate) border_node: u32,
+    pub border_node: u32,
 }
 
 // Credit one admission costs: the hour's batch is created over one hour of slots.
@@ -80,7 +80,7 @@ impl HouseholdSystem {
     /// Queues the hour's admitted households in admission order and starts the credit: one
     /// whole admission at once, then the waiting count per slot, so the batch is created over
     /// the following hour and the last one before the next actions slot. O(batch).
-    pub(crate) fn queue_admissions(&mut self, admitted: impl IntoIterator<Item = QueuedAdmission>) {
+    pub fn queue_admissions(&mut self, admitted: impl IntoIterator<Item = QueuedAdmission>) {
         self.admission_requests.extend(admitted);
         self.admission_rate = self.admission_requests.len() as u32;
         if self.admission_rate > 0 {
@@ -90,7 +90,7 @@ impl HouseholdSystem {
 
     /// Accrues one slot's admission credit; returns whether an admission waits. With nothing
     /// waiting the credit lapses. O(1).
-    pub(crate) fn accrue_admission_credit(&mut self) -> bool {
+    pub fn accrue_admission_credit(&mut self) -> bool {
         if self.admission_requests.is_empty() {
             self.admission_credit = 0;
             return false;
@@ -100,7 +100,7 @@ impl HouseholdSystem {
     }
 
     /// The oldest waiting admission when a whole credit pays for it. O(1).
-    pub(crate) fn pop_due_admission(&mut self) -> Option<QueuedAdmission> {
+    pub fn pop_due_admission(&mut self) -> Option<QueuedAdmission> {
         if self.admission_credit < ADMISSION_CREDIT {
             return None;
         }
@@ -110,7 +110,7 @@ impl HouseholdSystem {
     }
 
     /// Publishes a successfully admitted carrier's claim before the next hourly recount.
-    pub(crate) fn record_pending_arrival(&mut self, composition: HouseholdAgeComposition) {
+    pub fn record_pending_arrival(&mut self, composition: HouseholdAgeComposition) {
         self.pending_arrivals.households += 1;
         self.pending_arrivals.adults += u32::from(composition.adult_count);
         self.pending_arrivals.elders += u32::from(composition.elder_count);
@@ -141,7 +141,9 @@ impl HouseholdSystem {
         }
     }
 
-    pub(crate) fn admit_immigrant_household(
+    /// Adds a household that moves in from outside to `home_building_id`, with its starting stock
+    /// and money, and returns its index.
+    pub fn admit_immigrant_household(
         &mut self,
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
@@ -244,7 +246,7 @@ impl HouseholdSystem {
     /// dropping carriers that arrived or left, and those the admission queue holds.
     /// O(carriers in flight + queued admissions); replaces the scan of every agent
     /// (`SIM-02-E`).
-    pub(crate) fn recount_pending_arrivals(&mut self, agents: &mut AgentSystem) {
+    pub fn recount_pending_arrivals(&mut self, agents: &mut AgentSystem) {
         self.pending_arrivals = Default::default();
         // Admitted households the `admissions` queue has not created yet (`SIM-02-J`).
         for index in 0..self.admission_requests.len() {
@@ -270,7 +272,7 @@ impl HouseholdSystem {
     /// as the last [`Self::recount_pending_arrivals`] took them, so the schooled ones, which are
     /// not saved, are read from what a loaded game holds as well. O(carriers in flight + queued
     /// admissions).
-    pub(crate) fn recount_pending_schooling(&mut self, agents: &AgentSystem) {
+    pub fn recount_pending_schooling(&mut self, agents: &AgentSystem) {
         let queued = self.admission_requests.iter().map(|admission| admission.composition);
         let carried = (agents.arrival_carriers.iter())
             .filter_map(|&carrier| agents.resolve_agent(carrier))
@@ -285,7 +287,7 @@ impl HouseholdSystem {
 
     /// Turns an arrival carrier that reached its home into a resident household; false while
     /// it is still on its way or once it carries no household. O(household size).
-    pub(crate) fn materialize_arrival_carrier(
+    pub fn materialize_arrival_carrier(
         &mut self,
         agent_idx: usize,
         agents: &mut AgentSystem,
@@ -368,7 +370,7 @@ impl HouseholdSystem {
     /// gives the points from the stopped vehicle's pose and doors
     /// (`ParkingSystem::car_exit_point`). False, with nothing changed, unless it carries a
     /// household to a home that stands. O(household size × route length), at the park event.
-    pub(crate) fn materialize_parked_carrier(
+    pub fn materialize_parked_carrier(
         &mut self,
         agent_idx: usize,
         agents: &mut AgentSystem,
@@ -425,7 +427,7 @@ impl HouseholdSystem {
     /// car decision (its own car stored off the map, or none) for the household's publication.
     /// False, with nothing changed, unless the carrier carries a household to a home that
     /// stands. O(household size × route length), at the stop.
-    pub(crate) fn materialize_dropped_off_carrier(
+    pub fn materialize_dropped_off_carrier(
         &mut self,
         agent_idx: usize,
         agents: &mut AgentSystem,
@@ -606,8 +608,8 @@ impl HouseholdSystem {
 
 /// Asserts that every member of `household_id`, created on `day`, has a birth day that puts its
 /// age inside its group, a child's within its bounds by the youngest adult.
-#[cfg(test)]
-pub(crate) fn assert_member_ages(agents: &AgentSystem, household_id: usize, day: u32) {
+#[cfg(any(test, feature = "test-support"))]
+pub fn assert_member_ages(agents: &AgentSystem, household_id: usize, day: u32) {
     use crate::simulation::economy::agents::{AGE_ELDER, NO_BIRTH_DAY, ages::death_age};
     let age = |member: usize| day as i32 - agents.birth_day[member];
     let youngest_adult = agents

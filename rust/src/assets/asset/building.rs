@@ -196,7 +196,7 @@ impl BuildingData {
     }
 
     /// Interior area used by farms whose manifests omit farmhouse sizing.
-    pub(crate) const DEFAULT_FARMHOUSE_AREA_M2: f32 = 120.0;
+    pub const DEFAULT_FARMHOUSE_AREA_M2: f32 = 120.0;
 
     /// Identifies explicit farms independently of authored zoning or housing capacity.
     pub(crate) fn is_field_producer(&self) -> bool {
@@ -209,7 +209,7 @@ impl BuildingData {
 
     /// Farms provide one family home, a log landing, known by its pile bed, none (`ECON-82`);
     /// other buildings use their authored household slots.
-    pub(crate) fn effective_household_capacity(&self) -> u32 {
+    pub fn effective_household_capacity(&self) -> u32 {
         if self.pile_bed.is_some() {
             0
         } else if self.is_field_producer() {
@@ -258,7 +258,7 @@ pub(crate) fn cardinal_axis([x, _, z]: [f32; 3]) -> Option<[f32; 2]> {
 
 impl AssetManifest {
     /// Returns the building frontage direction, with legacy driveway/entrance fallbacks.
-    pub(crate) fn building_frontage_forward(&self) -> [f32; 3] {
+    pub fn building_frontage_forward(&self) -> [f32; 3] {
         self.building
             .as_ref()
             .and_then(|building| building.frontage_forward)

@@ -13,17 +13,17 @@
 //! [`demand::DemandSystem`] owns growth pressure, household admission and removal,
 //! and private building selection from eligible zoned land and authored assets.
 
-pub(crate) mod accessibility;
+pub mod accessibility;
 pub mod agents;
-pub(crate) mod city_books;
+pub mod city_books;
 pub(crate) mod customers;
 pub mod definitions;
 pub mod demand;
 pub mod electricity;
-pub(crate) mod fiscal;
-pub(crate) mod graveyards;
-pub(crate) mod hiring;
-pub(crate) mod schools;
+pub mod fiscal;
+pub mod graveyards;
+pub mod hiring;
+pub mod schools;
 pub mod households;
 pub mod logistics;
 pub(crate) mod operation;

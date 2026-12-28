@@ -11,23 +11,23 @@ use crate::simulation::economy::definitions::{
 };
 use serde_json::{Value, json};
 
-pub(crate) mod colours;
-pub(crate) mod document;
-pub(crate) mod door_bay;
-pub(crate) mod door_steps;
-pub(crate) mod edits;
-pub(crate) mod export_issues;
-pub(crate) mod files;
-pub(crate) mod glb_bounds;
-pub(crate) mod graves;
-pub(crate) mod model_draft;
-pub(crate) mod parcel_page;
-pub(crate) mod site_move;
-pub(crate) mod surface_edit;
+pub mod colours;
+pub mod document;
+pub mod door_bay;
+pub mod door_steps;
+pub mod edits;
+pub mod export_issues;
+pub mod files;
+pub mod glb_bounds;
+pub mod graves;
+pub mod model_draft;
+pub mod parcel_page;
+pub mod site_move;
+pub mod surface_edit;
 
 /// Editor chains additionally start at zero and use contiguous authored distance bands.
 /// This metadata remains separate from the engine's screen-size preview policy.
-pub(crate) fn lod_chain_error(lods: &[super::LodEntry]) -> Result<(), String> {
+pub fn lod_chain_error(lods: &[super::LodEntry]) -> Result<(), String> {
     super::asset::validation::validate_lods("preview", Some("selected"), lods)
         .map_err(|e| e.to_string())?;
     if lods[0].distance_min_m != 0.0 {
@@ -166,7 +166,7 @@ pub(crate) fn profile_matches(
 }
 
 /// Describe selectable types without advertising unimplemented asset classes.
-pub(crate) fn types() -> Value {
+pub fn types() -> Value {
     json!({
         "types": TYPES.map(|(id, label)| json!({"id": id, "label": label})),
         "services": SERVICES.map(|(id, label)| json!({"id": id, "label": label})),
@@ -179,7 +179,7 @@ pub(crate) fn types() -> Value {
 /// descriptor}` (the preset issues, then export validation's error), or `{error}` for text that
 /// is no JSON object. `AssetAuthoringPolicy.inspect_json` and the asset command-line tool read
 /// it. O(document size + catalog lookups).
-pub(crate) fn inspect(source: &str, catalog: Option<&RuntimeEconomyCatalog>) -> Value {
+pub fn inspect(source: &str, catalog: Option<&RuntimeEconomyCatalog>) -> Value {
     match serde_json::from_str::<Value>(source) {
         Ok(data) if data.is_object() => {
             let descriptor = describe(&data, catalog);
@@ -313,7 +313,7 @@ const EDITOR_LOT_CELL_M: f32 = 10.0;
 /// The walls a yard keeps off for the document's `parts` (with the bounds only the editor's
 /// loaded meshes know), as the registry derives them for a placed building (`BUILD-06` F3): the
 /// parts' plan boxes and, when a part has a footprint, the asset's walls with the yard's sets.
-pub(crate) fn yard_walls(
+pub fn yard_walls(
     parts: &[super::asset::MeshPart],
 ) -> (Vec<[[f32; 2]; 2]>, Option<super::asset::walls::AssetWalls>) {
     let boxes = parts
@@ -333,7 +333,7 @@ pub(crate) fn yard_walls(
 /// off the walls of `parts` (the document's mesh parts with their loaded bounds,
 /// [`yard_walls`]). Empty for an asset that is not zoned or has no yard hedge.
 /// O(row samples x surface and wall vertices).
-pub(crate) fn yard_hedge_rows(data: &Value, parts: &[super::asset::MeshPart]) -> Value {
+pub fn yard_hedge_rows(data: &Value, parts: &[super::asset::MeshPart]) -> Value {
     if !matches!(kind(data), "residential" | "commercial" | "industrial")
         || super::asset::YardHedgeKind::from_name(text(data, "yard_hedge")).is_none()
     {
@@ -556,7 +556,7 @@ pub(crate) fn issues(
 
 /// Build an explicit, reviewable conversion candidate. The caller must confirm before applying.
 /// Only type-owned metadata changes; geometry, identity, tags and unrecognized fields survive.
-pub(crate) fn conversion(data: &Value, target: &str, subtype: &str) -> Result<Value, String> {
+pub fn conversion(data: &Value, target: &str, subtype: &str) -> Result<Value, String> {
     if !data.is_object() || !TYPES.iter().any(|(id, _)| *id == target) {
         return Err("Unsupported building authoring type".into());
     }

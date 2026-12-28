@@ -525,7 +525,7 @@ unsafe fn place_at_node(
                 .then_some(Place::Node(node));
         };
         // The squared distance is read only by the `TRAFFIC-19` probe.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         super::super::super::trip_failures::probe_tally::sample(|| {
             format!(
                 "attach walker agent {i} node {node} lane {lane} snap {:.2} m",
@@ -557,7 +557,7 @@ unsafe fn start_sidewalk_walk(
             return Place::Off;
         };
         let metres = sidewalk.dist_sq.sqrt();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         super::super::super::trip_failures::probe_tally::add_event(
             "sidewalk walk",
             "walker",
@@ -648,7 +648,7 @@ pub(super) unsafe fn walk_to_sidewalk(
         if !reached {
             return true;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         super::super::super::trip_failures::probe_tally::add_event(
             "sidewalk walk",
             "walker",

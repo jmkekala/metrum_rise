@@ -3,10 +3,15 @@
 //! Helpers of `site_tests` that other test modules use too.
 
 use crate::assets::SiteSurfaceMaterial;
-use crate::simulation::buildings::allocator::{BuildingSiteSurfaceClient, SiteChange, SiteRamp};
+use crate::simulation::buildings::allocator::{BuildingSiteSurfaceClient, SiteChange};
+#[cfg(test)]
+use crate::simulation::buildings::allocator::SiteRamp;
+#[cfg(test)]
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
+#[cfg(test)]
 use crate::simulation::network::roadbed::fixtures::road_edge;
+#[cfg(test)]
 use crate::simulation::network::types::NodeType;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::terrain::graded::fixtures::bake_with;
@@ -18,9 +23,12 @@ use crate::simulation::terrain::graded::select::{SelectScratch, dirty_tiles_for_
 use crate::simulation::terrain::graded::tile::{
     Evaluation, Level, TILE_M, TileKey, TilePayload, bake_tiles, lattice,
 };
-use godot::prelude::{Vector2, Vector3};
+use godot::prelude::Vector2;
+#[cfg(test)]
+use godot::prelude::Vector3;
 use std::time::Instant;
 
+#[cfg(test)]
 /// One test site: support footprint, support height, surfaces in authored order and ramps
 /// (`TERRAIN-78`).
 #[derive(Clone, Debug)]
@@ -31,7 +39,9 @@ pub(crate) struct TestSite {
     pub(crate) ramps: Vec<SiteRamp>,
 }
 
+#[cfg(test)]
 impl TestSite {
+    #[cfg(test)]
     fn bounds(&self) -> [f32; 4] {
         let ramps = self
             .ramps
@@ -54,6 +64,7 @@ impl TestSite {
             )
     }
 
+    #[cfg(test)]
     /// The site's side of a change.
     pub(crate) fn change(&self) -> SiteChange {
         SiteChange {
@@ -70,10 +81,12 @@ impl TestSite {
     }
 }
 
+#[cfg(test)]
 /// Test sites, answered by a scan of the list (test-only; the allocator uses its chunk index).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TestSites(pub(crate) Vec<TestSite>);
 
+#[cfg(test)]
 impl SiteSource for TestSites {
     fn ready(&self) -> bool {
         true
@@ -95,6 +108,7 @@ impl SiteSource for TestSites {
     }
 }
 
+#[cfg(test)]
 /// A rectangle of half sizes `half` centred at `centre`, turned by `degrees`, as corners.
 pub(crate) fn rectangle(centre: [f32; 2], half: [f32; 2], degrees: f32) -> Vec<Vector2> {
     let (s, c) = degrees.to_radians().sin_cos();
@@ -107,6 +121,7 @@ pub(crate) fn rectangle(centre: [f32; 2], half: [f32; 2], degrees: f32) -> Vec<V
         .collect()
 }
 
+#[cfg(test)]
 // Three sites north of the sloped T's trunk: a turned house with an asphalt frontage apron that
 // leaves its pad for the road and an overlapping concrete walk (authored order decides), a
 // level pad with a non-convex concrete yard, and a pad 6 m above the road 5 m from its
@@ -176,7 +191,7 @@ fn class_of(material: Option<SiteSurfaceMaterial>) -> u8 {
 /// Asserts that every lattice point of `payloads` (at `level` over `terrain`) inside `area`
 /// takes the first authored surface's material class and that the class is 0 outside `area`.
 /// Returns the points checked and how many were paved.
-pub(crate) fn assert_classes_match_partition(
+pub fn assert_classes_match_partition(
     terrain: &TerrainSystem,
     payloads: &[TilePayload],
     level: Level,
@@ -227,7 +242,7 @@ pub(crate) fn assert_classes_match_partition(
 /// it from the seam's height (1 mm) to at least the rendered `GL0` surface there (1 mm) and the
 /// graded ground (1 cm); and each face's end is the next face's start or a wall's end. Returns
 /// the walled samples and the highest wall.
-pub(crate) fn assert_walls_close_the_step(
+pub fn assert_walls_close_the_step(
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,
     sites: &impl SiteSource,
@@ -343,6 +358,7 @@ pub(crate) fn assert_walls_close_the_step(
     (walled, highest)
 }
 
+#[cfg(test)]
 // `TERRAIN-07-C` T22 4 (a), the graded wall test that replaces the exact cut's tunnel portal CDT
 /// A road level along `x` from -90 m to a mouth at the origin, continued straight on to 90 m by
 /// an edge of `class` (a pass-through's shared mouth row), over a base level to 20 m before the
@@ -377,7 +393,7 @@ pub(crate) fn structure_mouth(
 /// The graded terrain stage of site changes (`TERRAIN-07-C`): dirty tile selection from the
 /// changes, then the `GL0` bake of those tiles on the shared pool, median of 7 warm runs, as
 /// JSON with the tiles and a digest of their texel bits.
-pub(crate) fn site_stage(
+pub fn site_stage(
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,
     sites: &impl SiteSource,
@@ -425,7 +441,7 @@ pub(crate) fn site_stage(
 /// partition's material (the surfaces the legacy terrain snapshot hands the partition, in
 /// building order). The allocator's site index must be ready. Returns the tiles baked, the pad
 /// samples and the paved samples.
-pub(crate) fn assert_allocator_sites_bake(
+pub fn assert_allocator_sites_bake(
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,
     allocator: &crate::simulation::buildings::allocator::BuildingAllocator,

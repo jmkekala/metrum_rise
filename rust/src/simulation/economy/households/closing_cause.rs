@@ -13,9 +13,14 @@ const SHORT: f32 = 0.5;
 
 /// What holds a failing business back, the first of these that is short.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ClosingCause {
+pub enum ClosingCause {
     /// It has `workers` for `jobs`.
-    Workers { workers: u32, jobs: u32 },
+    Workers {
+        /// Workers it has.
+        workers: u32,
+        /// Workers it needs.
+        jobs: u32,
+    },
     /// It has too little of the goods it works with.
     Inputs,
     /// A shop sells little of what it could, or a producer's store is full.
@@ -26,7 +31,7 @@ pub(crate) enum ClosingCause {
 
 /// The cause for a business whose last day ended in distress and which closes for good if this one
 /// does too (`docs/economy.md` "Building Bankruptcy"); `None` for any other. O(ports).
-pub(crate) fn closing_cause(
+pub fn closing_cause(
     catalog: &RuntimeEconomyCatalog,
     building: &Building,
 ) -> Option<ClosingCause> {

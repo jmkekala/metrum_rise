@@ -27,26 +27,30 @@ const DOOR_THRESHOLD_M: (f64, f64) = (0.0, 1.5);
 
 /// What the engine does for the check: import a manifest's `LOD0` bounds into its parts
 /// (`import_building_bounds`), and decode one image file.
-pub(crate) struct Engine<'a> {
-    pub(crate) bounds: &'a dyn Fn(&mut AssetManifest, &Path) -> Result<(), String>,
-    pub(crate) decodes: &'a dyn Fn(&Path) -> bool,
+pub struct Engine<'a> {
+    /// Imports the bounds of `LOD0` into the parts of a manifest whose asset lies in the given
+    /// folder.
+    pub bounds: &'a dyn Fn(&mut AssetManifest, &Path) -> Result<(), String>,
+    /// Whether the engine can decode the image file.
+    pub decodes: &'a dyn Fn(&Path) -> bool,
 }
 
 /// Failures block a `--write`; warnings are reported only.
 #[derive(Debug, Default, Serialize)]
-pub(crate) struct Outcome {
+pub struct Outcome {
     pub(crate) failures: Vec<String>,
     pub(crate) warnings: Vec<String>,
 }
 
 impl Outcome {
-    pub(crate) fn passed(&self) -> bool {
+    /// Whether the check found nothing wrong.
+    pub fn passed(&self) -> bool {
         self.failures.is_empty()
     }
 }
 
 /// Check asset `asset_id` of pack `pack_id` in the packs folder `mods`.
-pub(crate) fn check(mods: &Path, pack_id: &str, asset_id: &str, engine: &Engine) -> Outcome {
+pub fn check(mods: &Path, pack_id: &str, asset_id: &str, engine: &Engine) -> Outcome {
     let mut outcome = Outcome::default();
     let pack = mods.join(pack_id);
     let scan = scan_pack_dir(mods);

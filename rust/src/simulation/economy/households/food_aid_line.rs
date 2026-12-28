@@ -17,14 +17,14 @@ use std::collections::HashMap;
 
 /// One church's line and its clock.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct AidLine {
+pub struct AidLine {
     /// The church's building index.
-    pub(crate) church: usize,
+    pub church: usize,
     // The families it still has to serve: those in line and those whose shopper is on its way,
     // from the reservation of the basket on. Counted again at a load.
     bound: u32,
     /// The families in line. Saved.
-    pub(crate) line: WaitLine<Handle<Household>>,
+    pub line: WaitLine<Handle<Household>>,
     /// The slot from which it can serve again. Saved.
     pub(crate) free_from: u64,
     /// What the whole slots up to `free_from` leave of the serving interval, in slots over the
@@ -76,7 +76,7 @@ impl AidLine {
 
 /// Every church's line. A church has one from the first family sent to it until it is removed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct AidLines {
+pub struct AidLines {
     // In building index order.
     lines: Vec<AidLine>,
 }
@@ -87,7 +87,7 @@ impl AidLines {
     }
 
     /// The line of `church`; `None` while nobody was sent there. O(log churches).
-    pub(crate) fn get(&self, church: usize) -> Option<&AidLine> {
+    pub fn get(&self, church: usize) -> Option<&AidLine> {
         self.at(church).ok().map(|at| &self.lines[at])
     }
 
@@ -103,12 +103,12 @@ impl AidLines {
 
     /// The churches with somebody in line or on the way there, in building index order.
     /// O(churches).
-    pub(crate) fn sought(&self) -> impl Iterator<Item = &AidLine> {
+    pub fn sought(&self) -> impl Iterator<Item = &AidLine> {
         self.lines.iter().filter(|line| line.bound > 0)
     }
 
     /// Families in line at `church` and on their way there. O(log churches).
-    pub(crate) fn bound(&self, church: usize) -> u32 {
+    pub fn bound(&self, church: usize) -> u32 {
         self.get(church).map_or(0, |line| line.bound)
     }
 
@@ -125,7 +125,7 @@ impl AidLines {
     }
 
     /// The lines in building index order.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = &AidLine> {
+    pub fn iter(&self) -> impl Iterator<Item = &AidLine> {
         self.lines.iter()
     }
 
@@ -208,8 +208,8 @@ impl AidLines {
     }
 
     /// Asserts what [`Self::settle`] would make true, and that a line has its event.
-    #[cfg(test)]
-    pub(crate) fn assert_settled(&self, households: &[Household], handles: &HandleTable<Household>) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn assert_settled(&self, households: &[Household], handles: &HandleTable<Household>) {
         let mut households = households.to_vec();
         let in_line: Vec<_> = households.iter().map(|h| h.food_aid.in_line).collect();
         let mut settled = self.clone();

@@ -8,6 +8,7 @@ use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::terrain::graded::graded_sites::{SiteSource, ramp_holds};
 use crate::simulation::terrain::graded::pad_walls::moved_to;
 use crate::simulation::terrain::graded::residency::{pack_slot, slot_side};
+#[cfg(test)]
 use crate::simulation::terrain::graded::site_fixtures::{TestSite, TestSites};
 use crate::simulation::terrain::graded::tile::{
     Level, TILE_M, TileKey, TilePayload, pad_wall_true_top,
@@ -20,10 +21,12 @@ const FRONT_M: f64 = 0.01;
 // Height tolerance of a drawn `f32` vertex, metres.
 const F32_M: f64 = 1.0e-4;
 
+#[cfg(test)]
 pub(crate) fn flat_terrain() -> TerrainSystem {
     TerrainSystem::with_chunking(65, 65, 8.0, 65, 0.0)
 }
 
+#[cfg(test)]
 pub(super) fn site(footprint: Vec<Vector2>, height: f32) -> TestSite {
     TestSite {
         footprint,
@@ -186,17 +189,17 @@ fn ccw(points: &[Vector2]) -> Vec<[f64; 2]> {
 
 /// What the ported drawing shows along the walled sides of some tiles at one level.
 #[derive(Debug, Default)]
-pub(crate) struct WallReport {
+pub struct WallReport {
     pub(crate) marks: u32,
     pub(crate) pad_rows: usize,
-    pub(crate) faces: usize,
+    pub faces: usize,
     // Drawn triangles standing above a pad inside it (1 mm in from its sides) nearer a walled
     // side than an unwalled one: not at a tile side, and at one; nearer an unwalled side
     // (today's stretched cell where the ground rises within 1:2); and the most each stands above.
-    pub(crate) above: usize,
+    pub above: usize,
     pub(crate) above_max_m: f64,
-    pub(crate) above_at_side: usize,
-    pub(crate) above_at_side_max_m: f64,
+    pub above_at_side: usize,
+    pub above_at_side_max_m: f64,
     // Of those at a tile side, the triangles of a tile's corner cell (`TERRAIN-84`): one has all
     // three vertices on the tile's sides and the other shares its diagonal, so neither can change
     // while tile-side points stay; counted apart.
@@ -213,20 +216,20 @@ pub(crate) struct WallReport {
     // the middles of faces along a ramp's side line, whose most off is apart (`TERRAIN-83` U1:
     // at `GL1`/`GL2` no lattice point lies between a pad's corner and the road along a ramp).
     pub(crate) bank_checked: usize,
-    pub(crate) bank_max_m: f64,
+    pub bank_max_m: f64,
     pub(crate) bank_ramp_side: usize,
-    pub(crate) bank_ramp_side_max_m: f64,
+    pub bank_ramp_side_max_m: f64,
     pub(crate) bank_at_side: usize,
     // The same in a cell beside a tile side (`TERRAIN-87`: a groove there was unseen), but in a
     // tile's corner cell (`TERRAIN-86`), apart: the most off each.
-    pub(crate) bank_side_max_m: f64,
+    pub bank_side_max_m: f64,
     pub(crate) bank_corner_max_m: f64,
     pub(crate) bank_on_road: usize,
     pub(crate) bank_held: usize,
-    pub(crate) faces_inverted: usize,
-    pub(crate) faces_on_ramps: usize,
+    pub faces_inverted: usize,
+    pub faces_on_ramps: usize,
     pub(crate) fallback: u32,
-    pub(crate) unresolved: u32,
+    pub unresolved: u32,
     pub(crate) ends: u32,
     pub(crate) ends_skipped: u32,
     pub(crate) ends_at_side: u32,
@@ -238,7 +241,7 @@ pub(crate) struct WallReport {
     // line across the wall from near (`TERRAIN-85`): a wall's step (two vertices at one place
     // more than 5 cm apart) above a pad holding its middle; how many, the largest (square
     // metres), and those of a tile's corner cell apart.
-    pub(crate) slivers: usize,
+    pub slivers: usize,
     pub(crate) sliver_max_m2: f64,
     pub(crate) slivers_at_corner: usize,
     // The area of every sliver above a pad, those of a corner cell included (square metres).
@@ -257,13 +260,13 @@ pub(crate) struct WallReport {
     // true wall's top there, which may bend between the face's vertices; middles checked, the
     // most off, and the middles whose bank is off by more than 1 mm.
     pub(crate) true_checked: usize,
-    pub(crate) true_bank_max_m: f64,
+    pub true_bank_max_m: f64,
     pub(crate) true_face_max_m: f64,
     pub(crate) true_bank_over_mm: usize,
     pub(crate) true_ramp_side_max_m: f64,
     // Where the drawn bank stands furthest from the true wall's top at a face middle: world
     // `[x, z]` and how far, metres.
-    pub(crate) true_bank_worst_at: [f64; 3],
+    pub true_bank_worst_at: [f64; 3],
     // Where each miss of a bar lies: the bar (`above`, `at_side`, `bank`), world `[x, z]` and how
     // far off, metres.
     pub(crate) misses: Vec<(&'static str, [f64; 3])>,
@@ -271,7 +274,7 @@ pub(crate) struct WallReport {
 
 impl WallReport {
     /// Adds another set of tiles' report: counts summed, maxima kept.
-    pub(crate) fn add(&mut self, other: &Self) {
+    pub fn add(&mut self, other: &Self) {
         self.marks += other.marks;
         self.pad_rows += other.pad_rows;
         self.faces += other.faces;
@@ -325,7 +328,7 @@ impl WallReport {
 /// The limit on the drawn bank off the wall's top at the middle of a ramp's side face
 /// (`TERRAIN-83` U1 (a), the user, 2026-12-01): at `GL1` and `GL2` no lattice point lies between
 /// a pad's corner and the road along a ramp; 1 mm at `GL0` as everywhere else.
-pub(crate) fn ramp_side_limit_m(level: Level) -> f64 {
+pub fn ramp_side_limit_m(level: Level) -> f64 {
     match level {
         Level::Gl1 => 0.3,
         Level::Gl2 => 0.6,
@@ -335,7 +338,7 @@ pub(crate) fn ramp_side_limit_m(level: Level) -> f64 {
 
 /// The true wall's top of a bake of these inputs at a world point on a walled side (tile, level,
 /// `x`, `z`): [`check_walls`]' reference at face middles.
-pub(crate) fn true_tops<'a>(
+pub fn true_tops<'a>(
     terrain: &'a TerrainSystem,
     roadbed: &'a RoadbedSystem,
     sites: &'a (impl SiteSource + ?Sized),
@@ -346,7 +349,7 @@ pub(crate) fn true_tops<'a>(
 /// Checks the walled pad sides of `payloads` (one level) through the ported drawing against the
 /// pads of `pads` (footprint, height, ramps), and at face middles against the true wall's top
 /// `true_top` gives.
-pub(crate) fn check_walls(
+pub fn check_walls(
     payloads: &[TilePayload],
     cell_m: f64,
     base: impl Fn(f64, f64) -> f64 + Copy,
@@ -736,6 +739,7 @@ fn bare_beyond_walls(mesh: &Drawn, rows: &[[f64; 4]], faces: &[[[f64; 2]; 2]]) -
     bare
 }
 
+#[cfg(test)]
 pub(super) fn test_pads(sites: &TestSites) -> Vec<(Vec<Vector2>, f32, Vec<SiteRamp>)> {
     sites
         .0

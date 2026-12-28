@@ -13,7 +13,7 @@ use crate::simulation::economy::fiscal::{CityFiscalPolicy, daily_property_tax, t
 use crate::simulation::economy::households::candidate_immigrant_household_size_for_vacancy;
 use crate::simulation::zoning::ZoneType;
 
-struct Ledger<'a> {
+pub struct Ledger<'a> {
     catalog: &'a RuntimeEconomyCatalog,
     tuning: &'a RuntimeEconomyTuning,
     policy: CityFiscalPolicy,

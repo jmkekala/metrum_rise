@@ -14,7 +14,7 @@ use serde_json::Value;
 use std::path::Path;
 
 /// The imported bounds `[min, max]` of the model at `path`, as the game's import reads them.
-pub(crate) fn glb_bounds(path: &Path) -> Result<[[f32; 3]; 2], String> {
+pub fn glb_bounds(path: &Path) -> Result<[[f32; 3]; 2], String> {
     let gltf = read_gltf(path)?;
     let scene = gltf["scene"].as_u64().unwrap_or(0) as usize;
     let roots = gltf["scenes"][scene]["nodes"]
@@ -85,7 +85,7 @@ pub(crate) fn glb_bounds(path: &Path) -> Result<[[f32; 3]; 2], String> {
 /// note): each mesh's triangle primitives (mode 4) through its node's transforms, read from the
 /// `.glb`'s binary chunk (`f32` `POSITION`, optional `u8`/`u16`/`u32` indices). Authoring only,
 /// once per command: O(vertices + triangles).
-pub(crate) fn glb_triangles(path: &Path) -> Result<Vec<[[f32; 3]; 3]>, String> {
+pub fn glb_triangles(path: &Path) -> Result<Vec<[[f32; 3]; 3]>, String> {
     let gltf = read_gltf(path)?;
     let bin = glb_binary(path)?;
     let scene = gltf["scene"].as_u64().unwrap_or(0) as usize;

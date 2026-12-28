@@ -6,7 +6,7 @@ use super::*;
 
 impl ParkingSystem {
     /// Ordered source products and stable identities for topology/locality acceptance only.
-    pub(crate) fn source_bays(&self, source: PlaceSource) -> Vec<(u64, Bay)> {
+    pub fn source_bays(&self, source: PlaceSource) -> Vec<(u64, Bay)> {
         let mut result: Vec<_> = self
             .sources
             .get(&source)
@@ -32,7 +32,7 @@ impl ParkingSystem {
     }
 
     /// Who hosts each place of `building`'s door's list, in the list's order.
-    pub(crate) fn listed_sources(&self, building: u64) -> Vec<PlaceSource> {
+    pub fn listed_sources(&self, building: u64) -> Vec<PlaceSource> {
         self.candidates
             .get(&building)
             .into_iter()
@@ -42,12 +42,12 @@ impl ParkingSystem {
     }
 
     /// Who hosts `place`.
-    pub(crate) fn source_of(&self, place: Handle<Place>) -> Option<PlaceSource> {
+    pub fn source_of(&self, place: Handle<Place>) -> Option<PlaceSource> {
         self.place_handles.resolve(place).map(|p| self.places.source[p])
     }
 
     /// Stands a car of no household on the free `place` and returns it.
-    pub(crate) fn occupy_for_test(&mut self, place: Handle<Place>) -> Handle<Vehicle> {
+    pub fn occupy_for_test(&mut self, place: Handle<Place>) -> Handle<Vehicle> {
         self.vehicles.push(Vehicle {
             home: [0.0; 2],
             home_building: u64::MAX,
@@ -69,7 +69,7 @@ impl ParkingSystem {
     /// Bitwise digest of every place row's source, activity and geometry, in source and
     /// identity order, independent of dense row order: the product a lot-proof refactor must
     /// keep (`PARK-19`). O(places log places), test builds only.
-    pub(crate) fn place_product_hash(&self) -> u64 {
+    pub fn place_product_hash(&self) -> u64 {
         let mut rows: Vec<_> = (0..self.places.len())
             .map(|p| {
                 let mut words = vec![

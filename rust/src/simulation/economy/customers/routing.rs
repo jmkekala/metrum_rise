@@ -56,7 +56,7 @@ fn direct_component_key(component: BuildingModeComponents) -> [u32; 2] {
     key
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn consumer_quote_trace_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
@@ -65,7 +65,7 @@ fn consumer_quote_trace_enabled() -> bool {
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn trace_consumer_book_changed(marker: &str) {
     if consumer_quote_trace_enabled() {
         crate::debug_log!("economy_phases", "consumer_book_changed marker={}", marker);
@@ -107,7 +107,7 @@ pub(crate) struct RefreshState {
 /// Finite family accounts and their reusable component/chunk candidate indices.
 /// Component membership only prunes candidates; both directed trips must still succeed.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct ConsumerMarket {
+pub struct ConsumerMarket {
     budgets: ConsumerBudgets,
     access: Vec<Access>,
     access_entrances: Vec<Option<BuildingEntranceKey>>,
@@ -125,13 +125,13 @@ pub(crate) struct ConsumerMarket {
     visited: Vec<u64>,
     visit: u64,
     pass: PassWalking,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     refresh_counts: [u64; 7],
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     access_resamples: u64,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     index_builds: u64,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     torn_refreshes: u64,
     claim_revision: u64,
     last_claim_direct: bool,
@@ -157,12 +157,12 @@ impl ConsumerMarket {
 
     /// Households visited and trip fallbacks tried by claims so far, for the funding census's
     /// work units (`SIM-02-K`). Monotonic counters; O(1).
-    pub(crate) fn claim_work(&self) -> [u64; 2] {
+    pub fn claim_work(&self) -> [u64; 2] {
         self.claim_work
     }
 
     /// Household claim calls so far, for the tools (`ECON-22`). Monotonic; O(1).
-    pub(crate) fn claim_calls(&self) -> u64 {
+    pub fn claim_calls(&self) -> u64 {
         self.claim_calls
     }
 
@@ -172,14 +172,14 @@ impl ConsumerMarket {
 
     /// Lifetime refresh/retention counts followed by overlapping budget, network, home
     /// access, fallback-geometry and fallback-price invalidations; diagnostics only.
-    #[cfg(test)]
-    pub(crate) fn refresh_counts_for_test(&self) -> [u64; 7] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn refresh_counts_for_test(&self) -> [u64; 7] {
         self.refresh_counts
     }
 
     /// Household geometry reconstructions across all refreshes; diagnostics only.
-    #[cfg(test)]
-    pub(crate) fn access_resamples_for_test(&self) -> u64 {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn access_resamples_for_test(&self) -> u64 {
         self.access_resamples
     }
 
@@ -206,7 +206,7 @@ impl ConsumerMarket {
     }
 
     /// Residents whose whole basket the refreshed budgets pay for. O(1).
-    pub(crate) fn affordable_residents(&self) -> f64 {
+    pub fn affordable_residents(&self) -> f64 {
         self.budgets.affordable_residents()
     }
 
@@ -338,7 +338,7 @@ impl ConsumerMarket {
     /// Withdraws all customer accounts and access, retaining reusable account allocations.
     pub(crate) fn clear(&mut self) {
         self.bump_quote_revision();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         trace_consumer_book_changed("clear");
         self.budgets.clear();
         self.frontage_sensitive = false;
@@ -352,7 +352,7 @@ impl ConsumerMarket {
     /// Refreshes O(H*K) budget/tree entries in parallel across consumer categories.
     /// Access changes rebuild the existing bucket structure in O(H*K log H + roads);
     /// unchanged layouts retain it. Neither phase scans the city once per seller.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn reset(
         &mut self,
@@ -376,7 +376,7 @@ impl ConsumerMarket {
     /// Returns whether the preceding book survived. Seller entrances, requests and financing
     /// decisions must still match before quantities can be reused. O(H + recipe ports) warm checks.
     /// The census runs the same phases in slices (`SIM-02-K`); this runs them at once.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn refresh(
         &mut self,
@@ -435,13 +435,13 @@ impl ConsumerMarket {
         } = *inputs;
         if std::mem::replace(&mut self.refreshing, true) {
             self.clear();
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             {
                 self.torn_refreshes += 1;
             }
         }
         self.bump_quote_revision();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         trace_consumer_book_changed("refresh");
         let budgets = self
             .budgets
@@ -683,7 +683,7 @@ impl ConsumerMarket {
         if !state.rebuilds_indices {
             return;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if modes.start == 0 && !modes.is_empty() {
             self.index_builds += 1;
         }
@@ -776,7 +776,7 @@ impl ConsumerMarket {
     /// [`Self::reset_refresh_availability`] over every index) and [`Self::end_refresh`].
     /// Returns whether the preceding book survived. O(1) when retained, O(H × K + owners)
     /// otherwise.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn finish_refresh(
         &mut self,
         state: &mut RefreshState,
@@ -807,7 +807,7 @@ impl ConsumerMarket {
             ..
         } = *state;
         let network = inputs.network;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.access_resamples += state.resamples;
         }
@@ -823,7 +823,7 @@ impl ConsumerMarket {
             && (!changed || !self.frontage_sensitive)
             && (!self.frontage_sensitive
                 || self.frontage_revision == network.frontage_delay_revision);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         for (count, occurred) in self.refresh_counts.iter_mut().zip([
             true,
             retained,
@@ -899,7 +899,7 @@ impl ConsumerMarket {
     // The claims' reset's start: the quote revision and the receipt books. O(owners).
     fn begin_claims_reset(&mut self) {
         self.bump_quote_revision();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         trace_consumer_book_changed("reset_claims");
         self.budgets.begin_reset_claims();
     }
@@ -947,7 +947,7 @@ impl ConsumerMarket {
     #[cfg(test)]
     pub(crate) fn copy_reservations_from(&mut self, source: &Self) {
         self.bump_quote_revision();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         trace_consumer_book_changed("copy_reservations_from");
         if self.revision != source.revision
             || self.walking_revision != source.walking_revision
@@ -979,7 +979,7 @@ impl ConsumerMarket {
             self.walking_revision = source.walking_revision;
             self.frontage_revision = source.frontage_revision;
             self.frontage_sensitive = source.frontage_sensitive;
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             {
                 self.refresh_counts = source.refresh_counts;
                 self.access_resamples = source.access_resamples;
@@ -1043,13 +1043,13 @@ impl ConsumerMarket {
 
     /// The tag of `household`'s account for `resource` while it holds a census claim, for
     /// the tools (`ECON-36`). O(1).
-    pub(crate) fn claim_tag_for_tool(&self, household: usize, resource: u16) -> Option<u8> {
+    pub fn claim_tag_for_tool(&self, household: usize, resource: u16) -> Option<u8> {
         let slot = self.budgets.slot(household, resource)?;
         (self.budgets.held.get(slot)?.units > 0.0).then(|| self.budgets.tags[slot])
     }
 
     /// The claim pass count of the census that wrote the tags, for the tools (`ECON-36`).
-    pub(crate) fn claim_passes_for_tool(&self) -> u8 {
+    pub fn claim_passes_for_tool(&self) -> u8 {
         self.budgets.claim_passes
     }
 
@@ -1112,7 +1112,7 @@ impl ConsumerMarket {
     /// Rejection restores the exact pre-release accounts and spatial eligibility.
     pub(crate) fn release_owner(&mut self, owner: usize) {
         self.bump_quote_revision();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         trace_consumer_book_changed("release_owner");
         self.reject();
         self.budgets.release_owner(owner);
@@ -1133,7 +1133,7 @@ impl ConsumerMarket {
     /// Publishes all accepted owner changes in the enclosing proof.
     pub(crate) fn accept_revalidation(&mut self) {
         self.bump_quote_revision();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         trace_consumer_book_changed("accept_revalidation");
         self.budgets.accept_revalidation();
     }
@@ -1141,7 +1141,7 @@ impl ConsumerMarket {
     /// Restores exact accounts, owner receipts and only affected spatial eligibility.
     pub(crate) fn reject_revalidation(&mut self) {
         self.bump_quote_revision();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         trace_consumer_book_changed("reject_revalidation");
         self.reject();
         let count = self.budgets.categories.len();
@@ -1154,14 +1154,14 @@ impl ConsumerMarket {
     }
 
     /// Household production already promised by one owner; O(its current customer receipts).
-    pub(crate) fn reserved_units(&self, owner: usize, resource: u16) -> f64 {
+    pub fn reserved_units(&self, owner: usize, resource: u16) -> f64 {
         self.budgets.reserved_units(owner, resource)
     }
 
     /// Retains this live owner's receipt so a later replacement can reclaim its own customers.
     pub(crate) fn accept_for(&mut self, owner: usize) {
         self.bump_quote_revision();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         trace_consumer_book_changed("accept_for");
         self.sync_staged(false);
         self.budgets.accept_for(owner);
@@ -1172,7 +1172,7 @@ impl ConsumerMarket {
     /// cells); warm censuses keep the grown capacity and do not allocate.
     pub(crate) fn accept_growing_for(&mut self, owner: usize) {
         self.bump_quote_revision();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         trace_consumer_book_changed("accept_growing_for");
         if let Err(required) = self.budgets.check_accept_capacity(owner) {
             self.budgets.reserve_receipts(required);
@@ -1186,7 +1186,7 @@ impl ConsumerMarket {
     /// receipts + staged claims); grows the arena exactly as a census commit does.
     pub(crate) fn accept_adding_for(&mut self, owner: usize) {
         self.bump_quote_revision();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         trace_consumer_book_changed("accept_adding_for");
         if let Err(required) = self.budgets.check_add_capacity() {
             self.budgets.reserve_receipts(required);
@@ -1209,7 +1209,7 @@ impl ConsumerMarket {
     /// Every committed household purchase as `(owner, household, resource, units)`, owners in
     /// ascending building index: for the households' claimers at a publication and the tools
     /// (`ECON-22`). O(receipts).
-    pub(crate) fn visit_committed(&self, mut visit: impl FnMut(usize, usize, u16, f64)) {
+    pub fn visit_committed(&self, mut visit: impl FnMut(usize, usize, u16, f64)) {
         let categories = self.budgets.categories.len();
         for (owner, &first) in self.budgets.owners.iter().enumerate() {
             let mut cell = first;
@@ -1228,7 +1228,7 @@ impl ConsumerMarket {
 
     /// The units of each category `household` still has unclaimed, as `(resource, units)`,
     /// for the tools (`ECON-22`). O(categories).
-    pub(crate) fn unclaimed_for_tool(&self, household: usize) -> Vec<(u16, f64)> {
+    pub fn unclaimed_for_tool(&self, household: usize) -> Vec<(u16, f64)> {
         let categories = self.budgets.categories.len();
         (0..categories)
             .filter_map(|category| {
@@ -1422,7 +1422,7 @@ impl ConsumerMarket {
 
     /// The contest work so far (`ECON-36`): contested households visited and contest proofs
     /// quoted. Monotonic, like [`Self::claim_work`]. O(1).
-    pub(crate) fn contest_work(&self) -> [u64; 2] {
+    pub fn contest_work(&self) -> [u64; 2] {
         self.contest_work
     }
 
@@ -1486,17 +1486,17 @@ impl ConsumerMarket {
         let nodes = graph
             .get_edge(entrance.edge_idx)
             .map_or([u32::MAX; 2], |edge| [edge.start_node, edge.end_node]);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let mut reached_components = [BuildingModeComponents::default(); 2];
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let trace = consumer_quote_trace_enabled();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let initial_staged = trace.then_some(self.budgets.staged.len());
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let mut candidates = 0usize;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let mut direct_claims = 0usize;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let mut fallback_needed = 0usize;
         let mut claimed = 0.0;
         let mut fallback_ends = None;
@@ -1505,7 +1505,7 @@ impl ConsumerMarket {
             .enumerate()
         {
             let reached = components[mode].entrance_components(entrance, graph, flag);
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             {
                 reached_components[mode] = reached;
             }
@@ -1527,7 +1527,7 @@ impl ConsumerMarket {
                     None => self.claim_work[0] += 1,
                     Some(_) => self.contest_work[0] += 1,
                 }
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 if trace {
                     candidates += 1;
                 }
@@ -1563,7 +1563,7 @@ impl ConsumerMarket {
                 if outward && homeward {
                     let added = take(&mut self.budgets, requested - claimed);
                     claimed += added;
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "test-support"))]
                     if trace && added > 0.0 {
                         direct_claims += 1;
                     }
@@ -1571,7 +1571,7 @@ impl ConsumerMarket {
                 }
                 self.last_claim_direct = false;
                 self.claim_work[1] += 1;
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 if trace {
                     fallback_needed += 1;
                 }
@@ -1614,7 +1614,7 @@ impl ConsumerMarket {
                 }
             }
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if trace {
             let key = (
                 category,
@@ -1665,7 +1665,7 @@ impl ConsumerMarket {
         if releasing_owner {
             self.bump_quote_revision();
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             if consumer_quote_trace_enabled() {
                 crate::debug_log!(
@@ -1689,8 +1689,8 @@ impl ConsumerMarket {
 
     /// Live-book state a later census, household or pass reads, for exact pass-rollback
     /// checks; scan scratch and the planner's lent proofs are excluded.
-    #[cfg(test)]
-    pub(crate) fn live_fingerprint_for_test(&self) -> Vec<(&'static str, u64)> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn live_fingerprint_for_test(&self) -> Vec<(&'static str, u64)> {
         let b = &self.budgets;
         crate::exact_fingerprint!("categories" => b.categories, "previous_categories" => b.previous_categories,
             "category_by_resource" => b.category_by_resource, "households" => b.households, "funds" => b.funds,
@@ -1709,7 +1709,7 @@ impl ConsumerMarket {
     /// book bit for bit. O(1) unless the walking revision changed, which copies those proofs.
     pub(crate) fn begin_pass(&mut self) {
         self.bump_quote_revision();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         trace_consumer_book_changed("begin_pass");
         self.budgets.begin_pass();
         let pass = &mut self.pass;
@@ -1795,7 +1795,7 @@ fn shares_walk_group(
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 crate::exact_hash_fields! {
     Access { home, has_car, can_shop, chunk, components, reservations, walk_origins,
         walk_destinations, walk_nodes }

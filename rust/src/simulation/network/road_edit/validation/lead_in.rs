@@ -53,12 +53,12 @@ const MAX_ARMS: usize = 8;
 /// metres become junction, and from there the arc tangent to the stroke (a line where it lies
 /// ahead on the stroke's line) runs to `target`, the node the junction forms at.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct LeadIn {
+pub struct LeadIn {
     /// Where the lead-in ends: the node, or the point on a road's centreline the stroke's line
     /// meets.
-    pub(crate) target: Vector3,
+    pub target: Vector3,
     /// The drawn stroke's horizontal metres before its end the lead-in replaces.
-    pub(crate) trim_m: f32,
+    pub trim_m: f32,
 }
 
 /// What shapes a lead-in at a node (module docs): the node's arms and whether it is a road end

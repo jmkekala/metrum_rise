@@ -39,9 +39,9 @@ pub(crate) struct SavedJobBoardSweep {
 
 /// Saved state of a [`JobBoardRoll`], so a loaded game continues it identically.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct SavedJobBoard {
+pub struct SavedJobBoard {
     /// The absolute hour the board serves and its members, in handle order.
-    pub(crate) front: Option<(u64, Vec<Handle<Building>>)>,
+    pub front: Option<(u64, Vec<Handle<Building>>)>,
     /// The sweep in progress.
     pub(crate) sweep: Option<SavedJobBoardSweep>,
 }
@@ -54,7 +54,7 @@ struct Sweep {
 
 /// Front and back of the job board.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct JobBoardRoll {
+pub struct JobBoardRoll {
     // The board and the absolute hour whose searches read it.
     front: Option<(u64, Vec<Handle<Building>>)>,
     sweep: Option<Sweep>,
@@ -136,7 +136,7 @@ impl JobBoardRoll {
     }
 
     /// Saved form; [`Self::restore`] rebuilds a roll that continues identically.
-    pub(crate) fn saved(&self) -> SavedJobBoard {
+    pub fn saved(&self) -> SavedJobBoard {
         SavedJobBoard {
             front: self.front.clone(),
             sweep: self.sweep.map(|sweep| SavedJobBoardSweep {
@@ -149,7 +149,7 @@ impl JobBoardRoll {
     }
 
     /// Rebuilds a saved roll.
-    pub(crate) fn restore(saved: SavedJobBoard) -> Result<Self, String> {
+    pub fn restore(saved: SavedJobBoard) -> Result<Self, String> {
         let mut roll = Self {
             front: saved.front,
             ..Self::default()

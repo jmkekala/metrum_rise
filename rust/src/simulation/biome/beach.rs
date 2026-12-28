@@ -11,14 +11,14 @@
 use super::{Biome, BiomeMap};
 
 /// How far the share reads around a point, and so how far a painted sample carries.
-pub(crate) const REACH_M: f32 = 24.0;
+pub const REACH_M: f32 = 24.0;
 // Narrow enough that a single painted sample still shows, wide enough to round the lattice.
 const SIGMA_M: f32 = 4.5;
 // The sand is whole up to here from the nearest beach sample and gone at the reach.
 const FULL_M: f32 = 14.0;
 
 /// The beach samples in reach of a rectangle, copied out of the map for many point reads.
-pub(crate) struct BeachField {
+pub struct BeachField {
     origin: (f32, f32),
     cell_m: f32,
     width: usize,
@@ -32,7 +32,7 @@ pub(crate) struct BeachField {
 impl BeachField {
     /// The field for points in the rectangle `min..max`, or `None` where no beach is in reach,
     /// which is nearly everywhere. O(samples in the padded rectangle).
-    pub(crate) fn over(map: &BiomeMap, min: (f32, f32), max: (f32, f32)) -> Option<Self> {
+    pub fn over(map: &BiomeMap, min: (f32, f32), max: (f32, f32)) -> Option<Self> {
         let centre = ((min.0 + max.0) * 0.5, (min.1 + max.1) * 0.5);
         let half = (max.0 - min.0).max(max.1 - min.1) * 0.5;
         let (xs, zs) = map.sample_range(centre, half + REACH_M)?;
@@ -75,7 +75,7 @@ impl BeachField {
 
     /// The sand's share at a world point, 0 to 1. O(samples within [`REACH_M`]), no allocation;
     /// O(1) outside the beaches' box.
-    pub(crate) fn share(&self, x: f32, z: f32) -> f32 {
+    pub fn share(&self, x: f32, z: f32) -> f32 {
         let [min_x, min_z, max_x, max_z] = self.reach;
         if x < min_x || x > max_x || z < min_z || z > max_z {
             return 0.0;

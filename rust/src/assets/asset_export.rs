@@ -1042,7 +1042,8 @@ pub(crate) fn validate_asset_params_internal(params_json: &str) -> String {
     validated_tomls(&params).err().unwrap_or_default()
 }
 
-pub(crate) fn validated_tomls(params: &ExportParams) -> Result<(String, String), String> {
+/// The validated `asset.toml` and `pack.toml` texts of a building export, or why it is refused.
+pub fn validated_tomls(params: &ExportParams) -> Result<(String, String), String> {
     if params.asset_class != "building" {
         return Err(format!(
             "unsupported asset_class '{}' (building authoring only)",
@@ -1087,7 +1088,7 @@ pub fn get_asset_manifest_json_internal(
 /// The editor document's `params` for manifest `m` of pack `pack_id`: what the editor opens
 /// (`get_asset_manifest_json`) and the asset command-line tool edits and checks. The manifest does
 /// not hold `[windows]`: both add it (`AssetWindows::write_params`). O(manifest).
-pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json::Value {
+pub fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json::Value {
     let mut obj = serde_json::json!({
         "pack_id": pack_id,
         "asset_id": m.asset_id,

@@ -416,7 +416,8 @@ pub(super) fn demand_sink_cash_cost_per_resident_excluding_resource(
         .sum()
 }
 
-pub(crate) fn building_total_output_inventory(
+/// Units in the building's store of everything its profile produces.
+pub fn building_total_output_inventory(
     catalog: &RuntimeEconomyCatalog,
     building: &Building,
 ) -> f32 {
@@ -717,7 +718,9 @@ pub(crate) fn active_worker_capacity_for_profile(
     )
 }
 
-pub(crate) fn active_worker_capacity_for_profile_with_floor_scale(
+/// Workers the building has room for at its present activity, which counts as at least
+/// `floor_scale`; 0 where nobody works.
+pub fn active_worker_capacity_for_profile_with_floor_scale(
     catalog: &RuntimeEconomyCatalog,
     building: &Building,
     profile: &EconomyProfileRuntime,
@@ -787,7 +790,7 @@ pub(crate) fn operation_crew(
 }
 
 /// Returns one output port's daily rate after explicit work-area scaling.
-pub(crate) fn scaled_output_units_per_day_for_building(
+pub fn scaled_output_units_per_day_for_building(
     building: &Building,
     profile: &EconomyProfileRuntime,
     output_port: &RuntimeResourcePort,
@@ -796,7 +799,7 @@ pub(crate) fn scaled_output_units_per_day_for_building(
 }
 
 /// Returns one output port's storage capacity after explicit work-area scaling.
-pub(crate) fn scaled_output_buffer_capacity_units_for_building(
+pub fn scaled_output_buffer_capacity_units_for_building(
     building: &Building,
     profile: &EconomyProfileRuntime,
     output_port: &RuntimeResourcePort,
@@ -835,7 +838,7 @@ fn scaled_service_worker_capacity(capacity: u32, funding_factor: f32) -> u32 {
 
 /// What limits the positions of one building beside its physical crew.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) enum ServiceFunding {
+pub enum ServiceFunding {
     /// Every physical position: any building the city does not scale.
     #[default]
     Full,
@@ -847,7 +850,7 @@ pub(crate) enum ServiceFunding {
 }
 
 /// A service's funding ratio: its own override when set (`>= 0`), else the city's.
-pub(crate) fn effective_service_funding(building_override: f32, city_funding: f32) -> f32 {
+pub fn effective_service_funding(building_override: f32, city_funding: f32) -> f32 {
     if building_override >= 0.0 {
         building_override.clamp(0.0, 1.0)
     } else {
@@ -873,7 +876,7 @@ pub(crate) fn load_staffed_positions(
 /// What the city's service funding is counted from: the electricity funding and, for the plants
 /// staffed by load, the housed residents and the operating plants of each utility service.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ServiceFundingBasis {
+pub struct ServiceFundingBasis {
     electricity: f32,
     residents: u64,
     operating: [u64; UTILITY_SERVICES.len()],
@@ -882,7 +885,7 @@ pub(crate) struct ServiceFundingBasis {
 impl ServiceFundingBasis {
     /// Counts the basis of one state of the city: one parallel pass over the buildings and, when
     /// a plant is staffed by load, one over the households. O(B + H), allocation-free.
-    pub(crate) fn new(
+    pub fn new(
         buildings: &[Building],
         households: &[Household],
         catalog: &RuntimeEconomyCatalog,
@@ -930,7 +933,7 @@ impl ServiceFundingBasis {
     /// `building`'s funding on this basis. A plant staffed by load serves an equal part of the
     /// housed residents with the operating plants of its service; one that does not operate yet
     /// counts itself, so it hires for the part it will take over. O(output and input ports).
-    pub(crate) fn funding(
+    pub fn funding(
         &self,
         catalog: &RuntimeEconomyCatalog,
         building: &Building,
@@ -974,7 +977,7 @@ fn load_staffed_service<'a>(
 
 /// Writes each building's service funding into `out` ([`ServiceFundingBasis::funding`]).
 /// O(B + H), parallel, and allocation-free once `out` has grown.
-pub(crate) fn write_service_funding_by_building(
+pub fn write_service_funding_by_building(
     buildings: &[Building],
     households: &[Household],
     catalog: &RuntimeEconomyCatalog,
@@ -993,7 +996,7 @@ pub(crate) fn write_service_funding_by_building(
 }
 
 /// Positions of `capacity` that `funding` pays for. O(1).
-pub(crate) fn service_funded_worker_capacity(capacity: u32, funding: ServiceFunding) -> u32 {
+pub fn service_funded_worker_capacity(capacity: u32, funding: ServiceFunding) -> u32 {
     match funding {
         ServiceFunding::Full => capacity,
         ServiceFunding::Share(share) => scaled_service_worker_capacity(capacity, share),
@@ -1003,23 +1006,23 @@ pub(crate) fn service_funded_worker_capacity(capacity: u32, funding: ServiceFund
 
 /// Cheap live production factors for one building/profile pair.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct BuildingOperationFactors {
+pub struct BuildingOperationFactors {
     /// Demand-responsive worker slots the building is currently willing to staff.
-    pub(crate) active_worker_capacity: u32,
+    pub active_worker_capacity: u32,
     /// Workers that can contribute this hour after active-capacity throttling.
-    pub(crate) effective_workers: u32,
+    pub effective_workers: u32,
     /// Input-stock contribution to the current hourly throughput.
-    pub(crate) input_factor: f32,
+    pub input_factor: f32,
     /// Output-buffer contribution to the current hourly throughput.
-    pub(crate) output_headroom_factor: f32,
+    pub output_headroom_factor: f32,
     /// Current staffed/input-backed production ratio before output-buffer throttling.
     pub(crate) output_capacity_factor: f32,
     /// Final current-hour throughput ratio against authored full capacity.
-    pub(crate) throughput_factor: f32,
+    pub throughput_factor: f32,
 }
 
 /// Returns the same production factors used by the hourly building economy tick.
-pub(crate) fn building_operation_factors(
+pub fn building_operation_factors(
     catalog: &RuntimeEconomyCatalog,
     building: &Building,
     profile: &EconomyProfileRuntime,
@@ -1123,7 +1126,7 @@ pub(crate) fn consume_hourly_production_inputs(
 
 /// Returns a fill ratio across distinct resource buffers, counting shared input/output stock once.
 /// A service store's output is capacity, never stock: only its goods count.
-pub(crate) fn building_inventory_fill_ratio(
+pub fn building_inventory_fill_ratio(
     catalog: &RuntimeEconomyCatalog,
     building: &Building,
     profile: &EconomyProfileRuntime,
@@ -1281,7 +1284,7 @@ pub(crate) fn saleable_output_stock(
 /// supplies it has paid for (its pantry and a shopper's paid basket, at the catalog price),
 /// over its daily essential cost. Buying supplies turns cash into pantry at that price, so a
 /// purchase leaves the reserve unchanged (`ECON-31`). O(1) over the small catalog.
-pub(crate) fn household_reserve_days(
+pub fn household_reserve_days(
     catalog: &RuntimeEconomyCatalog,
     tuning: &RuntimeEconomyTuning,
     household: &Household,
@@ -1318,7 +1321,7 @@ pub(crate) fn household_daily_utility_allowance(
 }
 
 /// Whether a household with an independent adult or elder has an operational home.
-pub(crate) fn household_is_housed(household: &Household, allocator: &BuildingAllocator) -> bool {
+pub fn household_is_housed(household: &Household, allocator: &BuildingAllocator) -> bool {
     household_has_independent_member(household)
         && household.home_building_id < allocator.buildings.len()
         && !allocator.buildings[household.home_building_id].broken
@@ -1409,18 +1412,18 @@ pub(crate) fn applicant_offer(
 
 /// The applicants offered a range of one home's places ([`applicant_places`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ApplicantPlaces {
+pub struct ApplicantPlaces {
     /// Places by the adults of the applicant offered each, `0..=MAX_ADULTS_PER_HOUSEHOLD`.
     pub(crate) by_adults: [u32; MAX_ADULTS_PER_HOUSEHOLD as usize + 1],
     /// The applicants' adults by schooling.
-    pub(crate) workers: TierCounts,
+    pub workers: TierCounts,
     /// Their members, children and elders among them.
-    pub(crate) members: u32,
+    pub members: u32,
 }
 
 /// The applicants offered places `slots` of one home. A flat that fits no household counts
 /// nowhere. O(places).
-pub(crate) fn applicant_places(
+pub fn applicant_places(
     flat_size_m2: f32,
     home_seed: usize,
     slots: std::ops::Range<u32>,
@@ -1442,8 +1445,8 @@ pub(crate) fn applicant_places(
 }
 
 /// Adults the applicants for places `slots` of one home would bring. O(places).
-#[cfg(test)]
-pub(crate) fn applicant_workers(
+#[cfg(any(test, feature = "test-support"))]
+pub fn applicant_workers(
     flat_size_m2: f32,
     home_seed: usize,
     slots: std::ops::Range<u32>,
@@ -1487,7 +1490,7 @@ pub(crate) fn level_tuning_value(values: &[f32], level: u8) -> f32 {
 }
 
 /// Authored daily unit prices in the shared power, water, sewage order.
-pub(crate) fn local_utility_service_costs(catalog: &RuntimeEconomyCatalog) -> [f32; 3] {
+pub fn local_utility_service_costs(catalog: &RuntimeEconomyCatalog) -> [f32; 3] {
     let mut costs = [0.0f32; 3];
     for profile in catalog.all_profiles() {
         if let Some(service_idx) = utility_service_index(profile.utility_service.as_deref())

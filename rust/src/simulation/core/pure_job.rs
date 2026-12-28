@@ -143,14 +143,14 @@ fn start_or_defer(job: Arc<dyn Complete>) {
 }
 
 /// Finishes a [`PureJob`] without taking its result: see [`PureJob::completion`].
-pub(crate) struct JobCompletion(Arc<dyn Complete>);
+pub struct JobCompletion(Arc<dyn Complete>);
 
 impl JobCompletion {
     /// Runs the job in the background pool if nobody has started it, otherwise waits for the
     /// thread that has; returns at once for a finished or dropped job. Call it outside the
     /// extension's pools, before entering one: on a pool worker that would have to wait, it
     /// panics.
-    pub(crate) fn wait(&self) {
+    pub fn wait(&self) {
         self.0.complete();
     }
 }
@@ -158,20 +158,20 @@ impl JobCompletion {
 /// Queues a job made by [`PureJob::unstarted`] on the background pool. A start that is
 /// dropped instead leaves the work to the first thread that waits for it or takes it, so the
 /// result never depends on whether, or when, the job was started.
-pub(crate) struct JobStart(Arc<dyn Complete>);
+pub struct JobStart(Arc<dyn Complete>);
 
 impl JobStart {
     /// Queues the job on the background pool, as [`PureJob::spawn`] does; O(1) from any thread,
     /// a pool worker among them. Work another thread already took is not run twice.
     #[track_caller]
-    pub(crate) fn start(self) {
+    pub fn start(self) {
         let job = self.0;
         crate::thread_pools::spawn(move || start_or_defer(job));
     }
 }
 
 /// One pure computation in flight. See the module documentation.
-pub(crate) struct PureJob<T: Send + 'static> {
+pub struct PureJob<T: Send + 'static> {
     shared: Arc<Shared<T>>,
 }
 
@@ -189,7 +189,7 @@ impl<T: Send + 'static> PureJob<T> {
     /// other work (`ROAD-68-G` part 8: a commit's routing rebuild after its lot plan). Waiting
     /// for it or taking it before then runs it on that thread, as for a job no worker reached.
     /// O(1).
-    pub(crate) fn unstarted(work: impl FnOnce() -> T + Send + 'static) -> (Self, JobStart) {
+    pub fn unstarted(work: impl FnOnce() -> T + Send + 'static) -> (Self, JobStart) {
         let shared = Arc::new(Shared {
             state: Mutex::new(State::Queued(Box::new(work))),
             done: Condvar::new(),
@@ -201,7 +201,7 @@ impl<T: Send + 'static> PureJob<T> {
     /// A handle that finishes the work from another thread, so the owner can wait for it
     /// outside the extension's pools and without holding what owns the job; [`Self::take`] then
     /// returns at once, also on a pool worker. O(1).
-    pub(crate) fn completion(&self) -> JobCompletion {
+    pub fn completion(&self) -> JobCompletion {
         JobCompletion(Arc::clone(&self.shared) as Arc<dyn Complete>)
     }
 

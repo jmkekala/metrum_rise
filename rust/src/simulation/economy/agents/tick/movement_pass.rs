@@ -24,7 +24,7 @@ impl AgentSystem {
     /// the serial pass, for the network's current revision: loading calls it so the first frame
     /// does not (`SIM-02-K`). Scratch never changes results. O(lanes) per scratch on a new
     /// revision, O(1) otherwise.
-    pub(crate) fn prepare_movement_scratch(
+    pub fn prepare_movement_scratch(
         &mut self,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
@@ -64,7 +64,7 @@ impl AgentSystem {
 
         let mut slices = MovementSlices::new(&mut self.agents);
         slices.parking = parking;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             slices.pupils_stay_home = self.pupils_stay_home;
         }
@@ -168,7 +168,7 @@ impl AgentSystem {
                 }
             }
         });
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::MovementAgents, n);
         self.trip_failures.buffer = slices.failures.into_inner();
     }

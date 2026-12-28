@@ -34,7 +34,7 @@ const CHANGE_PAD_M: f64 = QUERY_APRON_M + WINDOW_PAD_M + 2.0;
 
 /// How far from a changed road piece or site a graded query's answer can move: the cap and this
 /// index's own pad, the reach of every local rebuild below.
-pub(crate) const GRADED_CHANGE_REACH_M: f64 = CAP_M + CHANGE_PAD_M;
+pub const GRADED_CHANGE_REACH_M: f64 = CAP_M + CHANGE_PAD_M;
 
 /// Owner references any graded query point in one 64 m tile can need. Road seams and walls are
 /// read from `road_pieces`; coverage keeps its narrower piece list so point preparation retains
@@ -68,7 +68,7 @@ impl QueryTileInputs {
             && self.deck_pieces.is_empty()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.road_pieces.capacity() * std::mem::size_of::<PieceId>()
@@ -86,7 +86,7 @@ impl QueryTileInputs {
 /// index of its publication so (`ROAD-112` round HU3), and a later local rebuild copies only
 /// the map nodes on the paths to the tiles it replaces.
 #[derive(Clone)]
-pub(crate) struct TerrainQueryIndex {
+pub struct TerrainQueryIndex {
     tiles: imbl::OrdMap<TileKey, Arc<QueryTileInputs>>,
     ready: bool,
     identity: u64,
@@ -184,7 +184,7 @@ impl TerrainQueryIndex {
     /// off the simulation lock (`RENDER-32-D`, the vegetation snapshot): inside the rectangle
     /// its answers are the live index's, outside it reports itself unready
     /// ([`Self::ready_for`]). `O(tiles in rect x log active tiles + their inputs)`.
-    pub(crate) fn window(&self, rect: [f64; 4]) -> Self {
+    pub fn window(&self, rect: [f64; 4]) -> Self {
         let (low, high) = (TileKey::at(rect[0], rect[1]), TileKey::at(rect[2], rect[3]));
         let mut tiles = imbl::OrdMap::new();
         if self.ready {
@@ -204,13 +204,14 @@ impl TerrainQueryIndex {
         }
     }
 
-    pub(crate) fn generation(&self) -> u64 {
+    /// Count of the changes made to this index; a copy with the same count holds the same inputs.
+    pub fn generation(&self) -> u64 {
         self.generation
     }
 
     /// Which index this is and its generation: equal for two copies only while they hold the
     /// same inputs (the road tool's footprint hue keys its kept reads by it, `ROAD-123`).
-    pub(crate) fn version(&self) -> (u64, u64) {
+    pub fn version(&self) -> (u64, u64) {
         (self.identity, self.generation)
     }
 
@@ -249,8 +250,8 @@ impl TerrainQueryIndex {
     /// What the entry of `tile` found of its moved pad points (a test read of
     /// [`Self::tile_pad_walls`]' cache: `None` not yet asked, else whether it moves any), and
     /// the entry's address, equal for two reads only while no change replaced the entry.
-    #[cfg(test)]
-    pub(crate) fn pad_walls_found(&self, tile: TileKey) -> Option<(Option<bool>, usize)> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn pad_walls_found(&self, tile: TileKey) -> Option<(Option<bool>, usize)> {
         self.tiles.get(&tile).map(|entry| {
             let found = entry.pad_walls.get().map(Option::is_some);
             (found, Arc::as_ptr(entry) as usize)
@@ -267,7 +268,7 @@ impl TerrainQueryIndex {
     }
 
     /// Rebuilds the complete sparse index after load or a world replacement.
-    pub(crate) fn rebuild_all(&mut self, roadbed: &RoadbedSystem, sites: &BuildingAllocator) {
+    pub fn rebuild_all(&mut self, roadbed: &RoadbedSystem, sites: &BuildingAllocator) {
         self.roadbed_generation = roadbed.generation();
         if !sites.ready() {
             self.tiles.clear();
@@ -298,7 +299,7 @@ impl TerrainQueryIndex {
     /// the edit's publication, whose [`Self::update_roads`] rebuilds the same tiles again.
     /// `O(1)` when the entries stand at the roadbed's generation, so once a compile however many
     /// sites the edit publishes, else `O(tiles the changed pieces reach x their candidates)`.
-    pub(crate) fn follow_roadbed(&mut self, roadbed: &RoadbedSystem, sites: &BuildingAllocator) {
+    pub fn follow_roadbed(&mut self, roadbed: &RoadbedSystem, sites: &BuildingAllocator) {
         if self.roadbed_generation == roadbed.generation() || !roadbed.terrain_changes_pending() {
             return;
         }
@@ -320,7 +321,7 @@ impl TerrainQueryIndex {
     /// at its road's edge, so nearly every tile its change reaches is one the road change
     /// rebuilds; updated apart, those tiles were rebuilt twice from the same live inputs.
     /// `O(tiles reached x their candidates)`.
-    pub(crate) fn update_roads(
+    pub fn update_roads(
         &mut self,
         roadbed: &RoadbedSystem,
         sites: &BuildingAllocator,
@@ -351,7 +352,7 @@ impl TerrainQueryIndex {
     }
 
     /// Rebuilds only tiles a set of site mutations can reach.
-    pub(crate) fn update_sites(
+    pub fn update_sites(
         &mut self,
         roadbed: &RoadbedSystem,
         sites: &BuildingAllocator,
@@ -375,7 +376,7 @@ impl TerrainQueryIndex {
     /// Rebuilds the query-input entries selected by a base edit. Candidate geometry is
     /// unchanged, but doing the local replacement at the publication boundary keeps the
     /// index's atomic edit contract explicit and lets debug checks compare a fresh rebuild.
-    pub(crate) fn update_base_tiles(
+    pub fn update_base_tiles(
         &mut self,
         _keys: impl IntoIterator<Item = TileKey>,
         roadbed: &RoadbedSystem,
@@ -438,8 +439,8 @@ impl TerrainQueryIndex {
 
     /// Active tile count and retained bytes, including vector capacities and a conservative
     /// per-entry allowance for the map's keys, links and partially filled nodes.
-    #[cfg(test)]
-    pub(crate) fn memory(&self) -> (usize, usize) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn memory(&self) -> (usize, usize) {
         (
             self.tiles.len(),
             std::mem::size_of::<Self>()
@@ -455,8 +456,8 @@ impl TerrainQueryIndex {
         )
     }
 
-    #[cfg(test)]
-    pub(crate) fn same_inputs(&self, other: &Self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn same_inputs(&self, other: &Self) -> bool {
         if self.ready != other.ready || self.tiles.len() != other.tiles.len() {
             return false;
         }
@@ -471,8 +472,8 @@ impl TerrainQueryIndex {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn difference(&self, other: &Self) -> String {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn difference(&self, other: &Self) -> String {
         if self.ready != other.ready || self.tiles.len() != other.tiles.len() {
             return format!(
                 "ready {}/{} tiles {}/{}",

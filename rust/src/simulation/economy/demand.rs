@@ -14,9 +14,9 @@ mod queued;
 mod setup;
 mod snapshot;
 mod spawn_need;
-pub(crate) mod supply;
+pub mod supply;
 mod system;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -24,32 +24,33 @@ mod types;
 mod viability;
 mod workforce;
 
-#[cfg(test)]
-pub(crate) use actions::demand_building_action_key;
-pub(crate) use actions::{
+#[cfg(any(test, feature = "test-support"))]
+pub use actions::demand_building_action_key;
+pub use actions::{
     DemandBuildingActionKey, DemandBuildingActionPlan, DemandLevelChangeAction, DemandSpawnAction,
     DemandSpawnCandidate, DemandSpawnCandidatesByUse, DemandUseActionPlan, PlanningSlot,
-    SpawnSiteAvailability, private_zone_index,
 };
-pub(crate) use diagnostics::{
+pub(crate) use actions::{SpawnSiteAvailability, private_zone_index};
+pub use diagnostics::{
     BuildingActionDiagnosticsByUse, HouseholdAdmissionDiagnostics, HouseholdRemovalDiagnostics,
 };
-pub(crate) use execution::{
-    ConstructionPermit, DemandLevelChangeGuard, LevelChangeRefusal, QueuedLevelChange, SpawnPermit,
-    StartRefusal,
+pub use execution::{
+    ConstructionPermit, LevelChangeRefusal, QueuedLevelChange, SpawnPermit, StartRefusal,
 };
-#[cfg(test)]
-pub(crate) use execution::{door_digest, level_change_permit};
-pub(crate) use display::{GrowthDisplay, GrowthDisplayKey};
+pub(crate) use execution::DemandLevelChangeGuard;
+#[cfg(any(test, feature = "test-support"))]
+pub use execution::{door_digest, level_change_permit};
+pub use display::{GrowthDisplay, GrowthDisplayKey};
 pub(crate) use snapshot::SavedDemandSnapshot;
-pub(crate) use spawn_need::{StoreSizes, WantedShop, retain_setup_store_spawns};
-#[cfg(test)]
-pub(crate) use supply::ProjectProof;
-pub(crate) use supply::SavedParcelOwners;
+pub use spawn_need::retain_setup_store_spawns;
+pub(crate) use spawn_need::{StoreSizes, WantedShop};
+#[cfg(any(test, feature = "test-support"))]
+pub use supply::ProjectProof;
+pub use supply::SavedParcelOwners;
 pub use system::DemandSystem;
-pub(crate) use system::PlanningPreparation;
-#[cfg(test)]
-pub(crate) use system::VERIFY_LIVE_PASSES;
+pub use system::PlanningPreparation;
+#[cfg(any(test, feature = "test-support"))]
+pub use system::VERIFY_LIVE_PASSES;
 pub(crate) use types::UseTuningF32;
 
 #[cfg(test)]

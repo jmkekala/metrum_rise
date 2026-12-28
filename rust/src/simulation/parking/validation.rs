@@ -8,22 +8,20 @@ use crate::config::{CAR_BODY_LENGTH_M, TRUCK_BODY_LENGTH_M};
 use godot::prelude::Vector2;
 
 mod drive_lines;
-pub(crate) mod editor;
+pub mod editor;
 mod route;
 pub(super) use drive_lines::DriveLines;
-pub(crate) use editor::{
-    RouteProposal, car_route_to_pin, document_lot, document_mesh_parts, editor_lot_payload,
-    propose_car_route, route_arc,
-};
-#[cfg(test)]
-pub(crate) use editor::editor_lot_edges;
+pub use editor::{car_route_to_pin, document_mesh_parts, editor_lot_payload, route_arc};
+pub(crate) use editor::{RouteProposal, document_lot, propose_car_route};
+#[cfg(any(test, feature = "test-support"))]
+pub use editor::editor_lot_edges;
 pub(super) use route::{
     DockWayInput, car_row_path, dock_ways, validate_car_route, validate_dock,
 };
-#[cfg(test)]
-pub(crate) use route::arc_waypoints;
-#[cfg(test)]
-pub(crate) use editor::{editor_params, editor_payload};
+#[cfg(any(test, feature = "test-support"))]
+pub use route::arc_waypoints;
+#[cfg(any(test, feature = "test-support"))]
+pub use editor::{editor_params, editor_payload};
 
 #[derive(Clone, Copy)]
 pub(super) struct AnchorBay {
@@ -41,14 +39,14 @@ pub(super) fn driveway_points_inward(forward: Vector2, outward: Vector2) -> bool
 
 /// Why a Driveway serves no bay when its kerb cut reaches into a junction (`ZONE-15`), in the
 /// placed game's lot proof and the asset editor's lot check alike.
-pub(crate) const KERB_CUT_IN_JUNCTION: &str =
+pub const KERB_CUT_IN_JUNCTION: &str =
     "its kerb cut reaches into the junction: a Driveway lies wholly between the junction mouths";
 
 /// Whether a kerb cut `width_m` wide centred at `station_m` along `edge` lies wholly on the road's
 /// span between its two junction mouths (`start_clip`, `end_clip`), on whichever street it
 /// serves (`ZONE-15`): cars turning in never stop in the junction. A cut touching a mouth is
 /// clear, within [`KERB_CUT_MOUTH_SLACK_M`]. O(1).
-pub(crate) fn kerb_cut_clear_of_junctions(
+pub fn kerb_cut_clear_of_junctions(
     edge: &crate::simulation::network::graph::Edge,
     station_m: f32,
     width_m: f32,
@@ -70,7 +68,7 @@ const STREET_APPROACH_M: f32 = 2.5;
 /// The vehicle classes a lot proves a route for (`PARK-19`): cars to parking bays, freight to
 /// loading bays. Indexes the class table and a site's structure sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ProofClass {
+pub enum ProofClass {
     /// A resident's car: every `driveway`, every `parking` anchor.
     Car = 0,
     /// A freight carrier: `freight` driveways of at least the row's gate width (gates) and
@@ -82,7 +80,7 @@ pub(crate) enum ProofClass {
 }
 
 /// One row of the class table: the body a route is proven for and the room it needs.
-pub(crate) struct VehicleProof {
+pub struct VehicleProof {
     /// The body's width: every corridor's width.
     pub body_width: f32,
     /// The body's length: a corridor runs half of it past each end of its leg.
@@ -124,7 +122,7 @@ pub(crate) struct VehicleProof {
 
 /// The drive a truck and trailer needs through a lot (`PARK-49`), beside an exit gate and bends
 /// within its row's limit.
-pub(crate) struct LongDrive {
+pub struct LongDrive {
     /// The least radius each bend turns on: the shorter of its two legs taken as a chord,
     /// `chord / (2 sin(bend / 2))`.
     pub min_radius: f32,
@@ -137,7 +135,7 @@ pub(crate) struct LongDrive {
 
 /// Where a truck and trailer has run straight for so long that its trailer follows in line, and
 /// what it needs there between walls (`PARK-50`).
-pub(crate) struct StraightRun {
+pub struct StraightRun {
     /// The strip's width there, against walls only.
     pub strip_width: f32,
     /// How far before the place a bend still counts.
@@ -162,7 +160,7 @@ impl ProofClass {
     }
 
     /// This class's row of the table. O(1).
-    pub(crate) const fn proof(self) -> &'static VehicleProof {
+    pub const fn proof(self) -> &'static VehicleProof {
         &CLASS_TABLE[self as usize]
     }
 }
@@ -597,7 +595,7 @@ pub(crate) fn is_dock_class(class: Option<&str>) -> bool {
 
 /// Whether a loading bay is one a truck and trailer may use (`PARK-49`): its class is
 /// `combination`. O(1).
-pub(crate) fn is_combination_class(class: Option<&str>) -> bool {
+pub fn is_combination_class(class: Option<&str>) -> bool {
     class.map(str::trim) == Some("combination")
 }
 

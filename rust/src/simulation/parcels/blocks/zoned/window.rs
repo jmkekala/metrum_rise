@@ -20,7 +20,7 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     // A test's switch: every whole block's base key is one, so that the tie ranks are read
     // (two blocks with equal keys have not been seen on real land).
@@ -508,7 +508,7 @@ fn put_in_place(
             }),
         }
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if ONE_KEY.with(|k| k.get()) {
         for w in &mut wholes {
             w.base = 0x7E57_B10C;

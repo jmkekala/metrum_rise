@@ -25,8 +25,10 @@ pub mod union;
 use super::hash::mix;
 use super::rect::RectRule;
 
-pub use sites::{StripPlot, StripSite, StripSites, pick_strip_plot, strip_sites};
-pub use tree::{TreeScratch, free_pieces, joined_nodes, pick_node};
+pub use sites::strip_sites;
+pub use sites::{StripPlot, StripSite, StripSites, pick_strip_plot};
+pub use tree::{TreeScratch, free_pieces, pick_node};
+pub use tree::joined_nodes;
 pub use union::{UnionScratch, union_of};
 
 /// What a building asks of a plot.

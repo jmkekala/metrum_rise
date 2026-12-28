@@ -188,7 +188,7 @@ mod tests {
     // The repository's frozen Kuopio test pack, read in place: the command writes nothing.
     #[test]
     fn the_frozen_packs_needs_are_its_cell_lots_and_its_profiles_follow() {
-        let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/tests/mods/kuopio-test");
+        let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../godot/tests/mods/kuopio-test");
         let report = report(&pack).expect("the frozen pack reads");
         let assets = report["assets"].as_array().unwrap();
         assert!(!assets.is_empty());

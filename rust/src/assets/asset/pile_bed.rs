@@ -95,7 +95,7 @@ impl PileBed {
     }
 
     /// Whether the asset-local point lies in the bed. O(1).
-    pub(crate) fn contains(&self, p: [f32; 2]) -> bool {
+    pub fn contains(&self, p: [f32; 2]) -> bool {
         (0..2).all(|i| self.min[i] <= p[i] && p[i] <= self.max[i])
     }
 
@@ -175,7 +175,7 @@ pub(crate) fn plan_pile(
 /// The stacks a stock of `stock_kg` stands as on a bed of `cells`, and whether the last one is
 /// low: a stack a load begun, the last one low while it holds under half a load; no more than the
 /// bed's. The stock is read to the whole kilogram, so a sum's rounding begins no stack. O(1).
-pub(crate) fn shown_stacks(stock_kg: f32, cells: usize) -> (usize, bool) {
+pub fn shown_stacks(stock_kg: f32, cells: usize) -> (usize, bool) {
     let kg = stock_kg.max(0.0).round();
     let stacks = (kg / LOG_STACK_KG).ceil();
     let last = kg - (stacks - 1.0) * LOG_STACK_KG;
@@ -198,7 +198,7 @@ pub(crate) fn landing_rule(harvests_forest: bool, has_bed: bool) -> Result<(), &
 impl BuildingData {
     /// The corners of every bed of the lot, its grave beds' and its pile bed's: kept clear of
     /// plants. O(1) to start.
-    pub(crate) fn beds(&self) -> impl Iterator<Item = [[f32; 2]; 4]> {
+    pub fn beds(&self) -> impl Iterator<Item = [[f32; 2]; 4]> {
         (self.grave_beds.iter().map(GraveBed::corners)).chain(self.pile_bed.iter().map(PileBed::corners))
     }
 
@@ -236,7 +236,7 @@ impl AssetManifest {
 
     /// What fills a bed cell by cell, if the prop does: a grave row's or a log stack's layout
     /// numbers and its colour variants. O(1).
-    pub(crate) fn bed_prop(&self) -> Option<(GraveKind, &[String])> {
+    pub fn bed_prop(&self) -> Option<(GraveKind, &[String])> {
         (self.prop_grave_row().map(|row| (row.kind(), &row.variants[..])))
             .or_else(|| self.prop_log_stack().map(|stack| (stack.kind().1, &stack.variants[..])))
     }
@@ -249,8 +249,8 @@ impl AssetManifest {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

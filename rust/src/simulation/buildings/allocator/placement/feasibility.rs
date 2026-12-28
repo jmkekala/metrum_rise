@@ -11,15 +11,15 @@ use std::sync::{Arc, Mutex};
 
 /// Live geometry inputs for the shared roadside-site solver.
 #[derive(Clone, Copy)]
-pub(crate) struct BuildingSiteEnvironment<'a> {
+pub struct BuildingSiteEnvironment<'a> {
     /// Compiled road surfaces from the same graph revision used for placement.
-    pub(crate) road_surface: &'a RoadbedSystem,
+    pub road_surface: &'a RoadbedSystem,
     /// Current source and engineered visual terrain.
-    pub(crate) terrain: &'a TerrainSystem,
+    pub terrain: &'a TerrainSystem,
     /// The parcel book, adopted, when growth reads painted land (`PARCEL-08` round G2,
     /// `docs/parcels.md` section 19.3 "a growth hour"); `None` reads cell lots alone, as every
     /// fixture without paint and every path that places no new building does.
-    pub(crate) parcels: Option<&'a crate::simulation::parcels::book::ParcelBook>,
+    pub parcels: Option<&'a crate::simulation::parcels::book::ParcelBook>,
 }
 
 type Bounds = (f32, f32, f32, f32);
@@ -223,11 +223,11 @@ pub(crate) struct SiteFeasibilityCache {
     // Whether a solve of free land of the parcel system may be cached (round G2): the parcel
     // scan's prune walks the cache only then, so a city with nothing painted pays nothing.
     free_land: std::sync::atomic::AtomicBool,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     solves: std::sync::atomic::AtomicU64,
     // A test's ground (round NP2): every site solve of a placement centred on one of these
     // points refuses, as a slope refuses one, without a ladder.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     refused_at: Mutex<Vec<godot::prelude::Vector2>>,
 }
 
@@ -314,7 +314,7 @@ impl BuildingAllocator {
         key: PoseKey,
         epoch: Epoch,
     ) -> CachedSite {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.site_feasibility
             .solves
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -394,8 +394,8 @@ impl BuildingAllocator {
         self.site_feasibility.free_land.store(left, Relaxed);
     }
 
-    #[cfg(test)]
-    pub(crate) fn site_feasibility_solve_count(&self) -> u64 {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn site_feasibility_solve_count(&self) -> u64 {
         self.site_feasibility
             .solves
             .load(std::sync::atomic::Ordering::Relaxed)
@@ -404,14 +404,14 @@ impl BuildingAllocator {
     /// A test's ground (round NP2): every later site solve of a placement centred within 1 mm
     /// of `at` refuses with `WallsOnRoad` (a refusal no ladder climbs), on the scan's cached
     /// solves and the landing's alike. Set it before the place is first solved.
-    #[cfg(test)]
-    pub(crate) fn refuse_sites_at(&self, at: godot::prelude::Vector2) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn refuse_sites_at(&self, at: godot::prelude::Vector2) {
         self.site_feasibility.refused_at.lock().unwrap().push(at);
         self.kept_scans.clear();
     }
 
     // Whether the test's ground refuses a site centred at `at` (`refuse_sites_at`).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn site_refused_at(&self, at: godot::prelude::Vector2) -> bool {
         (self.site_feasibility.refused_at.lock().unwrap().iter())
             .any(|p| p.distance_to(at) < 0.001)

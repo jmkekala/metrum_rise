@@ -17,7 +17,7 @@ use std::time::Instant;
 // One block zoned whole with each cut's land use: the copy is the block's input byte for byte,
 // and the cut's free parcels are today's: the strips' on the block, the reach rule's
 // (`split_road_block`) under the box split. Returns the blocks whose cut differs, by cut.
-pub(crate) fn whole_is_today(block: &RoadBlock) -> [u32; 5] {
+pub fn whole_is_today(block: &RoadBlock) -> [u32; 5] {
     let normal = Block::new(&block.input).unwrap();
     let lengths = side_lengths(&normal);
     let mut differ = [0; 5];
@@ -46,7 +46,7 @@ pub(crate) fn whole_is_today(block: &RoadBlock) -> [u32; 5] {
 // The test blocks zoned whole: for the houses on the block the prototype's strips were pinned
 // on (its guessed dead ends), the cut's list hash is the pinned one; for the box profiles the
 // copy is the block, so the box split of the copy gives the pinned list hashes.
-pub(crate) fn test_blocks_pinned(step: usize) -> (u32, u64, [(u32, u64); 3]) {
+pub fn test_blocks_pinned(step: usize) -> (u32, u64, [(u32, u64); 3]) {
     let blocks = crate::simulation::parcels::fixtures::test_blocks();
     let (mut houses, mut hashes) = (0u32, Vec::new());
     let mut boxes = [(0u32, Vec::new()), (0u32, Vec::new()), (0u32, Vec::new())];
@@ -88,7 +88,7 @@ pub(crate) fn test_blocks_pinned(step: usize) -> (u32, u64, [(u32, u64); 3]) {
 }
 
 // The least time of three runs of `f`, in microseconds.
-pub(crate) fn best_us(mut f: impl FnMut()) -> f64 {
+pub fn best_us(mut f: impl FnMut()) -> f64 {
     (0..3)
         .map(|_| {
             let started = Instant::now();
@@ -98,7 +98,7 @@ pub(crate) fn best_us(mut f: impl FnMut()) -> f64 {
         .fold(f64::MAX, f64::min)
 }
 
-pub(crate) fn median_and_worst(mut v: Vec<f64>) -> (f64, f64) {
+pub fn median_and_worst(mut v: Vec<f64>) -> (f64, f64) {
     v.sort_by(f64::total_cmp);
     (v[v.len() / 2], v[v.len() - 1])
 }

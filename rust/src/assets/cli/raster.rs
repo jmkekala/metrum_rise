@@ -144,7 +144,7 @@ impl Canvas {
 
 /// Encodes `pixels` (8-bit RGB, rows top to bottom, `width * height * 3` bytes) as a PNG file
 /// (no interlace). Also the `metrum-game biomes` map image's encoder.
-pub(crate) fn rgb_png(width: usize, height: usize, pixels: &[u8]) -> Result<Vec<u8>, String> {
+pub fn rgb_png(width: usize, height: usize, pixels: &[u8]) -> Result<Vec<u8>, String> {
     use std::io::Write;
     if pixels.len() != width * height * 3 {
         return Err(format!("{} RGB bytes for a {width} x {height} image", pixels.len()));

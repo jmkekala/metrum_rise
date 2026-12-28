@@ -6,7 +6,9 @@ use super::files;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-pub(crate) fn exported_sources(
+/// Where each texture of the colour schemes in `params` lies under the asset folder `root`, by its
+/// relative path. Refuses a path that leads out of the folder.
+pub fn exported_sources(
     params: &serde_json::Value,
     root: &Path,
 ) -> Result<serde_json::Value, String> {
@@ -44,11 +46,11 @@ fn base_name(relative: &str) -> &str {
     }
 }
 
-// Rename colour textures from the current scheme references alone, so published names never
-// depend on editing history: one name per distinct source, first reference in manifest order
-// gets `colours/<file>`, later same-named sources get `colours/<n>_<file>`. Unreferenced
-// working entries are dropped. O(T log T) for T texture references, at publication only.
-pub(crate) fn canonical_names(state: &mut serde_json::Value) -> Result<(), String> {
+/// Rename colour textures from the current scheme references alone, so published names never
+/// depend on editing history: one name per distinct source, first reference in manifest order
+/// gets `colours/<file>`, later same-named sources get `colours/<n>_<file>`. Unreferenced
+/// working entries are dropped. O(T log T) for T texture references, at publication only.
+pub fn canonical_names(state: &mut serde_json::Value) -> Result<(), String> {
     use std::collections::{BTreeMap, BTreeSet};
     // `pointer_mut`, not IndexMut: indexing a null appearance would materialise an object.
     let sources = state.get("colour_sources").cloned().unwrap_or_default();
@@ -96,9 +98,9 @@ pub(crate) fn canonical_names(state: &mut serde_json::Value) -> Result<(), Strin
     Ok(())
 }
 
-// Resolve declarations to concrete preview part/LOD paths. This runs on scheme/document
-// changes only; GDScript applies the returned textures without making binding decisions.
-pub(crate) fn preview_plan(
+/// Resolve declarations to concrete preview part/LOD paths. This runs on scheme/document
+/// changes only; GDScript applies the returned textures without making binding decisions.
+pub fn preview_plan(
     state: &serde_json::Value,
     selected: &str,
 ) -> Result<serde_json::Value, String> {
@@ -140,7 +142,7 @@ pub(crate) fn preview_plan(
 /// [`dependencies`] with every texture checked by `decodes` (the engine's image loader in the
 /// editor, a file signature check in the command-line tool): the colour schemes' error
 /// Validate & export lists. O(dependencies).
-pub(crate) fn checked_dependencies(
+pub fn checked_dependencies(
     state: &serde_json::Value,
     decodes: &dyn Fn(&std::path::Path) -> bool,
 ) -> Result<Vec<(String, PathBuf)>, String> {
@@ -207,21 +209,23 @@ pub(crate) fn dependencies(state: &serde_json::Value) -> Result<Vec<(String, Pat
     Ok(textures.into_iter().collect())
 }
 
+/// One named material of a source model, with its colour texture when that is a file.
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub(crate) struct MaterialSource {
+pub struct MaterialSource {
     pub(crate) name: String,
     pub(crate) albedo: Option<PathBuf>,
 }
 
+/// A texture file found beside a source material, offered for the author to confirm.
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub(crate) struct Candidate {
+pub struct Candidate {
     pub(crate) id: String,
     pub(crate) path: PathBuf,
 }
 
-// Return source material definitions, not primitive slots: repeated use of one material
-// on several primitives is valid, while two definitions with the same name are ambiguous.
-pub(crate) fn materials(path: &Path) -> Result<Vec<MaterialSource>, String> {
+/// Return source material definitions, not primitive slots: repeated use of one material
+/// on several primitives is valid, while two definitions with the same name are ambiguous.
+pub fn materials(path: &Path) -> Result<Vec<MaterialSource>, String> {
     let gltf = files::read_gltf(path)?;
     let Some(materials) = gltf.get("materials").and_then(|value| value.as_array()) else {
         return Ok(Vec::new());
@@ -253,7 +257,8 @@ pub(crate) fn materials(path: &Path) -> Result<Vec<MaterialSource>, String> {
         .collect()
 }
 
-pub(crate) fn resolve<'a>(
+/// The one material called `name`; an unknown or repeated name is an error.
+pub fn resolve<'a>(
     name: &str,
     materials: &'a [MaterialSource],
 ) -> Result<&'a MaterialSource, String> {
@@ -272,10 +277,10 @@ pub(crate) fn resolve<'a>(
     Ok(material)
 }
 
-// This is candidate discovery, never a binding heuristic: the caller must show and confirm
-// the exact target/material mapping before adding any returned texture to the document.
-// O(directory entries + candidates log candidates), once per source import or explicit review.
-pub(crate) fn discover(albedo: &Path) -> Result<Vec<Candidate>, String> {
+/// This is candidate discovery, never a binding heuristic: the caller must show and confirm
+/// the exact target/material mapping before adding any returned texture to the document.
+/// O(directory entries + candidates log candidates), once per source import or explicit review.
+pub fn discover(albedo: &Path) -> Result<Vec<Candidate>, String> {
     let stem = albedo
         .file_stem()
         .and_then(|s| s.to_str())

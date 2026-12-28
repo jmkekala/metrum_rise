@@ -99,7 +99,8 @@ pub struct QueryScratch {
     base: BaseWindow,
     // Grounded pieces and top triangles gathered once for the prepared window's coverage reads.
     grounded: GroundedPieceScratch,
-    pub(crate) road_surface: LocalSurfaceQuery,
+    /// Scratch of the road surface lookups.
+    pub road_surface: LocalSurfaceQuery,
     coverage: Vec<[RoadVec3; 3]>,
     pieces: Vec<PieceId>,
     indexed_road_pieces: Vec<PieceId>,
@@ -132,17 +133,17 @@ pub struct QueryScratch {
     #[cfg(debug_assertions)]
     reference: Option<Box<QueryScratch>>,
     // Test reference: every gathered seam listed, as before the pruning.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) unpruned: bool,
     // Test counter: points whose value the second pass changed.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) lifts: std::cell::Cell<u32>,
     // Test counters of the indexed preparations' later site gathers: the lift gathers, the
     // sites they added to the first pass's, and the full gathers.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) site_gathers: std::cell::Cell<[u32; 3]>,
     // Test counter: the tiles whose moved pad points the scratch found itself (`PARCEL-52`).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pad_wall_finds: std::cell::Cell<u32>,
 }
 
@@ -160,15 +161,16 @@ impl QueryScratch {
     }
 
     /// How many tiles' moved pad points the scratch found itself (a test counter).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn pad_wall_finds(&self) -> u32 {
         self.pad_wall_finds.get()
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl QueryScratch {
     // The seams the last preparation listed, and those it gathered within the cap.
+    #[cfg(test)]
     pub(super) fn listed(&mut self, surface: &GradedSurface<'_>) -> (usize, usize) {
         surface.gather_rest(self);
         (self.window.len(), self.window.len() + self.rest.len())
@@ -195,7 +197,7 @@ pub struct GradedSurface<'a> {
     pub sites: &'a dyn SiteSource,
     /// Unsaved per-64 m candidate inputs. Production queries always provide it; isolated
     /// fixtures may omit it to exercise the gather reference.
-    pub(crate) query_index: Option<&'a TerrainQueryIndex>,
+    pub query_index: Option<&'a TerrainQueryIndex>,
 }
 
 impl GradedSurface<'_> {
@@ -274,7 +276,7 @@ impl GradedSurface<'_> {
 
     /// Visible height and rendered normal from the last [`Self::gather_near`]. The prepared
     /// window is retained for subsequent contact heights; a point outside it is prepared alone.
-    pub(crate) fn surface_height_and_normal_near(
+    pub fn surface_height_and_normal_near(
         &self,
         x: f64,
         z: f64,
@@ -364,7 +366,7 @@ impl GradedSurface<'_> {
     /// each over its `R <= 18` rows of the block, `O(log 18)` a row to its span, and the `H` points
     /// held), and `O(K)` a point read; a repeated read is `O(1)`. Without a ready index the read is [`Self::ground_height_near`]'s own.
     /// Allocation-free once the scratch is warm.
-    pub(crate) fn ground_at_lattice(
+    pub fn ground_at_lattice(
         &self,
         [i, j]: [i64; 2],
         block: &mut LatticeBlock,
@@ -532,7 +534,7 @@ impl GradedSurface<'_> {
     }
 
     /// Whether the local drainage section cuts the base here. Plants keep its banks clear.
-    pub(crate) fn ditch_near(&self, x: f64, z: f64, scratch: &mut QueryScratch) -> bool {
+    pub fn ditch_near(&self, x: f64, z: f64, scratch: &mut QueryScratch) -> bool {
         let point = [x, z, x, z];
         if !scratch.rect.is_some_and(|rect| holds(rect, point)) {
             self.prepare(point, scratch);
@@ -543,7 +545,7 @@ impl GradedSurface<'_> {
 
     /// Whether an authored paving lies at the point, on a building's pad too, which
     /// [`Self::mask_near`] answers before its paving. From the last [`Self::gather_near`].
-    pub(crate) fn paved_near(&self, x: f64, z: f64, scratch: &mut QueryScratch) -> bool {
+    pub fn paved_near(&self, x: f64, z: f64, scratch: &mut QueryScratch) -> bool {
         let point = [x, z, x, z];
         if !scratch.rect.is_some_and(|rect| holds(rect, point)) {
             self.prepare(point, scratch);
@@ -648,7 +650,7 @@ impl GradedSurface<'_> {
                 let slot = scratch.pad_wall_next;
                 scratch.pad_wall_next = (slot + 1) % PAD_WALL_TILES;
                 let walled = &mut scratch.walled[slot];
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 scratch.pad_wall_finds.set(scratch.pad_wall_finds.get() + 1);
                 gl0_walled_marks(self.terrain, self.roadbed, self.sites, tile, walled);
                 scratch.pad_walls[slot] = Some(key);
@@ -1145,7 +1147,7 @@ impl GradedSurface<'_> {
         let (base, unpruned) = (scratch.base_range, Self::unpruned(scratch));
         scratch.rest.truncate(scratch.rest_roads);
         let complete = scratch.sites.is_complete();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let first_sites = scratch.sites.len();
         if !complete {
             if lift {
@@ -1170,7 +1172,7 @@ impl GradedSurface<'_> {
             } else {
                 scratch.sites.gather_unordered(self.sites, window);
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             {
                 let [lifts, added, full] = scratch.site_gathers.get();
                 scratch.site_gathers.set(if lift {
@@ -1244,12 +1246,12 @@ impl GradedSurface<'_> {
     }
 
     // Whether the test reference lists every gathered seam.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn unpruned(scratch: &QueryScratch) -> bool {
         scratch.unpruned
     }
 
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-support")))]
     fn unpruned(_: &QueryScratch) -> bool {
         false
     }
@@ -1358,7 +1360,7 @@ impl GradedSurface<'_> {
             }
         }
         let height = cones.ground(capped);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if height != first.height {
             scratch.lifts.set(scratch.lifts.get() + 1);
         }
@@ -1666,7 +1668,7 @@ const BLOCK_POINTS: usize = BLOCK_CELLS as usize + 2;
 /// One 8 m block of the `GL0` lattice read by [`GradedSurface::ground_at_lattice`]: its
 /// coverage raster and the values read so far (`NaN` while unread). Fixed-size, so a reader
 /// holds it without allocating; reused from block to block.
-pub(crate) struct LatticeBlock {
+pub struct LatticeBlock {
     // The block's first lattice point; `None` before the first read.
     origin: Option<[i64; 2]>,
     // Whether the block's window was prepared through the shared query index, and its
@@ -1702,7 +1704,7 @@ impl LatticeBlock {
 
     /// The first lattice point of the block [`GradedSurface::ground_at_lattice`] reads lattice
     /// point `(i, j)` in: a reader keeping blocks apart passes it that block.
-    pub(crate) fn origin_of(point: [i64; 2]) -> [i64; 2] {
+    pub fn origin_of(point: [i64; 2]) -> [i64; 2] {
         point.map(|index| index.div_euclid(BLOCK_CELLS) * BLOCK_CELLS)
     }
 
@@ -1713,7 +1715,7 @@ impl LatticeBlock {
     }
 
     /// Forgets what the block read: its next read prepares it again (another view's ground).
-    pub(crate) fn forget(&mut self) {
+    pub fn forget(&mut self) {
         self.origin = None;
     }
 }
@@ -1808,7 +1810,7 @@ fn to_vector(v: [f64; 3]) -> Vector3 {
 // The ray's `t` interval inside an XZ rectangle; `None` when it misses. A ray without XZ motion
 // is inside for every `t` when its origin is.
 /// Clips a ray to the XZ footprint, including vertical picks.
-pub(crate) fn clip_xz(origin: [f64; 3], direction: [f64; 3], rect: [f64; 4]) -> Option<(f64, f64)> {
+pub fn clip_xz(origin: [f64; 3], direction: [f64; 3], rect: [f64; 4]) -> Option<(f64, f64)> {
     let (mut t0, mut t1) = (f64::NEG_INFINITY, f64::INFINITY);
     for (axis, (lo, hi)) in [(0, (rect[0], rect[2])), (2, (rect[1], rect[3]))] {
         if direction[axis] == 0.0 {
@@ -1836,7 +1838,7 @@ pub(crate) fn clip_xz(origin: [f64; 3], direction: [f64; 3], rect: [f64; 4]) -> 
 // Visits the square cells of `size` (anchored at `corner`) the ray's XZ path crosses for `t`
 // in `[t0, t1]`, in order, with the `t` interval inside each, until `visit` returns false.
 /// Walks ray intervals in grid order until the visitor returns false.
-pub(crate) fn walk_cells(
+pub fn walk_cells(
     origin: [f64; 3],
     direction: [f64; 3],
     (t0, t1): (f64, f64),
@@ -1912,7 +1914,7 @@ fn bilinear_hit(
 
 // Möller-Trumbore in `f64`: `t` of the ray's hit on a triangle (either side), if any.
 /// Returns the signed ray parameter at a two-sided triangle intersection.
-pub(crate) fn ray_triangle(
+pub fn ray_triangle(
     origin: [f64; 3],
     direction: [f64; 3],
     [p0, p1, p2]: &[[f64; 3]; 3],

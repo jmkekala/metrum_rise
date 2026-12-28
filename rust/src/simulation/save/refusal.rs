@@ -13,7 +13,7 @@ use std::fmt::Display;
 
 /// The kind of refusal, for the list's short reason.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RefusalKind {
+pub enum RefusalKind {
     /// Stored before the aligned grid (or off the world rules): refused whatever its format.
     BeforeGrid,
     /// A format number above the newest this game reads.
@@ -26,11 +26,11 @@ pub(crate) enum RefusalKind {
 
 /// A refusal: its kind and the loader's own message.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Refused {
+pub struct Refused {
     /// What the list says.
-    pub(crate) kind: RefusalKind,
+    pub kind: RefusalKind,
     /// The message the load reports (the status line after a pick), shown in the row's tooltip.
-    pub(crate) message: String,
+    pub message: String,
 }
 
 impl Refused {
@@ -48,7 +48,7 @@ impl Refused {
     }
 
     /// The short reason a list row shows, in the game's words.
-    pub(crate) fn reason(&self) -> &'static str {
+    pub fn reason(&self) -> &'static str {
         match self.kind {
             RefusalKind::BeforeGrid => "Made before the grid change, cannot load",
             RefusalKind::Newer => "Made by a newer version, cannot load",

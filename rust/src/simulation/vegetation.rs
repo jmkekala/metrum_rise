@@ -11,7 +11,7 @@
 //! field in GLSL and coloured ground as forest whether or not a tree stood on it.
 
 pub mod edits;
-pub(crate) mod site;
+pub mod site;
 
 use crate::simulation::core::config::WorldConfig;
 
@@ -40,7 +40,7 @@ const ROCK_ACCEPT: f32 = 0.010;
 /// The understory cell the rock rates are set on (the shipped 16 m canopy's 4 m grid). A coarser
 /// or finer grid scales a rock candidate's acceptance by its cell's area against this one, so the
 /// rocks per hectare do not follow the forest density dial.
-pub(crate) const ROCK_REFERENCE_CELL_M: f32 = 4.0;
+pub const ROCK_REFERENCE_CELL_M: f32 = 4.0;
 
 /// Understory cell size as a fraction of the canopy cell size.
 ///
@@ -290,7 +290,7 @@ pub fn unit(x: i32, z: i32, salt: u32) -> f32 {
 }
 
 /// One octave of smoothed value noise on the integer lattice, in [0, 1).
-pub(crate) fn value_noise(x: f32, z: f32, salt: u32) -> f32 {
+pub fn value_noise(x: f32, z: f32, salt: u32) -> f32 {
     let (fx, fz) = (x.floor(), z.floor());
     let (ix, iz) = (fx as i32, fz as i32);
     // Smoothstep the cell-local fraction so stand edges curve instead of showing the lattice.

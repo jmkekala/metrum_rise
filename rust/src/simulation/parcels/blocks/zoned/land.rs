@@ -525,7 +525,7 @@ pub(super) fn in_closed_land<'a>(
 
 /// [`in_closed_land`] by the overlay alone, with no plain case: the form the plain case is
 /// proved equal to (round PA44c's equality test).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn in_closed_land_by_overlay<'a>(
     rings_of: &(dyn Fn(Cell) -> Vec<&'a Loop> + Sync),
     world: &WorldFrame,

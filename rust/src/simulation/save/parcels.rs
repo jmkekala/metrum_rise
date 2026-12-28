@@ -56,8 +56,8 @@ use godot::prelude::Vector2;
 use rusqlite::{Connection, Transaction, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[cfg(test)]
-pub(crate) mod fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -77,13 +77,17 @@ const SITE_DIR_LIMIT: u64 = 1 << 31;
 
 /// What a save holds of the parcel system, read and checked row by row, before a load puts it in
 /// the book ([`restore`]).
-pub(crate) struct SavedParcels {
-    pub(crate) lines: FrontageLines,
-    pub(crate) built: Vec<SavedBuilt>,
-    pub(crate) next_built_id: u64,
-    pub(crate) releases: BTreeMap<u64, u32>,
+pub struct SavedParcels {
+    /// The frontage lines along the streets.
+    pub lines: FrontageLines,
+    /// The parcels with a building on them.
+    pub built: Vec<SavedBuilt>,
+    /// The id the next built parcel takes.
+    pub next_built_id: u64,
+    /// How often each block's land was given back, by block key.
+    pub releases: BTreeMap<u64, u32>,
     /// Supply's owner slots of free land, put back in the loaded demand.
-    pub(crate) owners: SavedParcelOwners,
+    pub owners: SavedParcelOwners,
     /// The plot choice of each built parcel's building on a generated plot (a house's plot form,
     /// a shop's 0), by built id, given to its building by [`attach_buildings`].
     pub(super) drives: BTreeMap<u64, PlotChoice>,
@@ -97,7 +101,7 @@ pub(crate) struct SavedParcels {
 /// Each built parcel's rectangle carries its building's plot choice (`allocator`), so a road
 /// edit after the load moves no standing drive, walk or front gap (`docs/parcels.md` section
 /// 21.3, "Saved").
-pub(crate) fn save(
+pub fn save(
     tx: &Transaction<'_>,
     book: &ParcelBook,
     owners: &SavedParcelOwners,
@@ -154,7 +158,7 @@ pub(crate) fn save(
 
 /// Reads and checks the parcel tables for the world `world` (module documentation). `O(L (p +
 /// log L) + n v + R log R + S log S)`.
-pub(crate) fn load(conn: &Connection, world: &WorldFrame) -> SaveLoadResult<SavedParcels> {
+pub fn load(conn: &Connection, world: &WorldFrame) -> SaveLoadResult<SavedParcels> {
     let (next_built_id, next_line_id, owner_slots): (i64, i64, i64) = conn.query_row(
         "SELECT next_built_id, next_line_id, owner_slots FROM parcel_state WHERE singleton = 1",
         [],

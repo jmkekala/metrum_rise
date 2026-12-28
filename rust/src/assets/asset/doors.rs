@@ -278,7 +278,7 @@ mod tests {
             };
             let text = std::fs::read_to_string(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../godot/tests/mods")
+                    .join("../../godot/tests/mods")
                     .join(folder)
                     .join("assets")
                     .join(&manifest.asset_id)

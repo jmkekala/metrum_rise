@@ -126,7 +126,7 @@ pub(crate) fn outline_box(block: &RoadBlock) -> [i64; 4] {
 /// The window rule (`BlockStore::zoned_window`) for `edit` on the book's state after it: the
 /// lines, the built parcels and taken land as built land (each zoned land of its own, rule 4),
 /// the standing open entries. Nothing is written. The cost of `zoned_window` for the edit.
-pub(crate) fn window(
+pub fn window(
     store: &BlockStore,
     lines: &FrontageLines,
     built: &BuiltParcels,

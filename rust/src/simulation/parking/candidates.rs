@@ -23,7 +23,7 @@ use walk::WALK_LIMIT_S;
 /// Empty lists are not retained. Rolling economy fronts share components, adding 16 bytes
 /// per retained destination entry instead of copying the component array.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct ParkingCandidate {
+pub struct ParkingCandidate {
     pub place: Handle<Place>,
     pub walk_s: f32,
     pub from_door_s: f32,
@@ -38,7 +38,7 @@ pub(super) struct DestinationCandidates {
 /// Publication-time superset of the road components/arrival contexts a destination's bays
 /// can use. Occupancy only selects among them; no candidate routes are queried per departure.
 #[derive(Default, Debug)]
-pub(crate) struct ParkingEconomyEnds {
+pub struct ParkingEconomyEnds {
     /// Sorted distinct existing economy component labels, not a separate connectivity index.
     pub components: std::sync::Arc<[u32]>,
     /// Sorted distinct CCH target-node/frontage pairs for shared exact commute quotes.
@@ -54,7 +54,7 @@ impl ParkingSystem {
     /// A door without parking ([`holds_parking`]) is left without a list.
     /// Returns the doors whose list of places changed, for the caller to wake waiting cars:
     /// an edit is new supply for those homes, a load's reconstruction is not.
-    pub(crate) fn rebuild_candidates(
+    pub fn rebuild_candidates(
         &mut self,
         buildings: &[usize],
         allocator: &BuildingAllocator,
@@ -288,8 +288,8 @@ impl ParkingSystem {
     /// Test builds: panics unless the live lists of `doors` and the access of every bay they
     /// reach are what a rebuild from scratch gives, bit for bit, as a load's would be. Economy
     /// ends are read only when `car_components` is given and none waits for the adoption.
-    #[cfg(test)]
-    pub(crate) fn audit_candidates(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn audit_candidates(
         &self,
         doors: &[usize],
         allocator: &BuildingAllocator,
@@ -375,39 +375,39 @@ impl ParkingSystem {
     }
 
     /// Leaves `edges` to the frame after a road commit. O(edges log pending).
-    pub(crate) fn defer_frontages(&mut self, edges: &std::collections::BTreeSet<usize>) {
+    pub fn defer_frontages(&mut self, edges: &std::collections::BTreeSet<usize>) {
         self.pending_frontages.extend(edges);
     }
 
     /// Whether a road commit's edges still wait for their publication. O(1).
-    pub(crate) fn frontages_deferred(&self) -> bool {
+    pub fn frontages_deferred(&self) -> bool {
         !self.pending_frontages.is_empty()
     }
 
     /// The edges waiting for their publication, leaving none. O(1).
-    pub(crate) fn take_deferred_frontages(&mut self) -> std::collections::BTreeSet<usize> {
+    pub fn take_deferred_frontages(&mut self) -> std::collections::BTreeSet<usize> {
         std::mem::take(&mut self.pending_frontages)
     }
 
     /// O(1), version of published catchments and their economy reachability metadata.
-    pub(crate) fn candidate_revision(&self) -> u64 {
+    pub fn candidate_revision(&self) -> u64 {
         self.candidate_revision
     }
 
     /// O(1), read-only publication metadata; missing means no parking-backed driving option.
-    pub(crate) fn economy_ends(&self, building: u64) -> Option<&ParkingEconomyEnds> {
+    pub fn economy_ends(&self, building: u64) -> Option<&ParkingEconomyEnds> {
         self.candidates.get(&building).map(|c| &c.economy)
     }
 
     /// O(1); deferred local metadata waits for the existing routing publication, never polls cars.
-    pub(crate) fn economy_refresh_pending(&self) -> bool {
+    pub fn economy_refresh_pending(&self) -> bool {
         !self.pending_economy.is_empty()
     }
 
     /// Completes only pending doors after CCH adoption, from one table of their neighbourhood.
     /// O(bays around them + their entries); no walking search or city-wide candidate scan. The
     /// caller supplies the existing car index.
-    pub(crate) fn refresh_economy_metadata(
+    pub fn refresh_economy_metadata(
         &mut self,
         allocator: &BuildingAllocator,
         network: &TransitNetwork,
@@ -452,8 +452,8 @@ impl ParkingSystem {
     }
 
     /// Edit-time locality oracle, comparing geometry/time rather than handles remapped by setup.
-    #[cfg(test)]
-    pub(crate) fn candidate_products(&self, building: u64) -> Vec<([u32; 3], u32, u32)> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn candidate_products(&self, building: u64) -> Vec<([u32; 3], u32, u32)> {
         self.candidates
             .get(&building)
             .into_iter()
@@ -473,14 +473,14 @@ impl ParkingSystem {
     }
 
     /// O(k) scan to the first free fitting candidate; no route query, allocation or cap.
-    pub(crate) fn first_free_candidate(&self, building: u64) -> Option<ParkingCandidate> {
+    pub fn first_free_candidate(&self, building: u64) -> Option<ParkingCandidate> {
         self.first_free_candidate_after_departure(building, Handle::NONE)
     }
 
     /// The free fitting candidates of `building`'s door in the catchment's order (walking
     /// seconds, manoeuvre, handle), for a driver that has to find one it can reach by road
     /// (`TRAFFIC-34`). O(k) to exhaust, allocation-free.
-    pub(crate) fn free_candidates(
+    pub fn free_candidates(
         &self,
         building: u64,
     ) -> impl Iterator<Item = ParkingCandidate> + '_ {
@@ -544,7 +544,7 @@ impl ParkingSystem {
     }
 
     /// O(k) lookup of the actual car's bay in the origin door's prepared catchment.
-    pub(crate) fn walk_to_car_seconds(&self, building: u64, place: Handle<Place>) -> Option<f32> {
+    pub fn walk_to_car_seconds(&self, building: u64, place: Handle<Place>) -> Option<f32> {
         self.candidates
             .get(&building)?
             .entries
@@ -632,7 +632,7 @@ impl ParkingSystem {
     /// Copy of the driveway access prepared with the local publication, with lane ids derived
     /// from the current lanes: lane rebuilds renumber lanes far from the edited points that
     /// republish access. O(lanes on the access edge), allocation-free.
-    pub(crate) fn place_entrance(
+    pub fn place_entrance(
         &self,
         place: Handle<Place>,
         _allocator: &BuildingAllocator,
@@ -716,7 +716,7 @@ impl ParkingSystem {
     /// O(1), fixed swept-path length at driveway speed; physical timing includes this path. A
     /// long way's length (`PARK-25`) is read as stored, never summed here: this runs inside the
     /// catchment ordering.
-    pub(crate) fn maneuver_seconds(&self, place: Handle<Place>) -> f32 {
+    pub fn maneuver_seconds(&self, place: Handle<Place>) -> f32 {
         self.place_handles
             .resolve(place)
             .map_or(f32::INFINITY, |p| {
@@ -770,7 +770,7 @@ fn road_point_of(access: &BuildingEntrance, graph: &RegionGraph) -> Option<[f32;
 
 impl ParkingSystem {
     /// O(owner places), edit-boundary invalidation points; no global supply scan.
-    pub(crate) fn source_points(&self, building: u64) -> Vec<[f32; 2]> {
+    pub fn source_points(&self, building: u64) -> Vec<[f32; 2]> {
         self.building_sources
             .get(&building)
             .into_iter()
@@ -785,7 +785,7 @@ impl ParkingSystem {
     }
 
     /// O(1) expected, removes a destroyed destination's derived catchment.
-    pub(crate) fn remove_destination_candidates(&mut self, building: u64) {
+    pub fn remove_destination_candidates(&mut self, building: u64) {
         if self.candidates.remove(&building).is_some() {
             self.candidate_revision = self.candidate_revision.wrapping_add(1);
         }

@@ -14,16 +14,16 @@ use godot::prelude::Vector3;
 pub(crate) const ROAD_GRADE_WARNING: f32 = 0.16;
 /// The hard maximum grade, 1:3: just under the world's steepest streets (about 35%). Placement
 /// refuses an edit whose profiles exceed it (`road_too_steep`).
-pub(crate) const ROAD_GRADE_MAX: f32 = 1.0 / 3.0;
+pub const ROAD_GRADE_MAX: f32 = 1.0 / 3.0;
 /// The grade profiles are built to where their constraints allow: 33%, a third of a percentage
 /// point under the maximum, so the `f32` rounding of a profile built to it (world coordinates in
 /// the thousands of metres, knots 5 cm apart at the closest) never reads above the maximum.
-pub(crate) const ROAD_GRADE_BUILT: f32 = 0.33;
-// The source-delta limit (`placements.json`'s `max_abs_source_delta_m`): a height the stroke
-// solve or a junction blend constructs keeps within this of the source terrain under it, so the
-// maximum grade is met by cut or fill only this deep, and an edit that cannot keep both is
-// refused (`ROAD-68` open questions 37 and 39).
-pub(crate) const ROAD_SOURCE_DELTA_MAX_M: f32 = 5.0;
+pub const ROAD_GRADE_BUILT: f32 = 0.33;
+/// The source-delta limit (`placements.json`'s `max_abs_source_delta_m`): a height the stroke
+/// solve or a junction blend constructs keeps within this of the source terrain under it, so the
+/// maximum grade is met by cut or fill only this deep, and an edit that cannot keep both is
+/// refused (`ROAD-68` open questions 37 and 39).
+pub const ROAD_SOURCE_DELTA_MAX_M: f32 = 5.0;
 
 /// The source terrain height under a world XZ point, which the source-delta limit measures from.
 pub(crate) fn source_ground_m(terrain: &TerrainSystem, x: f32, z: f32) -> f32 {
@@ -67,9 +67,9 @@ pub(crate) struct GradeScratch {
 
 /// The steepest segment of a profile ([`steepest_grade`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct SteepestGrade {
+pub struct SteepestGrade {
     /// Absolute rise over horizontal run, not a percentage.
-    pub(crate) grade: f32,
+    pub grade: f32,
     /// Index of the segment's first point.
     pub(crate) segment: usize,
     /// The segment's start station, in three-dimensional metres from the first point.
@@ -83,7 +83,7 @@ pub(crate) struct SteepestGrade {
 /// validator's grade check, placement's maximum, the road tool's warning and the recorded
 /// replays' quality check share. Ties keep the earliest segment; `None` when no segment has a
 /// grade. O(points), no allocation.
-pub(crate) fn steepest_grade(points: &[Vector3]) -> Option<SteepestGrade> {
+pub fn steepest_grade(points: &[Vector3]) -> Option<SteepestGrade> {
     let mut steepest: Option<SteepestGrade> = None;
     let mut segment = 0;
     visit_grades(points, |station_m, length_m, grade, _| {

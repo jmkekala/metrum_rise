@@ -11,17 +11,17 @@ use std::collections::BTreeMap;
 
 /// A vehicle that stands in the open.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct StandingVehicle {
+pub struct StandingVehicle {
     /// What it is, as an agent's `vehicle_type`.
-    pub(crate) vehicle_type: u8,
+    pub vehicle_type: u8,
     /// The identity its look is drawn by, unlike any other's here; bit 62, a parking car's, clear.
-    pub(crate) identity: u64,
+    pub identity: u64,
     /// Whether the model's `load` part stays hidden.
-    pub(crate) empty: bool,
+    pub empty: bool,
     /// World XZ; it stands on the ground there.
-    pub(crate) position: [f32; 2],
+    pub position: [f32; 2],
     /// Its tail's direction, as a bay's heading.
-    pub(crate) heading: f32,
+    pub heading: f32,
 }
 
 /// A standing vehicle in its chunk's list with its cached pose, as a place's `ground` columns.
@@ -35,14 +35,14 @@ pub(super) struct Standing {
 
 impl ParkingSystem {
     /// Whether any vehicle stands in the open. O(1).
-    pub(crate) fn has_standing(&self) -> bool {
+    pub fn has_standing(&self) -> bool {
         !self.standing.is_empty()
     }
 
     /// Makes `wanted` the vehicles that stand in the open, instead of those that did. Only a
     /// chunk in which one appears, leaves, moves or changes is built again. O((S + W) log (S + W))
     /// for S standing and W wanted; allocates, so for edits and day closes, never a tick.
-    pub(crate) fn show_standing(&mut self, wanted: &[StandingVehicle]) {
+    pub fn show_standing(&mut self, wanted: &[StandingVehicle]) {
         let wanted: BTreeMap<u64, &StandingVehicle> =
             wanted.iter().map(|vehicle| (vehicle.identity, vehicle)).collect();
         let stays = |id: &u64, key: (i32, i32)| {
@@ -100,7 +100,7 @@ impl ParkingSystem {
     }
 
     /// The vehicles standing in the open, by identity, for inspection. O(chunks + them).
-    pub(crate) fn standing_vehicles(&self) -> Vec<StandingVehicle> {
+    pub fn standing_vehicles(&self) -> Vec<StandingVehicle> {
         let mut all: Vec<_> = (self.chunks.values())
             .flat_map(|chunk| chunk.standing.iter().map(|standing| standing.vehicle))
             .collect();

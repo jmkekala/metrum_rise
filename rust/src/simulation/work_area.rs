@@ -18,7 +18,7 @@ pub(crate) const MIN_FIELD_WORKERS: u32 = 2;
 
 /// What a player-drawn production area is, for its refusals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WorkAreaKind {
+pub enum WorkAreaKind {
     /// A farm's field.
     Field,
     /// A log landing's forest area (`ECON-82`): plants stay on it and roads may cross it.
@@ -29,7 +29,7 @@ pub(crate) enum WorkAreaKind {
 
 impl WorkAreaKind {
     /// How a refusal names the area.
-    pub(crate) fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Field => "field",
             Self::Forest => "forest area",
@@ -87,7 +87,7 @@ pub(crate) fn sanitize_work_area_scale(scale: f32) -> f32 {
 }
 
 /// Returns true when an economy profile uses a player-drawn production area.
-pub(crate) fn profile_kind_uses_explicit_work_area(kind: EconomyProfileRuntimeKind) -> bool {
+pub fn profile_kind_uses_explicit_work_area(kind: EconomyProfileRuntimeKind) -> bool {
     matches!(
         kind,
         EconomyProfileRuntimeKind::FieldProducer | EconomyProfileRuntimeKind::Extractor

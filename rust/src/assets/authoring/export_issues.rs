@@ -19,11 +19,11 @@ pub(crate) const PART_FIT_TOLERANCE_M: f32 = 0.01;
 
 /// Validate & export's entries for one document.
 #[derive(Debug, Default)]
-pub(crate) struct ExportIssues {
+pub struct ExportIssues {
     /// What blocks export: `{section, field, message}`, with `anchor` for an access point.
-    pub(crate) issues: Vec<Value>,
+    pub issues: Vec<Value>,
     /// Listed under the issues and never blocking (a side-edge `warning` or `note`).
-    pub(crate) warnings: Vec<Value>,
+    pub warnings: Vec<Value>,
     /// The access list's notes that Validate & export does not list (a loading bay of an asset
     /// without a freight gate).
     pub(crate) notes: Vec<Value>,
@@ -37,7 +37,7 @@ pub(crate) struct ExportIssues {
 /// `inspection` (the policy's `inspect_json` issues), the lot check's `lot_params` (the editor's
 /// access points, paving, parts, frontage, lot half extents), the parts'
 /// imported bounds (six floats each) and whether an image file decodes.
-pub(crate) fn export_issues(
+pub fn export_issues(
     state: &Value,
     inspection: Vec<Value>,
     lot_params: &Value,

@@ -18,7 +18,7 @@ impl ParkingSystem {
     /// drive, until it is released; callers clear the holders that have left first
     /// ([`Self::clear_left_dock_holders`]). O(old log old + new × ways) for the building's
     /// docks; an edit or load boundary.
-    pub(crate) fn replace_docks(
+    pub fn replace_docks(
         &mut self,
         building: u64,
         docks: &[(u32, Bay)],
@@ -110,7 +110,7 @@ impl ParkingSystem {
     /// Records which of the building's dock rows a truck and trailer may use (`PARK-49`):
     /// `combination` answers for a dock's loading bay anchor. Derived, never saved. O(its dock
     /// rows); an edit or load boundary.
-    pub(crate) fn set_dock_classes(&mut self, building: u64, combination: impl Fn(u32) -> bool) {
+    pub fn set_dock_classes(&mut self, building: u64, combination: impl Fn(u32) -> bool) {
         let docks: Vec<_> = self.building_dock_rows(building).collect();
         for dock in docks {
             if self.dock_anchor(dock).is_some_and(&combination) {
@@ -123,7 +123,7 @@ impl ParkingSystem {
 
     /// Whether a truck and trailer may use `dock` (`PARK-49`). O(1); one emptiness test in a city
     /// without such a dock.
-    pub(crate) fn dock_takes_combination(&self, dock: Handle<Place>) -> bool {
+    pub fn dock_takes_combination(&self, dock: Handle<Place>) -> bool {
         !self.dock_combination.is_empty() && self.dock_combination.contains(&dock)
     }
 
@@ -215,7 +215,7 @@ impl ParkingSystem {
     /// Draws a hearse standing at home in `dock` with the parked cars (`ECON-74`), or takes it
     /// away. Derived, never saved: no vehicle of the store and no agent stands there. Its chunk is
     /// built again only when that changed. O(1) amortised.
-    pub(crate) fn set_dock_parked(&mut self, dock: Handle<Place>, parked: bool) {
+    pub fn set_dock_parked(&mut self, dock: Handle<Place>, parked: bool) {
         let Some(p) = self.place_handles.resolve(dock) else {
             return;
         };
@@ -251,7 +251,7 @@ impl ParkingSystem {
     }
 
     /// The building's active docks, in anchor order. O(its docks).
-    pub(crate) fn building_docks(&self, building: u64) -> impl Iterator<Item = Handle<Place>> + '_ {
+    pub fn building_docks(&self, building: u64) -> impl Iterator<Item = Handle<Place>> + '_ {
         self.building_docks
             .get(&building)
             .into_iter()
@@ -267,7 +267,7 @@ impl ParkingSystem {
     }
 
     /// Every building with a dock row, ascending. O(buildings with docks log them).
-    pub(crate) fn dock_buildings(&self) -> Vec<u64> {
+    pub fn dock_buildings(&self) -> Vec<u64> {
         let mut buildings: Vec<_> = self.building_docks.keys().copied().collect();
         buildings.sort_unstable();
         buildings
@@ -275,7 +275,7 @@ impl ParkingSystem {
 
     /// The road connection of the gate a dock's route starts at: its route's first point.
     /// O(1).
-    pub(crate) fn dock_kerb(&self, dock: Handle<Place>) -> Option<[f32; 2]> {
+    pub fn dock_kerb(&self, dock: Handle<Place>) -> Option<[f32; 2]> {
         self.place_handles
             .resolve(dock)
             .map(|p| self.places.path[p][0])
@@ -283,7 +283,7 @@ impl ParkingSystem {
 
     /// The carrier recorded as holding `dock` (`PARK-20`): none, or one the caller must confirm
     /// by its trip, since a carrier that left or was removed does not clear it. O(1).
-    pub(crate) fn dock_holder(&self, dock: Handle<Place>) -> AgentHandle {
+    pub fn dock_holder(&self, dock: Handle<Place>) -> AgentHandle {
         self.place_handles
             .resolve(dock)
             .map_or(AgentHandle::NONE, |p| self.places.freight_holder[p])
@@ -301,7 +301,7 @@ impl ParkingSystem {
     /// says has left it, so a reconcile removes a retired row nobody holds any more instead of
     /// keeping it for a carrier that delivered or was removed (`PARK-20`). O(its dock rows); an
     /// edit or load boundary.
-    pub(crate) fn clear_left_dock_holders(
+    pub fn clear_left_dock_holders(
         &mut self,
         building: u64,
         holds: impl Fn(AgentHandle, Handle<Place>) -> bool,
@@ -322,7 +322,7 @@ impl ParkingSystem {
     /// whose handle bits are `building`: its level change waits (`BUILD-09`), for a new layout
     /// would tow it. A dock's recorded holder counts while `holds` confirms it, for a carrier
     /// that left does not clear it. O(its places and docks), no allocation.
-    pub(crate) fn lot_in_use(
+    pub fn lot_in_use(
         &self,
         building: u64,
         holds: impl Fn(AgentHandle, Handle<Place>) -> bool,
@@ -345,7 +345,7 @@ impl ParkingSystem {
 
     /// A dock's proven route: the gate's road connection, the approach, the aisle and the stop.
     /// O(1).
-    pub(crate) fn dock_route(&self, dock: Handle<Place>) -> Option<[[f32; 2]; 4]> {
+    pub fn dock_route(&self, dock: Handle<Place>) -> Option<[[f32; 2]; 4]> {
         self.place_handles
             .resolve(dock)
             .map(|p| self.places.path[p])
@@ -354,21 +354,21 @@ impl ParkingSystem {
     /// A dock's authored drive (`PARK-21`): its whole way in and its way out to the exit gate;
     /// `None` for a stage A dock, whose route is [`Self::dock_route`] and which backs out along
     /// it. O(1). Test builds only: movement reads the drive through [`Self::maneuver_path`].
-    #[cfg(test)]
-    pub(crate) fn dock_way(&self, dock: Handle<Place>) -> Option<&DockWay> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn dock_way(&self, dock: Handle<Place>) -> Option<&DockWay> {
         self.dock_ways.get(&dock)
     }
 
     /// Whether a truck backs into `dock` and leaves it forward (`PARK-23`): it travels the
     /// dock's way in tail first and back out nose first. O(1); one emptiness test in a city
     /// without such a dock.
-    pub(crate) fn dock_backs_in(&self, dock: Handle<Place>) -> bool {
+    pub fn dock_backs_in(&self, dock: Handle<Place>) -> bool {
         !self.dock_tail_in.is_empty() && self.dock_tail_in.contains(&dock)
     }
 
     /// The road connection of the gate a truck leaves `dock` by (`PARK-21`): its way out's last
     /// point, or its route's first point when it backs out through its arrival gate. O(1).
-    pub(crate) fn dock_departure_kerb(&self, dock: Handle<Place>) -> Option<[f32; 2]> {
+    pub fn dock_departure_kerb(&self, dock: Handle<Place>) -> Option<[f32; 2]> {
         match self.dock_ways.get(&dock).map(|way| way.route_out.as_slice()) {
             Some([.., last]) => Some(*last),
             _ => self.dock_kerb(dock),
@@ -380,7 +380,7 @@ impl ParkingSystem {
     /// ([`Self::place_entrance`], its arrival gate's). The origin of every plan out of a dock
     /// made from the dock itself (`plan_way_out_of_dock`) and of its pull-out's attach check.
     /// O(1) plus O(lanes on the gate's edge), allocation-free.
-    pub(crate) fn dock_departure(
+    pub fn dock_departure(
         &self,
         dock: Handle<Place>,
         network: &TransitNetwork,
@@ -398,7 +398,7 @@ impl ParkingSystem {
     }
 
     /// The loading bay anchor a dock row was proven from. O(1).
-    pub(crate) fn dock_anchor(&self, dock: Handle<Place>) -> Option<u32> {
+    pub fn dock_anchor(&self, dock: Handle<Place>) -> Option<u32> {
         match self.places.source[self.place_handles.resolve(dock)?] {
             PlaceSource::Dock { anchor, .. } => Some(anchor),
             _ => None,
@@ -407,7 +407,7 @@ impl ParkingSystem {
 
     /// Every dock row of the building, active or retired, in source and slot order. O(its
     /// rows).
-    pub(crate) fn building_dock_rows(&self, building: u64) -> impl Iterator<Item = Handle<Place>> + '_ {
+    pub fn building_dock_rows(&self, building: u64) -> impl Iterator<Item = Handle<Place>> + '_ {
         self.building_docks
             .get(&building)
             .into_iter()
@@ -420,7 +420,7 @@ impl ParkingSystem {
     /// Publishes the access of the building's docks from the current door and roads, as a bay's
     /// (`derive_place_entrance`, whose kerb is the route's first point). O(its docks × the
     /// host's entrance copy).
-    pub(crate) fn refresh_dock_access(
+    pub fn refresh_dock_access(
         &mut self,
         building: u64,
         allocator: &BuildingAllocator,
@@ -473,8 +473,8 @@ impl ParkingSystem {
 
     /// Every dock row's source, for the audits and the older-save derivation's check. O(places),
     /// test builds only.
-    #[cfg(test)]
-    pub(crate) fn dock_rows(&self) -> Vec<(PlaceSource, bool, Bay)> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn dock_rows(&self) -> Vec<(PlaceSource, bool, Bay)> {
         let mut rows: Vec<_> = (0..self.places.len())
             .filter(|&p| matches!(self.places.source[p], PlaceSource::Dock { .. }))
             .map(|p| {
@@ -494,8 +494,8 @@ impl ParkingSystem {
     }
 
     /// Test builds: panics if a chunk lists a dock or a dock counts as supply. O(places).
-    #[cfg(test)]
-    pub(crate) fn audit_docks(&self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn audit_docks(&self) {
         for chunk in self.chunks.values() {
             for &handle in &chunk.places {
                 let p = self.place_handles.resolve(handle).expect("indexed bay");

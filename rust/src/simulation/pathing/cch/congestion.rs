@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 /// Which customized metric a route query reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RouteMetric {
+pub enum RouteMetric {
     /// Free-flow edge costs: every economy quote, sweep, bound and planning query.
     FreeFlow,
     /// A car route's measured lane delay on top of free flow, once a congestion metric is
@@ -32,7 +32,7 @@ pub(super) struct CustomizeInputs {
 }
 
 /// A customized car-congestion metric and the directed weights it was customized from.
-pub(crate) struct CongestionMetric {
+pub struct CongestionMetric {
     pub(super) metric: Metric,
     weights: Vec<f32>,
     build_generation: u32,
@@ -55,7 +55,7 @@ impl CongestionMetric {
 /// What a congestion customization reads besides its weights: one build's base transitions,
 /// lower triangles and edge lengths, shared with the hierarchy in O(1).
 #[derive(Clone)]
-pub(crate) struct CongestionCustomizer {
+pub struct CongestionCustomizer {
     inputs: Arc<CustomizeInputs>,
     mask: u8,
     arcs: usize,
@@ -71,7 +71,7 @@ impl CongestionCustomizer {
     /// Customizes the car metric from `weights` in O(base arcs + triangles), serially, so the
     /// result never depends on the thread or pool that runs it. `spare`, a metric this
     /// customizer's hierarchy displaced, lends its storage: with it no storage is allocated.
-    pub(crate) fn customize(
+    pub fn customize(
         &self,
         weights: Vec<f32>,
         spare: Option<CongestionMetric>,
@@ -104,7 +104,7 @@ impl CongestionCustomizer {
 impl CchGraph {
     /// What a congestion customization of this hierarchy reads, or `None` for a hierarchy with
     /// no car metric (unbuilt). O(1).
-    pub(crate) fn congestion_customizer(&self) -> Option<CongestionCustomizer> {
+    pub fn congestion_customizer(&self) -> Option<CongestionCustomizer> {
         let car = self
             .profiles
             .get(self.profile_for_mask[TransitFlags::CAR as usize] as usize)?;
@@ -132,7 +132,7 @@ impl CchGraph {
     }
 
     /// The adopted congestion metric's directed weights, if any (save, tests).
-    pub(crate) fn congestion_weights(&self) -> Option<&[f32]> {
+    pub fn congestion_weights(&self) -> Option<&[f32]> {
         self.congested.as_ref().map(CongestionMetric::weights)
     }
 

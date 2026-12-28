@@ -51,29 +51,26 @@
 //! spawning and adopting move the contents, `O(1)`. With no edit nothing is called: an idle
 //! frame costs the book nothing.
 
-pub(crate) mod built;
+pub mod built;
 pub mod free;
-pub(crate) mod lines;
+pub mod lines;
 pub mod open;
 mod trim;
-#[cfg(test)]
-pub(crate) mod open_fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod open_fixtures;
 #[cfg(test)]
 mod kept_land_tests;
-#[cfg(test)]
-pub(crate) mod fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests;
 
 pub use built::{BuiltParcels, BuiltRecord, NearBuilt};
 use super::place::SavedSite;
-pub use free::{
-    EmptyStretch, FreeBlock, FreeCounters, FreeParcelRef, FreePlot, empty_stretch,
-    free_parcel_key,
-};
-pub use lines::{
-    BlockFill, LineStep, RunFill, block_fill, block_lines, run_fill, stretch_line,
-};
+pub use free::{EmptyStretch, FreeBlock, empty_stretch, free_parcel_key};
+pub use free::{FreeCounters, FreeParcelRef, FreePlot};
+pub use lines::{BlockFill, LineStep, block_fill, block_lines, run_fill, stretch_line};
+pub use lines::RunFill;
 pub use open::Land;
 
 use super::blocks::{
@@ -137,15 +134,15 @@ pub struct LandCounters {
     pub lots_refused: u64,
     /// Of [`Self::lots`], those cut of a joined plot of the box split (`PARCEL-77`). Test
     /// builds only.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub joined_lots: u64,
     /// Of those, the lots whose built parcel kept the land the cut left in no parcel
     /// (`PARCEL-77`, option T): the cut's leaf round the lot. Test builds only.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub kept_lots: u64,
     /// Of [`Self::lots_refused`], joined plots' lots whose kept land was refused
     /// (`free::KeptRefusal`): the whole plot was built. Test builds only.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub kept_refused: u64,
 }
 
@@ -165,15 +162,19 @@ pub struct BookAdoption {
     pub in_place_ms: f64,
 }
 
-// What the book owns and a road commit's job takes while it runs.
-#[cfg_attr(test, derive(Clone))]
-pub(crate) struct Contents {
-    pub(crate) store: BlockStore,
-    pub(crate) lines: FrontageLines,
-    pub(crate) built: BuiltParcels,
-    pub(crate) free: FreeParcels,
-    // the zoned blocks of open land (section 20.32), kept by the window rule round every edit
-    pub(crate) open: OpenBlocks,
+/// What the book owns and a road commit's job takes while it runs.
+#[cfg_attr(any(test, feature = "test-support"), derive(Clone))]
+pub struct Contents {
+    /// The block store: blocks of land and their releases.
+    pub store: BlockStore,
+    /// The frontage lines along the streets.
+    pub lines: FrontageLines,
+    /// The parcels with a building on them.
+    pub built: BuiltParcels,
+    /// The free plots offered to new buildings.
+    pub free: FreeParcels,
+    /// the zoned blocks of open land (section 20.32), kept by the window rule round every edit
+    pub open: OpenBlocks,
     // Whether the open blocks wait to be made from nothing: from the book's making or a load's
     // lines until the first edit that is not taken land (or `cut_loaded`, or the telling of
     // every building's land). Taken land told before then is read by that one window, so a
@@ -187,8 +188,8 @@ pub(crate) struct Contents {
 }
 
 impl Contents {
-    // The land the book cuts: the store's closed blocks and the open blocks.
-    pub(crate) fn land(&self) -> Land<'_> {
+    /// The land the book cuts: the store's closed blocks and the open blocks.
+    pub fn land(&self) -> Land<'_> {
         Land::new(&self.store, &self.open)
     }
 
@@ -270,12 +271,12 @@ impl Contents {
         merge_keys(&mut keys);
         let land = Land::new(&self.store, &self.open);
         (self.free).recount(&keys, land, &self.lines, &self.built, world);
-        #[cfg(all(test, debug_assertions))]
+        #[cfg(all(any(test, feature = "test-support"), debug_assertions))]
         {
             let want = check_store(&self.store, graph, roadbed, world);
             self.check_free(&want, world);
         }
-        #[cfg(not(all(test, debug_assertions)))]
+        #[cfg(not(all(any(test, feature = "test-support"), debug_assertions)))]
         let _ = (graph, roadbed);
     }
 
@@ -294,10 +295,10 @@ impl Contents {
             .map(|&k| (k, true))
             .collect();
         let changed: Vec<&FrontageLine> = step.added.iter().chain(&step.dropped).collect();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         step_split::lap(1);
         let moves = store.step_moves_open_land(&self.lines, &changed);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         step_split::lap(2);
         if moves {
             all.extend(self.open_edit(&ZonedEdit {
@@ -308,15 +309,15 @@ impl Contents {
             all.extend(self.open_matched(&changed, world));
         }
         merge_keys(&mut all);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         step_split::lap(3);
         let land = Land::new(&self.store, &self.open);
         (self.free).recount(&all, land, &self.lines, &self.built, world);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         step_split::lap(4);
-        #[cfg(all(test, debug_assertions))]
+        #[cfg(all(any(test, feature = "test-support"), debug_assertions))]
         self.check_free(&self.store.road_blocks(), world);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         step_split::lap(5);
     }
 
@@ -360,15 +361,15 @@ impl Contents {
         merge_keys(&mut keys);
         let land = Land::new(&self.store, &self.open);
         (self.free).recount(&keys, land, &self.lines, &self.built, world);
-        #[cfg(all(test, debug_assertions))]
+        #[cfg(all(any(test, feature = "test-support"), debug_assertions))]
         self.check_free(&self.store.road_blocks(), world);
     }
 
     // Test builds: the open blocks against the window rule from nothing (blocks, parted keys,
     // defects; skipped while they wait), and the cache against cuts from nothing on the closed
     // blocks of `blocks` (which the store equals) and the open blocks.
-    #[cfg(test)]
-    pub(crate) fn check_free(&self, blocks: &super::blocks::RoadBlocks, world: &WorldFrame) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn check_free(&self, blocks: &super::blocks::RoadBlocks, world: &WorldFrame) {
         let open: Vec<RoadBlock> = if self.open_pending {
             Vec::new()
         } else {
@@ -477,21 +478,21 @@ struct Done {
 }
 
 /// Test switches of the book.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Default)]
-pub(crate) struct BookTestHooks {
+pub struct BookTestHooks {
     /// The book notes nothing and runs nothing, as the game was before it (bar W1-2).
-    pub(crate) off: bool,
+    pub off: bool,
     /// Edits are noted but no update runs until the hold is let go ([`ParcelBook::let_go`]):
     /// the marks of several edits pile up for one update.
-    pub(crate) hold: bool,
+    pub hold: bool,
     /// Every job sleeps this long first, so the next adoption finds it running.
-    pub(crate) job_delay: Option<std::time::Duration>,
+    pub job_delay: Option<std::time::Duration>,
     /// The keys every update reported changed, in the order of the updates.
-    pub(crate) changed: Vec<u64>,
+    pub changed: Vec<u64>,
     /// The kernel's trial of a lot refuses every lot after its cut (`add_built_lot`): the
     /// fall-back to the whole parcel, which no fixture's lot needs.
-    pub(crate) refuse_lots: bool,
+    pub refuse_lots: bool,
 }
 
 /// The parcel system's state in the running game (module documentation).
@@ -519,8 +520,8 @@ pub struct ParcelBook {
     built_marks: BTreeMap<(i32, i32), u64>,
     built_revision: u64,
     /// Test switches.
-    #[cfg(test)]
-    pub(crate) hooks: BookTestHooks,
+    #[cfg(any(test, feature = "test-support"))]
+    pub hooks: BookTestHooks,
 }
 
 impl ParcelBook {
@@ -547,7 +548,7 @@ impl ParcelBook {
             told_all_land: false,
             built_marks: BTreeMap::new(),
             built_revision: 0,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             hooks: BookTestHooks::default(),
         }
     }
@@ -574,7 +575,7 @@ impl ParcelBook {
     /// the next update reads them. Works while a job holds the store. `O(owners log pieces)`;
     /// nothing at all for an empty record.
     pub fn note_rebuilt(&mut self, graph: &RegionGraph, rebuilt: &RebuiltOwners, generation: u64) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.hooks.off {
             return;
         }
@@ -613,7 +614,7 @@ impl ParcelBook {
     /// Notes that the sides of `edge` may have started or stopped being streets without a new
     /// piece: its no-build flag changed (section 3.11). `O(log pieces)`.
     pub fn note_edge(&mut self, graph: &RegionGraph, edge: usize) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.hooks.off {
             return;
         }
@@ -628,7 +629,7 @@ impl ParcelBook {
     /// compiled from the graph (they wait for the next publication), or when nothing was noted.
     /// The store's update (section 3.12); `O(1)` with nothing to do.
     pub fn update_in_place(&mut self, graph: &RegionGraph, roadbed: &RoadbedSystem) -> f64 {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.hooks.off || self.hooks.hold {
             return 0.0;
         }
@@ -644,7 +645,7 @@ impl ParcelBook {
             .store
             .note_rebuilt(graph, &std::mem::take(&mut self.marks));
         contents.store.update(graph, roadbed);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.hooks
             .changed
             .extend_from_slice(contents.store.changed_keys());
@@ -657,7 +658,7 @@ impl ParcelBook {
     /// (section 19.3, step 3). Nothing is started when nothing was noted, or while a job holds
     /// the contents. `O(1)`; the job costs the store's update.
     pub fn spawn(&mut self, graph: Arc<RegionGraph>, roadbed: Arc<RoadbedSystem>) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.hooks.off || self.hooks.hold {
             return;
         }
@@ -672,11 +673,11 @@ impl ParcelBook {
         };
         let marks = std::mem::take(&mut self.marks);
         self.counters.jobs += 1;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let delay = self.hooks.job_delay;
         let world = self.world;
         self.job = Some(PureJob::spawn(move || {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if let Some(delay) = delay {
                 std::thread::sleep(delay);
             }
@@ -692,7 +693,7 @@ impl ParcelBook {
 
     /// The running job's completion, so a caller can finish it outside the extension's pools
     /// (and the simulation thread outside the core lock) before adopting it. `O(1)`.
-    pub(crate) fn completion(&self) -> Option<JobCompletion> {
+    pub fn completion(&self) -> Option<JobCompletion> {
         self.job.as_ref().map(PureJob::completion)
     }
 
@@ -723,7 +724,7 @@ impl ParcelBook {
         self.contents = Some(contents);
         self.counters.adoptions += 1;
         let adopt_ms = start.elapsed().as_secs_f64() * 1000.0 - wait_ms;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(contents) = &self.contents {
             self.hooks
                 .changed
@@ -741,8 +742,8 @@ impl ParcelBook {
 
     /// A copy of a book no job holds, with its counters, for a test that starts several runs
     /// from one city.
-    #[cfg(test)]
-    pub(crate) fn clone_for_test(&self) -> ParcelBook {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn clone_for_test(&self) -> ParcelBook {
         ParcelBook {
             world: self.world,
             contents: Some(self.contents().clone()),
@@ -759,8 +760,8 @@ impl ParcelBook {
     }
 
     /// Lets go of the test hold: the marks of every edit noted under it are read in one update.
-    #[cfg(test)]
-    pub(crate) fn let_go(&mut self, graph: &RegionGraph, roadbed: &RoadbedSystem) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn let_go(&mut self, graph: &RegionGraph, roadbed: &RoadbedSystem) {
         self.hooks.hold = false;
         self.update_in_place(graph, roadbed);
     }
@@ -782,7 +783,7 @@ impl ParcelBook {
         let world = self.world;
         let contents = self.contents_mut();
         let (mut touched, mut counters) = (Vec::new(), MatchCounters::default());
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         step_split::start();
         let step = lines::write(
             &mut contents.lines,
@@ -792,7 +793,7 @@ impl ParcelBook {
             &mut counters,
         )?;
         contents.free.add_matching(&counters);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         step_split::lap(0);
         contents.after_lines(&touched, &step, &world);
         self.counters.line_steps += 1;
@@ -933,7 +934,7 @@ impl ParcelBook {
         plot: &PlotToBuild,
     ) -> Option<u64> {
         let world = self.world;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let refuse = self.hooks.refuse_lots;
         let contents = self.contents_mut();
         contents.open_catch_up(&world);
@@ -958,13 +959,13 @@ impl ParcelBook {
             }
             _ => Err(None),
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let trial = trial.and_then(|t| if refuse { Err(None) } else { Ok(t) });
         let free::LotTrial { entry, kept } = match trial {
             Ok(trial) => trial,
             Err(_kept) => {
                 self.land.lots_refused += 1;
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 if _kept.is_some() {
                     self.land.kept_refused += 1;
                 }
@@ -973,7 +974,7 @@ impl ParcelBook {
         };
         // kept land (`PARCEL-77`, option T): the built parcel is the leaf round the lot; the
         // building's site stays the lot's
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let widened = kept.is_some();
         let record = match kept {
             Some(leaf) => {
@@ -1007,15 +1008,15 @@ impl ParcelBook {
         };
         let land = Land::new(&contents.store, &contents.open);
         (contents.free).recount(&keys, land, &contents.lines, &contents.built, &world);
-        #[cfg(all(test, debug_assertions))]
+        #[cfg(all(any(test, feature = "test-support"), debug_assertions))]
         contents.check_free(&contents.store.road_blocks(), &world);
         self.land.built_added += 1;
         self.land.lots += 1;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if plot.parcels.len() > 1 {
             self.land.joined_lots += 1;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if widened {
             self.land.kept_lots += 1;
         }
@@ -1216,7 +1217,7 @@ impl ParcelBook {
         contents.free.take_changes();
         // a load lays no border: the saved yard records hold the hedges
         contents.road_changed.clear();
-        #[cfg(all(test, debug_assertions))]
+        #[cfg(all(any(test, feature = "test-support"), debug_assertions))]
         contents.check_free(&contents.store.road_blocks(), &world);
     }
 
@@ -1333,8 +1334,8 @@ impl ParcelBook {
 
     /// The zoned-land raster to write by hand: the vegetation rule's tests by coordinates, which
     /// read any raster. Any later update of the book writes over it.
-    #[cfg(test)]
-    pub(crate) fn raster_mut_for_test(&mut self) -> &mut PaintRaster {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn raster_mut_for_test(&mut self) -> &mut PaintRaster {
         self.contents_mut().free.raster_mut_for_test()
     }
 
@@ -1509,8 +1510,8 @@ impl ParcelBook {
     }
 
     /// The keys of the blocks the cache cut, in order, since the book was made.
-    #[cfg(test)]
-    pub(crate) fn cut_log(&self) -> &[u64] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn cut_log(&self) -> &[u64] {
         &self.contents().free.cut_log
     }
 
@@ -1559,7 +1560,8 @@ impl ParcelBook {
         }
     }
 
-    pub(crate) fn contents(&self) -> &Contents {
+    /// The book's data for reading. Panics while a road commit's job holds it.
+    pub fn contents(&self) -> &Contents {
         self.contents
             .as_ref()
             .expect("the book is read after its job is adopted (adopt_book_and_seal_take)")
@@ -1580,8 +1582,8 @@ fn step_boxes(step: &LineStep) -> Vec<[i64; 4]> {
         .collect()
 }
 
-// A polygon's bounding box, `[least x, least y, greatest x, greatest y]`. `O(v)`.
-pub(crate) fn polygon_box(polygon: &[Point]) -> [i64; 4] {
+/// A polygon's bounding box, `[least x, least y, greatest x, greatest y]`. `O(v)`.
+pub fn polygon_box(polygon: &[Point]) -> [i64; 4] {
     let mut b = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
     for p in polygon {
         b = [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])];
@@ -1593,8 +1595,8 @@ pub(crate) fn polygon_box(polygon: &[Point]) -> [i64; 4] {
 // are checked against a load's (`ZONE-29`): blocks and defects whole, and the block indices the
 // paint reads (section 3.13). `O(B log B)` and the pure function's cost.
 // Returns the blocks from nothing.
-#[cfg(test)]
-pub(crate) fn check_store(
+#[cfg(any(test, feature = "test-support"))]
+pub fn check_store(
     store: &BlockStore,
     graph: &RegionGraph,
     roadbed: &RoadbedSystem,
@@ -1665,8 +1667,8 @@ pub(crate) fn check_store(
 /// (`lines::write`), 1 the open land's catch-up and the touched keys, 2 round PF2's test of the
 /// step's lines on open curb, 3 the window or the open entries matched by their boxes, 4 the
 /// matches and cuts (`recount`), 5 the debug build's check from nothing.
-#[cfg(test)]
-pub(crate) mod step_split {
+#[cfg(any(test, feature = "test-support"))]
+pub mod step_split {
     use std::cell::Cell;
     use std::time::Instant;
 
@@ -1692,7 +1694,7 @@ pub(crate) mod step_split {
     }
 
     /// The stages summed since the last take; stops the clock.
-    pub(crate) fn take() -> [f64; 6] {
+    pub fn take() -> [f64; 6] {
         AT.set(None);
         SPLIT.replace([0.0; 6])
     }

@@ -22,7 +22,7 @@ use crate::simulation::network::graph::RegionGraph;
 
 impl HouseholdSystem {
     /// The live city's census key (`SIM-02-I`). O(1).
-    pub(crate) fn census_key(&self, network: &TransitNetwork) -> CensusKey {
+    pub fn census_key(&self, network: &TransitNetwork) -> CensusKey {
         CensusKey::live(self.structure, self.census_policy_revision, network)
     }
 
@@ -30,7 +30,7 @@ impl HouseholdSystem {
     /// (`SIM-02-I`): the finished copy takes `fiscal` and `electricity_funding`, and a census
     /// in progress restarts at its next window slot, or runs whole at its publishing slot.
     /// The published census stands until the next publication. O(1).
-    pub(crate) fn follow_census_policy(
+    pub fn follow_census_policy(
         &mut self,
         fiscal: CityFiscalPolicy,
         electricity_funding: f32,
@@ -42,7 +42,7 @@ impl HouseholdSystem {
 
     /// Slot `slot`'s chunk of the census input copy (`SIM-02-I`); `parameters` are frozen if it
     /// is the fill's last.
-    pub(crate) fn advance_census_inputs(
+    pub fn advance_census_inputs(
         &mut self,
         slot: u64,
         allocator: &mut BuildingAllocator,
@@ -55,7 +55,7 @@ impl HouseholdSystem {
 
     /// Whether the census window has not started this hour's census yet at `slot`: the caller
     /// publishes the frontage prices first.
-    pub(crate) fn census_starts_at(&self, slot: u64, key: CensusKey) -> bool {
+    pub fn census_starts_at(&self, slot: u64, key: CensusKey) -> bool {
         self.census_run.window_action(publish_slot(slot), key) == WindowAction::Start
     }
 
@@ -65,7 +65,7 @@ impl HouseholdSystem {
     /// finished copy's, when the fill produced none. Costs: see `hiring/rolling.rs`; a start
     /// adds the copy's preparation, O(changed and created rows + B).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn advance_census(
+    pub fn advance_census(
         &mut self,
         slot: u64,
         allocator: &mut BuildingAllocator,
@@ -95,7 +95,7 @@ impl HouseholdSystem {
             }
             WindowAction::Restart => {
                 crate::debug::work::add(crate::debug::work::Work::CensusRestarts, 1);
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 {
                     self.census_run.restarts += 1;
                 }
@@ -144,18 +144,18 @@ impl HouseholdSystem {
     /// Whether the census publishing at hour start `slot` is finished and current for `key`;
     /// otherwise [`Self::publish_census`] runs it whole, and the caller publishes the frontage
     /// prices first, as at a census start.
-    pub(crate) fn census_ready(&self, slot: u64, key: CensusKey) -> bool {
+    pub fn census_ready(&self, slot: u64, key: CensusKey) -> bool {
         self.census_run.is_ready(slot, key)
     }
 
     /// The finished census's book while no planning pass has prepared it, as after loading
     /// (`SIM-02-K`). O(1).
-    pub(crate) fn unprepared_census_book(&mut self) -> Option<&mut JobFunding> {
+    pub fn unprepared_census_book(&mut self) -> Option<&mut JobFunding> {
         self.census_run.unprepared_finished_book()
     }
 
     /// The finished census's book, prepared or not (`SIM-02-K`). O(1).
-    pub(crate) fn finished_census_book(&mut self) -> Option<&mut JobFunding> {
+    pub fn finished_census_book(&mut self) -> Option<&mut JobFunding> {
         self.census_run.finished_book()
     }
 
@@ -163,7 +163,7 @@ impl HouseholdSystem {
     /// (`SIM-02-K`, [`RollingCensus::warm_storage_from`](crate::simulation::economy::hiring::RollingCensus::warm_storage_from))
     /// and returns the copy, for the caller to prepare as it prepared the live books.
     /// O(books) once.
-    pub(crate) fn warm_census_storage(&mut self) -> Option<&mut JobFunding> {
+    pub fn warm_census_storage(&mut self) -> Option<&mut JobFunding> {
         self.census_run.warm_storage_from(&self.job_funding)
     }
 
@@ -173,7 +173,7 @@ impl HouseholdSystem {
     /// live `key` runs whole first, on a copy taken now with `fallback` if the fill produced
     /// none. O(B) for the copy onto the buildings, plus the whole census when it runs here.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn publish_census(
+    pub fn publish_census(
         &mut self,
         slot: u64,
         allocator: &mut BuildingAllocator,
@@ -266,7 +266,7 @@ impl HouseholdSystem {
     /// published, from the copy and ceilings a save before the hour's actions slot kept
     /// (`SIM-02-I`, [`RollingCensus::restore_published`](crate::simulation::economy::hiring::RollingCensus::restore_published)).
     /// O(census).
-    pub(crate) fn restore_published_census(
+    pub fn restore_published_census(
         &mut self,
         allocator: &BuildingAllocator,
         network: &TransitNetwork,
@@ -293,7 +293,7 @@ impl HouseholdSystem {
 
     /// Recomputes, once the loaded world is ready, a census that was current at the save
     /// (`SIM-02-I`); the uninterrupted game finishes the same census over its window.
-    pub(crate) fn complete_loaded_census(
+    pub fn complete_loaded_census(
         &mut self,
         allocator: &BuildingAllocator,
         network: &TransitNetwork,
@@ -320,10 +320,10 @@ impl HouseholdSystem {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl HouseholdSystem {
     /// A census run at once, into fresh storage, on the front the window's census reads.
-    pub(crate) fn census_of_front_for_test(
+    pub fn census_of_front_for_test(
         &mut self,
         network: &TransitNetwork,
         graph: &RegionGraph,
@@ -332,7 +332,7 @@ impl HouseholdSystem {
     }
 
     /// The same census run at once into `funding`, storage holding an earlier book.
-    pub(crate) fn census_of_front_on_for_test(
+    pub fn census_of_front_on_for_test(
         &mut self,
         mut funding: crate::simulation::economy::hiring::JobFunding,
         network: &TransitNetwork,

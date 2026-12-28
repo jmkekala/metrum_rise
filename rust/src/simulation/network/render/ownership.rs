@@ -94,7 +94,7 @@ impl NetworkMeshData {
 
     /// Whether two meshes carry the same payload: every layer's attributes and owner ranges,
     /// street lights and signs.
-    #[cfg(any(test, debug_assertions))]
+    #[cfg(any(test, feature = "test-support", debug_assertions))]
     pub(super) fn same_payload(&self, other: &Self) -> bool {
         (0..LAYERS).all(|layer| {
             let (a, b) = (self.layer(layer), other.layer(layer));
@@ -205,8 +205,8 @@ impl NetworkMeshData {
 
     /// Tests: `published` with the `hidden` runs dropped and `overlay`'s merged in owner order,
     /// as Godot composes a preview chunk; lights and signs are `overlay`'s.
-    #[cfg(test)]
-    pub(crate) fn compose_preview(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn compose_preview(
         published: Option<&Self>,
         overlay: &Self,
         hidden: &[[u32; 3]],
@@ -231,8 +231,8 @@ impl NetworkMeshData {
 
     /// Tests: whether two meshes hold the same layers, crossing frames and owner runs (not
     /// lights or signs).
-    #[cfg(test)]
-    pub(crate) fn same_surfaces(&self, other: &Self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn same_surfaces(&self, other: &Self) -> bool {
         (0..LAYERS).all(|layer| {
             let (a, b) = (self.layer(layer), other.layer(layer));
             a.0 == b.0 && a.1 == b.1 && a.2 == b.2 && a.3 == b.3

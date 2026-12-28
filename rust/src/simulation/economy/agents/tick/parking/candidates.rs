@@ -71,10 +71,10 @@ pub(crate) struct ParkingWork {
     // Network legs kept from tick to tick for those answers, emptied by a new network revision.
     pub(in super::super) quotes: super::super::SharedNetworkQuotes,
     // Rows the last commit walked, for tests of the bound.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(in crate::simulation::economy::agents) last_candidates: usize,
     // Leaves every question to the walk, the reference of the answers' tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(in crate::simulation::economy::agents) answers_off: bool,
 }
 
@@ -94,9 +94,9 @@ impl Default for ParkingWork {
             exit_holds: Vec::new(),
             answers: Default::default(),
             quotes: Default::default(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             last_candidates: 0,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             answers_off: false,
         }
     }
@@ -166,20 +166,20 @@ impl MovementSlices<'_> {
 
 impl AgentSystem {
     /// Visits `agent` at the next commit, for a retry the timing wheel just released. O(1).
-    pub(crate) fn wake_parking_agent(&mut self, agent: AgentHandle) {
+    pub fn wake_parking_agent(&mut self, agent: AgentHandle) {
         self.parking_work.wakes.push(agent);
     }
 
     /// Asks the next tick to rebuild the candidate state after agent rows were replaced
     /// directly (load, undo). The tick's pass is O(agents), once.
-    pub(crate) fn rebuild_parking_work(&mut self) {
+    pub fn rebuild_parking_work(&mut self) {
         self.parking_work.rebuild = true;
     }
 
     /// Rewrites `has_car` for the agents holding `car`, a car whose custody changed: the members
     /// of `household`, or with none an arrival carrier bringing the car in. O(members), or
     /// O(arrival carriers) for a car no household owns yet.
-    pub(crate) fn refresh_car_holders(
+    pub fn refresh_car_holders(
         &mut self,
         car: Handle<Vehicle>,
         household: Option<usize>,
@@ -203,7 +203,7 @@ impl AgentSystem {
     }
 
     fn refresh_has_car(&mut self, i: usize, parking: &ParkingSystem) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::ParkingEligibilityAgents, 1);
         self.agents.has_car[i] = self.agents.age_group[i] != AGE_CHILD
             && parking.available_to(self.agents.parking_trip[i].vehicle, self.handles.handle(i));
@@ -227,7 +227,7 @@ impl AgentSystem {
         });
         self.keep_exit_lines(parking, network);
         self.parking_work.watch.append(&mut parking.lost_reservations);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         crate::simulation::economy::agents::tick::contract_fixtures::add(
             crate::simulation::economy::agents::tick::contract_fixtures::Phase::ParkingEligibilityAgents,
             self.parking_work.watch.len(),
@@ -251,7 +251,7 @@ impl AgentSystem {
             }
             true
         });
-        #[cfg(all(test, debug_assertions))]
+        #[cfg(all(any(test, feature = "test-support"), debug_assertions))]
         self.audit_parking_flags(parking, network);
     }
 
@@ -312,7 +312,7 @@ impl AgentSystem {
         );
         merged.sort_unstable();
         merged.dedup();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.parking_work.last_candidates = merged.len();
             crate::simulation::economy::agents::tick::contract_fixtures::add(
@@ -347,7 +347,7 @@ impl AgentSystem {
     // The reference the lists replace, full scans: an agent the old passes would have acted on
     // and the events missed is a bug, and so is one indoors on a car's leg. Debug test builds
     // only: `PERF-06` times release test code.
-    #[cfg(all(test, debug_assertions))]
+    #[cfg(all(any(test, feature = "test-support"), debug_assertions))]
     pub(super) fn audit_parking_candidates(&self, candidates: &[usize], parking: &ParkingSystem) {
         for i in 0..self.agents.len() {
             let trip = self.agents.parking_trip[i];
@@ -387,7 +387,7 @@ impl AgentSystem {
         }
     }
 
-    #[cfg(all(test, debug_assertions))]
+    #[cfg(all(any(test, feature = "test-support"), debug_assertions))]
     fn audit_parking_flags(&self, parking: &ParkingSystem, network: &TransitNetwork) {
         for i in 0..self.agents.len() {
             let trip = self.agents.parking_trip[i];
@@ -408,8 +408,8 @@ impl AgentSystem {
 
     /// Every agent's `has_car` against its definition, after the custody flush. A pending
     /// rebuild rewrites it in the tick, as the pass this replaced did after a load.
-    #[cfg(all(test, debug_assertions))]
-    pub(crate) fn audit_has_car(&self, parking: &ParkingSystem) {
+    #[cfg(all(any(test, feature = "test-support"), debug_assertions))]
+    pub fn audit_has_car(&self, parking: &ParkingSystem) {
         if self.parking_work.rebuild {
             return;
         }

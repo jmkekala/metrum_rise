@@ -377,7 +377,7 @@ pub fn road_half_width(edge: &Edge) -> f32 {
 
 /// Samples the authoritative agent position, including the deterministic pedestrian offset.
 /// Movement and snapshot recovery share the same arithmetic.
-pub(crate) fn agent_lane_position(
+pub fn agent_lane_position(
     lane: &Lane,
     dist: f32,
     pedestrian_index: Option<usize>,

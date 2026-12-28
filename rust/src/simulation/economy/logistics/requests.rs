@@ -36,7 +36,7 @@ use super::planning::FreightPlanningContext;
 
 /// What a queued freight request asks its building to plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum FreightRequestKind {
+pub enum FreightRequestKind {
     /// Restock the building's recipe inputs from a local supplier or the outside world.
     Inbound,
     /// Export the building's output surplus to an outside-world border.
@@ -72,14 +72,14 @@ impl FreightRequestKind {
 
 /// One queued freight request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct FreightRequest {
+pub struct FreightRequest {
     /// Slot whose building phase queued it: the plan checks the building's cooldown against
     /// it, and a cooldown the plan sets runs from it.
-    pub(crate) slot: u64,
+    pub slot: u64,
     /// Building that asks; a handle that no longer resolves drops the request.
-    pub(crate) building: Handle<Building>,
+    pub building: Handle<Building>,
     /// What to plan.
-    pub(crate) kind: FreightRequestKind,
+    pub kind: FreightRequestKind,
 }
 
 /// Queue counts since the logistics hour started, for the hourly `economy_phases` line.
@@ -135,7 +135,7 @@ impl ShipmentSystem {
     /// reaches the dispatch target. A building on its freight cooldown queues nothing, and a
     /// kind already queued for it is not queued twice. O(input and output ports),
     /// allocation-free once the queue and the pending set have room.
-    pub(crate) fn request_freight_at_phase(
+    pub fn request_freight_at_phase(
         &mut self,
         slot: u64,
         building_idx: usize,
@@ -229,7 +229,7 @@ impl ShipmentSystem {
     /// a dropped one O(1). The planning context is O(1) to assemble unless the road graph
     /// changed or no sweep finished this hour's supplier index (`FreightPlanningContext::build`).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn serve_freight_requests(
+    pub fn serve_freight_requests(
         &mut self,
         quota: usize,
         allocator: &mut BuildingAllocator,
@@ -241,7 +241,7 @@ impl ShipmentSystem {
         if self.freight_requests.is_empty() || quota == 0 {
             return 0;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _contract_phase = crate::debug::work::phases::enter("logistics");
         let started = debug::Channel::EconomyPhases
             .enabled()

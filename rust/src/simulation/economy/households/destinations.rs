@@ -51,7 +51,7 @@ const HANDLES_PER_TASK: usize = 1_024;
 /// Foot and car components of the road graph, rebuilt only when the CCH is: every topology edit
 /// rebuilds it, so its build generation covers edges and their modes. O(1) when unchanged.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct HouseholdTopology {
+pub struct HouseholdTopology {
     generation: Option<u32>,
     foot: ModeComponentIndex,
     car: ModeComponentIndex,
@@ -61,7 +61,7 @@ pub(crate) struct HouseholdTopology {
 
 impl HouseholdTopology {
     /// Brings the components up to date with `network`: O(nodes + edges) after a rebuild.
-    pub(crate) fn refresh(&mut self, network: &TransitNetwork, graph: &RegionGraph) {
+    pub fn refresh(&mut self, network: &TransitNetwork, graph: &RegionGraph) {
         let generation = Some(network.cch_graph.build_generation);
         if self.generation != generation {
             self.foot = ModeComponentIndex::build(graph, TransitFlags::FOOT);
@@ -81,7 +81,7 @@ impl HouseholdTopology {
     }
 
     /// Car component labels of the last refresh.
-    pub(crate) fn car(&self) -> &ModeComponentIndex {
+    pub fn car(&self) -> &ModeComponentIndex {
         &self.car
     }
 
@@ -428,7 +428,7 @@ pub(crate) struct SavedDestinationSweep {
 /// Saved state of a [`DestinationRoll`], so a loaded game continues it identically. Its lists by
 /// kind hold the stores, then the service stores of each of the catalog's visited services.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct SavedDestinationRoll {
+pub struct SavedDestinationRoll {
     /// The absolute hour the front serves, and the entries of each kind in index order.
     pub(crate) front: Option<(u64, Vec<Vec<SavedDestination>>)>,
     /// The sweep in progress.
@@ -441,7 +441,7 @@ pub(crate) struct SavedDestinationRoll {
 
 /// Front and back of the household destination index.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct DestinationRoll {
+pub struct DestinationRoll {
     front: Option<DestinationFront>,
     sweep: Option<Sweep>,
     next_chunk: u64,
@@ -537,8 +537,8 @@ impl DestinationRoll {
     }
 
     /// Saved form, for comparisons; see [`Self::saved_for`].
-    #[cfg(test)]
-    pub(crate) fn saved(&self) -> SavedDestinationRoll {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn saved(&self) -> SavedDestinationRoll {
         self.saved_for(None)
     }
 

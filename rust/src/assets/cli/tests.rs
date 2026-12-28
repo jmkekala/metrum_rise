@@ -524,7 +524,7 @@ fn the_front_report_names_what_meets_the_street_edge() {
 fn check_of_a_yard_prop_blocks_an_invalid_block() {
     let root = std::env::temp_dir().join(format!("metrum-asset-cli-yard-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/tests/mods/yard-props");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../godot/tests/mods/yard-props");
     let dir = root.join("assets/prop.yard.pihakeinu");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(source.join("pack.toml"), root.join("pack.toml")).unwrap();

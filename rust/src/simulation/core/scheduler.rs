@@ -7,31 +7,31 @@
 //! due in each crossed slot in one fixed order, so no system tests the minute, hour or day.
 
 /// Slots per authored minute. It may only grow; systems never assume its value.
-pub(crate) const SLOTS_PER_MINUTE: u64 = 16;
+pub const SLOTS_PER_MINUTE: u64 = 16;
 /// Slots per operational hour.
-pub(crate) const SLOTS_PER_HOUR: u64 = 60 * SLOTS_PER_MINUTE;
+pub const SLOTS_PER_HOUR: u64 = 60 * SLOTS_PER_MINUTE;
 /// Slots per operational day.
-pub(crate) const SLOTS_PER_DAY: u64 = 24 * SLOTS_PER_HOUR;
+pub const SLOTS_PER_DAY: u64 = 24 * SLOTS_PER_HOUR;
 
 /// Absolute slot counted from day 1, 00:00.
-pub(crate) fn absolute_slot(day_index: u32, minute_of_day: u16, slot_in_minute: u64) -> u64 {
+pub fn absolute_slot(day_index: u32, minute_of_day: u16, slot_in_minute: u64) -> u64 {
     u64::from(day_index.saturating_sub(1)) * SLOTS_PER_DAY
         + u64::from(minute_of_day) * SLOTS_PER_MINUTE
         + slot_in_minute
 }
 
 /// Day index (from 1) that absolute slot `slot` falls in, as [`absolute_slot`] counts them.
-pub(crate) fn day_of_slot(slot: u64) -> u32 {
+pub fn day_of_slot(slot: u64) -> u32 {
     (slot / SLOTS_PER_DAY + 1) as u32
 }
 
 /// Wait before a held trip that could not start tries again: one authored minute.
-pub(crate) const TRIP_CHECK_SLOTS: u64 = SLOTS_PER_MINUTE;
+pub const TRIP_CHECK_SLOTS: u64 = SLOTS_PER_MINUTE;
 
 /// Departure slot of the `index`-th of `count` trips released together at `slot`: evenly
 /// spaced over the following hour, so the busiest minute holds at most `count / 60 + 2` of them
 /// (`docs/simulation.md#behaviour-envelope-sim-02-a`). O(1).
-pub(crate) fn paced_slot(slot: u64, index: usize, count: usize) -> u64 {
+pub fn paced_slot(slot: u64, index: usize, count: usize) -> u64 {
     debug_assert!(index < count);
     slot + 1 + (index as u64 * (SLOTS_PER_HOUR - 1)) / count as u64
 }
@@ -53,7 +53,7 @@ pub(crate) fn spread_over(key: u64, span: u64) -> u64 {
 /// Simulated over 1,000 hours of uniform releases, the busiest minute of an hour with `n` of
 /// them held at most 5.0% at n = 45, 4.8% at 62, 3.6% at 100 and 2.3% at 600, within the 5%
 /// burst limit (`docs/simulation.md#behaviour-envelope-sim-02-a`). O(1).
-pub(crate) fn spread_slot(slot: u64, key: u64) -> u64 {
+pub fn spread_slot(slot: u64, key: u64) -> u64 {
     let offset = spread_over(key, SLOTS_PER_HOUR);
     slot + (offset + SLOTS_PER_HOUR - slot % SLOTS_PER_HOUR - 1) % SLOTS_PER_HOUR + 1
 }
@@ -83,7 +83,7 @@ pub(crate) const LATEST_PACED_MINUTES: u32 = 60 + LEVELER_REACH as u32;
 /// the targets alone, with the wait still about half an hour
 /// (`docs/simulation.md#behaviour-envelope-sim-02-a`). O(window) per departure.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct MinuteLeveler {
+pub struct MinuteLeveler {
     // First minute the counts cover; minute `m` is at `m % LEVELER_MINUTES`.
     first_minute: u64,
     counts: [u16; LEVELER_MINUTES],
@@ -102,7 +102,7 @@ impl MinuteLeveler {
     /// The slot of a departure targeted at `target_slot`, placed after slot `now_slot`, and
     /// counted in its minute. Targets more than an hour ahead are not levelled beyond the
     /// remembered minutes. O(window), allocation-free.
-    pub(crate) fn place(&mut self, now_slot: u64, target_slot: u64) -> u64 {
+    pub fn place(&mut self, now_slot: u64, target_slot: u64) -> u64 {
         let first = now_slot / SLOTS_PER_MINUTE + 1;
         self.advance(first);
         let target_minute = target_slot / SLOTS_PER_MINUTE;
@@ -154,12 +154,14 @@ impl MinuteLeveler {
 
 /// Calendar period of a periodic declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Period {
+pub enum Period {
     /// One game minute, `SLOTS_PER_MINUTE` slots (`TRAFFIC-14`'s gridlock check).
     Minute,
     /// Fifteen game minutes (`TRAFFIC-17`'s congestion routing).
     QuarterHour,
+    /// Sixty game minutes.
     Hour,
+    /// Twenty-four game hours.
     Day,
 }
 
@@ -176,30 +178,47 @@ impl Period {
 
 /// How a system is scheduled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SystemKind {
+pub enum SystemKind {
     /// Consumes the slot's timed events.
     Events,
     /// One call at slot `offset` of every `period`. Only for work with a stated O(1), O(zones)
     /// or O(dirty) bound, and for the whole-city passes `Cost::CityScan` lists.
-    FixedSlot { period: Period, offset: u64 },
+    FixedSlot {
+        /// How often it runs.
+        period: Period,
+        /// The slot of the period it runs in.
+        offset: u64,
+    },
     /// One call per slot for the entities whose `period` phase falls in it, so each entity is
     /// visited once per period (`docs/simulation.md#phases`).
-    EntityPhase { period: Period },
+    EntityPhase {
+        /// The time in which each entity is visited once.
+        period: Period,
+    },
     /// One call per slot that serves up to `quota` pending requests, oldest first
     /// (`docs/simulation.md#request-queues`). The simulation's dispatch leaves a few heavy slots
     /// of the hour without queue work and serves their share in the slot after
     /// (`nodes/sim/core/schedule.rs`, `SIM-02-K`).
-    Queue { quota: u32 },
+    Queue {
+        /// Most requests served in one slot.
+        quota: u32,
+    },
     /// One chunk per slot of a sum or grid sweep over the whole city that finishes once per
     /// `period` (`docs/simulation.md#snapshots`).
-    Rolling { period: Period },
+    Rolling {
+        /// The time in which one sweep of the city finishes.
+        period: Period,
+    },
     /// A [pure job](../../../docs/simulation.md#pure-jobs): launched from a snapshot at slot
     /// `offset` of every `period` and adopted `latency` slots later, before the next launch
     /// (`0 < latency < period`). The call adopts in an adoption slot and launches in a launch
     /// slot.
     PureJob {
+        /// How often a job starts.
         period: Period,
+        /// The slot of the period it starts in.
         offset: u64,
+        /// Slots from the start until its result is adopted.
         latency: u64,
     },
 }
@@ -225,7 +244,7 @@ impl SystemKind {
     }
 
     /// Whether a declaration of this kind runs in `slot`.
-    pub(crate) fn due(self, slot: u64) -> bool {
+    pub fn due(self, slot: u64) -> bool {
         match self {
             Self::Events | Self::EntityPhase { .. } | Self::Queue { .. } | Self::Rolling { .. } => {
                 true
@@ -236,12 +255,12 @@ impl SystemKind {
     }
 
     /// Whether a pure job launches in `slot`.
-    pub(crate) fn launches(self, slot: u64) -> bool {
+    pub fn launches(self, slot: u64) -> bool {
         matches!(self, Self::PureJob { period, offset, .. } if slot % period.slots() == offset)
     }
 
     /// Whether a pure job launched `latency` slots earlier is adopted in `slot`.
-    pub(crate) fn adopts(self, slot: u64) -> bool {
+    pub fn adopts(self, slot: u64) -> bool {
         matches!(self, Self::PureJob { period, offset, latency }
             if slot >= latency && (slot - latency) % period.slots() == offset)
     }
@@ -249,7 +268,7 @@ impl SystemKind {
 
 /// Cost bound of one call, per slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Cost {
+pub enum Cost {
     /// Proportional to the events due in the slot.
     Events,
     /// A fixed-slot pass that grows with the city, its terms stated at its declaration: the
@@ -274,7 +293,7 @@ pub(crate) enum Cost {
 
 /// Simulation tier a declaration serves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Tier {
+pub enum Tier {
     /// Per-agent state machines in the active area.
     Full,
 }
@@ -283,22 +302,33 @@ pub(crate) enum Tier {
 pub(crate) type StateSet = u32;
 
 /// State domains named by declarations, so ordering conflicts are visible.
-pub(crate) mod state {
+pub mod state {
     use super::StateSet;
 
-    pub(crate) const CLOCK: StateSet = 1 << 0;
-    pub(crate) const BUILDINGS: StateSet = 1 << 1;
-    pub(crate) const HOUSEHOLDS: StateSet = 1 << 2;
-    pub(crate) const AGENTS: StateSet = 1 << 3;
-    pub(crate) const LOGISTICS: StateSet = 1 << 4;
-    pub(crate) const TREASURY: StateSet = 1 << 5;
-    pub(crate) const DEMAND: StateSet = 1 << 6;
-    pub(crate) const ZONING: StateSet = 1 << 7;
-    pub(crate) const NETWORK: StateSet = 1 << 8;
-    pub(crate) const GRIDS: StateSet = 1 << 9;
-    pub(crate) const EVENTS: StateSet = 1 << 10;
+    /// The game time.
+    pub const CLOCK: StateSet = 1 << 0;
+    /// Buildings with their stock and workers.
+    pub const BUILDINGS: StateSet = 1 << 1;
+    /// Households, their members' records and their money.
+    pub const HOUSEHOLDS: StateSet = 1 << 2;
+    /// Agents, with their movement and plans.
+    pub const AGENTS: StateSet = 1 << 3;
+    /// Shipments and their carriers.
+    pub const LOGISTICS: StateSet = 1 << 4;
+    /// The city's money and its budget lines.
+    pub const TREASURY: StateSet = 1 << 5;
+    /// The demand system's growth state and plans.
+    pub const DEMAND: StateSet = 1 << 6;
+    /// Zoned land and parcels.
+    pub const ZONING: StateSet = 1 << 7;
+    /// Roads, lanes and paths.
+    pub const NETWORK: StateSet = 1 << 8;
+    /// The map grids, such as noise and pollution.
+    pub const GRIDS: StateSet = 1 << 9;
+    /// The timed events that wait for their slot.
+    pub const EVENTS: StateSet = 1 << 10;
     /// Every domain, for passes that touch most of the city (the demand planning slots).
-    pub(crate) const ALL: StateSet = (1 << 11) - 1;
+    pub const ALL: StateSet = (1 << 11) - 1;
 
     /// Domain names in bit order, for descriptions.
     pub(crate) const NAMES: [(StateSet, &str); 11] = [
@@ -331,19 +361,26 @@ pub(crate) mod state {
 
 /// One registered system: `system` names it to the dispatcher.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Declaration<S> {
-    pub(crate) system: S,
-    pub(crate) name: &'static str,
-    pub(crate) kind: SystemKind,
-    pub(crate) reads: StateSet,
-    pub(crate) writes: StateSet,
-    pub(crate) cost: Cost,
-    pub(crate) tier: Tier,
+pub struct Declaration<S> {
+    /// The value the dispatcher matches on.
+    pub system: S,
+    /// Name in timings and logs.
+    pub name: &'static str,
+    /// When it runs.
+    pub kind: SystemKind,
+    /// State it reads.
+    pub reads: StateSet,
+    /// State it changes.
+    pub writes: StateSet,
+    /// Its stated cost bound.
+    pub cost: Cost,
+    /// The simulation tier it belongs to.
+    pub tier: Tier,
 }
 
 /// Declarations in dispatch order.
 #[derive(Clone, Debug)]
-pub(crate) struct Schedule<S> {
+pub struct Schedule<S> {
     declarations: Vec<Declaration<S>>,
 }
 
@@ -354,7 +391,7 @@ impl<S: Copy> Schedule<S> {
     /// a quota, or
     /// an events, entity-phase, queue or rolling system whose cost is not its events, its
     /// phase's entities, its quota or one chunk.
-    pub(crate) fn new(mut declarations: Vec<Declaration<S>>) -> Self {
+    pub fn new(mut declarations: Vec<Declaration<S>>) -> Self {
         for declaration in &declarations {
             match declaration.kind {
                 SystemKind::FixedSlot { period, offset } => {
@@ -434,12 +471,12 @@ impl<S: Copy> Schedule<S> {
     }
 
     /// Every declaration, in dispatch order.
-    pub(crate) fn declarations(&self) -> &[Declaration<S>] {
+    pub fn declarations(&self) -> &[Declaration<S>] {
         &self.declarations
     }
 
     /// One line per declaration: name, kind, cost, tier, reads and writes.
-    pub(crate) fn describe(&self) -> String {
+    pub fn describe(&self) -> String {
         self.declarations
             .iter()
             .map(|d| {

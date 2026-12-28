@@ -204,7 +204,7 @@ impl ServiceVisitIndex<'_> {
 impl HouseholdSystem {
     /// Ends visitor `agent_idx`'s service visit (`SIM-02-E`): one at the service building heads
     /// home. Returns whether the visit goes on, while the visitor is still on its way. O(1).
-    pub(crate) fn end_service_visit(
+    pub fn end_service_visit(
         &self,
         agent_idx: usize,
         agents: &mut AgentSystem,
@@ -234,7 +234,7 @@ impl HouseholdSystem {
     /// [`Self::end_service_visit`] finds one still travelling; a shopper on its trip or a
     /// freight carrier, which shares the activity, is not, nor a visitor whose visit ended with
     /// its plan home and whose building went before it left (`PERF-40`). O(1).
-    pub(crate) fn visitor_on_its_way(&self, agent_idx: usize, agents: &AgentSystem) -> bool {
+    pub fn visitor_on_its_way(&self, agent_idx: usize, agents: &AgentSystem) -> bool {
         agents.household_id[agent_idx] != usize::MAX
             && agents.freight_shipment_id[agent_idx] == u64::MAX
             && agents.planned_target_building[agent_idx] == usize::MAX
@@ -283,7 +283,7 @@ impl HouseholdSystem {
     /// `VISIBLE_SERVICE_VISITS_PER_HOUR` an hour, at most one visit's worth while nothing waits,
     /// and each whole credit serves the oldest request. Returns the requests taken. O(1)
     /// without a whole credit or a request; see [`Self::serve_visits`].
-    pub(crate) fn serve_visit_requests(
+    pub fn serve_visit_requests(
         &mut self,
         slot: u64,
         agents: &mut AgentSystem,

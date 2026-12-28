@@ -9,10 +9,10 @@ use crate::simulation::parcels::frontage::matching::BlockZoning;
 use crate::simulation::parcels::types::{BuiltParcel, Parcel, Point};
 
 // A kiosk's recipe rectangle.
-pub(crate) const KIOSK: (i64, i64) = (15_000, 18_350);
+pub const KIOSK: (i64, i64) = (15_000, 18_350);
 
 // The block's free parcels and keys with `built` built, in the order given.
-pub(crate) fn free_with(
+pub fn free_with(
     block: &RoadBlock,
     zoning: &BlockZoning,
     built: &[Vec<Point>],

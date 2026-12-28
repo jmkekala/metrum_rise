@@ -399,7 +399,7 @@ pub(crate) fn terminal_plane(
 /// piece pass. Placement validation runs it on the post-edit excerpt. The checks and their order
 /// are [`plan_node`]'s, on this thread's buffers: it builds no mouth sections and allocates
 /// nothing once the buffers have grown to the node.
-pub(crate) fn check_node(graph: &RegionGraph, node: u32) -> Result<(), NodeError> {
+pub fn check_node(graph: &RegionGraph, node: u32) -> Result<(), NodeError> {
     NodePlanScratch::with(|scratch| {
         let Some(plane) = scratch.plan(graph, node)? else {
             return Ok(());

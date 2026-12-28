@@ -2,13 +2,16 @@
 
 //! Helpers of `turns` that other test modules use too.
 
-use crate::simulation::parcels::blocks::{RoadBlock, WorldFrame};
+use crate::simulation::parcels::blocks::WorldFrame;
+#[cfg(test)]
+use crate::simulation::parcels::blocks::RoadBlock;
 use crate::simulation::parcels::frontage::lines::{FrontageLine, FrontageLines, LineValue};
+#[cfg(test)]
 use crate::simulation::parcels::types::Point;
 
 // Frontage lines written as `metrum-rise frontage lines 1`, then a row `l id value count x z
 // ...` (world millimetres) a line, under their ids, on `world`.
-pub(crate) fn parse_lines(text: &str, world: WorldFrame) -> FrontageLines {
+pub fn parse_lines(text: &str, world: WorldFrame) -> FrontageLines {
     let mut rows = text.lines();
     assert_eq!(rows.next(), Some("metrum-rise frontage lines 1"));
     let rows: Vec<Vec<i64>> = rows
@@ -36,6 +39,7 @@ pub(crate) fn parse_lines(text: &str, world: WorldFrame) -> FrontageLines {
     lines
 }
 
+#[cfg(test)]
 pub(crate) fn at(block: &RoadBlock, x: f64, z: f64) -> Point {
     [
         (x * 1000.0).round() as i64 - block.origin[0],

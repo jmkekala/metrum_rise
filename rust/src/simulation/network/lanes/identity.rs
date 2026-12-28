@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 /// A road lane by its owning edge, direction and lane index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct RoadLaneKey {
+pub struct RoadLaneKey {
     edge_id: usize,
     is_fwd: bool,
     lane_idx: i8,
@@ -16,13 +16,16 @@ pub(crate) struct RoadLaneKey {
 
 /// A lane independent of its index in [`LaneSystem::lanes`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum LaneIdentity {
+pub enum LaneIdentity {
     /// A physical lane along a road edge.
     Road(RoadLaneKey),
     /// A junction connector, which joins exactly one incoming and one outgoing road lane.
     Connector {
+        /// The junction node.
         node_id: usize,
+        /// The lane it leaves.
         from: RoadLaneKey,
+        /// The lane it enters.
         to: RoadLaneKey,
     },
 }
@@ -52,7 +55,7 @@ impl LaneSystem {
     ///
     /// Connectors store no predecessor, so one pass over the live road lanes finds them:
     /// O(L) when any connector is requested, otherwise O(|lane_ids|).
-    pub(crate) fn lane_identities(
+    pub fn lane_identities(
         &self,
         lane_ids: &HashSet<usize>,
     ) -> HashMap<usize, LaneIdentity> {

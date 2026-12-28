@@ -530,7 +530,7 @@ fn the_pool_limit_blocks_the_farthest_and_frees_resume_it() {
 fn a_steady_frame_grows_no_storage() {
     // A backend that counts calls and keeps nothing, so only the layer's own storage is measured.
     #[derive(Default)]
-    struct Tally {
+    pub struct Tally {
         calls: u64,
         next: Handle,
     }

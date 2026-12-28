@@ -136,7 +136,7 @@ impl RegionGraph {
 
     /// Whether [`Self::follow_local_ground_change`] can move edge `edge`: a live standard road.
     /// Bridges and tunnels keep their profiles. `O(1)`.
-    pub(crate) fn edge_follows_ground(&self, edge: usize) -> bool {
+    pub fn edge_follows_ground(&self, edge: usize) -> bool {
         let edge = &self.edges[edge];
         !edge.deleted && edge.class == EdgeClass::Standard && edge.geometry.len() >= 2
     }
@@ -144,7 +144,7 @@ impl RegionGraph {
     /// Whether [`Self::follow_local_ground_change`] can move node `node`: every live road at it
     /// is standard, as in the sync; a node a bridge or tunnel meets holds its height.
     /// `O(degree)`.
-    pub(crate) fn node_follows_ground(&self, node: u32) -> bool {
+    pub fn node_follows_ground(&self, node: u32) -> bool {
         self.adjacency[node as usize].iter().all(|&edge| {
             let edge = &self.edges[edge];
             edge.deleted || edge.class == EdgeClass::Standard
@@ -162,7 +162,7 @@ impl RegionGraph {
     /// `changed_nodes`; their clips and the junction profiles of those nodes are re-derived, and
     /// the neighbouring arms whose physical profiles that changes join `changed_edges` too.
     /// `O(candidate points + local degree)`, independent of the city.
-    pub(crate) fn follow_local_ground_change(
+    pub fn follow_local_ground_change(
         &mut self,
         terrain: &TerrainSystem,
         candidates: &[usize],

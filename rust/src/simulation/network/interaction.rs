@@ -14,7 +14,7 @@ const EDGE_SNAP_ENDPOINT_MARGIN_M: f32 = 0.25;
 
 /// Stable target within one road-tool graph generation; edges slide, nodes stay fixed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum NetworkSnapTarget {
+pub enum NetworkSnapTarget {
     /// Canonical live graph node.
     Node(u32),
     /// Live edge whose centerline receives the current pointer projection.
@@ -25,7 +25,7 @@ pub(crate) enum NetworkSnapTarget {
 /// structure only where its ray hit that structure's deck, never to a buried tunnel bore, and a
 /// ray that hit the ground beside or under a bridge stays on the ground's level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StructureHit {
+pub enum StructureHit {
     /// No ray: every structure may take the snap and the level choice alone decides.
     Any,
     /// The ray hit the ground, a grounded piece or a tunnel's: no structure takes the snap.
@@ -41,7 +41,7 @@ impl StructureHit {
     /// The structure of the roadbed piece a ray hit first in `graph` (`None`: no piece). A
     /// bridge's span, or a node piece no standard road meets; anything else is the ground.
     /// `O(degree)`.
-    pub(crate) fn of_piece(graph: &RegionGraph, piece: Option<PieceId>) -> Self {
+    pub fn of_piece(graph: &RegionGraph, piece: Option<PieceId>) -> Self {
         match piece {
             Some(PieceId::Span(edge))
                 if graph
@@ -62,7 +62,7 @@ impl StructureHit {
 
     /// Whether `target` may take the cursor's snap: always on the ground's level (a standard
     /// edge, a grounded node); a structure's only as this hit allows. `O(degree)`.
-    pub(crate) fn admits(self, graph: &RegionGraph, target: NetworkSnapTarget) -> bool {
+    pub fn admits(self, graph: &RegionGraph, target: NetworkSnapTarget) -> bool {
         match target {
             NetworkSnapTarget::Node(node) => {
                 graph.grounded_node(node) || self.allows_node(graph, node)
@@ -105,17 +105,17 @@ impl StructureHit {
 
 /// Current pointer projection and the network entity responsible for the snap.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct NetworkSnap {
+pub struct NetworkSnap {
     /// Exact network position: the target's graph height (`ROAD-99`), a node's own or an edge's
     /// profile at the projection.
-    pub(crate) position: Vector3,
+    pub position: Vector3,
     /// Target retained until the pointer leaves its release radius or the graph changes.
-    pub(crate) target: NetworkSnapTarget,
+    pub target: NetworkSnapTarget,
 }
 
 /// Reprojects one retained target, with no allocation or resident-network scan.
 /// Edge work is O(its polyline segments); endpoint acquisition keeps existing node priority.
-pub(crate) fn retained_network_snap_xz(
+pub fn retained_network_snap_xz(
     graph: &RegionGraph,
     world_pos: Vector3,
     target: NetworkSnapTarget,
@@ -192,8 +192,8 @@ pub(crate) fn retained_network_snap_xz(
 /// projection. Same candidates and bound as one level; one profile read per level. Tests only
 /// since the road tool's frozen cursor went (`ROAD-112` R2-7): the reference the tests compare
 /// the session's [`closest_network_snap_at_hit_into`] with.
-#[cfg(test)]
-pub(crate) fn get_closest_network_snap_xz(
+#[cfg(any(test, feature = "test-support"))]
+pub fn get_closest_network_snap_xz(
     graph: &RegionGraph,
     world_pos: Vector3,
     max_dist: f32,
@@ -207,8 +207,8 @@ pub(crate) fn get_closest_network_snap_xz(
 /// before, bitwise. Adds an `O(degree)` test per structure candidate. Allocates the edge
 /// candidate list; a per-move caller keeps one with [`closest_network_snap_at_hit_into`]. Tests
 /// only, as [`get_closest_network_snap_xz`].
-#[cfg(test)]
-pub(crate) fn get_closest_network_snap_at_hit(
+#[cfg(any(test, feature = "test-support"))]
+pub fn get_closest_network_snap_at_hit(
     graph: &RegionGraph,
     world_pos: Vector3,
     max_dist: f32,
@@ -220,7 +220,7 @@ pub(crate) fn get_closest_network_snap_at_hit(
 /// [`get_closest_network_snap_at_hit`] with the caller's edge candidate buffer (`ROAD-112`): the
 /// road tool's per-move snap allocates nothing once `edges` has grown. Same candidates, order
 /// and comparisons. `O(nodes in the visited node cells + log E + K * segments)`.
-pub(crate) fn closest_network_snap_at_hit_into(
+pub fn closest_network_snap_at_hit_into(
     graph: &RegionGraph,
     world_pos: Vector3,
     max_dist: f32,
@@ -365,7 +365,7 @@ fn snap_distance(a: Vector3, b: Vector3) -> f32 {
 /// Returns the nearest live edge under the pointer in XZ, within an inclusive radius.
 /// Equal-distance edges choose the lowest ID. Work follows visited R-tree entries and
 /// candidate physical-profile segments, without allocating a candidate buffer.
-pub(crate) fn get_closest_edge_xz(
+pub fn get_closest_edge_xz(
     graph: &RegionGraph,
     world_x: f32,
     world_z: f32,
@@ -416,7 +416,7 @@ pub fn get_closest_node(graph: &RegionGraph, world_pos: Vector3, max_dist: f32) 
 
 /// Finds the closest live canonical editor node using XZ distance and lowest-ID ties.
 /// Radius is exclusive; work follows the existing node grid and local incident edges.
-pub(crate) fn get_closest_node_xz(
+pub fn get_closest_node_xz(
     graph: &RegionGraph,
     world_pos: Vector3,
     max_dist: f32,
@@ -514,7 +514,7 @@ pub fn find_intersection_2d(
 
 /// How a road drawn from a snapped start point should leave it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum StartDirection {
+pub enum StartDirection {
     /// Out of a dead end, continuing its road: unit XZ direction, signed.
     Continue(Vector3),
     /// Along the road through the start (an edge, or a degree-two node): unit XZ, either sense.
@@ -547,7 +547,7 @@ fn direction_into_edge(graph: &RegionGraph, edge_id: usize, node: u32) -> Option
 
 /// The direction a road started on `target` should take: continuing a dead end, or along the road
 /// through the start. None at a junction of three or more arms. O(points of the touched edges).
-pub(crate) fn road_start_direction(
+pub fn road_start_direction(
     graph: &RegionGraph,
     target: NetworkSnapTarget,
     position: Vector3,

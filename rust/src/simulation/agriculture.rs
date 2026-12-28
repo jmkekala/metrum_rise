@@ -11,12 +11,12 @@
 //! plants stay, roads may cross its area and only the forested share of it yields.
 
 mod clearance;
-pub(crate) mod felling;
-pub(crate) mod forest;
+pub mod felling;
+pub mod forest;
 mod spurs;
-pub(crate) use clearance::{FieldClearanceIndex, PolygonFootprint};
-pub(crate) use forest::ForestGround;
-pub(crate) use spurs::Spur;
+pub use clearance::{FieldClearanceIndex, PolygonFootprint};
+pub use forest::ForestGround;
+pub use spurs::Spur;
 
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::buildings::allocator::BuildingAllocator;
@@ -36,62 +36,62 @@ use crate::simulation::work_area::{
 use godot::prelude::Vector2;
 
 /// Maximum accepted gap from the farm footprint to its field polygon.
-pub(crate) const FIELD_POLYGON_LINK_DISTANCE_M: f32 = 10.0;
+pub const FIELD_POLYGON_LINK_DISTANCE_M: f32 = 10.0;
 
 const MIN_FIELD_POLYGON_AREA_M2: f32 = 100.0;
 
 /// One placed agricultural field and its owning farm building.
 #[derive(Clone, Debug)]
-pub(crate) struct FieldSite {
+pub struct FieldSite {
     /// Building index that owns this field polygon.
-    pub(crate) building_idx: usize,
+    pub building_idx: usize,
     /// Authored economy resource id grown by this field, such as `"grain"`.
-    pub(crate) resource_id: String,
+    pub resource_id: String,
     /// Player-authored world-space polygon in metres, using `(x, z)`.
-    pub(crate) polygon_world: Vec<Vector2>,
+    pub polygon_world: Vec<Vector2>,
     /// Cached unsigned field polygon area in square metres.
-    pub(crate) area_m2: f32,
+    pub area_m2: f32,
     /// The part of the area that yields, in square metres: all of a sown field, the forested
     /// share of a forest area as it was when last drawn or edited. Output, jobs, upkeep and
     /// storage scale with it.
-    pub(crate) productive_m2: f32,
+    pub productive_m2: f32,
     /// The day the area was first drawn; an edit keeps it.
-    pub(crate) opened_day: u32,
+    pub opened_day: u32,
 }
 
 /// The world a drawn field is validated against, beside the buildings and the land.
 #[derive(Clone, Copy)]
-pub(crate) struct FieldGround<'a> {
+pub struct FieldGround<'a> {
     /// The world's extent.
-    pub(crate) config: &'a WorldConfig,
+    pub config: &'a WorldConfig,
     /// The road surfaces a sown field may not cover.
-    pub(crate) roads: &'a RoadbedSystem,
+    pub roads: &'a RoadbedSystem,
     /// What a forest area is surveyed on.
-    pub(crate) forest: ForestGround<'a>,
+    pub forest: ForestGround<'a>,
 }
 
 /// The accepted size of a drawn field in square metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct FieldArea {
+pub struct FieldArea {
     /// The polygon's area.
-    pub(crate) area_m2: f32,
+    pub area_m2: f32,
     /// The part of it that yields ([`FieldSite::productive_m2`]).
-    pub(crate) productive_m2: f32,
+    pub productive_m2: f32,
 }
 
 /// Result returned after creating or replacing a field polygon.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FieldSiteSummary {
+pub struct FieldSiteSummary {
     /// Accepted field area in square metres.
-    pub(crate) area_m2: f32,
+    pub area_m2: f32,
     /// The farm's index after the commit: the land a field takes may demolish buildings, whose
     /// swap-removes move it (`ZONE-11`).
-    pub(crate) building_idx: usize,
+    pub building_idx: usize,
 }
 
 /// Runtime agricultural field state for explicit field-producing buildings.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct AgricultureSystem {
+pub struct AgricultureSystem {
     // Unique, ascending owner indices support lookup and shared swap-remove repair.
     sites: Vec<FieldSite>,
     visual_revision: u64,
@@ -99,12 +99,12 @@ pub(crate) struct AgricultureSystem {
 
 impl AgricultureSystem {
     /// Creates an empty agriculture system.
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self::default()
     }
 
     /// Restores field sites from persistence after validation.
-    pub(crate) fn from_sites(mut sites: Vec<FieldSite>) -> Self {
+    pub fn from_sites(mut sites: Vec<FieldSite>) -> Self {
         sites.sort_unstable_by_key(|site| site.building_idx);
         let visual_revision = u64::from(!sites.is_empty());
         Self {
@@ -114,17 +114,17 @@ impl AgricultureSystem {
     }
 
     /// Returns all committed field sites.
-    pub(crate) fn sites(&self) -> &[FieldSite] {
+    pub fn sites(&self) -> &[FieldSite] {
         &self.sites
     }
 
     /// Monotonic visual-state revision for committed field overlay refreshes.
-    pub(crate) fn visual_revision(&self) -> u64 {
+    pub fn visual_revision(&self) -> u64 {
         self.visual_revision
     }
 
     /// Clears all field sites.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         if self.sites.is_empty() {
             return;
         }
@@ -133,7 +133,7 @@ impl AgricultureSystem {
     }
 
     /// Returns the field site attached to one building, if present.
-    pub(crate) fn site_for_building(&self, building_idx: usize) -> Option<&FieldSite> {
+    pub fn site_for_building(&self, building_idx: usize) -> Option<&FieldSite> {
         self.sites
             .binary_search_by_key(&building_idx, |site| site.building_idx)
             .ok()
@@ -141,7 +141,7 @@ impl AgricultureSystem {
     }
 
     /// Removes sites for a swap-removed building and remaps the moved last building.
-    pub(crate) fn remove_building_after_swap_remove(
+    pub fn remove_building_after_swap_remove(
         &mut self,
         removed_building_idx: usize,
         last_building_idx_before_remove: usize,
@@ -158,7 +158,7 @@ impl AgricultureSystem {
     }
 
     /// Restores field sites affected by undoing one swap-remove building deletion.
-    pub(crate) fn restore_sites_after_building_removal_undo(
+    pub fn restore_sites_after_building_removal_undo(
         &mut self,
         restored_building_idx: usize,
         last_building_idx_before_remove: usize,
@@ -188,7 +188,7 @@ impl AgricultureSystem {
     /// Commits or replaces the field polygon for one placed field-producing building, validated
     /// as [`Self::validate_site`] does with `land`; nothing is written on a refusal. `day` is
     /// today, the opening day of a first polygon.
-    pub(crate) fn commit_site(
+    pub fn commit_site(
         &mut self,
         building_idx: usize,
         polygon_world: Vec<Vector2>,
@@ -253,7 +253,7 @@ impl AgricultureSystem {
     /// the profile's minimum on what yields. A forest area (`ECON-82`) is also refused with no
     /// forest under it and where a compartment lies too far from every road
     /// ([`forest`]); a road removed later refuses nothing.
-    pub(crate) fn validate_site(
+    pub fn validate_site(
         &self,
         building_idx: usize,
         polygon_world: &[Vector2],
@@ -326,7 +326,7 @@ impl AgricultureSystem {
     }
 
     /// Rebuilds cached building work-area scales from committed field sites.
-    pub(crate) fn apply_work_area_scales(&self, allocator: &mut BuildingAllocator) {
+    pub fn apply_work_area_scales(&self, allocator: &mut BuildingAllocator) {
         allocator.field_clearance_mut().clear();
         if !allocator.forest_clearance.is_empty() {
             allocator.drawn_field_mut(true).clear();
@@ -344,8 +344,8 @@ impl AgricultureSystem {
 
     /// Produces field output of every active site for one operational hour; test driver of
     /// [`Self::produce_for_building`].
-    #[cfg(test)]
-    pub(crate) fn produce_hourly(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn produce_hourly(
         &self,
         allocator: &mut BuildingAllocator,
         catalog: &RuntimeEconomyCatalog,
@@ -357,7 +357,7 @@ impl AgricultureSystem {
 
     /// Produces the field output of `building_idx`'s site for one operational hour, at the
     /// building's hourly phase (`SIM-02-F`). O(log sites).
-    pub(crate) fn produce_for_building(
+    pub fn produce_for_building(
         &self,
         building_idx: usize,
         allocator: &mut BuildingAllocator,
@@ -433,7 +433,7 @@ fn produce_site_hour(
 }
 
 /// Whether the area of a site that gives `resource_id` is standing forest (`ECON-82`). O(profiles).
-pub(crate) fn is_forest(resource_id: &str) -> bool {
+pub fn is_forest(resource_id: &str) -> bool {
     load_runtime_economy_catalog()
         .is_ok_and(|catalog| catalog.harvested_from_forest(resource_id))
 }

@@ -2,19 +2,22 @@
 
 //! Shared allocator fixtures, asset registration, and startup-demand setup.
 
+#[cfg(test)]
 use crate::simulation::zoning::ZoningProfileRegistry;
 use super::*;
 
+#[cfg(test)]
 pub(super) fn zone_bucket(zone: ZoneType) -> usize {
     baseline_private_zone_slot(zone).expect("tests should only query baseline private zones")
 }
 
+#[cfg(test)]
 pub(super) fn flat_test_terrain() -> TerrainSystem {
     TerrainSystem::new(32, 32)
 }
 
 /// Creates a completed empty building in the deterministic 16-metre index fixture layout.
-pub(crate) fn indexed_test_building(asset_id: String, zone_type: ZoneType, idx: i32) -> Building {
+pub fn indexed_test_building(asset_id: String, zone_type: ZoneType, idx: i32) -> Building {
     Building {
         build_generation: 0,
         center_x: idx as f32 * 16.0,
@@ -80,6 +83,7 @@ pub(crate) fn indexed_test_building(asset_id: String, zone_type: ZoneType, idx: 
     }
 }
 
+#[cfg(test)]
 pub(super) fn compiled_flat_test_terrain(
     network: &mut TransitNetwork,
     graph: &RegionGraph,
@@ -90,7 +94,7 @@ pub(super) fn compiled_flat_test_terrain(
 }
 
 /// Registers a minimal 1×1 building asset for the given zone type so placement tests pass.
-pub(crate) fn register_test_asset(
+pub fn register_test_asset(
     allocator: &mut BuildingAllocator,
     pack_id: &str,
     asset_id: &str,
@@ -193,6 +197,7 @@ pub(super) fn register_test_asset_with_family_level(
     format!("{pack_id}:{asset_id}")
 }
 
+#[cfg(test)]
 pub(super) fn register_test_power_service_asset(
     allocator: &mut BuildingAllocator,
     pack_id: &str,
@@ -261,6 +266,7 @@ pub(super) fn register_test_power_service_asset(
     format!("{pack_id}:{asset_id}")
 }
 
+#[cfg(test)]
 // Gives the registered asset `qualified_id` (`pack:asset`) the 6 m x 8 m structure box behind
 // its door that the demand tests' assets have (`PARCEL-12`, round p12-P1-2): without one no land
 // use's recipe makes its plots and no parcel offers it (round p12-P1-4).
@@ -274,6 +280,7 @@ pub(super) fn give_structure_box(allocator: &mut BuildingAllocator, qualified_id
     allocator.registry.register(pack_id, manifest, String::new());
 }
 
+#[cfg(test)]
 // Places `asset_id` of `zone_type` on the free parcel `land` of `book` as the game places a
 // queued spawn on parcels (`execute_single_demand_spawn_action` with the book), on flat ground;
 // the new building's index (round p12-P1-4).
@@ -321,6 +328,7 @@ pub(super) fn spawn_on_free_parcel(
     }
 }
 
+#[cfg(test)]
 // A Street stroke of `zone`'s low land use on both sides of a test street laid along +x from
 // the origin, between `x0` and `x1` metres (`zone_stretch_in` 20 m off the centre line on each
 // side): the parcels' twin of `paint_zone_rect` over a rectangle that holds both sides of that

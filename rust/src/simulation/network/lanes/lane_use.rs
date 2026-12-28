@@ -497,7 +497,7 @@ pub(crate) fn approach_arrow_masks(
 /// lane fails. `false` at an open node, where the default lane use serves every lane. The caller
 /// passes the node's whitelist state, read once per node. O(the lane's listed connections), no
 /// allocation.
-pub(crate) fn approach_lane_lacks_movement(
+pub fn approach_lane_lacks_movement(
     graph: &RegionGraph,
     node: u32,
     whitelisted: bool,

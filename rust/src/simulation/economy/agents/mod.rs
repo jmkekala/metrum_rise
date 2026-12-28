@@ -2,25 +2,25 @@
 
 //! Agent simulation: data layout, activity states, and lifecycle management.
 
-pub(crate) mod ages;
+pub mod ages;
 mod building_refs;
-pub(crate) mod cycling;
+pub mod cycling;
 mod daily;
 pub mod data;
 mod determinism;
 mod household_members;
 pub(crate) mod inspection;
-pub(crate) mod junction_stalls;
+pub mod junction_stalls;
 pub(crate) mod lane_state;
 mod lifecycle;
 mod remap;
 #[cfg(test)]
 mod tests;
 pub mod tick;
-pub(crate) mod walker_crowd;
-pub(crate) mod walker_gait;
+pub mod walker_crowd;
+pub mod walker_gait;
 
-pub(crate) use data::AgentHandle;
+pub use data::AgentHandle;
 pub use ages::NO_BIRTH_DAY;
 pub use data::{Agent, AgentSystem, AgentVec, LaneEntry};
 pub use tick::{BodySource, RoadBody};
@@ -49,12 +49,12 @@ const TWO_ELDER_PERCENT: usize = 8;
 /// The schooling an arriving family's adults bring, in member order (`ECON-35`), two bits an
 /// adult: the one byte an admission and its carrier keep until the family forms.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct AdultSchooling(u8);
+pub struct AdultSchooling(u8);
 
 impl AdultSchooling {
     /// No adult has a schooling.
-    #[cfg(test)]
-    pub(crate) const NONE: Self = Self(0);
+    #[cfg(any(test, feature = "test-support"))]
+    pub const NONE: Self = Self(0);
 
     /// The schooling of at most [`MAX_ADULTS_PER_HOUSEHOLD`] adults.
     pub(crate) fn new(tiers: impl Iterator<Item = EducationTier>) -> Self {
@@ -83,11 +83,15 @@ impl AdultSchooling {
 
 /// Members of a household by age group, and its adults' schooling as it arrives.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct HouseholdAgeComposition {
-    pub(crate) child_count: u16,
-    pub(crate) adult_count: u16,
-    pub(crate) elder_count: u16,
-    pub(crate) schooling: AdultSchooling,
+pub struct HouseholdAgeComposition {
+    /// Children.
+    pub child_count: u16,
+    /// Adults of working age.
+    pub adult_count: u16,
+    /// Elders.
+    pub elder_count: u16,
+    /// The schooling the adults bring with them.
+    pub schooling: AdultSchooling,
 }
 
 impl HouseholdAgeComposition {
@@ -101,7 +105,7 @@ impl HouseholdAgeComposition {
     }
 
     /// Returns the stable adult/elder/child ordering within this approved household.
-    pub(crate) fn member_age_group(self, member_index: u16) -> u8 {
+    pub fn member_age_group(self, member_index: u16) -> u8 {
         if member_index < self.adult_count {
             AGE_ADULT
         } else if member_index < self.adult_count.saturating_add(self.elder_count) {
@@ -135,7 +139,7 @@ pub const TRANSIT_IMMIGRATING: u8 = 4;
 pub const TRANSIT_INTERSECTION: u8 = 5;
 
 /// Returns whether an agent in `transit` should be rendered in the live world.
-pub(crate) fn transit_is_visible(transit: u8) -> bool {
+pub fn transit_is_visible(transit: u8) -> bool {
     matches!(
         transit,
         TRANSIT_ACCESS_EGRESS
@@ -230,44 +234,44 @@ pub(crate) fn hearse_trip(cemetery: Handle<Building>) -> u64 {
 
 /// The cemetery whose hearse has the `freight_shipment_id` `trip`, or none for a shipment's
 /// carrier and for any other agent. O(1).
-pub(crate) fn hearse_cemetery(trip: u64) -> Option<Handle<Building>> {
+pub fn hearse_cemetery(trip: u64) -> Option<Handle<Building>> {
     (trip >> 62 == 1).then(|| Handle::from_bits(trip & !HEARSE_TRIP))
 }
 
 /// The identity the hearse of the loading bay `anchor` of the cemetery `cemetery` (handle bits)
 /// is drawn by (`ECON-74`), driving and standing in its bay alike; bit 62, a parking car's, is
 /// clear. O(1).
-pub(crate) fn hearse_identity(cemetery: u64, anchor: u32) -> u64 {
+pub fn hearse_identity(cemetery: u64, anchor: u32) -> u64 {
     (cemetery ^ (u64::from(anchor) << 40)) & !(1 << 62)
 }
 
 /// Whether a vehicle type is a carrier: a shipment's truck or van, or a hearse. All use the same
 /// docks, gates, kerb stops and waiting places; only the lane length and the drawn model differ.
 #[inline(always)]
-pub(crate) fn is_freight_carrier(vehicle_type: u8) -> bool {
+pub fn is_freight_carrier(vehicle_type: u8) -> bool {
     vehicle_type >= VEHICLE_FREIGHT_DELIVERY
 }
 
 /// Whether a vehicle type is a 25 m truck and trailer (`TRAFFIC-50`), whatever it carries. One
 /// range test.
 #[inline(always)]
-pub(crate) fn is_combination(vehicle_type: u8) -> bool {
+pub fn is_combination(vehicle_type: u8) -> bool {
     matches!(vehicle_type, VEHICLE_FREIGHT_COMBINATION | VEHICLE_FREIGHT_BULK_COMBINATION)
 }
 
 /// Returns whether an age group may hold a workplace.
-pub(crate) fn age_group_can_work(age_group: u8) -> bool {
+pub fn age_group_can_work(age_group: u8) -> bool {
     age_group == AGE_ADULT
 }
 
 /// Returns whether an age group may carry household shopping trips.
-pub(crate) fn age_group_can_shop(age_group: u8) -> bool {
+pub fn age_group_can_shop(age_group: u8) -> bool {
     matches!(age_group, AGE_ADULT | AGE_ELDER)
 }
 
 /// Deterministically chooses one member's age group for a newly admitted household.
-#[cfg(test)]
-pub(crate) fn household_member_age_group(
+#[cfg(any(test, feature = "test-support"))]
+pub fn household_member_age_group(
     home_building: usize,
     household_id: usize,
     member_index: u16,
@@ -279,7 +283,7 @@ pub(crate) fn household_member_age_group(
 
 /// The deterministic ages of the applicant household `household_id` at home `home_building`; its
 /// adults have no schooling here (`applicant_offer` draws it).
-pub(crate) fn household_age_composition(
+pub fn household_age_composition(
     home_building: usize,
     household_id: usize,
     household_size: u16,

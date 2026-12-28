@@ -1043,7 +1043,7 @@ const REGENERATE: &str = "cargo test --lib assets::bundled::tests::write_bundled
 
 #[test]
 fn the_committed_manifest_matches_the_bootstrap_folder() {
-    let bootstrap = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/bootstrap");
+    let bootstrap = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../godot/bootstrap");
     let committed_versions = fs::read_to_string(bootstrap.join(PACK_VERSIONS)).unwrap();
     let (current, versions) = match bootstrap_products(&bootstrap, &committed_versions) {
         Ok(products) => products,
@@ -1060,7 +1060,7 @@ fn the_committed_manifest_matches_the_bootstrap_folder() {
 #[test]
 #[ignore = "writes godot/bootstrap/manifest.sha256 and pack_versions.txt from the bootstrap folder"]
 fn write_bundled_manifest() {
-    let bootstrap = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/bootstrap");
+    let bootstrap = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../godot/bootstrap");
     let committed_versions = fs::read_to_string(bootstrap.join(PACK_VERSIONS)).unwrap_or_default();
     let (manifest, versions) = match bootstrap_products(&bootstrap, &committed_versions) {
         Ok(products) => products,
@@ -1091,7 +1091,7 @@ fn imports_as_keep(file: &Path) -> bool {
 // bundled packs and keep-imported glTF models raw.
 #[test]
 fn files_read_raw_reach_an_exported_game() {
-    let godot = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot");
+    let godot = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../godot");
     let mut missing = Vec::new();
 
     let mut bundled = Vec::new();

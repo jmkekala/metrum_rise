@@ -2,11 +2,16 @@
 
 //! Helpers of `price_list` that other test modules use too.
 
+#[cfg(test)]
 use crate::simulation::network::roadbed::RoadbedSystem;
+#[cfg(test)]
 use crate::simulation::parcels::blocks::{RoadBlock, blocks_from_roads};
+#[cfg(test)]
 use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
+#[cfg(test)]
 use std::path::Path;
 
+#[cfg(test)]
 // The benchmark city's blocks (`PARCEL_BLOCKS_CITY`) from nothing, as the block store's
 // benchmark makes them; their count and defects printed under `tag`.
 pub(super) fn city_blocks(tag: &str) -> Vec<RoadBlock> {

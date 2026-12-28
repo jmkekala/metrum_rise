@@ -89,9 +89,9 @@ pub(in crate::simulation::economy::demand) struct DemandSnapshotSweep {
 /// The demand snapshot sweep as saved (`SIM-02-I`); the demand system owns the buffers'
 /// encoding.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct SavedDemandSnapshot {
+pub struct SavedDemandSnapshot {
     /// Encoded front; `None` before a world's first finished sweep or synchronous build.
-    pub(crate) front: Option<Vec<u8>>,
+    pub front: Option<Vec<u8>>,
     /// The sweep in progress: its next chunk and encoded back; `None` between sweeps.
     pub(crate) sweep: Option<(u64, Vec<u8>)>,
 }
@@ -164,7 +164,7 @@ impl DemandSnapshotSweep {
     }
 
     /// The saved form of the front [`Self::top_up_front`] would leave now, without changing it.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(in crate::simulation::economy::demand) fn topped_up_front_bits(
         &self,
         inputs: &SweepInputs<'_>,

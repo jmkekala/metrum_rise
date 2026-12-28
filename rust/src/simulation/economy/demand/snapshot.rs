@@ -249,14 +249,14 @@ pub(super) type UpperLevelCounts = [u32; HOME_LEVELS - 1];
 /// The families waiting for a better home and the homes that meet them (`ECON-52`,
 /// `docs/demand.md#level-changes`), per level above the lowest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct HomeLevelCounts {
+pub struct HomeLevelCounts {
     /// Housed households of buildings with more than one home that may take a home one level
     /// above theirs ([`HomeLevelTerms::qualifies`]), by that level.
-    pub(crate) waiting: UpperLevelCounts,
+    pub waiting: UpperLevelCounts,
     /// Vacant homes of ready buildings of the level.
-    pub(crate) free: UpperLevelCounts,
+    pub free: UpperLevelCounts,
     /// Homes of the level under construction or queued.
-    pub(crate) building: UpperLevelCounts,
+    pub building: UpperLevelCounts,
 }
 
 impl HomeLevelCounts {

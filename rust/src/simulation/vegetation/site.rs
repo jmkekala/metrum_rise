@@ -24,7 +24,7 @@ use crate::simulation::biome::{Biome, BiomeSample, LandCover};
 
 /// Which modelled trees a canopy candidate draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum CanopyMix {
+pub enum CanopyMix {
     /// Conifer or broadleaf at even odds, the renderer choosing the tree within the species.
     Generic,
     /// Named trees: `conifer` the conifer share, `spruce` the spruce share of the conifers (the
@@ -53,7 +53,7 @@ const ROWAN_EDGE_SHARE: f32 = 0.55;
 impl CanopyMix {
     /// A mean mix as one stand of it draws it, by `lead` in 0 to 1: spruce-led low, birch-led high,
     /// with the pine between them. Over all leads the shares keep near the mean.
-    pub(crate) fn in_stand(self, lead: f32) -> Self {
+    pub fn in_stand(self, lead: f32) -> Self {
         let CanopyMix::Named {
             conifer,
             spruce,
@@ -77,7 +77,7 @@ impl CanopyMix {
 
     /// A stand's mix with its rowans rising toward a meadow, over the map's one-sample ramp; a
     /// mix without rowan has none at its edge either. Which stems stand does not change.
-    pub(crate) fn toward_meadow(self, site: impl FnOnce() -> BiomeSample) -> Self {
+    pub fn toward_meadow(self, site: impl FnOnce() -> BiomeSample) -> Self {
         let CanopyMix::Named {
             conifer,
             spruce,
@@ -111,23 +111,23 @@ impl CanopyMix {
 
 /// The generator's rates, mix and size for one candidate.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct StandProfile {
+pub struct StandProfile {
     /// Acceptance of a canopy candidate.
-    pub(crate) canopy: f32,
+    pub canopy: f32,
     /// Acceptance of an understory shrub candidate.
-    pub(crate) understory: f32,
+    pub understory: f32,
     /// Acceptance of a rock candidate (one understory candidate in eight).
-    pub(crate) rock: f32,
+    pub rock: f32,
     /// Factor on the candidate's scale: below 1 a stunted or young stand.
-    pub(crate) height: f32,
+    pub height: f32,
     /// Which trees the canopy draws.
-    pub(crate) mix: CanopyMix,
+    pub mix: CanopyMix,
 }
 
 impl StandProfile {
     /// The young growth of a clump beside a road through a meadow, `clump` 0 to 1: birch and grey
     /// alder with a little spruce and rowan, two to seven metres tall.
-    pub(crate) fn roadside_growth(self, clump: f32) -> Self {
+    pub fn roadside_growth(self, clump: f32) -> Self {
         named(
             self.canopy + 0.55 * clump,
             self.understory + 0.45 * clump,
@@ -139,7 +139,7 @@ impl StandProfile {
 
     /// Young birch, grey alder, rowan and shrubs among rejected meadow candidates. The native
     /// bilinear stencil stays inside the brush's one-sample invalidation rim.
-    pub(crate) fn meadow_fringe(self, site: BiomeSample) -> Self {
+    pub fn meadow_fringe(self, site: BiomeSample) -> Self {
         let forest = if site.primary == Biome::Meadow {
             site.secondary
         } else if site.secondary == Biome::Meadow {
@@ -206,7 +206,7 @@ impl Biome {
 
 /// Whether a candidate at `biome` stands in a forest: the stand field's verdict `in_stand` or
 /// the map's, by the world's land cover.
-pub(crate) fn forested(land_cover: LandCover, biome: Biome, in_stand: bool) -> bool {
+pub fn forested(land_cover: LandCover, biome: Biome, in_stand: bool) -> bool {
     if matches!(biome, Biome::Lawn | Biome::KeptLawn | Biome::Beach) {
         return false;
     }
@@ -219,7 +219,7 @@ pub(crate) fn forested(land_cover: LandCover, biome: Biome, in_stand: bool) -> b
 impl VegetationGenerator {
     /// The rates, mix and size of a candidate on `biome`, in a forest or not, on a world of
     /// `land_cover`. `O(1)`.
-    pub(crate) fn stand_profile(
+    pub fn stand_profile(
         &self,
         biome: Biome,
         land_cover: LandCover,

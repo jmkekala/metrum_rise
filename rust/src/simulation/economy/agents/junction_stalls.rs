@@ -23,31 +23,42 @@ const AT_END_EPS_M: f32 = 0.05;
 
 /// Returns `true` when a car at `lane_d` on a connector of `length` waits at its end, where
 /// `exit_connector_lane` holds a car whose exit lane entry is not free.
-pub(crate) fn waits_at_connector_end(lane_d: f32, length: f32) -> bool {
+pub fn waits_at_connector_end(lane_d: f32, length: f32) -> bool {
     lane_d + AT_END_EPS_M >= length
 }
 
 /// Why a reported car is not leaving its connector, read from the occupancy snapshot.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum StallCause {
+pub enum StallCause {
     /// The car waits at the connector end and the exit lane's entry slot is taken.
     ExitOccupied {
+        /// The lane the car waits to enter.
         exit_lane: usize,
+        /// Render id of the car in its way.
         blocker_render_id: u64,
+        /// How far along the exit lane that car is, metres.
         blocker_d: f32,
     },
     /// The car waits at the connector end, yet the exit entry is clear at scan time: another
     /// connector merging into the same lane keeps winning the entry claim.
-    ExitClaimLost { exit_lane: usize },
+    ExitClaimLost {
+        /// The lane the car waits to enter.
+        exit_lane: usize,
+    },
     /// The connector has no exit lane.
     NoExit,
     /// The car is queued behind another car on the same connector.
     QueuedBehind {
+        /// Render id of the car ahead.
         leader_render_id: u64,
+        /// How far along the connector that car is, metres.
         leader_d: f32,
     },
     /// None of the above holds at scan time.
-    Unexplained { speed: f32 },
+    Unexplained {
+        /// The car's speed at the scan, m/s.
+        speed: f32,
+    },
 }
 
 impl fmt::Display for StallCause {
@@ -82,7 +93,7 @@ impl fmt::Display for StallCause {
 
 /// One car that has not moved on a connector for [`STALL_AFTER_S`].
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct StallReport {
+pub struct StallReport {
     /// Runtime-stable agent id.
     pub render_id: u64,
     /// Agent index at scan time; indices change on swap-remove.
@@ -129,7 +140,7 @@ struct Watch {
 
 /// Tracks cars on vehicle connectors and reports each stall once.
 #[derive(Default)]
-pub(crate) struct JunctionStallDetector {
+pub struct JunctionStallDetector {
     last_scan_s: Option<f32>,
     scan: u64,
     // Keyed by render id, which survives swap-remove; entries leave when the car leaves its
@@ -141,7 +152,7 @@ impl JunctionStallDetector {
     /// Scans at most once per simulated second and returns the newly stalled cars in occupancy
     /// order. Skips the scan while the occupancy snapshot is invalid; restarts after the clock
     /// goes backwards, as on a load.
-    pub(crate) fn scan(&mut self, agents: &AgentSystem, lanes: &LaneSystem) -> Vec<StallReport> {
+    pub fn scan(&mut self, agents: &AgentSystem, lanes: &LaneSystem) -> Vec<StallReport> {
         let now = agents.sim_time;
         match self.last_scan_s {
             Some(last) if now < last => *self = Self::default(),

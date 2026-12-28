@@ -12,37 +12,40 @@
 //! Neither file ships binary data. All mesh and texture paths inside these manifests
 //! are relative to the asset's folder within the pack.
 
-pub(crate) mod archive;
+pub mod archive;
 pub mod asset;
 pub mod asset_export;
-pub(crate) mod test_pack;
-pub(crate) mod authoring;
-pub(crate) mod browser;
-pub(crate) mod bundled;
+pub mod test_pack;
+pub mod authoring;
+pub mod browser;
+pub mod bundled;
 pub mod cli;
 pub mod lod_policy;
-pub(crate) mod outline;
+pub mod outline;
 pub mod pack;
 pub mod registry;
 pub mod scanner;
 pub mod vegetation_pack;
 
 pub use asset::{
-    Anchor, AnchorStreet, AnchorType, ArchetypeFamily, AssetClass, AssetManifest, BuildingData, CharacterData,
-    CornerSide,
-    LodEntry, MeshPart, PropData, SiteSurface, SiteSurfaceEdge, SiteSurfaceMaterial, SkinVariant,
-    SnapMode, TerrainBehavior, VehicleClass, VehicleData, VehicleFamily, ZoneClass,
+    Anchor, AnchorType, AssetManifest, LodEntry, MeshPart, SiteSurface, SiteSurfaceEdge,
+    SiteSurfaceMaterial, VehicleClass, VehicleData, VehicleFamily, ZoneClass,
 };
-pub use asset::{GateHand, LineFamily, LineRole, PropLine, family_issues, family_of};
-pub use asset::{LotSlot, LotUse, PropYard, YardKind, YardUse};
 pub use asset::{
-    BodyClass, DoorRow, DoorSide, LampGroup, Side, VEHICLE_TIERS, VehicleDoor, VehicleLamp,
-    VehiclePaint, VehicleVariant, VehicleWheel,
+    AnchorStreet, ArchetypeFamily, AssetClass, BuildingData, CharacterData, CornerSide, PropData,
+    SkinVariant, SnapMode, TerrainBehavior,
 };
-pub(crate) use asset::MAX_TOWED;
+pub use asset::{GateHand, LineFamily};
+pub use asset::{LineRole, PropLine, family_issues, family_of};
+pub use asset::YardKind;
+pub use asset::{LotSlot, LotUse, PropYard, YardUse};
+pub use asset::{BodyClass, LampGroup, VEHICLE_TIERS, VehicleLamp, VehicleWheel};
+pub use asset::{DoorRow, DoorSide, Side, VehicleDoor, VehiclePaint, VehicleVariant};
+pub use asset::MAX_TOWED;
 pub use pack::PackManifest;
 pub use registry::{AssetEntry, AssetRegistry};
-pub use scanner::{ScanResult, ScannedPack, scan_pack_dir};
+pub use scanner::{ScanResult, scan_pack_dir};
+pub use scanner::ScannedPack;
 
 use std::fmt;
 

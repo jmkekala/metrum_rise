@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// How a parked car is drawn (`RENDER-65`): its bucket, the model whose ground support poses it,
 /// and its instance custom data, from its saved model and colour bytes and its identity. The
 /// renderer's catalogue answers in the game; the simulation never reads it.
-pub(crate) trait ParkedLooks: Sync {
+pub trait ParkedLooks: Sync {
     /// `(bucket, ground model, custom data)` of a car saved as `model` and `colour`; `empty`
     /// hides the model's load.
     fn look(&self, model: u8, colour: u8, identity: u64, empty: bool) -> (u8, u8, [f32; 4]);
@@ -43,7 +43,7 @@ impl ParkedLooks for SavedLooks {
 /// One chunk's immutable publication; no buckets removes its previous instances. Four flat
 /// buffers, so the next rebuild can reuse them whole.
 #[derive(Debug, Default)]
-pub(crate) struct ParkedChunk {
+pub struct ParkedChunk {
     pub version: u64,
     // Twelve floats, four of custom data and one identity a car, bucket by bucket, each bucket
     // in bay handle order.
@@ -56,7 +56,7 @@ pub(crate) struct ParkedChunk {
 
 impl ParkedChunk {
     /// Each bucket with its poses and identities, ascending. O(buckets), no copy. Tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn buckets(&self) -> impl Iterator<Item = (u8, &[f32], &[u64])> {
         let mut start = 0;
         self.runs.iter().map(move |&(bucket, end)| {
@@ -72,7 +72,7 @@ impl ParkedChunk {
 
     /// Each bucket with its poses (12 floats a car), custom data (4) and identities,
     /// ascending. O(buckets), no copy.
-    pub(crate) fn rows(&self) -> impl Iterator<Item = (u8, &[f32], &[f32], &[u64])> {
+    pub fn rows(&self) -> impl Iterator<Item = (u8, &[f32], &[f32], &[u64])> {
         let mut start = 0;
         self.runs.iter().map(move |&(bucket, end)| {
             let cars = start as usize..end as usize;
@@ -87,8 +87,8 @@ impl ParkedChunk {
     }
 
     /// How many cars this chunk shows. O(1).
-    #[cfg(test)]
-    pub(crate) fn cars(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn cars(&self) -> usize {
         self.identities.len()
     }
 
@@ -122,7 +122,7 @@ impl ParkedChunk {
 
 /// One chunk of a publication and the serial that published it. The buffers are shared.
 #[derive(Clone, Debug)]
-pub(crate) struct ParkedUpdate {
+pub struct ParkedUpdate {
     pub key: (i32, i32),
     pub serial: u64,
     pub chunk: Arc<ParkedChunk>,
@@ -143,7 +143,7 @@ pub(crate) struct ParkedAck {
 /// The parked half of a render snapshot. Chunks stay listed until the renderer acknowledges
 /// them, so a snapshot Godot never read loses nothing. Cloning it copies two `Arc`s.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct ParkedPublication {
+pub struct ParkedPublication {
     /// Newest serial published, the custody state this snapshot's moving cars agree with.
     pub serial: u64,
     /// Serial of the last complete republication.
@@ -156,7 +156,7 @@ pub(crate) struct ParkedPublication {
 impl ParkedPublication {
     /// True when this snapshot holds chunks the renderer has not installed; `full` asks for a
     /// complete republication unless this snapshot already carries one. O(1), allocation-free.
-    pub(crate) fn offer(&self, full: bool) -> bool {
+    pub fn offer(&self, full: bool) -> bool {
         let installed = self.ack.installed.load(Ordering::Relaxed);
         if full && self.full_serial <= installed {
             self.ack.full.fetch_max(installed + 1, Ordering::Relaxed);
@@ -165,7 +165,7 @@ impl ParkedPublication {
     }
 
     /// The listed chunks the renderer has not installed. O(listed chunks).
-    pub(crate) fn unseen(&self) -> impl Iterator<Item = &ParkedUpdate> {
+    pub fn unseen(&self) -> impl Iterator<Item = &ParkedUpdate> {
         let installed = self.ack.installed.load(Ordering::Relaxed);
         self.updates
             .iter()
@@ -173,32 +173,33 @@ impl ParkedPublication {
     }
 
     /// True when [`Self::unseen`] holds a complete republication. O(1).
-    pub(crate) fn holds_full(&self) -> bool {
+    pub fn holds_full(&self) -> bool {
         self.full_serial > self.ack.installed.load(Ordering::Relaxed)
     }
 
     /// Records that the renderer installed everything up to `serial`. O(1), lock-free.
-    pub(crate) fn acknowledge(&self, serial: u64) {
+    pub fn acknowledge(&self, serial: u64) {
         self.ack.installed.fetch_max(serial, Ordering::Relaxed);
     }
 }
 
 // A published car for tests: its model, its bay's source, position and heading, and its pose.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) type PublishedPose = (u8, PlaceSource, [f32; 3], f32, [f32; 12]);
 
 // A slot of one frame's rebuild: the chunk, the buffers it writes, which nothing else holds, and
 // the poses it had to solve, applied after the parallel build.
 #[derive(Debug, Default)]
-pub(crate) struct ChunkJob {
+pub struct ChunkJob {
     key: (i32, i32),
     chunk: Option<Arc<ParkedChunk>>,
     solved: Vec<(Spot, u8, ([f32; 12], bool))>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl ChunkJob {
     /// What this slot's solved list can hold.
+    #[cfg(test)]
     pub(crate) fn solved_capacity(&self) -> usize {
         self.solved.capacity()
     }
@@ -252,7 +253,7 @@ pub(super) fn flat_pose(
 
 impl ParkingSystem {
     /// True when a publication has chunks to rebuild. O(1).
-    pub(crate) fn has_dirty_chunks(&self) -> bool {
+    pub fn has_dirty_chunks(&self) -> bool {
         !self.dirty.is_empty()
     }
 
@@ -299,8 +300,8 @@ impl ParkingSystem {
     /// One rebuild slot per dirty chunk, each with buffers only it holds: the chunk's spare when
     /// the last holder has let it go. O(dirty chunks). A new buffer means a chunk's first rebuild,
     /// or a snapshot outliving two publications, which the sim thread's two never do.
-    pub(crate) fn take_dirty_jobs(&mut self) -> Vec<ChunkJob> {
-        #[cfg(test)]
+    pub fn take_dirty_jobs(&mut self) -> Vec<ChunkJob> {
+        #[cfg(any(test, feature = "test-support"))]
         for key in &self.dirty {
             self.check_parked_list(*key, &self.chunks[key]).unwrap();
         }
@@ -311,7 +312,7 @@ impl ParkingSystem {
         for (job, &key) in jobs.iter_mut().zip(&self.dirty) {
             let spare = self.chunks.get_mut(&key).expect("dirty chunk").spare.take();
             let free = spare.filter(|chunk| Arc::strong_count(chunk) == 1);
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             {
                 self.buffer_creations += usize::from(free.is_none());
             }
@@ -330,7 +331,7 @@ impl ParkingSystem {
     /// solves of every dirty chunk run as one parallel loop before the payloads: a site edit
     /// unsolves the bays round it, most of them in one chunk, and each solve is independent.
     /// `pose` is given no source for a vehicle in the open (`standing.rs`), which is a row as any.
-    pub(crate) fn solve_dirty_chunks(
+    pub fn solve_dirty_chunks(
         &self,
         jobs: &mut [ChunkJob],
         looks: &impl ParkedLooks,
@@ -471,7 +472,7 @@ impl ParkingSystem {
 
     /// Installs built chunks under one new serial, with the poses they solved, and keeps each
     /// chunk's previous publication as its spare. O(D + (P + D) log (P + D)), P pending chunks.
-    pub(crate) fn install_dirty_chunks(&mut self, mut jobs: Vec<ChunkJob>) {
+    pub fn install_dirty_chunks(&mut self, mut jobs: Vec<ChunkJob>) {
         if self.dirty.is_empty() {
             self.jobs = jobs;
             return;
@@ -516,7 +517,7 @@ impl ParkingSystem {
 
     /// Points a snapshot about to be rebuilt at the current publication, so that the list it held
     /// frees its chunks before this frame's rebuild wants them. O(1), allocation-free.
-    pub(crate) fn release_snapshot(&self, parked: &mut ParkedPublication) {
+    pub fn release_snapshot(&self, parked: &mut ParkedPublication) {
         parked.clone_from(&self.publication);
     }
 
@@ -524,7 +525,7 @@ impl ParkingSystem {
     /// lists every chunk again on a full request, and lets the spare list go of its chunks.
     /// O(1) without answers, O(pending chunks) on an acknowledgement, O(all chunks) on a renderer
     /// reconnect, plus O(spare list) once after a change.
-    pub(crate) fn take_renderer_answers(&mut self) {
+    pub fn take_renderer_answers(&mut self) {
         if let Some(list) = Arc::get_mut(&mut self.spare_updates) {
             list.clear();
         }
@@ -555,11 +556,11 @@ impl ParkingSystem {
     /// copies: buffers are never copied, and the list is built once for every snapshot after.
     /// Two lists take turns, as the sim thread's two snapshots do; a third is made only if a
     /// snapshot outlives them.
-    pub(crate) fn publication(&mut self) -> ParkedPublication {
+    pub fn publication(&mut self) -> ParkedPublication {
         if std::mem::take(&mut self.pending_changed) {
             if Arc::get_mut(&mut self.spare_updates).is_none() {
                 self.spare_updates = Arc::default();
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 {
                     self.buffer_creations += 1;
                 }
@@ -577,7 +578,7 @@ impl ParkingSystem {
     /// bay paint of every chunk it touches is rebuilt. A hearse in its dock is as a car, and so is
     /// a vehicle standing in the open.
     /// O(chunks the rectangle touches + their places), at edit boundaries only.
-    pub(crate) fn invalidate_ground(&mut self, rect: [f64; 4]) {
+    pub fn invalidate_ground(&mut self, rect: [f64; 4]) {
         let [min_x, min_z, max_x, max_z] = rect.map(|v| v as f32);
         let (first, last) = (chunk_at([min_x, min_z]), chunk_at([max_x, max_z]));
         for z in first.1..=last.1 {
@@ -617,7 +618,7 @@ impl ParkingSystem {
     /// Forgets every pose: a new or reloaded world, a dense terrain undo, a new car profile.
     /// The bay paint stays: a new car profile moves no ground, and a ground reset repaints
     /// through [`Self::mark_all_paint`]. O(places), at those events only.
-    pub(crate) fn invalidate_all_ground(&mut self) {
+    pub fn invalidate_all_ground(&mut self) {
         self.places.ground_model.fill(GROUND_UNSOLVED);
         for p in 0..self.places.len() {
             if !self.places.occupant[p].is_none() || self.places.parked_slot[p] != NOT_PARKED {
@@ -634,8 +635,8 @@ impl ParkingSystem {
 
 impl ParkingSystem {
     /// The listed or all published chunks, for assertions. O(chunks).
-    #[cfg(test)]
-    pub(crate) fn publications(&self, full: bool) -> Vec<((i32, i32), Arc<ParkedChunk>)> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn publications(&self, full: bool) -> Vec<((i32, i32), Arc<ParkedChunk>)> {
         if full {
             self.published
                 .iter()
@@ -650,14 +651,14 @@ impl ParkingSystem {
     }
 
     /// Overwrites every cached pose with a value no solve gives.
-    #[cfg(test)]
-    pub(crate) fn poison_cached_poses_for_test(&mut self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn poison_cached_poses_for_test(&mut self) {
         self.places.ground.fill([1234.0; 12]);
     }
 
     /// The first car standing on a bay.
-    #[cfg(test)]
-    pub(crate) fn first_parked_car_for_test(&self) -> Handle<Vehicle> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn first_parked_car_for_test(&self) -> Handle<Vehicle> {
         *self
             .places
             .occupant
@@ -667,8 +668,8 @@ impl ParkingSystem {
     }
 
     /// How many places hold a pose.
-    #[cfg(test)]
-    pub(crate) fn solved_poses_for_test(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn solved_poses_for_test(&self) -> usize {
         self.places
             .ground_model
             .iter()
@@ -677,8 +678,8 @@ impl ParkingSystem {
     }
 
     /// Every published parked car: its model, bay position and heading and the pose it shows.
-    #[cfg(test)]
-    pub(crate) fn published_poses(&self) -> Vec<PublishedPose> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn published_poses(&self) -> Vec<PublishedPose> {
         let mut poses = Vec::new();
         for chunk in self.published.values() {
             for (_, poses_of_bucket, ids) in chunk.buckets() {
@@ -702,8 +703,8 @@ impl ParkingSystem {
 
     /// Every published hearse in its dock (`ECON-74`): its bucket, the identity it is drawn by and
     /// its pose.
-    #[cfg(test)]
-    pub(crate) fn published_hearses(&self) -> Vec<(u8, u64, [f32; 12])> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn published_hearses(&self) -> Vec<(u8, u64, [f32; 12])> {
         (self.published.values())
             .flat_map(|chunk| chunk.buckets())
             .flat_map(|(bucket, poses, ids)| {
@@ -716,8 +717,8 @@ impl ParkingSystem {
 
     /// Every place's source, position and heading, active or not (`TERRAIN-82`'s hillside
     /// fixture: the pose a car would take on each bay).
-    #[cfg(test)]
-    pub(crate) fn every_place(&self) -> Vec<(PlaceSource, [f32; 3], f32)> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn every_place(&self) -> Vec<(PlaceSource, [f32; 3], f32)> {
         (0..self.places.len())
             .map(|p| {
                 (
@@ -730,14 +731,14 @@ impl ParkingSystem {
     }
 
     /// Chunk buffers and update lists made so far because no spare was free.
-    #[cfg(test)]
-    pub(crate) fn buffer_creations(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn buffer_creations(&self) -> usize {
         self.buffer_creations
     }
 
     /// Every chunk's parked list against a scan of its bays. O(places), test builds only.
-    #[cfg(test)]
-    pub(crate) fn check_parked_lists(&self) -> Result<(), String> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn check_parked_lists(&self) -> Result<(), String> {
         self.chunks
             .iter()
             .try_for_each(|(&key, chunk)| self.check_parked_list(key, chunk))
@@ -745,7 +746,7 @@ impl ParkingSystem {
 
     // Reciprocal, as `Place` and `Vehicle` are: a bay is listed exactly when a car stands on it,
     // at the slot it records, and nothing else is listed.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn check_parked_list(&self, key: (i32, i32), chunk: &data::Chunk) -> Result<(), String> {
         // The docks a hearse stands in, each at the slot it records.
         let docks = self.paint.docks.get(&key).into_iter().flatten();
@@ -790,7 +791,7 @@ impl ParkingSystem {
     }
 
     /// O(off-map home chunks) inspection; never visits sleeping parked cars or supply.
-    pub(crate) fn counts(&self) -> (usize, usize, usize) {
+    pub fn counts(&self) -> (usize, usize, usize) {
         (
             self.usable_places,
             self.vehicles.len(),
@@ -804,7 +805,7 @@ impl ParkingSystem {
 
 impl ParkingSystem {
     /// O(1) persisted model, palette and stable identity for moving/parked handoff.
-    pub(crate) fn vehicle_visual(&self, car: Handle<Vehicle>) -> Option<(u8, u8, u64)> {
+    pub fn vehicle_visual(&self, car: Handle<Vehicle>) -> Option<(u8, u8, u64)> {
         let v = self.vehicle_handles.resolve(car)?;
         Some((
             self.vehicles.model[v],

@@ -36,14 +36,14 @@ use std::sync::Arc;
 
 mod level_change;
 pub(crate) use level_change::DemandLevelChangeGuard;
-pub(crate) use level_change::{LevelChangeRefusal, QueuedLevelChange};
+pub use level_change::{LevelChangeRefusal, QueuedLevelChange};
 
 /// What a queued commercial or industrial spawn's planning-slot proof was for (`SIM-02-I`):
 /// its door, profile and level. Saved with the spawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ConstructionPermit {
+pub struct ConstructionPermit {
     /// Stable digest of the door the proof quoted from ([`door_digest`]).
-    pub(crate) door: u64,
+    pub door: u64,
     /// Economy profile the proof funded.
     pub(crate) profile: u16,
     /// Authored level the proof priced.
@@ -53,7 +53,7 @@ pub(crate) struct ConstructionPermit {
 /// A queued commercial or industrial spawn's standing for its start (`SIM-02-I`). Saved with
 /// the spawn; a residential spawn needs none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum SpawnPermit {
+pub enum SpawnPermit {
     /// The last planning slot could not fund or staff it, or none has proved it yet: the start
     /// rejects it.
     #[default]
@@ -67,8 +67,8 @@ pub(crate) enum SpawnPermit {
 
 impl SpawnPermit {
     /// The permit a granted spawn holds.
-    #[cfg(test)]
-    pub(crate) fn granted(self) -> Option<ConstructionPermit> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn granted(self) -> Option<ConstructionPermit> {
         match self {
             Self::Granted(permit) => Some(permit),
             Self::Denied | Self::Voided => None,
@@ -78,7 +78,7 @@ impl SpawnPermit {
 
 /// Why a queued spawn does not place at its start (`SIM-02-I`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StartRefusal {
+pub enum StartRefusal {
     /// Its permit was voided: it starts after the next planning slot proves it again.
     Wait,
     /// No permit for its current door, profile and level: it is rejected.
@@ -90,7 +90,7 @@ pub(crate) enum StartRefusal {
 /// rebuild lanes compactly, so the frontage edge counts by its end nodes' ground positions and
 /// each door lane by its direction, lane index and kind on it; positions count by their bits.
 /// O(1).
-pub(crate) fn door_digest(
+pub fn door_digest(
     entrance: Option<&BuildingEntrance>,
     graph: &RegionGraph,
     lanes: &LaneSystem,
@@ -138,7 +138,7 @@ pub(crate) fn door_digest(
 /// does not count, since a residential change needs no proof. Built from save-stable
 /// identities, so a load compares as the running game does. Saved with the queued change,
 /// whose execution rejects it when the building no longer matches. O(asset id length).
-pub(crate) fn level_change_permit(
+pub fn level_change_permit(
     building: &Building,
     entrance: Option<&BuildingEntrance>,
     graph: &RegionGraph,
@@ -184,7 +184,7 @@ pub(super) struct ConstructionExecution {
     borders: Vec<u32>,
     book: RecurringSupply,
     pub(super) reservations: ProjectReservations,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fingerprint: Option<[Vec<(&'static str, u64)>; 3]>,
 }
 
@@ -221,7 +221,7 @@ impl DemandSystem {
     /// lent: the epoch is skipped and counted, and returns `false`. O(B + Q log H + quoted ports
     /// and routes).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn open_construction_epoch(
+    pub fn open_construction_epoch(
         &mut self,
         allocator: &BuildingAllocator,
         households: &mut HouseholdSystem,
@@ -234,7 +234,7 @@ impl DemandSystem {
         treasury: f64,
         now: u64,
     ) -> bool {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _contract_phase = crate::debug::work::phases::enter("execution");
         debug_assert!(!self.construction_execution.open);
         let minute = (now % 1440) as u16;
@@ -280,7 +280,7 @@ impl DemandSystem {
         let execution = &mut self.construction_execution;
         collect_connected_border_nodes(graph, &mut execution.borders);
         logistics.prepare_site_carrier_quotes(allocator, network, graph, &execution.borders);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             execution.fingerprint = super::system::VERIFY_LIVE_PASSES
                 .load(std::sync::atomic::Ordering::Relaxed)
@@ -358,7 +358,7 @@ impl DemandSystem {
     /// Closes the construction epoch, restoring the lent books exactly and returning them to
     /// the published census, before a despawn swap-removes a building or a household leaves.
     /// O(rows the epoch touched).
-    pub(crate) fn close_construction_epoch(
+    pub fn close_construction_epoch(
         &mut self,
         households: &mut HouseholdSystem,
         allocator: &BuildingAllocator,
@@ -377,7 +377,7 @@ impl DemandSystem {
             &mut households.job_funding,
         );
         execution.market = None;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(before) = execution.fingerprint.take()
             && !execution.changed
         {
@@ -393,7 +393,7 @@ impl DemandSystem {
     /// its door, profile and level when its proof was funded and staffed; denied for a project
     /// the epoch could not fund or staff, a later duplicate of a queued parcel, or without an
     /// open epoch. A residential spawn needs none. O(log Q).
-    pub(crate) fn construction_permit(
+    pub fn construction_permit(
         &self,
         spawn_id: u64,
         action: &DemandSpawnAction,
@@ -424,7 +424,7 @@ impl DemandSystem {
 
     /// Workers the last planning slot's permit claimed for the project on `parcel`: 0 when it
     /// was refused, or no such project was queued. For the growth observer. O(log Q).
-    pub(crate) fn permitted_crew(&self, parcel: LandId) -> u32 {
+    pub fn permitted_crew(&self, parcel: LandId) -> u32 {
         let queued = &self.construction_execution.reservations.queued_workers;
         queued
             .binary_search_by_key(&parcel, |&(parcel, _)| parcel)
@@ -437,7 +437,7 @@ impl DemandSystem {
     /// for the next slot; a denied one rejects. Nothing is proved at the start. O(door
     /// derivation).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn check_construction_permit(
+    pub fn check_construction_permit(
         &self,
         zone: ZoneType,
         action: &DemandSpawnAction,
@@ -482,14 +482,14 @@ impl DemandSystem {
 
     /// Whether planning counts queue entry `spawn_id`, a home: its project is active, not a
     /// later duplicate of a queued parcel or on a parcel no longer available. O(log Q).
-    pub(crate) fn counts_queued_home(&self, spawn_id: u64, action: &DemandSpawnAction) -> bool {
+    pub fn counts_queued_home(&self, spawn_id: u64, action: &DemandSpawnAction) -> bool {
         self.queued_project(spawn_id, action.parcel_id)
             .is_some_and(|project| project.household_slots > 0)
     }
 
     /// Retires started queue entry `spawn_id`, placed or rejected: the next planning slot's
     /// epoch replays the placed site with the constructing buildings. O(log Q).
-    pub(crate) fn finish_queued_spawn(&mut self, spawn_id: u64, action: &DemandSpawnAction) {
+    pub fn finish_queued_spawn(&mut self, spawn_id: u64, action: &DemandSpawnAction) {
         self.retire_queued_construction(spawn_id, action.parcel_id);
     }
 
@@ -581,8 +581,8 @@ impl DemandSystem {
     }
 
     /// The open epoch's proof of a queued or constructing project, for exact comparisons.
-    #[cfg(test)]
-    pub(crate) fn project_proof_for_test(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn project_proof_for_test(
         &self,
         parcel: crate::simulation::buildings::allocator::LandId,
     ) -> Option<super::supply::ProjectProof> {
@@ -597,15 +597,15 @@ impl DemandSystem {
 
     /// Workers and share of its full output the last pass's book held for constructing building
     /// `index`: `None` when its proof was refused, or once a later preparation reset the rows.
-    #[cfg(test)]
-    pub(crate) fn constructing_plan_for_test(&self, index: usize) -> Option<(u32, f32)> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn constructing_plan_for_test(&self, index: usize) -> Option<(u32, f32)> {
         let plan = (*self.construction_execution.reservations.operations.get(index)?)?.plan;
         Some((plan.workers, plan.activity))
     }
 
     /// Workers the last epoch or planning pass reserved for constructing building `index`.
-    #[cfg(test)]
-    pub(crate) fn constructing_workers_for_test(&self, index: usize) -> u32 {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn constructing_workers_for_test(&self, index: usize) -> u32 {
         self.construction_execution
             .reservations
             .building_workers

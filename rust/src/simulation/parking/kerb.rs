@@ -12,7 +12,7 @@ use crate::simulation::network::roadbed::{BandKind, EdgeEnd, RoadSection, Roadbe
 use godot::prelude::Vector2;
 
 /// Length of one kerbside bay along the kerb; bays are painted end to end.
-pub(crate) const KERB_BAY_LENGTH_M: f32 = 6.0;
+pub const KERB_BAY_LENGTH_M: f32 = 6.0;
 // No kerbside bay within 5 m of a junction mouth or a crossing, as Finnish traffic rules require.
 const KERB_CLEAR_M: f32 = 5.0;
 // Room kept either side of a driveway's opening so cars can turn in past parked ones.
@@ -24,10 +24,14 @@ const DRIVEWAY_WIDTH_M: f32 = 3.0;
 /// A stretch of one road side that kerbside bays keep clear of: a driveway, or a lot bay entered
 /// straight from the street.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct KerbBlocker {
+pub struct KerbBlocker {
+    /// The road edge.
     pub edge: u32,
+    /// Whether it is the right side in the edge's direction.
     pub right: bool,
+    /// Middle of the stretch along the edge, metres.
     pub s_m: f32,
+    /// Half of its length, metres.
     pub half_m: f32,
 }
 
@@ -36,7 +40,7 @@ pub(crate) struct KerbBlocker {
 /// parking lane, a side whose kerb a turn pocket moves (D5: the whole pocket edge; the taper to
 /// it lies in the transition's node piece, outside every span), or a span too short to hold one
 /// bay clear of its ends and crossings.
-pub(crate) fn kerb_bays(
+pub fn kerb_bays(
     edge_idx: usize,
     graph: &RegionGraph,
     roads: &RoadbedSystem,
@@ -181,7 +185,7 @@ fn bay_at(
 /// Stretches of the building's frontage its driveways and street-entered lot bays need clear.
 /// A building without driveway anchors keeps a drive clear opposite its main entrance, where
 /// its deliveries and drop-offs pull in. O(anchors + bays), allocation bounded by them.
-pub(crate) fn kerb_blockers(
+pub fn kerb_blockers(
     allocator: &BuildingAllocator,
     index: usize,
     graph: &RegionGraph,
@@ -243,7 +247,7 @@ fn openings(
 impl super::ParkingSystem {
     /// Replaces one building's kerb blockers and records the edges whose kerbside bays they
     /// move. O(old + new blockers + edge blocker lists), at site/road edit boundaries only.
-    pub(crate) fn set_kerb_blockers(
+    pub fn set_kerb_blockers(
         &mut self,
         building: u64,
         blockers: Vec<KerbBlocker>,
@@ -279,7 +283,7 @@ impl super::ParkingSystem {
 
     /// Where vehicles cross the sidewalk before building `index`: its driveways and the lot bays
     /// it offers that are entered from the street. O(anchors + bays), for a rare edit.
-    pub(crate) fn driveway_mouths(
+    pub fn driveway_mouths(
         &self,
         allocator: &BuildingAllocator,
         index: usize,
@@ -295,7 +299,7 @@ impl super::ParkingSystem {
     }
 
     /// Every blocker on one edge, in building-handle order. O(blockers on the edge).
-    pub(crate) fn edge_kerb_blockers(&self, edge: usize) -> Vec<KerbBlocker> {
+    pub fn edge_kerb_blockers(&self, edge: usize) -> Vec<KerbBlocker> {
         let edge = edge as u32;
         self.edge_blockers
             .get(&edge)
@@ -309,7 +313,7 @@ impl super::ParkingSystem {
     }
 
     /// Reconciles both parking lanes of one edge, keeping parked cars whose bay did not move.
-    pub(crate) fn replace_kerb(&mut self, edge: usize, bays: &[Vec<Bay>; 2]) {
+    pub fn replace_kerb(&mut self, edge: usize, bays: &[Vec<Bay>; 2]) {
         for (right, bays) in [(false, &bays[0]), (true, &bays[1])] {
             let source = super::PlaceSource::Kerb {
                 edge: edge as u32,
@@ -320,7 +324,7 @@ impl super::ParkingSystem {
     }
 
     /// Positions of one edge's kerbside bays, for local candidate invalidation. O(its bays).
-    pub(crate) fn kerb_points(&self, edge: usize) -> Vec<[f32; 2]> {
+    pub fn kerb_points(&self, edge: usize) -> Vec<[f32; 2]> {
         [false, true]
             .into_iter()
             .flat_map(|right| {

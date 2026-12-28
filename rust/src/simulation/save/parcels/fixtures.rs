@@ -14,7 +14,7 @@ use crate::simulation::save::schema::SCHEMA;
 use rusqlite::Connection;
 
 // The tables of `book` and `owners`, written and read again on the world `world`.
-pub(crate) fn round_trip(
+pub fn round_trip(
     book: &ParcelBook,
     owners: &SavedParcelOwners,
     world: &WorldFrame,
@@ -27,4 +27,4 @@ pub(crate) fn round_trip(
     load(&conn, world)
 }
 
-pub(crate) const HOUSES: LineValue = LineValue::Land(LandUse::ResidentialLow);
+pub const HOUSES: LineValue = LineValue::Land(LandUse::ResidentialLow);

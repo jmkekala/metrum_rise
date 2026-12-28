@@ -30,7 +30,7 @@ use std::collections::HashMap;
 /// B1, B5 and B6 wait for junction control (`TRAFFIC-06`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub(crate) enum RoadSignKind {
+pub enum RoadSignKind {
     /// E1-1, on the right of approaching traffic.
     CrossingRight,
     /// E1-2, on the left of approaching traffic on a one-way road.
@@ -101,7 +101,7 @@ pub(crate) enum RoadSignKind {
 /// How far along its kerb the sign of model index `kind` may stand from its place, metres, to keep
 /// out of a yard's entrance: a speed limit or marker post says the same a little further on, the
 /// others belong to what they stand before.
-pub(crate) fn sign_slide_m(kind: u8) -> f32 {
+pub fn sign_slide_m(kind: u8) -> f32 {
     if kind == RoadSignKind::Culvert as u8 {
         return 0.0;
     }
@@ -112,13 +112,13 @@ pub(crate) fn sign_slide_m(kind: u8) -> f32 {
 
 /// Pole-base pose, with yaw rotating the model's +Z front toward approaching traffic.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct RoadSign {
+pub struct RoadSign {
     /// Pole base in the owning mesh's coordinate system.
-    pub(crate) position: Vector3,
+    pub position: Vector3,
     /// Rotation about +Y, in radians.
-    pub(crate) yaw: f32,
+    pub yaw: f32,
     /// Index of the GLB used by the thin renderer.
-    pub(crate) kind: RoadSignKind,
+    pub kind: RoadSignKind,
 }
 
 const CLEARANCE_M: f32 = 2.0;

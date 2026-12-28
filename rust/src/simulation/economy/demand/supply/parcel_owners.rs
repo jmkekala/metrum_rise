@@ -34,16 +34,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The slots of the free parcel keys as a save keeps them (module documentation).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct SavedParcelOwners {
+pub struct SavedParcelOwners {
     /// How many slots there are, those let go included: the size of the owner block.
-    pub(crate) len: usize,
+    pub len: usize,
     /// Every held slot with its free parcel key and land use, by ascending slot.
-    pub(crate) held: Vec<(usize, u64, LandUse)>,
+    pub held: Vec<(usize, u64, LandUse)>,
 }
 
 /// The slots of the free parcel keys, with the log of the slots that changed.
 #[derive(Default)]
-pub(crate) struct ParcelOwners {
+pub struct ParcelOwners {
     // each held key's slot
     slots: BTreeMap<u64, usize>,
     // each slot's key and land use; `None` for a slot let go
@@ -65,7 +65,7 @@ pub(crate) struct ParcelOwners {
 
 impl ParcelOwners {
     /// The held slots and the slot count, for the save. `O(S)` for the `S` slots.
-    pub(crate) fn saved(&self) -> SavedParcelOwners {
+    pub fn saved(&self) -> SavedParcelOwners {
         SavedParcelOwners {
             len: self.keys.len(),
             held: (self.keys.iter().enumerate())
@@ -77,7 +77,7 @@ impl ParcelOwners {
     /// The slots a save kept, put back in a fresh table: each held slot its key and land use,
     /// the others let go. The caller checked that every slot lies below `len` and every key is
     /// held once. No block is read until the next sync. `O(S log S)`.
-    pub(crate) fn restore(saved: &SavedParcelOwners) -> Self {
+    pub fn restore(saved: &SavedParcelOwners) -> Self {
         let mut owners = ParcelOwners {
             keys: vec![None; saved.len],
             ..ParcelOwners::default()
@@ -95,7 +95,7 @@ impl ParcelOwners {
 
     /// Holds or lets go of the syncs: held during a load's warm preparation (module
     /// documentation). `O(1)`.
-    pub(crate) fn hold(&mut self, held: bool) {
+    pub fn hold(&mut self, held: bool) {
         self.held = held;
     }
 
@@ -103,7 +103,7 @@ impl ParcelOwners {
     /// let their slots go, new keys take slots, ascending by key; every slot whose key or land
     /// use changed is logged under a new revision. Without a book, or while held, the slots stay
     /// as they are.
-    pub(crate) fn sync(&mut self, book: Option<&ParcelBook>) {
+    pub fn sync(&mut self, book: Option<&ParcelBook>) {
         let Some(book) = book.filter(|_| !self.held) else {
             return;
         };
@@ -209,12 +209,12 @@ impl ParcelOwners {
     }
 
     /// The slot of the free parcel key `key`, if it holds one. `O(log P)`.
-    pub(crate) fn slot(&self, key: u64) -> Option<usize> {
+    pub fn slot(&self, key: u64) -> Option<usize> {
         self.slots.get(&key).copied()
     }
 
     /// The key and land use of slot `slot`, `None` for a slot let go.
-    pub(crate) fn key(
+    pub fn key(
         &self,
         slot: usize,
     ) -> Option<(u64, LandUse)> {
@@ -222,18 +222,19 @@ impl ParcelOwners {
     }
 
     /// How many slots there are, those let go included: the size of the owner block.
-    pub(crate) fn len(&self) -> usize {
+    #[allow(clippy::len_without_is_empty)] // a count for reports and tests; nothing asks whether it is zero
+    pub fn len(&self) -> usize {
         self.keys.len()
     }
 
     /// The revision of the slots: it advances whenever a slot's key or land use changed.
-    pub(crate) fn revision(&self) -> u64 {
+    pub fn revision(&self) -> u64 {
         self.revision
     }
 
     /// The slots changed after revision `since`, ascending, into `out` (cleared first); false
     /// when the log no longer reaches back so far.
-    pub(crate) fn changes_since(
+    pub fn changes_since(
         &self,
         since: u64,
         out: &mut Vec<usize>,
@@ -242,15 +243,12 @@ impl ParcelOwners {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
     use super::*;
-    
-    
 
     // Every held key's slot, by key.
-    pub(crate) fn slots(owners: &ParcelOwners) -> BTreeMap<u64, usize> {
+    pub fn slots(owners: &ParcelOwners) -> BTreeMap<u64, usize> {
         owners.slots.clone()
     }
-
 }

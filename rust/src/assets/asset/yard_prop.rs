@@ -107,9 +107,9 @@ impl YardLamp {
         })
     }
 
-    // The lamp as a sort key: by height, then offset, then heads (all positive, so their bits'
-    // order is theirs).
-    pub(crate) fn key(self) -> [u32; 3] {
+    /// The lamp as a sort key: by height, then offset, then heads (all positive, so their bits'
+    /// order is theirs).
+    pub fn key(self) -> [u32; 3] {
         [self.height_m.to_bits(), self.offset_m.to_bits(), u32::from(self.count)]
     }
 
@@ -385,7 +385,7 @@ mod tests {
 
     const PACK: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../godot/tests/mods/yard-props/assets"
+        "/../../godot/tests/mods/yard-props/assets"
     );
 
     // The yard props' test pack's manifests, by folder name.
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(kinds[3].box_mm, [-1_741, -1_741, 1_741, 1_741]);
         let fence = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../godot/tests/mods/verkkoaita-fence/assets/prop.boundary.verkkoaita_post/asset.toml"
+            "/../../godot/tests/mods/verkkoaita-fence/assets/prop.boundary.verkkoaita_post/asset.toml"
         );
         let post: AssetManifest = std::fs::read_to_string(fence).unwrap().parse().unwrap();
         assert!(post.prop_yard().is_none());

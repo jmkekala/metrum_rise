@@ -2,7 +2,9 @@
 
 //! Helpers of `industry::tests` that other test modules use too.
 
-use crate::assets::{AssetManifest, AssetRegistry};
+use crate::assets::AssetManifest;
+#[cfg(test)]
+use crate::assets::AssetRegistry;
 use crate::simulation::parcels::plot::industry::inputs::IndustryInputs;
 use crate::simulation::parcels::plot::industry::layout::IndustryLayout;
 
@@ -46,7 +48,7 @@ pub(super) fn pack_factory(i: usize) -> IndustryInputs {
 
 /// The recipe rectangle `W x D` of each factory of [`PACK`], by name: what the landing cut's
 /// record reads (`docs/parcels.md` section 20.28).
-pub(crate) fn pack_needs() -> Vec<(&'static str, i64, i64)> {
+pub fn pack_needs() -> Vec<(&'static str, i64, i64)> {
     (0..PACK.len())
         .map(|i| {
             let need = IndustryLayout::make(&pack_factory(i)).need();
@@ -55,6 +57,7 @@ pub(crate) fn pack_needs() -> Vec<(&'static str, i64, i64)> {
         .collect()
 }
 
+#[cfg(test)]
 /// The pack's factories as read from the pack equal [`PACK`].
 pub(super) fn assert_pack_table(factories: &[crate::simulation::parcels::plot::industry::price_fixtures::PackFactory]) {
     assert_eq!(factories.len(), PACK.len());
@@ -72,10 +75,12 @@ pub(super) fn assert_pack_table(factories: &[crate::simulation::parcels::plot::i
     }
 }
 
+#[cfg(test)]
 pub(super) fn corners(r: [i64; 4]) -> [[i64; 2]; 4] {
     [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]]
 }
 
+#[cfg(test)]
 /// Every point of a layout's site in asset-local millimetres: the surfaces' corners, the
 /// Driveways and gates, each place's and each bay's corners, the door way and the stop ways.
 pub(super) fn layout_points(layout: &IndustryLayout) -> Vec<[i64; 2]> {
@@ -85,6 +90,7 @@ pub(super) fn layout_points(layout: &IndustryLayout) -> Vec<[i64; 2]> {
         .collect()
 }
 
+#[cfg(test)]
 // The same points in R's frame.
 pub(super) fn frame_points(layout: &IndustryLayout) -> Vec<[i64; 2]> {
     let mut rects = Vec::new();
@@ -108,6 +114,7 @@ pub(super) fn frame_points(layout: &IndustryLayout) -> Vec<[i64; 2]> {
     points
 }
 
+#[cfg(test)]
 // A factory's manifest of one box 30 x 20 m, its main door on the front face and loading bays
 // as given (`position`, `forward`), registered so its walls are made.
 pub(in crate::simulation::parcels::plot) fn factory_entry(bays: &[([f32; 2], [f32; 2])]) -> crate::assets::AssetEntry {
@@ -122,6 +129,7 @@ pub(in crate::simulation::parcels::plot) fn factory_entry(bays: &[([f32; 2], [f3
     registered(factory_manifest(&text))
 }
 
+#[cfg(test)]
 // `manifest` as the game registers it.
 pub(crate) fn registered(manifest: AssetManifest) -> crate::assets::AssetEntry {
     let mut registry = AssetRegistry::new();
@@ -168,7 +176,7 @@ forward = [0, 0, 1]
 }
 
 /// The box's outer wall with a recess 4 m wide and 6 m deep in its front face about `x = -9`.
-pub(crate) const RECESSED: [[f32; 2]; 8] = [
+pub const RECESSED: [[f32; 2]; 8] = [
     [-15.0, -10.0],
     [15.0, -10.0],
     [15.0, 10.0],
@@ -181,7 +189,7 @@ pub(crate) const RECESSED: [[f32; 2]; 8] = [
 
 /// The factory of one box with a stated loading door at `(-9, 4)`, 6 m behind its front face, and
 /// the footprint `rings`: `test:factory_test` once registered.
-pub(crate) fn recessed_manifest(rings: Vec<Vec<[f32; 2]>>) -> AssetManifest {
+pub fn recessed_manifest(rings: Vec<Vec<[f32; 2]>>) -> AssetManifest {
     let mut manifest = factory_manifest(
         "\n[[anchors]]\ntype = \"loading_door\"\nname = \"dock\"\nposition = [-9, 0, 4]\n\
          forward = [0, 0, 1]\nwidth_m = 2.6\n",

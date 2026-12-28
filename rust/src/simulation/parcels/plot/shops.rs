@@ -32,20 +32,20 @@
 //! places a commercial-low building on a parcel by [`plot_shop_on`].
 
 mod forecourt;
-#[cfg(test)]
-pub(crate) mod forecourt_fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod forecourt_fixtures;
 #[cfg(test)]
 pub(crate) mod forecourt_tests;
 mod inputs;
 mod layout;
 mod plot;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) mod price_fixtures;
 #[cfg(test)]
 pub(super) mod price;
 mod site;
-#[cfg(test)]
-pub(crate) mod fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests;
 

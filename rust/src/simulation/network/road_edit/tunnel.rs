@@ -114,7 +114,7 @@ pub(super) fn prepare_tunnel_input(
 /// tunnel-intent stroke; one that does not is a ground road in a cut, or refused when the cut is
 /// too deep. `O(knots x half_width_m / TUNNEL_LATTICE_M x deck profile points)` plus one lattice
 /// and one excerpt query.
-pub(crate) fn tunnel_run_reaches_cover(
+pub fn tunnel_run_reaches_cover(
     points: &[Vector3],
     (fwd_lanes, bkw_lanes): (u8, u8),
     (median, parking, attributes): (

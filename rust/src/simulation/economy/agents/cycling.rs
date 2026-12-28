@@ -39,9 +39,9 @@ pub(crate) const PLAIN_SIDEWALK_COST_M: f32 = 30.0;
 /// Metres ridden for one turn of the cranks.
 pub(crate) const METRES_PER_CRANK_TURN: f32 = 5.7;
 /// How far right of the cycling half's middle a cyclist is drawn, metres.
-pub(crate) const KEEP_RIGHT_M: f32 = 0.42;
+pub const KEEP_RIGHT_M: f32 = 0.42;
 /// Neighbours of one's own kind read on a split path (see [`own_kind`]).
-pub(crate) const OWN_KIND_MAX: usize = 24;
+pub const OWN_KIND_MAX: usize = 24;
 
 const CYCLES_SALT: u64 = 0x4359_434C_4553_3F3F;
 const SCOOTER_SALT: u64 = 0x534B_5555_5421_3F3F;
@@ -49,7 +49,7 @@ const SPEED_SALT: u64 = 0x4359_434C_5350_4544;
 
 /// Whether what this resident rides is an e-scooter, not a bicycle. Pure in the seed.
 #[inline(always)]
-pub(crate) fn rides_scooter(schedule_seed: u32) -> bool {
+pub fn rides_scooter(schedule_seed: u32) -> bool {
     stable_unit_f32(u64::from(schedule_seed) ^ SCOOTER_SALT) < SCOOTER_SHARE
 }
 
@@ -87,7 +87,7 @@ pub(crate) fn takes_bicycle(schedule_seed: u32, group: u8, walk_s: f32) -> bool 
 
 /// What a cyclist rides on.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FootWay {
+pub enum FootWay {
     /// A cycling half.
     Cycling,
     /// A road's sidewalk or a path without one.
@@ -98,7 +98,7 @@ pub(crate) enum FootWay {
 
 /// What foot lane `lane` is to a cyclist. `O(1)`.
 #[inline]
-pub(crate) fn foot_way(lane: &Lane, graph: &RegionGraph) -> FootWay {
+pub fn foot_way(lane: &Lane, graph: &RegionGraph) -> FootWay {
     if has_cycle_half(lane, graph) {
         FootWay::Cycling
     } else if lane.lane_type == LaneType::Foot && lane.edge_id != usize::MAX {
@@ -125,7 +125,7 @@ pub(crate) fn has_cycle_half(lane: &Lane, graph: &RegionGraph) -> bool {
 /// and on a cycling half (module docs), else the walking pace. At most [`FOOT_SPEED_MAX_MS`]. The
 /// movement step and the lane claims both take it from here.
 #[inline(always)]
-pub(crate) fn foot_speed(schedule_seed: u32, cycling: bool, way: FootWay) -> f32 {
+pub fn foot_speed(schedule_seed: u32, cycling: bool, way: FootWay) -> f32 {
     let ride = match way {
         FootWay::Plain if cycling => PLAIN_RIDE,
         FootWay::Cycling if cycling => SPLIT_RIDE,
@@ -137,14 +137,14 @@ pub(crate) fn foot_speed(schedule_seed: u32, cycling: bool, way: FootWay) -> f32
 
 /// The same as a share of the mean walking speed, as the crowd's rules count a pace.
 #[inline(always)]
-pub(crate) fn foot_pace(schedule_seed: u32, cycling: bool, way: FootWay) -> f32 {
+pub fn foot_pace(schedule_seed: u32, cycling: bool, way: FootWay) -> f32 {
     foot_speed(schedule_seed, cycling, way) / AGENT_WALK_SPEED_MS
 }
 
 /// The entries of a lane `bucket` from distance `from` to `to` for which `is_own_kind` holds, in
 /// bucket order: whom a cyclist or a walker minds on a split path. At most [`OWN_KIND_MAX`],
 /// written to `out`. O(log bucket + entries between).
-pub(crate) fn own_kind<'a>(
+pub fn own_kind<'a>(
     bucket: &[LaneEntry],
     from: f32,
     to: f32,
@@ -169,7 +169,7 @@ pub(crate) fn own_kind<'a>(
 /// of a cycling half, metres, at `d` along it: the middle of their half, and on a junction's
 /// connector an even change from the half they leave to the one they join. 0 without a cycling
 /// half. `O(1)` on a road lane, `O(foot lanes at the node)` on a connector.
-pub(crate) fn split_shift_m(
+pub fn split_shift_m(
     lanes: &LaneSystem,
     graph: &RegionGraph,
     lane_id: usize,

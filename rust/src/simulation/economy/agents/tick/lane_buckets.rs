@@ -31,7 +31,7 @@ impl AgentSystem {
         } else if self.lane_bucket_snapshot_agent_count < n {
             self.add_appended_lane_agents(lane_count, n);
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.check_lane_buckets_match_rebuild(lane_count, n);
 
         self.reset_lane_claims(lane_count);
@@ -44,7 +44,7 @@ impl AgentSystem {
         self.ensure_lane_bucket_buffers(lane_count);
         let live_lane_agent_count = self.fill_lane_buckets(lane_count, n, true);
 
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.count_lane_bucket_entries();
             self.lane_bucket_patched = false;
@@ -54,7 +54,7 @@ impl AgentSystem {
 
     fn rebuild_lane_occupancy_snapshot(&mut self, lane_count: usize, n: usize) {
         let live_lane_agent_count = self.fill_lane_buckets(lane_count, n, false);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::LaneBucketAgents, n);
             self.count_lane_bucket_entries();
@@ -70,7 +70,7 @@ impl AgentSystem {
         for agent in first..n {
             self.add_lane_bucket_agent(agent, agent, lane_count);
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::LaneBucketAgents, n - first);
             self.lane_bucket_patched = true;
@@ -144,7 +144,7 @@ impl AgentSystem {
         if last < covered {
             self.lane_bucket_snapshot_agent_count = last;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.lane_bucket_patched = true;
         }
@@ -165,7 +165,7 @@ impl AgentSystem {
     pub(in crate::simulation::economy::agents) fn join_lane_buckets(&mut self, agent_idx: usize) {
         if self.lane_bucket_snapshot_valid && agent_idx < self.lane_bucket_snapshot_agent_count {
             self.add_lane_bucket_agent(agent_idx, agent_idx, self.lane_bucket_snapshot_lane_count);
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             { self.lane_bucket_patched = true; }
         }
     }
@@ -191,7 +191,7 @@ impl AgentSystem {
                 return;
             }
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.lane_bucket_patched = true;
         }
@@ -236,13 +236,13 @@ impl AgentSystem {
         for (lid, lane_distance, half) in after.into_iter().flatten() {
             self.insert_lane_entry(lid, (lane_distance, agent_idx, half));
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.lane_bucket_patched = true;
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn count_lane_bucket_entries(&self) {
         let entries = self
             .dirty_lanes
@@ -255,7 +255,7 @@ impl AgentSystem {
     /// Test builds: after an append or swap-remove patch, the snapshot equals a rebuild from
     /// every agent, entry for entry, with every lane holding entries marked dirty once.
     /// Timing runs skip it with the other whole-city checks.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn check_lane_buckets_match_rebuild(&mut self, lane_count: usize, n: usize) {
         if !std::mem::take(&mut self.lane_bucket_patched) || !crate::debug::work::city_checks() {
             return;

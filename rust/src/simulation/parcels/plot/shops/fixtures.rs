@@ -2,15 +2,21 @@
 
 //! Helpers of `shops::tests` that other test modules use too.
 
+#[cfg(test)]
 use crate::simulation::parcels::place::Plot;
+#[cfg(test)]
 use crate::simulation::parcels::plot::shops::{
     BAY_LENGTH_MM, BAY_WIDTH_MM, ShopOnLand, ShopRefusal, plot_shop_on,
 };
 use crate::simulation::parcels::plot::shops::inputs::ShopInputs;
 use crate::simulation::parcels::plot::shops::layout::ShopLayout;
+#[cfg(test)]
 use crate::simulation::parcels::plot::shops::plot::ShopPlot;
+#[cfg(test)]
 use crate::simulation::parcels::rect::RectScratch;
+#[cfg(test)]
 use crate::simulation::parcels::types::Point;
+#[cfg(test)]
 use crate::simulation::parking::validation::ProofClass;
 
 // id, box low corner, box high corner, door, places, loading door
@@ -75,13 +81,14 @@ pub(in crate::simulation::parcels::plot) fn pack_shop(i: usize) -> ShopInputs {
     ShopInputs::of(lo, hi, door, places, dock)
 }
 
+#[cfg(test)]
 pub(super) fn shop(name: &str) -> ShopInputs {
     pack_shop(PACK.iter().position(|row| row.0 == name).expect("a shop"))
 }
 
 /// The recipe rectangle `W x D` of each shop of [`PACK`], by name: what the landing cut's record
 /// reads (`docs/parcels.md` section 20.28).
-pub(crate) fn pack_needs() -> Vec<(&'static str, i64, i64)> {
+pub fn pack_needs() -> Vec<(&'static str, i64, i64)> {
     (0..PACK.len())
         .map(|i| {
             let need = ShopLayout::make(&pack_shop(i)).need();
@@ -90,6 +97,7 @@ pub(crate) fn pack_needs() -> Vec<(&'static str, i64, i64)> {
         .collect()
 }
 
+#[cfg(test)]
 /// The pack's shops as read from the pack equal [`PACK`].
 pub(super) fn assert_pack_table(shops: &[crate::simulation::parcels::plot::shops::price_fixtures::PackShop]) {
     assert_eq!(shops.len(), PACK.len());
@@ -105,6 +113,7 @@ pub(super) fn assert_pack_table(shops: &[crate::simulation::parcels::plot::shops
     }
 }
 
+#[cfg(test)]
 /// Every point of a layout's site in asset-local millimetres: the surfaces' corners, the
 /// Driveways, each place's and the bay's corners, the door way and the stop ways.
 pub(super) fn layout_points(layout: &ShopLayout) -> Vec<[i64; 2]> {
@@ -114,10 +123,12 @@ pub(super) fn layout_points(layout: &ShopLayout) -> Vec<[i64; 2]> {
         .collect()
 }
 
+#[cfg(test)]
 fn corners(r: [i64; 4]) -> [[i64; 2]; 4] {
     [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]]
 }
 
+#[cfg(test)]
 // The same points in R's frame.
 pub(super) fn frame_points(layout: &ShopLayout) -> Vec<[i64; 2]> {
     let mut rects = Vec::new();
@@ -141,6 +152,7 @@ pub(super) fn frame_points(layout: &ShopLayout) -> Vec<[i64; 2]> {
     points
 }
 
+#[cfg(test)]
 // The loading bay's rectangle, when docked.
 fn bay_rect(layout: &ShopLayout) -> Option<[i64; 4]> {
     let [a, b] = layout.bay_anchor()?;
@@ -152,16 +164,19 @@ fn bay_rect(layout: &ShopLayout) -> Option<[i64; 4]> {
     ])
 }
 
+#[cfg(test)]
 pub(in crate::simulation::parcels::plot) fn rectangle(w: i64, d: i64) -> Vec<Point> {
     vec![[0, 0], [w, 0], [w, d], [0, d]]
 }
 
+#[cfg(test)]
 pub(in crate::simulation::parcels::plot) fn street_first(n: usize) -> Vec<bool> {
     let mut front = vec![false; n];
     front[0] = true;
     front
 }
 
+#[cfg(test)]
 pub(in crate::simulation::parcels::plot) fn plot<'a>(
     polygon: &'a [Point],
     front: &'a [bool],
@@ -173,15 +188,18 @@ pub(in crate::simulation::parcels::plot) fn plot<'a>(
     }
 }
 
+#[cfg(test)]
 pub(in crate::simulation::parcels::plot) fn on(polygon: &[Point], front: &[bool], shop: &ShopInputs) -> Result<ShopOnLand, ShopRefusal> {
     plot_shop_on(&plot(polygon, front), shop, &mut RectScratch::default())
 }
 
+#[cfg(test)]
 // Open overlap of two rectangles: touching edges do not overlap.
 pub(in crate::simulation::parcels::plot) fn overlaps(r: [i64; 4], s: [i64; 4]) -> bool {
     r[0] < s[2] && s[0] < r[2] && r[1] < s[3] && s[1] < r[3]
 }
 
+#[cfg(test)]
 // Whether `r` is covered by the union of `paving`, exactly: every cell of the grid made by the
 // rectangles' edges inside `r` lies in some paving rectangle (tested at its middle, doubled to
 // stay whole).
@@ -207,6 +225,7 @@ pub(in crate::simulation::parcels::plot) fn covered(r: [i64; 4], paving: &[[i64;
     })
 }
 
+#[cfg(test)]
 // The bounding box, outward to the millimetre, of a corridor of `width` along the leg `p q`
 // reaching `reach` past both ends (the lot proof's swept body): a box holding the true corridor.
 pub(in crate::simulation::parcels::plot) fn corridor(
@@ -229,6 +248,7 @@ pub(in crate::simulation::parcels::plot) fn corridor(
     ]
 }
 
+#[cfg(test)]
 pub(in crate::simulation::parcels::plot) fn square(c: [i64; 2], side: f64) -> [i64; 4] {
     let h = side / 2.0;
     [
@@ -239,6 +259,7 @@ pub(in crate::simulation::parcels::plot) fn square(c: [i64; 2], side: f64) -> [i
     ]
 }
 
+#[cfg(test)]
 // The lot proof's stage A as `validate_bay` reads it (`parking/validation.rs`), on the layout in
 // R's frame, for every place through its aisle's Driveway and for the dock through its gate: the
 // bay at least the class's least bay and on paving; each leg's corridor (the body's width, the
@@ -375,6 +396,7 @@ pub(super) fn assert_proof_geometry(layout: &ShopLayout) {
     }
 }
 
+#[cfg(test)]
 // One form of a court plot's paving for round P13p's rule ([`super::super::paved`]): the recipe's
 // surfaces, then the doors' paths `paths` lays (round P13m).
 fn paved_form(
@@ -402,6 +424,7 @@ fn paved_form(
     }
 }
 
+#[cfg(test)]
 /// Round P13p's cases of the shop recipe ([`super::super::paved`]): every shop of the pack and
 /// its mirror (the court on the lane's other side) in every form it takes, and every shop of the
 /// doors pack with the paths to its service doors (round P13m).

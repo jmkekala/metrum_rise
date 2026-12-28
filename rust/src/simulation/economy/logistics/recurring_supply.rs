@@ -68,7 +68,7 @@ struct InputOffers {
 /// Reusable finite input market. Quotes stage claims; only accepted operations commit them.
 /// Source quantities are net daily production of the funded recipe activity, capped by current staff.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct RecurringSupply {
+pub struct RecurringSupply {
     offsets: Vec<usize>,
     active: Vec<bool>,
     revision: Option<LayoutRevision>,
@@ -89,7 +89,7 @@ pub(crate) struct RecurringSupply {
     releasing_owner: Option<usize>,
     receipt_capacity: usize,
     // Starts every census from an empty arena to exercise exact commit growth.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) discard_receipt_estimate: bool,
     prices: Vec<(ResourceRuntimeId, f64)>,
     // A staffing search retries one operation against exactly restored quantities.
@@ -97,7 +97,7 @@ pub(crate) struct RecurringSupply {
     offers: Vec<Offer>,
     input_offers: Vec<InputOffers>,
     nearest_incumbents: Vec<Option<usize>>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     search_counts: [u64; 6],
     // Nearest searches, candidates visited, routes priced and input quotes so far, which the
     // funding census counts as work (`SIM-02-K`); monotonic, never read by any result.
@@ -120,8 +120,8 @@ pub(crate) struct RecurringSupply {
 impl RecurringSupply {
     /// Diagnostic totals: nearest searches, candidate visits, route quotes, region/ring
     /// checks, retained-offer hits and staffing retries. Production carries no counters.
-    #[cfg(test)]
-    pub(crate) fn search_counts_for_test(&self) -> [u64; 6] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn search_counts_for_test(&self) -> [u64; 6] {
         self.search_counts
     }
 
@@ -258,7 +258,7 @@ impl RecurringSupply {
             self.offers.reserve(source.remaining.len());
             self.prices.reserve(catalog.resource_count());
             self.input_offers.reserve(catalog.resource_count());
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             {
                 self.discard_receipt_estimate = source.discard_receipt_estimate;
                 self.search_counts = source.search_counts;
@@ -612,7 +612,7 @@ impl RecurringSupply {
         self.offers.reserve(self.remaining.len());
         // Warm-start estimate only; census commits preflight and grow exactly.
         let estimate = self.receipt_capacity;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let estimate = if self.discard_receipt_estimate {
             self.committed.shrink_to_fit();
             0
@@ -848,7 +848,7 @@ impl RecurringSupply {
     /// No other operation may mutate this book between retries. Each cached list advances
     /// in O(1) per offer; clearing a retry costs O(claims * log bucket size + input ports).
     pub(crate) fn retry(&mut self, allocator: &BuildingAllocator, graph: &RegionGraph) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.search_counts[5] += 1;
         }
@@ -1471,7 +1471,7 @@ impl RecurringSupply {
             let offer = self.offers[self.input_offers[list].next];
             self.input_offers[list].next = offer.next;
             if self.remaining[offer.slot] > 0.0 {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 {
                     self.search_counts[4] += 1;
                 }
@@ -1644,7 +1644,7 @@ impl RecurringSupply {
         for (total, count) in self.work.iter_mut().zip(&counts[..3]) {
             *total += count;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             for (total, count) in self.search_counts.iter_mut().zip(counts) {
                 *total += count;
@@ -1716,7 +1716,7 @@ fn production_activity(
         .clamp(0.0, 1.0)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 crate::exact_hash_fields! {
     Claim { source, resource, slot, previous, units, owner, next_from_owner, next_from_source,
         previous_from_source, unit_price, carrier_quote }

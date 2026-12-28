@@ -52,7 +52,7 @@ impl HouseholdSystem {
     /// whose stock calls for it while a member is free to shop, at home or at work with its
     /// shift ending within the hour, and the visible visit the hour's draw gives. A household already waiting in a queue keeps its place there.
     /// O(members of the phase households).
-    pub(crate) fn queue_household_requests(
+    pub fn queue_household_requests(
         &mut self,
         phase_households: &[Handle<Household>],
         slot: u64,
@@ -72,8 +72,8 @@ impl HouseholdSystem {
 
     /// Queues every household's requests at once, in household order, as their hourly phases
     /// in the hour of `slot` would.
-    #[cfg(test)]
-    pub(crate) fn queue_every_household_for_test(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn queue_every_household_for_test(
         &mut self,
         slot: u64,
         agents: &mut AgentSystem,
@@ -188,7 +188,7 @@ impl HouseholdSystem {
 
     /// Slot `slot`'s chunk of the hour-long job board sweep that the next hour's job searches
     /// read; the caller registers appended buildings' handles first. O(B/960) per slot.
-    pub(crate) fn advance_job_board(&mut self, slot: u64, allocator: &BuildingAllocator) {
+    pub fn advance_job_board(&mut self, slot: u64, allocator: &BuildingAllocator) {
         let catalog = load_runtime_economy_catalog()
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
         self.job_board.advance(slot, allocator, &catalog);
@@ -196,7 +196,7 @@ impl HouseholdSystem {
 
     /// Stamps a loaded destination roll with the loaded road graph's components, which label
     /// as the saved graph did. O(nodes + edges).
-    pub(crate) fn adopt_loaded_topology(&mut self, network: &TransitNetwork, graph: &RegionGraph) {
+    pub fn adopt_loaded_topology(&mut self, network: &TransitNetwork, graph: &RegionGraph) {
         self.destination_topology.refresh(network, graph);
         self.destinations
             .adopt_loaded_topology(&self.destination_topology);
@@ -205,7 +205,7 @@ impl HouseholdSystem {
     /// Slot `slot`'s chunk of the hour-long destination sweep that the next hour's restock and
     /// visit requests read; the caller registers appended buildings' handles first. O(B/960 ×
     /// outputs) per slot, the hour's last slot O(E log E) for E destinations.
-    pub(crate) fn advance_destination_sweep(
+    pub fn advance_destination_sweep(
         &mut self,
         slot: u64,
         allocator: &BuildingAllocator,

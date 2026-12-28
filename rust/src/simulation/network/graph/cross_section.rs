@@ -228,7 +228,7 @@ impl SidewalkWidths {
     /// Whether the cycling sides may be built: on a walkway (`walkway_m` its width) at most one,
     /// on a car road only sidewalks it has, and nowhere narrower than [`CYCLING_MIN_WIDTH_M`]
     /// ([`CYCLING_NEEDS_WIDTH`]). Strokes, in-place edits and loads share it. O(1).
-    pub(crate) fn validate_cycling(
+    pub fn validate_cycling(
         self,
         walkway_m: Option<f32>,
         sidewalks: SidewalkSides,
@@ -262,7 +262,7 @@ impl SidewalkWidths {
 
     /// The larger stored width, for symmetric envelopes that use a default margin
     /// on edges without a sidewalk. O(1).
-    pub(crate) fn widest_m(self) -> f32 {
+    pub fn widest_m(self) -> f32 {
         self.on_lateral(false).max(self.on_lateral(true))
     }
 
@@ -583,7 +583,7 @@ impl Edge {
     /// Whether a pocket lane moves this edge's right (else left) kerb out: its parking lane then
     /// holds no bays and no line, the pocket's turning lane taking the kerb (`PARK-05`, D5). A
     /// divided road's left pocket takes the median instead and moves neither. `O(1)`.
-    pub(crate) fn pocket_moves_kerb(&self, right: bool) -> bool {
+    pub fn pocket_moves_kerb(&self, right: bool) -> bool {
         let Some(pocket) = self.pocket else {
             return false;
         };
@@ -634,7 +634,7 @@ impl Edge {
     /// spans `width / 2` plus its side band on both sides exactly. A pocket edge's corridor checks
     /// and zoning cells read it (`ROAD-95`, D17); without a pocket it is `points`. `O(points)`,
     /// one allocation.
-    pub(crate) fn carriageway_axis(&self, points: &[Vector3]) -> Vec<Vector3> {
+    pub fn carriageway_axis(&self, points: &[Vector3]) -> Vec<Vector3> {
         let shift = self.kerb_shift_m();
         if shift == 0.0 || points.len() < 2 {
             return points.to_vec();
@@ -722,7 +722,7 @@ impl Edge {
 
     /// The median as the base road carries it (`ROAD-95`): this edge's, a lane wider for each
     /// lane of a left pocket that narrows it ([`Self::median_pocket_lanes`]). `O(1)`.
-    pub(crate) fn base_median(&self) -> Option<RoadMedian> {
+    pub fn base_median(&self) -> Option<RoadMedian> {
         let narrowed = f32::from(self.median_pocket_lanes()) * config::LANE_WIDTH;
         self.median.map(|median| RoadMedian {
             width_m: median.width_m + narrowed,
@@ -741,7 +741,7 @@ impl Edge {
     /// beside a painted or narrower median. A ring edge takes none (`roundabout_fixed`,
     /// `ROAD-62`), nor does a gravel road (`gravel_plain_only`, `ROAD-148`). Edits and loads
     /// share it; the error is the stable refusal key. `O(1)`.
-    pub(crate) fn validate_pocket(&self) -> Result<(), &'static str> {
+    pub fn validate_pocket(&self) -> Result<(), &'static str> {
         let Some(pocket) = self.pocket else {
             return Ok(());
         };
@@ -805,7 +805,7 @@ impl Edge {
     /// The carriageway width a road of `fwd` + `bkw` lanes, `median` and `parking` has, as a
     /// stroke builds it (`network::build_surface_edge`): a lane width each plus the median, at
     /// least 2 m, plus its parking lanes.
-    pub(crate) fn cross_section_width_m(
+    pub fn cross_section_width_m(
         fwd: u8,
         bkw: u8,
         median: Option<RoadMedian>,
@@ -823,7 +823,7 @@ impl Edge {
     /// two directions; parking needs a car lane and a sidewalk on its side; a ring edge keeps
     /// its section
     /// (`roundabout_fixed`, `ROAD-62`). The error is the stable refusal key.
-    pub(crate) fn validate_cross_section(
+    pub fn validate_cross_section(
         &self,
         fwd: u8,
         bkw: u8,
@@ -859,7 +859,7 @@ impl Edge {
 
     /// Gives a car road the sidewalks `sides` (`ROAD-107`) and with them its `FOOT` flag
     /// (`ROAD-101`): walked exactly when a side has one. `O(1)`.
-    pub(crate) fn set_sidewalks(&mut self, sides: SidewalkSides) {
+    pub fn set_sidewalks(&mut self, sides: SidewalkSides) {
         debug_assert!(
             self.allowed_types & TransitFlags::CAR != 0,
             "sidewalks on a car road"
@@ -951,7 +951,7 @@ impl Edge {
     /// nobody walks. Debug builds assert the invariant that a car road is walked (`FOOT`)
     /// exactly when it has a side, so an edge built without its mask fails here instead of
     /// losing its sidewalks quietly. `O(1)`.
-    pub(crate) fn sidewalk_sides(&self) -> SidewalkSides {
+    pub fn sidewalk_sides(&self) -> SidewalkSides {
         if self.allowed_types & TransitFlags::CAR != 0 {
             debug_assert_eq!(
                 self.allowed_types & TransitFlags::FOOT != 0,
@@ -1013,13 +1013,13 @@ impl Edge {
     /// Whether the road's whole section lies at the carriageway's level, without a kerb step
     /// (`ROAD-148`): a gravel road on the ground. A gravel road's bridge deck or tunnel floor
     /// keeps the paved section. `O(1)`.
-    pub(crate) fn lies_level(&self) -> bool {
+    pub fn lies_level(&self) -> bool {
         self.gravel && self.class == EdgeClass::Standard
     }
 
     /// The level of the bands beside this car road's carriageway: kerb, sidewalk and shoulder
     /// ([`Self::lies_level`]). `O(1)`.
-    pub(crate) fn roadside_level(&self) -> Level {
+    pub fn roadside_level(&self) -> Level {
         if self.lies_level() {
             Level::Ground
         } else {
@@ -1032,7 +1032,7 @@ impl Edge {
     /// lane, else `gravel_plain_only` (a turn pocket is refused by [`Self::validate_pocket`]).
     /// Strokes and in-place edits ask this of a road, loads through [`Self::validate_gravel`].
     /// `O(1)`.
-    pub(crate) fn validate_gravel_section(
+    pub fn validate_gravel_section(
         gravel: bool,
         median: Option<RoadMedian>,
         parking: RoadParking,
@@ -1051,7 +1051,7 @@ impl Edge {
     /// [`Self::validate_gravel_section`] of this edge. A roundabout's ring edge is left to its own
     /// section rule (`roundabouts::validate_ring_edge`), which has one sidewalk: a ring may
     /// carry the flag later, with the cul-de-sac tool (`ROAD-149`). `O(1)`.
-    pub(crate) fn validate_gravel(&self) -> Result<(), &'static str> {
+    pub fn validate_gravel(&self) -> Result<(), &'static str> {
         if self.roundabout.is_some() {
             return Ok(());
         }
@@ -1063,7 +1063,7 @@ impl RegionGraph {
     /// The narrowest walking room of the roads at `node`, metres, when all of them lie level
     /// ([`Edge::lies_level`]), so the junction is gravel throughout (`ROAD-148`); `None` at any
     /// other node, one of walkways alone included. `O(degree)`.
-    pub(crate) fn level_side_m(&self, node: u32) -> Option<f32> {
+    pub fn level_side_m(&self, node: u32) -> Option<f32> {
         let mut side_m: Option<f32> = None;
         for &edge in self.node_adjacency(node) {
             let Some(edge) = self.get_edge(edge).filter(|edge| !edge.deleted) else {
@@ -1087,7 +1087,7 @@ impl RegionGraph {
     /// Whether `node` is a lane transition (`ROAD-95`): typed [`NodeType::LaneTransition`] and
     /// joining exactly two live edges. Every rule that treats the node specially reads this, so
     /// the type is inert once a third arm or a removal changes the degree. `O(degree)`.
-    pub(crate) fn is_lane_transition(&self, node: u32) -> bool {
+    pub fn is_lane_transition(&self, node: u32) -> bool {
         let node = self.get_valid_node(node);
         self.node(node).node_type == NodeType::LaneTransition
             && self.live_node_connection_count(node) == 2
@@ -1097,7 +1097,7 @@ impl RegionGraph {
     /// live edges to [`NodeType::Junction`] (`ROAD-95`): a bulldozed pocket pair leaves a road
     /// end, not a hidden node. Not a border role, so the role revision is kept. `O(sum of
     /// degrees)`.
-    pub(crate) fn reset_stale_lane_transitions(&mut self, nodes: impl IntoIterator<Item = u32>) {
+    pub fn reset_stale_lane_transitions(&mut self, nodes: impl IntoIterator<Item = u32>) {
         for node in nodes {
             let node = self.get_valid_node(node);
             if self.node(node).node_type == NodeType::LaneTransition
@@ -1130,7 +1130,7 @@ impl RegionGraph {
     /// index reads the centreline only, so it is kept. Callers re-lay out
     /// both end nodes and rebuild their lanes, as `SimCore`'s in-place edit does. `O(1)`, or
     /// `O(points)` for a speed change.
-    pub(crate) fn set_edge_cross_section(
+    pub fn set_edge_cross_section(
         &mut self,
         id: usize,
         fwd: u8,

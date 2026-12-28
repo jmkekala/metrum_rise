@@ -201,7 +201,7 @@ impl HouseholdSystem {
     /// request costs a vacancy search, O(levels × (scanned chunks + their homes)), and moves its
     /// members, after a stale vacancy index's rebuild. `fiscal` prices the income test of a
     /// home level (`ECON-40`), its essentials once per call.
-    pub(crate) fn serve_housing_requests(
+    pub fn serve_housing_requests(
         &mut self,
         quota: usize,
         agents: &mut AgentSystem,

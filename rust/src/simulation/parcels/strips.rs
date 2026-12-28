@@ -136,7 +136,7 @@ pub(super) fn legs(block: &Block, profile: &Profile) -> Vec<i32> {
 
 // The prototype's recorded results are of the strips before the amendment of section 9.1 step 5
 // (2026-12-12): its tests compare against them with the amendment held off on their thread.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     static WITHOUT_AMENDMENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -152,12 +152,12 @@ pub(in crate::simulation::parcels) fn without_amendment<T>(f: impl FnOnce() -> T
 }
 
 // Whether the amendment of section 9.1 step 5 applies (always, but in a test that holds it off).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn amended() -> bool {
     !WITHOUT_AMENDMENT.with(|c| c.get())
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 fn amended() -> bool {
     true
 }

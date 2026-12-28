@@ -2,7 +2,7 @@
 
 //! Household storage, settlement, and shared household economy helpers.
 
-pub(crate) mod admission;
+pub mod admission;
 mod aging;
 mod benefits;
 mod building_economy;
@@ -15,7 +15,7 @@ mod destinations;
 mod electricity;
 mod employment;
 mod enrolment;
-pub(crate) mod food_aid;
+pub mod food_aid;
 mod food_aid_card;
 mod food_aid_count;
 pub(crate) mod food_aid_line;
@@ -40,33 +40,33 @@ mod tick;
 mod worker_shopping;
 
 pub(crate) use employment::WorkplaceCommute;
-pub(crate) use admission::QueuedAdmission;
-pub(crate) use building_economy::{produce_building_hour, refresh_activity_floor};
-pub(crate) use closing_cause::{ClosingCause, closing_cause};
-#[cfg(test)]
-pub(crate) use data::{BirthTotals, CityDayTotals, MoveOutTotals};
-pub(crate) use data::{
-    DailyPowerSettlementSummary, HouseholdBuildingUndo, PendingHouseholdArrivals,
-};
+pub use admission::QueuedAdmission;
+pub use building_economy::{produce_building_hour, refresh_activity_floor};
+pub use closing_cause::{ClosingCause, closing_cause};
+#[cfg(any(test, feature = "test-support"))]
+pub use data::{BirthTotals, CityDayTotals, MoveOutTotals};
+pub use data::HouseholdBuildingUndo;
+pub(crate) use data::{DailyPowerSettlementSummary, PendingHouseholdArrivals};
 pub use data::{Household, HouseholdSystem};
-#[cfg(test)]
-pub(crate) use food_aid_card::{FoodAidCard, FoodAidState};
+#[cfg(any(test, feature = "test-support"))]
+pub use food_aid_card::{FoodAidCard, FoodAidState};
 pub(crate) use destinations::{
     DestinationRoll, SavedDestination, SavedDestinationRoll, SavedDestinationSweep,
 };
-pub(crate) use electricity::ElectricityProfiles;
-pub(crate) use enrolment::{attend_school, school_has_staff};
-pub(crate) use employment::{WORKPLACE_QUOTE_PASSES, WagePayment};
-#[cfg(test)]
-pub(crate) use employment::job_search_work;
-pub(crate) use home_level::{
-    ALL_INCOME_LEVELS, HomeLevelTerms, home_level_index, income_allows_level,
-};
-pub(crate) use job_targets::TARGET_SEARCHES_PER_SLOT;
-pub(crate) use job_board::{JobBoardRoll, SavedJobBoard, SavedJobBoardSweep};
+pub use electricity::ElectricityProfiles;
+pub use enrolment::{attend_school, school_has_staff};
+pub use employment::WagePayment;
+pub(crate) use employment::WORKPLACE_QUOTE_PASSES;
+#[cfg(any(test, feature = "test-support"))]
+pub use employment::job_search_work;
+pub use home_level::HomeLevelTerms;
+pub(crate) use home_level::{ALL_INCOME_LEVELS, home_level_index, income_allows_level};
+pub use job_targets::TARGET_SEARCHES_PER_SLOT;
+pub use job_board::JobBoardRoll;
+pub(crate) use job_board::{SavedJobBoard, SavedJobBoardSweep};
 pub(crate) use metrics::HouseholdEssentials;
-pub(crate) use population::household_ages;
-pub(crate) use schooling::{LabourBySchooling, filled_jobs_by_level};
+pub use population::household_ages;
+pub use schooling::{LabourBySchooling, filled_jobs_by_level};
 pub(crate) use removal::HouseholdExitPolicy;
 pub use replenishment::{
     REPLENISHMENT_COOLDOWN, REPLENISHMENT_FAILED_TERMINAL, REPLENISHMENT_FULFILLED,
@@ -74,32 +74,34 @@ pub use replenishment::{
     REPLENISHMENT_STABLE, REPLENISHMENT_WAITING_FOR_SHOPPER,
 };
 
-#[cfg(test)]
-pub(crate) use membership::assert_worker_counts_match_assignments;
+#[cfg(any(test, feature = "test-support"))]
+pub use membership::assert_worker_counts_match_assignments;
+#[cfg(any(test, feature = "test-support"))]
+pub use metrics::applicant_workers;
 #[cfg(test)]
 pub(crate) use metrics::{
-    applicant_workers, candidate_immigrant_household_size_from_flat_size,
-    commercial_activity_signal_for_city, household_daily_utility_allowance,
+    candidate_immigrant_household_size_from_flat_size, commercial_activity_signal_for_city,
+    household_daily_utility_allowance,
 };
 
+pub use metrics::{
+    ServiceFunding, ServiceFundingBasis, active_worker_capacity_for_profile_with_floor_scale,
+    applicant_places, building_inventory_fill_ratio, building_operation_factors,
+    building_total_output_inventory, effective_service_funding, household_is_housed,
+    household_reserve_days, local_utility_service_costs,
+    scaled_output_buffer_capacity_units_for_building, scaled_output_units_per_day_for_building,
+    service_funded_worker_capacity, write_service_funding_by_building,
+};
 pub(crate) use metrics::{
-    CommercialActivitySums, CommercialActivityTerms, ConsumerBudgetTerms,
-    OPERATIONAL_HOURS_PER_DAY, ServiceFunding, ServiceFundingBasis,
-    active_worker_capacity_for_profile_with_floor_scale,
-    affordable_consumer_residents, applicant_offer, applicant_offer_limit,
-    applicant_places, building_inventory_fill_ratio,
-    building_operation_factors, building_staffing_ratio, building_total_output_inventory,
+    CommercialActivitySums, CommercialActivityTerms, ConsumerBudgetTerms, OPERATIONAL_HOURS_PER_DAY,
+    affordable_consumer_residents, applicant_offer, applicant_offer_limit, building_staffing_ratio,
     candidate_immigrant_household_size_for_vacancy, commercial_activity_floor,
-    commercial_activity_sums_for_city,
-    consume_hourly_production_inputs, consumer_basket_cost, effective_service_funding,
-    funded_input_demand_scale, household_is_housed,
-    household_reserve_days, industrial_input_coverage_factor, industrial_output_headroom_factor,
-    level_tuning_value, local_utility_service_costs, operation_crew, service_need_units_per_day,
-    output_area_scale_for_building, physical_worker_capacity_for_profile, sales_store_crew,
-    saleable_output_stock,
-    scaled_input_inventory_targets_for_building, scaled_output_buffer_capacity_units_for_building,
-    scaled_output_units_per_day_for_building, service_funded_worker_capacity,
-    visit_consumer_budgets_in, write_service_funding_by_building,
+    commercial_activity_sums_for_city, consume_hourly_production_inputs, consumer_basket_cost,
+    funded_input_demand_scale, industrial_input_coverage_factor, industrial_output_headroom_factor,
+    level_tuning_value, operation_crew, output_area_scale_for_building,
+    physical_worker_capacity_for_profile, saleable_output_stock, sales_store_crew,
+    scaled_input_inventory_targets_for_building, service_need_units_per_day,
+    visit_consumer_budgets_in,
 };
 #[cfg(test)]
 pub(crate) use metrics::load_staffed_positions;

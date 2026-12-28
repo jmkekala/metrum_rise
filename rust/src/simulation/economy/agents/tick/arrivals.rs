@@ -146,7 +146,7 @@ impl AgentSystem {
     /// Notes agent `i` for its trip's check as an arrival does, for a leg that ended outside the
     /// tick (a drop-off driver stopped where it was, a row an undo restored): `SimCore` checks it
     /// at the next slot when it stands where its leg ends. O(1).
-    pub(crate) fn note_trip_arrival_outside_tick(&mut self, i: usize) {
+    pub fn note_trip_arrival_outside_tick(&mut self, i: usize) {
         let agent: AgentHandle = self.handles.handle(i);
         self.trip_arrivals.push(agent);
     }

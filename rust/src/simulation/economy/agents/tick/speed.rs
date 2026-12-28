@@ -31,7 +31,7 @@ impl AgentSystem {
         n: usize,
         live_lane_agent_count: usize,
     ) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::SpeedAgents, n);
         if live_lane_agent_count == 0 {
             self.reset_inactive_traffic_timers(delta, n);
@@ -242,14 +242,14 @@ impl AgentSystem {
 /// What the speed pass holds a live car to besides its own following (`RENDER-66`): the brake
 /// lamps read it, so they light exactly when the next tick would slow the car down.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct SpeedOutlook {
+pub struct SpeedOutlook {
     /// The lane's limit: the road's, or a connector's turn speed.
-    pub(crate) v_max: f32,
+    pub v_max: f32,
     /// The IDM gap to the car ahead in the lane, `f32::MAX` with none.
-    pub(crate) gap: f32,
+    pub gap: f32,
     /// The lowest braking cap (a blocked exit lane, a junction approach or a blocked lane
     /// change), `f32::INFINITY` with none.
-    pub(crate) cap: f32,
+    pub cap: f32,
 }
 
 impl AgentSystem {
@@ -258,7 +258,7 @@ impl AgentSystem {
     /// state. The lane buckets are those the last tick rebuilt after its movement. O(log cars
     /// in its lane), plus near its lane end the planned connector and one entry-slot test, as
     /// in the pass; no allocation.
-    pub(crate) fn speed_outlook(
+    pub fn speed_outlook(
         &self,
         i: usize,
         transit_network: &TransitNetwork,
@@ -331,7 +331,7 @@ impl AgentSystem {
     /// The connector car `i` takes after its current road lane, as the speed pass and the
     /// junction step choose it: `planned_next_connector` on its route. `None` off a road lane or
     /// at the end of its trip. O(connectors at the lane's end node); no allocation.
-    pub(crate) fn planned_connector(
+    pub fn planned_connector(
         &self,
         i: usize,
         transit_network: &TransitNetwork,

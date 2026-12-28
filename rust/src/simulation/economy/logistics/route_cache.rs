@@ -49,10 +49,10 @@ pub(super) struct FreightRouteCache {
     node_to_node: Vec<[Option<NodeCost>; 2]>,
     node_hash: foldhash::fast::FixedState,
     /// Lifetime node-cost requests, retained hits, and misses requiring replacement.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) node_cache_counts: [u64; 3],
     /// Building requests, valid hits, replacement misses, and stale retained keys.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) building_cache_counts: [u64; 4],
     query: CchQueryScratch,
     // Routes priced since the last preparation: every quote, and the building-pair quotes
@@ -747,7 +747,7 @@ impl FreightRouteCache {
         network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> Option<f32> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.node_cache_counts[0] += 1;
         }
@@ -757,7 +757,7 @@ impl FreightRouteCache {
         if let Some(index) = bucket {
             let entries = &mut self.node_to_node[index];
             if let Some(entry) = retained_quote(entries, |entry| entry.key == key) {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 {
                     self.node_cache_counts[1] += 1;
                 }
@@ -776,7 +776,7 @@ impl FreightRouteCache {
         );
         if let Some(index) = bucket {
             let entries = &mut self.node_to_node[index];
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if entries[1].is_some() {
                 self.node_cache_counts[2] += 1;
             }
@@ -794,7 +794,7 @@ impl FreightRouteCache {
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> Option<f32> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.building_cache_counts[0] += 1;
         }
@@ -830,13 +830,13 @@ impl FreightRouteCache {
                         ..entry
                     });
                 }
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 {
                     self.building_cache_counts[1] += 1;
                 }
                 return entry.cost;
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             {
                 self.building_cache_counts[3] += 1;
             }
@@ -854,7 +854,7 @@ impl FreightRouteCache {
             let geometry = self.geometry(key);
             let entries = &mut self.building_to_building[index];
             if cached.is_none() {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 if entries[1].is_some() {
                     self.building_cache_counts[2] += 1;
                 }

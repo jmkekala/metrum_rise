@@ -64,13 +64,13 @@ use super::built::BuiltParcels;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-// Round PF4 (`docs/parcels.md` 20.32): blocks to match and cut (the book's matches and cuts
-// after a step, the preview's cuts) go to the worker pool only from this count; under it they
-// run on the calling thread by the same function in the same order, the same bits. A step or a
-// preview move on a town cuts 1 to 7 entries, one cut taking 0.03 to 3.5 ms; a load cuts every
-// entry. Measured on the release test build with the window's cells (`POOL_CELLS` of
-// `blocks::zoned`), eight workers against one: see that constant.
-pub(crate) const POOL_ENTRIES: usize = 16;
+/// Round PF4 (`docs/parcels.md` 20.32): blocks to match and cut (the book's matches and cuts
+/// after a step, the preview's cuts) go to the worker pool only from this count; under it they
+/// run on the calling thread by the same function in the same order, the same bits. A step or a
+/// preview move on a town cuts 1 to 7 entries, one cut taking 0.03 to 3.5 ms; a load cuts every
+/// entry. Measured on the release test build with the window's cells (`POOL_CELLS` of
+/// `blocks::zoned`), eight workers against one: see that constant.
+pub const POOL_ENTRIES: usize = 16;
 
 /// The key of a free parcel, or of a joined plot, of polygon `polygon` (in its block's frame)
 /// in the block `block_key` (section 19.5): [`LandId::FREE_BIT`], the top bit that is
@@ -339,7 +339,7 @@ enum Decision {
 
 /// The cache: per zoned block its entry, every free parcel by key, and the zoned-land raster.
 #[derive(Clone, Debug)]
-pub(crate) struct FreeParcels {
+pub struct FreeParcels {
     blocks: BTreeMap<u64, FreeBlock>,
     // every free parcel by its key: (key, block key, place among the block's parcels)
     by_key: BTreeSet<(u64, u64, u32)>,
@@ -356,7 +356,7 @@ pub(crate) struct FreeParcels {
     // held twice is not offered). The same keys as `blocks`.
     stamps: BTreeMap<u64, u64>,
     // the keys of the blocks cut, in the order of the updates (test builds)
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) cut_log: Vec<u64>,
 }
 
@@ -371,7 +371,7 @@ impl FreeParcels {
             counters: FreeCounters::default(),
             revision: 0,
             stamps: BTreeMap::new(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             cut_log: Vec::new(),
         }
     }
@@ -395,7 +395,7 @@ impl FreeParcels {
     /// drops its entry; a key given with `true` (reuse) whose block's zoning equals its entry's
     /// keeps it, one given with `false` is cut again. In parallel from `POOL_ENTRIES` keys;
     /// installed in ascending key order.
-    pub(crate) fn recount(
+    pub fn recount(
         &mut self,
         keys: &[(u64, bool)],
         land: Land<'_>,
@@ -477,7 +477,7 @@ impl FreeParcels {
             self.stamps.insert(key, self.revision + 1);
             self.paint(&entry, true, &mut scan, &mut spans, &mut written);
             self.counters.cuts += 1;
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             self.cut_log.push(key);
             self.blocks.insert(key, *entry);
         }
@@ -588,7 +588,7 @@ impl FreeParcels {
     }
 
     /// The raster to write by hand (the book's `raster_mut_for_test`).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn raster_mut_for_test(&mut self) -> &mut PaintRaster {
         &mut self.raster
     }
@@ -600,13 +600,13 @@ impl FreeParcels {
     }
 
     /// The entry of the zoned block `key`. `O(log B)`.
-    pub(crate) fn block(&self, key: u64) -> Option<&FreeBlock> {
+    pub fn block(&self, key: u64) -> Option<&FreeBlock> {
         self.blocks.get(&key)
     }
 
     /// Every entry, by ascending block key.
-    #[cfg(test)]
-    pub(crate) fn blocks(&self) -> &BTreeMap<u64, FreeBlock> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn blocks(&self) -> &BTreeMap<u64, FreeBlock> {
         &self.blocks
     }
 
@@ -618,7 +618,7 @@ impl FreeParcels {
     /// [`Self::iter`] with each entry's stamp: the revision ([`Self::revision`]) that last
     /// changed what a reader of the entry finds, the entry itself or whether a free parcel of it
     /// is offered ([`Self::parcel`]). An equal stamp of the same cache means the same answers.
-    pub(crate) fn iter_stamped(&self) -> impl Iterator<Item = (u64, &FreeBlock, u64)> + '_ {
+    pub fn iter_stamped(&self) -> impl Iterator<Item = (u64, &FreeBlock, u64)> + '_ {
         debug_assert_eq!(self.blocks.len(), self.stamps.len(), "one stamp an entry");
         (self.iter().zip(self.stamps.values())).map(|((key, entry), &stamp)| (key, entry, stamp))
     }
@@ -629,13 +629,13 @@ impl FreeParcels {
     }
 
     /// The revision of the cache: it advances with every update that changed an entry.
-    pub(crate) fn revision(&self) -> u64 {
+    pub fn revision(&self) -> u64 {
         self.revision
     }
 
     /// The free parcel with key `key`, when exactly one free parcel holds it (section 19.5: a
     /// key held twice is not offered). `O(log P)` for the `P` free parcels held.
-    pub(crate) fn parcel(&self, key: u64) -> Option<FreeParcelRef<'_>> {
+    pub fn parcel(&self, key: u64) -> Option<FreeParcelRef<'_>> {
         let mut held = (self.by_key.range((key, 0, 0)..)).take_while(|at| at.0 == key);
         let &(_, block, index) = held.next()?;
         if held.next().is_some() {
@@ -712,7 +712,7 @@ impl FreeParcels {
 
     /// Puts the entry `entry` of the block `key` in place as a cut of [`Self::after_built`]
     /// would: a lot's trial that stands is the block's cut (no second cut). `O(k log K + t)`.
-    pub(crate) fn install_entry(&mut self, key: u64, entry: FreeBlock) {
+    pub fn install_entry(&mut self, key: u64, entry: FreeBlock) {
         self.install(vec![(key, Decision::Entry(Box::new(entry)), FreeCounters::default())]);
     }
 }
@@ -863,7 +863,7 @@ pub fn entry_from_nothing(
 /// `O(b (v + n))` for the `b` built parcels whose boxes touch the world cells of the block's box
 /// (the built parcels' cell index), each of `v` vertices tested against the outline of `n`,
 /// and the cost of [`taken_in_block`].
-pub(crate) fn with_built(block: &RoadBlock, built: &BuiltParcels, world: &WorldFrame) -> RoadBlock {
+pub fn with_built(block: &RoadBlock, built: &BuiltParcels, world: &WorldFrame) -> RoadBlock {
     with_built_and(block, built, world, None)
 }
 
@@ -1400,7 +1400,7 @@ fn parcels_under(split: &BoxSplit, at: u32, first: u32) -> Vec<u32> {
 /// cut with its built parcels, against what `free` holds, entry by entry, with the index of free
 /// parcel keys; and the zoned-land raster against one written from nothing from those entries.
 /// Panics on the first difference. The cost of matching and cutting every block.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn check_free(
     free: &FreeParcels,
     blocks: &[&RoadBlock],

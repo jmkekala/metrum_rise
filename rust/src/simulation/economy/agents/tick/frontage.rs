@@ -69,7 +69,7 @@ impl AgentSystem {
                 };
             })
         });
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::FrontageAgents, self.agents.len());
 
         let notes = &self.frontage_lanes;
@@ -141,7 +141,7 @@ impl AgentSystem {
                     }
                 });
         });
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::FrontageLanes, lane_count);
     }
 }

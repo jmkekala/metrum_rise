@@ -34,18 +34,18 @@ use super::drawn_arc;
 
 /// The radius a car is drawn joining or leaving its lane at a lot gate with, metres: the lot's
 /// own bends' ([`CAR_TURN_RADIUS_M`](super::CAR_TURN_RADIUS_M)).
-pub(crate) const CAR_GATE_RADIUS_M: f32 = 2.5;
+pub const CAR_GATE_RADIUS_M: f32 = 2.5;
 /// The radius a freight carrier is drawn joining or leaving its lane with, metres: the yard's
 /// bends' ([`FREIGHT_TURN_RADIUS_M`](super::FREIGHT_TURN_RADIUS_M)); its arc starts 6 m before
 /// the gate and swings up to 1.76 m toward the kerb at the lane point.
-pub(crate) const FREIGHT_GATE_RADIUS_M: f32 = 6.0;
+pub const FREIGHT_GATE_RADIUS_M: f32 = 6.0;
 /// The side of travel a lot lies on, +1 right: same-side access gives a lot on side -1 the
 /// forward lane and one on side +1 the backward lane (`derive_car_lanes`), and either side's
 /// outward normal is the right of its lane's travel.
-pub(crate) const LOT_HAND: f32 = 1.0;
+pub const LOT_HAND: f32 = 1.0;
 /// The farthest a lane car on its gate turn is drawn from its lane pose: `(√2 - 1) R` at the lane
 /// point for the freight radius (2.485 m), rounded up.
-pub(crate) const GATE_LANE_OFFSET_M: f32 = 2.5;
+pub const GATE_LANE_OFFSET_M: f32 = 2.5;
 /// The farthest a vehicle off its lane on the hop half of a gate turn is drawn from its simulated
 /// position, a loose bound for the camera cull (the stills and tests show under 3 m): the
 /// vehicle within `R` of the lane point; the cubic within its control points: the arc's middle,
@@ -82,7 +82,7 @@ fn lane_offset(radius: f32, egress: bool, x: f32) -> Option<(f32, f32, f32)> {
 /// false: before it) or joined it at (past it), on the gate turn of `radius` toward `hand`, from
 /// its lane pose `point`, `along` (unit). `None` beyond the arc's reach, where it is drawn at its
 /// lane pose. O(1), no allocation.
-pub(crate) fn on_lane(
+pub fn on_lane(
     radius: f32,
     hand: f32,
     egress: bool,
@@ -103,23 +103,23 @@ pub(crate) fn on_lane(
 
 /// Where a gate turn meets its lane (`PARK-31`).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct GateLane {
+pub struct GateLane {
     /// The lane point, as the lane pose draws it.
-    pub(crate) point: Vector2,
+    pub point: Vector2,
     /// The lane's unit direction of travel there, in the ground plane.
-    pub(crate) along: Vector2,
+    pub along: Vector2,
     /// The side of travel the lot lies on, +1 right ([`LOT_HAND`]).
-    pub(crate) hand: f32,
+    pub hand: f32,
     /// The arc's radius by body class ([`CAR_GATE_RADIUS_M`], [`FREIGHT_GATE_RADIUS_M`]).
-    pub(crate) radius: f32,
+    pub radius: f32,
     /// Leaving the lot onto the lane, rather than entering it.
-    pub(crate) egress: bool,
+    pub egress: bool,
 }
 
 impl GateLane {
     /// The drawn pose of a vehicle standing at the lane point, on or off its lane: the arc's
     /// middle, facing along it. O(1).
-    pub(crate) fn at_lane_point(&self) -> DrawnPose {
+    pub fn at_lane_point(&self) -> DrawnPose {
         on_lane(
             self.radius,
             self.hand,
@@ -137,7 +137,7 @@ impl GateLane {
     /// route; `None` beyond, where the lot's own bends (`turn_radius`, `None` for none) draw it.
     /// O(the legs within the radius of the lane point), at most the manoeuvre's points; no
     /// allocation.
-    pub(crate) fn on_hop(
+    pub fn on_hop(
         &self,
         points: &[Vector2],
         turn_radius: Option<f32>,

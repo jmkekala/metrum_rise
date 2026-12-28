@@ -23,7 +23,7 @@ use crate::simulation::buildings::allocator::site::geometry::point_in_polygon_sl
 use godot::prelude::Vector2;
 
 /// How far a mouth's gravel thins out along the road past the paving's side, metres.
-pub(crate) const FADE_M: f32 = 0.6;
+pub const FADE_M: f32 = 0.6;
 /// How deep into the road a mouth's strip reaches from the outer edge, metres: past the last
 /// grass of the fringe (`FR_GRAVEL_FILL_M` in `road_surface_finnish.gdshaderinc`, kept equal).
 pub(crate) const MOUTH_DEPTH_M: f32 = 0.85;
@@ -45,7 +45,7 @@ const JOIN_M: f32 = 0.01;
 
 /// The surface a mouth's strip continues.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MouthKind {
+pub enum MouthKind {
     /// A gravel road, edge to edge (`ROAD-148`).
     Gravel,
     /// A street's sidewalk (`RENDER-106`).
@@ -66,7 +66,7 @@ impl MouthKind {
     }
 
     /// The custom data's kind code.
-    pub(crate) const fn code(self) -> f32 {
+    pub const fn code(self) -> f32 {
         match self {
             Self::Gravel => KIND_GRAVEL,
             Self::Sidewalk => KIND_GRAVEL + 1.0,
@@ -77,7 +77,7 @@ impl MouthKind {
 
 /// One outer segment of a road's grounded top, the road on its left.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct OuterSeam {
+pub struct OuterSeam {
     /// The surface along it.
     pub kind: MouthKind,
     /// Its two ends, world metres.
@@ -88,7 +88,7 @@ pub(crate) struct OuterSeam {
 
 /// One strip of the road's surface over the fringe, along a part of one [`OuterSeam`].
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct MouthPiece {
+pub struct MouthPiece {
     /// [`OuterSeam::kind`] of its segment.
     pub kind: MouthKind,
     /// Its outer line, on the road's outer edge: the road on its left, world metres.
@@ -129,7 +129,7 @@ impl OuterSeam {
 /// The strips along `seams` where one of `surfaces` lies just outside the road's edge, beside a
 /// pavement one of `walls` too, with their thinning ends. O(R x (N + R)) for the R segments and
 /// the N sides of the surfaces and walls: both are the lot's own frontage, not the road's length.
-pub(crate) fn plan_mouths<'a>(
+pub fn plan_mouths<'a>(
     surfaces: &'a [BuildingSiteSurfaceClient],
     walls: impl Iterator<Item = &'a [Vector2]>,
     seams: &[OuterSeam],
@@ -283,7 +283,7 @@ fn push_piece(
 /// outer line, y up, z into the road (right-handed, the road on the line's left), then the
 /// mitres, the flags and [`MouthKind::code`]. The road does not follow a held terrain stroke, so
 /// every piece carries the flag of one that stays. O(pieces).
-pub(crate) fn mouth_rows(pieces: &[MouthPiece], rows: &mut Vec<f32>) {
+pub fn mouth_rows(pieces: &[MouthPiece], rows: &mut Vec<f32>) {
     for piece in pieces {
         let [a, b] = piece.line;
         let x: [f32; 3] = std::array::from_fn(|i| b[i] - a[i]);

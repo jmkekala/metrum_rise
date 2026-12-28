@@ -47,7 +47,7 @@ pub(crate) fn purchased_input_units(
 
 /// Site-specific prices, taxes and carrier quotes supplied by the caller.
 #[derive(Clone, Copy)]
-pub(crate) struct OperationPrices {
+pub struct OperationPrices {
     /// Actual or fallback prices for electricity, water and sewage, in that order.
     pub utilities: [f32; 3],
     /// Daily property bill at this site's zone and level.
@@ -61,13 +61,13 @@ pub(crate) struct OperationPrices {
 /// A quoted operation and its remaining recurring-profit/working-capital balances.
 /// Project records remain provisional until their shared customer/input transaction commits.
 #[derive(Clone, Copy)]
-pub(crate) struct FundedOperation {
+pub struct FundedOperation {
     /// Recipe whose material quantities, payroll and sales were evaluated.
     pub(crate) profile: u16,
     /// Exact supported activity, area and rounded paid workforce.
     pub(crate) plan: OperationPlan,
     /// Prices used to value outside input residuals and retained inventory in this proof.
-    pub(crate) prices: OperationPrices,
+    pub prices: OperationPrices,
     /// Recurring operating surplus followed by assets minus required working capital.
     pub(crate) headroom: [f64; 2],
 }

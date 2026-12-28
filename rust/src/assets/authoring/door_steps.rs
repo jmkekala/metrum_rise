@@ -47,13 +47,13 @@ const IN_WALL_M: f32 = 0.6;
 
 /// What was found before one main entrance.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct DoorSteps {
+pub struct DoorSteps {
     /// The model's surface under the way as read, `[distance, height]` every [`SAMPLE_M`].
     pub(crate) surface: Vec<[f32; 2]>,
     /// The value: `[distance, height]` from the door out, the last at 0; empty without steps.
     pub(crate) steps: Vec<[f32; 2]>,
     /// Why a door with something before it has no value.
-    pub(crate) note: Option<String>,
+    pub note: Option<String>,
 }
 
 impl DoorSteps {
@@ -74,7 +74,7 @@ impl DoorSteps {
 /// The export's manifests of `params` with the steps before its main entrance measured from
 /// `models`, the nearest tier's file of each mesh part, whatever value `params` held. A model that
 /// cannot be read leaves the door without a value and never fails the export.
-pub(crate) fn measured_tomls(
+pub fn measured_tomls(
     params: &mut ExportParams,
     models: &[PathBuf],
 ) -> Result<((String, String), DoorSteps), String> {

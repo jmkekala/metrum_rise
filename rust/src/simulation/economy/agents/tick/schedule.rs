@@ -334,7 +334,7 @@ pub(crate) fn work_return_minutes(
 
 /// Why a household car out with another member has no return estimate (`ECON-37`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum NoCarReturn {
+pub enum NoCarReturn {
     /// No live member borrows the car: it is booked or moving without a borrower, or its
     /// borrower has left.
     NoDriver,
@@ -352,7 +352,7 @@ impl NoCarReturn {
     pub(crate) const ALL: [Self; 4] = [Self::NoDriver, Self::NoJob, Self::NoShift, Self::OffShift];
 
     /// The cause's name in tool output.
-    pub(crate) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::NoDriver => "no_driver",
             Self::NoJob => "no_job",
@@ -366,7 +366,7 @@ impl NoCarReturn {
 /// borrower's shift end plus commute (`work_return_minutes`), read from saved agent fields
 /// and the workplace's profile; pure. O(1), plus a scan of the work profiles when the
 /// driver's cached profile belongs to another building.
-pub(crate) fn car_return_minutes(
+pub fn car_return_minutes(
     agents: &crate::simulation::economy::agents::AgentSystem,
     parking: &crate::simulation::parking::ParkingSystem,
     car: crate::simulation::core::handles::Handle<crate::simulation::parking::Vehicle>,
@@ -413,8 +413,8 @@ pub(crate) fn agent_shift_end_minutes(
 
 /// The minute of the day `agent` is due at its job, a pupil or a student at its school; `None`
 /// without one that keeps hours. O(work profiles), pure.
-#[cfg(test)]
-pub(crate) fn agent_arrival_minute(
+#[cfg(any(test, feature = "test-support"))]
+pub fn agent_arrival_minute(
     agents: &crate::simulation::economy::agents::AgentSystem,
     agent: usize,
     allocator: &BuildingAllocator,
@@ -473,7 +473,7 @@ fn commuter_profile<'a>(
 /// Whether `minute` of the day falls between `agent`'s departure for its job and its return, from
 /// saved agent fields and the workplace's profile; false without a job or a schedule. A job at
 /// home counts from its shift. Cost as `car_return_minutes`; pure.
-pub(crate) fn agent_out_for_work(
+pub fn agent_out_for_work(
     agents: &crate::simulation::economy::agents::AgentSystem,
     agent: usize,
     allocator: &BuildingAllocator,

@@ -21,9 +21,9 @@ pub(crate) const SECONDARY_DAYS: u8 = 9;
 /// Staffed days at a university that give a student higher education.
 pub(crate) const HIGHER_DAYS: u8 = 3;
 /// First age of an adult.
-pub(crate) const ADULT_AGE: i32 = 18;
+pub const ADULT_AGE: i32 = 18;
 /// First age of an elder.
-pub(crate) const ELDER_AGE: i32 = 65;
+pub const ELDER_AGE: i32 = 65;
 // First and last age of an adult who may have a child.
 const PARENT_AGES: std::ops::RangeInclusive<i32> = 20..=39;
 // Days between an adult's children on average: one expected child in its twenty such days.
@@ -42,12 +42,12 @@ const SCHOOL_SALT: u64 = 0x4147_4553_4348_4f4c;
 
 /// The age on `day` of the resident born on `birth_day`, one game day being one year; `None`
 /// without a birth day. O(1).
-pub(crate) fn age_on(birth_day: i32, day: u32) -> Option<i32> {
+pub fn age_on(birth_day: i32, day: u32) -> Option<i32> {
     (birth_day != NO_BIRTH_DAY).then(|| day as i32 - birth_day)
 }
 
 /// The age in days at which the resident with this seed dies, 70 to 90. O(1).
-pub(crate) fn death_age(schedule_seed: u32) -> i32 {
+pub fn death_age(schedule_seed: u32) -> i32 {
     DEATH_AGE_MIN
         + (stable_hash64(u64::from(schedule_seed) ^ DEATH_SALT) % DEATH_AGE_SPAN) as i32
 }
@@ -79,7 +79,7 @@ pub(crate) fn arrival_age(age_group: u8, schedule_seed: u32, youngest_adult: i32
 
 /// The school days a child who moves in at `age` brings from its earlier years, at most those of
 /// the years from [`SCHOOL_AGE`] to [`ADULT_AGE`] (`ECON-78`). O(1).
-pub(crate) fn arrival_school_days(age: i32) -> u8 {
+pub fn arrival_school_days(age: i32) -> u8 {
     (age - SCHOOL_AGE).clamp(0, ADULT_AGE - SCHOOL_AGE) as u8
 }
 

@@ -107,14 +107,14 @@ impl<const MIN: usize> Ways<MIN> {
     }
 
     /// The pool's memory in bytes, spans and points, live and freed. O(1), test builds only.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn bytes(&self) -> usize {
         self.spans.len() * std::mem::size_of::<Span>()
             + self.points.len() * std::mem::size_of::<[f32; 2]>()
     }
 
     /// Points the pool holds, live and freed: its high-water mark. O(1), test builds only.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn pool_len(&self) -> usize {
         self.points.len()
     }
@@ -122,7 +122,7 @@ impl<const MIN: usize> Ways<MIN> {
     /// Checks the pool against the ids the rows hold: every live span in bounds and of a
     /// storable length, no two live spans or freed runs sharing a point, every id either live or
     /// freed, once. O(ids + pool points), test builds only.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn audit(&self, live: impl Iterator<Item = u32>) -> Result<(), String> {
         let mut owner = vec![false; self.points.len()];
         let mut claim = |start: u32, len: usize, what: &str| -> Result<(), String> {

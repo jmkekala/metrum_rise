@@ -77,7 +77,7 @@ pub struct CutScratch {
     ends: Vec<Point>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl CutScratch {
     // Each buffer's address and capacity, for the tests that show a run of cuts allocates
     // nothing once the buffers have grown.

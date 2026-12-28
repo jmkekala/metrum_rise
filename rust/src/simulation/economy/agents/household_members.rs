@@ -120,7 +120,7 @@ impl HouseholdMembers {
 }
 
 /// Members of one household in ascending agent index.
-pub(crate) struct HouseholdMemberIter<'a> {
+pub struct HouseholdMemberIter<'a> {
     next: &'a [usize],
     member: usize,
 }
@@ -151,7 +151,7 @@ impl AgentSystem {
     }
 
     /// Members of household `household_id` in ascending agent index. O(1) per member.
-    pub(crate) fn household_members(&self, household_id: usize) -> HouseholdMemberIter<'_> {
+    pub fn household_members(&self, household_id: usize) -> HouseholdMemberIter<'_> {
         HouseholdMemberIter {
             next: &self.household_members.next,
             member: self.household_members.head(household_id),
@@ -160,14 +160,14 @@ impl AgentSystem {
 
     /// Links agents appended to the store directly since the last mutation. O(1) when none
     /// were, else O(household size) per appended agent.
-    pub(crate) fn register_appended_household_members(&mut self) {
+    pub fn register_appended_household_members(&mut self) {
         self.household_members
             .register_appended(&self.agents.household_id);
     }
 
     /// Rebuilds every household's member list from the agents' `household_id`, after a load
     /// or a restore that rewrote agent records. O(agents).
-    pub(crate) fn rebuild_household_members(&mut self) {
+    pub fn rebuild_household_members(&mut self) {
         self.household_members.rebuild(&self.agents.household_id);
     }
 
@@ -221,8 +221,8 @@ impl AgentSystem {
     }
 
     /// Asserts that the maintained member lists equal a fresh rebuild from `household_id`.
-    #[cfg(test)]
-    pub(crate) fn assert_household_members_match_rebuild(&self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn assert_household_members_match_rebuild(&self) {
         let mut fresh = HouseholdMembers::default();
         fresh.rebuild(&self.agents.household_id);
         let maintained = &self.household_members;

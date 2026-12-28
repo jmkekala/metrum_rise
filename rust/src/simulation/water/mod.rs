@@ -13,16 +13,16 @@ use crate::simulation::core::sparse_chunk_grid::SparseChunkGrid;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-pub(crate) mod plants;
+pub mod plants;
 
 const DEFAULT_WATER_CHUNK_CELLS: usize = 64;
 /// Texels of neighbouring water each render patch depth texture carries beyond its own samples.
-pub(crate) const WATER_RENDER_PATCH_BORDER_TEXELS: usize = 1;
+pub const WATER_RENDER_PATCH_BORDER_TEXELS: usize = 1;
 const WATER_DEBUG_VISIBLE_EPSILON: f32 = 0.001;
 
 /// One deterministic render-patch snapshot of visible water.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct WaterPatchSnapshot {
+pub struct WaterPatchSnapshot {
     /// Patch X index on the render-patch grid.
     pub patch_x: usize,
     /// Patch Z index on the render-patch grid.
@@ -54,15 +54,15 @@ pub(crate) struct WaterPatchSnapshot {
 }
 
 /// Debug-only depth statistics for one authored water render patch.
-pub(crate) struct WaterPatchDepthStats {
+pub struct WaterPatchDepthStats {
     /// Number of row-major samples in the patch texture including the border ring.
-    pub(crate) total_samples: usize,
+    pub total_samples: usize,
     /// Number of samples whose authored baseline depth is visibly non-zero.
-    pub(crate) baseline_nonzero: usize,
+    pub baseline_nonzero: usize,
     /// Maximum authored baseline depth in metres.
-    pub(crate) baseline_max: f32,
+    pub baseline_max: f32,
     /// Sum of authored baseline depth samples in metres.
-    pub(crate) baseline_sum: f32,
+    pub baseline_sum: f32,
 }
 
 #[derive(Clone)]
@@ -154,32 +154,32 @@ impl WaterSystem {
     }
 
     /// Whether any baseline depth is stored. O(1), including after clearing or replacing water.
-    pub(crate) fn has_water(&self) -> bool {
+    pub fn has_water(&self) -> bool {
         self.baseline.depth.materialized_chunk_count() != 0
     }
 
     /// Returns a dense row-major snapshot of baseline water depth above terrain.
-    pub(crate) fn clone_baseline_depth_dense(&self) -> Vec<f32> {
+    pub fn clone_baseline_depth_dense(&self) -> Vec<f32> {
         self.baseline.clone_dense()
     }
 
     /// Baseline depth as a shared clone for an undo record: O(1), one `Arc` to the grid. The
     /// next write behind it clones the grid's chunk pointers once (`O(chunks)`) and then copies
     /// only the chunks it touches.
-    pub(crate) fn baseline_depth_snapshot(&self) -> Arc<SparseChunkGrid<f32>> {
+    pub fn baseline_depth_snapshot(&self) -> Arc<SparseChunkGrid<f32>> {
         Arc::clone(&self.baseline.depth)
     }
 
     /// The address of the baseline depth grid's shared allocation: while a reader holds a
     /// [`Self::baseline_depth_snapshot`], every later write moves the grid to a new allocation,
     /// so an unchanged address means unchanged water (`TERRAIN-41` D1). O(1).
-    pub(crate) fn baseline_depth_address(&self) -> usize {
+    pub fn baseline_depth_address(&self) -> usize {
         Arc::as_ptr(&self.baseline.depth) as usize
     }
 
     /// Puts back an undo record's [`Self::baseline_depth_snapshot`] and marks every render patch
     /// dirty, as the dense replacement does. O(1) beyond the patch marks.
-    pub(crate) fn replace_baseline_depth_from_snapshot(
+    pub fn replace_baseline_depth_from_snapshot(
         &mut self,
         snapshot: Arc<SparseChunkGrid<f32>>,
     ) -> Result<(), String> {
@@ -195,13 +195,13 @@ impl WaterSystem {
     /// render patch dirty under a newer one: a patch generation never repeats across a fill
     /// edit's replacement, so a reader holding one (the forest floor, `VEG-64`) sees the change.
     /// O(render patches).
-    pub(crate) fn succeed(&mut self, previous: &WaterSystem) {
+    pub fn succeed(&mut self, previous: &WaterSystem) {
         self.render_generation_counter = previous.render_generation_counter;
         self.mark_all_render_patches_dirty();
     }
 
     /// Replaces the baseline water depth buffer from a dense row-major snapshot.
-    pub(crate) fn replace_baseline_depth_from_dense(
+    pub fn replace_baseline_depth_from_dense(
         &mut self,
         dense: &[f32],
     ) -> Result<(), String> {
@@ -211,7 +211,7 @@ impl WaterSystem {
     }
 
     /// The baseline depth grid, for a reader comparing new depths with the stored ones. O(1).
-    pub(crate) fn baseline_depth_grid(&self) -> &SparseChunkGrid<f32> {
+    pub fn baseline_depth_grid(&self) -> &SparseChunkGrid<f32> {
         &self.baseline.depth
     }
 
@@ -221,7 +221,7 @@ impl WaterSystem {
     /// and its dirtiness (`TERRAIN-38`). Nothing changes for an empty `writes`. O(writes +
     /// chunks a default write reached x chunk samples), plus `O(chunks)` pointer copies once
     /// when a reader still shares the grid (an undo record, a published water copy).
-    pub(crate) fn write_baseline_depth_samples(&mut self, writes: &[(usize, f32)]) {
+    pub fn write_baseline_depth_samples(&mut self, writes: &[(usize, f32)]) {
         if writes.is_empty() {
             return;
         }
@@ -247,7 +247,7 @@ impl WaterSystem {
     }
 
     /// Returns the full water-map extent in metres.
-    pub(crate) fn world_size(&self) -> (f32, f32) {
+    pub fn world_size(&self) -> (f32, f32) {
         (
             (self.width.saturating_sub(1)) as f32 * self.cell_size,
             (self.height.saturating_sub(1)) as f32 * self.cell_size,
@@ -255,7 +255,7 @@ impl WaterSystem {
     }
 
     /// Returns the number of render patches across the X axis.
-    pub(crate) fn render_patch_cols(&self) -> usize {
+    pub fn render_patch_cols(&self) -> usize {
         if self.width <= 1 {
             1
         } else {
@@ -264,7 +264,7 @@ impl WaterSystem {
     }
 
     /// Returns the number of render patches across the Z axis.
-    pub(crate) fn render_patch_rows(&self) -> usize {
+    pub fn render_patch_rows(&self) -> usize {
         if self.height <= 1 {
             1
         } else {
@@ -274,17 +274,17 @@ impl WaterSystem {
 
     /// The terrain intervals one render patch spans along each axis; patch `p` owns samples
     /// `p * interval ..= (p + 1) * interval` (clamped to the grid).
-    pub(crate) fn render_patch_interval_cells(&self) -> usize {
+    pub fn render_patch_interval_cells(&self) -> usize {
         self.render_patch_interval_cells
     }
 
     /// Returns the current set of dirty water render patches.
-    pub(crate) fn dirty_render_patches(&self) -> &HashSet<(usize, usize)> {
+    pub fn dirty_render_patches(&self) -> &HashSet<(usize, usize)> {
         &self.dirty_render_patches
     }
 
     /// Returns the current source revision for one water render patch.
-    pub(crate) fn render_patch_generation(&self, patch_x: usize, patch_z: usize) -> u64 {
+    pub fn render_patch_generation(&self, patch_x: usize, patch_z: usize) -> u64 {
         self.render_patch_generations
             .get(&(patch_x, patch_z))
             .copied()
@@ -292,12 +292,12 @@ impl WaterSystem {
     }
 
     /// Returns the current global water payload revision.
-    pub(crate) fn render_generation(&self) -> u64 {
+    pub fn render_generation(&self) -> u64 {
         self.render_generation_counter
     }
 
     /// Returns sorted dirty patch keys paired with their source revisions.
-    pub(crate) fn dirty_render_patch_states(&self) -> Vec<(usize, usize, u64)> {
+    pub fn dirty_render_patch_states(&self) -> Vec<(usize, usize, u64)> {
         let mut states = self
             .dirty_render_patches
             .iter()
@@ -314,7 +314,7 @@ impl WaterSystem {
     }
 
     /// Returns the owned sample bounds for one render patch, excluding its render border ring.
-    pub(crate) fn render_patch_owned_sample_bounds(
+    pub fn render_patch_owned_sample_bounds(
         &self,
         patch_x: usize,
         patch_z: usize,
@@ -323,7 +323,7 @@ impl WaterSystem {
     }
 
     /// Acknowledges one rendered patch only when the renderer consumed its current revision.
-    pub(crate) fn acknowledge_render_patch(
+    pub fn acknowledge_render_patch(
         &mut self,
         patch_x: usize,
         patch_z: usize,
@@ -336,7 +336,7 @@ impl WaterSystem {
     }
 
     /// Returns one visible-water render patch aligned to the terrain render grid.
-    pub(crate) fn visible_patch_snapshot(
+    pub fn visible_patch_snapshot(
         &self,
         patch_x: usize,
         patch_z: usize,
@@ -394,7 +394,7 @@ impl WaterSystem {
     }
 
     /// Returns debug-only authored depth statistics for one render patch.
-    pub(crate) fn patch_depth_stats(
+    pub fn patch_depth_stats(
         &self,
         patch_x: usize,
         patch_z: usize,
@@ -439,7 +439,7 @@ impl WaterSystem {
     }
 
     /// Returns the visible water depth along the world-edge perimeter loop.
-    pub(crate) fn border_loop_depths(&self) -> Vec<f32> {
+    pub fn border_loop_depths(&self) -> Vec<f32> {
         if self.width < 2 || self.height < 2 {
             return Vec::new();
         }
@@ -461,7 +461,7 @@ impl WaterSystem {
     }
 
     /// Converts one world-space position to the nearest in-bounds water cell.
-    pub(crate) fn world_to_grid_cell_clamped(&self, world_x: f32, world_z: f32) -> (usize, usize) {
+    pub fn world_to_grid_cell_clamped(&self, world_x: f32, world_z: f32) -> (usize, usize) {
         let (world_w, world_h) = self.world_size();
         let half_w = world_w * 0.5;
         let half_h = world_h * 0.5;
@@ -479,7 +479,7 @@ impl WaterSystem {
     /// Sampling uses a fixed quarter-cell lattice over the candidate footprint. Complexity is
     /// `O(ceil(length / step) * ceil(width / step))` with no allocation, where `step` is bounded
     /// to `0.5..=3.0 m`; the query exits on the first visible-water sample.
-    pub(crate) fn road_corridor_overlaps_visible_water(
+    pub fn road_corridor_overlaps_visible_water(
         &self,
         points: &[godot::prelude::Vector3],
         half_width_m: f32,
@@ -566,7 +566,7 @@ impl WaterSystem {
     }
 
     /// Bilinearly samples authored visible depth; returns zero outside the world.
-    pub(crate) fn visible_depth_world(&self, world_x: f32, world_z: f32) -> f32 {
+    pub fn visible_depth_world(&self, world_x: f32, world_z: f32) -> f32 {
         depth_at_world(
             [self.width, self.height],
             self.cell_size,
@@ -580,7 +580,7 @@ impl WaterSystem {
     /// over the wet corners of the sample cell holding it, `ground` giving a sample's terrain
     /// height by grid index (water.gdshader draws a shoreline cell whole at its wet samples'
     /// level). `None` where no corner is wet or the point lies outside the world. `O(1)`.
-    pub(crate) fn visible_surface_world(
+    pub fn visible_surface_world(
         &self,
         world_x: f32,
         world_z: f32,
@@ -608,13 +608,13 @@ impl WaterSystem {
 
     /// Whether visible authored water stands at a world XZ point: the corridor check's test
     /// ([`Self::road_corridor_overlaps_visible_water`]) at one point. `O(1)`.
-    pub(crate) fn visible_water_at(&self, world_x: f32, world_z: f32) -> bool {
+    pub fn visible_water_at(&self, world_x: f32, world_z: f32) -> bool {
         self.visible_depth_world(world_x, world_z) > WATER_DEBUG_VISIBLE_EPSILON
     }
 
     /// The authored visible depth alone, sharing its grid in `O(1)`: what a reader off the
     /// simulation lock samples (`RENDER-32-D`, the vegetation snapshot).
-    pub(crate) fn visible_depth(&self) -> VisibleDepth {
+    pub fn visible_depth(&self) -> VisibleDepth {
         VisibleDepth {
             width: self.width,
             height: self.height,
@@ -626,7 +626,7 @@ impl WaterSystem {
 
 /// The authored visible depth of a [`WaterSystem`], shared ([`WaterSystem::visible_depth`]).
 #[derive(Clone)]
-pub(crate) struct VisibleDepth {
+pub struct VisibleDepth {
     width: usize,
     height: usize,
     cell_size: f32,
@@ -635,7 +635,7 @@ pub(crate) struct VisibleDepth {
 
 impl VisibleDepth {
     /// [`WaterSystem::visible_depth_world`]: bilinear, zero outside the world.
-    pub(crate) fn at_world(&self, world_x: f32, world_z: f32) -> f32 {
+    pub fn at_world(&self, world_x: f32, world_z: f32) -> f32 {
         depth_at_world(
             [self.width, self.height],
             self.cell_size,

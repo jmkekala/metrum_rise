@@ -223,7 +223,7 @@ impl PedestrianReachability {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 crate::exact_hash_fields! {
     PedestrianReachability { groups, cyclic, outgoing, visited, visit, pending }
 }

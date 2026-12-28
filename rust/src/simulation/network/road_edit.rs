@@ -21,25 +21,28 @@ mod tests;
 mod tunnel;
 mod validation;
 
-pub(crate) use input::{
+pub use input::{
     PREVIEW_CLEARANCE_M, PreparedRoadInput, RoadProfile, prepare_road_input_for_tool,
 };
-pub(crate) use support::{DraftGround, RebuiltPieces, plan_road_edit};
-pub(crate) use tunnel::{ROAD_OVER_TUNNEL_M, tunnel_run_reaches_cover};
+pub use support::{DraftGround, plan_road_edit};
+pub(crate) use support::RebuiltPieces;
+pub use tunnel::tunnel_run_reaches_cover;
+pub(crate) use tunnel::ROAD_OVER_TUNNEL_M;
 pub(crate) use bridge::ROAD_UNDER_BRIDGE_M;
-pub(crate) use validation::{
+pub use validation::{
     JunctionPlace, MIN_CONTACT_ANGLE_DEG, PREVIEW_MIN_ENDPOINT_SEGMENT_M, RoadPreviewValidation,
-    StrokeMouth, built_stroke, stroke_end_mouth, validate_road_candidate_fast, validate_road_edit,
+    StrokeMouth, stroke_end_mouth, validate_road_candidate_fast, validate_road_edit,
 };
-#[cfg(test)]
-pub(crate) use validation::{EndContact, LeadIn};
-pub(crate) use validation::Growth;
+pub(crate) use validation::built_stroke;
+#[cfg(any(test, feature = "test-support"))]
+pub use validation::{EndContact, LeadIn};
+pub use validation::Growth;
 
 /// What a road plan reads of the land beside the roads (`ROAD-118` round JS3): whether a
 /// building fronts a stretch of a live road, which keeps a short stub from being removed. The
 /// live core and the road tool's view answer from the same parcels, so a preview and its commit
 /// plan alike.
-pub(crate) trait RoadFrontages {
+pub trait RoadFrontages {
     /// Whether an occupied parcel fronts live road `edge` of `graph` with its frontage meeting
     /// `stations_m`, physical metres from the road's start node.
     fn fronted(&self, graph: &RegionGraph, edge: usize, stations_m: [f32; 2]) -> bool;
@@ -47,7 +50,7 @@ pub(crate) trait RoadFrontages {
 
 /// Land with no buildings: a plan on a bare graph in tests, and the landing probe
 /// ([`stroke_end_mouth`]), which removes no stubs.
-pub(crate) struct NoFrontages;
+pub struct NoFrontages;
 
 impl RoadFrontages for NoFrontages {
     fn fronted(&self, _graph: &RegionGraph, _edge: usize, _stations_m: [f32; 2]) -> bool {
@@ -57,21 +60,21 @@ impl RoadFrontages for NoFrontages {
 
 /// Local dependency scope and timings from the shared junction/profile finalizer.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct FinalizedRoadGeometry {
+pub struct FinalizedRoadGeometry {
     /// Edges whose geometry or dependent lane data must be refreshed.
-    pub(crate) dirty_edges: HashSet<usize>,
+    pub dirty_edges: HashSet<usize>,
     /// Nodes used by the junction solve and clip rebuild.
-    pub(crate) affected_nodes: HashSet<u32>,
+    pub affected_nodes: HashSet<u32>,
     /// Time spent solving endpoint profile planes; zero when adopting a solved plan.
-    pub(crate) profile_us: u128,
+    pub profile_us: u128,
     /// Time spent rebuilding clips; zero when adopting a solved plan.
-    pub(crate) clips_us: u128,
+    pub clips_us: u128,
     /// Nodes an adopted plan merged into another (a dissolved joint, `ROAD-118` round JS2):
     /// holes no road ends at any more, so the lane rebuild of the dirty edges does not reach
     /// them and the commit retires their connection lanes, as a load has none (`ROAD-125`).
-    pub(crate) merged_nodes: Vec<u32>,
+    pub merged_nodes: Vec<u32>,
     /// Live edges descended from the new stroke, excluding splits of resident roads.
-    pub(crate) stroke_edges: Vec<usize>,
+    pub stroke_edges: Vec<usize>,
 }
 
 /// Ordered split provenance and pre-finalization lengths used by dependent-record migration.
@@ -119,7 +122,7 @@ struct PlannedEdge {
 ///
 /// Source/roadbed generations are checked by RoadEditPlan before adoption. Existing runtime
 /// metadata remains live; only topology, profiles and clip ownership are installed from this plan.
-pub(crate) struct RoadTopologyPlan {
+pub struct RoadTopologyPlan {
     nodes: Vec<PlannedNode>,
     edges: Vec<PlannedEdge>,
     splits: Vec<PlannedRoadSplit>,
@@ -271,7 +274,7 @@ impl RoadTopologyPlan {
 
     /// Whether the plan joins or removes roads beyond the stroke: a dissolved joint (`ROAD-118`
     /// round JS2) or a removed stub (round JS3). O(1).
-    pub(crate) fn dissolves_joints(&self) -> bool {
+    pub fn dissolves_joints(&self) -> bool {
         !self.dissolves.is_empty() || !self.stubs.is_empty()
     }
 
@@ -321,7 +324,7 @@ impl RoadTopologyPlan {
     }
 
     /// Returns the bounded source records required by the existing undo journal.
-    pub(crate) fn source_topology_ids(&self) -> (HashSet<usize>, HashSet<u32>) {
+    pub fn source_topology_ids(&self) -> (HashSet<usize>, HashSet<u32>) {
         (
             self.edges.iter().filter_map(|edge| edge.source).collect(),
             self.nodes.iter().filter_map(|node| node.source).collect(),
@@ -330,7 +333,7 @@ impl RoadTopologyPlan {
 
     /// Checks mapped source identities before any authoritative mutation; revisions are checked
     /// by the owning RoadEditPlan. Dynamic congestion is intentionally not a geometry dependency.
-    pub(crate) fn source_identities_match(&self, graph: &RegionGraph) -> bool {
+    pub fn source_identities_match(&self, graph: &RegionGraph) -> bool {
         self.nodes
             .iter()
             .filter_map(|node| node.source)
@@ -347,7 +350,7 @@ impl TransitNetwork {
     /// Solves the same local junction/profile/clip scope for preview and unplanned commits; the
     /// blends keep within the source band of `terrain`
     /// ([`RegionGraph::finalize_junction_endpoint_profiles`]).
-    pub(crate) fn finalize_road_geometry(
+    pub fn finalize_road_geometry(
         &mut self,
         graph: &mut RegionGraph,
         terrain: Option<&TerrainSystem>,
@@ -376,7 +379,7 @@ impl TransitNetwork {
     /// Work is O(local profile points + sum(local degree * log(degree))
     /// + changed edges * log(resident edges)),
     ///   plus the existing split-dependent migration cost. No full graph scan/copy is introduced.
-    pub(crate) fn adopt_road_topology_plan(
+    pub fn adopt_road_topology_plan(
         &mut self,
         graph: &mut RegionGraph,
         plan: &RoadTopologyPlan,
@@ -478,9 +481,9 @@ impl RoadTopologyPlan {
 }
 
 /// Where a plan's records went in a graph, and what the edit dirtied there.
-pub(crate) struct AppliedRoadTopology {
+pub struct AppliedRoadTopology {
     /// Live ids of only the new stroke's descendants.
-    pub(crate) stroke_edges: Vec<usize>,
+    pub stroke_edges: Vec<usize>,
     // Live id of each local node and edge.
     node_ids: Vec<u32>,
     edge_ids: Vec<usize>,
@@ -494,17 +497,17 @@ pub(crate) struct AppliedRoadTopology {
     pub(crate) cch_chunks: Vec<(i32, i32)>,
     /// The canonical nodes at the stroke's first and last point, in live ids (the preview's
     /// junction outline, `ROAD-118` round JS5b).
-    pub(crate) stroke_ends: [u32; 2],
+    pub stroke_ends: [u32; 2],
     /// The canonical nodes where road ends the stroke passes grew onto it, in live ids, in the
     /// order grown (the preview's junction outline, `ROAD-118` round JS5d). Empty, unallocated,
     /// when the edit grows no passed road end.
-    pub(crate) passes: Vec<u32>,
+    pub passes: Vec<u32>,
 }
 
 impl AppliedRoadTopology {
     /// Marks the pieces the edit rebuilds: its changed edges, the solved nodes and the merged
     /// nodes, whose pieces drop. The commit and the preview mark through this one function.
-    pub(crate) fn mark_pieces(&self, roadbed: &mut RoadbedSystem) {
+    pub fn mark_pieces(&self, roadbed: &mut RoadbedSystem) {
         for &edge_idx in &self.dirty_edges {
             roadbed.mark_edge_dirty(edge_idx);
         }
@@ -520,7 +523,7 @@ impl RoadTopologyPlan {
     /// with the same records and dirty the same pieces. Runtime fields of replaced edges stay the
     /// graph's own. `None`, with nothing changed, when a source record no longer exists.
     /// O(local profile points + sum(local degree * log(degree)) + changed edges * log(edges)).
-    pub(crate) fn apply_to_graph(&self, graph: &mut RegionGraph) -> Option<AppliedRoadTopology> {
+    pub fn apply_to_graph(&self, graph: &mut RegionGraph) -> Option<AppliedRoadTopology> {
         if !self.source_identities_match(graph) {
             return None;
         }

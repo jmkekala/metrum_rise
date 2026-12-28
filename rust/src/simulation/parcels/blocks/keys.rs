@@ -17,7 +17,7 @@ pub(super) fn anchor(tag: u64, a: u64, b: u64) -> u64 {
 /// What a side does at the place a key names, in the direction of the counter-clockwise
 /// outline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Role {
+pub enum Role {
     /// A side starts here.
     Start = 0,
     /// A side ends here.

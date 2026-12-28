@@ -219,7 +219,7 @@ impl Contest {
 /// Retained scratch indexed by node and approach. Only occupied approaches
 /// take part, and independent junctions run on the simulation pool.
 #[derive(Default)]
-pub(crate) struct Junctions {
+pub struct Junctions {
     by_node: Vec<usize>,
     // The contest and the place in it of each approach lane's head.
     slots: Vec<[u32; 2]>,
@@ -262,7 +262,7 @@ impl Junctions {
     }
 
     /// Whether the head goes on without regard to crossing vehicles.
-    pub(crate) fn presses(&self, from: usize, car: usize) -> bool {
+    pub fn presses(&self, from: usize, car: usize) -> bool {
         self.bid(from, car).is_some_and(|bid| bid.presses)
     }
 

@@ -303,7 +303,7 @@ pub(crate) fn exposure_dense(inputs: &ExposureInputs<'_>) -> Vec<u8> {
 
 /// Rebuilds the map's exposure from the current source terrain, baseline water and classes.
 /// O(samples x 50), parallel.
-pub(crate) fn rebuild_all(
+pub fn rebuild_all(
     map: &mut BiomeMap,
     terrain: &TerrainSystem,
     water: &WaterSystem,
@@ -332,7 +332,7 @@ pub(crate) fn rebuild_all(
 /// `z0..=z1` reached, from the current terrain, water and classes, and returns the world
 /// rectangle `[min_x, min_z, max_x, max_z]` of samples it wrote, or `None` when none changed.
 /// O(window samples x 50), no work outside the window.
-pub(crate) fn rebuild_around(
+pub fn rebuild_around(
     map: &mut BiomeMap,
     terrain: &TerrainSystem,
     water: &WaterSystem,

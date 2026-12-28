@@ -8,9 +8,9 @@
 
 /// One counted unit of simulation work. Rows are summed over every call of their pass.
 // Some counters are recorded only by test-only search traces.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Work {
+pub enum Work {
     /// Successful building insertions, for hourly fixture churn coverage.
     BuildingsPlaced,
     /// Successful building removals, including deserted-building cleanup.
@@ -156,30 +156,30 @@ pub(crate) enum Work {
 }
 
 /// Number of [`Work`] counters.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const WORK_COUNT: usize = Work::HousingNeedBoundHits as usize + 1;
+#[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
+pub const WORK_COUNT: usize = Work::HousingNeedBoundHits as usize + 1;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static COUNTS: [std::sync::atomic::AtomicU64; WORK_COUNT] =
     [const { std::sync::atomic::AtomicU64::new(0) }; WORK_COUNT];
 // The same counters, added only while the clock processes an hour's second half: the funding
 // census's window (`SIM-02-I`).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static WINDOW_COUNTS: [std::sync::atomic::AtomicU64; WORK_COUNT] =
     [const { std::sync::atomic::AtomicU64::new(0) }; WORK_COUNT];
 
 // Departures of the burst kinds by the absolute minute the clock was processing, so the burst
 // envelope counts each in its own minute rather than the frame that ran it (`SIM-02-E`).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static CLOCK_MINUTE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static LOG_DEPARTURES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static DEPARTURES: std::sync::Mutex<Vec<(Work, u64)>> = std::sync::Mutex::new(Vec::new());
 
 /// Adds `amount` to one counter. Test builds only; otherwise compiled out.
-#[cfg(test)]
-pub(crate) fn add(work: Work, amount: u64) {
+#[cfg(any(test, feature = "test-support"))]
+pub fn add(work: Work, amount: u64) {
     COUNTS[work as usize].fetch_add(amount, std::sync::atomic::Ordering::Relaxed);
     if CLOCK_MINUTE.load(std::sync::atomic::Ordering::Relaxed) % 60 >= 30 {
         WINDOW_COUNTS[work as usize].fetch_add(amount, std::sync::atomic::Ordering::Relaxed);
@@ -198,23 +198,23 @@ pub(crate) fn add(work: Work, amount: u64) {
 }
 
 /// Adds `amount` to one counter. Test builds only; otherwise compiled out.
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 #[inline(always)]
-pub(crate) fn add(_work: Work, _amount: u64) {}
+pub fn add(_work: Work, _amount: u64) {}
 
 /// Records the absolute minute the simulation clock is processing. Test builds only.
-#[cfg(test)]
-pub(crate) fn set_clock_minute(minute: u64) {
+#[cfg(any(test, feature = "test-support"))]
+pub fn set_clock_minute(minute: u64) {
     CLOCK_MINUTE.store(minute, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Records the absolute minute the simulation clock is processing. Test builds only.
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 #[inline(always)]
-pub(crate) fn set_clock_minute(_minute: u64) {}
+pub fn set_clock_minute(_minute: u64) {}
 
 // Whether test builds run the operational hour's whole-city consistency checks (`SIM-02-K`).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static CITY_CHECKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Switches the operational hour's test-build consistency checks: the freight reservations
@@ -222,45 +222,45 @@ static CITY_CHECKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// census's input supply. Ordinary tests keep them; the serialized timing runners
 /// (`PERF-01`, `PERF-07`, the `ROAD-68-G` commit breakdown) switch them off, so test-only work
 /// stays out of the timed frames.
-#[cfg(test)]
-pub(crate) fn set_city_checks(enabled: bool) {
+#[cfg(any(test, feature = "test-support"))]
+pub fn set_city_checks(enabled: bool) {
     CITY_CHECKS.store(enabled, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Whether the operational hour's test-build consistency checks run ([`set_city_checks`]).
-#[cfg(test)]
-pub(crate) fn city_checks() -> bool {
+#[cfg(any(test, feature = "test-support"))]
+pub fn city_checks() -> bool {
     CITY_CHECKS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Starts or stops logging departures with their minute, for one burst-envelope run.
-#[cfg(test)]
-pub(crate) fn log_departures(enabled: bool) {
+#[cfg(any(test, feature = "test-support"))]
+pub fn log_departures(enabled: bool) {
     LOG_DEPARTURES.store(enabled, std::sync::atomic::Ordering::Relaxed);
     DEPARTURES.lock().unwrap().clear();
 }
 
 /// Departures logged since the last call, each with the minute it left in.
-#[cfg(test)]
-pub(crate) fn take_departures() -> Vec<(Work, u64)> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn take_departures() -> Vec<(Work, u64)> {
     std::mem::take(&mut DEPARTURES.lock().unwrap())
 }
 
 /// Cumulative counter values, for subtraction across a measured interval.
-#[cfg(test)]
-pub(crate) fn snapshot() -> [u64; WORK_COUNT] {
+#[cfg(any(test, feature = "test-support"))]
+pub fn snapshot() -> [u64; WORK_COUNT] {
     std::array::from_fn(|index| COUNTS[index].load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// Cumulative counter values added during hours' second halves.
-#[cfg(test)]
-pub(crate) fn window_snapshot() -> [u64; WORK_COUNT] {
+#[cfg(any(test, feature = "test-support"))]
+pub fn window_snapshot() -> [u64; WORK_COUNT] {
     std::array::from_fn(|index| WINDOW_COUNTS[index].load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// Stable report names, in counter order.
-#[cfg(test)]
-pub(crate) const WORK_NAMES: [&str; WORK_COUNT] = [
+#[cfg(any(test, feature = "test-support"))]
+pub const WORK_NAMES: [&str; WORK_COUNT] = [
     "buildings_placed",
     "buildings_removed",
     "planning_passes",
@@ -328,7 +328,7 @@ pub(crate) const WORK_NAMES: [&str; WORK_COUNT] = [
 /// Hashes a value's `Debug` rendering without building the string. Exact state comparison for
 /// the tests and the agent tool (`SIM-02`'s day fingerprint): float rendering round-trips, so
 /// equal hashes follow equal bits. Never on a simulation path.
-pub(crate) fn debug_hash(value: &(impl std::fmt::Debug + ?Sized)) -> u64 {
+pub fn debug_hash(value: &(impl std::fmt::Debug + ?Sized)) -> u64 {
     use std::hash::Hasher;
     struct Sink(std::collections::hash_map::DefaultHasher);
     impl std::fmt::Write for Sink {
@@ -343,7 +343,7 @@ pub(crate) fn debug_hash(value: &(impl std::fmt::Debug + ?Sized)) -> u64 {
 }
 
 /// Named per-field [`exact_hash`]es, so a failed comparison names the differing field.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[macro_export]
 macro_rules! exact_fingerprint {
     ($($name:literal => $value:expr),* $(,)?) => {
@@ -352,8 +352,8 @@ macro_rules! exact_fingerprint {
 }
 
 /// Inclusive phase attribution. Nested phases deliberately overlap; do not sum their totals.
-#[cfg(test)]
-pub(crate) mod phases {
+#[cfg(any(test, feature = "test-support"))]
+pub mod phases {
     use super::{WORK_COUNT, WORK_NAMES, snapshot};
     use std::sync::{
         Mutex,
@@ -366,14 +366,14 @@ pub(crate) mod phases {
     static TOTALS: Mutex<Vec<PhaseTotal>> = Mutex::new(Vec::new());
 
     /// Adds this invocation's inclusive time and work when the scope ends.
-    pub(crate) struct Guard {
+    pub struct Guard {
         name: &'static str,
         start: Instant,
         counts: [u64; WORK_COUNT],
     }
 
     /// Opens a measured scope only while the serialized contract runner is active.
-    pub(crate) fn enter(name: &'static str) -> Option<Guard> {
+    pub fn enter(name: &'static str) -> Option<Guard> {
         ENABLED.load(Ordering::Relaxed).then(|| Guard {
             name,
             start: Instant::now(),
@@ -403,13 +403,13 @@ pub(crate) mod phases {
     }
 
     /// Starts an empty phase report. Only serial ignored contract tests call this.
-    pub(crate) fn begin() {
+    pub fn begin() {
         TOTALS.lock().unwrap().clear();
         ENABLED.store(true, Ordering::Relaxed);
     }
 
     /// Stops attribution and returns named inclusive times and counter deltas.
-    pub(crate) fn finish() -> serde_json::Value {
+    pub fn finish() -> serde_json::Value {
         ENABLED.store(false, Ordering::Relaxed);
         let totals = TOTALS.lock().unwrap();
         serde_json::Value::Object(
@@ -436,18 +436,18 @@ pub(crate) mod phases {
 /// go by their bits, so equal hashes follow equal bits as with [`debug_hash`], without its
 /// float-to-text conversion per value. Lengths and `Option` tags are hashed, so a moved value
 /// changes the hash as its moved `Debug` text did.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) trait ExactHash {
     /// Feeds this value's contents to `state` in `Debug` order.
     fn exact_hash(&self, state: &mut ExactHasher);
 }
 
 /// Fixed-seed foldhash: deterministic across processes, unlike `RandomState`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) type ExactHasher = foldhash::quality::FoldHasher<'static>;
 
 /// One value's [`ExactHash`] under a fixed seed.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn exact_hash(value: &(impl ExactHash + ?Sized)) -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut state = foldhash::quality::FixedState::with_seed(0).build_hasher();
@@ -457,7 +457,7 @@ pub(crate) fn exact_hash(value: &(impl ExactHash + ?Sized)) -> u64 {
 
 /// Implements [`ExactHash`] for a struct from its fields, in declaration order. The pattern
 /// names every field, so a field added to the struct and not listed here fails to compile.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[macro_export]
 macro_rules! exact_hash_fields {
     ($($ty:ident { $($field:ident),* $(,)? })*) => {$(
@@ -470,7 +470,7 @@ macro_rules! exact_hash_fields {
     )*};
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 mod exact_hash_impls {
     use super::{ExactHash, ExactHasher};
     use std::hash::Hasher;

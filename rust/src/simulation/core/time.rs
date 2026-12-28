@@ -6,10 +6,10 @@ use super::scheduler::{SLOTS_PER_MINUTE, absolute_slot};
 use crate::simulation::economy::definitions::load_runtime_economy_tuning;
 
 /// Operational minutes in one day, independent of the authored real-time day duration.
-pub(crate) const MINUTES_PER_DAY: u16 = 24 * 60;
+pub const MINUTES_PER_DAY: u16 = 24 * 60;
 
 /// Supported UI speed steps; the final entry also bounds live and saved speed multipliers.
-pub(crate) const SIMULATION_SPEED_STEPS: [f32; 8] = [0.0, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
+pub const SIMULATION_SPEED_STEPS: [f32; 8] = [0.0, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
 
 const DEFAULT_SECONDS_PER_DAY: f64 = 24.0 * 60.0;
 
@@ -20,7 +20,7 @@ const DEFAULT_SECONDS_PER_DAY: f64 = 24.0 * 60.0;
 const START_MINUTE_OF_DAY: u16 = 7 * 60 + 30;
 
 /// Validates a speed request and preserves negative-to-pause input handling.
-pub(crate) fn validated_simulation_speed(speed: f32) -> Option<f32> {
+pub fn validated_simulation_speed(speed: f32) -> Option<f32> {
     (speed.is_finite() && speed <= SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1])
         .then(|| speed.max(0.0))
 }
@@ -62,7 +62,7 @@ impl TimeAdvance {
     }
 
     /// The absolute slots this advancement crossed, in order.
-    pub(crate) fn crossed_slots(&self) -> std::ops::RangeInclusive<u64> {
+    pub fn crossed_slots(&self) -> std::ops::RangeInclusive<u64> {
         self.start_slot + 1..=self.end_slot
     }
 
@@ -178,14 +178,14 @@ impl TimeSystem {
     }
 
     /// Absolute slot in progress, counted from day 1, 00:00. Its start has been processed.
-    pub(crate) fn absolute_slot(&self) -> u64 {
+    pub fn absolute_slot(&self) -> u64 {
         absolute_slot(self.day_index, self.minute_of_day, self.slot_in_minute())
     }
 
     /// Sets the clock to the middle of absolute slot `slot`, as if frames had just run it
     /// (tests that step slots without frames).
-    #[cfg(test)]
-    pub(crate) fn set_absolute_slot_for_test(&mut self, slot: u64) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_absolute_slot_for_test(&mut self, slot: u64) {
         use super::scheduler::{SLOTS_PER_DAY, day_of_slot};
         self.day_index = day_of_slot(slot);
         self.minute_of_day = ((slot % SLOTS_PER_DAY) / SLOTS_PER_MINUTE) as u16;

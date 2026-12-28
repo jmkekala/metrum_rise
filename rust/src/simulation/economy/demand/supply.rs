@@ -35,8 +35,8 @@ use rayon::prelude::*;
 
 mod buyers;
 mod doors;
-pub(crate) mod parcel_owners;
-pub(crate) use parcel_owners::SavedParcelOwners;
+pub mod parcel_owners;
+pub use parcel_owners::SavedParcelOwners;
 mod replacements;
 mod site_rows;
 mod storage;
@@ -251,7 +251,7 @@ pub(super) struct ProjectReservations {
     // without their layout, which the next part lays out (`SIM-02-K`). Cleared by it.
     pub(super) supplier_rows_only: bool,
     // Pass starts that kept the previous rows, for tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) kept_row_starts: usize,
 }
 
@@ -278,8 +278,8 @@ struct KeptPassRows {
 }
 
 /// Prepared project proof: workers, financing headroom bits and input receipts.
-#[cfg(test)]
-pub(crate) type ProjectProof = (u32, [u64; 2], Vec<(u16, Option<usize>, u64, u32, u32)>);
+#[cfg(any(test, feature = "test-support"))]
+pub type ProjectProof = (u32, [u64; 2], Vec<(u16, Option<usize>, u64, u32, u32)>);
 
 impl ProjectReservations {
     /// The constructing buildings the pass's project market replayed, in building order: every
@@ -289,7 +289,7 @@ impl ProjectReservations {
     }
 
     /// Finds an unplaced operation using the fixed owner namespace retained across appends.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn project_operation(&self, parcel: LandId) -> Option<FundedOperation> {
         let owner = self.project_owner_for_test(parcel)?;
         self.operations.get(owner).copied().flatten()
@@ -298,7 +298,7 @@ impl ProjectReservations {
     /// The owner row of the project on `parcel`, as the epoch's `SiteSupply::project_owner`
     /// numbers it: free land of the parcel system by its key's slot after the live buildings
     /// (round G2); `None` for land with no owner row.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn project_owner_for_test(&self, parcel: LandId) -> Option<usize> {
         use crate::simulation::buildings::allocator::LandKind;
         match parcel.kind() {
@@ -309,7 +309,7 @@ impl ProjectReservations {
 
     /// Prepared project proof for exact reload comparisons: workers, financing headroom bits
     /// and each recorded input source/quantity/price receipt, in receipt order.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn project_proof_for_test(
         &self,
         book: &RecurringSupply,
@@ -509,7 +509,7 @@ impl ProjectReservations {
         self.touched_live.clear();
         match changed {
             Some(kept) => {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 {
                     self.kept_row_starts += 1;
                 }
@@ -543,14 +543,14 @@ impl ProjectReservations {
             entrances: allocator.entrance_ref_revision(),
             live,
         });
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if crate::debug::work::city_checks() {
             self.assert_rows_current(&operation_row, allocator, catalog, tuning, minute);
         }
     }
 
     // Test builds: the kept rows equal a full recomputation, bit for bit.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn assert_rows_current(
         &self,
         operation_row: &(impl Fn(usize) -> Option<FundedOperation> + Sync),
@@ -1812,7 +1812,7 @@ impl ProjectSupply for SiteSupply<'_> {
                 (Some(entrance), Some(access))
             });
         // Test builds: the kept door and access equal a fresh derivation.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if crate::debug::work::city_checks() {
             let fresh = self.allocator.demand_site_entrance(
                 parcel,
@@ -1919,7 +1919,7 @@ impl ProjectSupply for SiteSupply<'_> {
 
 // Isolated selection tests inject a tariff without constructing an entire freight world.
 // Runtime callers always use SiteSupply and its finite transaction book.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl<F: FnMut(LandId, &str) -> Option<f32>> ProjectSupply for F {
     fn begin(&mut self, parcel: LandId, asset: &str) -> Option<f32> {
         self(parcel, asset)
@@ -1960,7 +1960,7 @@ fn par_collect_rows<T: Send>(owners: usize, fill: impl Fn(usize, &mut Vec<T>) + 
 }
 
 // Every field of an operation row, as bits, for test builds' kept-row checks.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn operation_bits(operation: &FundedOperation) -> [u64; 12] {
     let prices = operation.prices;
     [
@@ -1980,7 +1980,7 @@ fn operation_bits(operation: &FundedOperation) -> [u64; 12] {
 }
 
 // Whether two site rows are equal, floats by bits, for test builds' kept-row checks.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn site_matches(left: Option<&OperationSite>, right: Option<&OperationSite>) -> bool {
     match (left, right) {
         (None, None) => true,

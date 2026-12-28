@@ -17,13 +17,10 @@
 
 use godot::prelude::*;
 
-pub mod assets;
-pub mod config;
-pub mod debug;
 pub mod nodes;
-pub mod simulation;
-mod thread_pools;
-mod utils;
+
+pub use metrum_rise_sim::{assets, config, debug, simulation};
+pub(crate) use metrum_rise_sim::{debug_log, thread_pools, traffic_log, utils};
 
 struct MetrumRiseExtension;
 

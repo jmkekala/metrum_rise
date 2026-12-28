@@ -11,7 +11,7 @@ use crate::assets::test_pack::{DOORS_PACK, TEST_PACK, doors_entries, test_pack_m
 use std::path::PathBuf;
 
 fn mods() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/tests/mods")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../godot/tests/mods")
 }
 
 // The editor document of a manifest whose parts carry their imported bounds, and those bounds

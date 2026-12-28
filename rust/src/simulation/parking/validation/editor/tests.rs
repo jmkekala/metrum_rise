@@ -357,7 +357,7 @@ fn fixture_pack_folders() -> std::collections::BTreeSet<String> {
 #[test]
 fn every_shown_route_pins_as_its_own_and_back_to_automatic_restores_it() {
     use std::path::Path;
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../godot");
     let (mut pinned, mut authored) = (0, 0);
     for pack in fixture_pack_folders() {
         let mut stack = vec![root.join("..").join(pack)];

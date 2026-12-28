@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 /// Current private-car itinerary leg. Only the last pedestrian leg enters a building.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum ParkingTripPhase {
+pub enum ParkingTripPhase {
     /// No car-backed trip; the vehicle field still records household access.
     #[default]
     None,
@@ -48,31 +48,42 @@ pub(crate) enum ParkingTripPhase {
 /// shipment's check takes it as arrived (`PARK-36`), so that every delivery at a building without
 /// a dock is seen. The check that comes earlier is put off to the minute the floor ends; the
 /// stand's start is the truck's saved `journey_start_time`, so nothing new is saved.
-pub(crate) const KERB_STAND_FLOOR_MINUTES: f64 = 2.0;
+pub const KERB_STAND_FLOOR_MINUTES: f64 = 2.0;
 
 /// Persistent per-agent itinerary, stored as one column in the agent SoA.
 /// O(1) leg state, with no separate route vectors; ordinary movement remains O(1) per agent.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct ParkingTrip {
+    /// The car of the trip, or the household's car between trips.
     #[serde(with = "saved_handle")]
-    pub(crate) vehicle: Handle<Vehicle>,
+    pub vehicle: Handle<Vehicle>,
     /// Saved node budget prepared by an explicit event; independent of allocator spare capacity.
     /// A `u32` so that [`Self::joined_from_left`] fits the row (`PARK-41`); saved as the same
     /// number.
-    pub(crate) route_capacity: u32,
-    pub(crate) retry_pending: bool,
-    pub(crate) arrival_ownership: bool,
-    pub(crate) delivery_only: bool,
-    pub(crate) replan_needed: bool,
+    pub route_capacity: u32,
+    /// Whether the next leg failed and waits for its next try.
+    pub retry_pending: bool,
+    /// Whether the car a newcomer brings has been decided, so that it is drawn once.
+    pub arrival_ownership: bool,
+    /// Whether the trip only brings a car to its place, with nobody to walk on from there.
+    pub delivery_only: bool,
+    /// Whether the leg in hand lost its road or place and must be planned again.
+    pub replan_needed: bool,
+    /// The place a walk began at when the agent left a car there; none when it began at a door.
     #[serde(with = "saved_handle")]
-    pub(crate) walk_origin: Handle<Place>,
+    pub walk_origin: Handle<Place>,
+    /// The place the car starts from.
     #[serde(with = "saved_handle")]
-    pub(crate) source: Handle<Place>,
+    pub source: Handle<Place>,
+    /// The place kept for the car.
     #[serde(with = "saved_handle")]
-    pub(crate) destination: Handle<Place>,
-    pub(crate) target: u64,
-    pub(crate) phase: ParkingTripPhase,
-    pub(crate) ready: bool,
+    pub destination: Handle<Place>,
+    /// Handle bits of the building the trip leads to.
+    pub target: u64,
+    /// The leg the agent is on.
+    pub phase: ParkingTripPhase,
+    /// Whether the leg is finished and the next may start.
+    pub ready: bool,
     /// A freight carrier's yard trip (`PARK-20`). With phase `None`, `PullIn`, `AtDock`,
     /// `ToKerb` or `AtKerb`: into the yard of building `target`, its plan ending at that
     /// building's freight gate, or at its kerb stop while it waits for a dock (`PARK-36`). With
@@ -84,7 +95,7 @@ pub struct ParkingTrip {
     /// (the access flags byte has no free bit), and is not written when false, so a city without
     /// docks saves the rows it saved before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) freight_gate: bool,
+    pub freight_gate: bool,
     /// A drop-off (`PARK-34`): the agent drives a car that is no car of the store, bringing a
     /// moving-in household that has no car to park at home. On `Drive` and `PullIn` the carrier
     /// drives it to its stop: place `destination`, or with none the kerb stop at the door of
@@ -94,7 +105,7 @@ pub struct ParkingTrip {
     /// walk from the stop. Holds no custody and no place. Lives in the row's padding and is not
     /// written when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) drop_off: bool,
+    pub drop_off: bool,
     /// A freight carrier's access lay on the left of its lane's travel where it joined that lane
     /// (`PARK-41`): across the road (`PARK-32`), or at the left kerb of a one-way road. Written
     /// when it reaches its lane point, from the access's road side and the lane's direction, and
@@ -102,13 +113,13 @@ pub struct ParkingTrip {
     /// gate turn (`PARK-31`) reads it to arc from that side. Nothing in the simulation reads it.
     /// Lives in the row's padding and is not written when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) joined_from_left: bool,
+    pub joined_from_left: bool,
     /// A freight carrier joined its lane from a building's pull-over (`ECON-82`), by a swing drawn
     /// as it is driven: no gate turn is drawn on the lane after it. Written at every join, kept on
     /// the lane like [`Self::joined_from_left`]. Nothing in the simulation reads it. Lives in the
     /// row's padding and is not written when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) joined_from_pull_over: bool,
+    pub joined_from_pull_over: bool,
 }
 
 // Every agent's row is in the movement pass's working set: growth here costs each tick.
@@ -174,7 +185,7 @@ impl ParkingTrip {
 
     /// Reconstructs derived route storage after a saved/cloned record is restored.
     /// O(prepared nodes) allocation at load/undo only; no work when capacity is sufficient.
-    pub(crate) fn prepare_route_buffer(&self, route: &mut Vec<u32>) {
+    pub fn prepare_route_buffer(&self, route: &mut Vec<u32>) {
         let budget = self.route_capacity as usize;
         if route.capacity() < budget {
             route.reserve(budget - route.len());
@@ -192,7 +203,7 @@ impl ParkingSystem {
     /// Assigns ownership once from the saved seed and stable household identity. Density is
     /// the zoning registry's classification of `Building::zone_profile_runtime_id`.
     /// O(1) decision; insertion is a household lifecycle boundary and may allocate.
-    pub(crate) fn assign_household(
+    pub fn assign_household(
         &mut self,
         owner: u64,
         density: crate::simulation::zoning::profiles::ZoneDensity,
@@ -247,7 +258,7 @@ impl ParkingSystem {
 
     /// Transfers an arrival's original car/zero-car decision into its materialized household.
     /// O(1), lifecycle allocation only. The car retains pose, reservation, model and colour.
-    pub(crate) fn adopt_arrival_car(&mut self, owner: u64, car: Handle<Vehicle>) {
+    pub fn adopt_arrival_car(&mut self, owner: u64, car: Handle<Vehicle>) {
         self.owners.insert(owner, car);
         if let Some(v) = self.vehicle_handles.resolve(car) {
             self.vehicles.owner[v] = owner;
@@ -305,17 +316,17 @@ impl ParkingSystem {
 
     /// The household a live car belongs to, as its handle's bits; `u64::MAX` for one still on
     /// its way in. O(1).
-    pub(crate) fn vehicle_owner(&self, car: Handle<Vehicle>) -> Option<u64> {
+    pub fn vehicle_owner(&self, car: Handle<Vehicle>) -> Option<u64> {
         self.vehicle_handles.resolve(car).map(|v| self.vehicles.owner[v])
     }
 
     /// O(1), allocation-free lookup of the persistent household car.
-    pub(crate) fn household_car(&self, owner: u64) -> Handle<Vehicle> {
+    pub fn household_car(&self, owner: u64) -> Handle<Vehicle> {
         self.owners.get(&owner).copied().unwrap_or(Handle::NONE)
     }
 
     /// O(1), allocation-free eligibility; custody belongs to one stable agent throughout an outing.
-    pub(crate) fn available_to(&self, car: Handle<Vehicle>, borrower: AgentHandle) -> bool {
+    pub fn available_to(&self, car: Handle<Vehicle>, borrower: AgentHandle) -> bool {
         self.vehicle_handles.resolve(car).is_some_and(|v| {
             !self.vehicles.place[v].is_none()
                 && !self.vehicles.moving[v]
@@ -325,7 +336,7 @@ impl ParkingSystem {
     }
 
     /// Atomically borrows and reserves at actual departure. O(1), allocation-free.
-    pub(crate) fn reserve_trip(
+    pub fn reserve_trip(
         &mut self,
         car: Handle<Vehicle>,
         borrower: AgentHandle,
@@ -341,7 +352,7 @@ impl ParkingSystem {
 
     /// O(1), marks the same publication's parked/moving ownership switch. Occupancy remains
     /// until the pull-out clears the bay; dirty chunks and moving snapshots use this state.
-    pub(crate) fn set_moving(&mut self, car: Handle<Vehicle>, moving: bool) {
+    pub fn set_moving(&mut self, car: Handle<Vehicle>, moving: bool) {
         let Some(v) = self.vehicle_handles.resolve(car) else {
             return;
         };
@@ -358,7 +369,7 @@ impl ParkingSystem {
     }
 
     /// Household lifecycle deletion; O(local off-map waiting cars) plus local wake events.
-    pub(crate) fn remove_household_car(&mut self, owner: u64) {
+    pub fn remove_household_car(&mut self, owner: u64) {
         let Some(car) = self.owners.remove(&owner) else {
             return;
         };
@@ -436,7 +447,7 @@ mod saved_handle {
 impl ParkingSystem {
     /// Registers a new car off-map and queues supply, O(log W), lifecycle boundary only.
     /// Cars enter the city through scheduled driven arrivals, including after save/load.
-    pub(crate) fn park_new_car(&mut self, car: Handle<Vehicle>, home: u64) {
+    pub fn park_new_car(&mut self, car: Handle<Vehicle>, home: u64) {
         let Some(v) = self.vehicle_handles.resolve(car) else {
             return;
         };
@@ -458,7 +469,7 @@ impl ParkingSystem {
 
     /// Explicit fixture genesis only: places a car without simulating its historical arrival.
     /// O(k + log W); ordinary household publication never calls this helper.
-    pub(crate) fn seed_fixture_car(&mut self, car: Handle<Vehicle>, home: u64) {
+    pub fn seed_fixture_car(&mut self, car: Handle<Vehicle>, home: u64) {
         if let Some(candidate) = self.first_free_candidate(home) {
             self.tow_stored_car(car, candidate.place);
         }
@@ -467,7 +478,7 @@ impl ParkingSystem {
 
 impl ParkingSystem {
     /// O(1) curb lookup, shared by exact pedestrian detach and the validated lot maneuver.
-    pub(crate) fn place_curb(&self, place: Handle<Place>) -> Option<godot::prelude::Vector2> {
+    pub fn place_curb(&self, place: Handle<Place>) -> Option<godot::prelude::Vector2> {
         let p = self.place_handles.resolve(place)?;
         // On a turning circle's rim the way starts at the disc's centre (`ROAD-149`).
         if self.places.access[p].on_rim() {
@@ -478,13 +489,13 @@ impl ParkingSystem {
     }
 
     /// Whether `place` is reached over a turning circle's open disc (`ROAD-149`). O(1).
-    pub(crate) fn place_on_rim(&self, place: Handle<Place>) -> bool {
+    pub fn place_on_rim(&self, place: Handle<Place>) -> bool {
         (self.place_handles.resolve(place)).is_some_and(|p| self.places.access[p].on_rim())
     }
 
     /// O(1) phase endpoint selection plus the host's existing frontage projection; a freight
     /// carrier's pull-out one lookup of its dock's exit more (`PARK-21`).
-    pub(crate) fn trip_entrance(
+    pub fn trip_entrance(
         &self,
         trip: ParkingTrip,
         origin: bool,
@@ -544,7 +555,7 @@ impl ParkingSystem {
     /// stack. For a place with a long way (`PARK-25`): the lane point and the way, reversed for a
     /// pull-out, likewise O(its points) on the stack. Any other car pays the flag test and one
     /// column read.
-    pub(crate) fn maneuver_path(
+    pub fn maneuver_path(
         &self,
         place: Handle<Place>,
         lane: usize,
@@ -621,7 +632,7 @@ impl ParkingSystem {
     /// The radius the bends of a manoeuvre into or out of `place` are drawn with (`PARK-29`,
     /// [`turns`](super::turns)): a freight carrier's (`freight`, its trip's flag) or a car's;
     /// `None` for a kerbside place, whose manoeuvre is drawn as walked. The pose only. O(1).
-    pub(crate) fn maneuver_turn_radius(&self, place: Handle<Place>, freight: bool) -> Option<f32> {
+    pub fn maneuver_turn_radius(&self, place: Handle<Place>, freight: bool) -> Option<f32> {
         let p = self.place_handles.resolve(place)?;
         if matches!(self.places.source[p], PlaceSource::Kerb { .. }) {
             return None;
@@ -636,7 +647,7 @@ impl ParkingSystem {
     /// Whether a freight carrier leaving `dock` drives forward (`PARK-21`): the dock has an
     /// authored way out to its exit gate. Otherwise it backs out along its way in (`PARK-20`).
     /// O(1).
-    pub(crate) fn dock_leaves_forward(&self, dock: Handle<Place>) -> bool {
+    pub fn dock_leaves_forward(&self, dock: Handle<Place>) -> bool {
         self.dock_ways
             .get(&dock)
             .is_some_and(|way| !way.route_out.as_slice().is_empty())
@@ -648,7 +659,7 @@ impl ParkingSystem {
     /// backs out of nose to the bay (`PARK-20`). The pose only: positions do not read it. O(1); a
     /// stage A dock's pull-out one lookup more than before, a pull-in or stand one emptiness
     /// test in a city without a backed-into dock.
-    pub(crate) fn yard_pose_reversed(&self, trip: &ParkingTrip) -> bool {
+    pub fn yard_pose_reversed(&self, trip: &ParkingTrip) -> bool {
         match trip.phase {
             _ if !trip.freight_gate => false,
             ParkingTripPhase::PullIn | ParkingTripPhase::AtDock => {
@@ -662,7 +673,7 @@ impl ParkingSystem {
     }
 
     /// O(1) inspection of the independent car's current place.
-    pub(crate) fn vehicle_place(&self, car: Handle<Vehicle>) -> Option<Handle<Place>> {
+    pub fn vehicle_place(&self, car: Handle<Vehicle>) -> Option<Handle<Place>> {
         self.vehicle_handles
             .resolve(car)
             .map(|v| self.vehicles.place[v])
@@ -670,7 +681,7 @@ impl ParkingSystem {
     }
 
     /// O(1), releases custody after the borrower gets home; the car keeps its actual bay.
-    pub(crate) fn finish_outing(&mut self, car: Handle<Vehicle>, borrower: AgentHandle) {
+    pub fn finish_outing(&mut self, car: Handle<Vehicle>, borrower: AgentHandle) {
         if let Some(v) = self.vehicle_handles.resolve(car)
             && self.vehicles.borrower[v] == borrower
         {
@@ -680,7 +691,7 @@ impl ParkingSystem {
     }
 
     /// O(1) reservation proof; a removed destination invalidates the saved itinerary.
-    pub(crate) fn trip_reserved(&self, car: Handle<Vehicle>, place: Handle<Place>) -> bool {
+    pub fn trip_reserved(&self, car: Handle<Vehicle>, place: Handle<Place>) -> bool {
         self.vehicle_handles
             .resolve(car)
             .is_some_and(|v| self.vehicles.reserved[v] == place && !place.is_none())
@@ -829,7 +840,7 @@ impl ParkingSystem {
 
 impl ParkingSystem {
     /// O(1) stable borrower lookup; absent when the household car is free or unavailable.
-    pub(crate) fn borrowed_by(&self, car: Handle<Vehicle>) -> Option<AgentHandle> {
+    pub fn borrowed_by(&self, car: Handle<Vehicle>) -> Option<AgentHandle> {
         self.vehicle_handles
             .resolve(car)
             .map(|v| self.vehicles.borrower[v])

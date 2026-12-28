@@ -40,11 +40,11 @@ const _: () = assert!(SWING_LEGS + 2 <= MANEUVER_POINTS);
 
 /// Where a truck stands on a building's pull-over and where it leaves and joins its lane for it.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct PullOverStand {
+pub struct PullOverStand {
     /// The near lane, the only one the strip is reached from.
-    pub(crate) lane: usize,
+    pub lane: usize,
     /// The truck's point where it stands, on the strip's centre line.
-    pub(crate) stand: Vector2,
+    pub stand: Vector2,
     /// The lane distance beside the stand.
     pub(crate) stand_d: f32,
     /// The lane distance at which a truck leaves its lane for the stand.
@@ -61,7 +61,7 @@ pub(crate) struct PullOverStand {
 /// A truck's way between its lane and its stand: one swing and a straight, walked by the access
 /// path's own code.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct PullOverWay {
+pub struct PullOverWay {
     points: [Vector2; MANEUVER_POINTS],
     count: usize,
     // The swing's control points, and the place in `points` of its first point.
@@ -118,7 +118,7 @@ fn strip(building: usize, allocator: &BuildingAllocator, network: &TransitNetwor
 /// near lane has no room for the swings: every truck there keeps the kerb stop. One flag test
 /// where no registered asset has a pull-over, else one asset lookup and O(lane points); no
 /// allocation.
-pub(crate) fn pull_over_stand(
+pub fn pull_over_stand(
     building: usize,
     allocator: &BuildingAllocator,
     network: &TransitNetwork,
@@ -183,7 +183,7 @@ pub(crate) fn pull_over_way_on(
 /// false) the swing's own on it ([`pull_over_swing_in`]), else towards the next point of its way
 /// on ([`pull_over_way_on`]); `None` anywhere else, and without a strip or its near lane. The cost
 /// of [`pull_over_stand`].
-pub(crate) fn heading_on_pull_over(
+pub fn heading_on_pull_over(
     building: usize,
     at: Vector2,
     allocator: &BuildingAllocator,
@@ -207,7 +207,7 @@ impl PullOverStand {
     /// travel order: from the lane point to the stand, or from the strip's far end past the stand
     /// to the lane point. `None` when the plan's lane point is not the swing's own. O(lane
     /// points), on the stack.
-    pub(crate) fn way(
+    pub fn way(
         &self,
         lane: usize,
         lane_d: f32,
@@ -256,7 +256,7 @@ impl PullOverWay {
 
     /// The heading (unit) and the curvature, 1/m, positive to the driver's left, of a truck at
     /// `at` on the way: the swing's own, not its legs'. O(points).
-    pub(crate) fn pose(&self, at: Vector2) -> (Vector2, f32) {
+    pub fn pose(&self, at: Vector2) -> (Vector2, f32) {
         let path = self.as_slice();
         let u = match local_access_target_segment(at, path) {
             Some(k) if k > self.first && k <= self.first + SWING_LEGS => {

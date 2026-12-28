@@ -19,93 +19,93 @@ use crate::simulation::economy::definitions::{
 
 /// Daily household accounting, including collected utility payments awaiting settlement.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct DailyHouseholdLedger {
+pub struct DailyHouseholdLedger {
     /// Household budget at the start of the current debug ledger window.
-    pub(crate) budget_before: f32,
+    pub budget_before: f32,
     /// Household budget after daily settlement.
-    pub(crate) budget_after: f32,
+    pub budget_after: f32,
     /// Wage income received during daily settlement.
-    pub(crate) wage_income: f32,
+    pub wage_income: f32,
     /// Unemployment benefit received during daily settlement.
-    pub(crate) unemployment_benefit_income: f32,
+    pub unemployment_benefit_income: f32,
     /// Pension transfer received during daily settlement.
-    pub(crate) pension_income: f32,
+    pub pension_income: f32,
     /// Child-support transfer received during daily settlement.
-    pub(crate) child_support_income: f32,
+    pub child_support_income: f32,
     /// Eligible transfers before treasury cash limits, across all benefit categories.
-    pub(crate) transfer_claim: f32,
+    pub transfer_claim: f32,
     /// Residential property tax paid during daily settlement.
-    pub(crate) property_tax_paid: f32,
+    pub property_tax_paid: f32,
     /// Net household budget reserved or spent on shopping during the ledger window.
-    pub(crate) shopping_spend: f32,
+    pub shopping_spend: f32,
     /// Value of household stock consumed from the home buffer.
-    pub(crate) household_supply_consumption_cost: f32,
+    pub household_supply_consumption_cost: f32,
     /// Residential electricity charge paid from the household budget.
-    pub(crate) power_consumption_cost: f32,
+    pub power_consumption_cost: f32,
     /// Delivered electricity independent of cash; billed at daily settlement.
-    pub(crate) electricity: crate::simulation::economy::electricity::ElectricityUsage,
+    pub electricity: crate::simulation::economy::electricity::ElectricityUsage,
     /// Unpaid electricity after settlement, included in household distress reporting.
     pub(crate) power_unpaid_cost: f32,
     /// Collected electricity payments attributed to local generation, excluding unpaid bills.
     pub(crate) power_local_payment: f32,
     /// Residential water-service charge paid from the household budget.
-    pub(crate) water_consumption_cost: f32,
+    pub water_consumption_cost: f32,
     /// Residential sewage-service charge paid from the household budget.
-    pub(crate) sewage_consumption_cost: f32,
+    pub sewage_consumption_cost: f32,
     /// Unemployed adult count observed by the daily benefit pass.
-    pub(crate) unemployed_adults: u16,
+    pub unemployed_adults: u16,
     /// Members paid a wage in this window; the household's other adults draw unemployment
     /// benefit at its daily phase (`SIM-02-G`).
     pub(crate) paid_workers: u16,
     /// Shopper tasks completed during the ledger window.
-    pub(crate) shopper_trips_completed: u16,
+    pub shopper_trips_completed: u16,
     /// Shopper tasks failed during the ledger window.
-    pub(crate) shopper_trips_failed: u16,
+    pub shopper_trips_failed: u16,
 }
 
 impl DailyHouseholdLedger {
     /// Total city transfer income received during the current ledger window.
-    pub(crate) fn transfer_income(self) -> f32 {
+    pub fn transfer_income(self) -> f32 {
         self.unemployment_benefit_income + self.pension_income + self.child_support_income
     }
 }
 
 /// Completed daily electricity settlement summary kept for city budget reporting.
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) struct DailyPowerSettlementSummary {
+pub struct DailyPowerSettlementSummary {
     /// Total electricity demand considered by the daily utility settlement.
-    pub(crate) demand_units: f32,
+    pub demand_units: f32,
     /// Total local electricity units available from active providers.
-    pub(crate) supply_units: f32,
+    pub supply_units: f32,
     /// Electricity demand served from local providers.
-    pub(crate) served_units: f32,
+    pub served_units: f32,
     /// Local electricity coverage ratio in `0.0..=1.0`.
-    pub(crate) coverage: f32,
+    pub coverage: f32,
     /// Household payments routed to local city providers.
-    pub(crate) household_local_revenue: f32,
+    pub household_local_revenue: f32,
     /// Private business payments routed to local city providers.
-    pub(crate) private_local_revenue: f32,
+    pub private_local_revenue: f32,
     /// City-service payments routed to local city providers.
-    pub(crate) city_service_local_cost: f32,
+    pub city_service_local_cost: f32,
     /// Local utility revenue across all settled services.
-    pub(crate) utility_local_revenue: f32,
+    pub utility_local_revenue: f32,
     /// City-service payments routed to local providers across all settled services.
-    pub(crate) city_service_utility_local_cost: f32,
+    pub city_service_utility_local_cost: f32,
     /// City-service payments routed to OWA fallback across all settled services.
-    pub(crate) city_service_utility_owa_cost: f32,
+    pub city_service_utility_owa_cost: f32,
     /// Plant auxiliary electricity fees that are internal transfers, not external sales.
-    pub(crate) power_auxiliary_local_cost: f32,
+    pub power_auxiliary_local_cost: f32,
     /// Imported auxiliary electricity and plant water/sewage upkeep paid outside the power service.
-    pub(crate) power_upkeep_utility_cost: f32,
+    pub power_upkeep_utility_cost: f32,
 }
 
 /// Actual city-funded payroll settled during the latest fiscal day.
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) struct CityServiceWages {
+pub struct CityServiceWages {
     /// Wages paid by the treasury across all city services.
-    pub(crate) total: f32,
+    pub total: f32,
     /// Portion paid to power-plant employees, used by the electricity ledger.
-    pub(crate) power: f32,
+    pub power: f32,
 }
 
 /// City-wide flows of one calendar day, posted as each entity settles at its own daily phase
@@ -113,85 +113,85 @@ pub(crate) struct CityServiceWages {
 /// budget report and the next day's pooled reads, then starts an empty one. O(1) per posting.
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct CityDayTotals {
+pub struct CityDayTotals {
     /// Utility and electricity bills: local receipts, city-service costs and delivered units.
     pub(crate) power: DailyPowerSettlementSummary,
     /// Wages the treasury paid to city-service workers.
-    pub(crate) city_service_wages: CityServiceWages,
+    pub city_service_wages: CityServiceWages,
     /// Gross wages paid by private employers.
-    pub(crate) private_payroll: f64,
+    pub private_payroll: f64,
     /// Unemployment benefits paid from the treasury.
-    pub(crate) unemployment_benefits: f64,
+    pub unemployment_benefits: f64,
     /// Pensions paid from the treasury.
-    pub(crate) pensions: f64,
+    pub pensions: f64,
     /// Child support paid from the treasury.
-    pub(crate) child_support: f64,
+    pub child_support: f64,
     /// Fuel burned by power plants in the day's hourly dispatches, whatever each burns.
-    pub(crate) coal_consumed_kg: f64,
+    pub coal_consumed_kg: f64,
     /// Operational providers that settled, by utility service; the next day's water and sewage
     /// coverage reads it.
     pub(crate) utility_providers: [u32; 3],
     /// Local water and sewage revenue by service, shared among the next day's providers.
     pub(crate) utility_local_revenue: [f32; 3],
     /// Children who became adults at 18 (`ECON-69`).
-    pub(crate) came_of_age: u32,
+    pub came_of_age: u32,
     /// Adults who retired at 65.
-    pub(crate) retired: u32,
+    pub retired: u32,
     /// Residents who died of age.
-    pub(crate) died: u32,
+    pub died: u32,
     /// Children born.
-    pub(crate) born: u32,
+    pub born: u32,
     /// Members of the households formed by families from outside the city.
-    pub(crate) arrived: u32,
+    pub arrived: u32,
     /// Members of the households that left the city, alive.
-    pub(crate) departed: u32,
+    pub departed: u32,
     /// Food aid baskets paid from the treasury, VAT included (`ECON-62`).
-    pub(crate) food_aid: f64,
+    pub food_aid: f64,
     /// Households served at a church, one for each basket.
-    pub(crate) food_aid_households: u32,
+    pub food_aid_households: u32,
     /// Members of those households.
-    pub(crate) food_aid_people: u32,
+    pub food_aid_people: u32,
     /// Asks of families in need that were not served, by cause
     /// ([`FOOD_AID_CAUSES`](super::food_aid::FOOD_AID_CAUSES)): one for each time a family asked.
-    pub(crate) food_aid_unserved: [u32; super::food_aid::FOOD_AID_CAUSES],
+    pub food_aid_unserved: [u32; super::food_aid::FOOD_AID_CAUSES],
 }
 
 /// Due births of one calendar day (`ECON-69`) that did not come, each counted at the first test
 /// it failed. A log's figures only: not saved, a loaded city counts from zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct BirthTotals {
+pub struct BirthTotals {
     /// Due in a household without a home.
-    pub(crate) unhoused: u32,
+    pub unhoused: u32,
     /// Due in a household of more than two adults.
-    pub(crate) third_adult: u32,
+    pub third_adult: u32,
     /// Due in a household of [`BIRTH_MAX_MEMBERS`](super::aging::BIRTH_MAX_MEMBERS) members.
-    pub(crate) full: u32,
+    pub full: u32,
 }
 
 /// Requests of grown children to move out in one calendar day (`ECON-69`) and what came of them,
 /// each refused one counted at the first test it failed. A log's figures only: not saved, a
 /// loaded city counts from zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct MoveOutTotals {
+pub struct MoveOutTotals {
     /// Youngest adults beyond two of their household, at their daily phase.
-    pub(crate) asked: u32,
+    pub asked: u32,
     /// Moved into a home of their own.
-    pub(crate) moved: u32,
+    pub moved: u32,
     /// Had no job.
-    pub(crate) no_job: u32,
+    pub no_job: u32,
     /// Out with the household car, shopping or visiting, or in a household without a home.
-    pub(crate) busy: u32,
+    pub busy: u32,
     /// Found no vacant basic home.
-    pub(crate) no_home: u32,
+    pub no_home: u32,
     /// Had too little to take along for the move-in test.
-    pub(crate) unaffordable: u32,
+    pub unaffordable: u32,
     /// Were no longer the youngest adult beyond two when served.
-    pub(crate) lapsed: u32,
+    pub lapsed: u32,
 }
 
 impl CityDayTotals {
     /// Treasury transfers paid to households during the day.
-    pub(crate) fn transfers(&self) -> f64 {
+    pub fn transfers(&self) -> f64 {
         self.unemployment_benefits + self.pensions + self.child_support + self.food_aid
     }
 }
@@ -202,7 +202,7 @@ pub struct Household {
     /// Residential building currently anchoring the household.
     pub home_building_id: usize,
     /// Unpaid local/OWA electricity bills carried into the next settlement.
-    pub(crate) power_arrears: crate::simulation::economy::electricity::ElectricityBill,
+    pub power_arrears: crate::simulation::economy::electricity::ElectricityBill,
     /// Shared household budget used for essentials in the first-pass loop.
     pub budget: f32,
     /// Current household stock buffer in `household_supplies`.
@@ -215,16 +215,16 @@ pub struct Household {
     pub adult_count: u16,
     /// Assigned adults, kept by the job mutators and recounted at the household's hourly
     /// phase; distinct from funded vacancies.
-    pub(crate) employed_adults: u16,
+    pub employed_adults: u16,
     /// Its adults of secondary and of higher schooling without a job (`ECON-35`), kept with
     /// [`Self::employed_adults`]; counted from the residents after a load, not saved.
     pub(crate) unemployed_schooled: [u16; 2],
     /// Expected gross daily wages at the household's latest hourly phase; unpaid or inactive
     /// jobs contribute nothing.
-    pub(crate) gross_daily_wages: f32,
+    pub gross_daily_wages: f32,
     /// Whether an adult/elder member can shop by car; recounted at the household's hourly
     /// phase and rebuilt from saved resident agents on load.
-    pub(crate) shopping_has_car: bool,
+    pub shopping_has_car: bool,
     /// Cached number of elder residents, recounted at the household's hourly phase.
     pub elder_count: u16,
     /// Baseline daily consumption in `household_supplies / day / resident`.
@@ -242,13 +242,13 @@ pub struct Household {
     /// The store claiming most of the household's supplies in the census last published
     /// (`ECON-22` part C; ties to the lower building index), or `usize::MAX`: the restock tries
     /// it first. Written at publication and kept in step as `reserved_store_building_id`.
-    pub(crate) supply_store: usize,
+    pub supply_store: usize,
     /// Reserved amount carried by the active household shopper.
     pub reserved_amount: f32,
     /// Reserved budget waiting to be transferred to the supplying store.
     pub reserved_total_cost: f32,
     /// Selected household member carrying the active shopping request; stale once it leaves.
-    pub(crate) shopping_agent: AgentHandle,
+    pub shopping_agent: AgentHandle,
     /// Remaining operational-hour budget for the current shopping leg.
     pub shopping_timeout_hours_remaining: u16,
     /// Consecutive daily stay-rule failures for the current home.
@@ -263,7 +263,7 @@ pub struct Household {
     /// benefit payments stop.
     pub unemployment_days_elapsed: u32,
     /// Its food aid (`ECON-62`): the church its shopper goes to and the day last served.
-    pub(crate) food_aid: super::food_aid::HouseholdFoodAid,
+    pub food_aid: super::food_aid::HouseholdFoodAid,
 }
 
 impl Household {
@@ -278,11 +278,11 @@ impl Household {
 
 /// Incoming households counted during the existing arrival-carrier pass.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct PendingHouseholdArrivals {
+pub struct PendingHouseholdArrivals {
     /// Homes already claimed by carriers which have not arrived.
-    pub(crate) households: u32,
+    pub households: u32,
     /// Incoming adults which share the labor pool with existing unemployed residents.
-    pub(crate) adults: u32,
+    pub adults: u32,
     /// Incoming pension claimants.
     pub(crate) elders: u32,
     /// Incoming child-support claimants.
@@ -297,32 +297,33 @@ pub struct HouseholdSystem {
     /// All known households. Agents reference these by index.
     pub households: Vec<Household>,
     /// Stable handles of the dense households; saved with the store.
-    pub(crate) handles: HandleTable<Household>,
+    pub handles: HandleTable<Household>,
     /// Admission/removal events for persistent parking ownership, drained at publication.
-    pub(crate) parking_changes: Vec<Handle<Household>>,
+    pub parking_changes: Vec<Handle<Household>>,
     /// Derived before each hourly demand pass; rebuilt from persisted arrival carriers.
-    pub(crate) pending_arrivals: PendingHouseholdArrivals,
+    pub pending_arrivals: PendingHouseholdArrivals,
     /// Households whose shopper was reserved and held since SimCore last paced departures, with
     /// the slot at which one bound for a church in the morning is to leave (`ECON-62`).
-    pub(crate) held_shoppers: Vec<(Handle<Household>, Option<u64>)>,
+    pub held_shoppers: Vec<(Handle<Household>, Option<u64>)>,
     /// Households whose shopper the hourly phase found standing where its leg ends with no
     /// check taken; `SimCore` checks them at the next slot, in the same slot, so the list is
     /// empty between slots and never saved (`PERF-40`).
-    pub(crate) arrived_shoppers: Vec<Handle<Household>>,
+    pub arrived_shoppers: Vec<Handle<Household>>,
     /// Service visitors held since SimCore last paced departures.
-    pub(crate) held_visitors: Vec<AgentHandle>,
-    pub(crate) job_funding: crate::simulation::economy::hiring::JobFunding,
+    pub held_visitors: Vec<AgentHandle>,
+    /// Funded worker capacity and hiring scratch, shared by employment and admission.
+    pub job_funding: crate::simulation::economy::hiring::JobFunding,
     /// The hourly census's rolling copy of the buildings and households it reads (`SIM-02-I`);
     /// saved.
-    pub(crate) census_inputs: crate::simulation::economy::hiring::CensusInputs,
+    pub census_inputs: crate::simulation::economy::hiring::CensusInputs,
     /// The census built over each hour's second half and published at the next hour's start
     /// (`SIM-02-I`); saved with the input copy.
-    pub(crate) census_run: crate::simulation::economy::hiring::RollingCensus,
+    pub census_run: crate::simulation::economy::hiring::RollingCensus,
     /// Advance whenever building or household indices shift or are reused: swap-removes,
     /// remaps, clears and undo restores (`SIM-02-I`). Appends and in-place changes keep them,
     /// so a census stays valid for the indices it covers. Not saved: a loaded game counts
     /// afresh.
-    pub(crate) structure: crate::simulation::economy::hiring::StructureRevisions,
+    pub structure: crate::simulation::economy::hiring::StructureRevisions,
     /// Advances at every change of the policy the census's copy freezes (`SIM-02-I`); part of
     /// the census key. Not saved: a loaded game counts afresh.
     pub(crate) census_policy_revision: u64,
@@ -347,78 +348,78 @@ pub struct HouseholdSystem {
     pub(super) workplace_query_shards: Vec<super::employment::WorkplaceQueryShard>,
     pub(super) daily_ledgers: Vec<DailyHouseholdLedger>,
     /// Flows of the calendar day so far (`SIM-02-G`).
-    pub(crate) day_totals: CityDayTotals,
+    pub day_totals: CityDayTotals,
     /// Flows of the last closed calendar day, removed buildings included.
-    pub(crate) last_day_totals: CityDayTotals,
+    pub last_day_totals: CityDayTotals,
     /// Refused births of the calendar day so far (`ECON-69`).
     pub(crate) births: BirthTotals,
     /// Refused births of the last closed calendar day.
-    pub(crate) last_births: BirthTotals,
+    pub last_births: BirthTotals,
     /// Requests to move out of the calendar day so far (`ECON-69`).
-    pub(crate) move_outs_day: MoveOutTotals,
+    pub move_outs_day: MoveOutTotals,
     /// Requests to move out of the last closed calendar day.
-    pub(crate) last_move_outs: MoveOutTotals,
+    pub last_move_outs: MoveOutTotals,
     /// What the player reads about yesterday's schooling (`ECON-78`).
-    pub(crate) schooling: super::schooling::SchoolingReport,
+    pub schooling: super::schooling::SchoolingReport,
     /// Fuel stocked at power plants at the latest hourly dispatch, for the budget report.
-    pub(crate) coal_inventory_kg: f64,
+    pub coal_inventory_kg: f64,
     /// Households whose daily phase asked for a housing review (`SIM-02-G`), served by the
     /// `housing requests` queue after the rehousings (`SIM-02-J`). Saved in order.
-    pub(crate) housing_reviews: RequestQueue<Household>,
+    pub housing_reviews: RequestQueue<Household>,
     /// Households whose hourly phase found them without a usable home, served by the
     /// `housing requests` queue first (`SIM-02-J`). Saved in order.
-    pub(crate) rehousing: RequestQueue<Household>,
+    pub rehousing: RequestQueue<Household>,
     // Outcomes of the housing requests served this hour, logged at its last slot.
     pub(super) housing_diagnostics: super::relocation::HousingResolutionDiagnostics,
     // `ECON-62` counts, only while a tool asks for them; not saved.
     pub(super) food_aid_watch: Option<super::food_aid_count::FoodAidWatch>,
     /// Households that chose to leave at their daily phase, oldest first, removed by the
     /// `departures` queue in the hour's removal window (`SIM-02-J`). Saved in order.
-    pub(crate) exits: std::collections::VecDeque<Handle<Household>>,
+    pub exits: std::collections::VecDeque<Handle<Household>>,
     /// Residents who reached the end of their life at their daily phase, oldest first, served
     /// with the departures ([`Self::serve_deaths`], `ECON-69`). Saved in order.
-    pub(crate) deaths: std::collections::VecDeque<AgentHandle>,
+    pub deaths: std::collections::VecDeque<AgentHandle>,
     /// The lines in front of the churches that hand out food aid (`ECON-62`). Saved.
-    pub(crate) aid_lines: super::food_aid_line::AidLines,
+    pub aid_lines: super::food_aid_line::AidLines,
     /// The cemeteries' graves, one of which each death takes (`ECON-74`). Saved.
-    pub(crate) graveyards: crate::simulation::economy::graveyards::Graveyards,
+    pub graveyards: crate::simulation::economy::graveyards::Graveyards,
     /// Grown children who asked at their daily phase to leave their parents' home, oldest first,
     /// served after the housing requests ([`Self::serve_move_outs`], `ECON-69`). Saved in order.
-    pub(crate) move_outs: std::collections::VecDeque<AgentHandle>,
+    pub move_outs: std::collections::VecDeque<AgentHandle>,
     /// Households the hour's actions slot admitted, in admission order, until the `admissions`
     /// queue creates them and their arrival carriers (`SIM-02-J`). Saved in order.
-    pub(crate) admission_requests: std::collections::VecDeque<super::admission::QueuedAdmission>,
+    pub admission_requests: std::collections::VecDeque<super::admission::QueuedAdmission>,
     /// Slots of admission credit: each slot adds [`Self::admission_rate`] and each admission
     /// takes `SLOTS_PER_HOUR`, so the hour's batch is created over the hour (`SIM-02-J`). Saved.
-    pub(crate) admission_credit: u32,
+    pub admission_credit: u32,
     /// Admissions waiting when the hour's actions slot decided its batch. Saved.
-    pub(crate) admission_rate: u32,
-    // The `admissions` and `departures` queues' service this hour, logged at its last slot.
-    pub(crate) admission_stats: crate::simulation::core::request_queue::QueueStats,
+    pub admission_rate: u32,
+    /// The `admissions` and `departures` queues' service this hour, logged at its last slot.
+    pub admission_stats: crate::simulation::core::request_queue::QueueStats,
     pub(crate) departure_stats: crate::simulation::core::request_queue::QueueStats,
     // The `deaths` queue's service this hour, logged with them.
     pub(super) death_stats: crate::simulation::core::request_queue::QueueStats,
     /// Households whose hourly phase called for a restock, served by the `restock requests`
     /// queue (`SIM-02-J`). Saved in order.
-    pub(crate) restock_requests: RequestQueue<Household>,
+    pub restock_requests: RequestQueue<Household>,
     /// Households whose hourly phase drew a visible service visit, served by the
     /// `visit requests` queue (`SIM-02-J`). Saved in order.
-    pub(crate) visit_requests: RequestQueue<Household>,
+    pub visit_requests: RequestQueue<Household>,
     /// Slots of visit credit, one visit per `SLOTS_PER_HOUR` (`SIM-02-J`). Saved.
-    pub(crate) visit_credit: u32,
+    pub visit_credit: u32,
     /// Shopper departures planned per minute, which levels them (`SIM-02-J`). Saved.
-    pub(crate) shopper_departures: crate::simulation::core::scheduler::MinuteLeveler,
+    pub shopper_departures: crate::simulation::core::scheduler::MinuteLeveler,
     /// Foot and car components that destination entries are bucketed by.
-    pub(crate) destination_topology: super::destinations::HouseholdTopology,
+    pub destination_topology: super::destinations::HouseholdTopology,
     /// The rolling index of stores and service stores restock and visit requests read
     /// (`SIM-02-J`). Saved.
-    pub(crate) destinations: super::destinations::DestinationRoll,
+    pub destinations: super::destinations::DestinationRoll,
     /// Agents whose hourly phase let them look for work, served by the `job requests` queue
     /// (`SIM-02-J`). Saved in order.
-    pub(crate) job_requests: RequestQueue<crate::simulation::economy::agents::Agent>,
+    pub job_requests: RequestQueue<crate::simulation::economy::agents::Agent>,
     /// The open workplaces this hour's job searches read, swept over the hour before
     /// (`SIM-02-J`). Saved.
-    pub(crate) job_board: super::job_board::JobBoardRoll,
+    pub job_board: super::job_board::JobBoardRoll,
     // The job board's network side, derived and rebuilt when its key changes.
     pub(super) job_supply: Option<super::employment::JobSupplySnapshot>,
     // How far the boards' route targets were prepared (`PERF-47`), derived like them.
@@ -436,13 +437,13 @@ pub struct HouseholdSystem {
     /// Restock searches from home, all searches that scanned for the quickest stores, the
     /// stores those timed (`ECON-22` part S) and the claimers timed for a wait (`ECON-37`),
     /// counted since the system was made or loaded; not saved.
-    pub(crate) restock_search_work: [u64; 4],
+    pub restock_search_work: [u64; 4],
     /// Restock dispatches with the household car out with another member and what they
     /// decided (`ECON-37`, in `CarWaitCounts` order), since made or loaded; not saved.
-    pub(crate) car_wait_work: [u64; super::replenishment::CAR_WAIT_COUNTS],
+    pub car_wait_work: [u64; super::replenishment::CAR_WAIT_COUNTS],
     /// Restocks given to an adult at work for its way home (`ECON-38`), counted since made or
     /// loaded; not saved, and nothing in the simulation reads them.
-    pub(crate) worker_trip_work: super::worker_shopping::WorkerTripCounts,
+    pub worker_trip_work: super::worker_shopping::WorkerTripCounts,
     // The households whose shopper left from work and is under way, for those counts and the
     // tools alone; not saved.
     pub(super) worker_trips: Vec<Handle<Household>>,
@@ -450,18 +451,20 @@ pub struct HouseholdSystem {
     pub(super) visit_queue_stats: super::requests::QueueStats,
     /// The last finished hour's electricity dispatch and coverage, and this hour's totals so
     /// far (`SIM-02-I`). Saved.
-    pub(crate) electricity_hour: super::electricity::ElectricityHour,
+    pub electricity_hour: super::electricity::ElectricityHour,
     /// Service-store sales aggregates and their money pool between hourly phases (`SIM-02-I`).
     /// Saved.
-    pub(crate) service_sales: super::service_sales::ServiceSales,
+    pub service_sales: super::service_sales::ServiceSales,
     /// Closed building accounts retained until the current fiscal day is reported.
-    pub(crate) removed_electricity: super::electricity::RemovedBuildingElectricity,
+    pub removed_electricity: super::electricity::RemovedBuildingElectricity,
 }
 
 /// Household records changed when one building is removed.
-pub(crate) struct HouseholdBuildingUndo {
-    pub(crate) records: Vec<(usize, Household, DailyHouseholdLedger)>,
-    pub(crate) mutated_building_ids: Vec<usize>,
+pub struct HouseholdBuildingUndo {
+    /// Each changed household as it was: index, record and day's ledger.
+    pub records: Vec<(usize, Household, DailyHouseholdLedger)>,
+    /// Other buildings whose bookkeeping changed with it.
+    pub mutated_building_ids: Vec<usize>,
     // The line of a removed church (`ECON-62`).
     aid_line: Option<super::food_aid_line::AidLine>,
     removed_electricity: super::electricity::RemovedBuildingElectricity,
@@ -548,7 +551,7 @@ impl HouseholdSystem {
     }
 
     /// Captures only household and store records that building invalidation can mutate.
-    pub(crate) fn capture_building_undo(
+    pub fn capture_building_undo(
         &mut self,
         removed_building: usize,
     ) -> HouseholdBuildingUndo {
@@ -581,7 +584,7 @@ impl HouseholdSystem {
     }
 
     /// Restores records captured by [`Self::capture_building_undo`].
-    pub(crate) fn restore_building_undo(&mut self, undo: HouseholdBuildingUndo) {
+    pub fn restore_building_undo(&mut self, undo: HouseholdBuildingUndo) {
         // Restored records replace households in place; the census copy cannot follow them.
         self.census_inputs.invalidate();
         self.note_building_structure_change();
@@ -742,7 +745,7 @@ impl HouseholdSystem {
     /// into its index finds here every household its invalidation and remap change, and
     /// passes them to [`Self::invalidate_building_among`] and [`Self::remap_building_among`].
     /// O(H/p).
-    pub(crate) fn households_referencing_buildings(
+    pub fn households_referencing_buildings(
         &self,
         first: usize,
         second: usize,
@@ -768,7 +771,7 @@ impl HouseholdSystem {
     /// when `buildings` holds the removed buildings and every building their swap-removes move,
     /// as [`crate::simulation::economy::agents::AgentSystem::agents_referencing_any_building`]
     /// finds the agents. O(H/p * log buildings).
-    pub(crate) fn households_referencing_any_building(&self, buildings: &[usize]) -> Vec<usize> {
+    pub fn households_referencing_any_building(&self, buildings: &[usize]) -> Vec<usize> {
         debug_assert!(buildings.is_sorted());
         crate::thread_pools::install(|| {
             self.households
@@ -806,7 +809,7 @@ impl HouseholdSystem {
             }
         }
         // Test builds: no household outside the candidates named `old`.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if crate::debug::work::city_checks() {
             assert!(
                 self.households_referencing_buildings(old, old).is_empty(),
@@ -989,13 +992,13 @@ impl HouseholdSystem {
     }
 
     /// Returns daily payments and diagnostic counters for settlement, saves and reporting.
-    pub(crate) fn daily_ledgers(&self) -> &[DailyHouseholdLedger] {
+    pub fn daily_ledgers(&self) -> &[DailyHouseholdLedger] {
         &self.daily_ledgers
     }
 
     /// Restores validated utility payments for an already loaded household without charging it.
     /// Payment order is power, water, sewage; all other ledger fields start a new report window.
-    pub(crate) fn restore_utility_payments(&mut self, household_id: usize, paid: [f32; 3]) {
+    pub fn restore_utility_payments(&mut self, household_id: usize, paid: [f32; 3]) {
         self.ensure_daily_ledger_len();
         let ledger = &mut self.daily_ledgers[household_id];
         ledger.power_consumption_cost = paid[0];
@@ -1025,18 +1028,18 @@ impl HouseholdSystem {
     }
 
     /// Returns the electricity and utility settlement of the last closed calendar day.
-    pub(crate) fn last_power_settlement(&self) -> DailyPowerSettlementSummary {
+    pub fn last_power_settlement(&self) -> DailyPowerSettlementSummary {
         self.last_day_totals.power
     }
 
     /// Returns actual city payroll and its electricity subtotal for the last closed day.
-    pub(crate) fn last_city_service_wages(&self) -> CityServiceWages {
+    pub fn last_city_service_wages(&self) -> CityServiceWages {
         self.last_day_totals.city_service_wages
     }
 
     /// Ends the calendar day: the day's totals, with the bills of buildings removed during it,
     /// become the last day, and an empty day starts (`SIM-02-G`). O(1).
-    pub(crate) fn close_calendar_day(&mut self) {
+    pub fn close_calendar_day(&mut self) {
         let mut closed = std::mem::take(&mut self.day_totals);
         let removed = std::mem::take(&mut self.removed_electricity).settlement;
         let power = &mut closed.power;
@@ -1080,7 +1083,7 @@ impl HouseholdSystem {
 
     /// Starts household `household_id`'s next ledger window after its settlement was reported.
     /// O(1).
-    pub(crate) fn open_household_window(&mut self, household_id: usize) {
+    pub fn open_household_window(&mut self, household_id: usize) {
         let budget = self.households[household_id].budget;
         self.daily_ledgers[household_id] = DailyHouseholdLedger {
             budget_before: budget,

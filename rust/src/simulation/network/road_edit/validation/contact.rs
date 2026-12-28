@@ -60,11 +60,11 @@ use crate::simulation::network::validate::ARM_ANGLE_ROUNDING_DEG;
 // The least angle between a stroke's end tangent and the road it runs onto, degrees: `ROAD-54`'s
 // junction arm limit itself (`validate::ILLEGAL_ARM_ANGLE_DEGREES`, 20 degrees since `ROAD-126`).
 // Under it the two roads overlap instead of meeting. A lead-in keeps its new arm as far from a node's other arms.
-pub(crate) use crate::simulation::network::validate::ILLEGAL_ARM_ANGLE_DEGREES as MIN_CONTACT_ANGLE_DEG;
+pub use crate::simulation::network::validate::ILLEGAL_ARM_ANGLE_DEGREES as MIN_CONTACT_ANGLE_DEG;
 
 /// What a stroke end touches (`ROAD-118` round JS4a), in the committed graph's ids.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum EndContact {
+pub enum EndContact {
     /// A junction's or a bend's piece, or a road end's cap: the end joins the node.
     Node(u32),
     /// A road's side: the stroke's line runs on to `point` on the road's centreline.
@@ -113,13 +113,13 @@ enum OverlapPlace {
 /// id), the station along it nearest the overlap (horizontal metres from its start node), and
 /// the drawn points `[first, last]` of the stroke's stretch beside it, whole segments.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct SideOverlap {
+pub struct SideOverlap {
     /// The overlapped road.
-    pub(crate) road: usize,
+    pub road: usize,
     /// The station along the road nearest the overlap.
-    pub(crate) station_m: f32,
+    pub station_m: f32,
     /// The first and last drawn point of the stroke's overlapping stretch.
-    pub(crate) points: [usize; 2],
+    pub points: [usize; 2],
 }
 
 impl Overlap {

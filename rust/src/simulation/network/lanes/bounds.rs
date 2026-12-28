@@ -13,7 +13,7 @@ use rayon::prelude::*;
 use super::{Lane, LaneSystem};
 
 /// `[min_x, min_z, max_x, max_z]` of one lane's geometry.
-pub(crate) type LanePlanarBox = [f32; 4];
+pub type LanePlanarBox = [f32; 4];
 
 const UNBOUNDED: LanePlanarBox = [
     f32::NEG_INFINITY,
@@ -55,7 +55,7 @@ impl LaneSystem {
     /// Rebuilds the planar lane boxes when the lane revision or count changed since the last
     /// build: O(lane points) on the shared pool, else O(1). Every rebuild of lane geometry
     /// bumps the revision; the visible-surface height sync changes only heights.
-    pub(crate) fn refresh_planar_bounds(&mut self) {
+    pub fn refresh_planar_bounds(&mut self) {
         let key = (self.revision, self.lanes.len());
         if self.planar_bounds.built_for == Some(key) {
             return;
@@ -73,7 +73,7 @@ impl LaneSystem {
     }
 
     /// Planar lane boxes by lane id, as of the last [`Self::refresh_planar_bounds`].
-    pub(crate) fn planar_bounds(&self) -> &[LanePlanarBox] {
+    pub fn planar_bounds(&self) -> &[LanePlanarBox] {
         debug_assert_eq!(
             self.planar_bounds.built_for,
             Some((self.revision, self.lanes.len()))

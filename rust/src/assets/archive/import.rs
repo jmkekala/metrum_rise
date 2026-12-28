@@ -35,36 +35,39 @@ const STAGING_PREFIX: &str = ".import-";
 const STALE_STAGING: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// How an archive's pack relates to the copy already installed under the same `pack_id`.
-pub(crate) enum Installed {
+pub enum Installed {
     /// No pack with this `pack_id` is installed.
     Absent,
     /// The installed pack holds exactly the archive's files; nothing would change.
     Identical,
     /// A different copy is installed; `version` is its `pack.toml` version, if readable.
-    Different { version: Option<String> },
+    Different {
+        /// The installed copy's version, or `None` when its manifest cannot be read.
+        version: Option<String>,
+    },
 }
 
 /// A verified archive. Unless the pack is already installed identically, it is extracted
 /// into `staging` and waits for [`commit`] or [`discard`].
-pub(crate) struct Staged {
-    pub(crate) staging: Option<PathBuf>,
-    pub(crate) pack: PackManifest,
-    pub(crate) assets: usize,
-    pub(crate) files: usize,
-    pub(crate) bytes: u64,
-    pub(crate) installed: Installed,
+pub struct Staged {
+    pub staging: Option<PathBuf>,
+    pub pack: PackManifest,
+    pub assets: usize,
+    pub files: usize,
+    pub bytes: u64,
+    pub installed: Installed,
 }
 
 /// Normalise an expected SHA-256 typed by the player: 64 hex digits, alone or as the first
 /// field of a `sha256sum` line, in any case and with surrounding whitespace.
-pub(crate) fn expected_sha256(text: &str) -> Option<String> {
+pub fn expected_sha256(text: &str) -> Option<String> {
     let digest = text.split_whitespace().next()?;
     (digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
         .then(|| digest.to_ascii_lowercase())
 }
 
 /// Stream a file through SHA-256 and return it as lowercase hex.
-pub(crate) fn sha256(path: &Path) -> Result<String, String> {
+pub fn sha256(path: &Path) -> Result<String, String> {
     let mut file = File::open(path).map_err(|e| e.to_string())?;
     hash_copy(&mut file, &mut vec![0; 1 << 16], |_| Ok(())).map_err(|e| e.to_string())
 }
@@ -83,7 +86,7 @@ impl Drop for Staging {
 /// it into a fresh staging folder in `mods`. `bundled` lists `pack_id`s shipped with the
 /// game, which an import may never replace. Nothing outside the staging folder is written,
 /// and a refusal removes the staging folder.
-pub(crate) fn stage(
+pub fn stage(
     archive: &Path,
     expected: &str,
     mods: &Path,
@@ -334,7 +337,7 @@ fn staging_folder(mods: &Path, staging: &Path) -> Result<PathBuf, String> {
 
 /// Rename a staged pack into `mods/<pack_id>`. The caller has already moved any installed
 /// copy to Trash; an existing folder is never overwritten.
-pub(crate) fn commit(mods: &Path, staging: &Path) -> Result<String, String> {
+pub fn commit(mods: &Path, staging: &Path) -> Result<String, String> {
     let folder = Staging(Some(staging_folder(mods, staging)?));
     let mut packs = fs::read_dir(folder.0.as_ref().unwrap())
         .map_err(|e| e.to_string())?
@@ -356,7 +359,7 @@ pub(crate) fn commit(mods: &Path, staging: &Path) -> Result<String, String> {
 /// Remove staging folders an earlier process left behind, e.g. after a crash. Names carry
 /// the creating process id (`files::token`); folders of this process are never touched.
 /// Best effort and O(entries in `mods`) plus the removed files.
-pub(crate) fn sweep(mods: &Path) {
+pub fn sweep(mods: &Path) {
     let Ok(entries) = fs::read_dir(mods) else {
         return;
     };
@@ -382,7 +385,7 @@ pub(crate) fn sweep(mods: &Path) {
 }
 
 /// Remove a staging folder from [`stage`] without installing it.
-pub(crate) fn discard(mods: &Path, staging: &Path) -> Result<(), String> {
+pub fn discard(mods: &Path, staging: &Path) -> Result<(), String> {
     fs::remove_dir_all(staging_folder(mods, staging)?).map_err(|e| e.to_string())
 }
 

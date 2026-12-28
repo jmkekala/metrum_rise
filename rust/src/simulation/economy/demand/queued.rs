@@ -56,7 +56,7 @@ impl DemandSystem {
     /// Refreshes derived queue capacities and doors without cloning names or changing saved state.
     /// Retains parcel lookup order and a reusable execution-order permutation for finite inputs.
     /// `queued` yields each entry's spawn id, due minute, zone and action, in queue order.
-    pub(crate) fn set_queued_construction_with_entrances<'a>(
+    pub fn set_queued_construction_with_entrances<'a>(
         &mut self,
         allocator: &BuildingAllocator,
         parcels: Option<&ParcelBook>,
@@ -171,8 +171,8 @@ impl DemandSystem {
     }
 
     /// A queued home's seed, applicant adults and members, as planning and permits read them.
-    #[cfg(test)]
-    pub(crate) fn queued_home_estimate_for_test(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn queued_home_estimate_for_test(
         &self,
         spawn_id: u64,
         parcel: LandId,
@@ -190,8 +190,8 @@ impl DemandSystem {
 
     /// A proposed home's seed, applicant adults and members, as the workforce calendar credits
     /// them in the pass that proposes it.
-    #[cfg(test)]
-    pub(crate) fn proposed_home_estimate_for_test(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn proposed_home_estimate_for_test(
         &self,
         allocator: &BuildingAllocator,
         action: &DemandSpawnAction,

@@ -126,7 +126,7 @@ struct CarSpot {
 /// the lot check and the yard preview (`BUILD-06` F3), so both read the walls the registry
 /// derives. O(parts × footprint points).
 #[allow(clippy::type_complexity)]
-pub(crate) fn document_mesh_parts(
+pub fn document_mesh_parts(
     params: &Value,
     part_bounds: &[f32],
 ) -> (Vec<MeshPart>, Vec<(usize, String)>, Vec<(usize, String)>) {
@@ -786,7 +786,7 @@ pub(crate) fn document_lot(params: &Value) -> Value {
 /// the stop or the approach, and a spot without its own route has none to continue. `params` is
 /// the editor document's. Returns the index to insert at and the points. O(anchors + waypoints +
 /// chords); an edit boundary.
-pub(crate) fn route_arc(
+pub fn route_arc(
     params: &Value,
     anchor: usize,
     way_in: bool,
@@ -853,7 +853,7 @@ pub(crate) fn route_arc(
 /// 0.1 mm as an authored TOML holds them. Refused for a spot that already has its own route, a
 /// spot driven straight in from the street, and a lot without a usable car Driveway. `params` is
 /// the editor document's, `part_bounds` six floats per mesh part. O(the lot check).
-pub(crate) fn car_route_to_pin(
+pub fn car_route_to_pin(
     params: &Value,
     part_bounds: &[f32],
     anchor: usize,
@@ -902,8 +902,8 @@ pub(crate) fn car_route_to_pin(
 /// placed proof would reject, on an assumed straight street (`PARK-18`). `part_bounds` is six
 /// floats per mesh part, its imported mesh-root bounds (none: no walls). O(A²D + AD × local
 /// polygon overlay work) for A bays and D driveways, independent of city size.
-#[cfg(test)]
-pub(crate) fn editor_payload(params: &Value, part_bounds: &[f32]) -> Value {
+#[cfg(any(test, feature = "test-support"))]
+pub fn editor_payload(params: &Value, part_bounds: &[f32]) -> Value {
     Value::Object(EditorLot::parse(params, part_bounds).car_payload(&mut Vec::new()).0)
 }
 
@@ -912,8 +912,8 @@ pub(crate) fn editor_payload(params: &Value, part_bounds: &[f32]) -> Value {
 /// mesh parts and lot, or `None` for an asset that is no building. Before `TOOLS-52` it dropped
 /// the waypoints, `stand` and `exit`, so a dock or spot proven only along its own route read as
 /// rejected (`PARK-39`). O(manifest).
-#[cfg(test)]
-pub(crate) fn editor_params(manifest: &crate::assets::AssetManifest) -> Option<Value> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn editor_params(manifest: &crate::assets::AssetManifest) -> Option<Value> {
     manifest.building.as_ref()?;
     Some(document_lot(&crate::assets::asset_export::manifest_document("", manifest)))
 }
@@ -926,7 +926,7 @@ pub(crate) fn editor_params(manifest: &crate::assets::AssetManifest) -> Option<V
 /// and docks (`paint_rows`, `PARK-30`), the game's own instance rows on the flat lot at height 0
 /// (12 floats a line), and the paving edges (`edge_rows`, `RENDER-83`), the game's own planner's
 /// rows there (16 floats a piece). Same bound, with docks for bays, plus the edges' planning.
-pub(crate) fn editor_lot_payload(params: &Value, part_bounds: &[f32]) -> Value {
+pub fn editor_lot_payload(params: &Value, part_bounds: &[f32]) -> Value {
     let lot = EditorLot::parse(params, part_bounds);
     let mut paint = Vec::new();
     let (mut payload, spots) = lot.car_payload(&mut paint);
@@ -1056,8 +1056,8 @@ impl EditorLot<'_> {
 
 /// The paving edges the editor plans for the asset `params` describes (`editor_lot_payload`'s
 /// `edge_rows` before they are laid on level ground; tests compare them with a placed lot's).
-#[cfg(test)]
-pub(crate) fn editor_lot_edges(
+#[cfg(any(test, feature = "test-support"))]
+pub fn editor_lot_edges(
     params: &Value,
     part_bounds: &[f32],
 ) -> Vec<crate::simulation::buildings::allocator::edging::EdgeStretch> {
@@ -1075,8 +1075,8 @@ fn paint_place(bay: &AnchorBay, dock: bool) -> PaintPlace {
     )
 }
 
-#[cfg(test)]
-pub(crate) mod hall_fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod hall_fixtures;
 #[cfg(test)]
 pub(crate) mod hall;
 #[cfg(test)]

@@ -894,6 +894,7 @@ CREATE TABLE parcel_supply_owners(
 
 "#;
 
+/// The number a save stores for a transit type.
 pub fn transit_type_to_i64(value: TransitType) -> i64 {
     match value {
         TransitType::Road => 0,
@@ -904,6 +905,7 @@ pub fn transit_type_to_i64(value: TransitType) -> i64 {
     }
 }
 
+/// The transit type of a stored number; an unknown one is an error.
 pub fn transit_type_from_i64(value: i64) -> Result<TransitType, SaveLoadError> {
     match value {
         0 => Ok(TransitType::Road),
@@ -918,6 +920,7 @@ pub fn transit_type_from_i64(value: i64) -> Result<TransitType, SaveLoadError> {
     }
 }
 
+/// The number a save stores for a node type.
 pub fn node_type_to_i64(value: NodeType) -> i64 {
     match value {
         NodeType::Junction => 0,
@@ -930,6 +933,7 @@ pub fn node_type_to_i64(value: NodeType) -> i64 {
     }
 }
 
+/// The node type of a stored number; an unknown one is an error.
 pub fn node_type_from_i64(value: i64) -> Result<NodeType, SaveLoadError> {
     match value {
         0 => Ok(NodeType::Junction),
@@ -946,6 +950,7 @@ pub fn node_type_from_i64(value: i64) -> Result<NodeType, SaveLoadError> {
     }
 }
 
+/// The number a save stores for an edge class.
 pub fn edge_class_to_i64(value: EdgeClass) -> i64 {
     match value {
         EdgeClass::Standard => 0,
@@ -954,6 +959,7 @@ pub fn edge_class_to_i64(value: EdgeClass) -> i64 {
     }
 }
 
+/// The edge class of a stored number; an unknown one is an error.
 pub fn edge_class_from_i64(value: i64) -> Result<EdgeClass, SaveLoadError> {
     match value {
         0 => Ok(EdgeClass::Standard),
@@ -966,6 +972,7 @@ pub fn edge_class_from_i64(value: i64) -> Result<EdgeClass, SaveLoadError> {
     }
 }
 
+/// The number a save stores for a road's frontage access.
 pub fn vehicle_frontage_access_to_i64(value: VehicleFrontageAccess) -> i64 {
     match value {
         VehicleFrontageAccess::SameSideOnly => 0,
@@ -973,6 +980,7 @@ pub fn vehicle_frontage_access_to_i64(value: VehicleFrontageAccess) -> i64 {
     }
 }
 
+/// The frontage access of a stored number; an unknown one is an error.
 pub fn vehicle_frontage_access_from_i64(
     value: i64,
 ) -> Result<VehicleFrontageAccess, SaveLoadError> {

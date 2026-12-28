@@ -35,23 +35,23 @@ use crate::simulation::parcels::types::Point;
 /// refusal. Each greatest size is found by halving on the test itself, to the millimetre; a
 /// test passes every size below the greatest (a smaller rectangle stands inside a larger).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct FitNumbers {
+pub struct FitNumbers {
     /// The plot's area, square millimetres.
-    pub(crate) area_mm2: i128,
+    pub area_mm2: i128,
     /// The greatest width `rect_fit` passes at the wanted depth, millimetres; 0 when none.
-    pub(crate) widest_mm: i64,
+    pub widest_mm: i64,
     /// The greatest depth `rect_fit` passes at the wanted width; 0 when none.
-    pub(crate) deepest_mm: i64,
+    pub deepest_mm: i64,
     /// [`Self::widest_mm`] by `rect_fit_room`, a generated plot's fit along one street.
-    pub(crate) street_widest_mm: i64,
+    pub street_widest_mm: i64,
     /// [`Self::deepest_mm`] by `rect_fit_room`.
-    pub(crate) street_deepest_mm: i64,
+    pub street_deepest_mm: i64,
     /// The greatest width at the wanted depth with the rectangle on the line of any edge of the
     /// plot (`rect_any`, the dead end's test): what the shape holds whatever its frontage.
-    pub(crate) any_widest_mm: i64,
+    pub any_widest_mm: i64,
     /// Each run of consecutive frontage edges, in polygon order: its edges, its length, its
     /// longest edge and its chord (first vertex to last), millimetres.
-    pub(crate) runs: Vec<[i64; 4]>,
+    pub runs: Vec<[i64; 4]>,
 }
 
 // The greatest `v` in `1..=top` that `passes`, 0 when none: `passes` holds up to some size and
@@ -146,23 +146,23 @@ impl FitNumbers {
 /// One free-land row's cause (module documentation): the plot it was read on and, refused, the
 /// refusing step with its numbers.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct LotCause {
+pub struct LotCause {
     /// The row's free parcel key.
-    pub(crate) parcel: u64,
+    pub parcel: u64,
     /// The row's asset.
-    pub(crate) asset: String,
+    pub asset: String,
     /// The free parcels of the plot the row was read on, by key: the parcel alone, or a joined
     /// plot's parcels, the row's parcel first among them.
-    pub(crate) parcels: Vec<u64>,
+    pub parcels: Vec<u64>,
     /// The refusing step (module documentation); empty when the candidate stands.
-    pub(crate) step: &'static str,
+    pub step: &'static str,
     /// The wanted rectangle `[W, D]`, millimetres; zeros without a need.
-    pub(crate) want_mm: [i64; 2],
+    pub want_mm: [i64; 2],
     /// For the steps `alone_*`: the first plot of the block's order for the need now, by its
     /// parcels' keys; `None` when nothing will do.
-    pub(crate) pick: Option<Vec<u64>>,
+    pub pick: Option<Vec<u64>>,
     /// What the plot offers, for a step that is a fit's.
-    pub(crate) fit: Option<FitNumbers>,
+    pub fit: Option<FitNumbers>,
 }
 
 // The keys of the free parcels `places` of the block `block` (their places in its cut).
@@ -268,33 +268,33 @@ impl LotCause {
 /// One joined plot of a zoned block for one asset of its land use (`docs/parcels.md` section
 /// 10), picked or not: what the block could give the asset beyond its single parcels.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct JoinVerdict {
+pub struct JoinVerdict {
     /// The block's key.
-    pub(crate) block: u64,
+    pub block: u64,
     /// The land use every parcel of the plot is zoned with.
-    pub(crate) land_use: LandUse,
+    pub land_use: LandUse,
     /// The asset asked for.
-    pub(crate) asset: String,
+    pub asset: String,
     /// The wanted rectangle `[W, D]`, millimetres.
-    pub(crate) want_mm: [i64; 2],
+    pub want_mm: [i64; 2],
     /// The plot's free key.
-    pub(crate) key: u64,
+    pub key: u64,
     /// Its free parcels by key, in the cut's order.
-    pub(crate) parcels: Vec<u64>,
+    pub parcels: Vec<u64>,
     /// Whether the wanted rectangle fits it by the placement's fit (`JoinedPiece::fits`).
-    pub(crate) fits: bool,
+    pub fits: bool,
     /// Whether it passes the output's exact tests (`JoinedPiece::sound`).
-    pub(crate) sound: bool,
+    pub sound: bool,
     /// Whether the picking rule gives the need this plot now: the first of the block's order
     /// (`ParcelBook::plot_order`), the one growth asks first for an asset whose need fits no
     /// single free parcel of it.
-    pub(crate) picked: bool,
+    pub picked: bool,
     /// Its place in the block's order for the need (round NP2), from 0; `None` when it is not
     /// in the order (too small, no fit, or unsound).
-    pub(crate) order: Option<u32>,
+    pub order: Option<u32>,
     /// The free key of the parcel that names it in the order (`OrderedPlot::name`): the land
     /// growth offers it as; `None` when it is in no order or no parcel names it.
-    pub(crate) name: Option<u64>,
+    pub name: Option<u64>,
     /// Whether growth offers the asset this plot (round NP2): of the plots of the order with a
     /// name on which the asset stands, the one that offers the least land ([`Self::land_twice_mm2`]),
     /// equal lands by the order (`docs/parcels.md` section 10.1, the land taken, `PARCEL-77`),
@@ -303,23 +303,23 @@ pub(crate) struct JoinVerdict {
     /// growth weighs the asset at each one's name against that land's others. Its name's
     /// parcel may still hold a candidate of its own (one parcel is taken when one will do),
     /// which the query does not read.
-    pub(crate) offered: bool,
+    pub offered: bool,
     /// The land a landing on it takes, twice its area in square millimetres (as the scan's walk
     /// compares it, exactly): the lot the lot function cuts of a joined plot that gives lots
     /// where the asset's pose stands on the lot (`PARCEL-77`; the land the kept land may add at
     /// the landing not counted), else the plot's.
-    pub(crate) land_twice_mm2: i128,
+    pub land_twice_mm2: i128,
     /// Whether that land is a lot cut of the plot; the verdict is then the placement's on the
     /// lot.
-    pub(crate) lot: bool,
+    pub lot: bool,
     /// The placement's verdict on it, were it picked: `None` when the asset stands, else the
     /// refusal by name; `norect` where the rectangle does not fit, `unsound` where the tests
     /// fail, and nothing is placed.
-    pub(crate) refusal: Option<String>,
+    pub refusal: Option<String>,
     /// The refusing step, as [`LotCause::step`]; `join_fit` for `norect`, empty when it stands.
-    pub(crate) step: &'static str,
+    pub step: &'static str,
     /// What the plot offers the wanted rectangle, the plot whole.
-    pub(crate) fit: FitNumbers,
+    pub fit: FitNumbers,
 }
 
 impl BuildingAllocator {
@@ -329,7 +329,7 @@ impl BuildingAllocator {
     /// placement's verdict on it as a landing reads it (on its lot where one is cut,
     /// `parcel_slot::cut_to_lot`). `O(B x A x J)` lot functions, placements and fit numbers for
     /// the `J` joined plots a block: the tool's cost.
-    pub(crate) fn join_verdicts(
+    pub fn join_verdicts(
         &self,
         zone_cell_m: f32,
         profiles: &ZoningProfileRegistry,
@@ -466,7 +466,7 @@ impl BuildingAllocator {
 }
 
 // A measuring helper for the tests only (round P77-A): nothing in the game or the tool calls it.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl BuildingAllocator {
     /// The split tree of the cut of `land_use` in the painted block `block_key` and the walk of
     /// `asset`'s plots in it, as text lines: the request (`parcel_slot::joined_request`); each
@@ -478,7 +478,7 @@ impl BuildingAllocator {
     /// much of the rectangle's street side lies off the plot edge of its frame, and the pose with
     /// each street edge of at least the wanted width as the plot's only frontage.
     /// Empty when the asset has no need on the land use or the block is not painted.
-    pub(crate) fn plot_tree_report(
+    pub fn plot_tree_report(
         &self,
         book: &ParcelBook,
         graph: &RegionGraph,

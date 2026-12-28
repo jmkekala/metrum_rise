@@ -4,9 +4,10 @@
 
 use crate::assets::AssetRegistry;
 
+#[cfg(test)]
 /// The lot props' test pack registered alone: prop indices from 0.
 pub(super) fn registry() -> AssetRegistry {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/tests/mods/lot-props/assets");
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../godot/tests/mods/lot-props/assets");
     let mut registry = AssetRegistry::default();
     for folder in std::fs::read_dir(dir).unwrap() {
         let text = std::fs::read_to_string(folder.unwrap().path().join("asset.toml")).unwrap();
@@ -18,7 +19,7 @@ pub(super) fn registry() -> AssetRegistry {
 /// The yard lamps of factories and row houses as a pack states them (`PARCEL-94`), beside the test
 /// pack's lamps of the shops: a single car park lamp and the 12 m mast by its docks in the `industry`
 /// set, the low lamp in the `row` set.
-pub(crate) fn with_yard_lamps(registry: &mut AssetRegistry) {
+pub fn with_yard_lamps(registry: &mut AssetRegistry) {
     let prop = |name: &str, bounds: [f32; 3], half: f32, lamp: &str, uses: &[(&str, &str, u8, u8)]| {
         let rows: String = (uses.iter())
             .map(|(set, slot, count, rank)| {

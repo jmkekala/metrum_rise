@@ -64,7 +64,7 @@ fn slot_bit(place: Handle<Place>) -> u64 {
 }
 
 // One door's new list.
-struct DoorEdit {
+pub struct DoorEdit {
     handle: u64,
     door: [f32; 2],
     list: DestinationCandidates,
@@ -101,7 +101,7 @@ impl ParkingSystem {
     /// the economy ends wait for the adoption and the full rebuild owns that bookkeeping.
     /// Returns the doors whose list of places changed.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn publish_place_changes(
+    pub fn publish_place_changes(
         &mut self,
         own: &[usize],
         hosts: &[u64],

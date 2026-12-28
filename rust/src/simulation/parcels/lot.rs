@@ -150,8 +150,8 @@ pub fn lot_reach(profile: &Profile, need_width: i64, ends: Option<&GroupEnds>) -
 
 // [`landing_lot`] past its early test: rules 2 to 4 from the cut rectangle's fit on. The tests
 // compare it with [`landing_lot`] on every parcel of the record sets (the early test is exact).
-#[cfg(test)]
-pub(crate) fn landing_lot_by_fit(
+#[cfg(any(test, feature = "test-support"))]
+pub fn landing_lot_by_fit(
     whole: &Block,
     polygon: &[Point],
     front: &[bool],
@@ -382,11 +382,11 @@ fn lot_at_end(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl LotScratch {
     // Every buffer's address and capacity, the clip's and the fits' included: a pass of the lot
     // function that changes none of them allocated nothing.
-    pub(crate) fn buffer_marks(&self) -> Vec<(usize, usize)> {
+    pub fn buffer_marks(&self) -> Vec<(usize, usize)> {
         let mut out = Vec::new();
         self.rect.buffer_marks(&mut out);
         self.cut.buffer_marks(&mut out);
@@ -424,10 +424,10 @@ const _: () = assert!(
     (SEAM_DIAGONAL_MM - 1) * (SEAM_DIAGONAL_MM - 1) < 2 * TAKE_OUT_SEAM_MM * TAKE_OUT_SEAM_MM
 );
 
-// How far along the rest's outline rule 6 lets its land move (`PARCEL-45`): 1 mm for the
-// clip's rounding of its crossings to the lattice, and the take-out's seam, which a later cut
-// that takes the lot out of an earlier cut's built parcel cuts off the rest.
-pub(crate) const REST_REACH_MM: i128 = 1 + SEAM_DIAGONAL_MM as i128;
+/// How far along the rest's outline rule 6 lets its land move (`PARCEL-45`): 1 mm for the
+/// clip's rounding of its crossings to the lattice, and the take-out's seam, which a later cut
+/// that takes the lot out of an earlier cut's built parcel cuts off the rest.
+pub const REST_REACH_MM: i128 = 1 + SEAM_DIAGONAL_MM as i128;
 
 /// Whether the new free parcels of a block cut with a lot built, of twice the area `new_area`
 /// together, hold the rest `rest` that [`landing_lot`] found (rule 6 of section 20.28): some

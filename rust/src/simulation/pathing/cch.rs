@@ -21,15 +21,16 @@ mod query;
 mod sweep;
 mod topology;
 pub(crate) use bounds::CchCarCostBounds;
-pub(crate) use congestion::{CongestionMetric, RouteMetric};
+pub use congestion::RouteMetric;
+pub(crate) use congestion::CongestionMetric;
 use congestion::{CustomizeInputs, Selected};
 use layout::{NodeSlices, VehicleTurns};
-pub(crate) use query::buckets::{CchBucketSource, CchBuckets};
-#[cfg(test)]
-pub(crate) use query::restricted::{
+pub use query::buckets::{CchBucketSource, CchBuckets};
+#[cfg(any(test, feature = "test-support"))]
+pub use query::restricted::{
     RESTRICTED_BATCH_LANES, RestrictedBatchScratch, RestrictedScratch, RestrictedTargets,
 };
-pub(crate) use query::{CchPathScratch, CchQueryScratch};
+pub use query::{CchPathScratch, CchQueryScratch};
 pub use sweep::CchCostsFrom;
 
 thread_local! {
@@ -141,10 +142,10 @@ pub struct CchGraph {
     /// Changes on every rebuild, invalidating worker-local and shared route caches.
     pub build_generation: u32,
     /// Changes after customization, invalidating cached network costs.
-    pub(crate) metric_revision: u64,
+    pub metric_revision: u64,
     /// Changes when a car-congestion metric is adopted (`TRAFFIC-17`). Only retained route
     /// sweeps read it; no economy cache does.
-    pub(crate) congestion_revision: u64,
+    pub congestion_revision: u64,
     up: NodeSlices<(u32, usize)>,
     parent: Vec<u32>,
     states: NodeSlices<u32>,
@@ -320,10 +321,10 @@ impl CchGraph {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl CchGraph {
     /// Arrival states and filled arcs, reported by hierarchy-size benchmarks.
-    pub(crate) fn size(&self) -> (usize, usize) {
+    pub fn size(&self) -> (usize, usize) {
         (self.parent.len(), self.shortcuts.len())
     }
 }

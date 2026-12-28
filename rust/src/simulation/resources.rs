@@ -16,11 +16,11 @@ pub(crate) const COAL_RESOURCE_ID: &str = "coal";
 /// Resource id used by authored peat deposits and the economy catalog.
 pub(crate) const PEAT_RESOURCE_ID: &str = "peat";
 /// Maximum stored deposit richness. Editor percentages are normalized into this range.
-pub(crate) const RESOURCE_RICHNESS_MAX: u16 = 1000;
+pub const RESOURCE_RICHNESS_MAX: u16 = 1000;
 
 /// What an authored deposit holds. Every kind has its own grid, so a cell may hold several.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DepositKind {
+pub enum DepositKind {
     /// Mined coal, the resource a mine extracts.
     Coal,
     /// Peat ground, the resource a peat field extracts (`ECON-51`).
@@ -29,7 +29,7 @@ pub(crate) enum DepositKind {
 
 impl DepositKind {
     /// Every kind, in the order of its rows in saves and world files.
-    pub(crate) const ALL: [Self; 2] = [Self::Coal, Self::Peat];
+    pub const ALL: [Self; 2] = [Self::Coal, Self::Peat];
 
     /// The text key of this kind in saves, world files and the editor's calls.
     pub(crate) fn resource_id(self) -> &'static str {
@@ -40,7 +40,7 @@ impl DepositKind {
     }
 
     /// The kind stored under `resource_id`, `None` for an id no deposit has.
-    pub(crate) fn from_resource_id(resource_id: &str) -> Option<Self> {
+    pub fn from_resource_id(resource_id: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
             .find(|kind| kind.resource_id() == resource_id)
@@ -49,7 +49,7 @@ impl DepositKind {
 
 /// Terrain-aligned authored resource deposit storage for one world.
 #[derive(Clone)]
-pub(crate) struct ResourceDepositSystem {
+pub struct ResourceDepositSystem {
     width: usize,
     height: usize,
     cell_size_m: f32,
@@ -59,7 +59,7 @@ pub(crate) struct ResourceDepositSystem {
 
 impl ResourceDepositSystem {
     /// Creates an empty terrain-aligned resource grid with explicit dimensions.
-    pub(crate) fn with_chunking(
+    pub fn with_chunking(
         width: usize,
         height: usize,
         cell_size_m: f32,
@@ -76,7 +76,7 @@ impl ResourceDepositSystem {
     }
 
     /// Creates empty authored resource storage for the current world config.
-    pub(crate) fn from_world_config(config: &WorldConfig) -> Self {
+    pub fn from_world_config(config: &WorldConfig) -> Self {
         Self::with_chunking(
             config.terrain_grid_width(),
             config.terrain_grid_height(),
@@ -94,7 +94,7 @@ impl ResourceDepositSystem {
     }
 
     /// Returns the terrain-aligned resource grid dimensions.
-    pub(crate) fn grid_dimensions(&self) -> (usize, usize) {
+    pub fn grid_dimensions(&self) -> (usize, usize) {
         (self.width, self.height)
     }
 
@@ -104,7 +104,7 @@ impl ResourceDepositSystem {
     }
 
     /// Paints one kind's richness into a circular world-space brush footprint.
-    pub(crate) fn paint_circle_world(
+    pub fn paint_circle_world(
         &mut self,
         kind: DepositKind,
         world_x: f32,
@@ -116,7 +116,7 @@ impl ResourceDepositSystem {
     }
 
     /// Clears one kind's richness from a circular world-space brush footprint.
-    pub(crate) fn erase_circle_world(
+    pub fn erase_circle_world(
         &mut self,
         kind: DepositKind,
         world_x: f32,
@@ -127,18 +127,18 @@ impl ResourceDepositSystem {
     }
 
     /// Returns the stored richness of `kind` at one terrain-aligned grid cell.
-    pub(crate) fn richness_at(&self, kind: DepositKind, x: usize, z: usize) -> u16 {
+    pub fn richness_at(&self, kind: DepositKind, x: usize, z: usize) -> u16 {
         self.grid(kind).get(x, z)
     }
 
     /// Sets one richness cell of `kind`, clamping to the canonical storage range.
-    pub(crate) fn set_richness_at(&mut self, kind: DepositKind, x: usize, z: usize, richness: u16) {
+    pub fn set_richness_at(&mut self, kind: DepositKind, x: usize, z: usize, richness: u16) {
         self.grid_mut(kind)
             .set(x, z, richness.min(RESOURCE_RICHNESS_MAX));
     }
 
     /// Whether any cell of `kind` is painted. O(1): a grid stores only chunks with a painted cell.
-    pub(crate) fn has_deposits(&self, kind: DepositKind) -> bool {
+    pub fn has_deposits(&self, kind: DepositKind) -> bool {
         self.grid(kind).has_stored_chunks()
     }
 

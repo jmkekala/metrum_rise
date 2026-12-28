@@ -37,7 +37,7 @@ impl AgentSystem {
 
     /// Agent `agent_idx`'s daily state at its daily phase (`SIM-02-G`): a bonus for being home
     /// and the pollution where it stands. O(1).
-    pub(crate) fn daily_update_agent(
+    pub fn daily_update_agent(
         &mut self,
         agent_idx: usize,
         pollution: &PollutionSystem,

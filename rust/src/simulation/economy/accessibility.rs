@@ -17,7 +17,7 @@ const PARALLEL_SORT_ENTRIES: usize = 4096;
 
 /// Connected-component labels for one transit mode; the default labels no node.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct ModeComponentIndex {
+pub struct ModeComponentIndex {
     component_by_node: Vec<u32>,
 }
 
@@ -1216,7 +1216,7 @@ pub(crate) fn lower_bound_travel_seconds(distance_sq: f32, max_speed: f32) -> f3
 }
 
 /// Returns a speed ceiling for the requested routing modes, including walking access legs.
-pub(crate) fn max_speed_for_modes(graph: &RegionGraph, transit_flags: u8) -> f32 {
+pub fn max_speed_for_modes(graph: &RegionGraph, transit_flags: u8) -> f32 {
     if transit_flags == TransitFlags::FOOT {
         return crate::config::AGENT_WALK_SPEED_MS;
     }
@@ -1378,7 +1378,7 @@ fn unite(i: usize, j: usize, parent: &mut [usize]) {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 crate::exact_hash_fields! {
     ModeComponentIndex { component_by_node }
     BuildingModeComponents { components, count }

@@ -2,12 +2,20 @@
 
 //! Helpers of `holes` that other test modules use too.
 
+#[cfg(test)]
 use crate::simulation::network::roadbed::fixtures::finalize;
-use crate::simulation::parcels::blocks::{RoadBlock, RoadBlocks, WorldFrame, blocks_with_large_land};
-use crate::simulation::parcels::blocks::tests::{Layout, check, compiled};
+use crate::simulation::parcels::blocks::WorldFrame;
+#[cfg(test)]
+use crate::simulation::parcels::blocks::{RoadBlock, RoadBlocks, blocks_with_large_land};
+use crate::simulation::parcels::blocks::tests::Layout;
+#[cfg(test)]
+use crate::simulation::parcels::blocks::tests::{check, compiled};
+#[cfg(test)]
 use crate::simulation::parcels::generate::Rng;
+#[cfg(test)]
 use crate::simulation::parcels::types::StreetSide;
 
+#[cfg(test)]
 pub(super) fn side(start_key: u64, end_key: u64) -> StreetSide {
     StreetSide {
         start_key,
@@ -77,6 +85,7 @@ pub(super) fn lone_road_in_a_block(turned: bool) -> Layout {
     layout_of(&nodes, &roads, turned)
 }
 
+#[cfg(test)]
 pub(super) fn end_keys(block: &RoadBlock) -> Vec<(u64, u64, bool)> {
     block
         .input
@@ -86,6 +95,7 @@ pub(super) fn end_keys(block: &RoadBlock) -> Vec<(u64, u64, bool)> {
         .collect()
 }
 
+#[cfg(test)]
 // Blocks of `layout` made on a pool of `threads` workers.
 fn blocks_on(layout: &mut Layout, world: &WorldFrame, threads: usize) -> RoadBlocks {
     finalize(&mut layout.graph);
@@ -97,6 +107,7 @@ fn blocks_on(layout: &mut Layout, world: &WorldFrame, threads: usize) -> RoadBlo
         .install(|| blocks_with_large_land(&layout.graph, &roadbed, world))
 }
 
+#[cfg(test)]
 // The same blocks from chains in eight shuffled orders, and on one worker and on eight.
 pub(super) fn assert_order_free(layout: &mut Layout, world: &WorldFrame, seed: u64) -> RoadBlocks {
     finalize(&mut layout.graph);
@@ -159,7 +170,7 @@ pub(super) fn grid_town(turned: bool) -> Layout {
 }
 
 /// The nodes of a layout (id, x, z) and its roads (from, to).
-pub(super) type Plan = (Vec<(u32, f32, f32)>, Vec<(u32, u32)>);
+pub type Plan = (Vec<(u32, f32, f32)>, Vec<(u32, u32)>);
 
 // Four streets round a block of `side` metres with corners [10], [11], [13], [14] and stubs of
 // 60 m, as the block of section 3.9 is drawn.

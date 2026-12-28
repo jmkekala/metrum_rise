@@ -38,18 +38,19 @@
 mod inputs;
 mod layout;
 mod plot;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 mod price_fixtures;
 #[cfg(test)]
 mod price;
 mod site;
-#[cfg(test)]
-pub(crate) mod fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests;
 
 pub use inputs::IndustryInputs;
-pub use layout::{DockFace, IndustryDock, IndustryLayout};
+pub use layout::DockFace;
+pub use layout::{IndustryDock, IndustryLayout};
 pub use plot::IndustryPlot;
 
 use super::super::place::{PlacedSite, Plot, SavedSite};

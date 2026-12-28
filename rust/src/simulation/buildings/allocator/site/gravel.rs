@@ -45,7 +45,7 @@ impl BuildingSiteClient {
 
     /// Whether the first surface holding `point`, the one the ground is drawn as, is gravel.
     /// O(surface corners).
-    pub(crate) fn gravel_at(&self, point: Vector2) -> bool {
+    pub fn gravel_at(&self, point: Vector2) -> bool {
         (self.surfaces.iter())
             .find(|s| super::geometry::point_in_polygon_slice(point, &s.vertices_world))
             .is_some_and(|s| s.material == SiteSurfaceMaterial::Gravel)
@@ -73,7 +73,7 @@ impl BuildingAllocator {
     /// The bounds stand, so the cells and the radius do too. The places and doors do not read
     /// the material: a turned site stays out of parking's journal, as a ramp's change does.
     /// Returns how many turned. O(the sites' surfaces).
-    pub(crate) fn lay_sites(&mut self, indices: &[usize], graph: &RegionGraph) -> usize {
+    pub fn lay_sites(&mut self, indices: &[usize], graph: &RegionGraph) -> usize {
         let mut turned = 0;
         for &idx in indices {
             let (gravel, lot) = (self.fronts_gravel(idx, graph), self.lot_surfaces(idx));
@@ -87,7 +87,7 @@ impl BuildingAllocator {
 
     /// Lays every site recorded or derived again since the last publication, before the ramps'
     /// resolve consumes that list ([`Self::note_ramp_pending_yards`]). O(their surfaces).
-    pub(crate) fn lay_pending_sites(&mut self, graph: &RegionGraph) -> usize {
+    pub fn lay_pending_sites(&mut self, graph: &RegionGraph) -> usize {
         if self.building_sites.len() != self.buildings.len() {
             return 0;
         }
@@ -106,7 +106,7 @@ impl BuildingAllocator {
     /// street that turned into gravel or back is a changed piece from end to end. O(surfaces of
     /// the sites met), flat in city size. While the site clients are being rebuilt every site is
     /// asked at the next publication.
-    pub(crate) fn lay_sites_near(&mut self, rects: &[[f64; 4]], graph: &RegionGraph) -> usize {
+    pub fn lay_sites_near(&mut self, rects: &[[f64; 4]], graph: &RegionGraph) -> usize {
         if self.building_sites.len() != self.buildings.len() {
             self.ramps_all_pending |= !self.buildings.is_empty();
             return 0;
@@ -122,7 +122,7 @@ impl BuildingAllocator {
 
     /// Lays every site and records nothing: a load, whose graded reset rebuilds every tile from
     /// the live sites. O(surfaces).
-    pub(crate) fn lay_all_sites(&mut self, graph: &RegionGraph) {
+    pub fn lay_all_sites(&mut self, graph: &RegionGraph) {
         for idx in 0..self.building_sites.len().min(self.buildings.len()) {
             let (gravel, lot) = (self.fronts_gravel(idx, graph), self.lot_surfaces(idx));
             lay_surfaces(&mut self.building_sites[idx].surfaces, gravel, lot);
@@ -131,8 +131,8 @@ impl BuildingAllocator {
 
     /// The sites not laid for their streets: none whenever every edit has been published (the
     /// test build's check beside `stale_site_ramps`). O(surfaces).
-    #[cfg(test)]
-    pub(crate) fn wrongly_laid_sites(&self, graph: &RegionGraph) -> Vec<usize> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn wrongly_laid_sites(&self, graph: &RegionGraph) -> Vec<usize> {
         (0..self.building_sites.len())
             .filter(|&idx| {
                 let mut surfaces = self.building_sites[idx].surfaces.clone();

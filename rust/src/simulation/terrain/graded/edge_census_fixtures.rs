@@ -117,7 +117,7 @@ pub(super) fn hash(value: impl Hash) -> u64 {
 /// `covered_rest` the covered texels' other channels, `covered_delta` their deltas, `rows` the
 /// seam, edge and extra rows and flags, `walls` the wall faces; with the behind flag, the worst
 /// rise and the covered texel count.
-pub(crate) fn edge_census(
+pub fn edge_census(
     label: &str,
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,

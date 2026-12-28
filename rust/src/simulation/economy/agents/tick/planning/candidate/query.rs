@@ -15,7 +15,7 @@ thread_local! {
 
 /// Worker-local route storage; preparing once keeps repeated commute estimates allocation-free.
 #[derive(Default)]
-pub(crate) struct TripQueryScratch {
+pub struct TripQueryScratch {
     // Agents this movement shard found due in the parking phase; never route state.
     parking_candidates: Vec<usize>,
     // Car egress steps this movement shard left for the serial part (`PERF-33`).
@@ -48,7 +48,7 @@ pub(crate) struct TripQueryScratch {
     // Metres a second no walk between two nodes beats, straight across; `None` until a workplace
     // shard needs it under this revision (`PERF-49`).
     walk_crossing_ms: Option<f32>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     ends_projected: u64,
 }
 
@@ -338,7 +338,7 @@ const QUOTE_STRIPES: usize = 32;
 /// places a repeated pair on another thread. Lookups take a read lock and only misses write.
 /// Fixed buckets bound storage by lane count; [`Self::sync`] empties stale revisions.
 #[derive(Default)]
-pub(crate) struct SharedNetworkQuotes {
+pub struct SharedNetworkQuotes {
     revision: Option<NetworkQuoteRevision>,
     targets: [Option<CchBuckets>; 2],
     quotes: [std::sync::RwLock<SharedQuoteSlots>; QUOTE_STRIPES],
@@ -347,7 +347,7 @@ pub(crate) struct SharedNetworkQuotes {
 
 impl SharedNetworkQuotes {
     /// Empties retained legs if the network revision changed since they were priced.
-    pub(crate) fn sync(&mut self, network: &TransitNetwork) {
+    pub fn sync(&mut self, network: &TransitNetwork) {
         let revision = network_quote_revision(network);
         if self.revision != Some(revision) {
             // Target searches read the hierarchy alone, so a change of the lanes keeps them.
@@ -438,19 +438,20 @@ impl SharedNetworkQuotes {
     }
 
     /// Targets kept of both modes.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn targets_for_test(&self) -> usize {
         self.targets.iter().flatten().map(CchBuckets::len).sum()
     }
 
     /// Whether the leg storage is sized for the network's current revision.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn synced_for_test(&self, network: &TransitNetwork) -> bool {
         self.revision == Some(network_quote_revision(network))
     }
 
     /// Retained leg count.
-    pub(crate) fn len(&self) -> usize {
+    #[allow(clippy::len_without_is_empty)] // a count for reports and tests; nothing asks whether it is zero
+    pub fn len(&self) -> usize {
         self.quotes
             .iter()
             .map(|quotes| quotes.read().unwrap().len)
@@ -528,7 +529,7 @@ impl TripQueryScratch {
 
     /// Prepares resident-economy worker storage before its per-request loop. O(graph storage)
     /// after a topology change, O(1) otherwise; subsequent cost quotes allocate nothing.
-    pub(crate) fn prepare_thread(network: &TransitNetwork, graph: &RegionGraph) {
+    pub fn prepare_thread(network: &TransitNetwork, graph: &RegionGraph) {
         QUERY.with_borrow_mut(|scratch| {
             scratch.disable_deferred_quotes();
             scratch.prepare(network, graph);
@@ -587,7 +588,7 @@ impl TripQueryScratch {
     /// planning helpers retain their existing TLS access without borrowing the TLS cell across
     /// the callback. The caller regains its updated scratch when the scope ends.
     #[inline]
-    pub(crate) fn with_owned<T>(owned: &mut Self, work: impl FnOnce() -> T) -> T {
+    pub fn with_owned<T>(owned: &mut Self, work: impl FnOnce() -> T) -> T {
         struct Restore<'a> {
             owned: &'a mut TripQueryScratch,
         }
@@ -669,7 +670,7 @@ impl TripQueryScratch {
             {
                 return kept.ends;
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             {
                 scratch.ends_projected += 1;
             }
@@ -713,7 +714,7 @@ impl TripQueryScratch {
     }
 
     /// Reserves lane/connector scratch and CCH ancestor labels at a topology boundary.
-    pub(crate) fn prepare(&mut self, network: &TransitNetwork, graph: &RegionGraph) {
+    pub fn prepare(&mut self, network: &TransitNetwork, graph: &RegionGraph) {
         self.cch.prepare(&network.cch_graph, graph);
         let lanes = &network.lane_system.lanes;
         let quote_revision = network_quote_revision(network);
@@ -758,8 +759,8 @@ impl TripQueryScratch {
 
     /// Whether this scratch is prepared for the network's current revision, and with its route
     /// buffers when `routes`.
-    #[cfg(test)]
-    pub(crate) fn prepared_for_test(&self, network: &TransitNetwork, routes: bool) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn prepared_for_test(&self, network: &TransitNetwork, routes: bool) -> bool {
         let revision = (
             network.cch_graph.build_generation,
             network.lane_system.lanes.len(),
@@ -770,14 +771,14 @@ impl TripQueryScratch {
 
     /// Whether the prepared network carries the whole-network walking proof: every node lets
     /// every arriving foot lane reach every leaving one.
-    #[cfg(test)]
-    pub(crate) fn walking_proof_complete_for_test(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn walking_proof_complete_for_test(&self) -> bool {
         self.connectors.complete
     }
 
     /// Prepares predecessor and retained-path buffers only for full route work. Cost-only
     /// forecasts keep their existing storage; warm route queries merely check the revision.
-    pub(crate) fn prepare_routes(&mut self, network: &TransitNetwork, graph: &RegionGraph) {
+    pub fn prepare_routes(&mut self, network: &TransitNetwork, graph: &RegionGraph) {
         self.prepare(network, graph);
         if self.route_revision == self.revision {
             return;

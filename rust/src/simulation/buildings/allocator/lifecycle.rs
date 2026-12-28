@@ -51,27 +51,27 @@ const FRONTAGE_ATTACHMENT_VALID_MIN_DISTANCE_M: f32 = 6.0;
 
 /// Summary of building mutations performed by one demand-owned building action pass.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct DemandBuildingActionExecution {
+pub struct DemandBuildingActionExecution {
     /// Residential spawn execution and final placement rejection counters.
-    pub(crate) residential: DemandUseBuildingActionExecution,
+    pub residential: DemandUseBuildingActionExecution,
     /// Commercial spawn execution and final placement rejection counters.
-    pub(crate) commercial: DemandUseBuildingActionExecution,
+    pub commercial: DemandUseBuildingActionExecution,
     /// Industrial spawn execution and final placement rejection counters.
-    pub(crate) industrial: DemandUseBuildingActionExecution,
+    pub industrial: DemandUseBuildingActionExecution,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct DemandUseBuildingActionExecution {
+pub struct DemandUseBuildingActionExecution {
     /// Selected spawn actions submitted to allocator placement.
-    pub(crate) spawn_attempted: usize,
+    pub spawn_attempted: usize,
     /// Selected spawn actions that committed a building.
-    pub(crate) spawn_executed: usize,
+    pub spawn_executed: usize,
     /// Selected spawn actions rejected by final allocator placement validation.
-    pub(crate) spawn_rejections: DemandSpawnPlacementRejectionCounts,
+    pub spawn_rejections: DemandSpawnPlacementRejectionCounts,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct DemandSpawnPlacementRejectionCounts {
+pub struct DemandSpawnPlacementRejectionCounts {
     /// The selected asset no longer resolved to valid placement parameters.
     pub(crate) asset_unavailable: usize,
     /// The selected parcel no longer existed in the zoning system.
@@ -98,7 +98,7 @@ pub(crate) struct DemandSpawnPlacementRejectionCounts {
 
 /// Why a building waits in the `building removals` queue (`SIM-02-J`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum BuildingRemovalKind {
+pub enum BuildingRemovalKind {
     /// Planned clearance of a failed site from the hour's plan; removed if it may still be
     /// cleared ([`BuildingAllocator::can_demand_despawn`]).
     Clearance,
@@ -153,13 +153,13 @@ type LevelChangeTarget = (
 
 /// A queued building removal: the slot that queued it, the building and why (`SIM-02-J`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct BuildingRemovalRequest {
+pub struct BuildingRemovalRequest {
     /// Slot that queued it.
-    pub(crate) slot: u64,
+    pub slot: u64,
     /// The building to remove; dropped when it no longer resolves.
-    pub(crate) building: crate::simulation::core::handles::Handle<super::Building>,
+    pub building: crate::simulation::core::handles::Handle<super::Building>,
     /// Why it waits.
-    pub(crate) kind: BuildingRemovalKind,
+    pub kind: BuildingRemovalKind,
 }
 
 // Car costs from every car-connected border node: one sweep per border instead of one route
@@ -193,7 +193,7 @@ impl BorderArrivalCosts {
     fn refresh(&mut self, transit_network: &TransitNetwork, graph: &RegionGraph) {
         let key = Self::revision(transit_network, graph);
         if key.is_some() && self.key == key {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if crate::debug::work::city_checks() {
                 self.assert_current(transit_network, graph);
             }
@@ -229,7 +229,7 @@ impl BorderArrivalCosts {
     }
 
     // Test builds: the kept tables equal a fresh sweep, bit for bit.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn assert_current(&self, transit_network: &TransitNetwork, graph: &RegionGraph) {
         let fresh = Self::sweep(transit_network, graph);
         assert_eq!(
@@ -288,7 +288,7 @@ impl DemandSpawnPlacementRejectionCounts {
         }
     }
 
-    pub(crate) fn total(self) -> usize {
+    pub fn total(self) -> usize {
         self.asset_unavailable
             + self.parcel_unavailable
             + self.slot_unavailable
@@ -347,7 +347,7 @@ impl BuildingAllocator {
     /// edge is deleted or no longer exists, the attachment [`Self::compatibility_expired`] removes
     /// a building for with no grace (`SAVE-07`). Ascending when `candidates` is.
     /// `O(candidates / P)`, `O(B / P)` for the whole city.
-    pub(crate) fn buildings_on_removed_roads(
+    pub fn buildings_on_removed_roads(
         &self,
         graph: &RegionGraph,
         candidates: Option<&[usize]>,
@@ -415,7 +415,7 @@ impl BuildingAllocator {
     /// `None` (an editing path's maintenance, or a road commit's job holding the book) leaves
     /// such a building's grace as it stands, so only its road is checked. One raster read,
     /// `O(log C)` for `C` painted chunks.
-    pub(crate) fn compatibility_expired(
+    pub fn compatibility_expired(
         &mut self,
         i: usize,
         elapsed_days: u8,
@@ -520,7 +520,7 @@ impl BuildingAllocator {
     /// Swap-removes building `i`, whose compatibility expired ([`Self::compatibility_expired`]),
     /// with every reference repair of a removal. The caller bumps the building revision and
     /// repairs the derived caches once. O(1) plus the removal's parallel O(A + H) remaps.
-    pub(crate) fn remove_incompatible_building(
+    pub fn remove_incompatible_building(
         &mut self,
         i: usize,
         agents: &mut AgentSystem,
@@ -591,7 +591,7 @@ impl BuildingAllocator {
     /// first admission batch after loading would: the tables are kept per routing revision, so
     /// that batch finds them current. O(1) when current, else O(nodes) plus one CCH sweep a
     /// car-connected border.
-    pub(crate) fn prepare_border_arrival_costs(
+    pub fn prepare_border_arrival_costs(
         &mut self,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
@@ -810,7 +810,7 @@ impl BuildingAllocator {
     /// handoff first, then the removal repairs every reference. Returns whether it was removed;
     /// the caller repairs the derived caches once. O(1) plus the removal's parallel remaps.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn remove_cleared_building(
+    pub fn remove_cleared_building(
         &mut self,
         building_idx: usize,
         agents: &mut AgentSystem,
@@ -875,7 +875,7 @@ impl BuildingAllocator {
     /// Executes one queued demand spawn through the same final placement path as batch demand,
     /// seeding its applicants with `applicant_seed` (its parcel id; the city counter without).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn execute_single_demand_spawn_action(
+    pub fn execute_single_demand_spawn_action(
         &mut self,
         zone_type: ZoneType,
         action: &DemandSpawnAction,
@@ -931,8 +931,8 @@ impl BuildingAllocator {
     /// Recomputes world-space building transforms from saved frontage attachment data, on this
     /// store's own catalogue: a test's store, which holds one. A load's does not yet
     /// ([`Self::recompute_loaded_transforms`]).
-    #[cfg(test)]
-    pub(crate) fn recompute_derived_transforms(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn recompute_derived_transforms(
         &mut self,
         graph: &RegionGraph,
         zone_cell_m: f32,
@@ -1302,7 +1302,7 @@ impl BuildingAllocator {
     /// building order, among the 512 m chunk candidates of `reach`'s geometry: the attachment
     /// repair's candidates, which hold every building fronting them (test builds check it
     /// against the whole city). `O(candidates log candidates)`, `O(B)` while the index is stale.
-    pub(crate) fn buildings_fronting(
+    pub fn buildings_fronting(
         &self,
         edit: &str,
         graph: &RegionGraph,
@@ -1430,13 +1430,13 @@ impl BuildingAllocator {
 
     /// Sets building `index`'s service funding override and records the row, so the census
     /// input copy takes it (`SIM-02-I`). O(1).
-    pub(crate) fn set_service_funding_override(&mut self, index: usize, funding: f32) {
+    pub fn set_service_funding_override(&mut self, index: usize, funding: f32) {
         self.buildings[index].service_funding_override = funding;
         self.record_building_changes([index]);
     }
 
     /// Re-projects stale building frontage references onto nearby live road edges.
-    pub(crate) fn repair_road_attachments_after_topology_edit(
+    pub fn repair_road_attachments_after_topology_edit(
         &mut self,
         graph: &RegionGraph,
         zone_cell_m: f32,
@@ -1456,7 +1456,7 @@ impl BuildingAllocator {
     /// visited buildings and the buildings `also` admits as they were before the repair,
     /// ascending and distinct: one pass serves a caller that needs both. `O(candidates / P)`
     /// tests plus the visits; `O(B / P)` for the whole city.
-    pub(crate) fn repair_road_attachments_that_may_act(
+    pub fn repair_road_attachments_that_may_act(
         &mut self,
         graph: &RegionGraph,
         zone_cell_m: f32,
@@ -1466,7 +1466,7 @@ impl BuildingAllocator {
         let tested = self.attachment_repair_admissions(graph, zone_cell_m, candidates, &also);
         // Test builds prove the local test admits what the whole city's admits (`ROAD-68-G`
         // part 9), except in timing runs.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if candidates.is_some() && crate::debug::work::city_checks() {
             assert_eq!(
                 tested,
@@ -1490,7 +1490,7 @@ impl BuildingAllocator {
     /// [`Self::repair_road_attachments_that_may_act`] does with nothing else admitted. No other
     /// building's visit can act, because no frontage changed since the last repair; test
     /// builds check it. `O(named)`.
-    pub(crate) fn repair_named_road_attachments(
+    pub fn repair_named_road_attachments(
         &mut self,
         graph: &RegionGraph,
         zone_cell_m: f32,
@@ -1505,7 +1505,7 @@ impl BuildingAllocator {
             .count();
         self.finish_attachment_repair(repaired);
         // Test builds: no building outside `named` has a visit that acts (not in timing runs).
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if crate::debug::work::city_checks() {
             for (building_idx, visit) in
                 self.attachment_repair_admissions(graph, zone_cell_m, None, &|_| false)
@@ -1554,7 +1554,7 @@ impl BuildingAllocator {
     /// on an attachment that was plausible and finds none in its search: its visit acts as it
     /// did after the last repair. Test builds check the admissions against the whole city's.
     /// `O(segments + chunks + candidates log candidates)`.
-    pub(crate) fn attachment_repair_candidates(
+    pub fn attachment_repair_candidates(
         &self,
         graph: &RegionGraph,
         edges: &std::collections::HashSet<usize>,
@@ -1900,7 +1900,7 @@ impl BuildingAllocator {
     /// The building a planned action names, when it still stands as planned. `_zoning` no
     /// longer acts (`PARCEL-12` round Z2a2); callers outside this module still pass it.
     /// `O(log n)`.
-    pub(crate) fn resolve_demand_building_action(
+    pub fn resolve_demand_building_action(
         &self,
         action: &DemandBuildingActionKey,
     ) -> Option<usize> {
@@ -1921,7 +1921,7 @@ impl BuildingAllocator {
 
     /// Whether planned clearance may remove building `building_idx` now: deserted, sound,
     /// complete, not awaiting redevelopment, with no occupants or workers. O(1).
-    pub(crate) fn can_demand_despawn(&self, building_idx: usize) -> bool {
+    pub fn can_demand_despawn(&self, building_idx: usize) -> bool {
         let Some(building) = self.buildings.get(building_idx) else {
             return false;
         };
@@ -1937,7 +1937,7 @@ impl BuildingAllocator {
     /// Whether `target_asset_id` can replace building `building_idx` in place now: the same lot
     /// and zone (on a built parcel, the same plot need), room for its occupants and workers, a
     /// valid economy profile for a business and a valid site. O(site check).
-    pub(crate) fn level_change_fits(
+    pub fn level_change_fits(
         &self,
         building_idx: usize,
         target_asset_id: &str,
@@ -2057,7 +2057,7 @@ impl BuildingAllocator {
     /// building now stands on (`BUILD-09`), which the caller writes at once
     /// (`ParcelBook::move_built_site`), before the attachment is derived from it; an inner
     /// `None` where the rectangle's start stays.
-    pub(crate) fn apply_level_change_action(
+    pub fn apply_level_change_action(
         &mut self,
         building_idx: usize,
         target_asset_id: &str,
@@ -2279,7 +2279,7 @@ impl BuildingAllocator {
     /// those alone. The caller evacuated the building first. O(candidates) plus the removal's
     /// other remaps.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn remove_building_for_road(
+    pub fn remove_building_for_road(
         &mut self,
         building_idx: usize,
         agents: &mut AgentSystem,
@@ -2305,7 +2305,7 @@ impl BuildingAllocator {
     /// Removes one building through the normal lifecycle hooks used by demand redevelopment;
     /// a built parcel's land is released. `_zoning` no longer acts (`PARCEL-12` round Z2a2);
     /// callers outside this module still pass it.
-    pub(crate) fn remove_building_for_bulldoze(
+    pub fn remove_building_for_bulldoze(
         &mut self,
         building_idx: usize,
         agents: &mut AgentSystem,

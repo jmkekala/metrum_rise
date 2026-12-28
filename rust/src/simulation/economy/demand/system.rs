@@ -26,9 +26,8 @@ use crate::simulation::economy::definitions::{
 };
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::economy::hiring::{CensusKey, JobFunding};
-use crate::simulation::economy::households::{
-    HouseholdExitPolicy, HouseholdSystem, LabourBySchooling,
-};
+use crate::simulation::economy::households::{HouseholdSystem, LabourBySchooling};
+use crate::simulation::economy::households::HouseholdExitPolicy;
 use crate::simulation::economy::logistics::{ShipmentSystem, collect_connected_border_nodes};
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use std::sync::Arc;
@@ -37,7 +36,7 @@ use std::sync::Arc;
 /// minute-59 preparation splits the work over window slots of its own, and loading prepares
 /// the whole at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PlanningPreparation {
+pub enum PlanningPreparation {
     /// The pass rows and the supplier rows, without their layout.
     SupplierRows,
     /// The supplier rows, unless current, and their layout.
@@ -56,23 +55,27 @@ pub struct DemandSystem {
     pub(super) runtime_catalog: Arc<RuntimeEconomyCatalog>,
     pub(super) runtime_tuning: Arc<RuntimeEconomyTuning>,
     pub(crate) cheat_max_demands_enabled: bool,
-    pub(crate) households_to_admit_today: u32,
+    /// Households the hour's admission may let in, at most the homes and jobs there are for
+    /// newcomers.
+    pub households_to_admit_today: u32,
     /// Departures released so far in the calendar day (`SIM-02-G`).
-    pub(crate) households_to_remove_today: u32,
+    pub households_to_remove_today: u32,
     pub(crate) persistent_exit_action_credit: f32,
     /// Whether any household was eligible to leave at its daily phase in the calendar day.
     pub(crate) exit_eligible_today: bool,
-    pub(crate) upgrade_action_credit: UseTuningF32,
-    pub(crate) downgrade_action_credit: UseTuningF32,
+    /// Upgrades each land use has earned but not yet made; fractions carry over.
+    pub upgrade_action_credit: UseTuningF32,
+    /// Downgrades each land use has earned but not yet made; fractions carry over.
+    pub downgrade_action_credit: UseTuningF32,
     pub(crate) despawn_action_credit: UseTuningF32,
     /// The hour's plan (`SIM-02-I`): each zone slot's spawns, upgrades and despawns, with the
     /// actions slot's downgrades and claimed optional homes, until the actions slot queues the
     /// spawns and executes the rest. Saved between the slots.
-    pub(crate) building_actions: DemandBuildingActionPlan,
+    pub building_actions: DemandBuildingActionPlan,
     /// Homes the residential slot offers employers without selecting them (`DEM-02-C`):
     /// later slots count them as optional housing and the actions slot queues those the
     /// workforce claims. Saved between the slots.
-    pub(crate) optional_homes: Vec<DemandSpawnAction>,
+    pub optional_homes: Vec<DemandSpawnAction>,
     pub(super) last_admission_diagnostics: HouseholdAdmissionDiagnostics,
     pub(super) last_removal_diagnostics: HouseholdRemovalDiagnostics,
     pub(super) last_building_action_diagnostics: BuildingActionDiagnosticsByUse,
@@ -82,7 +85,7 @@ pub struct DemandSystem {
     pub(super) workforce_view: WorkforceView,
     /// The latest planning pass's jobs and jobless by schooling, for the player only; counted at a
     /// load, not saved.
-    pub(crate) labour_by_schooling: LabourBySchooling,
+    pub labour_by_schooling: LabourBySchooling,
     // What a planning slot's setup slot counted and scanned for its plan (`SIM-02-K`); saved
     // between the two.
     pub(super) planning_setup: Option<super::setup::PlanningSetup>,
@@ -96,33 +99,33 @@ pub struct DemandSystem {
     pub(super) admission_budget: HouseholdAdmissionBudget,
     pub(super) freight_border_nodes: Vec<u32>,
     /// Current outside applicant seed, derived from simulation time rather than accepted arrivals.
-    pub(crate) admission_candidate_seed: usize,
+    pub admission_candidate_seed: usize,
     /// Level changes the hour's actions slot proved, oldest first, until the `level changes`
     /// queue applies them (`SIM-02-J`). Saved.
-    pub(crate) level_change_requests:
+    pub level_change_requests:
         std::collections::VecDeque<super::execution::QueuedLevelChange>,
-    // The `level changes` queue's service this hour, logged at its last slot.
-    pub(crate) level_change_stats: crate::simulation::core::request_queue::QueueStats,
+    /// The `level changes` queue's service this hour, logged at its last slot.
+    pub level_change_stats: crate::simulation::core::request_queue::QueueStats,
     /// The hour's level changes dropped because a vehicle used the lot (`BUILD-09`).
-    pub(crate) level_changes_lot_in_use: u32,
+    pub level_changes_lot_in_use: u32,
     /// Earlier slots' spawns and upgrades this system's later slots dropped on a failed
     /// re-proof (`SIM-02-I`); [`crate::debug::work::Work::ReproofDrops`] counts them across
     /// the process.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) reproof_drops: u64,
     /// The spawns the commercial slot's contest rounds selected, with their rounds
     /// (`ECON-36`), in selection order.
-    #[cfg(test)]
-    pub(crate) contest_openings: Vec<(super::actions::DemandSpawnAction, u8)>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub contest_openings: Vec<(super::actions::DemandSpawnAction, u8)>,
 }
 
 /// Checks after every test-build planning pass that the live books return bit for bit.
 /// Long populated-city measurements switch it off; it costs a full fingerprint per pass.
-#[cfg(test)]
-pub(crate) static VERIFY_LIVE_PASSES: std::sync::atomic::AtomicBool =
+#[cfg(any(test, feature = "test-support"))]
+pub static VERIFY_LIVE_PASSES: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(true);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn live_fingerprint(
     funding: &crate::simulation::economy::hiring::JobFunding,
 ) -> [Vec<(&'static str, u64)>; 3] {
@@ -181,32 +184,32 @@ impl DemandSystem {
             level_change_requests: std::collections::VecDeque::new(),
             level_change_stats: Default::default(),
             level_changes_lot_in_use: 0,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             reproof_drops: 0,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             contest_openings: Vec::new(),
         }
     }
 
     /// Returns the cached compiled economy catalog used by demand planning and execution.
-    pub(crate) fn runtime_catalog(&self) -> &RuntimeEconomyCatalog {
+    pub fn runtime_catalog(&self) -> &RuntimeEconomyCatalog {
         self.runtime_catalog.as_ref()
     }
 
     /// The runtime economy catalog, shared, for callers that mutate this system while reading
     /// it. O(1).
-    pub(crate) fn shared_runtime_catalog(&self) -> Arc<RuntimeEconomyCatalog> {
+    pub fn shared_runtime_catalog(&self) -> Arc<RuntimeEconomyCatalog> {
         Arc::clone(&self.runtime_catalog)
     }
 
     /// Returns the cached economy runtime tuning used by demand planning and execution.
-    pub(crate) fn runtime_tuning(&self) -> &RuntimeEconomyTuning {
+    pub fn runtime_tuning(&self) -> &RuntimeEconomyTuning {
         self.runtime_tuning.as_ref()
     }
 
     /// Plans with `profile`'s jobs of the levels in `jobs` and arrivals schooled as `arrivals`.
-    #[cfg(test)]
-    pub(crate) fn set_schooling_for_test(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_schooling_for_test(
         &mut self,
         profile: &str,
         jobs: SchoolingShares,
@@ -218,17 +221,17 @@ impl DemandSystem {
     }
 
     /// Schooling of the adults the applicant stream offers (`ECON-35`).
-    pub(crate) fn arrival_shares(&self) -> SchoolingShares {
+    pub fn arrival_shares(&self) -> SchoolingShares {
         self.runtime_tuning.education.arrivals
     }
 
     /// Advances the deterministic outside applicant stream even when a household is rejected.
-    pub(crate) fn set_admission_candidate_hour(&mut self, day_index: u32, minute_of_day: u16) {
+    pub fn set_admission_candidate_hour(&mut self, day_index: u32, minute_of_day: u16) {
         self.admission_candidate_seed = day_index as usize * 24 + usize::from(minute_of_day / 60);
     }
 
     /// Consumes a batch's remaining recurring-income capacity for one actual arrival candidate.
-    pub(crate) fn claim_household_admission(
+    pub fn claim_household_admission(
         &mut self,
         composition: crate::simulation::economy::agents::HouseholdAgeComposition,
         members: u16,
@@ -293,9 +296,9 @@ impl DemandSystem {
     /// Test driver of an hour's demand planning without the slot clock or execution: publishes
     /// a census when the published one is not current, then runs the hour's four planning
     /// slots in turn (`SIM-02-I`). The whole hour's plan stays in the plan for the test to read.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn run_planning_hour_for_test(
+    pub fn run_planning_hour_for_test(
         &mut self,
         allocator: &BuildingAllocator,
         households: &mut HouseholdSystem,
@@ -338,7 +341,7 @@ impl DemandSystem {
     }
 
     /// Ends the hour's plan after the actions slot executed it (`SIM-02-I`).
-    pub(crate) fn clear_hour_plan(&mut self) {
+    pub fn clear_hour_plan(&mut self) {
         self.building_actions = DemandBuildingActionPlan::default();
         self.optional_homes.clear();
     }
@@ -354,7 +357,7 @@ impl DemandSystem {
     /// setup slot held ([`Self::prepare_planning_setup`], `SIM-02-K`); without a held setup it
     /// counts and scans itself.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn run_planning_slot(
+    pub fn run_planning_slot(
         &mut self,
         slot: PlanningSlot,
         allocator: &BuildingAllocator,
@@ -369,7 +372,7 @@ impl DemandSystem {
         environment: BuildingSiteEnvironment<'_>,
         minute_of_day: u16,
     ) -> bool {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _contract_phase = crate::debug::work::phases::enter("planning");
         let mut phase = crate::debug::Channel::EconomyPhases
             .enabled()
@@ -417,7 +420,7 @@ impl DemandSystem {
         }
         live_households.job_funding.planning_prepared = true;
         let mut reservations = std::mem::take(&mut self.construction_execution.reservations);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let before = VERIFY_LIVE_PASSES
             .load(std::sync::atomic::Ordering::Relaxed)
             .then(|| live_fingerprint(&live_households.job_funding));
@@ -587,7 +590,7 @@ impl DemandSystem {
             &mut reservations,
             &mut live_households.job_funding,
         );
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(before) = before {
             assert_eq!(
                 live_fingerprint(&live_households.job_funding),
@@ -616,7 +619,7 @@ impl DemandSystem {
     /// book stays unprepared for a later call until the whole is. O(B + P) and the books'
     /// storage.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare_planning_books(
+    pub fn prepare_planning_books(
         &mut self,
         funding: &mut JobFunding,
         key: CensusKey,
@@ -643,7 +646,7 @@ impl DemandSystem {
         );
         if funding.has_current_input_supply(key, &borders, phase) {
             logistics.prepare_site_carrier_quotes(allocator, network, graph, &borders);
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             let before = VERIFY_LIVE_PASSES
                 .load(std::sync::atomic::Ordering::Relaxed)
                 .then(|| live_fingerprint(funding));
@@ -679,7 +682,7 @@ impl DemandSystem {
             );
             reservations.end_live_pass(&mut inputs, allocator, graph);
             super::execution::return_live_books(inputs, &mut reservations, funding);
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if let Some(before) = before {
                 assert_eq!(
                     live_fingerprint(funding),
@@ -702,7 +705,7 @@ impl DemandSystem {
 
     /// Counts [`Self::labour_by_schooling`] on a loaded city, apart from the planner's own
     /// workforce, which a load leaves as it is. O((H + B)/p).
-    pub(crate) fn count_loaded_labour(
+    pub fn count_loaded_labour(
         &mut self,
         allocator: &BuildingAllocator,
         households: &HouseholdSystem,
@@ -720,8 +723,8 @@ impl DemandSystem {
     }
 
     /// Counts the live workforce as a planning pass does, for epochs opened without one.
-    #[cfg(test)]
-    pub(crate) fn count_workforce_for_test(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn count_workforce_for_test(
         &mut self,
         allocator: &BuildingAllocator,
         households: &HouseholdSystem,
@@ -744,7 +747,7 @@ impl DemandSystem {
     /// workers their shopping needs, and reserves the crews of the workplaces already placed.
     /// The fill completes every building at once, so construction hours do not count. Setup only:
     /// O(B / p + S log H) for `S` spawns.
-    pub(crate) fn retain_setup_staffed_spawns(
+    pub fn retain_setup_staffed_spawns(
         &self,
         allocator: &BuildingAllocator,
         households: &HouseholdSystem,
@@ -812,7 +815,7 @@ impl DemandSystem {
     /// Test driver for passes planned without the slot clock, which publishes a census at
     /// every pass's slot (`SIM-02-I`): publishes a census of the live city when the published
     /// one is not current, with the old one's service ceilings.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn publish_census_if_stale_for_test(
         &self,
@@ -842,7 +845,7 @@ impl DemandSystem {
     }
 
     // A census of the live city, with the old one's service ceilings.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     #[allow(clippy::too_many_arguments)]
     fn publish_census_for_pass(
         &self,
@@ -885,7 +888,7 @@ impl DemandSystem {
     /// Slot `slot`'s chunk of the hour-long demand snapshot sweep (`SIM-02-I`): a share of the
     /// households and buildings, read with the live census. The caller registers appended
     /// entities' handles first. O(households/960 + buildings/960).
-    pub(crate) fn advance_snapshot_sweep(
+    pub fn advance_snapshot_sweep(
         &mut self,
         slot: u64,
         allocator: &BuildingAllocator,
@@ -909,7 +912,7 @@ impl DemandSystem {
 
     /// Folds the entities created since the snapshot front's sweep began into it, before the
     /// hour's job search can hire their adults (`SIM-02-I`). O(those entities).
-    pub(crate) fn fold_created_snapshot_entities(
+    pub fn fold_created_snapshot_entities(
         &mut self,
         allocator: &BuildingAllocator,
         households: &HouseholdSystem,
@@ -928,8 +931,8 @@ impl DemandSystem {
     }
 
     /// The saved front [`Self::fold_created_snapshot_entities`] would leave now.
-    #[cfg(test)]
-    pub(crate) fn topped_up_snapshot_front_for_test(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn topped_up_snapshot_front_for_test(
         &self,
         allocator: &BuildingAllocator,
         households: &HouseholdSystem,
@@ -948,8 +951,8 @@ impl DemandSystem {
 
     /// The home level counts of the last finished sweep, and those of a sweep over one hour of
     /// slots of the city as it stands (`ECON-52`).
-    #[cfg(test)]
-    pub(crate) fn home_level_counts_for_test(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn home_level_counts_for_test(
         &self,
         allocator: &BuildingAllocator,
         households: &HouseholdSystem,
@@ -981,7 +984,7 @@ impl DemandSystem {
 
     /// The slots of supply's owners of free land of the parcel system, as a save keeps them
     /// (`docs/parcels.md` section 19.6). `O(S)` for the `S` slots.
-    pub(crate) fn saved_parcel_owners(&self) -> super::SavedParcelOwners {
+    pub fn saved_parcel_owners(&self) -> super::SavedParcelOwners {
         self.construction_execution.reservations.saved_parcel_owners()
     }
 
@@ -993,12 +996,12 @@ impl DemandSystem {
 
     /// Holds the slots' syncs while a load's warm preparation runs, or lets go of the hold
     /// (`supply/parcel_owners.rs`). `O(1)`.
-    pub(crate) fn hold_parcel_owners(&mut self, held: bool) {
+    pub fn hold_parcel_owners(&mut self, held: bool) {
         (self.construction_execution.reservations).hold_parcel_owners(held);
     }
 
     /// The snapshot sweep's saved form.
-    pub(crate) fn saved_snapshot_sweep(&self) -> SavedDemandSnapshot {
+    pub fn saved_snapshot_sweep(&self) -> SavedDemandSnapshot {
         self.snapshot_sweep.save()
     }
 
@@ -1012,7 +1015,7 @@ impl DemandSystem {
     }
 
     /// Rebuilds household diagnostics from runtime state without advancing action budgets.
-    pub(crate) fn refresh_household_diagnostics(
+    pub fn refresh_household_diagnostics(
         &mut self,
         allocator: &BuildingAllocator,
         households: &HouseholdSystem,
@@ -1084,22 +1087,22 @@ impl DemandSystem {
     }
 
     /// Enables the persistent cheat override that bypasses private construction viability checks.
-    pub(crate) fn enable_max_demand_cheat(&mut self) {
+    pub fn enable_max_demand_cheat(&mut self) {
         self.cheat_max_demands_enabled = true;
     }
 
     /// Records how many planned household arrivals actually launched as carriers.
-    pub(crate) fn record_household_admission_execution(&mut self, launched_households: u32) {
+    pub fn record_household_admission_execution(&mut self, launched_households: u32) {
         self.last_admission_diagnostics.launched_households = launched_households;
     }
 
     /// Shares the exact departure conditions with execution's live-state recheck.
-    pub(crate) fn household_exit_policy(&self) -> HouseholdExitPolicy {
+    pub fn household_exit_policy(&self) -> HouseholdExitPolicy {
         self.config.household_action.exit_policy
     }
 
     /// Records how many planned household removals actually left the city.
-    pub(crate) fn record_household_removal_execution(&mut self, removed_households: u32) {
+    pub fn record_household_removal_execution(&mut self, removed_households: u32) {
         self.last_removal_diagnostics.removed_households = removed_households;
         let removed_household_ratio = if self.last_removal_diagnostics.total_household_count == 0 {
             0.0
@@ -1116,7 +1119,7 @@ impl DemandSystem {
     /// reports whether it leaves now (`SIM-02-G`): each eligible household adds
     /// `persistent_exit_daily_fraction`, every whole unit of credit releases one departure, and
     /// at most `max_household_removals_per_day` leave per calendar day. O(1).
-    pub(crate) fn claim_household_exit(&mut self) -> bool {
+    pub fn claim_household_exit(&mut self) -> bool {
         self.exit_eligible_today = true;
         self.persistent_exit_action_credit += self
             .config
@@ -1136,7 +1139,7 @@ impl DemandSystem {
 
     /// Ends the calendar day's exit budget: credit lapses when no household was eligible, and
     /// the daily departure limit starts again. O(1).
-    pub(crate) fn close_exit_day(&mut self) {
+    pub fn close_exit_day(&mut self) {
         if !self.exit_eligible_today {
             self.persistent_exit_action_credit = 0.0;
         }

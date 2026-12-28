@@ -20,8 +20,8 @@ mod scan;
 mod zone;
 
 pub use change::TexelChange;
-pub use raster::{
-    CHUNK_BYTES, CHUNK_TEXELS, ChunkKey, PaintRaster, RASTER_CODES, TEXEL_MM, Texel, chunk_of,
-};
-pub use scan::{ScanScratch, holds, outline_spans};
+pub use raster::{PaintRaster, TEXEL_MM, Texel};
+pub use raster::{CHUNK_BYTES, CHUNK_TEXELS, ChunkKey, RASTER_CODES, chunk_of};
+pub use scan::holds;
+pub use scan::{ScanScratch, outline_spans};
 pub use zone::PaintBlocks;

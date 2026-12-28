@@ -291,7 +291,7 @@ impl BuiltParcels {
 
     /// Every built parcel's polygon and every taken land polygon: the built land of the book
     /// from nothing (test builds' check). `O(n)`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn all_land(&self) -> Vec<Vec<Point>> {
         let parcels = self.records.values().map(|record| record.polygon.clone());
         parcels.chain(self.taken.values().flatten().cloned()).collect()

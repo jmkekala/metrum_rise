@@ -566,8 +566,8 @@ pub fn plot_frame(
 
 /// FNV-1a over a value's `Debug` text (tests): a fingerprint of plans or rows, equal only when
 /// every field is.
-#[cfg(test)]
-pub(crate) fn fingerprint(value: &impl std::fmt::Debug) -> u64 {
+#[cfg(any(test, feature = "test-support"))]
+pub fn fingerprint(value: &impl std::fmt::Debug) -> u64 {
     (format!("{value:?}").bytes()).fold(0xcbf2_9ce4_8422_2325, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
     })

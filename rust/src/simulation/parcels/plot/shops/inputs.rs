@@ -258,7 +258,7 @@ impl ShopInputs {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl ShopInputs {
     // A shop of the given inputs, for tests by coordinates; front `+Z`.
     pub(in crate::simulation::parcels::plot) fn of(

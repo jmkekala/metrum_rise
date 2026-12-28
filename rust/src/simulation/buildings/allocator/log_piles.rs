@@ -19,7 +19,7 @@ impl BuildingAllocator {
     /// `-change` out, never below zero, and notes a log landing whose pile looks different after
     /// it. O(1): the asset is looked up only when a half load is crossed, and a note is
     /// O(landings noted since the last snapshot).
-    pub(crate) fn change_stock(&mut self, index: usize, resource: ResourceRuntimeId, change: f32) {
+    pub fn change_stock(&mut self, index: usize, resource: ResourceRuntimeId, change: f32) {
         let building = &mut self.buildings[index];
         let before = building.inventory_units(resource);
         if change < 0.0 {
@@ -41,7 +41,7 @@ impl BuildingAllocator {
 
     /// Notes the pile of `building` as changed, once: its bed was planned anew or its stock
     /// crossed a half load. O(noted).
-    pub(crate) fn mark_pile(&mut self, building: Handle<Building>) {
+    pub fn mark_pile(&mut self, building: Handle<Building>) {
         if !self.changed_piles.contains(&building) {
             self.changed_piles.push(building);
         }

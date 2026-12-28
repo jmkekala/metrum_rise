@@ -33,7 +33,7 @@ pub(crate) fn income_allows_level(income_levels: u8, level: u8) -> bool {
 /// income of at least the level's ratio of the household's essential daily cost there. Staying
 /// asks only the reserve. The planner's bits and the household's own move read this one test.
 #[derive(Clone, Copy)]
-pub(crate) struct HomeLevelTerms<'a> {
+pub struct HomeLevelTerms<'a> {
     essentials: HouseholdEssentials,
     tuning: &'a HouseholdRuntimeTuning,
     fiscal: &'a CityFiscalPolicy,
@@ -41,7 +41,7 @@ pub(crate) struct HomeLevelTerms<'a> {
 
 impl<'a> HomeLevelTerms<'a> {
     /// The terms under `fiscal`. O(profile ports²): build once per pass, not per household.
-    pub(crate) fn new(
+    pub fn new(
         catalog: &RuntimeEconomyCatalog,
         tuning: &'a RuntimeEconomyTuning,
         fiscal: &'a CityFiscalPolicy,
@@ -54,7 +54,7 @@ impl<'a> HomeLevelTerms<'a> {
     }
 
     /// Whether `household`, holding `reserve_days` of reserves, may take a home of `level`. O(1).
-    pub(crate) fn qualifies(&self, household: &Household, reserve_days: f32, level: u8) -> bool {
+    pub fn qualifies(&self, household: &Household, reserve_days: f32, level: u8) -> bool {
         reserve_days + f32::EPSILON
             >= level_tuning_value(
                 &self.tuning.residential_move_in_min_reserve_days_by_level,

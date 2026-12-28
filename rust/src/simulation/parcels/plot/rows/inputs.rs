@@ -196,10 +196,11 @@ impl RowInputs {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl RowInputs {
     // A row house of the given inputs, for tests by coordinates; front `+Z`; `doors` the main
     // one first.
+    #[cfg(test)]
     pub(super) fn of(
         box_lo: [i64; 2],
         box_hi: [i64; 2],

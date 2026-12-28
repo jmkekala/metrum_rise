@@ -18,7 +18,7 @@ const QUERY_GRID_MAX_CELLS: usize = 256;
 
 /// Immutable triangle grid owning its triangles, for compiled terrain tiles.
 #[derive(Clone, Debug, Default, PartialEq)]
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) struct RoadSurfaceTriangleQueryIndex {
     grid: SurfaceTriangleGrid,
     triangles: Vec<[RoadVec3; 3]>,
@@ -35,7 +35,7 @@ pub(super) struct SurfaceTriangleGrid {
     cell_items: Vec<u32>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl RoadSurfaceTriangleQueryIndex {
     /// Builds the bounded grid for a terrain tile without copying polygon wrappers.
     pub(crate) fn from_ground_triangles(
@@ -51,7 +51,7 @@ impl RoadSurfaceTriangleQueryIndex {
     }
 
     /// Samples the highest ground triangle in the grid cell containing `point`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn sample_ground_height(&self, point: RoadVec2) -> Option<f32> {
         let mut height: Option<f32> = None;
         for &item in self.grid.cell_items(point) {
@@ -308,7 +308,7 @@ pub(super) fn triangle_height_at_xz(triangle: &[RoadVec3; 3], point: RoadVec2) -
 /// winding and twice its area, computed once. [`Self::for_each_held_in_row`] answers bit for bit
 /// as the predicate at every point of a lattice row, and stops at the end of the row's held run.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct CoverageTriangle {
+pub struct CoverageTriangle {
     vertices: [RoadVec3; 3],
     // Twice the signed area, `orient2d(b, c, a)`, nonzero; and its reciprocal.
     area: f64,
@@ -317,7 +317,7 @@ pub(crate) struct CoverageTriangle {
 
 impl CoverageTriangle {
     /// The prepared triangle, or `None` for a triangle without area, which holds nothing.
-    pub(crate) fn new(triangle: &[RoadVec3; 3]) -> Option<Self> {
+    pub fn new(triangle: &[RoadVec3; 3]) -> Option<Self> {
         let [a, b, c] = triangle;
         let area = robust::orient2d(xz(b), xz(c), xz(a));
         (area != 0.0).then(|| Self {
@@ -350,7 +350,7 @@ impl CoverageTriangle {
     }
 
     /// Whether the closed triangle holds the point: the coverage predicate alone. `O(1)`.
-    pub(crate) fn holds(&self, x: f64, z: f64) -> bool {
+    pub fn holds(&self, x: f64, z: f64) -> bool {
         self.held_height(x, z).is_some()
     }
 
@@ -522,7 +522,7 @@ pub(crate) fn road_ray_triangle_intersection_t(
 }
 
 /// Triangulates an outer boundary and holes for road and building-site polygons.
-pub(crate) fn triangulate_constrained_rings_xz(
+pub fn triangulate_constrained_rings_xz(
     rings: &[impl AsRef<[RoadVec3]>],
 ) -> Option<Vec<[RoadVec3; 3]>> {
     if rings.is_empty() || rings.iter().any(|ring| ring.as_ref().len() < 3) {

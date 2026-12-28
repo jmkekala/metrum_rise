@@ -97,7 +97,7 @@ impl BusinessMarket {
 
     /// Returns the exact price class, falling back to ordinary scanning for unknown prices.
     pub(super) fn finance_query_mask(&self, resource: u16, price: f32) -> Option<u64> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.disable_finance_masks {
             return None;
         }
@@ -115,7 +115,7 @@ impl BusinessMarket {
     /// Refreshes only changed buyers; no allocation or unrelated-account traversal. A
     /// census's financing publication changes every buyer, so the minute-59 preparation
     /// refreshes its book before the hour's first masked claim would (`SIM-02-K`).
-    pub(crate) fn refresh_finance_masks(&mut self) {
+    pub fn refresh_finance_masks(&mut self) {
         while let Some(buyer) = self.dirty_buyers.pop() {
             self.buyer_dirty[buyer] = false;
             let first = self.budgets.buyer_accounts[buyer];

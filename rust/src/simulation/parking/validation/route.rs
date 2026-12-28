@@ -463,7 +463,7 @@ pub(in crate::simulation::parking) fn drive_envelopes(
 /// turn; for a car's 30° (`PARK-26`), 7 and 4. Points are rounded to 0.1 mm, as an authored TOML
 /// holds them; the rounding moves a bend by far less than the margin left under the limit.
 /// Returns the chord ends after `start`, at most `MAX_ROUTE_POINTS`. O(chords).
-pub(crate) fn arc_waypoints(
+pub fn arc_waypoints(
     start: Vector2,
     heading: Vector2,
     radius: f32,

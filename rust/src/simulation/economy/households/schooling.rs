@@ -21,17 +21,17 @@ const FIRST_SCHOOL_CHILDREN: u32 = 100;
 /// Open funded jobs by level and housed adults without a job by schooling, lowest first, as the
 /// latest demand pass counted them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct LabourBySchooling {
+pub struct LabourBySchooling {
     /// Open jobs by level.
-    pub(crate) jobs: TierCounts,
+    pub jobs: TierCounts,
     /// Adults without a job by schooling.
-    pub(crate) jobless: TierCounts,
+    pub jobless: TierCounts,
 }
 
 impl LabourBySchooling {
     /// Open jobs by level that ask for schooling and stay open when every adult without a job
     /// takes the highest it may hold; the lowest level asks for none and is 0. O(1).
-    pub(crate) fn jobs_nobody_may_hold(mut self) -> TierCounts {
+    pub fn jobs_nobody_may_hold(mut self) -> TierCounts {
         fill_jobs(&mut self.jobs, self.jobless);
         self.jobs[0] = 0;
         self.jobs
@@ -40,20 +40,20 @@ impl LabourBySchooling {
 
 /// Requests for a place that got none, one a resident a day (`ECON-78`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct SchoolRefusals {
+pub struct SchoolRefusals {
     /// Children who asked for a school and ask again the next day.
-    pub(crate) children: u32,
+    pub children: u32,
     /// Those who finished school, asked for a university and became adults instead.
-    pub(crate) university: u32,
+    pub university: u32,
 }
 
 /// The day's refusals and what the last closed day warns of. Not saved: see
 /// [`HouseholdSystem::open_loaded_schooling_day`].
 #[derive(Clone, Debug, Default)]
-pub(crate) struct SchoolingReport {
+pub struct SchoolingReport {
     today: SchoolRefusals,
     /// Refusals of the last closed day.
-    pub(crate) yesterday: SchoolRefusals,
+    pub yesterday: SchoolRefusals,
     // Of the last closed day: children without a place and jobs nobody may hold, 0 for no warning.
     warnings: [u32; 2],
     // The day began before the load, so its refusals are not all counted.
@@ -64,35 +64,35 @@ impl SchoolingReport {
     /// The two daily warnings: children without a school place, 0 while a city without a school
     /// has fewer than [`FIRST_SCHOOL_CHILDREN`] of them, and open jobs whose schooling no adult
     /// without a job has. O(1).
-    pub(crate) fn warnings(&self) -> [u32; 2] {
+    pub fn warnings(&self) -> [u32; 2] {
         self.warnings
     }
 }
 
 /// The places and pupils of the city's operating schools of one kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct SchoolPlaces {
+pub struct SchoolPlaces {
     /// Pupils they have room for.
-    pub(crate) places: u32,
+    pub places: u32,
     /// Pupils they have.
-    pub(crate) enrolled: u32,
+    pub enrolled: u32,
 }
 
 /// The education page's figures.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct EducationOverview {
+pub struct EducationOverview {
     /// The schools that give secondary schooling.
-    pub(crate) schools: SchoolPlaces,
+    pub schools: SchoolPlaces,
     /// The universities.
-    pub(crate) universities: SchoolPlaces,
+    pub universities: SchoolPlaces,
     /// The residents by age and schooling.
-    pub(crate) population: PopulationOverview,
+    pub population: PopulationOverview,
 }
 
 impl HouseholdSystem {
     /// Counts the request of `agent_idx` just served, if it left the resident without a place.
     /// O(1).
-    pub(crate) fn note_school_request(&mut self, agent_idx: usize, agents: &AgentSystem) {
+    pub fn note_school_request(&mut self, agent_idx: usize, agents: &AgentSystem) {
         if agents.school_building[agent_idx] != usize::MAX {
             return;
         }
@@ -105,7 +105,7 @@ impl HouseholdSystem {
 
     /// Ends the calendar day's schooling figures. A day begun before a load keeps those the load
     /// counted. O(schools).
-    pub(crate) fn close_schooling_day(
+    pub fn close_schooling_day(
         &mut self,
         allocator: &BuildingAllocator,
         catalog: &RuntimeEconomyCatalog,
@@ -121,7 +121,7 @@ impl HouseholdSystem {
     /// Stands in for the last closed day of a city loaded on `day`: the children without a place
     /// now, who asked in vain at their last daily phase. Who was refused a university is not known.
     /// O(residents), at a load.
-    pub(crate) fn open_loaded_schooling_day(
+    pub fn open_loaded_schooling_day(
         &mut self,
         day: u32,
         agents: &AgentSystem,
@@ -181,7 +181,7 @@ impl HouseholdSystem {
 
     /// The education page's figures on `day`: the population page's pass over the residents
     /// ([`Self::population_overview`]) and O(schools).
-    pub(crate) fn education_overview(
+    pub fn education_overview(
         &self,
         agents: &AgentSystem,
         allocator: &BuildingAllocator,
@@ -201,7 +201,7 @@ impl HouseholdSystem {
 /// Workers holding and jobs at each level of `building`, lowest first, when `funded` jobs of
 /// `profile` are funded; `None` for a workplace whose whole crew has jobs of one level. After
 /// `funded` fell a level may have more holders than jobs. O(1).
-pub(crate) fn filled_jobs_by_level(
+pub fn filled_jobs_by_level(
     building: &Building,
     profile: &EconomyProfileRuntime,
     funded: u32,

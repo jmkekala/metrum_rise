@@ -79,7 +79,7 @@ const TAN2_36_MILLIONTHS: i128 = 527_864;
 /// was rounded, so a crossing of edges already moved can move again; the library sets no bound
 /// on that. Two passes, `2 x 1.7071 = 3.415` mm, is the bound taken: it holds over every sweep
 /// of 20.14, and the sweeps' tests fail past it.
-pub(crate) const OVERLAY_SHIFT_BOUND_UM: i64 = 3_415;
+pub const OVERLAY_SHIFT_BOUND_UM: i64 = 3_415;
 
 /// The seam the earlier cuts' parcels are taken out of a later cut's land with, on each axis
 /// (`docs/parcels.md` section 20.3, step 2.3; round F1b): wider than the overlay can move a

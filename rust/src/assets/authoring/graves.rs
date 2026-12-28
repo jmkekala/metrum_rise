@@ -16,15 +16,15 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// What a document's beds lay.
-pub(crate) struct DocumentGraves {
+pub struct DocumentGraves {
     /// What is wrong with the beds and their row props, in words.
-    pub(crate) issues: Vec<String>,
+    pub issues: Vec<String>,
     /// The rows, in the order they are shown; a row's piece is its prop's place in `models`.
-    pub(crate) plan: GravePlan,
+    pub plan: GravePlan,
     /// Each row prop's nearest model, `None` for a missing one.
-    pub(crate) models: Vec<Option<PathBuf>>,
+    pub models: Vec<Option<PathBuf>>,
     /// The graves the beds hold together.
-    pub(crate) graves: u64,
+    pub graves: u64,
 }
 
 // The document's beds; none when they do not read (the export says why). O(beds).
@@ -46,7 +46,7 @@ fn main_entrance(params: &Value) -> [f32; 2] {
 /// The rows the beds of the document `params` lay with the row props of the pack folder
 /// `assets`; `None` for a document without beds. O(beds + rows log rows), one manifest read a
 /// row prop.
-pub(crate) fn document_graves(params: &Value, assets: &Path) -> Option<DocumentGraves> {
+pub fn document_graves(params: &Value, assets: &Path) -> Option<DocumentGraves> {
     let beds = beds_of(params);
     if beds.is_empty() {
         return None;
@@ -99,14 +99,14 @@ fn nearest_model(prop: &Option<(AssetManifest, PathBuf)>) -> Option<PathBuf> {
 }
 
 /// What a document's pile bed holds (`ECON-82`).
-pub(crate) struct DocumentPile {
+pub struct DocumentPile {
     /// What is wrong with the bed and its two props, in words.
     pub(crate) issue: Option<String>,
     /// The stacks, the first to stand first; none for a bed with an issue. A row's piece is its
     /// prop's place in `models`.
-    pub(crate) plan: GravePlan,
+    pub plan: GravePlan,
     /// The full and the low stack's nearest model, `None` for a missing one.
-    pub(crate) models: Vec<Option<PathBuf>>,
+    pub models: Vec<Option<PathBuf>>,
 }
 
 // The document's pile bed; none when it does not read (the export says why).
@@ -121,7 +121,7 @@ fn triple(value: &Value) -> [f32; 3] {
 
 /// The stacks the pile bed of the document `params` holds with the props of the pack folder
 /// `assets`; `None` for a document without one. O(anchors), two manifest reads.
-pub(crate) fn document_pile(params: &Value, assets: &Path) -> Option<DocumentPile> {
+pub fn document_pile(params: &Value, assets: &Path) -> Option<DocumentPile> {
     let bed = pile_of(params)?;
     let found = [&bed.stack, &bed.low].map(|id| read_prop(assets, id));
     let kinds = found.each_ref().map(|f| Some(f.as_ref()?.0.prop_log_stack()?.kind()));

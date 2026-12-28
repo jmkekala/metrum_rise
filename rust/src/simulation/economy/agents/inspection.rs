@@ -19,12 +19,12 @@ pub(crate) struct InspectedAgent {
 
 /// The inspected agent's latest trip failure as the player is told of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct TripTrouble {
+pub struct TripTrouble {
     /// `stranded`, `walks_home`, `no_way`, `no_walk_from_bay`, `no_free_bay`, `no_way_out`,
     /// `no_way_out_of_city`, `no_way_to_home`, `no_way_from_dock` or `lost`.
-    pub(crate) reason: &'static str,
+    pub reason: &'static str,
     /// The name of the building it could not get to; empty for none.
-    pub(crate) place: String,
+    pub place: String,
 }
 
 /// An inspection the simulation ended by removing its agent.
@@ -36,7 +36,7 @@ pub(crate) struct EndedInspection {
 
 impl AgentSystem {
     /// Inspects the agent at `index` instead of any other. Returns its render ID.
-    pub(crate) fn inspect_agent(&mut self, index: usize) -> Option<u64> {
+    pub fn inspect_agent(&mut self, index: usize) -> Option<u64> {
         let render_id = *self.agents.render_id.get(index)?;
         self.inspected = Some(InspectedAgent { index, render_id });
         self.inspection_ended = None;
@@ -46,7 +46,7 @@ impl AgentSystem {
     }
 
     /// Ends the inspection.
-    pub(crate) fn clear_inspected_agent(&mut self) {
+    pub fn clear_inspected_agent(&mut self) {
         self.inspected = None;
         self.inspection_ended = None;
         self.inspected_failure = None;
@@ -54,7 +54,7 @@ impl AgentSystem {
     }
 
     /// The inspected agent's row, when `render_id` is the inspected agent.
-    pub(crate) fn inspected_agent_index(&self, render_id: u64) -> Option<usize> {
+    pub fn inspected_agent_index(&self, render_id: u64) -> Option<usize> {
         self.inspected
             .filter(|inspected| inspected.render_id == render_id)
             .map(|inspected| inspected.index)
@@ -62,7 +62,7 @@ impl AgentSystem {
 
     /// The `events` line of the inspected agent's latest trip failure, when `render_id` is the
     /// inspected agent and it failed since it was picked.
-    pub(crate) fn inspected_agent_failure(&self, render_id: u64) -> Option<&str> {
+    pub fn inspected_agent_failure(&self, render_id: u64) -> Option<&str> {
         self.inspected
             .filter(|inspected| inspected.render_id == render_id)
             .and(self.inspected_failure.as_deref())
@@ -70,7 +70,7 @@ impl AgentSystem {
 
     /// What keeps the inspected agent from its trip. Over once it moves on, but for someone who
     /// gave up and is on the way home.
-    pub(crate) fn inspected_agent_trouble(&mut self, render_id: u64) -> Option<&TripTrouble> {
+    pub fn inspected_agent_trouble(&mut self, render_id: u64) -> Option<&TripTrouble> {
         const MOVES_MPS: f32 = 0.3;
         let index = self.inspected_agent_index(render_id)?;
         let a = &self.agents;
@@ -87,7 +87,7 @@ impl AgentSystem {
     }
 
     /// Why the simulation ended `render_id`'s inspection, if it did.
-    pub(crate) fn inspection_end_reason(&self, render_id: u64) -> Option<&'static str> {
+    pub fn inspection_end_reason(&self, render_id: u64) -> Option<&'static str> {
         self.inspection_ended
             .filter(|ended| ended.render_id == render_id)
             .map(|ended| ended.reason)

@@ -20,7 +20,7 @@ impl HouseholdSystem {
     /// Building `building`'s business-service purchases at its hourly phase, after production
     /// and before service stores settle (`ECON-41`). Adds its need to this hour's total and
     /// pays for it at the last finished hour's local share. O(service inputs).
-    pub(crate) fn buy_business_services(
+    pub fn buy_business_services(
         &mut self,
         catalog: &RuntimeEconomyCatalog,
         building: &mut Building,

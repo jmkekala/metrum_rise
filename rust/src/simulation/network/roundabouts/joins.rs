@@ -25,7 +25,7 @@ const JOIN_CORNERS_M: f32 = 7.0;
 
 /// The ring's edges through `edge`, in the sense of travel from it, each with the node it leaves.
 /// `None` when the walk does not close, as on a part of a ring. `O(ring edges x degree)`.
-pub(crate) fn ring_walk(graph: &RegionGraph, edge: usize) -> Option<Vec<(u32, usize)>> {
+pub fn ring_walk(graph: &RegionGraph, edge: usize) -> Option<Vec<(u32, usize)>> {
     let ring = graph.edge(edge).roundabout?;
     let mut walk = Vec::new();
     let mut at = edge;

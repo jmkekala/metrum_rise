@@ -490,7 +490,7 @@ pub fn bake_tiles(
 pub(super) enum Evaluation {
     Unpruned,
     // The lanes' reference in the tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     Scalar,
     Lanes,
 }
@@ -1832,7 +1832,7 @@ pub(super) fn gl0_walled_marks(
 /// bake of `tile` at `level`, its window gathered as [`bake_tiles`] gathers it: the true top a
 /// face and the drawn bank between their vertices stand for (`TERRAIN-83` round W2a3's check).
 /// `None` where no walled side passes.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn pad_wall_true_top(
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,

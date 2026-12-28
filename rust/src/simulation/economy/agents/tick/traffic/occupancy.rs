@@ -48,7 +48,7 @@ pub(super) const LONG_HALF_M: f32 = TRUCK_BODY_LENGTH_M * 0.5;
 /// its length. A bucket entry holds the centre ([`Self::centre`]), so every spacing test between
 /// two bodies is on centres and half lengths, whatever their classes.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct LaneBody {
+pub struct LaneBody {
     /// How far the body's centre lies behind its lane distance, metres. Exactly `0.0` for every
     /// class but a combination, whose lane distance is its truck's centre (`TRAFFIC-50`).
     pub back: f32,
@@ -58,7 +58,7 @@ pub(crate) struct LaneBody {
 
 impl LaneBody {
     /// The `car` class.
-    pub(crate) const CAR: LaneBody = LaneBody::about_its_centre(CAR_BODY_LENGTH_M);
+    pub const CAR: LaneBody = LaneBody::about_its_centre(CAR_BODY_LENGTH_M);
 
     const fn about_its_centre(length: f32) -> Self {
         LaneBody { back: 0.0, half: length * 0.5 }
@@ -67,13 +67,13 @@ impl LaneBody {
     /// The body's centre when its lane distance is `lane_d`: `lane_d` itself, bit for bit, for
     /// every class but a combination.
     #[inline(always)]
-    pub(crate) fn centre(self, lane_d: f32) -> f32 {
+    pub fn centre(self, lane_d: f32) -> f32 {
         lane_d - self.back
     }
 
     /// How far the body reaches ahead of its lane distance.
     #[inline(always)]
-    pub(crate) fn front(self) -> f32 {
+    pub fn front(self) -> f32 {
         self.half - self.back
     }
 
@@ -93,7 +93,7 @@ impl LaneBody {
 /// clear of each other when their centres differ by at least the sum of their half lengths. O(1):
 /// two compares for a car, at most four.
 #[inline(always)]
-pub(crate) fn lane_body(mode: u8, vehicle_type: u8) -> LaneBody {
+pub fn lane_body(mode: u8, vehicle_type: u8) -> LaneBody {
     if mode == MODE_WALK {
         LaneBody::about_its_centre(WALKER_BODY_LENGTH_M)
     } else if vehicle_type < VEHICLE_FREIGHT_DELIVERY {
@@ -123,8 +123,8 @@ pub(in crate::simulation::economy::agents::tick) fn entry_lane_d(entry: &LaneEnt
 }
 
 /// Half the length [`lane_body`] gives an agent; tests read it.
-#[cfg(test)]
-pub(crate) fn lane_half_length(mode: u8, vehicle_type: u8) -> f32 {
+#[cfg(any(test, feature = "test-support"))]
+pub fn lane_half_length(mode: u8, vehicle_type: u8) -> f32 {
     lane_body(mode, vehicle_type).half
 }
 

@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 const SQUARE_TAN2_MILLIONTHS: i128 = 31_091;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Rule {
+pub enum Rule {
     Whole,
     // the part as wide as the building's own rectangle
     Always,
@@ -194,7 +194,7 @@ fn trim(
 
 // One run's counts; `add` sums them over blocks.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Run {
+pub struct Run {
     pub(super) blocks: u64,
     frontage_mm: i64,
     pub(super) parcels: u64,
@@ -231,7 +231,8 @@ pub(crate) struct Run {
 }
 
 impl Run {
-    pub(crate) fn add(mut self, o: Run) -> Run {
+    #[allow(clippy::should_implement_trait)] // a test sum, called by name
+    pub fn add(mut self, o: Run) -> Run {
         self.blocks += o.blocks;
         self.frontage_mm += o.frontage_mm;
         self.parcels += o.parcels;
@@ -280,7 +281,7 @@ fn mine_of(block: &RoadBlock, cut: &FrontageCut, mine: Cut) -> Vec<(u64, usize)>
 }
 
 // One block grown to full with the buildings of land use `u` under `rule`.
-pub(crate) fn grow(block: &RoadBlock, zoning: &BlockZoning, u: LandUse, rule: Rule) -> Option<Run> {
+pub fn grow(block: &RoadBlock, zoning: &BlockZoning, u: LandUse, rule: Rule) -> Option<Run> {
     let mine = Cut::of(u);
     let profile = mine.profile();
     let needs = needs(u);
@@ -538,7 +539,7 @@ fn quantiles(mut v: Vec<i64>) -> String {
     )
 }
 
-pub(crate) fn print(set: &str, u: LandUse, rule: Rule, r: &Run) {
+pub fn print(set: &str, u: LandUse, rule: Rule, r: &Run) {
     let names: Vec<String> = (needs(u).iter().zip(&r.by_asset))
         .map(|((name, w, d), n)| {
             format!("{name} {:.2}x{:.2} {n}", *w as f64 / 1e3, *d as f64 / 1e3)
@@ -589,7 +590,7 @@ pub(crate) fn print(set: &str, u: LandUse, rule: Rule, r: &Run) {
     }
 }
 
-pub(crate) const RULES: [Rule; 6] = [
+pub const RULES: [Rule; 6] = [
     Rule::Whole,
     Rule::Always,
     Rule::UnderHalf,

@@ -51,7 +51,8 @@ impl BuildingAllocator {
         Self::sample_pos_on_edge(graph, edge_idx, t)
     }
 
-    pub(crate) fn sample_pos_on_edge(graph: &RegionGraph, edge_idx: usize, t: f32) -> Vector2 {
+    /// Point on an edge's roadbed line at share `t` (0 to 1) of its length.
+    pub fn sample_pos_on_edge(graph: &RegionGraph, edge_idx: usize, t: f32) -> Vector2 {
         let edge = graph.edge(edge_idx);
         Self::sample_pos_on_polyline(
             &edge.physical_geometry,
@@ -65,7 +66,8 @@ impl BuildingAllocator {
         Self::sample_tangent_on_edge(graph, edge_idx, t)
     }
 
-    pub(crate) fn sample_tangent_on_edge(graph: &RegionGraph, edge_idx: usize, t: f32) -> Vector2 {
+    /// Direction of an edge's roadbed line at share `t` (0 to 1) of its length.
+    pub fn sample_tangent_on_edge(graph: &RegionGraph, edge_idx: usize, t: f32) -> Vector2 {
         let edge = graph.edge(edge_idx);
         Self::sample_tangent_on_polyline(
             &edge.physical_geometry,
@@ -74,11 +76,13 @@ impl BuildingAllocator {
         )
     }
 
-    pub(crate) fn sample_pos_on_lane(lane: &Lane, lane_d: f32) -> Vector2 {
+    /// Point on a lane `lane_d` metres from its start, held to its ends.
+    pub fn sample_pos_on_lane(lane: &Lane, lane_d: f32) -> Vector2 {
         Self::sample_pos_on_polyline(&lane.geometry, lane.length, lane_d.clamp(0.0, lane.length))
     }
 
-    pub(crate) fn project_point_to_polyline_s(points: &[Vector3], world_pos: Vector2) -> f32 {
+    /// Distance along `points` of the point nearest to `world_pos`, metres.
+    pub fn project_point_to_polyline_s(points: &[Vector3], world_pos: Vector2) -> f32 {
         if points.len() < 2 {
             return 0.0;
         }
@@ -192,7 +196,9 @@ impl BuildingAllocator {
         Vector2::new(points.last().unwrap().x, points.last().unwrap().z)
     }
 
-    pub(crate) fn sample_tangent_on_polyline(
+    /// Direction of a line `s_m` metres from its start, held to its ends; `total_len` is its
+    /// length.
+    pub fn sample_tangent_on_polyline(
         points: &[Vector3],
         total_len: f32,
         s_m: f32,

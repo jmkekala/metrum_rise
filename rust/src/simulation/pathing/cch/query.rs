@@ -5,7 +5,7 @@
 use super::*;
 
 pub(super) mod buckets;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) mod restricted;
 
 #[derive(Clone, Copy, Debug)]
@@ -126,7 +126,7 @@ struct SweepSide<const N: usize> {
     // Whether `data` holds the sweep of `kept[0]`.
     live: bool,
     kept: [KeptSweep; N],
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     sweeps: usize,
 }
 impl<const N: usize> Default for SweepSide<N> {
@@ -135,7 +135,7 @@ impl<const N: usize> Default for SweepSide<N> {
             data: SearchData::default(),
             live: false,
             kept: std::array::from_fn(|_| KeptSweep::default()),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             sweeps: 0,
         }
     }
@@ -166,7 +166,7 @@ impl<const N: usize> SweepSide<N> {
         }
         self.data.clear();
         sweep(&mut self.data);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.sweeps += 1;
         }
@@ -181,7 +181,7 @@ impl<const N: usize> SweepSide<N> {
 /// Reusable dense labels and ancestor lists, and the last few sweeps of each side as compact
 /// copies; prepared queries allocate no search storage.
 #[derive(Debug, Default)]
-pub(crate) struct CchQueryScratch {
+pub struct CchQueryScratch {
     revision: Option<(u32, usize)>,
     // Labels reserved per kept sweep: the hierarchy's `retained_chain`.
     chain: usize,
@@ -204,7 +204,7 @@ impl CchQueryScratch {
     /// Allocates worker storage only when the hierarchy changes: O(arrival states) dense labels
     /// and six kept sweeps of the hierarchy's longest endpoint chain
     /// (`CchGraph::retained_chain`, computed once by its build).
-    pub(crate) fn prepare(&mut self, cch: &CchGraph, _graph: &RegionGraph) {
+    pub fn prepare(&mut self, cch: &CchGraph, _graph: &RegionGraph) {
         let revision = (cch.build_generation, cch.parent.len());
         if self.revision == Some(revision) {
             return;
@@ -221,7 +221,7 @@ impl CchQueryScratch {
 
 /// Query and reconstruction buffers for borrowed path results.
 #[derive(Debug, Default)]
-pub(crate) struct CchPathScratch {
+pub struct CchPathScratch {
     query: CchQueryScratch,
     edges: Vec<usize>,
     shortcuts: Vec<usize>,
@@ -237,7 +237,7 @@ impl CchPathScratch {
         &mut self.query
     }
     /// Reserves O(states + road edges) search and unpacking storage per topology.
-    pub(crate) fn prepare(&mut self, cch: &CchGraph, graph: &RegionGraph) {
+    pub fn prepare(&mut self, cch: &CchGraph, graph: &RegionGraph) {
         self.query.prepare(cch, graph);
         let bound = 2 * graph.edge_count() + 2 * graph.node_count() + 1;
         for values in [&mut self.edges, &mut self.shortcuts] {
@@ -544,7 +544,7 @@ impl CchGraph {
     /// Quotes a route in O(H log H + A_H), for H ancestors and their A_H upward arcs.
     /// The source and target may each seed multiple arrival states; storage is reused.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn find_cost(
+    pub fn find_cost(
         &self,
         start: u32,
         end: u32,
@@ -582,7 +582,7 @@ impl CchGraph {
     /// `route` picks the metric: [`RouteMetric::Congested`] reads the adopted car-congestion
     /// metric for a car mask (`TRAFFIC-17`), free flow otherwise.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn find_path_in<'s>(
+    pub fn find_path_in<'s>(
         &self,
         start: u32,
         end: u32,
@@ -705,10 +705,11 @@ impl CchGraph {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl CchQueryScratch {
     /// Reports the allocated search buffers for the no-growth regression: order lists, then
     /// labels, each side's dense and kept ones together (a use reorders the kept slots).
+    #[cfg(test)]
     pub(super) fn capacities(&self) -> [usize; 4] {
         fn side<const N: usize>(side: &SweepSide<N>) -> [usize; 2] {
             side.kept.iter().fold(
@@ -725,6 +726,7 @@ impl CchQueryScratch {
         [fwd[0], bwd[0], fwd[1], bwd[1]]
     }
     /// Forces the next sweep or restored sweep of each side through epoch rollover.
+    #[cfg(test)]
     pub(super) fn roll_epochs_over(&mut self) {
         self.fwd.live = false;
         self.bwd.live = false;
@@ -732,6 +734,7 @@ impl CchQueryScratch {
         self.bwd.data.epoch = u64::MAX;
     }
     // Drops the kept sweeps: the control of the retention benchmark.
+    #[cfg(test)]
     fn forget(&mut self) {
         self.fwd.live = false;
         self.bwd.live = false;
@@ -740,17 +743,20 @@ impl CchQueryScratch {
         }
     }
     // Sweeps run so far, forward and backward.
+    #[cfg(test)]
     fn sweeps(&self) -> [usize; 2] {
         [self.fwd.sweeps, self.bwd.sweeps]
     }
 }
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl CchPathScratch {
     /// Exposes the actual concrete witness to the independent route validation test.
+    #[cfg(test)]
     pub(super) fn selected_edges(&self) -> &[usize] {
         &self.edges
     }
     /// Reports each path buffer for the no-growth regression.
+    #[cfg(test)]
     pub(super) fn capacities(&self) -> [usize; 3] {
         [
             self.edges.capacity(),

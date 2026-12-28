@@ -218,20 +218,20 @@ impl DemandLevelChangeGuard for LevelChangeGuard<'_> {
 /// A level change the hour's actions slot proved, waiting for the `level changes` queue to
 /// apply it (`SIM-02-J`). Saved in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct QueuedLevelChange {
+pub struct QueuedLevelChange {
     /// Slot that queued it.
-    pub(crate) slot: u64,
+    pub slot: u64,
     /// The building it replaces in place.
-    pub(crate) building: Handle<Building>,
+    pub building: Handle<Building>,
     /// The asset one level up or down.
-    pub(crate) target_asset_id: String,
+    pub target_asset_id: String,
     /// Digest of the building state the change was proved for ([`level_change_permit`]).
-    pub(crate) permit: u64,
+    pub permit: u64,
 }
 
 /// Why a queued level change was not applied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LevelChangeRefusal {
+pub enum LevelChangeRefusal {
     /// The building left.
     Gone,
     /// The building no longer has the door, profile, level or asset the change was proved for.
@@ -244,7 +244,7 @@ impl DemandSystem {
     /// Business changes need the epoch open; residential ones need no proof. The epoch closes
     /// before it returns. O(changes × proof).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn queue_level_changes(
+    pub fn queue_level_changes(
         &mut self,
         plan: &DemandBuildingActionPlan,
         slot: u64,
@@ -314,7 +314,7 @@ impl DemandSystem {
     /// The building queued level change `request` may replace now: it still stands with the
     /// door, profile, level and asset the change was proved for (a home's door does not
     /// count), its door derived now. Nothing is proved again. O(door derivation + asset id).
-    pub(crate) fn check_level_change_permit(
+    pub fn check_level_change_permit(
         &self,
         request: &QueuedLevelChange,
         allocator: &BuildingAllocator,
@@ -340,7 +340,7 @@ impl DemandSystem {
     /// Gives back the pacing credit the hour's plan spent on a level change of `building` that was
     /// dropped because its lot was in use (`BUILD-09`): the homes behind it get their turn in the
     /// next hour, as past an economic rejection. O(1).
-    pub(crate) fn return_level_change_credit(&mut self, building: &Building, target_level: u8) {
+    pub fn return_level_change_credit(&mut self, building: &Building, target_level: u8) {
         let use_kind = match building.zone_type {
             ZoneType::Residential => DemandUse::Residential,
             ZoneType::Commercial => DemandUse::Commercial,

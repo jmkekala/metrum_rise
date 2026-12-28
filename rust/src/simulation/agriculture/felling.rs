@@ -9,7 +9,7 @@
 //! so each lies in one patch, and a patch's compartments are cut and grow back on every fifth day
 //! only: its vegetation is rebuilt on at most one day in five.
 
-pub(crate) mod ground;
+pub mod ground;
 
 use super::{FieldClearanceIndex, PolygonFootprint};
 use crate::simulation::core::config::WorldConfig;
@@ -18,7 +18,7 @@ use godot::prelude::Vector2;
 use std::ops::RangeInclusive;
 
 /// The side of a compartment, metres: the piece of a forest area that is cut at once.
-pub(crate) const COMPARTMENT_M: f32 = 64.0;
+pub const COMPARTMENT_M: f32 = 64.0;
 // Days from one cut of a compartment to the next.
 const ROTATION_DAYS: u32 = 80;
 // Days a compartment stands bare after its cut: whole felling periods, so that a patch's
@@ -45,11 +45,11 @@ const _: () = {
 };
 
 /// A compartment's column and row, counted from the world's least corner.
-pub(crate) type Compartment = [i32; 2];
+pub type Compartment = [i32; 2];
 
 /// The cuts of one world on one day.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FellingCalendar {
+pub struct FellingCalendar {
     // Half the world's sides, metres.
     half: [f64; 2],
     seed: u32,
@@ -58,7 +58,7 @@ pub(crate) struct FellingCalendar {
 
 impl FellingCalendar {
     /// The calendar on `day` of a world of `size` metres whose forest grows from `seed`.
-    pub(crate) fn new(size: (f32, f32), seed: u32, day: u32) -> Self {
+    pub fn new(size: (f32, f32), seed: u32, day: u32) -> Self {
         Self {
             half: [f64::from(size.0) * 0.5, f64::from(size.1) * 0.5],
             seed,
@@ -67,14 +67,14 @@ impl FellingCalendar {
     }
 
     /// The compartment that holds a world position.
-    pub(crate) fn compartment_at(&self, at: Vector2) -> Compartment {
+    pub fn compartment_at(&self, at: Vector2) -> Compartment {
         // In f64 the sum is exact, so a tree beside a patch's border counts to its own patch.
         let along = |v: f32, half: f64| ((f64::from(v) + half) / f64::from(COMPARTMENT_M)).floor();
         [along(at.x, self.half[0]) as i32, along(at.y, self.half[1]) as i32]
     }
 
     /// A compartment's centre, world metres.
-    pub(crate) fn centre(&self, compartment: Compartment) -> Vector2 {
+    pub fn centre(&self, compartment: Compartment) -> Vector2 {
         let along = |i: i32, half: f64| {
             ((f64::from(i) + 0.5) * f64::from(COMPARTMENT_M) - half) as f32
         };
@@ -82,18 +82,18 @@ impl FellingCalendar {
     }
 
     /// The render patch that holds a compartment.
-    pub(crate) fn patch_of(compartment: Compartment) -> [i32; 2] {
+    pub fn patch_of(compartment: Compartment) -> [i32; 2] {
         compartment.map(|i| i.div_euclid(PATCH_COMPARTMENTS))
     }
 
     /// The day of the calendar.
-    pub(crate) fn day(&self) -> u32 {
+    pub fn day(&self) -> u32 {
         self.day
     }
 
     /// How many days ago the compartment at a world position was cut, if it stands bare
     /// ([`Self::cut_at`]).
-    pub(crate) fn felled_days_ago(
+    pub fn felled_days_ago(
         &self,
         areas: &FieldClearanceIndex,
         opened: impl Fn(usize) -> Option<u32>,
@@ -108,7 +108,7 @@ impl FellingCalendar {
     /// and `opened` gives the day one was opened. One chunk lookup where no area is near, then a
     /// hash, and the polygons of that chunk only for a compartment inside its bare days; no
     /// allocation.
-    pub(crate) fn cut_at(
+    pub fn cut_at(
         &self,
         areas: &FieldClearanceIndex,
         opened: impl Fn(usize) -> Option<u32>,
@@ -133,7 +133,7 @@ impl FellingCalendar {
 
     /// The compartments of an area opened on day `opened` that stand bare. `O(compartments in
     /// its bounds)` hashes, and a polygon test for each inside its bare days.
-    pub(crate) fn felled_in<'a>(
+    pub fn felled_in<'a>(
         &'a self,
         area: &'a PolygonFootprint<'_>,
         opened: u32,
@@ -150,7 +150,7 @@ impl FellingCalendar {
 
     /// The bare compartments of [`Self::felled_in`], the newest cut first; of one day's, the lower
     /// row, then column. O(its walk + B log B) for B bare ones; one list.
-    pub(crate) fn newest_felled(
+    pub fn newest_felled(
         &self,
         area: &PolygonFootprint<'_>,
         opened: u32,
@@ -163,7 +163,7 @@ impl FellingCalendar {
     /// Where two vehicles may stand in a compartment, in the order to try them, each pair with the
     /// direction it faces: one 15 m behind the other about the compartment's centre along x, then
     /// along z, then the same two lines moved 16 m to either side. Six pairs.
-    pub(crate) fn standing_pairs(
+    pub fn standing_pairs(
         &self,
         compartment: Compartment,
     ) -> impl Iterator<Item = ([Vector2; 2], Vector2)> {
@@ -178,14 +178,14 @@ impl FellingCalendar {
     }
 
     /// Whether a compartment is one of the odd half, by its hash. O(1).
-    pub(crate) fn is_odd(&self, [x, z]: Compartment) -> bool {
+    pub fn is_odd(&self, [x, z]: Compartment) -> bool {
         hash(x, z, self.seed ^ FELLING_SALT) & 1 == 1
     }
 
     /// The compartments of an area opened on day `opened` that were cut or grew back today, each
     /// once. Only the render patches whose felling day it is are walked, one in five:
     /// `O(compartments in the bounds / 5)` hashes, no allocation.
-    pub(crate) fn changed_in<'a>(
+    pub fn changed_in<'a>(
         &'a self,
         area: &'a PolygonFootprint<'_>,
         opened: u32,
@@ -219,7 +219,7 @@ impl FellingCalendar {
     }
 
     /// The columns and rows of the compartments an area's bounds touch. O(1).
-    pub(crate) fn bounds_of(&self, area: &PolygonFootprint<'_>) -> [RangeInclusive<i32>; 2] {
+    pub fn bounds_of(&self, area: &PolygonFootprint<'_>) -> [RangeInclusive<i32>; 2] {
         let (first, last) = (self.compartment_at(area.min), self.compartment_at(area.max));
         [first[0]..=last[0], first[1]..=last[1]]
     }
@@ -233,7 +233,7 @@ impl FellingCalendar {
     // periods. The compartments of a 4 x 4 block draw the periods in an order hashed from the
     // seed, one each, so three of a whole block are bare on every day.
     fn turn(&self, compartment: Compartment) -> u32 {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         counts::HASHES.with(|count| count.set(count.get() + 1));
         let [x, z] = compartment;
         let block = [x, z].map(|i| i.div_euclid(BLOCK_COMPARTMENTS));
@@ -258,15 +258,15 @@ fn felling_day([x, z]: [i32; 2]) -> u32 {
 }
 
 /// What the tests count of the vegetation's felling question, by thread.
-#[cfg(test)]
-pub(crate) mod counts {
+#[cfg(any(test, feature = "test-support"))]
+pub mod counts {
     use std::cell::Cell;
 
     thread_local! {
         /// Turns hashed.
-        pub(crate) static HASHES: Cell<u64> = const { Cell::new(0) };
+        pub static HASHES: Cell<u64> = const { Cell::new(0) };
         /// Chunk lookups of a point ([`super::FieldClearanceIndex::near_point`]).
-        pub(crate) static LOOKUPS: Cell<u64> = const { Cell::new(0) };
+        pub static LOOKUPS: Cell<u64> = const { Cell::new(0) };
     }
 }
 

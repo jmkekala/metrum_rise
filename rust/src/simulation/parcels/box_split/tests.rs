@@ -90,7 +90,7 @@ fn expected_built() -> &'static [(String, BuiltRow)] {
     DATA.get_or_init(|| {
         let text = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/data/parcels/expected_built.txt"
+            "/../tests/data/parcels/expected_built.txt"
         ));
         text.lines()
             .filter(|l| !l.starts_with('#') && !l.trim().is_empty())

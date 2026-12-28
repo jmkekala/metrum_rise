@@ -32,7 +32,7 @@ pub(crate) type SavedSupplierEntry = (u16, u32, i32, i32, u64);
 
 /// Saved sweep in progress.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct SavedSupplierSweep {
+pub struct SavedSupplierSweep {
     /// Building handle slots frozen at the hour's first slot.
     pub(crate) building_handles: u64,
     /// Logistics hour whose pass reads the finished index.
@@ -45,11 +45,11 @@ pub(crate) struct SavedSupplierSweep {
 
 /// Saved state of a [`SupplierRoll`], so a loaded game continues it bit-identically.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct SavedSupplierRoll {
+pub struct SavedSupplierRoll {
     /// The logistics hour the front serves and its entries, sorted.
     pub(crate) front: Option<(u32, Vec<SavedSupplierEntry>)>,
     /// The sweep in progress.
-    pub(crate) sweep: Option<SavedSupplierSweep>,
+    pub sweep: Option<SavedSupplierSweep>,
     /// Whether the front and the sweep were folded with the saved road graph's freight
     /// components. A load labels only those with its own; the others stay unusable, as the
     /// saved game would have found them at their next use.
@@ -71,7 +71,7 @@ struct Sweep {
 
 /// Front and back of the dispatch supplier index.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct SupplierRoll {
+pub struct SupplierRoll {
     // The front, lent to the planning pass of logistics hour `front_hour`, and the component
     // generation its labels belong to.
     front: Option<SupplierCandidateIndex>,
@@ -196,8 +196,8 @@ impl SupplierRoll {
     }
 
     /// Saved form, for comparisons; see [`Self::saved_for`].
-    #[cfg(test)]
-    pub(crate) fn saved(&self) -> SavedSupplierRoll {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn saved(&self) -> SavedSupplierRoll {
         self.saved_for(None)
     }
 
@@ -282,7 +282,7 @@ impl ShipmentSystem {
     /// allocation-free once every bucket has room; the hour's first slot also empties the
     /// back's buckets and its last builds the front, O(E) for E entries. A road-graph change
     /// costs O(nodes + edges) once.
-    pub(crate) fn advance_supplier_sweep(
+    pub fn advance_supplier_sweep(
         &mut self,
         slot: u64,
         allocator: &BuildingAllocator,
@@ -302,7 +302,7 @@ impl ShipmentSystem {
     /// graph did: labels follow node order, and saving keeps the order of the nodes it keeps. A
     /// buffer folded before a road change stays unlabelled, so it is rebuilt or abandoned at its
     /// next use as in the saved game. O(nodes + edges).
-    pub(crate) fn adopt_loaded_topology(&mut self, network: &TransitNetwork, graph: &RegionGraph) {
+    pub fn adopt_loaded_topology(&mut self, network: &TransitNetwork, graph: &RegionGraph) {
         self.freight_topology.refresh(network, graph);
         let components = self.freight_topology.components_generation();
         let roll = &mut self.supplier_roll;

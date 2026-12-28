@@ -359,7 +359,7 @@ pub(crate) fn building_origin_trip_is_feasible(
 
 /// Estimates physical travel seconds, rounded up and saturated to the commute-cache range.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn estimate_building_origin_trip_seconds(
+pub fn estimate_building_origin_trip_seconds(
     current_building: usize,
     target_building: usize,
     has_car: bool,
@@ -427,14 +427,14 @@ pub(crate) fn estimate_building_origin_trip_seconds_with_scratch(
 ///
 /// Built once per building and reused for each trip estimate to or from it.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct BuildingTripEnds {
+pub struct BuildingTripEnds {
     // Indexed by mode (`MODE_WALK`, `MODE_CAR`), then node rank.
     ends: [[Option<TripEnd>; 2]; 2],
 }
 
 impl BuildingTripEnds {
     /// Ends of trips that leave `building`; empty when it has no exact entrance.
-    pub(crate) fn origin(
+    pub fn origin(
         building: usize,
         allocator: &BuildingAllocator,
         transit_network: &TransitNetwork,
@@ -444,7 +444,7 @@ impl BuildingTripEnds {
     }
 
     /// Ends of trips that arrive at `building`; empty when it has no exact entrance.
-    pub(crate) fn destination(
+    pub fn destination(
         building: usize,
         allocator: &BuildingAllocator,
         transit_network: &TransitNetwork,
@@ -616,7 +616,7 @@ impl BuildingTripEnds {
 
     /// Validated attachment nodes and their frontage edges for both ranks of one travel mode,
     /// used as exit-aware batch query targets.
-    pub(crate) fn network_targets(&self, mode: u8) -> [Option<(u32, usize)>; 2] {
+    pub fn network_targets(&self, mode: u8) -> [Option<(u32, usize)>; 2] {
         NODE_RANKS.map(|rank| {
             self.get(mode, rank)
                 .map(|end| (end.network_node(), end.frontage_edge()))
@@ -628,7 +628,7 @@ impl BuildingTripEnds {
     }
 
     /// Largest distance from `(x, y)` to a network node this building's trips can use.
-    pub(crate) fn max_node_distance(&self, x: f32, y: f32) -> f32 {
+    pub fn max_node_distance(&self, x: f32, y: f32) -> f32 {
         self.present()
             .map(|end| node_distance(end, x, y))
             .fold(0.0, f32::max)
@@ -639,7 +639,7 @@ impl BuildingTripEnds {
     ///
     /// Network legs are bounded by straight-line travel at `network_speed_bound_ms`, which must
     /// not be below any speed the route cost uses. Destination access counts as zero.
-    pub(crate) fn lower_bound_seconds_to_distance(
+    pub fn lower_bound_seconds_to_distance(
         &self,
         has_car: bool,
         x: f32,
@@ -682,7 +682,7 @@ fn node_distance(end: &TripEnd, x: f32, y: f32) -> f32 {
 
 /// Result of a commute estimate that may stop once it cannot come in under a budget.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum TripEstimate {
+pub enum TripEstimate {
     /// The exact estimate: rounded-up seconds, or `None` when no mode reaches the destination.
     Seconds(Option<u16>),
     /// The trip takes longer than the budget whichever mode wins.
@@ -699,9 +699,9 @@ pub(crate) enum TripEstimate {
 /// the one an exhaustive search picks. When every bound exceeds `budget_s` the result is
 /// [`TripEstimate::OverBudget`] without any query. `shared` lends network legs priced by other
 /// workers or earlier passes; it never changes the estimate.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn estimate_trip_seconds_between(
+pub fn estimate_trip_seconds_between(
     origin: &BuildingTripEnds,
     destination: &BuildingTripEnds,
     has_car: bool,

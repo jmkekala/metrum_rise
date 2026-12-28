@@ -84,7 +84,7 @@ impl ParkingSystem {
     /// Every building place's yard way, for the tools (`metrum-game query yards`): its
     /// building's handle bits, its anchor index, its points (place first; empty without one)
     /// and its length as priced, in place-row order. O(places).
-    pub(crate) fn building_yard_ways(
+    pub fn building_yard_ways(
         &self,
     ) -> impl Iterator<Item = (u64, u32, &[[f32; 2]], Option<f32>)> + '_ {
         (0..self.places.len()).filter_map(move |p| match self.places.source[p] {
@@ -99,7 +99,7 @@ impl ParkingSystem {
 
     /// The length of `place`'s yard way to the door of the building whose handle bits are
     /// `building`: `None` unless the place is that building's and has one. O(1).
-    pub(crate) fn yard_metres(&self, place: Handle<Place>, building: u64) -> Option<f32> {
+    pub fn yard_metres(&self, place: Handle<Place>, building: u64) -> Option<f32> {
         let p = self.place_handles.resolve(place)?;
         let PlaceSource::Building { building: host, .. } = self.places.source[p] else {
             return None;
@@ -124,7 +124,7 @@ impl ParkingSystem {
     }
 
     /// The handle bits of the building whose lot `place` lies on; `None` for a place elsewhere. O(1).
-    pub(crate) fn place_building(&self, place: Handle<Place>) -> Option<u64> {
+    pub fn place_building(&self, place: Handle<Place>) -> Option<u64> {
         match self.places.source[self.place_handles.resolve(place)?] {
             PlaceSource::Building { building, .. } => Some(building),
             _ => None,
@@ -133,7 +133,7 @@ impl ParkingSystem {
 
     /// The yard walk of `place`: from the place to its building's door (`to_door`), or back,
     /// copied onto the stack; `None` without a yard way. O(its points), no allocation.
-    pub(crate) fn yard_path(
+    pub fn yard_path(
         &self,
         place: Handle<Place>,
         to_door: bool,
@@ -152,7 +152,7 @@ impl ParkingSystem {
     }
 
     /// Test builds: place row `p`'s stored yard way against a fresh derivation, bit for bit.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn audit_yard_way(&self, p: usize, allocator: &BuildingAllocator) {
         let (points, count) = self.derive_yard_way(p, allocator);
         let expected: &[[f32; 2]] = if count >= 2 { &points[..count] } else { &[] };
@@ -165,7 +165,7 @@ impl ParkingSystem {
 
     /// The car places of building `building` (its handle bits), in source order: the walker tests'
     /// and the agent tool's staging. O(the building's places).
-    pub(crate) fn building_places(&self, building: u64) -> Vec<Handle<Place>> {
+    pub fn building_places(&self, building: u64) -> Vec<Handle<Place>> {
         self.building_sources
             .get(&building)
             .into_iter()
@@ -178,8 +178,8 @@ impl ParkingSystem {
 
     /// The yard way pool's memory in bytes, live and freed, and the places holding one.
     /// O(places), test builds only.
-    #[cfg(test)]
-    pub(crate) fn yard_way_bytes(&self) -> (usize, usize) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn yard_way_bytes(&self) -> (usize, usize) {
         let held = self
             .places
             .yard

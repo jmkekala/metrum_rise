@@ -265,7 +265,7 @@ impl BlockStore {
 
     /// Test only: every zoned shape (rule 4) that `lines` and `built` lay on the store's curb,
     /// world millimetres, ascending.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn zoned_shapes(
         &self,
         lines: &FrontageLines,
@@ -329,8 +329,8 @@ impl BlockStore {
     /// grown by as much); panics where one does not. Returns the greatest distance of a
     /// changed shape past its line's box, in millimetres, and how many changed shapes reached
     /// past the line's box grown by `G` (those the edges' boxes hold).
-    #[cfg(test)]
-    pub(crate) fn zoned_reach_check(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn zoned_reach_check(
         &self,
         lines: &FrontageLines,
         built: &[Vec<Point>],
@@ -509,8 +509,8 @@ impl BlockStore {
 
     /// Test only (round PA44c): [`Self::built_in_closed_land`] with its plain case and by the
     /// overlay alone, each with the overlays it ran.
-    #[cfg(test)]
-    pub(crate) fn closed_land_both(&self, polygon: &[Point]) -> [(bool, u64); 2] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn closed_land_both(&self, polygon: &[Point]) -> [(bool, u64); 2] {
         let rings_of = |c| self.rings_in(c);
         let (mut fast, mut slow) = (ZonedCounters::default(), ZonedCounters::default());
         let plain = land::in_closed_land(&rings_of, self.frame(), polygon, &mut fast);
@@ -639,8 +639,8 @@ impl CurbCopy {
     /// Test only: the distinct world cells [`Self::zoned_window`] asks the copy for with `edit`,
     /// those of them that hold curb and those that hold rings: what one move reads, in the
     /// unit of [`Self::counts`] (round U4c's record).
-    #[cfg(test)]
-    pub(crate) fn asked_by(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn asked_by(
         &self,
         lines: &FrontageLines,
         built: &dyn Fn([i64; 4]) -> Vec<Vec<Point>>,

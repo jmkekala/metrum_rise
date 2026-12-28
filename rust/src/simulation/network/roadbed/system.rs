@@ -124,7 +124,7 @@ pub struct RoadbedSystem {
 
 /// Span and node builders' buffers for compiles on the calling thread (`ROAD-68-E`).
 #[derive(Default)]
-pub(crate) struct RoadbedScratch {
+pub struct RoadbedScratch {
     span: SpanScratch,
     node: NodeScratch,
 }
@@ -170,7 +170,7 @@ type BuiltNode = Result<Option<Arc<NodePiece>>, NodeError>;
 
 impl RoadbedDelta {
     /// Kerb points of one crossing in this closure's rebuilt node or span.
-    pub(crate) fn crossing_kerbs(&self, node: u32, arm: ArmKey) -> Option<[Vector3; 2]> {
+    pub fn crossing_kerbs(&self, node: u32, arm: ArmKey) -> Option<[Vector3; 2]> {
         if let Some(piece) = self
             .nodes
             .iter()
@@ -233,7 +233,7 @@ impl RoadbedRestore {
 
 impl RoadbedSystem {
     /// The mesh of every published road piece, in no order.
-    pub(crate) fn published_meshes(&self) -> impl Iterator<Item = &PieceMesh> + '_ {
+    pub fn published_meshes(&self) -> impl Iterator<Item = &PieceMesh> + '_ {
         self.pieces.values().map(PublishedPiece::mesh)
     }
 
@@ -347,8 +347,8 @@ impl RoadbedSystem {
     }
 
     /// Edges marked dirty since the last compile, in ascending order.
-    #[cfg(test)]
-    pub(crate) fn dirty_edges(&self) -> &BTreeSet<usize> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn dirty_edges(&self) -> &BTreeSet<usize> {
         &self.dirty_edges
     }
 
@@ -382,7 +382,7 @@ impl RoadbedSystem {
     /// the calling thread, so a caller that compiles every frame (the road preview) reuses its
     /// buffers (`ROAD-68-E`). Larger closures build on the pool with per-worker scratch. The
     /// builders clear what they use, so the pieces do not depend on the scratch's history.
-    pub(crate) fn compile_delta_with(
+    pub fn compile_delta_with(
         &self,
         graph: &RegionGraph,
         scratch: &mut RoadbedScratch,
@@ -958,7 +958,7 @@ impl RoadbedSystem {
 
     /// Whether a piece is a gravel road's (`ROAD-148`): a span of one, or a node where only gravel
     /// meets. A walkway is level too, but has no carriageway. `O(arms * B)`.
-    pub(crate) fn is_gravel(&self, id: PieceId) -> bool {
+    pub fn is_gravel(&self, id: PieceId) -> bool {
         let gravel = |mouth: &MouthSection| {
             let kinds = || mouth.profile.bands().iter().map(|band| band.kind);
             mouth.profile.is_level() && kinds().any(|kind| kind == BandKind::Carriageway)

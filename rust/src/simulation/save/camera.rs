@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 /// Camera controls needed to reconstruct the saved view without losing its orbit pivot.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct SavedCameraState {
+pub struct SavedCameraState {
     /// World-space focus point, including its resolved terrain clearance.
     pub pivot: [f32; 3],
     /// Horizontal orbit angle in radians.
@@ -22,7 +22,7 @@ pub(crate) struct SavedCameraState {
 
 impl SavedCameraState {
     /// Rejects non-finite controls and non-positive orbit distances before applying or saving them.
-    pub(crate) fn validate(&self) -> SaveLoadResult<()> {
+    pub fn validate(&self) -> SaveLoadResult<()> {
         if self.pivot.iter().all(|value| value.is_finite())
             && self.yaw.is_finite()
             && self.pitch.is_finite()

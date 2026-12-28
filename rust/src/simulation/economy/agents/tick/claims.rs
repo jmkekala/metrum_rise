@@ -205,7 +205,7 @@ impl AgentSystem {
                     .for_each(classify);
             }
         });
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.serial_egress {
             for mode in &mut self.movement_claim_modes {
                 if *mode == MovementClaimMode::Egress {
@@ -213,7 +213,7 @@ impl AgentSystem {
                 }
             }
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::ClaimAgents, n);
     }
 }

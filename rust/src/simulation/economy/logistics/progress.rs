@@ -26,7 +26,7 @@ enum CarrierProgress {
 
 impl ShipmentSystem {
     /// Shipment `id`'s index in the id-ordered list. O(log S).
-    pub(crate) fn shipment_index(&self, id: u64) -> Option<usize> {
+    pub fn shipment_index(&self, id: u64) -> Option<usize> {
         self.shipments.binary_search_by_key(&id, |job| job.id).ok()
     }
 
@@ -76,7 +76,7 @@ impl ShipmentSystem {
     /// leaving a building with a free dock starts standing in it and takes it (`PARK-20`).
     /// O(log S) plus one route, plus O(the source's docks).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn dispatch_shipment(
+    pub fn dispatch_shipment(
         &mut self,
         id: u64,
         allocator: &mut BuildingAllocator,
@@ -169,7 +169,7 @@ impl ShipmentSystem {
     /// its timeout's hours ago times out (`SIM-02-J`): an outbound leg expires with a refund, a
     /// return leg finishes. True while the carrier is under way. O(log S) plus the delivery.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn check_shipment(
+    pub fn check_shipment(
         &mut self,
         id: u64,
         allocator: &mut BuildingAllocator,
@@ -266,7 +266,7 @@ impl ShipmentSystem {
 
     /// Whether shipment `id`'s carrier stands where its current leg ends, so its check would
     /// settle the leg: what an arrival note asks before it schedules one (`PERF-40`). O(log S).
-    pub(crate) fn carrier_arrived(
+    pub fn carrier_arrived(
         &self,
         id: u64,
         agents: &AgentSystem,
@@ -289,7 +289,7 @@ impl ShipmentSystem {
 
     /// The logistics hour ticks still to come before shipment `id`'s current leg times out, at
     /// least one: its check re-arms at that deadline instead of polling (`PERF-40`). O(log S).
-    pub(crate) fn leg_hours_left(&self, id: u64) -> u32 {
+    pub fn leg_hours_left(&self, id: u64) -> u32 {
         self.shipment_index(id).map_or(1, |idx| {
             let shipment = &self.shipments[idx];
             (shipment.leg_started_hour + u32::from(in_transit_timeout_hours(shipment)))

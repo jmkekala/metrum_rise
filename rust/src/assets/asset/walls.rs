@@ -77,7 +77,7 @@ pub const PLANT_WALL_CLEARANCE_M: f32 = 3.0;
 /// their solids (`BUILD-06` F3). Without the class sets every class meets the boxes; without a
 /// footprint the yard's walls are the boxes.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Walls<P> {
+pub struct Walls<P> {
     pool: WallPool<P>,
     // Polygons `0..boxes` are the boxes; with `classes`, `boxes..car` the car set,
     // `car..freight` the freight set and `freight..combination` the combination set, empty when it
@@ -152,7 +152,7 @@ impl<P: Copy> Walls<P> {
     /// order (`[p0, pn-1, ..., p1]`): a placed site keeps its walls clockwise, the order its
     /// rectangles always had, so their overlap and crossing tests keep their bits. O(points),
     /// two allocations.
-    pub(crate) fn placed<Q: Copy>(&self, f: impl Fn(P) -> Q) -> Walls<Q> {
+    pub fn placed<Q: Copy>(&self, f: impl Fn(P) -> Q) -> Walls<Q> {
         let mut points = Vec::with_capacity(self.pool.points.len());
         for polygon in self.pool.polygons(0..self.pool.len()) {
             if let Some((&first, rest)) = polygon.split_first() {
@@ -176,8 +176,8 @@ impl<P: Copy> Walls<P> {
     }
 
     /// Walls of the given boxes alone (tests that place no asset).
-    #[cfg(test)]
-    pub(crate) fn from_boxes<'a>(boxes: impl IntoIterator<Item = &'a [P]>) -> Self
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn from_boxes<'a>(boxes: impl IntoIterator<Item = &'a [P]>) -> Self
     where
         P: 'a,
     {
@@ -409,7 +409,7 @@ pub(crate) fn check_footprint_shape(part: &MeshPart) -> Result<(), String> {
 /// Refuses a footprint point outside its part's imported bounds by more than
 /// [`FOOTPRINT_BOUNDS_TOLERANCE_M`] (part-local, the bounds' own frame), so walls only shrink
 /// against the box: run once the part's bounds are imported, as a pack load does. O(points).
-pub(crate) fn check_footprint_in_bounds(part: &MeshPart) -> Result<(), String> {
+pub fn check_footprint_in_bounds(part: &MeshPart) -> Result<(), String> {
     let Some([min, max]) = part.imported_bounds else {
         return Ok(());
     };

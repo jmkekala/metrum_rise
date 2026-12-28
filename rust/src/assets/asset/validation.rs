@@ -8,7 +8,8 @@ use super::{
 };
 use crate::assets::{ManifestError, is_valid_asset_id};
 
-pub(crate) const ZONE_CELL_M: f32 = 10.0;
+/// Side of a zoning cell in metres, the grid that asset lots are measured in.
+pub const ZONE_CELL_M: f32 = 10.0;
 const ANCHOR_FORWARD_UNIT_EPS: f32 = 0.02;
 const ANCHOR_LOT_EPS_M: f32 = 0.001;
 pub(crate) const ANCHOR_FRONTAGE_EDGE_EPS_M: f32 = 0.05;
@@ -23,7 +24,7 @@ pub(crate) const SETBACK_MIN_RUN_M: f32 = 3.0;
 /// The most points a loading bay's way in or way out holds (`PARK-21`): its gate's road
 /// connection and approach and the stop, and at most 21 waypoints between them. The tick walks
 /// it with the lane point before it, so a truck's access path has at most 25 points.
-pub(crate) const MAX_ROUTE_POINTS: usize = 24;
+pub const MAX_ROUTE_POINTS: usize = 24;
 
 impl AssetManifest {
     /// Validates structural and semantic constraints.
@@ -716,7 +717,7 @@ fn validate_building_anchor_position(
 /// The plan rectangle `[x, z]` a driveway, parking or loading anchor claims, in asset-local
 /// metres: its width across `forward`, its length along it from the anchor position. `None`
 /// for other anchors and for a forward without a horizontal part. Constant work.
-pub(crate) fn site_anchor_footprint(anchor: &Anchor) -> Option<[[f32; 2]; 4]> {
+pub fn site_anchor_footprint(anchor: &Anchor) -> Option<[[f32; 2]; 4]> {
     let (anchor_width, anchor_length) = match anchor.anchor_type {
         AnchorType::Driveway => driveway_extent(anchor.width_m.unwrap_or(0.0)),
         AnchorType::Parking | AnchorType::LoadingBay => (

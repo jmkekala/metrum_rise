@@ -94,7 +94,7 @@ struct Prebuilt {
 /// Counts of the slots the draw made and freed: every slot is one `MultiMesh` and one instance,
 /// so `made - freed = live + spares` holds the handles alive.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Ledger {
+pub struct Ledger {
     /// Slots made since the draw began.
     pub made: u64,
     /// Slots freed since the draw began.

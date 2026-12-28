@@ -95,7 +95,7 @@ fn fillet_feet_m(edge: &Edge, radius_m: f64) -> [f64; 2] {
 /// The angle at the node between `edge` and the ray on which the rim of a circle of `radius_m`
 /// leaves its mouth's fillet, the later side's, radians: a kerb cut on the rim lies beyond it on
 /// both sides. As on a straight road. `O(1)`.
-pub(crate) fn rim_touch_angle(edge: &Edge, radius_m: f32) -> f32 {
+pub fn rim_touch_angle(edge: &Edge, radius_m: f32) -> f32 {
     let radius_m = f64::from(radius_m);
     let reach_m = radius_m + fillet_radius_m(radius_m);
     let [left_m, right_m] = fillet_feet_m(edge, radius_m);
@@ -148,7 +148,7 @@ pub(crate) fn site_diameter_range_m(graph: &RegionGraph, node: u32) -> [f32; 2] 
 /// the ground, with lanes both ways, no border connection, and a diameter in
 /// [`diameter_range_m`]. The error is the refusal's key. The load refuses a circle by it; whether
 /// the road is long enough is the node layout's answer. `O(degree)`.
-pub(crate) fn validate_turning_circle(
+pub fn validate_turning_circle(
     graph: &RegionGraph,
     node: u32,
     radius_m: f32,
@@ -179,13 +179,13 @@ pub(crate) fn validate_turning_circle(
 
 /// The diameter a circle at the end of `edge` starts at, within the site's range `[min_m, max_m]`
 /// ([`site_diameter_range_m`]). `O(1)`.
-pub(crate) fn default_diameter_m(edge: &Edge, [min_m, max_m]: [f32; 2]) -> f32 {
+pub fn default_diameter_m(edge: &Edge, [min_m, max_m]: [f32; 2]) -> f32 {
     DEFAULT_DIAMETER_M[usize::from(edge.gravel)].min(max_m).max(min_m)
 }
 
 /// How far the footprint of a circle of `radius_m` at the end of `edge` reaches from its node: the
 /// walk or shoulder round the rim included, the wider side's. `O(1)`.
-pub(crate) fn outer_radius_m(edge: &Edge, radius_m: f32) -> f32 {
+pub fn outer_radius_m(edge: &Edge, radius_m: f32) -> f32 {
     radius_m + widest_side_band_width_m(edge)
 }
 
@@ -212,7 +212,7 @@ pub(crate) fn visit_circles_near(
 
 /// The turning circle whose surface holds `point`, the nearest by its node, then the lowest node.
 /// As [`visit_circles_near`] over the largest radius.
-pub(crate) fn circle_at(graph: &RegionGraph, point: Vector3) -> Option<u32> {
+pub fn circle_at(graph: &RegionGraph, point: Vector3) -> Option<u32> {
     let mut best: Option<(f32, u32)> = None;
     visit_circles_near(graph, point, 0.5 * DIAMETER_RANGE_M[1], |node, radius_m, distance_m| {
         if distance_m <= radius_m && best.is_none_or(|best| (distance_m, node) < best) {
@@ -226,7 +226,7 @@ pub(crate) fn circle_at(graph: &RegionGraph, point: Vector3) -> Option<u32> {
 /// ([`validate_turning_circle`]): an edit joined, removed or changed its road. Whether it did; the
 /// node and the one at its road's other end then lay out again. `O(degree)` at a circle, `O(1)`
 /// elsewhere.
-pub(crate) fn clear_unheld_circle(graph: &mut RegionGraph, node: u32) -> bool {
+pub fn clear_unheld_circle(graph: &mut RegionGraph, node: u32) -> bool {
     let Some(radius_m) = graph.node(node).turning_circle else {
         return false;
     };
@@ -240,20 +240,20 @@ pub(crate) fn clear_unheld_circle(graph: &mut RegionGraph, node: u32) -> bool {
 /// A turning circle an edit ended, as it stood before: the buildings round its rim go with it
 /// (`docs/parcels.md` section 7.3, "A house on a rim lot").
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct EndedCircle {
+pub struct EndedCircle {
     /// The disc's node, a road's end or no node any more.
-    pub(crate) node: u32,
+    pub node: u32,
     /// The disc's centre.
-    pub(crate) centre: Vector2,
+    pub centre: Vector2,
     /// How far from the centre a lot round the rim begins at most: the widest walk included.
-    pub(crate) reach_m: f32,
+    pub reach_m: f32,
 }
 
 impl EndedCircle {
     /// The circles that stood when `checkpoint` was taken and no longer stand on `graph`, the
     /// edited graph. One comparison for each node of the checkpoint, and nothing allocated unless a
     /// circle ended.
-    pub(crate) fn of_edit(checkpoint: &RegionGraphUndoDelta, graph: &RegionGraph) -> Vec<Self> {
+    pub fn of_edit(checkpoint: &RegionGraphUndoDelta, graph: &RegionGraph) -> Vec<Self> {
         (checkpoint.stored_nodes())
             .filter_map(|(id, node)| Self::before(id, node, node.turning_circle?))
             .filter(|ended| {
@@ -266,7 +266,7 @@ impl EndedCircle {
 
     /// The circles that stand on `graph` and that restoring `inverse`, an edit's undo record,
     /// ends: those placed since. Costs as [`Self::of_edit`].
-    pub(crate) fn of_undo(inverse: &RegionGraphUndoDelta, graph: &RegionGraph) -> Vec<Self> {
+    pub fn of_undo(inverse: &RegionGraphUndoDelta, graph: &RegionGraph) -> Vec<Self> {
         (inverse.stored_nodes())
             .filter(|&(id, node)| node.turning_circle.is_none() && (id as usize) < graph.node_count())
             .filter_map(|(id, _)| Self::at(graph, id))
@@ -274,7 +274,7 @@ impl EndedCircle {
     }
 
     /// The circle at `node`, for an edit about to end it. `O(1)`.
-    pub(crate) fn at(graph: &RegionGraph, node: u32) -> Option<Self> {
+    pub fn at(graph: &RegionGraph, node: u32) -> Option<Self> {
         let record = graph.node(node);
         Self::before(node, record, record.turning_circle?)
     }
@@ -292,17 +292,17 @@ impl EndedCircle {
 /// A circle's plan (`ROAD-149`): the road end that grows into its middle, the line it grows along
 /// and its size. Pure and local, applied to the graph alone ([`Self::apply`]).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct TurningCirclePlan {
+pub struct TurningCirclePlan {
     /// The road end, the circle's middle once applied.
-    pub(crate) node: u32,
+    pub node: u32,
     /// Its one road, which keeps its id.
-    pub(crate) edge: usize,
+    pub edge: usize,
     /// The node at the road's other end, whose arm along it gets another budget.
-    pub(crate) far: u32,
+    pub far: u32,
     /// Whether the road starts at the node, so that its stations shift by the growth.
     pub(crate) at_start: bool,
     /// The surface radius.
-    pub(crate) radius_m: f32,
+    pub radius_m: f32,
     // The road's end as it stands, and the run beyond it: one horizontal metre on the end's line
     // and its climb.
     from: Vector3,
@@ -315,7 +315,7 @@ impl TurningCirclePlan {
     /// touched: `turning_circle_exists`, those of [`validate_turning_circle`],
     /// `pocket_edit_first` (a road that is a pocket's body) and `turning_circle_too_steep`.
     /// `O(degree + the points of the last metre)`.
-    pub(crate) fn prepare(
+    pub fn prepare(
         graph: &RegionGraph,
         node: u32,
         diameter_m: f32,
@@ -355,7 +355,7 @@ impl TurningCirclePlan {
     /// any length. Where the layout refuses the circle the road is left at its full reserve, and
     /// the closure refuses the node. The far node is the caller's to lay out. `O(the road's
     /// points + the disc's points + log edges)`.
-    pub(crate) fn apply(&self, graph: &mut RegionGraph) {
+    pub fn apply(&self, graph: &mut RegionGraph) {
         graph.set_turning_circle(self.node, Some(self.radius_m));
         let reserve_m = mouth_reserve_m(graph.edge(self.edge), f64::from(self.radius_m)) as f32;
         self.grow(graph, reserve_m);
@@ -374,7 +374,7 @@ impl TurningCirclePlan {
     }
 
     /// What the growth did to the road's stations, for its dependents, on the applied graph.
-    pub(crate) fn growth(&self, graph: &RegionGraph) -> ArmTrim {
+    pub fn growth(&self, graph: &RegionGraph) -> ArmTrim {
         ArmTrim {
             edge: self.edge,
             at_start: self.at_start,
@@ -385,7 +385,7 @@ impl TurningCirclePlan {
 
     /// What the edit builds, as metres of its road: the growth, and the disc's surface at the
     /// roadbed's width. `O(1)`, on the applied graph.
-    pub(crate) fn built_m(&self, graph: &RegionGraph) -> f64 {
+    pub fn built_m(&self, graph: &RegionGraph) -> f64 {
         let edge = graph.edge(self.edge);
         let profile = RoadProfile::for_edge(edge);
         let width_m: f32 = [true, false].map(|side| profile.side_half_widths_m(side).1).iter().sum();
@@ -395,7 +395,7 @@ impl TurningCirclePlan {
 
     /// The two corridors the edit newly covers on the applied graph, each a centreline and its
     /// half width: the road's growth and the disc with its walk. `O(1)`.
-    pub(crate) fn corridors(&self, graph: &RegionGraph) -> [([Vector3; 2], f32); 2] {
+    pub fn corridors(&self, graph: &RegionGraph) -> [([Vector3; 2], f32); 2] {
         self.corridors_to(graph, graph.node(self.node).pos)
     }
 
@@ -413,7 +413,7 @@ impl TurningCirclePlan {
     /// The disc with its walk on the applied graph as strips across the road's axis, 1 m long at
     /// most, for a query that samples across a corridor: each strip's centreline and its half
     /// width, the disc's widest in it. `O(diameter)`.
-    pub(crate) fn disc_strips(&self, graph: &RegionGraph) -> impl Iterator<Item = ([Vector3; 2], f32)> {
+    pub fn disc_strips(&self, graph: &RegionGraph) -> impl Iterator<Item = ([Vector3; 2], f32)> {
         let (centre, outward) = (graph.node(self.node).pos, self.outward);
         let reach_m = outer_radius_m(graph.edge(self.edge), self.radius_m);
         let half = reach_m.ceil() as i32;
@@ -429,7 +429,7 @@ impl TurningCirclePlan {
     /// applied graph, the lowest id: any road or walkway on the ground, a bridge less than a
     /// road's clearance above and a tunnel less than its cover below. `O(log E + nearby roads x
     /// their points)`.
-    pub(crate) fn road_in_the_way(&self, graph: &RegionGraph) -> Option<usize> {
+    pub fn road_in_the_way(&self, graph: &RegionGraph) -> Option<usize> {
         self.road_in_the_way_of(graph, graph.node(self.node).pos)
     }
 
@@ -527,7 +527,7 @@ fn outward(edge: &Edge, at_start: bool) -> Option<Vector3> {
 /// the outer edge of the walk or shoulder round it, each from the mouth's left side round to its
 /// right and closed over the mouth, at the disc's height. Empty where the node holds none. `O(the
 /// disc's points)`.
-pub(crate) fn circle_lines(graph: &RegionGraph, node: u32) -> [Vec<Vector3>; 2] {
+pub fn circle_lines(graph: &RegionGraph, node: u32) -> [Vec<Vector3>; 2] {
     let layout = NodeArms::collect(graph, node).and_then(|mut arms| arms.layout().ok());
     let (Some(layout), Some(plane)) = (layout, terminal_plane(graph, node)) else {
         return Default::default();
@@ -549,7 +549,7 @@ pub(crate) fn circle_lines(graph: &RegionGraph, node: u32) -> [Vec<Vector3>; 2] 
 /// The outline of a refused circle of `diameter_m` at road end `node`: the rim and the walk's outer
 /// edge as plain circles of 64 sides where it would stand, about the node itself where the
 /// road's line cannot be read. `O(points of the last metre)`.
-pub(crate) fn refused_lines(graph: &RegionGraph, node: u32, diameter_m: f32) -> [Vec<Vector3>; 2] {
+pub fn refused_lines(graph: &RegionGraph, node: u32, diameter_m: f32) -> [Vec<Vector3>; 2] {
     let radius_m = 0.5 * diameter_m;
     let at = graph.node(node).pos;
     let edge = sole_edge(graph, node, None).map(|edge| graph.edge(edge));

@@ -24,7 +24,7 @@ use super::phases::PhaseBuckets;
 const NONE_INDEX: u32 = u32::MAX;
 
 /// Stable reference to one entity of kind `K`; dense indices are valid within one tick only.
-pub(crate) struct Handle<K> {
+pub struct Handle<K> {
     index: u32,
     generation: u32,
     kind: PhantomData<fn() -> K>,
@@ -32,9 +32,11 @@ pub(crate) struct Handle<K> {
 
 impl<K> Handle<K> {
     /// The absent handle, like `usize::MAX` for a dense index.
-    pub(crate) const NONE: Self = Self::from_parts(NONE_INDEX, 0);
+    pub const NONE: Self = Self::from_parts(NONE_INDEX, 0);
 
-    pub(crate) const fn from_parts(index: u32, generation: u32) -> Self {
+    /// A handle from a table's own row index and generation; only for a table that restores its
+    /// rows.
+    pub const fn from_parts(index: u32, generation: u32) -> Self {
         Self {
             index,
             generation,
@@ -52,17 +54,18 @@ impl<K> Handle<K> {
         self.generation
     }
 
-    pub(crate) fn is_none(self) -> bool {
+    /// Whether this is the handle of nothing.
+    pub fn is_none(self) -> bool {
         self.index == NONE_INDEX
     }
 
     /// Packs the handle into one integer, `index << 32 | generation`, for saved event rows.
-    pub(crate) fn to_bits(self) -> u64 {
+    pub fn to_bits(self) -> u64 {
         u64::from(self.index) << 32 | u64::from(self.generation)
     }
 
     /// Inverse of [`Self::to_bits`].
-    pub(crate) fn from_bits(bits: u64) -> Self {
+    pub fn from_bits(bits: u64) -> Self {
         Self::from_parts((bits >> 32) as u32, bits as u32)
     }
 }
@@ -118,7 +121,7 @@ struct Slot {
 }
 
 /// Handle slots of one dense entity store. Every operation is O(1) amortized.
-pub(crate) struct HandleTable<K> {
+pub struct HandleTable<K> {
     slots: Vec<Slot>,
     // Dense index -> handle slot.
     dense_slots: Vec<u32>,
@@ -196,7 +199,7 @@ impl<K> HandleTable<K> {
     }
 
     /// Gives each entity at dense index `self.len()..len` a handle, in dense order.
-    pub(crate) fn register_appended(&mut self, len: usize) {
+    pub fn register_appended(&mut self, len: usize) {
         while self.dense_slots.len() < len {
             let slot = self.allocate(self.dense_slots.len() as u32);
             self.dense_slots.push(slot);
@@ -205,14 +208,14 @@ impl<K> HandleTable<K> {
 
     /// Live handles by daily phase.
     // Maintained from `SIM-02-C`; the first `EntityPhase` system reads it in `SIM-02-F`.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn phases(&self) -> &PhaseBuckets<K> {
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
+    pub fn phases(&self) -> &PhaseBuckets<K> {
         &self.phases
     }
 
     /// Mirrors `store.swap_remove(dense)` on a store of `len` entities before the removal:
     /// frees the removed entity's handle and moves the last entity's handle to `dense`.
-    pub(crate) fn swap_remove(&mut self, dense: usize, len: usize) -> Handle<K> {
+    pub fn swap_remove(&mut self, dense: usize, len: usize) -> Handle<K> {
         self.register_appended(len);
         let slot = self.dense_slots.swap_remove(dense);
         let removed = &mut self.slots[slot as usize];
@@ -230,7 +233,7 @@ impl<K> HandleTable<K> {
     /// Mirrors re-inserting an entity at `dense` of a store of `len` entities by moving the
     /// current occupant to the end (undo restores entities at their old dense index): the
     /// occupant keeps its handle and the re-inserted entity gets a new one.
-    pub(crate) fn insert_displacing(&mut self, dense: usize, len: usize) -> Handle<K> {
+    pub fn insert_displacing(&mut self, dense: usize, len: usize) -> Handle<K> {
         self.register_appended(len);
         if dense == len {
             self.register_appended(len + 1);
@@ -253,14 +256,14 @@ impl<K> HandleTable<K> {
     }
 
     /// Handle of the entity at `dense`, or [`Handle::NONE`] when it has none yet.
-    pub(crate) fn handle(&self, dense: usize) -> Handle<K> {
+    pub fn handle(&self, dense: usize) -> Handle<K> {
         self.dense_slots.get(dense).map_or(Handle::NONE, |&slot| {
             Handle::from_parts(slot, self.slots[slot as usize].generation)
         })
     }
 
     /// Current dense index of `handle`'s entity, or `None` when it has left.
-    pub(crate) fn resolve(&self, handle: Handle<K>) -> Option<usize> {
+    pub fn resolve(&self, handle: Handle<K>) -> Option<usize> {
         let slot = self.slots.get(handle.index as usize)?;
         (slot.generation == handle.generation && slot.dense != NONE_INDEX)
             .then_some(slot.dense as usize)
@@ -273,7 +276,7 @@ impl<K> HandleTable<K> {
 
     /// Entities with a handle: the store's first entities, up to those appended since the last
     /// [`Self::register_appended`].
-    pub(crate) fn registered(&self) -> usize {
+    pub fn registered(&self) -> usize {
         self.dense_slots.len()
     }
 

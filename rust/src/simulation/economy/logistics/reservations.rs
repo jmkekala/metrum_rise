@@ -258,7 +258,7 @@ impl ReservationViews {
     }
 
     // Same unit sums and counts in every slot, a missing slot counting as empty.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn matches(&self, other: &Self) -> bool {
         let len = self
             .reserved_outbound
@@ -285,7 +285,7 @@ enum Side {
 
 impl ShipmentSystem {
     /// Returns the current local-source outbound reservation slots indexed by building/resource.
-    pub(crate) fn reserved_outbound_view(&self, resource_count: usize) -> Vec<f32> {
+    pub fn reserved_outbound_view(&self, resource_count: usize) -> Vec<f32> {
         let slot_count = self
             .shipments
             .iter()
@@ -304,7 +304,7 @@ impl ShipmentSystem {
     }
 
     /// Computes the flattened reservation slot for a building/resource pair.
-    pub(crate) fn reservation_slot_for_building(
+    pub fn reservation_slot_for_building(
         building_idx: usize,
         resource_runtime_id: ResourceRuntimeId,
         resource_count: usize,
@@ -313,7 +313,7 @@ impl ShipmentSystem {
     }
 
     /// Fresh views of every shipment; the maintained views must always equal them.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn build_reservation_views(&self, resource_count: usize) -> ReservationViews {
         ReservationViews::from_shipments(&self.shipments, resource_count)
     }
@@ -382,7 +382,7 @@ impl ShipmentSystem {
     }
 
     /// Panics when the maintained views differ from a fresh build of the shipments.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn assert_reservations_current(&self) {
         if let Some(views) = &self.reservations {
             assert!(

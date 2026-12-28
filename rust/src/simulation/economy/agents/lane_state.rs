@@ -146,7 +146,7 @@ impl AgentVec {
     /// movement finds the attach slot clear and claims it: placement outside the tick never
     /// steps onto a lane, so it cannot overfill one (`TRAFFIC-11`). O(1).
     #[track_caller]
-    pub(crate) fn hold_for_lane_attach(
+    pub fn hold_for_lane_attach(
         &mut self,
         i: usize,
         lanes: &LaneSystem,
@@ -170,7 +170,7 @@ impl AgentVec {
     }
 
     /// Returns the attach point of a vehicle held by [`Self::hold_for_lane_attach`]. O(1).
-    pub(crate) fn pending_lane_attach(&self, i: usize) -> Option<(u32, f32)> {
+    pub fn pending_lane_attach(&self, i: usize) -> Option<(u32, f32)> {
         ((self.access_flags[i] & ACCESS_LANE_ATTACH_PENDING) != 0
             && self.transit[i] == TRANSIT_NETWORK
             && self.current_lane_id[i] == usize::MAX
@@ -226,7 +226,7 @@ impl AgentVec {
     /// a lane no longer waits to attach, nor a walker to reach a sidewalk, so a lane-attach hold
     /// or a walk to a sidewalk ends here.
     #[track_caller]
-    pub(crate) fn enter_lane(
+    pub fn enter_lane(
         &mut self,
         i: usize,
         lanes: &LaneSystem,

@@ -74,7 +74,7 @@ impl ZoningProfileRegistry {
     /// Returns the baseline default runtime id for one broad zone family.
     ///
     /// Test fixtures use the low-density default for the requested family.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn default_runtime_id_for_zone_type(&self, zone_type: ZoneType) -> Option<u16> {
         self.runtime_id_for_zone_density(zone_type, ZoneDensity::Low)
     }

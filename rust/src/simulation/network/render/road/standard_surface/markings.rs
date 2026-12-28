@@ -101,7 +101,7 @@ impl FinnishLaneLine {
 
 /// The lateral offsets of the lines between `edge`'s lanes, none on an unmarked street or across a
 /// median; positive to the right in its forward frame. O(lanes log lanes).
-pub(crate) fn lane_line_offsets(edge: &Edge) -> Vec<f32> {
+pub fn lane_line_offsets(edge: &Edge) -> Vec<f32> {
     if FinnishLaneLine::for_edge(edge).is_none() {
         return Vec::new();
     }

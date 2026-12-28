@@ -56,18 +56,18 @@ pub(crate) struct GroundedPieceScratch {
 
 /// Reused direct references to every road piece meeting one small surface-support window.
 #[derive(Default)]
-pub(crate) struct LocalSurfaceQuery {
+pub struct LocalSurfaceQuery {
     indexed: Vec<IndexedPiece>,
 }
 
 impl LocalSurfaceQuery {
     /// Height of the highest visible road triangle at a point inside the prepared window.
-    pub(crate) fn height_at(&self, x: f32, z: f32) -> Option<f32> {
+    pub fn height_at(&self, x: f32, z: f32) -> Option<f32> {
         self.surface_at(x, z).map(|(height, _)| height)
     }
 
     /// Height and upward face normal of the highest visible road triangle at a prepared point.
-    pub(crate) fn height_and_normal_at(&self, x: f32, z: f32) -> Option<(f32, Vector3)> {
+    pub fn height_and_normal_at(&self, x: f32, z: f32) -> Option<(f32, Vector3)> {
         self.surface_at(x, z).map(|(height, [a, b, c])| {
             let mut normal = (b - a).cross(c - a).normalize();
             if normal.y < 0.0 {
@@ -260,7 +260,7 @@ impl RoadbedSystem {
     /// Prepares the road pieces on or above the ground meeting a bounded support window in
     /// canonical piece order: a buried piece's top lies under the terrain (`ROAD-61`). Storage is
     /// reused, so a warm query allocates nothing.
-    pub(crate) fn prepare_local_surface_query(
+    pub fn prepare_local_surface_query(
         &self,
         bounds: [f64; 4],
         query: &mut LocalSurfaceQuery,
@@ -453,7 +453,7 @@ impl RoadbedSystem {
     /// piece's carriageway lies in the hill under the ground (`ROAD-61` round R8h) and a
     /// bridge's stands above it (`ROAD-99`): a stroke over a tunnel or under a bridge meets
     /// neither. A piece is grounded where a standard edge builds it.
-    pub(crate) fn for_each_grounded_carriageway_top_at(
+    pub fn for_each_grounded_carriageway_top_at(
         &self,
         x: f32,
         z: f32,
@@ -474,13 +474,13 @@ impl RoadbedSystem {
 
     /// Band kind of piece `id`'s own top at a world XZ point, whatever else lies over it. `O(1)`,
     /// one cell of the piece's grid.
-    pub(crate) fn piece_band_at(&self, id: PieceId, x: f64, z: f64) -> Option<BandKind> {
+    pub fn piece_band_at(&self, id: PieceId, x: f64, z: f64) -> Option<BandKind> {
         top_at(self.pieces[&id].mesh(), RoadVec2::new(x, z), |_| true).map(|(_, kind)| kind)
     }
 
     /// Band kind of the highest visible road triangle at a world XZ point.
-    #[cfg(test)]
-    pub(crate) fn band_at(&self, x: f32, z: f32) -> Option<BandKind> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn band_at(&self, x: f32, z: f32) -> Option<BandKind> {
         self.top_at(x, z, |_| true).map(|(_, kind)| kind)
     }
 
@@ -489,7 +489,7 @@ impl RoadbedSystem {
     /// ground outside (`render/road/standard_surface/shoulder.rs`), so what drives or walks over
     /// its edge meets no kerb. 0 away from a shoulder. The point's query cell, and on a shoulder
     /// the grid cells of its triangle's corners; allocation-free.
-    pub(crate) fn shoulder_drop_m(&self, x: f32, z: f32, height_m: f32) -> f32 {
+    pub fn shoulder_drop_m(&self, x: f32, z: f32, height_m: f32) -> f32 {
         let point = RoadVec2::new(f64::from(x), f64::from(z));
         self.index
             .cell(query_cell_at(point.x, point.y))
@@ -523,7 +523,7 @@ impl RoadbedSystem {
 
     /// Offset to the nearest exposed road band within reach, for bedrock cut profiles.
     /// Visits only the road index cells and triangles in the local window.
-    pub(crate) fn cut_offset(&self, p: RoadVec2, reach: f64) -> Option<RoadVec2> {
+    pub fn cut_offset(&self, p: RoadVec2, reach: f64) -> Option<RoadVec2> {
         let bounds = [p.x - reach, p.y - reach, p.x + reach, p.y + reach];
         let mut best = reach * reach;
         let mut offset = None;
@@ -748,7 +748,7 @@ impl RoadbedSystem {
     /// [`Self::any_top_triangle_in_bounds`] over the pieces on or above the ground (`ROAD-61`).
     /// The triangle-major form of the load check of saved roads against reserved cells, which
     /// now runs per piece (`PERF-26`); tests keep it as that check's reference.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn any_exposed_top_triangle_in_bounds(
         &self,
         bounds_xz: [f64; 4],
@@ -826,7 +826,7 @@ impl RoadbedSystem {
     /// Appends grounded outer-chain segments from an already-local candidate piece list in
     /// canonical segment order, without repeating the spatial piece lookup, each with whether
     /// its piece is a tunnel's approach ([`PieceMesh::retained`]).
-    pub(crate) fn grounded_seams_from_pieces(
+    pub fn grounded_seams_from_pieces(
         &self,
         bounds_xz: [f64; 4],
         pieces: &[PieceId],
@@ -1021,7 +1021,7 @@ impl RoadbedSystem {
     /// The outer-chain segments of piece `id` whose XZ bounds touch `bounds_xz`, the road on
     /// their left, each with its ends' metres along the edge (a span's; no meaning on a node
     /// piece). `O(V)` for the piece's chain vertices.
-    pub(crate) fn for_each_piece_seam(
+    pub fn for_each_piece_seam(
         &self,
         id: PieceId,
         bounds_xz: [f64; 4],

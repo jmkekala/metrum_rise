@@ -85,12 +85,17 @@ impl PackManifest {
 }
 
 /// Editable `pack.toml` metadata; `pack_id` and the schema version are fixed.
-pub(crate) struct PackSettings<'a> {
-    pub(crate) display_name: &'a str,
-    pub(crate) version: &'a str,
-    pub(crate) author: &'a str,
-    pub(crate) license: &'a str,
-    pub(crate) description: &'a str,
+pub struct PackSettings<'a> {
+    /// Name shown to the player.
+    pub display_name: &'a str,
+    /// Version as `major.minor.patch`.
+    pub version: &'a str,
+    /// Who made the pack.
+    pub author: &'a str,
+    /// Licence of the pack's content; empty when none is stated.
+    pub license: &'a str,
+    /// Text shown beside the name.
+    pub description: &'a str,
 }
 
 impl<'a> PackSettings<'a> {
@@ -136,7 +141,7 @@ fn is_valid_semver(version: &str) -> bool {
 
 /// Semantic Versioning precedence of `a` against `b`; `None` if either is not a semver.
 /// Build metadata is ignored, and a pre-release sorts before its release.
-pub(crate) fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
+pub fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     use std::cmp::Ordering;
     // Numeric identifiers compare as numbers and sort before alphanumeric ones.
     fn identifier(a: &str, b: &str) -> Ordering {
@@ -180,7 +185,7 @@ pub(crate) fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
 /// Next release for `part` (`patch`, `minor` or `major`), following npm's rules: a
 /// pre-release of the target version is released rather than skipped, and build
 /// metadata is dropped.
-pub(crate) fn bump_version(version: &str, part: &str) -> Result<String, String> {
+pub fn bump_version(version: &str, part: &str) -> Result<String, String> {
     if !is_valid_semver(version) {
         return Err(format!("'{version}' is not a semantic version"));
     }

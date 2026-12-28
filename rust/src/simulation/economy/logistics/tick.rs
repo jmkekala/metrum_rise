@@ -19,7 +19,7 @@ impl ShipmentSystem {
     /// O(1); test builds also compare the maintained reservations with a fresh build, once an
     /// hour as before, except in timing runs ([`crate::debug::work::city_checks`]).
     pub fn hourly_tick(&mut self) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if crate::debug::work::city_checks() {
             self.assert_reservations_current();
         }
@@ -32,7 +32,7 @@ impl ShipmentSystem {
     /// metric changed since (the next refresh clears the routes and keeps the request
     /// failures), 0 when the topology changed (the next refresh clears both). The cache itself
     /// is not saved: its routes are free-flow costs of the saved network. O(1).
-    pub(crate) fn route_cache_validity(
+    pub fn route_cache_validity(
         &self,
         allocator: &BuildingAllocator,
         transit_network: &TransitNetwork,
@@ -56,7 +56,7 @@ impl ShipmentSystem {
     /// ([`Self::route_cache_validity`]), so the first refresh after a load keeps the saved
     /// request failures as the saved game's next refresh did. Before (`SAVE-08`) the loaded
     /// cache never matched and the first refresh cleared them. O(1).
-    pub(crate) fn restore_route_cache_validity(
+    pub fn restore_route_cache_validity(
         &mut self,
         validity: u8,
         allocator: &BuildingAllocator,

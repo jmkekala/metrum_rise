@@ -10,7 +10,6 @@
 pub mod profiles;
 mod zone_type;
 
-pub use profiles::{
-    ZoneDensity, ZoneProfileRuntime, ZoningProfileRegistry, load_builtin_profile_registry,
-};
+pub use profiles::{ZoningProfileRegistry, load_builtin_profile_registry};
+pub use profiles::{ZoneDensity, ZoneProfileRuntime};
 pub use zone_type::ZoneType;

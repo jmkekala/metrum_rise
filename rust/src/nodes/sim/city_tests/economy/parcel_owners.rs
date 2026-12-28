@@ -4,7 +4,7 @@
 
 use crate::nodes::sim::city_tests::parcel_book::fixtures::{fill, grid_city};
 use crate::simulation::economy::demand::supply::parcel_owners::ParcelOwners;
-use crate::simulation::economy::demand::supply::parcel_owners::tests::slots;
+use crate::simulation::economy::demand::supply::parcel_owners::fixtures::slots;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
 

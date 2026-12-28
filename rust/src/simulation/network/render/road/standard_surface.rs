@@ -16,5 +16,5 @@ pub(super) use coverage::{
     build_compiled_surface_coverage_for_chunks, coverage_of_pieces,
 };
 pub(super) use markings::emit_compiled_lane_markings;
-pub(crate) use markings::lane_line_offsets;
+pub use markings::lane_line_offsets;
 pub(super) use top_surface::emit_piece_surfaces;

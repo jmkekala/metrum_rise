@@ -73,7 +73,7 @@ impl LaneSystem {
                 foot: long(row[usize::from(side == 1)]),
                 car: long(row[2]),
             };
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             debug_assert_eq!(found, self.scan_frontage_lanes(edge_idx, edge, side));
             return found;
         }

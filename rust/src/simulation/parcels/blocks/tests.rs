@@ -4,33 +4,52 @@
 
 use super::super::geom::{is_simple, polygons_overlap, twice_area};
 use super::super::types::{Block, EdgeKind, NO_SIDE, Point};
+#[cfg(test)]
 use super::keys::{Role, node_key};
 use super::{
-    APRON_DEPTH_MM, BlockLand, DefectCause, RoadBlock, RoadBlocks, WORLD_CELL_MM, WorldFrame, blocks_with_large_land,
+    APRON_DEPTH_MM, BlockLand, RoadBlock, RoadBlocks, WORLD_CELL_MM, WorldFrame,
+    blocks_with_large_land,
 };
-use crate::simulation::network::graph::{Edge, RegionGraph, SidewalkSides};
+#[cfg(test)]
+use super::DefectCause;
+use crate::simulation::network::graph::{Edge, RegionGraph};
+#[cfg(test)]
+use crate::simulation::network::graph::SidewalkSides;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::network::roadbed::fixtures::{finalize, point, road_edge};
 use crate::simulation::network::types::NodeType;
 
+#[cfg(test)]
 mod circles_fixtures;
+#[cfg(test)]
 mod circles;
 mod closed_fixtures;
+#[cfg(test)]
 pub(crate) mod closed;
 mod holes_fixtures;
+#[cfg(test)]
 mod holes;
+#[cfg(test)]
 mod large;
 mod paths_fixtures;
+#[cfg(test)]
 mod paths;
-pub(crate) mod reach_fixtures;
+pub mod reach_fixtures;
+#[cfg(test)]
 pub(crate) mod reach;
-pub(crate) mod split_fixtures;
+pub mod split_fixtures;
+#[cfg(test)]
 pub(crate) mod split;
-pub(crate) mod store_fixtures;
+pub mod store_fixtures;
+#[cfg(test)]
 pub(crate) mod store;
+#[cfg(test)]
 mod thin;
+#[cfg(test)]
 mod wedges;
+#[cfg(test)]
 mod zoned;
+#[cfg(test)]
 mod zoned_window;
 
 // A world of 4,096 m about the origin: cell lines at multiples of 512 m.
@@ -101,6 +120,7 @@ pub(super) fn compiled(graph: &RegionGraph) -> RoadbedSystem {
     roadbed
 }
 
+#[cfg(test)]
 /// A side without a sidewalk on the edge's building side `side`.
 pub(super) fn without_sidewalk(side: i8) -> impl FnOnce(&mut Edge) {
     move |edge| {
@@ -110,7 +130,7 @@ pub(super) fn without_sidewalk(side: i8) -> impl FnOnce(&mut Edge) {
 }
 
 /// A block's outline on the world lattice.
-pub(crate) fn world_outline(block: &RoadBlock) -> Vec<Point> {
+pub fn world_outline(block: &RoadBlock) -> Vec<Point> {
     block
         .input
         .outline
@@ -173,6 +193,7 @@ pub(super) fn check(blocks: &RoadBlocks) {
     }
 }
 
+#[cfg(test)]
 /// The kinds of a block's edges as a string: `s` street, `c` curb return, `-` land; runs of one
 /// letter are written once with their length.
 pub(super) fn kinds(block: &RoadBlock) -> String {
@@ -266,7 +287,7 @@ pub(super) fn record_products(blocks: &RoadBlocks) {
         .expect("the record written");
 }
 
-pub(crate) fn closed_blocks(blocks: &RoadBlocks) -> Vec<&RoadBlock> {
+pub fn closed_blocks(blocks: &RoadBlocks) -> Vec<&RoadBlock> {
     blocks
         .blocks
         .iter()
@@ -274,10 +295,12 @@ pub(crate) fn closed_blocks(blocks: &RoadBlocks) -> Vec<&RoadBlock> {
         .collect()
 }
 
+#[cfg(test)]
 pub(super) fn causes(blocks: &RoadBlocks) -> Vec<DefectCause> {
     blocks.defects.iter().map(|d| d.cause).collect()
 }
 
+#[cfg(test)]
 pub(super) fn key(node: u32, role: Role, visit: u32) -> u64 {
     node_key(node, role, visit)
 }

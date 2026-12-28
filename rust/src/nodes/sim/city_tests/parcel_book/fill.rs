@@ -5,7 +5,7 @@
 use crate::nodes::sim::city_tests::parcel_book::fixtures::{block_at, grid_city, zone};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::parcels::book::lines::fill::fill_with;
-use crate::simulation::parcels::book::lines::fill::tests::{HOUSES, SHOPS};
+use crate::simulation::parcels::book::lines::fill::fixtures::{HOUSES, SHOPS};
 use crate::simulation::parcels::frontage::MatchCounters;
 
 /// The other rule ("pointed side only", `ROUND_CORNERS` false) pinned on round F7's case (c):

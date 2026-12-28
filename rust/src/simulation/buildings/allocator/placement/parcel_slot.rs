@@ -56,23 +56,24 @@ use crate::simulation::parcels::types::ParcelKind;
 use crate::simulation::terrain::TerrainSystem;
 use godot::prelude::Vector2;
 
-pub(crate) mod growth;
+pub mod growth;
 pub(crate) use growth::KeptBlockScans;
-#[cfg(test)]
-pub(crate) mod plot_fixtures;
-#[cfg(test)]
-pub(crate) mod row_fixtures;
-#[cfg(test)]
-pub(crate) mod shop_fixtures;
-#[cfg(test)]
-pub(crate) mod fixtures;
-pub(crate) use growth::{cut_to_lot, free_land_available, free_land_plot, joined_request, lot_on_node};
-#[cfg(test)]
-pub(crate) use growth::ScanCounts;
+#[cfg(any(test, feature = "test-support"))]
+pub mod plot_fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod row_fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod shop_fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
+pub use growth::{free_land_available, free_land_plot};
+pub(crate) use growth::{cut_to_lot, joined_request, lot_on_node};
+#[cfg(any(test, feature = "test-support"))]
+pub use growth::ScanCounts;
 
 /// Why an asset is not placed on a free plot (section 18.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ParcelSlotRejection {
+pub enum ParcelSlotRejection {
     /// The asset is no zoned building with a need, or its economy profile does not resolve.
     AssetUnavailable,
     /// The asset is not legal on the plot's land use (its zoning profile).
@@ -95,12 +96,15 @@ pub(crate) enum ParcelSlotRejection {
 }
 
 /// A resolved placement on a free plot: what [`BuildingAllocator::place_on_parcel`] writes.
-pub(crate) struct ParcelSlot {
-    pub(crate) placement: ResolvedPlacement,
-    // the plot's free key: the applicant seed
-    pub(crate) key: u64,
-    pub(crate) record: BuiltRecord,
-    pub(crate) saved: SavedSite,
+pub struct ParcelSlot {
+    /// The building to write.
+    pub placement: ResolvedPlacement,
+    /// the plot's free key: the applicant seed
+    pub key: u64,
+    /// What the parcel book records of the plot it takes.
+    pub record: BuiltRecord,
+    /// The building's site as a save keeps it.
+    pub saved: SavedSite,
 }
 
 impl ParcelSlot {
@@ -119,7 +123,7 @@ impl BuildingAllocator {
     /// `O(log E + r x knots)` for the attachment (the `r` roads near the front),
     /// `O(Driveways x knots)` for the verge check, and today's site support solve.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn resolve_parcel_slot(
+    pub fn resolve_parcel_slot(
         &self,
         asset_id: &str,
         plot: &PlotToBuild,
@@ -144,9 +148,9 @@ impl BuildingAllocator {
     /// `resolve_parcel_slot` with a shop's or a factory's form `only` (its gates' walk and its
     /// run's step) tried alone in place of its ladder (round P13t's scenario cases): `NoFit`
     /// where the asset does not take the form or the parcel's depth's room does not hold it.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn resolve_parcel_slot_in_form(
+    pub fn resolve_parcel_slot_in_form(
         &self,
         asset_id: &str,
         plot: &PlotToBuild,
@@ -173,10 +177,10 @@ impl BuildingAllocator {
         )
     }
 
-    // `resolve_parcel_slot`, with what `force` forces of a house's plot (the tests that prove
-    // every side and form of a house, `plot_tests.rs`): its forms' poses on the same rectangle,
-    // the attachment unchanged.
-    pub(crate) fn resolve_parcel_slot_on(
+    /// `resolve_parcel_slot`, with what `force` forces of a house's plot (the tests that prove
+    /// every side and form of a house, `plot_tests.rs`): its forms' poses on the same rectangle,
+    /// the attachment unchanged.
+    pub fn resolve_parcel_slot_on(
         &self,
         asset_id: &str,
         plot: &PlotToBuild,
@@ -297,7 +301,7 @@ impl BuildingAllocator {
     /// building on it through the allocator's own placement, its land `LandId::built(id)` and
     /// its applicant stream seeded with the plot's free key. Returns the building's index.
     /// Never refuses. Adopt the book first. The book's `add_built` and today's placement.
-    pub(crate) fn place_on_parcel(
+    pub fn place_on_parcel(
         &mut self,
         book: &mut ParcelBook,
         slot: ParcelSlot,
@@ -412,7 +416,7 @@ impl BuildingAllocator {
 /// What an asset needs of a parcel of a land use (`docs/parcels.md` sections 18.1, 21.12 and
 /// 21.16): its authored site's need, or, on a land use with a recipe, its generated plot.
 #[derive(Clone, Copy)]
-pub(crate) enum ParcelNeed<'a> {
+pub enum ParcelNeed<'a> {
     /// The asset's own need (`AssetEntry::plot_need`), its authored site placed rigidly.
     Authored(PlotNeed),
     /// A house or a shop on its recipe's land use: its recipe rectangle, placed by
@@ -423,7 +427,7 @@ pub(crate) enum ParcelNeed<'a> {
 impl ParcelNeed<'_> {
     /// The rectangle the need asks of a plot: what the fit test, the joined plots' request and
     /// a queued spawn's land read. A generated plot's is its recipe rectangle `W x D`. O(1).
-    pub(crate) fn rect(&self) -> PlotNeed {
+    pub fn rect(&self) -> PlotNeed {
         match self {
             ParcelNeed::Authored(need) => *need,
             ParcelNeed::Generated(plots) => plots.need(),
@@ -463,10 +467,10 @@ impl ParcelNeed<'_> {
         self.rule().fits(polygon, front, rect.width, rect.depth, scratch)
     }
 
-    // What makes two needs place alike on one plot (the scan's distinct needs): an authored
-    // need, or a generated plot's key (`PlotsKey`: the rectangle, the choice and the pose follow
-    // from it alone).
-    pub(crate) fn key(&self) -> NeedKey {
+    /// What makes two needs place alike on one plot (the scan's distinct needs): an authored
+    /// need, or a generated plot's key (`PlotsKey`: the rectangle, the choice and the pose follow
+    /// from it alone).
+    pub fn key(&self) -> NeedKey {
         match self {
             ParcelNeed::Authored(need) => NeedKey::Authored(*need),
             ParcelNeed::Generated(plots) => NeedKey::Generated(plots.key()),
@@ -474,17 +478,19 @@ impl ParcelNeed<'_> {
     }
 }
 
-// See `ParcelNeed::key`.
+/// See `ParcelNeed::key`.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NeedKey {
+pub enum NeedKey {
+    /// A plot of the asset's authored size.
     Authored(PlotNeed),
+    /// A plot the ladder generates for the asset.
     Generated(PlotsKey),
 }
 
 /// Whether `land_use` has a recipe (`docs/parcels.md` section 21.16, the table `RECIPES`):
 /// residential low, the houses; commercial low, the shops; the industrial land use, the
 /// factories (round P13g2). O(1).
-pub(crate) fn has_recipe(land_use: LandUse) -> bool {
+pub fn has_recipe(land_use: LandUse) -> bool {
     Recipe::of_land_use(land_use).is_some()
 }
 
@@ -492,7 +498,7 @@ pub(crate) fn has_recipe(land_use: LandUse) -> bool {
 /// use with a recipe, which must be the recipe its kind takes; `None` when the recipe refuses it
 /// (it then grows on no such parcel, its reason in `AssetEntry::plots`), when it is of another
 /// recipe's kind, or when the asset has no need. O(1).
-pub(crate) fn parcel_need(entry: &AssetEntry, land_use: LandUse) -> Option<ParcelNeed<'_>> {
+pub fn parcel_need(entry: &AssetEntry, land_use: LandUse) -> Option<ParcelNeed<'_>> {
     if let Some(recipe) = Recipe::of_land_use(land_use) {
         let plots = entry.plots.as_ref()?.as_ref().ok()?;
         return (plots.recipe() == recipe).then_some(ParcelNeed::Generated(plots));
@@ -500,26 +506,31 @@ pub(crate) fn parcel_need(entry: &AssetEntry, land_use: LandUse) -> Option<Parce
     entry.plot_need().map(ParcelNeed::Authored)
 }
 
-// Where an asset's need stands on a plot and the street it is attached to (sections 18.1 and
-// 18.2): the pose in floats, the road edge, side and place along it, and a generated plot's
-// choice with what its ladder climbs from: a house's street's line and its depth's top step
-// (21.18), a shop's or a factory's depth's room (round P13t).
+/// Where an asset's need stands on a plot and the street it is attached to (sections 18.1 and
+/// 18.2): the pose in floats, the road edge, side and place along it, and a generated plot's
+/// choice with what its ladder climbs from: a house's street's line and its depth's top step
+/// (21.18), a shop's or a factory's depth's room (round P13t).
 #[derive(Clone, Copy)]
-pub(crate) struct ParcelPose {
+pub struct ParcelPose {
     pub(super) placed: PlacedSite,
-    pub(crate) choice: Option<PlotChoice>,
-    pub(crate) center: Vector2,
-    pub(crate) facing: Vector2,
-    pub(crate) edge_idx: usize,
-    pub(crate) side: i8,
+    /// The generated plot's choice; `None` for an authored need.
+    pub choice: Option<PlotChoice>,
+    /// Centre of the building on the ground plan.
+    pub center: Vector2,
+    /// Direction its front faces.
+    pub facing: Vector2,
+    /// The road edge it is attached to.
+    pub edge_idx: usize,
+    /// Its side of that edge.
+    pub side: i8,
     pub(super) frontage_t: f32,
     line: u8,
     top: u8,
     room: i64,
-    // whether the other drive side's first rung (`AssetPlots::other_side` of the first rung) fails
-    // the street-end guard on this plot (`street_end_off`, as the first rung's is tested in
-    // `parcel_pose`): `climb`'s step 2 reads it, having no plot (`PARCEL-47`)
-    pub(crate) other_off: bool,
+    /// whether the other drive side's first rung (`AssetPlots::other_side` of the first rung) fails
+    /// the street-end guard on this plot (`street_end_off`, as the first rung's is tested in
+    /// `parcel_pose`): `climb`'s step 2 reads it, having no plot (`PARCEL-47`)
+    pub other_off: bool,
 }
 
 impl ParcelPose {
@@ -541,16 +552,19 @@ impl ParcelPose {
     }
 }
 
-// What a test forces of a generated plot (`plot_tests.rs`, `shop_tests.rs`,
-// `industry_tests.rs`, `row_tests.rs`): a house's drive side or a row's court end, a house's
-// street's line (still limited by the depth's room), or one form tried alone in place of the
-// ladder (a shop's or a factory's: its walk the gate, round P13t; a row's: its run's step at its
-// end, round P13r2).
+/// What a test forces of a generated plot (`plot_tests.rs`, `shop_tests.rs`,
+/// `industry_tests.rs`, `row_tests.rs`): a house's drive side or a row's court end, a house's
+/// street's line (still limited by the depth's room), or one form tried alone in place of the
+/// ladder (a shop's or a factory's: its walk the gate, round P13t; a row's: its run's step at its
+/// end, round P13r2).
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Forced {
-    pub(crate) side: Option<DriveSide>,
-    pub(crate) line: Option<u8>,
-    pub(crate) only: Option<(Walk, u8)>,
+pub struct Forced {
+    /// The drive side, or a row's court end.
+    pub side: Option<DriveSide>,
+    /// The line of the street a house stands on.
+    pub line: Option<u8>,
+    /// The one rung tried: its walk and step.
+    pub only: Option<(Walk, u8)>,
 }
 
 impl Forced {
@@ -703,8 +717,8 @@ fn climb_side<T>(
     answer
 }
 
-// A plot to build as `place_site` reads it.
-pub(crate) fn plot_of(plot: &PlotToBuild) -> Plot<'_> {
+/// A plot to build as `place_site` reads it.
+pub fn plot_of(plot: &PlotToBuild) -> Plot<'_> {
     Plot {
         origin: plot.origin,
         polygon: &plot.polygon,
@@ -712,17 +726,17 @@ pub(crate) fn plot_of(plot: &PlotToBuild) -> Plot<'_> {
     }
 }
 
-// The pose of `need` on `plot` of `block` and its street attachment, with the first refusal of
-// these steps: the need fits at the frontage (`NoFit`), a ground road near its front
-// (`NoStreet`), whose side takes buildings (`NoSidewalk`). An authored need stands where
-// `place_site` puts it; a generated plot by `AssetPlots::plot_on_where` (its recipe rectangle
-// centred in its room; a house's drive side by step 2 from the plot's free key and generation
-// `land`) at the first place of the fit the street-end guard passes (`DrivewayOffStreet` when it
-// passes none, round P77-L1). One `rect_fit` (or `rect_fit_room`) and the attachment, and for a
-// generated plot the street-end guard on its first rung at each place offered (after a refusal
-// only) and, for a house with a front door or a row house, on the other side's (`O(v n)` each for
-// the site's setback vertices and the plot's edges); no allocation beyond `scratch`'s.
-pub(crate) fn parcel_pose(
+/// The pose of `need` on `plot` of `block` and its street attachment, with the first refusal of
+/// these steps: the need fits at the frontage (`NoFit`), a ground road near its front
+/// (`NoStreet`), whose side takes buildings (`NoSidewalk`). An authored need stands where
+/// `place_site` puts it; a generated plot by `AssetPlots::plot_on_where` (its recipe rectangle
+/// centred in its room; a house's drive side by step 2 from the plot's free key and generation
+/// `land`) at the first place of the fit the street-end guard passes (`DrivewayOffStreet` when it
+/// passes none, round P77-L1). One `rect_fit` (or `rect_fit_room`) and the attachment, and for a
+/// generated plot the street-end guard on its first rung at each place offered (after a refusal
+/// only) and, for a house with a front door or a row house, on the other side's (`O(v n)` each for
+/// the site's setback vertices and the plot's edges); no allocation beyond `scratch`'s.
+pub fn parcel_pose(
     need: &ParcelNeed<'_>,
     plot: &Plot<'_>,
     (key, generation): (u64, u32),
@@ -772,13 +786,13 @@ pub(crate) fn parcel_pose(
     })
 }
 
-// A generated plot's first rung on `plot` (`docs/parcels.md` section 21.3 step 1) and whether
-// the guard refuses its other drive side's first rung: `AssetPlots::plot_on_where` at the first
-// place of the fit the street-end guard passes (round P77-L1); `DrivewayOffStreet` when it passes
-// none, `None` when `R` fits nowhere. The fit's searches at most once, `plot_on`'s making and one
-// guard (`O(v n)`) per place offered, a second place only after a refusal, and one more guard for
-// the other side; no allocation beyond `scratch`'s.
-pub(crate) fn generated_on(
+/// A generated plot's first rung on `plot` (`docs/parcels.md` section 21.3 step 1) and whether
+/// the guard refuses its other drive side's first rung: `AssetPlots::plot_on_where` at the first
+/// place of the fit the street-end guard passes (round P77-L1); `DrivewayOffStreet` when it passes
+/// none, `None` when `R` fits nowhere. The fit's searches at most once, `plot_on`'s making and one
+/// guard (`O(v n)`) per place offered, a second place only after a refusal, and one more guard for
+/// the other side; no allocation beyond `scratch`'s.
+pub fn generated_on(
     plots: &AssetPlots,
     plot: &Plot<'_>,
     streets: &crate::simulation::parcels::types::BlockInput,
@@ -918,7 +932,7 @@ fn front_centre(
 // f32 metres against the book's millimetres, and the premises' tolerance below, with room.
 const CANDIDATE_MARGIN_M: f32 = 0.1;
 // The premises' tolerance in test builds: f32 rounding of world metres, far below the margin.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 const PREMISE_TOLERANCE_M: f32 = 0.01;
 
 // Test builds, the premises of the attachment candidates (`PARCEL-65`, `docs/parcels.md`
@@ -927,7 +941,7 @@ const PREMISE_TOLERANCE_M: f32 = 0.01;
 // `ATTACHMENT_SEARCH_M` less the verges' search (`FRONT_GAP_SEARCH_M`) of that box on each
 // axis. Together they make every road the derivation or the verges read lie within
 // `ATTACHMENT_SEARCH_M` of the parcel's box. O(v) for the polygon's vertices.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn assert_attachment_premises(
     index: usize,
     front: Vector2,
@@ -983,7 +997,7 @@ impl BuildingAllocator {
     /// whose road the edit removed then goes as a lot's does (`SAVE-07`). Marks the entrances
     /// dirty and the building revision when any changed. Adopt the book first. `O(candidates)`
     /// land tests, and `O(log n + log E + r x knots)` for each building on a built parcel.
-    pub(crate) fn rederive_parcel_attachments(
+    pub fn rederive_parcel_attachments(
         &mut self,
         book: &ParcelBook,
         graph: &RegionGraph,
@@ -1017,7 +1031,7 @@ impl BuildingAllocator {
             };
             let need = super::super::placed_need(building, &self.registry);
             let rect = site.rect(&need);
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if crate::debug::work::city_checks()
                 && let Some(record) = book.built().get(id)
             {
@@ -1090,7 +1104,7 @@ impl BuildingAllocator {
     /// the set. `O(|edges| x box cells x log n + k)` for the `k` parcels found.
     ///
     /// [`BuiltParcels::in_box`]: crate::simulation::parcels::book::BuiltParcels::in_box
-    pub(crate) fn parcel_attachment_candidates(
+    pub fn parcel_attachment_candidates(
         &self,
         book: &ParcelBook,
         graph: &RegionGraph,
@@ -1173,7 +1187,7 @@ impl BuildingAllocator {
     /// recipe or the recipe refuses it, the book is not at hand, or the built parcel holds the
     /// target nowhere over the standing rectangle's width. `O(1)`, or `O(v log v)` for the
     /// parcel's `v` vertices and two allocations for a larger target.
-    pub(crate) fn level_change_pose(
+    pub fn level_change_pose(
         &self,
         building_idx: usize,
         target: &AssetEntry,
@@ -1220,7 +1234,7 @@ impl BuildingAllocator {
     /// cleanup clears it as a building whose asset is gone (`BUILD-08`). Each standing house's
     /// border hedge is queued to be laid again (its removal, then its border: round P13d). Call
     /// before the site clients are made again. `O(P (log n + v))` for the `P` built parcels.
-    pub(crate) fn repose_generated_plots(
+    pub fn repose_generated_plots(
         &mut self,
         book: &ParcelBook,
         graph: &RegionGraph,

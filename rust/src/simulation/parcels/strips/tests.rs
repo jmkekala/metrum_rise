@@ -412,7 +412,7 @@ fn houses_block_with(raw: &RawBlock, key: u64, built: &[BuiltParcel]) -> Block {
 fn expected_built_strips() -> Vec<(String, [Option<BuiltExpected>; 3])> {
     let text = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/data/parcels/expected_built_strips.txt"
+        "/../tests/data/parcels/expected_built_strips.txt"
     ));
     text.lines()
         .filter(|l| !l.starts_with('#') && !l.trim().is_empty())

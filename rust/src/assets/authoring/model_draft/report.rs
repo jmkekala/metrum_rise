@@ -30,7 +30,7 @@ pub(crate) const OVERLAP_TOLERANCE_M2: f64 = 0.01;
 
 /// One reported difference.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub(crate) struct Line {
+pub struct Line {
     /// Which of the report's checks found it: `files`, `facts`, `lot_fit`, `entrance`,
     /// `schemes`, `capacity`, `site_layout` or `role`.
     pub(crate) check: &'static str,
@@ -39,7 +39,7 @@ pub(crate) struct Line {
     pub(crate) message: String,
     /// A stale line marks the asset stale (exit status 2); an information line does not.
     #[serde(skip)]
-    pub(crate) stale: bool,
+    pub stale: bool,
 }
 
 pub(crate) fn line(check: &'static str, field: &'static str, message: String) -> Line {

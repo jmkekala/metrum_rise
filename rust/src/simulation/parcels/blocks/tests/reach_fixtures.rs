@@ -3,7 +3,9 @@
 //! Helpers of `reach` that other test modules use too.
 
 use crate::simulation::parcels::{slab_check, split_block};
-use crate::simulation::parcels::blocks::{BlockLand, RoadBlock, RoadBlocks, lattice};
+use crate::simulation::parcels::blocks::{BlockLand, RoadBlock, RoadBlocks};
+#[cfg(test)]
+use crate::simulation::parcels::blocks::lattice;
 use crate::simulation::parcels::blocks::reach::{ReachCounters, roots_of, split_input};
 use crate::simulation::parcels::blocks::tests::closed_blocks;
 use crate::simulation::parcels::blocks::tests::split_fixtures::BOX_PROFILES;
@@ -11,9 +13,9 @@ use crate::simulation::parcels::check::check_parcels;
 use crate::simulation::parcels::fixtures::RECORDED_INDUSTRY;
 use crate::simulation::parcels::geom::{inside_land, is_simple, polygons_overlap, twice_area};
 use crate::simulation::parcels::hash::block_hash;
-use crate::simulation::parcels::types::{
-    Block, BlockInput, BuiltParcel, EdgeKind, Parcel, Point, StreetSide,
-};
+use crate::simulation::parcels::types::{Block, BlockInput, EdgeKind, Parcel, Point, StreetSide};
+#[cfg(test)]
+use crate::simulation::parcels::types::BuiltParcel;
 use std::borrow::Cow;
 
 // The building depth the reach rule's tests give a thin hole to the root with: industry's, the
@@ -114,7 +116,7 @@ pub(super) fn best_us(mut run: impl FnMut()) -> f64 {
 /// of both checks on every block the split is given, and blocks given whole whose parcels
 /// differ from before; the roots' cost on one thread. Prints one `PARCEL06_REACH` line and
 /// returns the count of faults.
-pub(crate) fn record_reach(name: &str, blocks: &RoadBlocks) -> usize {
+pub fn record_reach(name: &str, blocks: &RoadBlocks) -> usize {
     let closed = closed_blocks(blocks);
     let mut counters = ReachCounters::default();
     let mut vertices = 0;
@@ -204,6 +206,7 @@ pub(crate) fn record_reach(name: &str, blocks: &RoadBlocks) -> usize {
     faults
 }
 
+#[cfg(test)]
 // A built parcel as a rectangle of world metres, in the block's frame.
 pub(super) fn built(block: &RoadBlock, x0: f64, z0: f64, x1: f64, z1: f64) -> BuiltParcel {
     let at = |x: f64, z: f64| [lattice(x) - block.origin[0], lattice(z) - block.origin[1]];
@@ -213,7 +216,7 @@ pub(super) fn built(block: &RoadBlock, x0: f64, z0: f64, x1: f64, z1: f64) -> Bu
 }
 
 /// A block of the split as a closed block of the block maker at the origin: the test blocks.
-pub(crate) fn closed_at_origin(block: &Block) -> RoadBlock {
+pub fn closed_at_origin(block: &Block) -> RoadBlock {
     RoadBlock {
         land: BlockLand::Closed,
         origin: [0, 0],

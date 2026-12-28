@@ -251,25 +251,25 @@ fn end_check(lane: &Lane, end_at_front: bool, frame_point: Vector3, outward: Vec
 
 /// Counts for one set of connectors.
 #[derive(Default)]
-pub(crate) struct Counts {
-    pub(crate) connectors: usize,
+pub struct Counts {
+    pub connectors: usize,
     pub(crate) u_turns: usize,
-    pub(crate) outside: usize,
+    pub outside: usize,
     pub(crate) max_outside_m: f32,
-    pub(crate) backward: usize,
-    pub(crate) countersteer: usize,
-    pub(crate) kinks: usize,
+    pub backward: usize,
+    pub countersteer: usize,
+    pub kinks: usize,
     pub(crate) max_step_turn_rad: f32,
-    pub(crate) failed: usize,
+    pub failed: usize,
     // Failing connectors by cause.
     pub(crate) causes: BTreeMap<&'static str, usize>,
     pub(crate) worst: String,
     // Lane ends at the measured nodes.
     pub(crate) lane_ends: usize,
-    pub(crate) end_line_misses: usize,
+    pub end_line_misses: usize,
     pub(crate) max_end_line_m: f32,
     pub(crate) max_end_point_m: f32,
-    pub(crate) end_angle_misses: usize,
+    pub end_angle_misses: usize,
     pub(crate) max_end_angle_rad: f32,
     pub(crate) short_end_pieces: usize,
     pub(crate) min_end_piece_m: f32,
@@ -286,16 +286,17 @@ pub(crate) struct Counts {
     pub(crate) curve_min_radius_m: f32,
     pub(crate) curve_min_radius_at: String,
     pub(crate) curve_worst: String,
-    pub(crate) lines: Vec<String>,
+    pub lines: Vec<String>,
 }
 
 impl Counts {
+    #[cfg(test)]
     pub(super) fn clean(&self) -> bool {
         self.outside + self.backward + self.countersteer + self.kinks == 0
             && self.end_line_misses + self.end_angle_misses == 0
     }
 
-    pub(crate) fn report(&self, name: &str) -> String {
+    pub fn report(&self, name: &str) -> String {
         let mut out = String::new();
         writeln!(
             out,
@@ -365,7 +366,7 @@ fn lane_end_at(lane: &Lane, at_front: bool) -> EdgeEnd {
 /// Measures every vehicle connector at each of `nodes` and every vehicle lane end there against
 /// its mouth frame, and evaluates the frame-built curve on the same ends. `lines` collects one
 /// line per failing connector when `verbose`.
-pub(crate) fn measure_connectors(
+pub fn measure_connectors(
     graph: &RegionGraph,
     roadbed: &RoadbedSystem,
     lanes: &LaneSystem,

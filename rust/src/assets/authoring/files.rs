@@ -15,7 +15,9 @@ static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 pub(crate) const MAX_DRAFT_BYTES: u64 = 64 * 1024 * 1024;
 pub(crate) type Files = BTreeMap<PathBuf, PathBuf>;
 
-pub(crate) fn create_pack(mods: &Path, id: &str, name: &str, author: &str) -> Result<(), String> {
+/// Makes the folder and `pack.toml` of a new pack `id` under `mods`. Fails when the pack has a
+/// manifest already.
+pub fn create_pack(mods: &Path, id: &str, name: &str, author: &str) -> Result<(), String> {
     // No licence is assumed for the author: it stays empty until set in Pack settings.
     let manifest = crate::assets::pack::manifest_toml(id, name, "0.1.0", author, "");
     crate::assets::PackManifest::from_str(&manifest).map_err(|e| e.to_string())?;
@@ -41,7 +43,7 @@ pub(crate) fn create_pack(mods: &Path, id: &str, name: &str, author: &str) -> Re
 }
 
 /// Resolve an installed pack folder whose manifest is a regular file, never through links.
-pub(crate) fn pack_directory(mods: &Path, pack: &str) -> Result<PathBuf, String> {
+pub fn pack_directory(mods: &Path, pack: &str) -> Result<PathBuf, String> {
     let directory = mods.join(pack);
     let manifest = directory.join("pack.toml");
     if !crate::assets::is_valid_pack_id(pack)
@@ -57,7 +59,7 @@ pub(crate) fn pack_directory(mods: &Path, pack: &str) -> Result<PathBuf, String>
 
 /// Resolve an installed pack that may be moved to Trash. Bundled packs are refused: startup
 /// seeds them back whenever they are missing, so they are disabled instead.
-pub(crate) fn removal_target(
+pub fn removal_target(
     mods: &Path,
     pack: &str,
     bundled: &[String],
@@ -71,7 +73,7 @@ pub(crate) fn removal_target(
 }
 
 /// Validate and atomically replace a pack's editable metadata.
-pub(crate) fn update_pack(
+pub fn update_pack(
     mods: &Path,
     pack: &str,
     settings: &crate::assets::pack::PackSettings,
@@ -109,7 +111,8 @@ pub(crate) fn token() -> String {
     )
 }
 
-pub(crate) fn asset_directory(mods: &Path, pack: &str, asset: &str) -> Result<PathBuf, String> {
+/// The folder of an installed asset, never through a symbolic link or out of `mods`.
+pub fn asset_directory(mods: &Path, pack: &str, asset: &str) -> Result<PathBuf, String> {
     if !crate::assets::is_valid_pack_id(pack) || !crate::assets::is_valid_asset_id(asset) {
         return Err("Invalid asset identity".into());
     }
@@ -131,7 +134,9 @@ pub(crate) fn asset_directory(mods: &Path, pack: &str, asset: &str) -> Result<Pa
     Ok(target)
 }
 
-pub(crate) fn trash_target(
+/// The folder of an asset that may go to the trash: writable, and holding none of the files in
+/// `protected`, which an open document still uses.
+pub fn trash_target(
     mods: &Path,
     pack: &str,
     asset: &str,
@@ -163,7 +168,9 @@ pub(crate) fn trash_target(
     Ok(target)
 }
 
-pub(crate) fn working_copy(
+/// Copies an installed asset into `workspace` as a draft of asset `id` in the existing pack
+/// `destination_pack`, and returns the copy's folder.
+pub fn working_copy(
     mods: &Path,
     pack: &str,
     asset: &str,
@@ -235,7 +242,7 @@ pub(crate) fn working_copy(
 }
 
 /// Enumerate copied credits deterministically for draft references and staged publication.
-pub(crate) fn attribution_files(root: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+pub fn attribution_files(root: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     fn collect(
         root: &Path,
         directory: &Path,
@@ -266,14 +273,16 @@ pub(crate) fn attribution_files(root: &Path) -> Result<Vec<(String, PathBuf)>, S
     Ok(files)
 }
 
-pub(crate) fn safe_relative(path: &str) -> bool {
+/// Whether `path` is relative, uses `/` and has no empty, `.` or `..` part.
+pub fn safe_relative(path: &str) -> bool {
     !path.is_empty()
         && !path.contains([':', '\\'])
         && !Path::new(path).is_absolute()
         && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
-pub(crate) fn read_gltf(path: &Path) -> Result<Value, String> {
+/// The JSON of a `.gltf` file, or of a `.glb` file after its header is checked.
+pub fn read_gltf(path: &Path) -> Result<Value, String> {
     let mut file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut json = String::new();
     if path
@@ -397,7 +406,9 @@ fn collect_textures(files: &mut Files, source: &Path, relative: &Path) -> Result
     Ok(())
 }
 
-pub(crate) fn plan(
+/// The files to publish, by path in the asset folder: `models` with the images and buffers they
+/// name, then `extras`.
+pub fn plan(
     models: &[(String, PathBuf)],
     extras: &[(String, PathBuf)],
 ) -> Result<Files, String> {
@@ -501,7 +512,9 @@ impl Drop for Stage {
     }
 }
 
-pub(crate) fn publish(
+/// Writes the asset `asset_id` with `files` and both manifests into the pack folder `output`. The
+/// files are staged beside it first, so a failure leaves the published asset as it was.
+pub fn publish(
     output: &Path,
     asset_id: &str,
     files: &Files,
@@ -595,7 +608,8 @@ pub(crate) fn publish(
     result
 }
 
-pub(crate) fn save_draft(path: &Path, payload: &str) -> Result<(), String> {
+/// Writes an editor draft in one step: the file is the old one or the new one, never a part.
+pub fn save_draft(path: &Path, payload: &str) -> Result<(), String> {
     if payload.len() as u64 > MAX_DRAFT_BYTES {
         return Err("Draft exceeds the 64 MiB metadata limit".into());
     }
@@ -605,7 +619,8 @@ pub(crate) fn save_draft(path: &Path, payload: &str) -> Result<(), String> {
         .map_err(|e| format!("Draft was not saved; previous file unchanged: {e}"))
 }
 
-pub(crate) fn load_draft(path: &Path) -> Result<String, String> {
+/// Reads an editor draft of at most 64 MiB.
+pub fn load_draft(path: &Path) -> Result<String, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let mut payload = String::new();
     file.take(MAX_DRAFT_BYTES + 1)

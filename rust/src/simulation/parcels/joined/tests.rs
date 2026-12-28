@@ -137,7 +137,7 @@ fn sites_row(block: &Block, parcels: &[Parcel], rect: (i64, i64)) -> ([u32; 5], 
 fn every_test_block_gives_the_prototypes_sites() {
     let stored = data_rows(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/data/parcels/expected_joined_strips.txt"
+        "/../tests/data/parcels/expected_joined_strips.txt"
     )));
     let blocks = test_blocks();
     assert_eq!(stored.len(), blocks.len());
@@ -225,7 +225,7 @@ fn tree_row(block: &Block, split: &BoxSplit) -> (usize, u64, [(u32, u32); 12]) {
 fn every_test_block_gives_the_prototypes_tree() {
     let stored = data_rows(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/data/parcels/expected_joined_box.txt"
+        "/../tests/data/parcels/expected_joined_box.txt"
     )));
     let blocks = test_blocks();
     assert_eq!(stored.len(), blocks.len());
@@ -351,13 +351,13 @@ fn cut_with_sites_built(tb: &TestBlock, before: &[Parcel], groups: &[&StripSite]
 fn joined_plots_of_the_strips_built_give_the_prototypes_cut() {
     let stored = data_rows(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/data/parcels/expected_joined_built.txt"
+        "/../tests/data/parcels/expected_joined_built.txt"
     )));
     let blocks = test_blocks();
     assert_eq!(stored.len(), blocks.len());
     // per rectangle, the chosen groups at once: cases, plots built, other parcels, unchanged,
     // new; then every group alone: the same five
-    type Counts = [[u32; 10]; 2];
+    pub type Counts = [[u32; 10]; 2];
     let per_block: Vec<(Vec<String>, Counts)> = blocks
         .par_iter()
         .zip(&stored)

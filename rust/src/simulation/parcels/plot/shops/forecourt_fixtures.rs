@@ -10,10 +10,10 @@ use crate::assets::test_pack::test_pack_manifest;
 pub(crate) const STATION_PACK: &str = "stations";
 
 /// The village station's qualified id.
-pub(crate) const VILLAGE: &str = "stations:building.commercial.station_village";
+pub const VILLAGE: &str = "stations:building.commercial.station_village";
 
 /// The large station's qualified id.
-pub(crate) const LARGE: &str = "stations:building.commercial.station_large";
+pub const LARGE: &str = "stations:building.commercial.station_large";
 
 type Ring = Vec<[f32; 2]>;
 
@@ -130,7 +130,7 @@ pub(super) fn large() -> AssetManifest {
 /// The village and the large station as registry entries. A shop is built only with an economy
 /// profile, whose workers its places then count: no commercial one has the village station's three
 /// before `ECON-48`, so a profile stands in here for its count alone.
-pub(crate) fn station_entries() -> Vec<(String, AssetManifest, String)> {
+pub fn station_entries() -> Vec<(String, AssetManifest, String)> {
     [
         (village(), "water_plant_basic"),
         (large(), "personal_service_small"),

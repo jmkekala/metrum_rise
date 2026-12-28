@@ -109,9 +109,9 @@ pub(crate) const SIDEWALK_CORNER_RADIUS_M: f64 =
 // D1: the smallest radius is the corner's raised width plus this clearance, which keeps the
 // outermost boundary at least this far from the corner centre.
 const CURB_RETURN_CLEARANCE_M: f64 = 0.5;
-// D8: on crossable arms the mouth moves this far beyond its sectors; the zebra strip fills it.
-// A pass-through node's crossing strip on its span has the same depth.
-pub(crate) const CROSSWALK_DEPTH_M: f64 = 3.0;
+/// D8: on crossable arms the mouth moves this far beyond its sectors; the zebra strip fills it.
+/// A pass-through node's crossing strip on its span has the same depth.
+pub const CROSSWALK_DEPTH_M: f64 = 3.0;
 // s_min: every node piece reaches at least this far along each arm, so a mouth never sits on the
 // node's lateral line where round joins start.
 pub(crate) const MIN_MOUTH_STATION_M: f64 = 1.0;

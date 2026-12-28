@@ -15,7 +15,7 @@ use std::sync::Arc;
 /// Published road render chunks by chunk key (`ROAD-68-H` round 3): a persistent map, so the
 /// road tool's view shares the committed renderer's chunks in `O(1)` and a publication replaces a
 /// chunk in `O(log chunks)`.
-pub(crate) type RoadChunkMap = imbl::OrdMap<SurfaceChunkKey, Arc<NetworkMeshData>>;
+pub type RoadChunkMap = imbl::OrdMap<SurfaceChunkKey, Arc<NetworkMeshData>>;
 
 #[derive(Debug)]
 struct NetworkMeshChunkPartition {
@@ -114,9 +114,9 @@ pub struct NetworkMeshData {
     /// Vertex colors for the median grass layer.
     pub median_grass_colors: Vec<Color>,
     /// Street lights standing on this mesh's roads (`ROAD-59`), in the mesh's coordinates.
-    pub(crate) street_lights: Vec<road::street_lights::StreetLight>,
+    pub street_lights: Vec<road::street_lights::StreetLight>,
     /// Cosmetic roadside sign poses in the mesh coordinate system.
-    pub(crate) road_signs: Vec<road::road_signs::RoadSign>,
+    pub road_signs: Vec<road::road_signs::RoadSign>,
     // Source ranges extend the existing chunk cache; previews can replace owners without
     // clipping triangles heuristically or rebuilding unrelated roads in the same chunk.
     current_owner: Option<NetworkMeshOwner>,
@@ -212,7 +212,7 @@ impl NetworkMeshData {
     }
 
     /// Reports whether every material layer is empty.
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.skirt_vertices.is_empty()
             && self.curb_vertices.is_empty()
             && self.raised_step_vertices.is_empty()
@@ -231,7 +231,7 @@ impl NetworkMeshData {
     /// Every layer must hold whole triangles with matching attribute counts and finite
     /// components. The certificate travels with these exact immutable buffers so the Godot
     /// boundary can skip its per-vertex scan. O(vertices); run it on the producing thread.
-    pub(crate) fn seal(mut self) -> Arc<Self> {
+    pub fn seal(mut self) -> Arc<Self> {
         self.render_payload_validated = self.render_payload_is_valid();
         Arc::new(self)
     }
@@ -247,7 +247,7 @@ impl NetworkMeshData {
     }
 
     /// Reports whether `seal` certified these buffers; uncertified meshes need full validation.
-    pub(crate) fn render_payload_validated(&self) -> bool {
+    pub fn render_payload_validated(&self) -> bool {
         self.render_payload_validated
     }
 
@@ -348,7 +348,7 @@ impl NetworkMeshData {
     }
 
     /// Returns the total number of non-indexed vertices across all material layers.
-    pub(crate) fn vertex_count(&self) -> usize {
+    pub fn vertex_count(&self) -> usize {
         self.skirt_vertices.len()
             + self.curb_vertices.len()
             + self.raised_step_vertices.len()

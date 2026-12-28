@@ -25,9 +25,10 @@ const UNIT_TOLERANCE: f64 = 0.01;
 /// `bounds.min.y` is the ground; the reader accepts this much rounding in the file.
 const GROUND_TOLERANCE_M: f64 = 0.001;
 
+/// What a building model's sidecar says, field by field as the models project writes it.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Facts {
+pub struct Facts {
     pub(crate) schema: String,
     pub(crate) version: u64,
     pub(crate) name: String,
@@ -271,9 +272,11 @@ pub(crate) struct Variant {
 /// `pack_id` is required here: the launcher fills it in when `--mods` holds exactly one pack.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Role {
-    pub(crate) pack_id: String,
-    pub(crate) asset_id: String,
+pub struct Role {
+    /// The pack the asset goes to.
+    pub pack_id: String,
+    /// The asset's id in that pack.
+    pub asset_id: String,
     /// Absent or empty: `default_display_name` of the asset id.
     #[serde(default)]
     pub(crate) display_name: String,
@@ -777,17 +780,17 @@ pub(crate) fn default_display_name(asset_id: &str) -> String {
 /// The ledger entry beside a published draft, `<pack>/model_sources/<asset_id>.json`.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Ledger {
+pub struct Ledger {
     pub(crate) sidecar: serde_json::Value,
     pub(crate) role: serde_json::Value,
     /// The models commit the files were copied from (`--source-commit`), as given, when the
     /// author names one beside the sidecar's own `source.commit` (which built the scripts).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) source_commit: Option<String>,
+    pub source_commit: Option<String>,
 }
 
 /// `--source-commit` checked: a hex commit id of 7 to 40 digits, kept as given.
-pub(crate) fn source_commit(value: Option<String>) -> Result<Option<String>, String> {
+pub fn source_commit(value: Option<String>) -> Result<Option<String>, String> {
     match value {
         Some(commit)
             if !(7..=40).contains(&commit.len())
@@ -801,7 +804,8 @@ pub(crate) fn source_commit(value: Option<String>) -> Result<Option<String>, Str
     }
 }
 
-pub(crate) fn ledger_path(pack: &Path, asset_id: &str) -> PathBuf {
+/// Where a pack keeps the ledger entry of an asset made from a model export.
+pub fn ledger_path(pack: &Path, asset_id: &str) -> PathBuf {
     pack.join("model_sources").join(format!("{asset_id}.json"))
 }
 
@@ -817,7 +821,7 @@ pub(crate) fn read_ledger(pack: &Path, asset_id: &str) -> Result<Option<Facts>, 
 }
 
 /// The ledger entry as written; `None` when the asset has none.
-pub(crate) fn read_ledger_entry(pack: &Path, asset_id: &str) -> Result<Option<Ledger>, String> {
+pub fn read_ledger_entry(pack: &Path, asset_id: &str) -> Result<Option<Ledger>, String> {
     let path = ledger_path(pack, asset_id);
     if !path.exists() && !path.is_symlink() {
         return Ok(None);
@@ -837,7 +841,7 @@ pub(crate) fn read_ledger_entry(pack: &Path, asset_id: &str) -> Result<Option<Le
 /// Copy the sidecar as read, the role with its defaults filled in and the optional source commit
 /// beside the pack's assets. The scanner registers only `asset.toml` files, and an editor
 /// republish replaces only `assets/<asset_id>/`.
-pub(crate) fn write_ledger(
+pub fn write_ledger(
     pack: &Path,
     asset_id: &str,
     sidecar: &serde_json::Value,

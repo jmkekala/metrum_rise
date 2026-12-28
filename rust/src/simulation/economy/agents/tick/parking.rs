@@ -29,7 +29,9 @@ mod yard;
 pub(crate) use candidates::ParkingWork;
 pub(super) use exit_line::exit_hold;
 #[cfg(test)]
-pub(in crate::simulation::economy::agents) use prepared::{AnswerCounts, take_answer_counts};
+pub(in crate::simulation::economy::agents) use prepared::AnswerCounts;
+#[cfg(test)]
+pub(in crate::simulation::economy::agents) use prepared::take_answer_counts;
 use prepared::{KnownVisit, LegEnd, LegKey};
 
 // Candidates answered and committed at a time. An answer pass costs about 0.1 ms of waking and
@@ -157,7 +159,7 @@ impl AgentSystem {
         graph: &RegionGraph,
     ) {
         let candidates = self.take_parking_candidates();
-        #[cfg(all(test, debug_assertions))]
+        #[cfg(all(any(test, feature = "test-support"), debug_assertions))]
         self.audit_parking_candidates(&candidates, parking);
         // Docks freed since the last tick go to the trucks waiting at kerb stops first, in
         // arrival order, before any truck at a gate is visited (`PARK-36`).
@@ -397,7 +399,7 @@ impl AgentSystem {
 
     /// Releases the visitor and tells the scheduler whether it needs a return event. O(1).
     /// The ordered commit checks again in case an earlier departure took the car this tick.
-    pub(crate) fn release_visitor(
+    pub fn release_visitor(
         &mut self,
         i: usize,
         allocator: &BuildingAllocator,
@@ -672,7 +674,7 @@ impl AgentSystem {
     /// quoted and planned as the commit plans it: `WalkToCar` from
     /// the door to its `source`, `WalkToDoor` from its `destination` to the door. Its quote, or
     /// `None` when the walk could not be planned.
-    pub(crate) fn start_parking_walk(
+    pub fn start_parking_walk(
         &mut self,
         i: usize,
         door: usize,
@@ -702,7 +704,7 @@ impl AgentSystem {
 impl AgentSystem {
     /// Debug/fixture boundary: requests an ordinary resident trip and holds it for a timed
     /// departure event. O(1); planning, borrowing and reservation remain in the live FSM.
-    pub(crate) fn request_parking_fixture_trip(&mut self, agent: usize, target: usize) -> bool {
+    pub fn request_parking_fixture_trip(&mut self, agent: usize, target: usize) -> bool {
         if agent >= self.agents.len() || self.agents.transit[agent] != TRANSIT_IN_BUILDING {
             return false;
         }

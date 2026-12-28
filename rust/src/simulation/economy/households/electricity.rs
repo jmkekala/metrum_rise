@@ -26,9 +26,9 @@ use crate::simulation::zoning::ZoneType;
 /// totals so undoing a removal restores exactly that building's share (`SIM-02-G`).
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct RemovedBuildingElectricity {
+pub struct RemovedBuildingElectricity {
     /// Workplace payments and delivered energy of removed buildings' open windows.
-    pub(crate) settlement: DailyPowerSettlementSummary,
+    pub settlement: DailyPowerSettlementSummary,
 }
 
 impl RemovedBuildingElectricity {
@@ -60,21 +60,21 @@ impl RemovedBuildingElectricity {
 /// and coverage, which every phase of this hour reads, and the totals this hour's phases have
 /// recorded so far. Saved, so a game loaded mid-hour continues identically.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct ElectricityHour {
+pub struct ElectricityHour {
     /// Share of its capacity each plant generates this hour: the last hour's generation over
     /// its capacity.
-    pub(crate) dispatch: f32,
+    pub dispatch: f32,
     /// Share of this hour's metered kWh recorded as local: the last hour's generation over its
     /// demand.
-    pub(crate) coverage: f32,
+    pub coverage: f32,
     /// Workplace and residential demand recorded so far this hour, in kWh.
-    pub(crate) demand_kwh: f64,
+    pub demand_kwh: f64,
     /// Capacity the plants offered so far this hour, in kWh.
-    pub(crate) capacity_kwh: f64,
+    pub capacity_kwh: f64,
     /// Fuel the plants burned so far this hour, whatever each burns.
-    pub(crate) coal_burned_kg: f64,
+    pub coal_burned_kg: f64,
     /// Fuel left at the plants that ran their phase this hour.
-    pub(crate) coal_stock_kg: f64,
+    pub coal_stock_kg: f64,
 }
 
 impl ElectricityHour {
@@ -94,7 +94,7 @@ impl ElectricityHour {
 }
 
 /// The catalog profiles every electricity phase of one slot reads, looked up once per slot.
-pub(crate) struct ElectricityProfiles<'a> {
+pub struct ElectricityProfiles<'a> {
     catalog: &'a RuntimeEconomyCatalog,
     home: &'a EconomyProfileRuntime,
     fallback: &'a EconomyProfileRuntime,
@@ -102,7 +102,7 @@ pub(crate) struct ElectricityProfiles<'a> {
 
 impl<'a> ElectricityProfiles<'a> {
     /// Looks up the household and fallback workplace definitions. O(profiles).
-    pub(crate) fn new(catalog: &'a RuntimeEconomyCatalog) -> Self {
+    pub fn new(catalog: &'a RuntimeEconomyCatalog) -> Self {
         Self {
             catalog,
             home: household_demand_profile(catalog),
@@ -236,7 +236,7 @@ impl HouseholdSystem {
     /// power plant's generation at the last hour's dispatch of its capacity, burning its
     /// profile's fuel and consuming staffed upkeep as the hourly dispatch did. Folds its demand,
     /// capacity and fuel into the hour's totals and resets the hour's activity. O(ports).
-    pub(crate) fn run_building_electricity(
+    pub fn run_building_electricity(
         &mut self,
         profiles: &ElectricityProfiles,
         allocator: &mut BuildingAllocator,

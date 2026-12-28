@@ -50,10 +50,10 @@ const MAX_SCANS: usize = 8;
 
 /// The allocator's kept block scans, lent to one scan at a time.
 #[derive(Default)]
-pub(crate) struct KeptBlockScans {
+pub struct KeptBlockScans {
     held: Mutex<KeptScans>,
     // blocks scanned since the allocator was made
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     scanned: std::sync::atomic::AtomicU64,
 }
 
@@ -75,18 +75,18 @@ impl KeptBlockScans {
     }
 
     /// Drops every kept scan. `O(kept)`.
-    pub(crate) fn clear(&self) {
+    pub fn clear(&self) {
         drop(self.take());
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn count(&self, blocks: usize) {
         (self.scanned).fetch_add(blocks as u64, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Blocks scanned since the allocator was made, the test builds' comparisons left out.
-    #[cfg(test)]
-    pub(crate) fn scanned(&self) -> u64 {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn scanned(&self) -> u64 {
         self.scanned.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
@@ -94,7 +94,7 @@ impl KeptBlockScans {
 impl BuildingAllocator {
     /// Drops growth's kept block scans, for an edit that moves none of the marks they go by.
     /// `O(kept)`.
-    pub(crate) fn drop_kept_scans(&self) {
+    pub fn drop_kept_scans(&self) {
         self.kept_scans.clear();
     }
 }
@@ -256,7 +256,7 @@ impl KeptScan {
     }
 
     /// Test builds: the kept scan of the block `key` equals `found`, made now.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn assert_equals(
         &self,
         key: u64,
@@ -283,7 +283,7 @@ fn parcel_boxes(book: &ParcelBook, key: u64) -> impl Iterator<Item = [f64; 4]> +
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl BuildingAllocator {
     /// Test builds: adds the corners of the lot and the pad of the placement `at` to `tried`.
     pub(super) fn note_tried(
@@ -300,7 +300,7 @@ impl BuildingAllocator {
 
 /// Test builds, the premise of [`KeptScans::follow`]: the corners `tried` of the lots and pads
 /// tried in the block `key` lie in its free parcels' boxes, but for [`BLOCK_SLACK_M`].
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn assert_in_parcels(book: &ParcelBook, key: u64, tried: &[Vector2]) {
     let boxes: Vec<[f64; 4]> = parcel_boxes(book, key).collect();
     for p in tried {

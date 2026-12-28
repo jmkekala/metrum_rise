@@ -4,7 +4,7 @@
 
 /// A fully built trip from a current building to a target building.
 #[derive(Clone)]
-pub(crate) struct BuiltTripPlan {
+pub struct BuiltTripPlan {
     /// Travel mode chosen for the trip.
     pub(crate) mode: u8,
     /// Destination building index.

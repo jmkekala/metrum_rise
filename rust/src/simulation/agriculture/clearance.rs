@@ -15,17 +15,17 @@ use std::collections::HashMap;
 
 /// Prepared polygon used for exact positive-area overlap, including concave shapes and containment.
 #[derive(Clone, Debug)]
-pub(crate) struct PolygonFootprint<'a> {
+pub struct PolygonFootprint<'a> {
     points: Cow<'a, [[f64; 2]]>,
     /// Minimum world XZ bounds.
-    pub(crate) min: Vector2,
+    pub min: Vector2,
     /// Maximum world XZ bounds.
-    pub(crate) max: Vector2,
+    pub max: Vector2,
 }
 
 impl PolygonFootprint<'static> {
     /// Prepares a validated world polygon once per placement query or committed edit.
-    pub(crate) fn new(points: &[Vector2]) -> Self {
+    pub fn new(points: &[Vector2]) -> Self {
         Self::from_points(points.iter().copied())
     }
 
@@ -53,7 +53,7 @@ impl PolygonFootprint<'static> {
 impl<'a> PolygonFootprint<'a> {
     /// Borrows already precise query geometry without copying or allocating a contour.
     /// Bounds and overlap semantics are identical to the owned persistent representation.
-    pub(crate) fn from_precise_slice(points: &'a [[f64; 2]]) -> Self {
+    pub fn from_precise_slice(points: &'a [[f64; 2]]) -> Self {
         let (min, max) = precise_bounds(points.iter().copied());
         Self {
             points: Cow::Borrowed(points),
@@ -63,18 +63,18 @@ impl<'a> PolygonFootprint<'a> {
     }
 
     /// Tests occupied interiors; shared edges and vertices are permitted.
-    pub(crate) fn overlaps(&self, other: &PolygonFootprint<'_>) -> bool {
+    pub fn overlaps(&self, other: &PolygonFootprint<'_>) -> bool {
         self.overlaps_points(&other.points, other.min, other.max)
     }
 
     /// Tests a borrowed precise contour without allocating another prepared footprint.
-    pub(crate) fn overlaps_precise_points(&self, points: &[[f64; 2]]) -> bool {
+    pub fn overlaps_precise_points(&self, points: &[[f64; 2]]) -> bool {
         let (min, max) = precise_bounds(points.iter().copied());
         self.overlaps_points(points, min, max)
     }
 
     /// Whether every point of `other` lies in this polygon. O((V + W) log (V + W)); allocates.
-    pub(crate) fn covers(&self, other: &PolygonFootprint<'_>) -> bool {
+    pub fn covers(&self, other: &PolygonFootprint<'_>) -> bool {
         let (whole, part) = (self.points.as_ref(), other.points.as_ref());
         part.overlay(&whole, OverlayRule::Difference, FillRule::EvenOdd).is_empty()
     }
@@ -97,7 +97,7 @@ impl<'a> PolygonFootprint<'a> {
 
     /// Tests one world position against the polygon interior, under the same even-odd rule the
     /// area overlay above uses. O(V) in this polygon's own vertices, and allocation-free.
-    pub(crate) fn contains_point(&self, point: Vector2) -> bool {
+    pub fn contains_point(&self, point: Vector2) -> bool {
         if self.points.len() < 3
             || point.x < self.min.x
             || point.x > self.max.x
@@ -124,7 +124,7 @@ impl<'a> PolygonFootprint<'a> {
 
     /// Whether the longest side (the first of equals) runs nearer to world z than to world x.
     /// O(vertices).
-    pub(crate) fn longest_along_z(&self) -> bool {
+    pub fn longest_along_z(&self) -> bool {
         let next = self.points.iter().cycle().skip(1);
         let sides = self.points.iter().zip(next).map(|(a, b)| [b[0] - a[0], b[1] - a[1]]);
         let mut longest = [0.0_f64; 2];
@@ -173,7 +173,7 @@ impl<'a> PolygonFootprint<'a> {
     /// over the pieces on or above the ground: a buried piece, a tunnel bore, lies in the hill
     /// under the footprint (`ROAD-61` round R8h). By the bounds test above, only triangles whose XZ
     /// bounds touch these bounds can overlap, so the query needs no margin.
-    pub(crate) fn overlaps_exposed_roads(&self, roads: &RoadbedSystem) -> bool {
+    pub fn overlaps_exposed_roads(&self, roads: &RoadbedSystem) -> bool {
         roads.any_exposed_top_triangle_points_in_bounds(self.bounds_f64(), |triangle| {
             self.overlaps_road_polygon(&triangle)
         })
@@ -208,7 +208,7 @@ fn precise_bounds(points: impl Iterator<Item = [f64; 2]>) -> (Vector2, Vector2) 
 /// Indexed by 512 m chunk; the yard props' clearance (`PARCEL-13` round P13x) is the same index
 /// by smaller cells ([`Self::with_cell`]), so a point meets the few props of its cell only.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct FieldClearanceIndex {
+pub struct FieldClearanceIndex {
     footprints: HashMap<usize, PolygonFootprint<'static>>,
     chunks: HashMap<(i32, i32), Vec<usize>>,
     // the cell's side, metres; 0 for the 512 m chunk
@@ -224,7 +224,7 @@ fn cells(min: Vector2, max: Vector2, size: f32) -> impl Iterator<Item = (i32, i3
 
 impl FieldClearanceIndex {
     /// An empty index by cells of `cell_m` metres a side (the fields' is the 512 m chunk).
-    pub(crate) fn with_cell(cell_m: f32) -> Self {
+    pub fn with_cell(cell_m: f32) -> Self {
         Self {
             cell_m,
             ..Self::default()
@@ -246,12 +246,12 @@ impl FieldClearanceIndex {
     }
 
     /// Returns whether any committed field currently reserves land.
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.footprints.is_empty()
     }
 
     /// Replaces one owner's reservation, touching only the old and new field's chunks.
-    pub(crate) fn set(&mut self, building_idx: usize, points: &[Vector2]) {
+    pub fn set(&mut self, building_idx: usize, points: &[Vector2]) {
         self.remove(building_idx);
         if points.len() < 3 {
             return;
@@ -284,7 +284,7 @@ impl FieldClearanceIndex {
     /// The fields indexed in the chunks `[min, max]` touches, copied: inside that rectangle
     /// [`Self::covers_point`] answers as here (`RENDER-32-D`, the vegetation snapshot).
     /// `O(chunks + their fields' vertices)`.
-    pub(crate) fn window(&self, min: Vector2, max: Vector2) -> Self {
+    pub fn window(&self, min: Vector2, max: Vector2) -> Self {
         let mut window = Self::with_cell(self.cell_m);
         if self.footprints.is_empty() {
             return window;
@@ -312,12 +312,12 @@ impl FieldClearanceIndex {
 
     /// The buildings holding a polygon here, in no order (the parcel book's tap notes them when
     /// the index is cleared). `O(1)` to start, `O(n)` to walk.
-    pub(crate) fn owners(&self) -> impl Iterator<Item = usize> + '_ {
+    pub fn owners(&self) -> impl Iterator<Item = usize> + '_ {
         self.footprints.keys().copied()
     }
 
     /// Whether building `building_idx` holds a field here.
-    pub(crate) fn has_field(&self, building_idx: usize) -> bool {
+    pub fn has_field(&self, building_idx: usize) -> bool {
         self.footprints.contains_key(&building_idx)
     }
 
@@ -338,7 +338,7 @@ impl FieldClearanceIndex {
     }
 
     /// Tests a placement polygon against committed fields without work on field-free maps.
-    pub(crate) fn overlaps_polygon(&self, points: &[Vector2]) -> bool {
+    pub fn overlaps_polygon(&self, points: &[Vector2]) -> bool {
         if self.footprints.is_empty() {
             return false;
         }
@@ -360,7 +360,7 @@ impl FieldClearanceIndex {
 
     /// Tests one world position against committed fields, with no work on a field-free map.
     /// One chunk lookup, then O(V) per field indexed in that chunk.
-    pub(crate) fn covers_point(&self, point: Vector2) -> bool {
+    pub fn covers_point(&self, point: Vector2) -> bool {
         (self.near_point(point).iter()).any(|&id| self.area_holds(id, point))
     }
 
@@ -370,7 +370,7 @@ impl FieldClearanceIndex {
         if self.footprints.is_empty() {
             return &[];
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         super::felling::counts::LOOKUPS.with(|count| count.set(count.get() + 1));
         let cell = (point / self.cell()).floor();
         (self.chunks.get(&(cell.x as i32, cell.y as i32))).map_or(&[], Vec::as_slice)
@@ -382,13 +382,13 @@ impl FieldClearanceIndex {
     }
 
     /// The prepared polygon building `building_idx` holds here. `O(1)`.
-    pub(crate) fn footprint_of(&self, building_idx: usize) -> Option<&PolygonFootprint<'static>> {
+    pub fn footprint_of(&self, building_idx: usize) -> Option<&PolygonFootprint<'static>> {
         self.footprints.get(&building_idx)
     }
 
     /// Queries only field references in touched chunks; `ignore` permits replacing one's own field.
     /// Cost follows touched chunks and local polygon geometry, independent of remote field count.
-    pub(crate) fn overlaps(&self, footprint: &PolygonFootprint, ignore: Option<usize>) -> bool {
+    pub fn overlaps(&self, footprint: &PolygonFootprint, ignore: Option<usize>) -> bool {
         self.overlaps_points(&footprint.points, footprint.min, footprint.max, ignore)
     }
 
@@ -439,7 +439,7 @@ impl FieldClearanceIndex {
     /// piece on the ground ([`PieceMesh::grounded`]) overlaps: a buried piece, a tunnel's bore,
     /// lies in the hill under the fields (`ROAD-61` round R8h), a bridge's deck above them
     /// (`ZONE-09`, decision D2).
-    pub(crate) fn overlaps_road_piece(&self, mesh: &PieceMesh) -> bool {
+    pub fn overlaps_road_piece(&self, mesh: &PieceMesh) -> bool {
         if self.footprints.is_empty() || !mesh.grounded() {
             return false;
         }
@@ -457,7 +457,7 @@ impl FieldClearanceIndex {
     }
 
     /// Tests the full width of every candidate road segment against existing fields.
-    pub(crate) fn overlaps_road_corridor(&self, points: &[Vector3], half_width_m: f32) -> bool {
+    pub fn overlaps_road_corridor(&self, points: &[Vector3], half_width_m: f32) -> bool {
         if self.footprints.is_empty() {
             return false;
         }

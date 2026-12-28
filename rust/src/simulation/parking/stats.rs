@@ -8,22 +8,32 @@ use crate::simulation::core::handles::Handle;
 /// Why a resident departure from a building drove or walked. Counted in the ordered parking
 /// phase since the last load; not saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DepartureOutcome {
+pub enum DepartureOutcome {
+    /// The trip was made by car.
     Drove,
+    /// The agent's household has no car.
     NoCar,
+    /// The agent is too young to drive.
     Child,
+    /// The car is kept off the map, with no place to stand.
     CarStored,
+    /// The car is moving, borrowed or kept for another trip.
     CarInUse,
+    /// No place lies within walking distance of the destination.
     NoParkingNearDestination,
+    /// Every place near the destination is taken.
     DestinationParkingFull,
+    /// No road leads the car from its place to the destination's.
     NoDriveRoute,
+    /// Walking takes no longer than the trip by car.
     WalkingFaster,
+    /// Another trip took the car or the place first.
     ReservationLost,
 }
 
 impl DepartureOutcome {
     /// Every outcome, in console print order.
-    pub(crate) const ALL: [Self; 10] = [
+    pub const ALL: [Self; 10] = [
         Self::Drove,
         Self::NoCar,
         Self::Child,
@@ -37,7 +47,7 @@ impl DepartureOutcome {
     ];
 
     /// Plain-language label shown in the debug console.
-    pub(crate) fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Drove => "drove",
             Self::NoCar => "walked: household has no car",
@@ -55,7 +65,7 @@ impl DepartureOutcome {
 
 /// Departure outcome counts since load.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct DepartureStats {
+pub struct DepartureStats {
     counts: [u64; DepartureOutcome::ALL.len()],
 }
 
@@ -66,17 +76,21 @@ impl DepartureStats {
     }
 
     /// O(1).
-    pub(crate) fn count(&self, outcome: DepartureOutcome) -> u64 {
+    pub fn count(&self, outcome: DepartureOutcome) -> u64 {
         self.counts[outcome as usize]
     }
 }
 
 /// Car custody breakdown for inspection.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct VehicleBreakdown {
+pub struct VehicleBreakdown {
+    /// Cars that stand on a place.
     pub parked: usize,
+    /// Cars on their way.
     pub moving: usize,
+    /// Cars an agent has out.
     pub borrowed: usize,
+    /// Cars with a place kept for their arrival.
     pub reserved: usize,
 }
 
@@ -117,7 +131,7 @@ impl ParkingSystem {
     }
 
     /// O(vehicles), console inspection only.
-    pub(crate) fn vehicle_breakdown(&self) -> VehicleBreakdown {
+    pub fn vehicle_breakdown(&self) -> VehicleBreakdown {
         let mut breakdown = VehicleBreakdown::default();
         for v in 0..self.vehicles.len() {
             breakdown.parked +=

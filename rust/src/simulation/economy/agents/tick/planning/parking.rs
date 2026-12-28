@@ -14,7 +14,7 @@ use std::sync::atomic::AtomicU32;
 /// Exact endpoint quote. O(Q) route work for four endpoint pairs, independent of parking
 /// candidate count. Drive costs use free-flow weights and fixed swept paths, never live traffic.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn quote_parking_leg(
+pub fn quote_parking_leg(
     mode: u8,
     origin: &BuildingEntrance,
     destination: &BuildingEntrance,
@@ -40,12 +40,12 @@ pub(crate) fn quote_parking_leg(
 
 /// Proven endpoint pair; no persistent route allocation until the phase starts.
 #[derive(Clone)]
-pub(crate) struct ParkingLegQuote(PlannedTripCandidate);
+pub struct ParkingLegQuote(PlannedTripCandidate);
 
 impl ParkingLegQuote {
     /// The quote's every field as bits, to compare two quotes exactly.
-    #[cfg(test)]
-    pub(crate) fn bits(&self) -> [u64; 9] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn bits(&self) -> [u64; 9] {
         let c = &self.0;
         [
             u64::from(c.total_cost_s.to_bits()),
@@ -83,7 +83,7 @@ impl ParkingLegQuote {
     }
 
     /// Physical travel seconds, excluding the unchanged mode-choice preference penalty.
-    pub(crate) fn seconds(&self) -> f32 {
+    pub fn seconds(&self) -> f32 {
         self.0.total_cost_s
     }
 
@@ -175,7 +175,7 @@ impl ParkingLegQuote {
                 route.extend_from_slice(path);
                 Ok(())
             };
-            #[cfg(all(test, debug_assertions))]
+            #[cfg(all(any(test, feature = "test-support"), debug_assertions))]
             if let Some(known) = known {
                 let fresh = self.route(network, graph, <[u32]>::to_vec).ok();
                 assert_eq!(known, fresh.as_deref(), "a prepared route differs from the router's");
@@ -265,7 +265,7 @@ pub(crate) fn quote_parking_leg_from_lane(
 /// entrances. The one choice of every walk between a bay and a door, so a quote is the walk the
 /// leg takes. O(1) across a yard, else `quote_parking_leg`'s O(Q).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn quote_bay_walk(
+pub fn quote_bay_walk(
     place: crate::simulation::core::handles::Handle<crate::simulation::parking::Place>,
     bay: &BuildingEntrance,
     door: usize,
@@ -312,7 +312,7 @@ pub(crate) struct ParkingQuote {
     pub(crate) mode_choice_seconds: f32,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl ParkingQuote {
     /// The quote's every field as bits, to compare two quotes exactly.
     pub(crate) fn bits(&self) -> ([u64; 4], [u64; 9]) {
@@ -613,13 +613,13 @@ fn whole_seconds(seconds: f32) -> u16 {
 
 /// Immutable actor context for resident economy quotes. O(1) construction; no custody mutation.
 #[derive(Clone, Copy)]
-pub(crate) struct ResidentMobility<'a> {
+pub struct ResidentMobility<'a> {
     /// Live parking supply and custody.
     pub(crate) parking: &'a crate::simulation::parking::ParkingSystem,
     /// The household's unique vehicle, including NONE for a carless household.
     pub(crate) car: crate::simulation::core::handles::Handle<crate::simulation::parking::Vehicle>,
     /// Adult borrower eligibility at this planning boundary.
-    pub(crate) eligible: bool,
+    pub eligible: bool,
     /// Network legs shared with the parking phase; every leg they hold is exact.
     pub(crate) quotes: &'a SharedNetworkQuotes,
     /// The bay the car is taken as standing free in (`ECON-37`), or `None` for its actual bay
@@ -630,7 +630,7 @@ pub(crate) struct ResidentMobility<'a> {
 
 impl<'a> ResidentMobility<'a> {
     /// Derives availability from the adult's actual household car and stable identity, O(1).
-    pub(crate) fn for_agent(
+    pub fn for_agent(
         parking: &'a crate::simulation::parking::ParkingSystem,
         agents: &'a crate::simulation::economy::agents::AgentSystem,
         agent: usize,
@@ -755,7 +755,7 @@ impl<'a> ResidentMobility<'a> {
 
     /// Exact preferred physical time for a resident leg, O(k + Q), without claiming a bay.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn seconds(
+    pub fn seconds(
         &self,
         origin: usize,
         destination: usize,

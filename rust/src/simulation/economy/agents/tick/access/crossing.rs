@@ -19,12 +19,12 @@ use crate::simulation::network::graph::RegionGraph;
 
 /// How long a car or truck waits in its lane for a gap to cross to a far-side access before it
 /// drives on and comes back on the near side (`PARK-32`): the most it holds its lane.
-pub(crate) const CROSSING_GIVE_UP_S: f32 = 30.0;
+pub const CROSSING_GIVE_UP_S: f32 = 30.0;
 
 /// The crossing wait (`Agent::crossing_wait_s`) of a car that gave up a crossing on its present
 /// leg (`PARK-32`): it comes back on the near side and does not wait to cross again until it
 /// leaves the road. Below every real wait.
-pub(crate) const CROSSING_GAVE_UP: f32 = -1.0;
+pub const CROSSING_GAVE_UP: f32 = -1.0;
 
 /// The `lane_distance` of a car or truck waiting at its access mouth to join its lane after
 /// [`CROSSING_GIVE_UP_S`] while no place in that lane is held for it (`TRAFFIC-45`): below every

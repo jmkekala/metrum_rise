@@ -38,7 +38,7 @@ impl HouseholdSystem {
     /// phases may be later in the day. Returns whether a child came of age, whose access to the
     /// household car the caller republishes. O(1), O(members) on a change; no allocation but the
     /// queue's growth.
-    pub(crate) fn age_resident(
+    pub fn age_resident(
         &mut self,
         agent_idx: usize,
         day: u32,
@@ -85,7 +85,7 @@ impl HouseholdSystem {
     /// than [`BIRTH_MAX_MEMBERS`] members, the child is created inside the home with the
     /// household's car, born on `day`. Returns whether one was. O(1), O(members) on a birth, which
     /// allocates nothing but the new resident.
-    pub(crate) fn bear_child(
+    pub fn bear_child(
         &mut self,
         agent_idx: usize,
         day: u32,
@@ -190,7 +190,7 @@ impl HouseholdSystem {
     /// `ECON-74`). The caller serves only in the hour's removal window. Returns how many died.
     /// O(1) with nothing queued, else O(quota × (members + yards)), plus a household removal's
     /// parallel remaps per last member.
-    pub(crate) fn serve_deaths(
+    pub fn serve_deaths(
         &mut self,
         quota: usize,
         day: u32,

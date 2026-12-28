@@ -44,14 +44,14 @@ impl ShipmentSystem {
     }
 
     /// Diagnostic request/hit/replacement-miss counts; absent from production builds.
-    #[cfg(test)]
-    pub(crate) fn node_cache_counts_for_test(&self) -> [u64; 3] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn node_cache_counts_for_test(&self) -> [u64; 3] {
         self.freight_route_cache.node_cache_counts
     }
 
     /// Building quote requests, valid hits, replacement misses, and stale retained keys.
-    #[cfg(test)]
-    pub(crate) fn building_cache_counts_for_test(&self) -> [u64; 4] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn building_cache_counts_for_test(&self) -> [u64; 4] {
         self.freight_route_cache.building_cache_counts
     }
 
@@ -64,7 +64,7 @@ impl ShipmentSystem {
     /// Grows the freight route cache's pair tables for `routes` priced elsewhere, as
     /// [`Self::routes_priced`] counts them (`PERF-38`): the live cache takes the census's.
     /// O(new slots) when a table grows, else O(1); no result changes.
-    pub(crate) fn reserve_route_tables(&mut self, routes: [usize; 2]) {
+    pub fn reserve_route_tables(&mut self, routes: [usize; 2]) {
         self.freight_route_cache.reserve_routes(routes);
     }
 
@@ -217,7 +217,7 @@ impl ShipmentSystem {
     /// O(K) to check the prepared border set, then constant-time entrance pricing; no allocation.
     /// `access` is the door's freight access when the caller keeps it (`PERF-38`): the same
     /// quote without projecting the door's car lanes again; `None` projects them.
-    pub(crate) fn site_carrier_quote(
+    pub fn site_carrier_quote(
         &self,
         entrance: &BuildingEntrance,
         access: Option<&FreightEntranceAccess>,
@@ -240,7 +240,7 @@ impl ShipmentSystem {
     /// Whether a truck from a border reaches a proposed door, by the border tables the economy last
     /// prepared; `None` while those are not of the present roads (after a road edit, until the
     /// next planning slot prepares them). O(lanes at the door), no sweep and no allocation.
-    pub(crate) fn prepared_border_route(
+    pub fn prepared_border_route(
         &self,
         entrance: &BuildingEntrance,
         network: &TransitNetwork,
@@ -265,9 +265,9 @@ impl ShipmentSystem {
     /// [`Self::sweep_carrier_borders`] over every range of the borders in order,
     /// [`Self::prepare_border_carrier_access`] over every building range and
     /// [`Self::write_border_carrier_quotes_in`] over every building range.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn write_border_carrier_quotes(
+    pub fn write_border_carrier_quotes(
         &mut self,
         allocator: &BuildingAllocator,
         network: &TransitNetwork,
@@ -397,7 +397,7 @@ impl ShipmentSystem {
     /// On-site stock is valued separately; undeparted outbound goods remain in that stock.
     /// O(B + S), with caller-owned storage and no per-shipment allocation. The scatter follows
     /// stable shipment order so repeated credits to one business sum deterministically.
-    pub(crate) fn write_freight_working_capital(&self, capital: &mut [f64]) {
+    pub fn write_freight_working_capital(&self, capital: &mut [f64]) {
         capital.fill(0.0);
         for shipment in &self.shipments {
             if !shipment.status.reserves_cargo() {

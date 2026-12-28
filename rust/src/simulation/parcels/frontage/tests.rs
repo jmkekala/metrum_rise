@@ -10,26 +10,37 @@ use crate::simulation::parcels::check::check_parcels;
 use crate::simulation::parcels::geom::{inside_land, polygons_overlap};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::slab_check;
-use crate::simulation::parcels::types::{
-    Block, BlockInput, EdgeKind, NO_SIDE, Parcel, ParcelKind, Point, StreetSide,
-};
+use crate::simulation::parcels::types::{Block, Parcel, ParcelKind, Point};
+#[cfg(test)]
+use crate::simulation::parcels::types::{BlockInput, EdgeKind, NO_SIDE, StreetSide};
 
+#[cfg(test)]
 mod corner;
+#[cfg(test)]
 mod cuts;
-pub(crate) mod landing_fixtures;
+pub mod landing_fixtures;
+#[cfg(test)]
 pub(crate) mod landing;
-pub(crate) mod landing_flow_fixtures;
+pub mod landing_flow_fixtures;
+#[cfg(test)]
 pub(crate) mod landing_flow;
+#[cfg(test)]
 pub(crate) mod lines;
+#[cfg(test)]
 mod outer_corner;
-pub(crate) mod records_fixtures;
+pub mod records_fixtures;
+#[cfg(test)]
 pub(crate) mod records;
-pub(crate) mod review_fixtures;
+pub mod review_fixtures;
+#[cfg(test)]
 pub(crate) mod review;
-pub(crate) mod sweeps_fixtures;
+pub mod sweeps_fixtures;
+#[cfg(test)]
 pub(crate) mod sweeps;
+#[cfg(test)]
 mod taken_corner;
-pub(crate) mod turns_fixtures;
+pub mod turns_fixtures;
+#[cfg(test)]
 pub(crate) mod turns;
 
 /// A block of the split as a closed block of the block maker with its origin at `origin`.
@@ -44,7 +55,7 @@ pub(super) fn closed_at(block: &Block, origin: Point) -> RoadBlock {
 /// The world points of the curb of side `side` of `block` from `from` to `to` millimetres along
 /// it: the two ends (each the inward rounding of its place, as the curb split puts it) and the
 /// outline's vertices between them. What a drag along that curb would store.
-pub(crate) fn curb_points(block: &RoadBlock, side: usize, from: i64, to: i64) -> Vec<Point> {
+pub fn curb_points(block: &RoadBlock, side: usize, from: i64, to: i64) -> Vec<Point> {
     let normal = Block::new(&block.input).unwrap();
     let n = normal.outline().len();
     let s = normal.sides()[side];
@@ -86,6 +97,7 @@ fn matching_length(block: &Block, e: usize) -> i64 {
     ))
 }
 
+#[cfg(test)]
 /// A zoning of `sides` sides from `(side, start, end, value)` pieces, listed in order.
 pub(crate) fn zoning(sides: usize, pieces: &[(usize, i64, i64, LineValue)]) -> BlockZoning {
     let mut z = BlockZoning::unzoned(sides);
@@ -102,7 +114,7 @@ pub(super) fn cut_index(cut: Cut) -> usize {
 
 /// What the checks of a cut found and counted, summed over blocks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Tally {
+pub struct Tally {
     pub(super) blocks: u64,
     pub(super) refused: u64,
     pub(super) parcels: [u64; 5],
@@ -120,11 +132,11 @@ pub(crate) struct Tally {
     /// free parcel, in micrometres, the greatest: how far the overlay moved the part's edge
     /// towards the parcel (bar F1b-4). Parts holding a built parcel are not measured: a kept
     /// built parcel may touch an earlier free parcel.
-    pub(crate) shift_um: i64,
+    pub shift_um: i64,
 }
 
 impl Tally {
-    pub(crate) fn faults(&self) -> u64 {
+    pub fn faults(&self) -> u64 {
         self.kernel
             + self.slab
             + self.outside
@@ -133,7 +145,7 @@ impl Tally {
             + self.unzoned_use
     }
 
-    pub(crate) fn add(&mut self, o: &Tally) {
+    pub fn add(&mut self, o: &Tally) {
         self.blocks += o.blocks;
         self.refused += o.refused;
         for k in 0..5 {
@@ -154,7 +166,7 @@ impl Tally {
 
     /// One line: per cut the parcels, the share of zoned frontage with a parcel, the cuts whose
     /// land could not be made and the parts without a parcel; then the faults.
-    pub(crate) fn line(&self) -> String {
+    pub fn line(&self) -> String {
         let names = ["houses", "city", "shops", "industry", "apartments"];
         let mut s = format!("blocks {} refused {}", self.blocks, self.refused);
         for k in 0..5 {
@@ -189,7 +201,7 @@ impl Tally {
 /// own outline by the exact test and by the separate check; no two parcels of different cuts,
 /// and no free parcel and built parcel, sharing area by the exact test; the built parcels in
 /// the entry as saved; every free parcel's land use one of its cut's.
-pub(crate) fn cut_and_check(
+pub fn cut_and_check(
     block: &RoadBlock,
     zoning: &BlockZoning,
     t: &mut Tally,
@@ -357,6 +369,7 @@ pub(super) fn test_road_blocks() -> Vec<(String, RoadBlock)> {
         .collect()
 }
 
+#[cfg(test)]
 /// The block of the worked examples (section 20.3): four two-lane streets with 1.5 m sidewalks
 /// on `x = 0`, `x = w`, `y = 0` and `y = h` metres; curbs 5 m inside; each corner a curb return
 /// of 2 m radius in four chords. Sides in normal form: 0 south, 1 east, 2 north, 3 west.

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 /// Sparse chunk-backed 2D grid with fixed-size square chunks.
 #[derive(Clone, Debug)]
-pub(crate) struct SparseChunkGrid<T: Copy + PartialEq> {
+pub struct SparseChunkGrid<T: Copy + PartialEq> {
     width: usize,
     height: usize,
     chunk_size: usize,
@@ -22,7 +22,7 @@ pub(crate) struct SparseChunkGrid<T: Copy + PartialEq> {
 
 impl<T: Copy + PartialEq> SparseChunkGrid<T> {
     /// Creates an empty sparse grid that returns `default_value` for untouched cells.
-    pub(crate) fn new(width: usize, height: usize, chunk_size: usize, default_value: T) -> Self {
+    pub fn new(width: usize, height: usize, chunk_size: usize, default_value: T) -> Self {
         Self {
             width,
             height,
@@ -34,7 +34,7 @@ impl<T: Copy + PartialEq> SparseChunkGrid<T> {
 
     /// Returns the cell value at `(x, y)` or the default value when untouched or out of bounds.
     #[inline]
-    pub(crate) fn get(&self, x: usize, y: usize) -> T {
+    pub fn get(&self, x: usize, y: usize) -> T {
         if x >= self.width || y >= self.height {
             return self.default_value;
         }
@@ -81,7 +81,7 @@ impl<T: Copy + PartialEq> SparseChunkGrid<T> {
     }
 
     /// Updates one cell and materializes its chunk only when needed.
-    pub(crate) fn set(&mut self, x: usize, y: usize, value: T) {
+    pub fn set(&mut self, x: usize, y: usize, value: T) {
         if x >= self.width || y >= self.height {
             return;
         }
@@ -157,7 +157,7 @@ impl<T: Copy + PartialEq> SparseChunkGrid<T> {
     /// an earlier clone of this grid: a stored chunk still shared with it by pointer is equal
     /// without a look, so the cost is `O(stored chunks)` pointer comparisons plus a cell scan
     /// of each chunk whose payload diverged. The order of `out` is unspecified.
-    pub(crate) fn changed_cells_since(&self, older: &Self, out: &mut Vec<usize>) {
+    pub fn changed_cells_since(&self, older: &Self, out: &mut Vec<usize>) {
         debug_assert!(self.layout_matches(older));
         let mut scan = |key: u64, now: Option<&[T]>, before: Option<&[T]>| {
             let (chunk_x, chunk_y) = Self::decode_chunk_key(key);
@@ -191,7 +191,7 @@ impl<T: Copy + PartialEq> SparseChunkGrid<T> {
     /// with different payload pointers. A chunk that differs in value is always listed; a listed
     /// chunk may hold equal values (written back unchanged). `O(stored chunks)` pointer
     /// comparisons, no cell read. The order of `out` is unspecified.
-    pub(crate) fn diverged_chunks_since(&self, older: &Self, out: &mut Vec<(usize, usize)>) {
+    pub fn diverged_chunks_since(&self, older: &Self, out: &mut Vec<(usize, usize)>) {
         debug_assert!(self.layout_matches(older));
         for (&key, chunk) in &self.chunks {
             if !older
@@ -211,19 +211,19 @@ impl<T: Copy + PartialEq> SparseChunkGrid<T> {
 
     /// One stored chunk's cells, row-major with the chunk size as stride; `None` for a chunk
     /// that holds only the default value. O(1).
-    pub(crate) fn chunk_slice(&self, chunk_x: usize, chunk_y: usize) -> Option<&[T]> {
+    pub fn chunk_slice(&self, chunk_x: usize, chunk_y: usize) -> Option<&[T]> {
         self.chunks
             .get(&Self::chunk_key(chunk_x, chunk_y))
             .map(|chunk| chunk.as_slice())
     }
 
     /// The value every unstored cell holds.
-    pub(crate) fn default_value(&self) -> T {
+    pub fn default_value(&self) -> T {
         self.default_value
     }
 
     /// Returns the fixed storage-chunk width and height in cells.
-    pub(crate) fn chunk_size(&self) -> usize {
+    pub fn chunk_size(&self) -> usize {
         self.chunk_size
     }
 
@@ -239,7 +239,7 @@ impl<T: Copy + PartialEq> SparseChunkGrid<T> {
 
     /// Whether `other` has this grid's size, chunk size and default value, so its chunks can
     /// stand in for this grid's (an undo record's shared clone). O(1).
-    pub(crate) fn layout_matches(&self, other: &Self) -> bool {
+    pub fn layout_matches(&self, other: &Self) -> bool {
         self.width == other.width
             && self.height == other.height
             && self.chunk_size == other.chunk_size
@@ -247,8 +247,8 @@ impl<T: Copy + PartialEq> SparseChunkGrid<T> {
     }
 
     /// The stored chunks this grid shares with `other` by pointer, and its stored chunks.
-    #[cfg(test)]
-    pub(crate) fn shared_chunk_counts(&self, other: &Self) -> (usize, usize) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn shared_chunk_counts(&self, other: &Self) -> (usize, usize) {
         let shared = self
             .chunks
             .iter()
@@ -462,7 +462,7 @@ impl<T: Copy + PartialEq> SparseChunkGrid<T> {
     }
 
     /// Returns a full row-major dense snapshot of the sparse grid.
-    pub(crate) fn clone_dense(&self) -> Vec<T> {
+    pub fn clone_dense(&self) -> Vec<T> {
         let mut dense = vec![self.default_value; self.width * self.height];
         let chunk_size = self.chunk_size;
 
@@ -545,7 +545,7 @@ impl<T: Copy + PartialEq> SparseChunkGrid<T> {
     }
 
     /// Returns the number of materialized chunks in O(1); zero means every cell is default.
-    pub(crate) fn materialized_chunk_count(&self) -> usize {
+    pub fn materialized_chunk_count(&self) -> usize {
         self.chunks.len()
     }
 

@@ -66,11 +66,11 @@ pub(super) fn frame_on_one_street(polygon: &[Point], saved: &SavedSite) -> bool 
 /// Driveways and setback street ends further than [`STREET_END_REACH_MM`] from the street edge,
 /// with the farthest of each, millimetres.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Sweep {
-    pub(crate) plots: u64,
+pub struct Sweep {
+    pub plots: u64,
     pub(crate) corner: u64,
-    pub(crate) turning_chord: u64,
-    pub(crate) not_along: u64,
+    pub turning_chord: u64,
+    pub not_along: u64,
     pub(crate) corner_not_along: u64,
     pub(crate) no_long_edge: u64,
     pub(crate) driveway_over: u64,
@@ -80,6 +80,7 @@ pub(crate) struct Sweep {
 }
 
 impl Sweep {
+    #[cfg(test)]
     pub(crate) fn add(self, o: Sweep) -> Sweep {
         Sweep {
             plots: self.plots + o.plots,
@@ -107,7 +108,7 @@ fn local_to_block(rect: &FoundRect, need: &PlotNeed, p: [f32; 2]) -> [f64; 2] {
 
 /// The sweep's measure of `plots` on `plot` (its first rung, as growth's legality test finds
 /// it), added to `out`; nothing when the recipe does not take the plot.
-pub(crate) fn sweep_plot(
+pub fn sweep_plot(
     plot: &Plot<'_>,
     plots: &AssetPlots,
     streets: &crate::simulation::parcels::types::BlockInput,

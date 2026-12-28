@@ -22,15 +22,15 @@ mod chunks;
 /// Intersection crosswalk markings.
 pub mod crosswalks;
 /// Cosmetic Finnish crossing and speed-limit sign placement.
-pub(crate) mod road_signs;
+pub mod road_signs;
 /// Roadbed rendering: piece surfaces, bridge structures and lane markings.
 pub mod standard_surface;
-pub(crate) mod street_lights;
+pub mod street_lights;
 mod verge;
 mod preview_parts;
 
-pub(crate) use preview_parts::PreviewOverlayParts;
-pub(crate) use standard_surface::lane_line_offsets;
+pub use preview_parts::PreviewOverlayParts;
+pub use standard_surface::lane_line_offsets;
 
 pub(super) const MIN_SEGMENT_LEN: f32 = 0.01;
 pub(super) const MARKING_RENDER_Z_BIAS_M: f32 = ROAD_DECAL_RENDER_Z_BIAS_M;
@@ -199,23 +199,23 @@ impl RoadRenderer {
 /// collapses meanwhile. The published chunk with those runs dropped and the overlay merged is the
 /// chunk the commit publishes from the same pieces, lights and signs aside.
 #[derive(Debug)]
-pub(crate) struct PreviewChunk {
+pub struct PreviewChunk {
     /// The rebuilt pieces' triangles in the chunk's frame, sealed, without street lights or
     /// signs: the commit's own emission of exactly those pieces.
-    pub(crate) overlay: Arc<NetworkMeshData>,
+    pub overlay: Arc<NetworkMeshData>,
     /// `[layer, start, end]` vertex ranges of the published chunk's runs the overlay replaces,
     /// by layer, ascending; empty where nothing is published.
-    pub(crate) hidden: Vec<[u32; 3]>,
+    pub hidden: Vec<[u32; 3]>,
     /// The published chunk's positions in `hidden`'s ranges, in their order: what Godot puts
     /// back when a run is shown again.
-    pub(crate) hidden_positions: Vec<Vector3>,
+    pub hidden_positions: Vec<Vector3>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl PreviewChunk {
     // Whether two previews of a chunk are the same bit for bit: the overlay's payload and its
     // seal, the hidden runs and their positions.
-    pub(crate) fn same_preview(&self, other: &Self) -> bool {
+    pub fn same_preview(&self, other: &Self) -> bool {
         let bits = |positions: &[Vector3]| -> Vec<[u32; 3]> {
             positions
                 .iter()
@@ -238,7 +238,7 @@ impl RoadRenderer {
     /// it built a piece. `None` if a searched run has no owner.
     /// `O(rebuilt pieces' triangles + closure * layers * log runs + hidden vertices)`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn generate_preview_overlay(
+    pub fn generate_preview_overlay(
         &self,
         graph: &RegionGraph,
         terrain: &crate::simulation::terrain::TerrainSystem,

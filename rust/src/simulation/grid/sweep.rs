@@ -38,7 +38,7 @@ pub(crate) struct SweepCapacities {
 /// Progress of the day's environment sweep; saved with the back grids, so a loaded game
 /// continues it bit-identically.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct EnvironmentSweep {
+pub struct EnvironmentSweep {
     /// Capacities of the sweep in progress; `None` between sweeps, from the day's last slot (or
     /// a world's start) to the next day's first.
     pub(crate) frozen: Option<SweepCapacities>,
@@ -55,7 +55,7 @@ impl EnvironmentSweep {
     /// buildings' handles first. O(Hb/E + edges' points in He/E) in the first half and
     /// O(R/D × width) in the second; the first slot also zeroes two back grids, O(grid).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn advance(
+    pub fn advance(
         &mut self,
         slot: u64,
         pollution: &mut PollutionSystem,

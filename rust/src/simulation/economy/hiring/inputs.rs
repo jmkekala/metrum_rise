@@ -62,19 +62,19 @@ use encoding::{Reader, Writer};
 const COPY_PRODUCTION_REVISIONS: u64 = 1 << 63;
 
 /// Slots of the hour's first half, over which the copy is filled.
-pub(crate) const FILL_SLOTS: u64 = SLOTS_PER_HOUR / 2;
+pub const FILL_SLOTS: u64 = SLOTS_PER_HOUR / 2;
 
 /// The census parameters a finished copy freezes at its last slot.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct FrozenCensusParameters {
+pub struct FrozenCensusParameters {
     /// City treasury balance.
-    pub(crate) treasury: f64,
+    pub treasury: f64,
     /// Fiscal policy.
-    pub(crate) fiscal: CityFiscalPolicy,
+    pub fiscal: CityFiscalPolicy,
     /// City electricity service funding; each power producer's override applies on top of it.
-    pub(crate) electricity_funding: f32,
+    pub electricity_funding: f32,
     /// Minute of day at which the census the copy feeds opens: the next hour's.
-    pub(crate) minute_of_day: u16,
+    pub minute_of_day: u16,
 }
 
 /// The census input copy as saved; [`CensusInputs`] owns the encoding.
@@ -213,7 +213,7 @@ struct Front {
 /// Front and back copies of the census inputs, the census's own freight route cache and the
 /// copy's revisions (`SIM-02-I`); see the module documentation. Front, back and the pending row
 /// changes are saved, so a loaded game continues bit-identically.
-pub(crate) struct CensusInputs {
+pub struct CensusInputs {
     front: Front,
     // Whether the front holds a copy no census has published; only then is it kept aligned.
     pending: bool,
@@ -337,8 +337,8 @@ impl CensusInputs {
 
     /// Drops the finished copy, so the next census copies the city at once: for test drivers
     /// that publish a census of a city they built by hand. A fill in progress continues.
-    #[cfg(test)]
-    pub(crate) fn discard_front(&mut self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn discard_front(&mut self) {
         self.pending = false;
         self.reading = false;
         self.deferred.rows.clear();
@@ -544,7 +544,7 @@ impl CensusInputs {
     /// the rows deferred while it read the front), or, without one, a copy of the city taken
     /// now with `fallback`'s parameters. Then binds it ([`Self::bind`]). O(changed, deferred
     /// and created rows) plus the binding; a copy taken now adds O(B + H + S).
-    pub(crate) fn prepare(
+    pub fn prepare(
         &mut self,
         live: &mut BuildingAllocator,
         households: &[Household],
@@ -637,7 +637,7 @@ impl CensusInputs {
 
     /// Routes the census's route cache priced since its last preparation, the last census's
     /// once it finished (`PERF-38`). O(1).
-    pub(crate) fn routes_priced(&self) -> [usize; 2] {
+    pub fn routes_priced(&self) -> [usize; 2] {
         self.routes.routes_priced()
     }
 
@@ -729,7 +729,7 @@ impl CensusInputs {
     }
 
     /// Whether a census reads the front.
-    pub(crate) fn is_read(&self) -> bool {
+    pub fn is_read(&self) -> bool {
         self.reading
     }
 
@@ -771,7 +771,7 @@ impl CensusInputs {
     /// Takes the published census a load restored ([`Self::save_published`]): `None` without
     /// one, `Some(None)` for books that were not valid at the save, `Some(Some(adopted))` for a
     /// census to recompute from the restored front, with the service ceilings it adopted.
-    pub(crate) fn take_loaded_published(&mut self) -> Option<Option<Vec<u32>>> {
+    pub fn take_loaded_published(&mut self) -> Option<Option<Vec<u32>>> {
         self.loaded_published.take()
     }
 
@@ -903,28 +903,28 @@ impl CensusInputs {
 
     /// Gives the loaded allocator the row changes saved with the copy, replacing those its own
     /// reconstruction recorded; call once loading has finished.
-    pub(crate) fn finish_load(&mut self, allocator: &mut BuildingAllocator) {
+    pub fn finish_load(&mut self, allocator: &mut BuildingAllocator) {
         if let Some(changes) = self.loaded_changes.take() {
             allocator.census_copy_changes = changes;
         }
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl CensusInputs {
     /// Whether a finished copy waits for the census.
-    pub(crate) fn has_pending_front(&self) -> bool {
+    pub fn has_pending_front(&self) -> bool {
         self.pending
     }
 
     /// Whether a fill is in progress.
-    pub(crate) fn is_filling(&self) -> bool {
+    pub fn is_filling(&self) -> bool {
         self.back.next_chunk.is_some()
     }
 
     /// Checks that every copied row is the live entity at its index: the same building, the
     /// same household (told apart by `stay_failure_days`) with the live references.
-    pub(crate) fn assert_aligned(&self, live: &BuildingAllocator, households: &[Household]) {
+    pub fn assert_aligned(&self, live: &BuildingAllocator, households: &[Household]) {
         let mut copies = Vec::new();
         if self.is_filling() {
             copies.push((self.back.buildings.rows(), self.back.households.rows()));
@@ -971,12 +971,12 @@ impl CensusInputs {
     }
 
     /// The finished copy's frozen parameters.
-    pub(crate) fn front_parameters_for_test(&self) -> FrozenCensusParameters {
+    pub fn front_parameters_for_test(&self) -> FrozenCensusParameters {
         self.front.parameters
     }
 
     /// Whether the finished copy is the live stores bit for bit.
-    pub(crate) fn front_equals(&self, live: &BuildingAllocator, households: &[Household]) -> bool {
+    pub fn front_equals(&self, live: &BuildingAllocator, households: &[Household]) -> bool {
         let rows = |buildings: &[Building], households: &[Household]| {
             let mut out = Writer(Vec::new());
             put_buildings(&mut out, buildings, &|edge| edge as u64);
@@ -1036,8 +1036,8 @@ impl JobFunding {
     /// Runs the census on the front [`CensusInputs::prepare`] readied, with its parameters and
     /// its own freight route cache, then marks the front done, in one call (tests). Its outputs
     /// are indexed by the front's rows, which are the live dense order.
-    #[cfg(test)]
-    pub(crate) fn refresh_from_inputs(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn refresh_from_inputs(
         &mut self,
         inputs: &mut CensusInputs,
         network: &TransitNetwork,
@@ -1061,7 +1061,7 @@ impl JobFunding {
     /// units are used (`docs/simulation.md#pure-jobs`, `hiring/steps.rs`); returns whether the
     /// census is done.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn step_from_inputs(
+    pub fn step_from_inputs(
         &mut self,
         inputs: &mut CensusInputs,
         progress: &mut CensusProgress,

@@ -60,7 +60,7 @@ type FrameRuling = (f64, f64, f64, f64);
 /// strip (`BUILDING_SITE_LOT_TIE_IN_WIDTH_M`), the pad's reach and a ruling's search past the lot
 /// line; a setback surface (`BUILD-05`) reaches within 0.25 m of the lot line, and its ramp no
 /// farther past it. A road change outside this distance of those bounds cannot change its ramps.
-pub(crate) const RAMP_SEARCH_REACH_M: f64 = 2.0 + PAD_REACH_M + ROAD_REACH_M + 0.5;
+pub const RAMP_SEARCH_REACH_M: f64 = 2.0 + PAD_REACH_M + ROAD_REACH_M + 0.5;
 
 /// The steepest grade placement allows on a setback ramp (`BUILD-05`; round L1's recommendation
 /// for freight, the user's choice pending): its eased profile's held middle grade
@@ -76,13 +76,13 @@ pub(crate) const SETBACK_SHOULDER_M: f64 = 0.75;
 
 // A test's setback cap in place of `SETBACK_RAMP_CAP` (`f64` bits; 0 for none), for the
 // measurements of the caps the user chooses from; infinity lifts it.
-#[cfg(test)]
-pub(crate) static SETBACK_RAMP_CAP_OVERRIDE: std::sync::atomic::AtomicU64 =
+#[cfg(any(test, feature = "test-support"))]
+pub static SETBACK_RAMP_CAP_OVERRIDE: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 
 /// The setback ramp cap in force ([`SETBACK_RAMP_CAP`]).
-pub(crate) fn setback_ramp_cap() -> f64 {
-    #[cfg(test)]
+pub fn setback_ramp_cap() -> f64 {
+    #[cfg(any(test, feature = "test-support"))]
     {
         let bits = SETBACK_RAMP_CAP_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed);
         if bits != 0 {
@@ -109,7 +109,7 @@ pub(crate) struct RampScratch {
     out: Vec<RampPart>,
     out_rulings: Vec<RampRuling>,
     // Keeps rulings steeper than 1:2, for the tests' bar that the rule dropped none.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     unruled: bool,
 }
 
@@ -118,7 +118,7 @@ pub(crate) struct RampScratch {
 /// and its surfaces, of which the setback ones (`BUILD-05`) have ramps of their own.
 /// The allocator's clients and the road tool's site snapshots both carry them.
 #[derive(Clone, Copy)]
-pub(crate) struct RampInputs<'a> {
+pub struct RampInputs<'a> {
     /// World-space support footprint corners.
     pub(crate) footprint: &'a [Vector2],
     /// World-space lot corners.
@@ -553,9 +553,9 @@ fn span_rulings(
 // one ramp, thinned to the rulings that are not linear within [`LINEAR_M`] of their
 // neighbours, `eased` for a setback ramp (`BUILD-05`). `O(rulings^2)`.
 fn emit_ruled_runs(frame: Frame, support: f32, eased: bool, scratch: &mut RampScratch) {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let unruled = scratch.unruled;
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-support")))]
     let unruled = false;
     let RampScratch {
         rulings,
@@ -680,8 +680,8 @@ pub(crate) fn resolve_ramps_of(
 
 /// [`resolve_ramps`] keeping the rulings steeper than 1:2 (`TERRAIN-82`): equal to a site's
 /// ramps when the rule dropped none of them.
-#[cfg(test)]
-pub(crate) fn resolve_ramps_unruled(inputs: RampInputs, roadbed: &RoadbedSystem) -> SiteRamps {
+#[cfg(any(test, feature = "test-support"))]
+pub fn resolve_ramps_unruled(inputs: RampInputs, roadbed: &RoadbedSystem) -> SiteRamps {
     let mut scratch = RampScratch {
         unruled: true,
         ..Default::default()
@@ -696,7 +696,7 @@ pub(crate) fn resolve_ramps_unruled(inputs: RampInputs, roadbed: &RoadbedSystem)
 /// new [`SiteChange`], for the pose's selection. Reused from pose to pose: no allocation once
 /// warm but for a set that is not one short ramp.
 #[derive(Default)]
-pub(crate) struct PoseRamps {
+pub struct PoseRamps {
     // By lot centre bits, sorted.
     ramps: Vec<([u32; 2], SiteRamps)>,
     changes: Vec<SiteChange>,
@@ -716,7 +716,7 @@ impl PoseRamps {
     /// by several snapshots once (by lot centre). The same sites' ramps the allocator's road
     /// publication resolves, by the same pure function, so a site it would change is among
     /// them. `O(captured sites x pieces + near sites x resolve)`.
-    pub(crate) fn resolve(
+    pub fn resolve(
         &mut self,
         snapshots: &[std::sync::Arc<BuildingSiteTerrainSnapshot>],
         pieces: &[[f64; 4]],
@@ -762,7 +762,7 @@ impl PoseRamps {
 
     /// The old and new sides of each site whose ramps the pose changes, for its selection: the
     /// ramps' bounds alone, as the allocator's road publication records them.
-    pub(crate) fn changes(&self) -> &[SiteChange] {
+    pub fn changes(&self) -> &[SiteChange] {
         &self.changes
     }
 }
@@ -864,7 +864,7 @@ impl BuildingAllocator {
     /// Resolves the ramps of the sites whose changes were recorded since the last call
     /// ([`Self::record_building_site_change`]), installing and recording those that changed.
     /// After a road change met while the site clients were being rebuilt, every site.
-    pub(crate) fn resolve_pending_site_ramps(&mut self, roadbed: &RoadbedSystem) -> usize {
+    pub fn resolve_pending_site_ramps(&mut self, roadbed: &RoadbedSystem) -> usize {
         if self.building_sites.len() != self.buildings.len() {
             return 0;
         }
@@ -887,7 +887,7 @@ impl BuildingAllocator {
     /// [`RAMP_SEARCH_REACH_M`] of one of `rects` (a road change's pieces), through the 64 m site
     /// cells. `O(sites met x resolve)`, flat in city size. While the site clients are being
     /// rebuilt every site resolves at the next publication instead.
-    pub(crate) fn resolve_site_ramps_near(
+    pub fn resolve_site_ramps_near(
         &mut self,
         rects: impl Iterator<Item = [f64; 4]>,
         roadbed: &RoadbedSystem,
@@ -913,7 +913,7 @@ impl BuildingAllocator {
     /// Resolves every site's ramps in parallel and installs them without recording changes:
     /// after a load, whose graded reset rebuilds every tile and the query index from the live
     /// sites. `O(sites x resolve / workers + sites x cells)`.
-    pub(crate) fn resolve_all_site_ramps(&mut self, roadbed: &RoadbedSystem) {
+    pub fn resolve_all_site_ramps(&mut self, roadbed: &RoadbedSystem) {
         if self.building_sites.len() != self.buildings.len() {
             return;
         }
@@ -949,8 +949,8 @@ impl BuildingAllocator {
     /// holds it leaves duplicate or stale cell entries and a wrong owner count, and stale
     /// heights would leave a site out of a graded query's first pass. `O(sites x cells each
     /// meets)`.
-    #[cfg(test)]
-    pub(crate) fn site_index_drift(&self) -> Option<String> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn site_index_drift(&self) -> Option<String> {
         let mut fresh = super::cells::SiteCells::default();
         fresh.rebuild(&self.building_sites);
         let (live, fresh) = (self.site_cells.entries(), fresh.entries());
@@ -983,8 +983,8 @@ impl BuildingAllocator {
     /// The sites whose ramps differ from a fresh resolve against `roadbed`, by index: empty
     /// whenever every edit has been published (`TERRAIN-78`, the test build's check after each
     /// edit entry point). `O(sites x resolve / workers)`.
-    #[cfg(test)]
-    pub(crate) fn stale_site_ramps(&self, roadbed: &RoadbedSystem) -> Vec<usize> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn stale_site_ramps(&self, roadbed: &RoadbedSystem) -> Vec<usize> {
         if self.building_sites.len() != self.buildings.len() {
             return Vec::new();
         }

@@ -9,7 +9,7 @@ use super::{Anchor, AnchorType};
 use crate::assets::ManifestError;
 
 /// No step lies further from its door, metres.
-pub(crate) const STEPS_REACH_M: f32 = 6.0;
+pub const STEPS_REACH_M: f32 = 6.0;
 /// No step lies higher, metres.
 pub(crate) const MAX_STEPS_HEIGHT_M: f32 = 1.0;
 // The most points a door's steps are kept as.
@@ -17,7 +17,7 @@ const MAX_STEPS_POINTS: usize = 16;
 
 /// The height of the walked surface `d` metres from the door of `steps`, metres above the ground;
 /// 0 past them and for a door without. O(points).
-pub(crate) fn height_at(steps: &[[f32; 2]], d: f32) -> f32 {
+pub fn height_at(steps: &[[f32; 2]], d: f32) -> f32 {
     for w in steps.windows(2) {
         if d < w[1][0] {
             let t = ((d - w[0][0]) / (w[1][0] - w[0][0])).max(0.0);

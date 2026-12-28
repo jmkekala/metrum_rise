@@ -5,7 +5,7 @@
 use super::io::parse_shipped_profiles;
 use super::runtime::{RuntimeEconomyCatalog, RuntimeEconomyTuning};
 use super::runtime_compile::compile_runtime_catalog;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use super::schema::ProfilesFile;
 use super::validation::validate_runtime_tuning;
 use std::sync::{Arc, OnceLock};
@@ -21,16 +21,16 @@ static BUILTIN_RUNTIME: OnceLock<Result<RuntimeDefinitions, String>> = OnceLock:
 // a fixture's test thread stands on the fixture catalog there too. Per thread: a test runner
 // gives each test its own. Its work in the extension's pools runs in pools of their own whose
 // workers all stand on the fixture (`thread_pools`).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     static TEST_ECONOMY: std::cell::Cell<TestEconomy> =
         const { std::cell::Cell::new(TestEconomy::Shipped) };
 }
 
 /// The catalog `load_runtime_economy_catalog` returns on a test thread.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TestEconomy {
+pub enum TestEconomy {
     /// The shipped catalog.
     Shipped,
     /// `fixture_economy_catalog`.
@@ -53,20 +53,20 @@ pub(crate) enum TestEconomy {
 }
 
 /// The catalog the calling thread stands on.
-#[cfg(test)]
-pub(crate) fn test_economy() -> TestEconomy {
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_economy() -> TestEconomy {
     TEST_ECONOMY.get()
 }
 
 /// Puts the calling thread on `economy` for good.
-#[cfg(test)]
-pub(crate) fn stand_on_test_economy(economy: TestEconomy) {
+#[cfg(any(test, feature = "test-support"))]
+pub fn stand_on_test_economy(economy: TestEconomy) {
     TEST_ECONOMY.set(economy);
 }
 
 /// Compiles an isolated authored catalog for market tests without changing cached definitions.
-#[cfg(test)]
-pub(crate) fn compile_test_catalog(source: &str) -> Result<RuntimeEconomyCatalog, String> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn compile_test_catalog(source: &str) -> Result<RuntimeEconomyCatalog, String> {
     let profiles: ProfilesFile = toml::from_str(source).map_err(|error| error.to_string())?;
     validate_runtime_tuning(&profiles.runtime_tuning)?;
     compile_runtime_catalog(
@@ -78,7 +78,7 @@ pub(crate) fn compile_test_catalog(source: &str) -> Result<RuntimeEconomyCatalog
 
 /// One profile's values as the unit fixtures stand on them: the crew, the rate, the operating
 /// power and the units a day of each port that `ECON-44` changed.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 struct FixtureProfile {
     id: &'static str,
     worker_capacity: &'static str,
@@ -89,7 +89,7 @@ struct FixtureProfile {
 }
 
 // The values before `ECON-44` gave five profiles crews that match their buildings.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 const FIXTURE_PROFILES: [FixtureProfile; 5] = [
     FixtureProfile {
         id: "food_processor_basic",
@@ -138,7 +138,7 @@ const FIXTURE_PROFILES: [FixtureProfile; 5] = [
 ];
 
 /// The wage bands before the shipped workplaces stated their job shares (`ECON-35`, round AE-M1).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 const FIXTURE_WAGES: [(&str, &str, &str); 11] = [
     ("power_plant_basic", "100.0", "130.0"),
     ("peat_power_plant_basic", "100.0", "130.0"),
@@ -155,7 +155,7 @@ const FIXTURE_WAGES: [(&str, &str, &str); 11] = [
 
 /// The shipped `profiles.toml` whose workplaces but the schools have jobs without schooling only,
 /// on the wages of `FIXTURE_WAGES`: `mixed_jobs_source` has the others.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn plain_jobs_source() -> String {
     let shipped = include_str!("../../../../../economy/profiles.toml");
     let mut source = String::with_capacity(shipped.len());
@@ -189,7 +189,7 @@ fn plain_jobs_source() -> String {
 }
 
 /// The compiled `plain_jobs_source`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn plain_jobs_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
     static PLAIN: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
     PLAIN
@@ -199,7 +199,7 @@ fn plain_jobs_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
 
 /// `plain_jobs_source` with the five profiles of `FIXTURE_PROFILES` at their fixture values, for
 /// tests that author recipes on top of it.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn fixture_profiles_source() -> String {
     let plain = plain_jobs_source();
     let mut source = String::with_capacity(plain.len());
@@ -279,8 +279,8 @@ pub(crate) fn fixture_profiles_source() -> String {
 /// The catalog the unit fixtures stand on: the shipped one with `fixture_profiles_source`'s
 /// small factories, so a re-tuned shipped crew does not move a fixture. From the first call on,
 /// `load_runtime_economy_catalog` returns it on the calling thread too.
-#[cfg(test)]
-pub(crate) fn fixture_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn fixture_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
     stand_on_test_economy(TestEconomy::Fixture);
     static FIXTURE: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
     FIXTURE
@@ -346,7 +346,7 @@ units_per_day = 6.0
 /// service `leisure` (id 26, visited), `leisure_shop` (service store, 10 workers, 120 a day at 12) and
 /// `leisure_demand` (0.2 a resident a day = 2.4 of money). The shipped services of better homes
 /// are not visited here, so `leisure` is the town's only second visited service.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn gated_service_town_source() -> String {
     let mut fixture = fixture_profiles_source().replace("visits_by_car = true\n", "");
     for id in ["dining", "health_care", "car_services", "home_goods"] {
@@ -396,7 +396,7 @@ units_per_day = 1.0
 
 /// The shipped catalog with personal services bought from home level 2 on, for city tests: the
 /// frozen test pack has their stores.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn gated_personal_services_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
     static GATED: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
     GATED
@@ -411,7 +411,7 @@ fn gated_personal_services_catalog() -> Result<Arc<RuntimeEconomyCatalog>, Strin
 }
 
 /// The compiled `gated_service_town_source`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn leisure_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
     static LEISURE: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
     LEISURE
@@ -422,7 +422,7 @@ fn leisure_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
 /// The shipped `profiles.toml` with a service store that needs goods (`ECON-81`): the barber
 /// (80 sales a day at 20) uses 40 kg of packaged food a day at full sale, half a kilogram a sale,
 /// on the kiosk's stock days: it holds at most 160 kg and orders below 80.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn goods_barber_source() -> String {
     let shipped = include_str!("../../../../../economy/profiles.toml");
     let (before, rest) = shipped.split_once("id = \"personal_service_small\"\n").unwrap();
@@ -441,7 +441,7 @@ pub(crate) fn goods_barber_source() -> String {
 }
 
 /// The compiled `goods_barber_source`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn goods_barber_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
     static GOODS: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
     GOODS
@@ -451,12 +451,12 @@ fn goods_barber_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
 
 /// The shipped `profiles.toml` plus `churchyard_test`, a churchyard's five jobs at 80 to 100 a day
 /// (`ECON-74`), for the towns whose recorded days are its own and not the shipped profiles'.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn churchyard_town_source() -> String {
     include_str!("../../../../../economy/profiles.toml").to_owned() + CHURCHYARD_TEST_PROFILE
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 const CHURCHYARD_TEST_PROFILE: &str = "
 [[profiles]]
 id = \"churchyard_test\"
@@ -470,7 +470,7 @@ work_schedule_profile = \"daytime_work\"
 ";
 
 /// The compiled `churchyard_town_source`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn churchyard_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
     static CHURCHYARD: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
     CHURCHYARD
@@ -481,12 +481,12 @@ fn churchyard_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
 /// The shipped `profiles.toml` plus (`ECON-78`) `school_test`, a school of 30 places and three
 /// workers, too small for the starter town; `school_professors`, whose every job asks for higher
 /// education; and `university_test` of two places.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn school_town_source() -> String {
     include_str!("../../../../../economy/profiles.toml").to_owned() + SCHOOL_TEST_PROFILE
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 const SCHOOL_TEST_PROFILE: &str = "
 [[profiles]]
 id = \"school_test\"
@@ -528,7 +528,7 @@ work_schedule_profile = \"daytime_work\"
 ";
 
 /// The compiled `school_town_source`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn school_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
     static SCHOOLS: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
     SCHOOLS
@@ -537,7 +537,7 @@ fn school_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
 }
 
 /// `source` with `shares` as `profile`'s `job_shares`, instead of those it states, if any.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn with_job_shares(source: &str, profile: &str, shares: &str) -> String {
     let id = format!("id = \"{profile}\"\n");
     assert_eq!(source.matches(&id).count(), 1, "{profile}");
@@ -554,7 +554,7 @@ pub(crate) fn with_job_shares(source: &str, profile: &str, shares: &str) -> Stri
 /// mixes the tests stand on: three funded jobs of a restaurant are one of each level, half of a
 /// barber's jobs are secondary ones, and the five jobs of `churchyard_test` (`ECON-74`) are two of
 /// none, two of secondary and one of higher schooling.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn mixed_jobs_source() -> String {
     [
         ("restaurant_small", "{ higher = 34, secondary = 33 }"),
@@ -568,7 +568,7 @@ pub(crate) fn mixed_jobs_source() -> String {
 }
 
 /// The compiled `mixed_jobs_source`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn mixed_jobs_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
     static MIXED: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
     MIXED
@@ -577,13 +577,13 @@ fn mixed_jobs_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
 }
 
 /// Loads the shipped economy-side runtime tuning from `economy/profiles.toml`.
-pub(crate) fn load_runtime_economy_tuning() -> Result<Arc<RuntimeEconomyTuning>, String> {
+pub fn load_runtime_economy_tuning() -> Result<Arc<RuntimeEconomyTuning>, String> {
     Ok(Arc::clone(&runtime_definitions()?.tuning))
 }
 
 /// Loads the shipped compiled runtime economy catalog from `economy/profiles.toml`.
-pub(crate) fn load_runtime_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
-    #[cfg(test)]
+pub fn load_runtime_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
+    #[cfg(any(test, feature = "test-support"))]
     match test_economy() {
         TestEconomy::Shipped => {}
         TestEconomy::Fixture => return fixture_economy_catalog(),

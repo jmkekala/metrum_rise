@@ -467,9 +467,10 @@ pub fn stage_tiles(
     Ok((TileStage { tiles }, stats))
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl StageScratch {
     // The texel buffers of the bake buffers held for later bakes, in slot order.
+    #[cfg(test)]
     fn spare_texels(&self) -> Vec<*const [f32; 4]> {
         self.baked
             .iter()

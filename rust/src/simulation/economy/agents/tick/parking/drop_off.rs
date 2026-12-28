@@ -20,7 +20,7 @@ impl AgentSystem {
     /// stop's entrance: the leg the family steps out onto. `None` without one. O(Q) twice:
     /// once for the route's length, once into storage of that size (an arrival event, not a
     /// tick).
-    pub(crate) fn drop_off_walk(
+    pub fn drop_off_walk(
         &self,
         i: usize,
         parking: &ParkingSystem,
@@ -100,7 +100,7 @@ impl AgentSystem {
     /// of `borders` in a straight line, the first of them the router reaches (list order for
     /// ties). Its `ArrivalCheck` removes it there. False when no border is reachable: the
     /// caller removes it where it stands. O(B² + B × Q) for B borders at most, typically one Q.
-    pub(crate) fn drive_drop_off_away(
+    pub fn drive_drop_off_away(
         &mut self,
         i: usize,
         stop: &BuildingEntrance,
@@ -192,7 +192,7 @@ impl AgentSystem {
     /// border, replanned by the movement pass as an export carrier's route is after a road
     /// edit. One still held at its border, never set out, or with no border to go to, stops
     /// in no building, where its check removes it. O(entries on its lanes).
-    pub(crate) fn turn_drop_off_back(&mut self, i: usize) {
+    pub fn turn_drop_off_back(&mut self, i: usize) {
         let held = self.held_at_border(i);
         let border = self.agents.freight_target_border_node[i];
         let before = self.lane_bucket_entry_lanes(i);
@@ -229,7 +229,7 @@ impl AgentSystem {
 
     /// Whether agent `i` is a drop-off driver (`PARK-34`) whose trip is over: it stands at its
     /// border, or in no building, where an edit under its pull-out left it. O(1).
-    pub(crate) fn drop_off_finished(&self, i: usize) -> bool {
+    pub fn drop_off_finished(&self, i: usize) -> bool {
         let a = &self.agents;
         a.parking_trip[i].drop_off
             && a.pending_household_size[i] == 0
@@ -251,7 +251,7 @@ impl AgentSystem {
 
     /// Removes drop-off driver `i` with the next completed deliveries, after the next tick.
     /// O(1).
-    pub(crate) fn retire_drop_off(&mut self, i: usize) {
+    pub fn retire_drop_off(&mut self, i: usize) {
         self.leave_lane_buckets(i);
         let a = &mut self.agents;
         a.transit[i] = TRANSIT_IN_BUILDING;

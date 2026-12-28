@@ -21,7 +21,7 @@ const WALL_CLEARANCE_M: f64 = 0.01;
 /// width_m, height_m}]}` with `part` the sidecar's `LOD0` file (the part that shows the model)
 /// and door fields in the part's local frame, as the sidecar gives them. `None` when the asset
 /// has no ledger entry.
-pub(crate) fn vehicle_doors(pack: &Path, asset_id: &str) -> Result<Option<Value>, String> {
+pub fn vehicle_doors(pack: &Path, asset_id: &str) -> Result<Option<Value>, String> {
     let Some(facts) = read_ledger(pack, asset_id)? else {
         return Ok(None);
     };
@@ -43,7 +43,7 @@ pub(crate) fn vehicle_doors(pack: &Path, asset_id: &str) -> Result<Option<Value>
 /// command's `new_anchor`); `bounds` is the part's imported mesh-root bounds; `lot_half` the lot's
 /// half width and depth. The door must face along a lot axis once turned. Refused, with the reason,
 /// when it does not, or when the bay would leave the lot.
-pub(crate) fn bay_at_door(
+pub fn bay_at_door(
     part: &MeshPart,
     [width, length]: [f64; 2],
     bounds: [[f32; 3]; 2],

@@ -60,6 +60,7 @@ impl Town {
         self.tell();
     }
 
+    #[cfg(test)]
     // Undoes the last edit as the game does: the graph's records go back and the roadbed swaps
     // the replaced pieces back.
     pub(super) fn undo(&mut self) {
@@ -70,6 +71,7 @@ impl Town {
         self.tell();
     }
 
+    #[cfg(test)]
     // Sets or clears the no-build flag of `edge`: no piece is rebuilt.
     pub(super) fn flag(&mut self, edge: usize, closed: bool) {
         self.l.graph.edge_mut(edge).no_building_spawn = closed;
@@ -129,6 +131,7 @@ impl Town {
         did
     }
 
+    #[cfg(test)]
     pub(super) fn edge(&self, a: u32, b: u32) -> usize {
         edge_between(&self.l, a, b)
     }
@@ -138,6 +141,7 @@ impl Town {
     }
 }
 
+#[cfg(test)]
 pub(super) fn edge_between(l: &Layout, a: u32, b: u32) -> usize {
     (l.graph.get_edge_between_nodes(a, b))
         .or_else(|| l.graph.get_edge_between_nodes(b, a))
@@ -148,7 +152,7 @@ pub(super) fn edge_between(l: &Layout, a: u32, b: u32) -> usize {
 // with its far half removed (`scale` 0), as it is (1) or doubled (2), with the count of blocks
 // before the edit. `None` where the edge is gone, the street cannot be drawn, or the block does
 // not lie inside the town: no closed block is added, or a cell of large land is made.
-pub(crate) fn street_counts(
+pub fn street_counts(
     city: &RegionGraph,
     world: WorldFrame,
     edge: usize,
@@ -179,7 +183,7 @@ pub(crate) fn street_counts(
 // The store's counts for a street drawn out of `city` from `edge` on its west edge, in the
 // graph with its far half removed (`scale` 0), as it is (1) or doubled (2). `None` where the
 // street cannot be drawn or makes no cell of large land again (it is not on the edge).
-pub(crate) fn edge_counts(
+pub fn edge_counts(
     city: &RegionGraph,
     world: WorldFrame,
     edge: usize,

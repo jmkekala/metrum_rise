@@ -19,7 +19,7 @@ use godot::prelude::Vector3;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A batch preview's overlay under construction, one owner group a frame (module docs).
-pub(crate) struct PreviewOverlayParts {
+pub struct PreviewOverlayParts {
     // Every owner the batch's deltas cover, with whether the batch's roadbed holds a piece for
     // it, in emission order.
     closure: Vec<(PieceId, bool)>,
@@ -44,7 +44,7 @@ impl PreviewOverlayParts {
     /// owner its deltas cover, with whether `roadbed` holds a piece for it, ascending: the
     /// emission order), cut into at most `groups` runs of equal triangle shares.
     /// `O(closure)`.
-    pub(crate) fn new(
+    pub fn new(
         roadbed: &RoadbedSystem,
         target_chunks: BTreeSet<SurfaceChunkKey>,
         closure: Vec<(PieceId, bool)>,
@@ -80,7 +80,7 @@ impl PreviewOverlayParts {
     }
 
     /// Whether every group is built.
-    pub(crate) fn is_done(&self) -> bool {
+    pub fn is_done(&self) -> bool {
         self.next_group == self.group_ends.len()
     }
 
@@ -88,7 +88,7 @@ impl PreviewOverlayParts {
     /// the graph and `roadbed` with every stroke applied. `None` when a searched published run
     /// has no owner (the one-call overlay is `None` then too). `O(the group's pieces' triangles
     /// + chunks * (group * layers * log runs) + its hidden vertices)`.
-    pub(crate) fn build_next(
+    pub fn build_next(
         &mut self,
         graph: &RegionGraph,
         terrain: &crate::simulation::terrain::TerrainSystem,
@@ -153,7 +153,7 @@ impl PreviewOverlayParts {
 
     /// The overlay once every group is built: each chunk with anything to change, as the one
     /// call builds it. `O(chunks + hidden ranges and positions)`, no geometry.
-    pub(crate) fn finish(self) -> BTreeMap<SurfaceChunkKey, PreviewChunk> {
+    pub fn finish(self) -> BTreeMap<SurfaceChunkKey, PreviewChunk> {
         debug_assert!(self.is_done());
         self.chunks
             .into_iter()

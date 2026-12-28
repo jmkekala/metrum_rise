@@ -6,24 +6,29 @@ mod candidate;
 mod immigration;
 mod network;
 mod parking;
-pub(crate) use parking::{parking_trip_bays, quote_bay_walk, quote_parking_between_places, quote_parking_leg, quote_parking_leg_from_lane, estimate_parking_trip_seconds, estimate_parking_trip_seconds_within, ParkingLegQuote, ParkingQuote, ParkingTripBays, ResidentMobility};
+pub use parking::{ResidentMobility, quote_bay_walk, quote_parking_leg};
+pub(crate) use parking::{
+    ParkingLegQuote, ParkingQuote, ParkingTripBays, estimate_parking_trip_seconds,
+    estimate_parking_trip_seconds_within, parking_trip_bays, quote_parking_between_places,
+    quote_parking_leg_from_lane,
+};
 #[cfg(test)]
 pub(crate) use parking::quote_parking_trip;
 mod reachability;
 mod trip;
 mod types;
 
-pub(crate) use candidate::{SharedNetworkQuotes, TripQueryScratch};
+pub use candidate::{SharedNetworkQuotes, TripQueryScratch};
 pub(crate) use immigration::{plan_immigration_trip, plan_border_arrival};
 pub(super) use network::{
     ReplanCandidateDiagnostic, ReplanFailure, plan_border_network_replan, plan_network_replan,
 };
 pub(crate) use reachability::{BuildingWalkingAccess, PedestrianReachability};
-#[cfg(test)]
-pub(crate) use trip::estimate_trip_seconds_between;
+#[cfg(any(test, feature = "test-support"))]
+pub use trip::estimate_trip_seconds_between;
+pub use trip::{BuildingTripEnds, TripEstimate, estimate_building_origin_trip_seconds};
 pub(crate) use trip::{
-    BuildingTripEnds, TripEstimate, building_origin_trip_is_feasible,
-    estimate_building_origin_trip_seconds, estimate_building_origin_trip_seconds_with_scratch,
+    building_origin_trip_is_feasible, estimate_building_origin_trip_seconds_with_scratch,
     estimate_trip_seconds_with_scratch,
 };
 pub(crate) use trip::{

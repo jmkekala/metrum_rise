@@ -171,7 +171,7 @@ impl NodeWalkways {
     /// for a pass-through node without a crossing and for the other nodes without a layout: the
     /// cases of [`NodeArms::collect`], a layout that fails (a placement rejection) or a bend or
     /// junction without a solved plane, which leaves it without a node piece too.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn collect(graph: &RegionGraph, node: u32) -> Option<Self> {
         Self::collect_with_kerbs(graph, node).0
     }

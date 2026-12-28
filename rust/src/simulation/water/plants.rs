@@ -121,7 +121,7 @@ const EDGE: (f32, f32) = (0.5, 0.58);
 
 /// One block's densities, row-major over its samples: `reed` and `lily`, 0 none to 255 full.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct WaterPlantBlock {
+pub struct WaterPlantBlock {
     /// Samples across X (fewer than the block side only at the world's east edge).
     pub width: usize,
     /// Samples across Z (fewer than the block side only at the world's south edge).
@@ -189,14 +189,14 @@ impl Lattice {
 }
 
 /// Samples a side of the blocks the field is built in on `water`'s lattice ([`BLOCK_M`]).
-pub(crate) fn block_side(water: &WaterSystem) -> usize {
+pub fn block_side(water: &WaterSystem) -> usize {
     Lattice::of(water).block
 }
 
 /// Builds block `(bx, bz)` of the field from the water's baseline depth; see the module header
 /// for the rule and the cost. Equal to the same samples of a whole-world build: the pad holds
 /// every ray to its reach. Empty (0 by 0) for a block outside the world.
-pub(crate) fn build_block(water: &WaterSystem, bx: usize, bz: usize) -> WaterPlantBlock {
+pub fn build_block(water: &WaterSystem, bx: usize, bz: usize) -> WaterPlantBlock {
     let lattice = Lattice::of(water);
     let (cols, rows) = lattice.blocks();
     if bx >= cols || bz >= rows {
@@ -392,7 +392,7 @@ fn block_revision(water: &WaterSystem, lattice: Lattice, bx: usize, bz: usize) -
 /// The water's revision under the field inside the world rectangle `min..max`: it moves when the
 /// water of any block with a texel there would rebuild it. O(blocks under the rectangle x the
 /// render patches each reads).
-pub(crate) fn revision_over(water: &WaterSystem, min: (f32, f32), max: (f32, f32)) -> u64 {
+pub fn revision_over(water: &WaterSystem, min: (f32, f32), max: (f32, f32)) -> u64 {
     let lattice = Lattice::of(water);
     let (world_w, world_h) = water.world_size();
     let block = |at: f32, extent: f32, samples: usize| {
@@ -418,7 +418,7 @@ struct CachedBlock {
 /// The field's blocks as last read, each rebuilt when its water revision or the world moves.
 /// Derived, never saved. At most 256 blocks; the least recently read is dropped first.
 #[derive(Default)]
-pub(crate) struct WaterPlantCache {
+pub struct WaterPlantCache {
     blocks: HashMap<(usize, usize), CachedBlock>,
     clock: u64,
 }
@@ -513,7 +513,7 @@ impl WaterPlantCache {
     /// would rebuild. `O(texels + blocks read)`
     /// beyond the blocks built.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn fill_texels(
+    pub fn fill_texels(
         &mut self,
         water: &WaterSystem,
         world_epoch: u64,

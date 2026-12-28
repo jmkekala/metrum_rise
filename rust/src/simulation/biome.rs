@@ -19,34 +19,34 @@
 //!   stores it, so a loaded game reads exactly the map it was saved with, whatever terrain edits
 //!   happened since the world was created.
 
-pub(crate) mod beach;
-pub(crate) mod bedrock;
-pub(crate) mod derive;
+pub mod beach;
+pub mod bedrock;
+pub mod derive;
 
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::sparse_chunk_grid::SparseChunkGrid;
 use std::collections::HashMap;
 
 /// Stored value of an authored sample that no source classified.
-pub(crate) const BIOME_UNKNOWN: u8 = 0xFF;
+pub const BIOME_UNKNOWN: u8 = 0xFF;
 
 /// Flag on a stored authored class that the biome brush painted rather than the open data
 /// gave (`VEG-53`): stored as `class | BIOME_PAINTED`.
-pub(crate) const BIOME_PAINTED: u8 = 0x40;
+pub const BIOME_PAINTED: u8 = 0x40;
 
 // The low nibble remains a class. Bits 4 and 5 are mutually exclusive
 // exposure overrides in saved and authored samples, also used as brush ids.
 /// Expose the bedrock regardless of natural outcrop density.
-pub(crate) const ROCK_ADD: u8 = 0x10;
+pub const ROCK_ADD: u8 = 0x10;
 /// Keep soil even where the derivation would expose rock.
-pub(crate) const ROCK_ERASE: u8 = 0x20;
+pub const ROCK_ERASE: u8 = 0x20;
 /// Mask to remove before interpreting a sample as a class.
 pub(crate) const ROCK_MASK: u8 = ROCK_ADD | ROCK_ERASE;
 // An override on an unsurveyed cell leaves its underlying class procedural.
 const UNCLASSIFIED: u8 = 0x0f;
 
 /// Exposure instruction on a stored biome byte.
-pub(crate) fn rock_bits(byte: u8) -> u8 {
+pub fn rock_bits(byte: u8) -> u8 {
     if byte == BIOME_UNKNOWN {
         0
     } else {
@@ -55,7 +55,7 @@ pub(crate) fn rock_bits(byte: u8) -> u8 {
 }
 
 /// Change only the exposure instruction on an authored sample.
-pub(crate) fn with_rock(byte: u8, bits: u8) -> u8 {
+pub fn with_rock(byte: u8, bits: u8) -> u8 {
     let source = if byte == BIOME_UNKNOWN {
         UNCLASSIFIED
     } else {
@@ -65,7 +65,7 @@ pub(crate) fn with_rock(byte: u8, bits: u8) -> u8 {
 }
 
 /// Whether a stored authored sample is valid, including an override on unknown land.
-pub(crate) fn valid_source(byte: u8) -> bool {
+pub fn valid_source(byte: u8) -> bool {
     byte == BIOME_UNKNOWN
         || (rock_bits(byte) != ROCK_MASK
             && (decode_authored(byte).is_some()
@@ -89,11 +89,11 @@ pub(crate) fn decode_authored(byte: u8) -> Option<(Biome, bool)> {
 const GENERATION_BLOCK: usize = 16;
 
 /// Number of biome classes; class ids are `0..BIOME_COUNT`.
-pub(crate) const BIOME_COUNT: usize = 15;
+pub const BIOME_COUNT: usize = 15;
 
 /// The debug view's colour of each class, in id order: the terrain shader's
 /// `BIOME_DEBUG_COLORS` (`terrain_surface.gdshaderinc`) and `metrum-game biomes` draw these.
-pub(crate) const BIOME_DEBUG_RGB: [[u8; 3]; BIOME_COUNT] = [
+pub const BIOME_DEBUG_RGB: [[u8; 3]; BIOME_COUNT] = [
     [46, 122, 46],
     [122, 204, 56],
     [168, 117, 56],
@@ -114,7 +114,7 @@ pub(crate) const BIOME_DEBUG_RGB: [[u8; 3]; BIOME_COUNT] = [
 /// The natural site type of one terrain sample. Ids are save data: append, never renumber.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) enum Biome {
+pub enum Biome {
     /// Tuore kangas (MT) and the richer lehtomainen kangas (OMT): bilberry and feather moss
     /// under spruce or mixed stands. The default.
     MesicForest = 0,
@@ -151,7 +151,7 @@ pub(crate) enum Biome {
 
 impl Biome {
     /// Every class in id order.
-    pub(crate) const ALL: [Biome; BIOME_COUNT] = [
+    pub const ALL: [Biome; BIOME_COUNT] = [
         Biome::MesicForest,
         Biome::HerbRichForest,
         Biome::DryHeathForest,
@@ -170,12 +170,12 @@ impl Biome {
     ];
 
     /// The class with this id, or `None` for an id no class has.
-    pub(crate) fn from_id(id: u8) -> Option<Biome> {
+    pub fn from_id(id: u8) -> Option<Biome> {
         Self::ALL.get(usize::from(id)).copied()
     }
 
     /// Stable snake-case name, as debug probes and tools print it.
-    pub(crate) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Biome::MesicForest => "mesic_forest",
             Biome::HerbRichForest => "herb_rich_forest",
@@ -196,7 +196,7 @@ impl Biome {
     }
 
     /// Maintenance and standing height (centimetres) at the saved care anchors.
-    pub(crate) fn grass_care(self) -> [u8; 2] {
+    pub fn grass_care(self) -> [u8; 2] {
         match self {
             Self::Lawn => [165, 12],
             Self::KeptLawn => [255, 7],
@@ -212,7 +212,7 @@ impl Biome {
 
 /// The biome at one point: the dominant class, the runner-up and the runner-up's share.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct BiomeSample {
+pub struct BiomeSample {
     /// The class with the largest bilinear weight among the four surrounding samples.
     pub primary: Biome,
     /// The class with the next largest weight; equal to `primary` where all four agree.
@@ -223,7 +223,7 @@ pub(crate) struct BiomeSample {
 
 impl BiomeSample {
     /// A point wholly inside one class.
-    pub(crate) fn pure(biome: Biome) -> Self {
+    pub fn pure(biome: Biome) -> Self {
         Self {
             primary: biome,
             secondary: biome,
@@ -270,14 +270,14 @@ impl SampleLattice {
 /// Authored biome classes as a world definition stores them; [`BIOME_UNKNOWN`] where no source
 /// classified the sample.
 #[derive(Clone, Debug)]
-pub(crate) struct AuthoredBiomes {
+pub struct AuthoredBiomes {
     lattice: SampleLattice,
     classes: SparseChunkGrid<u8>,
 }
 
 impl AuthoredBiomes {
     /// An authored layer with no classified sample, on the world's terrain lattice.
-    pub(crate) fn from_world_config(config: &WorldConfig) -> Self {
+    pub fn from_world_config(config: &WorldConfig) -> Self {
         let lattice = SampleLattice::from_world_config(config);
         Self {
             lattice,
@@ -311,12 +311,12 @@ impl AuthoredBiomes {
 
     /// One sample's stored byte: a class, a class flagged [`BIOME_PAINTED`] or
     /// [`BIOME_UNKNOWN`].
-    pub(crate) fn stored(&self, x: usize, z: usize) -> u8 {
+    pub fn stored(&self, x: usize, z: usize) -> u8 {
         self.classes.get(x, z)
     }
 
     /// Sets one sample's stored byte, as [`Self::stored`] gives it.
-    pub(crate) fn set_stored(&mut self, x: usize, z: usize, byte: u8) {
+    pub fn set_stored(&mut self, x: usize, z: usize, byte: u8) {
         debug_assert!(valid_source(byte));
         self.classes.set(x, z, byte);
     }
@@ -327,13 +327,13 @@ impl AuthoredBiomes {
     }
 
     /// Whether no sample is classified (a world without biome data or painting).
-    #[cfg(test)]
-    pub(crate) fn is_empty(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn is_empty(&self) -> bool {
         self.classes.materialized_chunk_count() == 0
     }
 
     /// Row-major stored bytes, [`BIOME_UNKNOWN`] for unknown. O(samples).
-    pub(crate) fn clone_dense(&self) -> Vec<u8> {
+    pub fn clone_dense(&self) -> Vec<u8> {
         self.classes.clone_dense()
     }
 
@@ -349,7 +349,7 @@ impl AuthoredBiomes {
 /// Where a world's forest and open land come from (`VEG-03`): which of the generator's stand
 /// field and the map's own classes decides whether a tree candidate stands in a forest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LandCover {
+pub enum LandCover {
     /// The vegetation generator's stand field, as on a world without biome data: the map's
     /// classes pick species and size inside a stand and outside one, not where stands are.
     StandField = 0,
@@ -372,7 +372,7 @@ impl LandCover {
 /// Every terrain sample's resolved biome, the map ground cover, debug views and later gameplay
 /// read. Immutable between edits: the core hands it out as an `Arc` and replaces it whole.
 #[derive(Clone, Debug)]
-pub(crate) struct BiomeMap {
+pub struct BiomeMap {
     lattice: SampleLattice,
     classes: SparseChunkGrid<u8>,
     land_cover: LandCover,
@@ -398,7 +398,7 @@ pub(crate) struct BiomeMap {
 impl BiomeMap {
     /// A map of all [`Biome::MesicForest`] on the world's terrain lattice, its land cover from
     /// the stand field, at revision 0.
-    pub(crate) fn from_world_config(config: &WorldConfig) -> Self {
+    pub fn from_world_config(config: &WorldConfig) -> Self {
         let lattice = SampleLattice::from_world_config(config);
         Self {
             lattice,
@@ -424,23 +424,23 @@ impl BiomeMap {
     }
 
     /// Where the world's forest and open land come from.
-    pub(crate) fn land_cover(&self) -> LandCover {
+    pub fn land_cover(&self) -> LandCover {
         self.land_cover
     }
 
     /// Returns this map with its forest and open land from `land_cover`.
-    pub(crate) fn with_land_cover(mut self, land_cover: LandCover) -> Self {
+    pub fn with_land_cover(mut self, land_cover: LandCover) -> Self {
         self.land_cover = land_cover;
         self
     }
 
     /// Changes whenever a stored sample changes; key cached products on it.
-    pub(crate) fn revision(&self) -> u64 {
+    pub fn revision(&self) -> u64 {
         self.revision
     }
 
     /// Returns this map stamped with `revision`.
-    pub(crate) fn with_revision(mut self, revision: u64) -> Self {
+    pub fn with_revision(mut self, revision: u64) -> Self {
         self.revision = revision;
         self.installed_revision = revision;
         self
@@ -449,18 +449,18 @@ impl BiomeMap {
     /// The revision the map was installed at: it moves when the map is rederived or loaded, never
     /// with paint, so a product whose [`Self::generation_over`] stands is current only while this
     /// does too.
-    pub(crate) fn installed_revision(&self) -> u64 {
+    pub fn installed_revision(&self) -> u64 {
         self.installed_revision
     }
 
     /// Moves the revision on by one: a painted stroke ended or an undo restored samples.
-    pub(crate) fn advance_revision(&mut self) {
+    pub fn advance_revision(&mut self) {
         self.revision += 1;
     }
 
     /// Advances with every painted stamp and undo, also inside a stroke; see
     /// [`Self::revision`] for what moves once a stroke.
-    pub(crate) fn edit_generation(&self) -> u64 {
+    pub fn edit_generation(&self) -> u64 {
         self.edit_generation
     }
 
@@ -468,13 +468,13 @@ impl BiomeMap {
     /// [`Self::biome_at`] reads inside the world rectangle `min..max`: it changes when a stamp
     /// or undo changed one of those samples, and otherwise only for one in a block the
     /// rectangle shares. O(blocks in the rectangle), no allocation.
-    pub(crate) fn generation_over(&self, min: (f32, f32), max: (f32, f32)) -> u64 {
+    pub fn generation_over(&self, min: (f32, f32), max: (f32, f32)) -> u64 {
         self.sum_over(&self.block_generations, min, max)
     }
 
     /// [`Self::generation_over`] for the classes alone: a change of the exposed bedrock, as a
     /// terrain stroke makes, leaves it.
-    pub(crate) fn class_generation_over(&self, min: (f32, f32), max: (f32, f32)) -> u64 {
+    pub fn class_generation_over(&self, min: (f32, f32), max: (f32, f32)) -> u64 {
         self.sum_over(&self.class_generations, min, max)
     }
 
@@ -504,7 +504,7 @@ impl BiomeMap {
     /// the generation of every sample block written. The revision stays: the caller moves it
     /// once the stroke ends. O(samples), copying each written storage chunk once when it is
     /// shared.
-    pub(crate) fn write_samples(&mut self, samples: &[(usize, usize, u8)]) {
+    pub fn write_samples(&mut self, samples: &[(usize, usize, u8)]) {
         if samples.is_empty() {
             return;
         }
@@ -524,7 +524,7 @@ impl BiomeMap {
     }
 
     /// Replaces every sample's exposed bedrock from row-major bytes ([`bedrock`]).
-    pub(crate) fn replace_exposure_from_dense(&mut self, dense: &[u8]) -> Result<(), String> {
+    pub fn replace_exposure_from_dense(&mut self, dense: &[u8]) -> Result<(), String> {
         self.exposure.replace_from_dense(dense)
     }
 
@@ -561,19 +561,19 @@ impl BiomeMap {
     }
 
     /// One sample's exposed bedrock byte.
-    pub(crate) fn exposure_byte(&self, x: usize, z: usize) -> u8 {
+    pub fn exposure_byte(&self, x: usize, z: usize) -> u8 {
         self.exposure.get(x, z)
     }
 
     /// Exposed bedrock at a world point, 0..=1: the bilinear blend of the four surrounding
     /// samples' bytes. O(1), no allocation.
     #[inline]
-    pub(crate) fn exposure_at(&self, world_x: f32, world_z: f32) -> f32 {
+    pub fn exposure_at(&self, world_x: f32, world_z: f32) -> f32 {
         self.bilinear_byte(&self.exposure, world_x, world_z, f32::from) / 255.0
     }
 
     /// Bilinear influence of explicit expose strokes, fading to zero on natural backs.
-    pub(crate) fn painted_rock_share(&self, x: f32, z: f32) -> f32 {
+    pub fn painted_rock_share(&self, x: f32, z: f32) -> f32 {
         self.bilinear_byte(&self.classes, x, z, |byte| {
             f32::from(rock_bits(byte) == ROCK_ADD)
         })
@@ -600,7 +600,7 @@ impl BiomeMap {
     }
 
     /// World position of sample `(x, z)`.
-    pub(crate) fn sample_position(&self, x: usize, z: usize) -> (f32, f32) {
+    pub fn sample_position(&self, x: usize, z: usize) -> (f32, f32) {
         (
             self.lattice.origin_x + x as f32 * self.lattice.cell_m,
             self.lattice.origin_z + z as f32 * self.lattice.cell_m,
@@ -609,7 +609,7 @@ impl BiomeMap {
 
     /// The samples whose positions lie within `radius` of `(x, z)`, as an inclusive index range
     /// on each axis clamped to the grid; `None` when the disc misses the world.
-    pub(crate) fn sample_range(
+    pub fn sample_range(
         &self,
         (x, z): (f32, f32),
         radius: f32,
@@ -625,30 +625,30 @@ impl BiomeMap {
     }
 
     /// Sample dimensions `(width, height)`.
-    pub(crate) fn grid_dimensions(&self) -> (usize, usize) {
+    pub fn grid_dimensions(&self) -> (usize, usize) {
         (self.lattice.width, self.lattice.height)
     }
 
     /// Sample spacing in metres.
-    pub(crate) fn cell_m(&self) -> f32 {
+    pub fn cell_m(&self) -> f32 {
         self.lattice.cell_m
     }
 
     /// World position of sample `(0, 0)`.
-    pub(crate) fn origin(&self) -> (f32, f32) {
+    pub fn origin(&self) -> (f32, f32) {
         (self.lattice.origin_x, self.lattice.origin_z)
     }
 
     /// The class of one sample; outside the grid, [`Biome::MesicForest`].
     #[inline]
-    pub(crate) fn class_at_sample(&self, x: usize, z: usize) -> Biome {
+    pub fn class_at_sample(&self, x: usize, z: usize) -> Biome {
         // Every stored byte passed `replace_from_dense`'s check.
         Biome::from_id(self.packed_at(x, z) & !ROCK_MASK).unwrap_or(Biome::MesicForest)
     }
 
     /// The class of the sample nearest a world point. O(1), no allocation.
     #[inline]
-    pub(crate) fn class_at(&self, world_x: f32, world_z: f32) -> Biome {
+    pub fn class_at(&self, world_x: f32, world_z: f32) -> Biome {
         let (gx, gz) = self.lattice.grid_coords(world_x, world_z);
         self.class_at_sample(gx.round() as usize, gz.round() as usize)
     }
@@ -658,7 +658,7 @@ impl BiomeMap {
     /// one-sample ramp. O(1): one sparse-chunk probe (four at a storage-chunk corner), no
     /// allocation.
     #[inline]
-    pub(crate) fn biome_at(&self, world_x: f32, world_z: f32) -> BiomeSample {
+    pub fn biome_at(&self, world_x: f32, world_z: f32) -> BiomeSample {
         let (gx, gz) = self.lattice.grid_coords(world_x, world_z);
         let x0 = gx.floor() as usize;
         let z0 = gz.floor() as usize;
@@ -678,7 +678,7 @@ impl BiomeMap {
 
     /// Fills `out[iz * nx + ix]` with [`Self::biome_at`] at `(origin_x + ix * step_m,
     /// origin_z + iz * step_m)`. O(nx * nz), no allocation. Panics if `out.len() != nx * nz`.
-    pub(crate) fn sample_grid(
+    pub fn sample_grid(
         &self,
         origin_x: f32,
         origin_z: f32,
@@ -702,17 +702,17 @@ impl BiomeMap {
     }
 
     /// Class and rock instruction for a save, exposure bake or undo.
-    pub(crate) fn packed_at(&self, x: usize, z: usize) -> u8 {
+    pub fn packed_at(&self, x: usize, z: usize) -> u8 {
         self.classes.get(x, z)
     }
 
     /// Row-major class and rock bytes for persistence and derivation.
-    pub(crate) fn packed_dense(&self) -> Vec<u8> {
+    pub fn packed_dense(&self) -> Vec<u8> {
         self.classes.clone_dense()
     }
 
     /// Row-major class ids without edit flags for visualisation and tools.
-    pub(crate) fn clone_dense(&self) -> Vec<u8> {
+    pub fn clone_dense(&self) -> Vec<u8> {
         let mut classes = self.packed_dense();
         crate::thread_pools::install(|| {
             use rayon::prelude::*;
@@ -722,7 +722,7 @@ impl BiomeMap {
     }
 
     /// Replaces every sample from row-major class ids; an id no class has is refused.
-    pub(crate) fn replace_from_dense(&mut self, dense: &[u8]) -> Result<(), String> {
+    pub fn replace_from_dense(&mut self, dense: &[u8]) -> Result<(), String> {
         if let Some(bad) = dense.iter().find(|&&id| !valid_sample(id)) {
             return Err(format!("unknown biome id {bad}"));
         }

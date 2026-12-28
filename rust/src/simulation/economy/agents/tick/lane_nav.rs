@@ -59,7 +59,7 @@ impl crate::simulation::economy::agents::AgentSystem {
     /// Whether car `i`'s route ends on lane `lane_id`: no node is left to reach past the lane's
     /// terminal, the detach rule's last-visit check (`TRAFFIC-13`). For the renderer's gate turn
     /// (`PARK-31`), which draws a car about to detach on its arc. O(1).
-    pub(crate) fn route_ends_on_lane(
+    pub fn route_ends_on_lane(
         &self,
         i: usize,
         lane_id: usize,

@@ -13,57 +13,89 @@ use soa_derive::StructOfArray;
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
-pub(crate) enum PlaceSource {
+pub enum PlaceSource {
     /// Stable building handle and the anchor's manifest index, independent of dense row swaps.
-    Building { building: u64, anchor: u32 },
+    Building {
+        /// The building's stable handle, as bits.
+        building: u64,
+        /// The anchor's index in the asset's manifest.
+        anchor: u32,
+    },
     /// One parking lane of a road edge (`PARK-05`). Live edges are tombstoned, never renumbered;
     /// a save renumbers them past the deleted ones and maps this edge with them.
-    Kerb { edge: u32, right: bool },
+    Kerb {
+        /// The road edge.
+        edge: u32,
+        /// Whether it is the right side in the edge's direction.
+        right: bool,
+    },
     /// A building's proven `loading_bay` anchor (`PARK-19`): a stop for freight, never parking
     /// supply. In no chunk list, so no search, catchment, wake or render pass sees it.
-    Dock { building: u64, anchor: u32 },
+    Dock {
+        /// The building's stable handle, as bits.
+        building: u64,
+        /// The anchor's index in the asset's manifest.
+        anchor: u32,
+    },
 }
 
 /// One bay, for its building's trips or open to all (`PARK-56`). Membership offsets make chunk/source removal O(1).
 #[derive(StructOfArray)]
 #[soa_derive(Debug, Clone)]
-pub(crate) struct Place {
+pub struct Place {
+    /// What the place belongs to.
     pub source: PlaceSource,
+    /// Whether the place may still be given to a car; a removed place stays only while a car needs
+    /// it.
     pub active: bool,
+    /// The car that keeps a removed place's row until it has left; none on a live place.
     pub retired_for: Handle<Vehicle>,
+    /// Where its way meets the lane, world `[x, z]`.
     pub road_point: [f32; 2],
+    /// What the place is within its source, the same after a rebuild: how a place is matched to its
+    /// earlier row.
     pub identity: [u64; 2],
+    /// Centre of the bay, world metres.
     pub position: [f32; 3],
+    /// The way in from the road, four world `[x, z]` points ending in the bay.
     pub path: [[f32; 2]; 4],
-    // A car place's long way in `ParkingSystem::car_ways` (`PARK-25`), whose first, second,
-    // second to last and last points `path` holds; `ways::NO_WAY` when `path` is the whole way.
-    // A column, so it moves with the row on swap removal.
+    /// A car place's long way in `ParkingSystem::car_ways` (`PARK-25`), whose first, second,
+    /// second to last and last points `path` holds; `ways::NO_WAY` when `path` is the whole way.
+    /// A column, so it moves with the row on swap removal.
     pub way: u32,
-    // A building place's yard way in `ParkingSystem::yard_ways` (`PARK-40` round W3): its walk
-    // across the plot to its building's door, the place first; `ways::NO_WAY` without one.
-    // Derived with the place's access, never saved. A column, so it moves with the row.
+    /// A building place's yard way in `ParkingSystem::yard_ways` (`PARK-40` round W3): its walk
+    /// across the plot to its building's door, the place first; `ways::NO_WAY` without one.
+    /// Derived with the place's access, never saved. A column, so it moves with the row.
     pub yard: u32,
+    /// The road connection its cars use.
     pub access: crate::simulation::buildings::allocator::BuildingEntrance,
+    /// Direction of a parked car, radians.
     pub heading: f32,
+    /// Width of the bay, metres.
     pub width: f32,
+    /// Length of the bay, metres.
     pub length: f32,
+    /// The car that stands here, or none.
     pub occupant: Handle<Vehicle>,
+    /// The car the place is kept for, or none.
     pub reservation: Handle<Vehicle>,
-    // The freight carrier holding a dock (`PARK-20`); none on a bay, and on every dock until
-    // carriers take docks.
+    /// The freight carrier holding a dock (`PARK-20`); none on a bay, and on every dock until
+    /// carriers take docks.
     pub freight_holder: crate::simulation::economy::agents::AgentHandle,
-    // A dock's is its slot in its chunk's dock list, which only the paint reads (`PARK-30`):
-    // a dock is in no car chunk list.
+    /// A dock's is its slot in its chunk's dock list, which only the paint reads (`PARK-30`):
+    /// a dock is in no car chunk list.
     pub chunk_slot: usize,
+    /// Its position in its source's list of places.
     pub source_slot: usize,
-    // Derived, never saved: this bay's slot in its chunk's `parked` list, or `NOT_PARKED`.
+    /// Derived, never saved: this bay's slot in its chunk's `parked` list, or `NOT_PARKED`.
     pub parked_slot: u32,
-    // Derived, never saved: the row-major pose of `ground_model` standing here on the ground as
-    // it is now. A car's contacts belong to its model, so the pose is one model's.
+    /// Derived, never saved: the row-major pose of `ground_model` standing here on the ground as
+    /// it is now. A car's contacts belong to its model, so the pose is one model's.
     pub ground: [f32; 12],
+    /// The car model `ground` was worked out for, or `GROUND_UNSOLVED`.
     pub ground_model: u8,
-    // Derived with `ground`, never saved: whether the drawn car follows a held terrain stroke's
-    // live change (`TERRAIN-74`): a lot bay or dock off every building's pad, not a kerb bay.
+    /// Derived with `ground`, never saved: whether the drawn car follows a held terrain stroke's
+    /// live change (`TERRAIN-74`): a lot bay or dock off every building's pad, not a kerb bay.
     pub ground_follows: bool,
 }
 
@@ -76,16 +108,27 @@ pub(super) const NOT_PARKED: u32 = u32::MAX;
 /// A persistent car, independent of the resident movement FSM in PARK-01.
 #[derive(StructOfArray)]
 #[soa_derive(Debug, Clone)]
-pub(crate) struct Vehicle {
+pub struct Vehicle {
+    /// Ground position of the owner's home, world `[x, z]`.
     pub home: [f32; 2],
+    /// Handle bits of the building it is kept at, or `u64::MAX` for none.
     pub home_building: u64,
+    /// The household it belongs to, by the key [`super::ParkingSystem::household_car`] takes;
+    /// `u64::MAX` for none.
     pub owner: u64,
+    /// The agent that has the car out, or none.
     pub borrower: crate::simulation::economy::agents::AgentHandle,
+    /// Whether it is on its way rather than standing.
     pub moving: bool,
+    /// Removed places the car's trip still uses.
     pub retired_places: [Handle<Place>; 3],
+    /// The place it stands on, or none.
     pub place: Handle<Place>,
+    /// The place kept for its arrival, or none.
     pub reserved: Handle<Place>,
+    /// Its model's index.
     pub model: u8,
+    /// Its paint's index.
     pub colour: u8,
 }
 
@@ -107,12 +150,18 @@ pub(super) struct Chunk {
 
 /// A build-time geometry product, without live custody or occupancy.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Bay {
+pub struct Bay {
+    /// What the bay is within its source, the same after a rebuild.
     pub identity: [u64; 2],
+    /// Centre of the bay, world metres.
     pub position: [f32; 3],
+    /// The way in from the road, four world `[x, z]` points ending in the bay.
     pub path: [[f32; 2]; 4],
+    /// Direction of a parked car, radians.
     pub heading: f32,
+    /// Width of the bay, metres.
     pub width: f32,
+    /// Length of the bay, metres.
     pub length: f32,
 }
 
@@ -120,7 +169,7 @@ pub(crate) struct Bay {
 /// place rows (`PARK-25`): a polyline of at most `MAX_ROUTE_POINTS` world points `[x, z]`, kept
 /// inline so building one needs no allocation. Empty: no such way.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct DockRoute {
+pub struct DockRoute {
     points: [[f32; 2]; MAX_ROUTE_POINTS],
     len: u8,
 }
@@ -142,7 +191,7 @@ impl DockRoute {
     }
 
     /// The route's points, in travel order. O(1).
-    pub(crate) fn as_slice(&self) -> &[[f32; 2]] {
+    pub fn as_slice(&self) -> &[[f32; 2]] {
         &self.points[..usize::from(self.len)]
     }
 }
@@ -151,7 +200,7 @@ impl DockRoute {
 /// gate's road connection to the stop, and the way out from the stop to the exit gate's road
 /// connection, or empty when the truck backs out along the way in.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct DockWay {
+pub struct DockWay {
     /// The arrival gate's road connection, its approach, the waypoints (or the aisle) and the
     /// stop.
     pub route_in: DockRoute,

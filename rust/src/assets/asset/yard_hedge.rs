@@ -215,9 +215,9 @@ pub fn structure_footprint(part: &super::MeshPart) -> Option<[[f32; 2]; 2]> {
     plan_rectangle(part)
 }
 
-// The local `[min, max]` X/Z rectangle of a part's imported bounds at ground level, dressing
-// included; `None` without bounds. O(1).
-pub(crate) fn plan_rectangle(part: &super::MeshPart) -> Option<[[f32; 2]; 2]> {
+/// The local `[min, max]` X/Z rectangle of a part's imported bounds at ground level, dressing
+/// included; `None` without bounds. O(1).
+pub fn plan_rectangle(part: &super::MeshPart) -> Option<[[f32; 2]; 2]> {
     let [min, max] = part.imported_bounds?;
     let transform = part.local_transform();
     let mut rect = [[f32::INFINITY; 2], [f32::NEG_INFINITY; 2]];

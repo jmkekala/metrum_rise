@@ -13,8 +13,9 @@ pub(crate) const LOT_FIT_TOLERANCE_M: f64 = 0.01;
 /// R6: each tier's near distance; a fifth tier is an error.
 pub(crate) const LOD_BANDS_M: [f64; 4] = [0.0, 35.0, 70.0, 120.0];
 /// R8: the editor's thumbnail capture size and WebP quality (`thumbnail_capture.gd`).
-pub(crate) const THUMBNAIL_SIZE: [i32; 2] = [1024, 768];
-pub(crate) const THUMBNAIL_QUALITY: f32 = 0.9;
+pub const THUMBNAIL_SIZE: [i32; 2] = [1024, 768];
+/// WebP quality of the editor's thumbnail, 0 to 1.
+pub const THUMBNAIL_QUALITY: f32 = 0.9;
 pub(crate) const THUMBNAIL_FILE: &str = "thumbnail.webp";
 /// R9: the window brightness every hand asset carries.
 const WINDOW_BRIGHTNESS: f64 = 3.0;
@@ -266,7 +267,7 @@ pub(crate) fn colour_path(albedo: &str) -> String {
 
 /// R8: the centred 4:3 region `[x, y, width, height]` of a preview of `size`. A preview
 /// narrower than 4:3 keeps its width and is cropped in height instead.
-pub(crate) fn thumbnail_crop(size: [i32; 2]) -> [i32; 4] {
+pub fn thumbnail_crop(size: [i32; 2]) -> [i32; 4] {
     let [width, height] = size;
     let wide = ((f64::from(height) * 4.0 / 3.0).round() as i32).min(width);
     let high = if wide < width {

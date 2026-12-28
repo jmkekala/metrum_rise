@@ -52,7 +52,7 @@ impl HouseholdSystem {
     /// horizon and the cleared request of an empty household, and the employed adults and
     /// expected gross daily wages of its assignments. Members are visited in ascending agent
     /// index, so the wage sum does not depend on how the member list was built. O(members).
-    pub(crate) fn recount_household(
+    pub fn recount_household(
         &mut self,
         household_id: usize,
         agents: &AgentSystem,
@@ -127,7 +127,7 @@ impl HouseholdSystem {
 
     /// Counts the adults with a job and the schooled ones without of each of `household_ids` from
     /// its members, whose rows an undo has put back (`ECON-79`). O(members).
-    pub(crate) fn recount_jobs(&mut self, household_ids: &[usize], agents: &AgentSystem) {
+    pub fn recount_jobs(&mut self, household_ids: &[usize], agents: &AgentSystem) {
         for &household_id in household_ids {
             let Some(household) = self.households.get_mut(household_id) else {
                 continue;
@@ -150,8 +150,8 @@ impl HouseholdSystem {
     }
 
     /// Every household's phase recount at once, in household order.
-    #[cfg(test)]
-    pub(crate) fn recount_every_household(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn recount_every_household(
         &mut self,
         agents: &AgentSystem,
         allocator: &BuildingAllocator,
@@ -184,8 +184,8 @@ pub(super) fn expected_wage(
 /// assigned working-age agents, none in a job above its schooling. The
 /// hiring, release and removal mutators maintain the counts; nothing recounts them
 /// (`SIM-02-I`).
-#[cfg(test)]
-pub(crate) fn assert_worker_counts_match_assignments(
+#[cfg(any(test, feature = "test-support"))]
+pub fn assert_worker_counts_match_assignments(
     agents: &AgentSystem,
     allocator: &BuildingAllocator,
     households: &HouseholdSystem,

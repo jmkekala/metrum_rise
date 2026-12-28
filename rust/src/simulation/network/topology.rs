@@ -34,7 +34,7 @@ pub(super) const INTERSECTION_NODE_CAPTURE_EPSILON: f32 = 0.05;
 /// everything else without a node, whatever the heights; the road tool's clearance rules refuse
 /// the crossings too close to keep (`road_edit`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct StrokeGrade {
+pub struct StrokeGrade {
     // The geometry factors (segment index + t) of the edge's structure, inclusive: the whole of
     // a bridge, a tunnel stroke's bore between its portals. `None` for a ground road.
     structure: Option<[f32; 2]>,
@@ -144,23 +144,23 @@ pub(super) enum RoadSplitDependentsUndo {
 
 impl TransitNetwork {
     /// Starts a bounded journal while a road edit is awaiting render-product validation.
-    pub(crate) fn begin_road_edit(&mut self) {
+    pub fn begin_road_edit(&mut self) {
         assert!(self.road_edit_split_undo.is_none());
         self.road_edit_split_undo = Some(Vec::new());
     }
 
     /// Reports whether dependent mutations are currently journaled for rollback.
-    pub(crate) fn road_edit_is_staged(&self) -> bool {
+    pub fn road_edit_is_staged(&self) -> bool {
         self.road_edit_split_undo.is_some()
     }
 
     /// Accepts the staged building and occupancy references after validation.
-    pub(crate) fn accept_road_edit(&mut self) {
+    pub fn accept_road_edit(&mut self) {
         self.road_edit_split_undo = None;
     }
 
     /// Restores split dependents in reverse order without touching lanes or agent state.
-    pub(crate) fn rollback_road_edit_dependents(
+    pub fn rollback_road_edit_dependents(
         &mut self,
         allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
     ) {
@@ -522,7 +522,7 @@ impl RegionGraph {
     /// in both polylines move, the rest of the road stays (the border connection's lengthening,
     /// `ROAD-122`). The road's horizontal length and routing cost follow, and so do both spatial
     /// indices (the 16 m node grid and the edge R-tree). O(the road's points + log edges).
-    pub(crate) fn move_dead_end(&mut self, node: u32, edge: usize, pos: Vector3) {
+    pub fn move_dead_end(&mut self, node: u32, edge: usize, pos: Vector3) {
         self.remove_node_from_spatial_index(node, self.node(node).pos);
         self.nodes[node as usize].pos = pos;
         self.add_node_to_spatial_index(node);
@@ -1503,7 +1503,7 @@ fn separate_piece(
 }
 
 /// Knots within this distance of a split junction merge into it.
-pub(crate) const SPLIT_KNOT_MERGE_M: f32 = INTERSECTION_NODE_CAPTURE_EPSILON;
+pub const SPLIT_KNOT_MERGE_M: f32 = INTERSECTION_NODE_CAPTURE_EPSILON;
 const SPLIT_MIN_END_M: f32 = 0.2;
 
 /// Splits an existing edge at a specific segment and junction node.
@@ -1585,9 +1585,9 @@ pub fn split_edge(
 }
 
 /// The halves of a graph-only split ([`split_edge_graph`]).
-pub(crate) struct SplitHalves {
+pub struct SplitHalves {
     /// The second half's edge id; the first half keeps the split edge's.
-    pub(crate) new_edge_id: usize,
+    pub new_edge_id: usize,
     /// The node the second half reaches, whose turn rules and crossing overrides moved to it;
     /// `None` for a self-loop.
     pub(crate) far_node: Option<u32>,
@@ -1600,7 +1600,7 @@ pub(crate) struct SplitHalves {
 
 /// Whether [`split_edge_graph`] can split a road with control points `geometry` at `at`: the
 /// point lies 0.2 m or more from both ends. O(1).
-pub(crate) fn split_clear_of_ends(geometry: &[Vector3], at: Vector3) -> bool {
+pub fn split_clear_of_ends(geometry: &[Vector3], at: Vector3) -> bool {
     at.distance_to(geometry[0]) >= SPLIT_MIN_END_M
         && at.distance_to(*geometry.last().unwrap()) >= SPLIT_MIN_END_M
 }
@@ -1615,7 +1615,7 @@ pub(crate) fn split_clear_of_ends(geometry: &[Vector3], at: Vector3) -> bool {
 /// edit does too). `None`, with nothing changed, when the cut lies within 0.2 m of either end.
 /// When the cut revisits that end's node, clearance follows the road around the loop.
 /// O(points + far node rules).
-pub(crate) fn split_edge_graph(
+pub fn split_edge_graph(
     graph: &mut RegionGraph,
     edge_id: usize,
     segment_idx: usize,

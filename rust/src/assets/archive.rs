@@ -22,8 +22,8 @@ use zip::{CompressionMethod, ZipWriter};
 
 mod import;
 mod verify;
-pub(crate) use import::{Installed, commit, discard, expected_sha256, sha256, stage, sweep};
-pub(crate) use verify::verify;
+pub use import::{Installed, commit, discard, expected_sha256, sha256, stage, sweep};
+pub use verify::verify;
 
 const CHECKSUMS: &str = "checksums.sha256";
 
@@ -99,16 +99,21 @@ fn variant_albedos(manifest: &AssetManifest, directory: &Path) -> Result<Vec<(St
 }
 
 /// What a pack's share archive would contain. Paths are relative to the pack root and use `/`.
-pub(crate) struct Inventory {
-    pub(crate) pack: PackManifest,
-    pub(crate) files: BTreeMap<String, PathBuf>,
-    pub(crate) excluded: Vec<String>,
-    pub(crate) assets: usize,
-    pub(crate) bytes: u64,
+pub struct Inventory {
+    /// The pack's manifest as read from `pack.toml`.
+    pub pack: PackManifest,
+    /// Every file that goes into the archive: its path there and where it is read from.
+    pub files: BTreeMap<String, PathBuf>,
+    /// Files of the pack folder that stay out of the archive.
+    pub excluded: Vec<String>,
+    /// Number of assets in the pack.
+    pub assets: usize,
+    /// Total size of `files` before compression.
+    pub bytes: u64,
 }
 
 /// Validate a pack and derive its referenced file set without writing anything.
-pub(crate) fn inventory(root: &Path) -> Result<Inventory, String> {
+pub fn inventory(root: &Path) -> Result<Inventory, String> {
     let mut present = Vec::new();
     walk(root, "", &mut present)?;
     present.sort_unstable();
@@ -213,15 +218,18 @@ fn walk(root: &Path, relative: &str, out: &mut Vec<String>) -> Result<(), String
 }
 
 /// A written archive and its SHA-256, which the sidecar also records.
-pub(crate) struct Exported {
-    pub(crate) path: PathBuf,
-    pub(crate) sha256: String,
-    pub(crate) version: String,
+pub struct Exported {
+    /// The written `.metrum.zip`.
+    pub path: PathBuf,
+    /// The archive's SHA-256 in hexadecimal.
+    pub sha256: String,
+    /// The pack version the archive was written at, after any bump.
+    pub version: String,
 }
 
 /// Export an installed pack as `<pack_id>-<version>.metrum.zip` plus its `.sha256` sidecar.
 /// `bump` (`patch`, `minor` or `major`) rewrites `pack.toml` first, after validation passes.
-pub(crate) fn export(
+pub fn export(
     mods: &Path,
     pack: &str,
     destination: &Path,

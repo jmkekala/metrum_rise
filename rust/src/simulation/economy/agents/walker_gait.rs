@@ -40,16 +40,16 @@ pub(crate) const SIZE_SPREAD: f32 = 0.11;
 pub(crate) const CHILD_SIZE: [f32; 2] = [0.6, 0.75];
 
 /// The widest pace difference from the mean, as a fraction: paces span `1 ± PACE_SPREAD`.
-pub(crate) const PACE_SPREAD: f32 = 0.18;
+pub const PACE_SPREAD: f32 = 0.18;
 
 /// How far a walker may be drawn from its foot lane's centre line, metres. Within half the
 /// narrowest sidewalk less a body's half width.
-pub(crate) const SIDE_OFFSET_MAX_M: f32 = 0.5;
+pub const SIDE_OFFSET_MAX_M: f32 = 0.5;
 
 /// The walker's pace in `[1 - PACE_SPREAD, 1 + PACE_SPREAD]`, mean 1: the sum of two uniform
 /// draws, so most walkers keep near the mean and few are very slow or very fast.
 #[inline(always)]
-pub(crate) fn walker_pace(schedule_seed: u32) -> f32 {
+pub fn walker_pace(schedule_seed: u32) -> f32 {
     let seed = u64::from(schedule_seed);
     let a = stable_unit_f32(seed ^ PACE_SALT);
     let b = stable_unit_f32(seed ^ PACE_SALT_2);
@@ -62,21 +62,21 @@ pub(crate) fn walker_pace(schedule_seed: u32) -> f32 {
 /// movement step and the lane claims both take it from here, so a walker never steps further
 /// than its claim allowed.
 #[inline(always)]
-pub(crate) fn walker_speed(schedule_seed: u32) -> f32 {
+pub fn walker_speed(schedule_seed: u32) -> f32 {
     AGENT_WALK_SPEED_MS * walker_pace(schedule_seed)
 }
 
 /// The walker's drawn distance from its foot lane's centre line, metres, in
 /// `[-SIDE_OFFSET_MAX_M, SIDE_OFFSET_MAX_M]`, to the left of its travel when positive.
 #[inline(always)]
-pub(crate) fn walker_side_offset_m(schedule_seed: u32) -> f32 {
+pub fn walker_side_offset_m(schedule_seed: u32) -> f32 {
     SIDE_OFFSET_MAX_M * (2.0 * stable_unit_f32(u64::from(schedule_seed) ^ SIDE_SALT) - 1.0)
 }
 
 /// The walker's look in `[0, 1)`: the walker shader picks its clothes and hair colours from it.
 /// Presentation only.
 #[inline(always)]
-pub(crate) fn walker_look(schedule_seed: u32) -> f32 {
+pub fn walker_look(schedule_seed: u32) -> f32 {
     stable_unit_f32(u64::from(schedule_seed) ^ LOOK_SALT)
 }
 
@@ -86,7 +86,7 @@ pub(crate) fn walker_look(schedule_seed: u32) -> f32 {
 /// delivery carrier, a drop-off's driver, a freight carrier) belong to no household and are drawn
 /// as adults should one ever walk. Presentation only.
 #[inline(always)]
-pub(crate) fn walker_is_child(age_group: u8, household_id: usize, birth_day: i32, day: u32) -> bool {
+pub fn walker_is_child(age_group: u8, household_id: usize, birth_day: i32, day: u32) -> bool {
     age_group == super::AGE_CHILD
         && household_id != usize::MAX
         && age_on(birth_day, day).is_none_or(|age| age < ADULT_AGE)
@@ -99,7 +99,7 @@ pub(crate) fn walker_is_child(age_group: u8, household_id: usize, birth_day: i32
 /// towards its ends. Its stride scales with it, so a taller walker takes fewer steps
 /// per metre and a child more. Presentation only.
 #[inline(always)]
-pub(crate) fn walker_size(schedule_seed: u32, child: bool) -> f32 {
+pub fn walker_size(schedule_seed: u32, child: bool) -> f32 {
     let seed = u64::from(schedule_seed);
     let a = stable_unit_f32(seed ^ SIZE_SALT);
     let b = stable_unit_f32(seed ^ SIZE_SALT_2);
@@ -121,7 +121,7 @@ pub(crate) fn walker_size(schedule_seed: u32, child: bool) -> f32 {
 /// and harder, the heavy are half as heavy, and one in 150 is a giant. A walker's draws stay the
 /// same, so a new gym only adds to who was trained before. Presentation only.
 #[inline(always)]
-pub(crate) fn walker_build(schedule_seed: u32, child: bool, elder: bool, gym: f32) -> [f32; 2] {
+pub fn walker_build(schedule_seed: u32, child: bool, elder: bool, gym: f32) -> [f32; 2] {
     if child {
         return [0.0; 2];
     }
@@ -152,7 +152,7 @@ pub(crate) fn loaded_pedestrian_type(schedule_seed: u32) -> u8 {
 /// Where in its walk cycle the walker's steps fall, `[0, 1)`: added to its walk phase when drawn,
 /// so walkers set off together do not step in time. Presentation only.
 #[inline(always)]
-pub(crate) fn walker_step_beat(schedule_seed: u32) -> f32 {
+pub fn walker_step_beat(schedule_seed: u32) -> f32 {
     stable_unit_f32(u64::from(schedule_seed) ^ BEAT_SALT)
 }
 

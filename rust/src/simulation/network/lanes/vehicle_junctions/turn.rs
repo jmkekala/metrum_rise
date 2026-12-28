@@ -366,7 +366,7 @@ impl VehicleTurn {
     }
 
     /// Smallest arc radius, `INFINITY` for a straight.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn min_radius_m(&self) -> f64 {
         self.pieces()
             .iter()

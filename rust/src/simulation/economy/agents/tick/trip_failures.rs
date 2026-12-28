@@ -19,8 +19,8 @@ use godot::prelude::Vector2;
 use std::sync::{Mutex, MutexGuard};
 
 pub(crate) use report::TripFailureLog;
-#[cfg(test)]
-pub(crate) use report::FailurePlaces;
+#[cfg(any(test, feature = "test-support"))]
+pub use report::FailurePlaces;
 
 /// What the failing agent is doing in the city.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -287,7 +287,7 @@ impl AgentSystem {
             return;
         };
         let failure = TripFailure::of_row(&self.agents, i, cause, outcome);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         probe_tally::add(
             probe_tally::RECORD,
             &failure,
@@ -310,7 +310,7 @@ impl FailureSink {
     /// Records one failure. Locks only on a failure, never on the common path.
     #[cold]
     pub(super) fn push(&self, failure: TripFailure) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         probe_tally::add(
             probe_tally::RECORD,
             &failure,
@@ -354,8 +354,8 @@ pub(super) unsafe fn record_failure(
 
 /// Test-only tally of every trip-failure record and every watchdog verdict, by agent kind, lane
 /// state, site and outcome (the `TRAFFIC-19` probe). Touched only when something fails.
-#[cfg(test)]
-pub(crate) mod probe_tally {
+#[cfg(any(test, feature = "test-support"))]
+pub mod probe_tally {
     use super::super::super::MODE_WALK;
     use super::{AgentKind, FailureOutcome, TripFailure};
     use std::collections::BTreeMap;
@@ -363,7 +363,7 @@ pub(crate) mod probe_tally {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     /// (section, kind, lane state, site, outcome) -> count.
-    pub(crate) type Tally = BTreeMap<
+    pub type Tally = BTreeMap<
         (
             &'static str,
             &'static str,
@@ -383,7 +383,7 @@ pub(crate) mod probe_tally {
     static ENABLED: AtomicBool = AtomicBool::new(false);
 
     /// Turns the tally on for the rest of the process.
-    pub(crate) fn enable() {
+    pub fn enable() {
         ENABLED.store(true, Ordering::Relaxed);
     }
 
@@ -479,7 +479,7 @@ pub(crate) mod probe_tally {
     }
 
     /// The tally and the samples so far, emptied.
-    pub(crate) fn take() -> (Tally, Vec<String>) {
+    pub fn take() -> (Tally, Vec<String>) {
         (
             std::mem::take(
                 &mut *TALLY

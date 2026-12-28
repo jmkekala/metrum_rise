@@ -21,7 +21,7 @@ use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicU32, AtomicUsize};
 
 /// Stable reference to one agent (`docs/simulation.md#entity-handles`).
-pub(crate) type AgentHandle = Handle<Agent>;
+pub type AgentHandle = Handle<Agent>;
 
 /// One entry of a lane bucket ([`AgentSystem::lane_buckets`]): its body's centre (its lane
 /// distance, but for a combination, `TRAFFIC-50`), its index, and half the length its body takes
@@ -211,7 +211,7 @@ pub struct Agent {
 /// Prepared movement category, retaining one byte of scratch storage per agent.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MovementClaimMode {
+pub enum MovementClaimMode {
     /// Ordinary parallel movement with no possible lateral decision this step.
     Parallel = 0,
     /// Dynamic handoffs or replans that must run in stable agent order.
@@ -233,17 +233,17 @@ pub struct AgentSystem {
     /// The backing SoA storage.
     pub agents: AgentVec,
     /// Stable [`AgentHandle`]s of the dense agents; saved with the store.
-    pub(crate) handles: HandleTable<Agent>,
+    pub handles: HandleTable<Agent>,
     /// Daily settlements run so far: the clock of job locks (`job_lock_until_day`). Saved.
-    pub(crate) settlement_days: u32,
+    pub settlement_days: u32,
     /// Each household's members in ascending agent index (`SIM-02-I`), kept by the lifecycle
     /// and membership mutators. Derived: rebuilt on load.
     pub(super) household_members: HouseholdMembers,
     /// Household arrival carriers that may still be on their way in (`SIM-02-E`); pending
     /// arrivals are recounted from it. Derived: rebuilt from the carriers on load.
-    pub(crate) arrival_carriers: Vec<AgentHandle>,
+    pub arrival_carriers: Vec<AgentHandle>,
     /// Arrival carriers spawned since SimCore last paced their departures, in spawn order.
-    pub(crate) held_arrivals: Vec<AgentHandle>,
+    pub held_arrivals: Vec<AgentHandle>,
     /// Global simulation time for this system.
     pub sim_time: f32,
     /// Running count of pathfinding calls this session, used for benchmark logging.
@@ -276,30 +276,30 @@ pub struct AgentSystem {
     pub(crate) lane_bucket_scratch: LaneBucketScratch,
     /// Test builds: the snapshot was patched since its last fill, so the next tick compares it
     /// with a rebuild.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) lane_bucket_patched: bool,
     /// Live external vehicles and local passing reservations.
     pub(crate) road_bodies: super::tick::RoadBodies,
     /// Approach decisions shared by braking and movement.
-    pub(crate) junctions: super::tick::Junctions,
+    pub junctions: super::tick::Junctions,
     /// Combinations in the city (`TRAFFIC-50`): the gate of the tail rule (`TailRule`), kept by the
     /// one insert and the one removal of an agent. Derived: counted again on load and after a
     /// demolition undo.
-    pub(crate) combinations: usize,
+    pub combinations: usize,
     /// Per-tick reservation owner by lane ID; `usize::MAX` means unclaimed.
     /// Fixed lateral moves choose the lowest agent index in parallel before dynamic handoffs.
     pub lane_claim_owner: Vec<AtomicUsize>,
     /// Prepared movement categories used to dispatch claims and skip redundant lateral decisions.
-    pub(crate) movement_claim_modes: Vec<MovementClaimMode>,
+    pub movement_claim_modes: Vec<MovementClaimMode>,
     /// The `Egress` steps the parallel part left for the serial part this tick, in ascending
     /// agent order; scratch kept for its storage (`PERF-33`).
-    pub(crate) movement_deferred: Vec<usize>,
+    pub movement_deferred: Vec<usize>,
     /// Test switch: every car egress runs in the serial part, as before `PERF-33`.
-    #[cfg(test)]
-    pub(crate) serial_egress: bool,
+    #[cfg(any(test, feature = "test-support"))]
+    pub serial_egress: bool,
     /// Test switch: no pupil sets out for its school, as before `ECON-78` round AE-S2.
-    #[cfg(test)]
-    pub(crate) pupils_stay_home: bool,
+    #[cfg(any(test, feature = "test-support"))]
+    pub pupils_stay_home: bool,
     /// Scratch buffer: per-lane speed sum for the low-frequency frontage delay cache.
     pub lane_speed_sum: Vec<f32>,
     /// Scratch buffer: per-lane vehicle count for the low-frequency frontage delay cache.
@@ -328,7 +328,7 @@ pub struct AgentSystem {
     /// What that failure means to the player, until the agent is on its way again.
     pub(super) inspected_trouble: Option<TripTrouble>,
     /// Trip failure flood control and collection buffer (`DEBUG-06`); never saved.
-    pub(crate) trip_failures: TripFailureLog,
+    pub trip_failures: TripFailureLog,
     /// The stranded walkers and where they wait (`ROAD-74`); derived, rebuilt on load.
     pub(crate) stranded: StrandedWalkers,
     /// One route-query scratch value per deterministic parallel movement slice.
@@ -340,29 +340,29 @@ pub struct AgentSystem {
     /// This is separate from the parallel shards so the caller thread cannot change its cache.
     pub(crate) movement_serial_query: TripQueryScratch,
     /// Ordered requests for scheduled parking retries, drained by SimCore after movement.
-    pub(crate) parking_retries: Vec<(AgentHandle, u16)>,
+    pub parking_retries: Vec<(AgentHandle, u16)>,
     /// Completed delivery-only carriers, consumed after movement through normal swap removal.
     pub(crate) completed_parking_deliveries: Vec<AgentHandle>,
     /// Arrival carriers whose car the ordered parking phase parked this tick, in commit order;
     /// SimCore drains it after movement in the same frame, so it is empty between frames and
     /// never saved: the household steps out of the car there (`PARK-35`).
-    pub(crate) parked_arrivals: Vec<AgentHandle>,
+    pub parked_arrivals: Vec<AgentHandle>,
     /// This tick's arrival notes by agent index, merged into [`Self::trip_arrivals`] at the
     /// tick's end (`tick/arrivals.rs`, `PERF-40`); scratch, empty between ticks.
     pub(super) trip_arrival_notes: Vec<usize>,
     /// Agents whose step ended a trip's leg, in agent order: `SimCore::schedule_trip_arrivals`
     /// drains it after movement in the same frame and checks each trip's owner at the next
     /// slot, so it is empty between frames and never saved (`PERF-40`).
-    pub(crate) trip_arrivals: Vec<AgentHandle>,
+    pub trip_arrivals: Vec<AgentHandle>,
     /// Service visitors whose visit ended while they were still on their way: their arrival
     /// ends it (`VisitReturn`, `PERF-40`). Sorted by handle bits. Derived: a load rebuilds it
     /// from the travelling visitors and the pending visit events.
-    pub(crate) overdue_visits: Vec<AgentHandle>,
+    pub overdue_visits: Vec<AgentHandle>,
     /// The ordered parking phase's candidate lists (`tick/parking/candidates.rs`).
     pub(crate) parking_work: super::tick::ParkingWork,
     /// The wait-for cycle check's state between checks (`TRAFFIC-14`): per-lane stamps sized
     /// to the lane topology and the previous check's cycles.
-    pub(crate) gridlock: GridlockChecker,
+    pub gridlock: GridlockChecker,
 }
 
 impl Deref for AgentSystem {
@@ -406,7 +406,7 @@ impl AgentSystem {
             lane_bucket_snapshot_valid: false,
             lane_change_ghost_agents: Vec::new(),
             lane_bucket_scratch: LaneBucketScratch::default(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             lane_bucket_patched: false,
             junctions: Default::default(),
             road_bodies: Default::default(),
@@ -414,9 +414,9 @@ impl AgentSystem {
             lane_claim_owner: Vec::new(),
             movement_claim_modes: Vec::new(),
             movement_deferred: Vec::new(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             serial_egress: false,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             pupils_stay_home: false,
             lane_speed_sum: Vec::new(),
             lane_vehicle_cnt: Vec::new(),
@@ -447,27 +447,27 @@ impl AgentSystem {
     }
 
     /// Stable handle of agent `index`; agents appended to the store directly get theirs first.
-    pub(crate) fn agent_handle(&mut self, index: usize) -> AgentHandle {
+    pub fn agent_handle(&mut self, index: usize) -> AgentHandle {
         self.handles.register_appended(self.agents.len());
         self.handles.handle(index)
     }
 
     /// Current dense index of `handle`'s agent, or `None` once it has left the city.
-    pub(crate) fn resolve_agent(&self, handle: AgentHandle) -> Option<usize> {
+    pub fn resolve_agent(&self, handle: AgentHandle) -> Option<usize> {
         self.handles
             .resolve(handle)
             .filter(|&index| index < self.agents.len())
     }
 
     /// Allocates a runtime-stable render ID for one newly inserted agent.
-    pub(crate) fn allocate_render_id(&mut self) -> u64 {
+    pub fn allocate_render_id(&mut self) -> u64 {
         let render_id = self.next_render_id;
         self.next_render_id = self.next_render_id.saturating_add(1);
         render_id
     }
 
     /// Counts the combinations again after agents were placed in the store directly. O(agents).
-    pub(crate) fn recount_combinations(&mut self) {
+    pub fn recount_combinations(&mut self) {
         self.combinations = self
             .agents
             .vehicle_type
@@ -477,7 +477,7 @@ impl AgentSystem {
     }
 
     /// Invalidates the retained lane occupancy snapshot after external lane-state mutation.
-    pub(crate) fn invalidate_lane_bucket_snapshot(&mut self) {
+    pub fn invalidate_lane_bucket_snapshot(&mut self) {
         self.lane_bucket_snapshot_valid = false;
     }
 }

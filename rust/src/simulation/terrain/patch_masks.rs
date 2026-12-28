@@ -45,7 +45,7 @@ impl TerrainPatchSnapshot {
     ///
     /// O(texels) with a constant tap count per texel (relief, plus four face tests per texel);
     /// render payload export only, never per tick.
-    pub(crate) fn shading_mask_bytes(&self) -> Vec<u8> {
+    pub fn shading_mask_bytes(&self) -> Vec<u8> {
         let width = self.texture_width;
         let height = self.texture_height;
         if width == 0 || height == 0 || self.height_data.len() != width * height {

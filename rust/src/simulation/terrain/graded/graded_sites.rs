@@ -394,7 +394,7 @@ impl SiteBuffer {
     }
 
     /// How many sites were gathered (test counters).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn len(&self) -> usize {
         self.sites.len()
     }

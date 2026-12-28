@@ -21,33 +21,37 @@ const LOT_EDGE_TOLERANCE_M: f64 = 0.001;
 
 /// The moved values, in document order: what the command writes back, and nothing else.
 #[derive(Debug, PartialEq)]
-pub(crate) struct MovedSite {
+pub struct MovedSite {
     /// Each mesh part's new `position`.
-    pub(crate) parts: Vec<[f64; 3]>,
+    pub parts: Vec<[f64; 3]>,
     /// Each anchor's new `position` and, when it has them, its moved `route_in` and `route_out`.
-    pub(crate) anchors: Vec<MovedAnchor>,
+    pub anchors: Vec<MovedAnchor>,
     /// Each site surface's (and planting area's) new `vertices`.
-    pub(crate) surfaces: Vec<Vec<[f64; 2]>>,
+    pub surfaces: Vec<Vec<[f64; 2]>>,
     /// Each grave bed's new `min` and `max` (`PARCEL-98`).
-    pub(crate) beds: Vec<[[f64; 2]; 2]>,
+    pub beds: Vec<[[f64; 2]; 2]>,
     /// The pile bed's new `min` and `max` (`ECON-82`).
-    pub(crate) pile: Option<[[f64; 2]; 2]>,
+    pub pile: Option<[[f64; 2]; 2]>,
     /// The pull-over's new `min` and `max` (`ECON-82`).
-    pub(crate) pull_over: Option<[[f64; 2]; 2]>,
+    pub pull_over: Option<[[f64; 2]; 2]>,
 }
 
+/// An anchor's position and routes after its site moved.
 #[derive(Debug, PartialEq)]
-pub(crate) struct MovedAnchor {
-    pub(crate) position: [f64; 3],
-    pub(crate) route_in: Option<Vec<[f64; 2]>>,
-    pub(crate) route_out: Option<Vec<[f64; 2]>>,
+pub struct MovedAnchor {
+    /// Position in the asset's frame, metres.
+    pub position: [f64; 3],
+    /// The way in, `[x, z]` points, when the anchor has one.
+    pub route_in: Option<Vec<[f64; 2]>>,
+    /// The way out, `[x, z]` points, when the anchor has one.
+    pub route_out: Option<Vec<[f64; 2]>>,
 }
 
 /// Move the editor document's whole site (`params`) by `[dx, dz]` metres. `part_bounds` is six
 /// floats per mesh part, its imported mesh-root bounds (minimum, then maximum; a part without
 /// them is placed but not fit-checked, as the editor's own fit check does). Values are rounded to
 /// 0.1 mm, the position fields' precision.
-pub(crate) fn move_site(
+pub fn move_site(
     params: &Value,
     part_bounds: &[f32],
     dx: f64,

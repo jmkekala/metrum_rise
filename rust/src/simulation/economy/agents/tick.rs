@@ -5,7 +5,7 @@
 mod access;
 mod arrivals;
 mod claims;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 mod contract_fixtures;
 #[cfg(test)]
 mod contract;
@@ -18,50 +18,51 @@ mod gridlock;
 mod lane_buckets;
 mod lane_nav;
 mod movement;
-pub(crate) use movement::WALK_PHASE_CYCLES_PER_METER;
+pub use movement::WALK_PHASE_CYCLES_PER_METER;
 mod movement_pass;
 mod planning;
 mod parking;
 #[cfg(test)]
 mod ring_capacity_tests;
 pub(crate) use access::LocalAccessPath as ParkingAccessPath;
-pub(crate) use access::{AccessPath, MANEUVER_POINTS, ManeuverPath};
+pub use access::{MANEUVER_POINTS, ManeuverPath};
+pub(crate) use access::AccessPath;
 pub(crate) use parking::ParkingWork;
 #[cfg(test)]
 pub(in crate::simulation::economy::agents) use parking::{AnswerCounts, take_answer_counts};
-pub(crate) use planning::quote_parking_leg;
-#[cfg(test)]
-pub(crate) use planning::quote_bay_walk;
+pub use planning::quote_parking_leg;
+#[cfg(any(test, feature = "test-support"))]
+pub use planning::quote_bay_walk;
 #[cfg(test)]
 pub(crate) use planning::quote_parking_trip;
-pub(crate) use planning::{ResidentMobility, estimate_parking_trip_seconds_within};
+pub use planning::ResidentMobility;
+pub(crate) use planning::estimate_parking_trip_seconds_within;
 #[cfg(test)]
 pub(crate) use planning::estimate_parking_trip_seconds;
-pub(crate) use access::local_access_target_segment as parking_path_target_segment;
-pub(crate) use access::local_access_path;
-pub(crate) use access::CROSSING_GAVE_UP;
-pub(crate) use access::CROSSING_GIVE_UP_S;
+pub use access::local_access_target_segment as parking_path_target_segment;
+pub use access::local_access_path;
+pub use access::CROSSING_GAVE_UP;
+pub use access::CROSSING_GIVE_UP_S;
 pub(crate) use access::NO_JOIN_HOLD;
-pub(crate) use access::{
-    DROP_OFF_KERB_INSET_M, FREIGHT_KERB_INSET_M, LinePlaces, gate_line_d, heading_on_pull_over,
-    kerb_queue_entrance, kerb_stop_beside, kerb_stop_entrance, pull_over_stand,
+pub use access::{
+    DROP_OFF_KERB_INSET_M, FREIGHT_KERB_INSET_M, heading_on_pull_over, kerb_stop_beside,
+    kerb_stop_entrance, pull_over_stand,
 };
+pub(crate) use access::{LinePlaces, gate_line_d, kerb_queue_entrance};
 mod route_preview;
 mod runtime;
 mod schedule;
-#[cfg(test)]
-pub(crate) use schedule::agent_arrival_minute;
-pub(crate) use schedule::{
-    NoCarReturn, agent_out_for_work, agent_shift_end_minutes, agent_shift_end_slot,
-    car_return_minutes,
-};
+#[cfg(any(test, feature = "test-support"))]
+pub use schedule::agent_arrival_minute;
+pub use schedule::{agent_out_for_work, car_return_minutes};
+pub(crate) use schedule::{NoCarReturn, agent_shift_end_minutes, agent_shift_end_slot};
 mod scrub;
 mod slices;
 mod speed;
 mod stranded;
 mod traffic;
 pub(crate) use traffic::{Junctions, RoadBodies};
-pub(crate) use traffic::road_bodies::{OnLane, patience_at};
+pub use traffic::road_bodies::{OnLane, patience_at};
 pub use traffic::road_bodies::{BodySource, RoadBody};
 mod trip_failures;
 mod walk_lanes;
@@ -81,29 +82,33 @@ const TRAFFIC_DEBUG_STATIONARY_EPS_M: f32 = 0.02;
 const TRAFFIC_DEBUG_STATIONARY_AFTER_S: f32 = 3.0;
 const TRAFFIC_DEBUG_STATIONARY_LOG_INTERVAL_S: f32 = 5.0;
 
-#[cfg(test)]
-pub(crate) use planning::estimate_trip_seconds_between;
+#[cfg(any(test, feature = "test-support"))]
+pub use planning::estimate_trip_seconds_between;
+pub use planning::{
+    BuildingTripEnds, SharedNetworkQuotes, TripEstimate, TripQueryScratch,
+    estimate_building_origin_trip_seconds,
+};
 pub(crate) use planning::{
-    BuildingTripEnds, BuildingWalkingAccess, BuiltTripPlan, PedestrianReachability,
-    SharedNetworkQuotes, TripEstimate, TripQueryScratch, building_origin_trip_is_feasible,
-    estimate_building_origin_trip_seconds, estimate_building_origin_trip_seconds_with_scratch,
-    estimate_trip_seconds_with_scratch, plan_building_origin_trip, plan_building_to_border_trip,
-    plan_car_trip_between_entrances, plan_entrance_to_border_trip, plan_border_arrival,
+    BuildingWalkingAccess, BuiltTripPlan, PedestrianReachability, building_origin_trip_is_feasible,
+    estimate_building_origin_trip_seconds_with_scratch, estimate_trip_seconds_with_scratch,
+    plan_border_arrival, plan_building_origin_trip, plan_building_to_border_trip,
+    plan_car_trip_between_entrances, plan_entrance_to_border_trip,
 };
 // The agent inspector draws the route the movement rules below would follow.
-pub(crate) use route_preview::{PlannedRoute, RouteEnd, planned_route, yard_walk_path, yard_walk_points};
+pub use route_preview::{PlannedRoute, RouteEnd, planned_route, yard_walk_path, yard_walk_points};
 // Shared with the junction debug view and its stall detector.
 pub(crate) use lane_buckets::LaneBucketScratch;
-pub(crate) use gridlock::{GridlockChecker, GridlockReport, SavedGridlock};
+pub use gridlock::GridlockReport;
+pub(crate) use gridlock::{GridlockChecker, SavedGridlock};
 pub(crate) use stranded::StrandedWalkers;
-pub(crate) use traffic::{connector_turn_speed, idm_acceleration};
+pub use traffic::{connector_turn_speed, idm_acceleration};
 pub(in crate::simulation::economy::agents) use traffic::lane_attach_slot_clear;
-#[cfg(test)]
-pub(crate) use traffic::lane_half_length;
-pub(crate) use traffic::LaneBody;
+#[cfg(any(test, feature = "test-support"))]
+pub use traffic::lane_half_length;
+pub use traffic::LaneBody;
 // The lane-entry audit sizes its lane fit with it.
-#[cfg(test)]
-pub(crate) use traffic::lane_body;
+#[cfg(any(test, feature = "test-support"))]
+pub use traffic::lane_body;
 #[cfg(test)]
 pub(in crate::simulation::economy::agents) use traffic::tail_looks;
 #[cfg(test)]
@@ -111,10 +116,10 @@ pub(in crate::simulation::economy::agents) use lane_nav::{
     EntryLanes, lane_hosts_turn_preparation, preferred_entry_lanes,
 };
 pub(crate) use trip_failures::TripFailureLog;
-#[cfg(test)]
-pub(crate) use trip_failures::FailurePlaces;
-#[cfg(test)]
-pub(crate) use trip_failures::probe_tally;
+#[cfg(any(test, feature = "test-support"))]
+pub use trip_failures::FailurePlaces;
+#[cfg(any(test, feature = "test-support"))]
+pub use trip_failures::probe_tally;
 
 // A released visit names the store on the outward leg and leaves from it on the return.
 // The activity pair excludes employees at that same store. O(1), no saved trip flag.
@@ -156,7 +161,7 @@ impl AgentSystem {
     /// × route query work): only the movement pass the city always runs visits every agent.
     /// Shared parking mutations commit in stable agent order after parallel movement.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn tick_with_parking(
+    pub fn tick_with_parking(
         &mut self, allocator: &BuildingAllocator, transit_network: &mut TransitNetwork, graph: &mut RegionGraph, delta: f32, time: &TimeSystem, parking: &mut crate::simulation::parking::ParkingSystem,
     ) {
         self.tick_internal(allocator, transit_network, graph, delta, time, Some(parking));
@@ -206,7 +211,7 @@ impl AgentSystem {
     /// the loaded agents. Both are functions of the loaded state, which the tick would read
     /// unchanged, so its results are the same and the first tick finds both current.
     /// O(agents + lanes).
-    pub(crate) fn prepare_loaded_tick(
+    pub fn prepare_loaded_tick(
         &mut self,
         allocator: &BuildingAllocator,
         transit_network: &TransitNetwork,

@@ -5,11 +5,11 @@
 use super::*;
 
 /// Source lanes per contiguous node-major block in the CPU batch experiment.
-pub(crate) const RESTRICTED_BATCH_LANES: usize = 8;
+pub const RESTRICTED_BATCH_LANES: usize = 8;
 
 /// Reusable node-major source block; every arc cost is shared across eight source lanes.
 #[derive(Default)]
-pub(crate) struct RestrictedBatchScratch {
+pub struct RestrictedBatchScratch {
     generation: Option<(u32, usize, usize)>,
     up: SearchData,
     down: Vec<[f32; RESTRICTED_BATCH_LANES]>,
@@ -17,6 +17,7 @@ pub(crate) struct RestrictedBatchScratch {
 }
 
 impl RestrictedBatchScratch {
+    #[cfg(test)]
     /// Reports every reusable buffer for the no-growth regression.
     pub(crate) fn capacities(&self) -> [usize; 4] {
         [
@@ -29,20 +30,21 @@ impl RestrictedBatchScratch {
 }
 
 /// Topology-only upward closure of a requested target set.
-pub(crate) struct RestrictedTargets {
+pub struct RestrictedTargets {
     generation: u32,
     targets: Vec<u32>,
     closure: Vec<u32>,
 }
 /// Reusable source labels and target results; queries allocate only on a new layout.
 #[derive(Default)]
-pub(crate) struct RestrictedScratch {
+pub struct RestrictedScratch {
     generation: Option<(u32, usize, usize)>,
     data: SearchData,
     down: Vec<f32>,
     result: Vec<f32>,
 }
 impl RestrictedScratch {
+    #[cfg(test)]
     /// Reports each reusable buffer for allocation-growth regression checks.
     pub(crate) fn capacities(&self) -> [usize; 4] {
         [
@@ -55,7 +57,7 @@ impl RestrictedScratch {
 }
 impl RestrictedTargets {
     /// Reserves an eight-source block once before repeated queries.
-    pub(crate) fn prepare_batch(&self, cch: &CchGraph, scratch: &mut RestrictedBatchScratch) {
+    pub fn prepare_batch(&self, cch: &CchGraph, scratch: &mut RestrictedBatchScratch) {
         let revision = (cch.build_generation, cch.parent.len(), self.targets.len());
         if scratch.generation == Some(revision) {
             return;
@@ -73,7 +75,7 @@ impl RestrictedTargets {
     /// Queries at most eight sources; output is indexed by target, then source lane.
     /// The contiguous lane loop permits SIMD without changing any source's addition order.
     /// Prepared work is O(sum source upward work + lanes × (closure arcs + target states)).
-    pub(crate) fn query_batch<'s>(
+    pub fn query_batch<'s>(
         &self,
         cch: &CchGraph,
         starts: &[(u32, usize)],
@@ -137,7 +139,7 @@ impl RestrictedTargets {
     }
 
     /// Builds the exact ancestor closure, including arcs infinite in the current metric.
-    pub(crate) fn build(cch: &CchGraph, targets: &[u32]) -> Self {
+    pub fn build(cch: &CchGraph, targets: &[u32]) -> Self {
         let mut targets = targets.to_vec();
         targets.sort_unstable();
         targets.dedup();
@@ -164,19 +166,19 @@ impl RestrictedTargets {
         }
     }
     /// Target node IDs, in the output array's sorted order.
-    pub(crate) fn targets(&self) -> &[u32] {
+    pub fn targets(&self) -> &[u32] {
         &self.targets
     }
     /// Number of states retained by the restricted descending pass.
-    pub(crate) fn closure_len(&self) -> usize {
+    pub fn closure_len(&self) -> usize {
         self.closure.len()
     }
     /// Full state count for reporting how much work restriction actually removes.
-    pub(crate) fn state_count(cch: &CchGraph) -> usize {
+    pub fn state_count(cch: &CchGraph) -> usize {
         cch.parent.len()
     }
     /// Reserves the dense scratch and output once before repeated source queries.
-    pub(crate) fn prepare(&self, cch: &CchGraph, scratch: &mut RestrictedScratch) {
+    pub fn prepare(&self, cch: &CchGraph, scratch: &mut RestrictedScratch) {
         let revision = (cch.build_generation, cch.parent.len(), self.targets.len());
         if scratch.generation == Some(revision) {
             return;
@@ -189,7 +191,7 @@ impl RestrictedTargets {
     /// Runs upward search, then the descending target closure. Costs equal the full PHAST
     /// sweep bit-for-bit; addition order can differ from bidirectional point/bucket queries.
     /// O(H log H + A_H + closure arcs + target arrival states), allocation-free when prepared.
-    pub(crate) fn query<'s>(
+    pub fn query<'s>(
         &self,
         cch: &CchGraph,
         start: u32,

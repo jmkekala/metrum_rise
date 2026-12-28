@@ -49,9 +49,10 @@ mod corner;
 mod lead_in;
 mod spacing;
 
-pub(crate) use contact::{EndContact, MIN_CONTACT_ANGLE_DEG, SideOverlap};
-pub(crate) use corner::Growth;
-pub(crate) use lead_in::LeadIn;
+pub use contact::{EndContact, MIN_CONTACT_ANGLE_DEG};
+pub(crate) use contact::SideOverlap;
+pub use corner::Growth;
+pub use lead_in::LeadIn;
 use contact::{Touched, circle_overlap, end_contacts};
 use lead_in::NodeArms;
 use spacing::{StubYield, end_join, failing_arms, remove_stubs, stub_yields};
@@ -83,7 +84,7 @@ const PREVIEW_JUNCTION_PROFILE_REASON: &str = "junction_profile_mismatch";
 const PREVIEW_JUNCTION_LAYOUT_REASON: &str = "junction_layout_invalid";
 const PREVIEW_ROADS_OVERLAP_REASON: &str = "roads_overlap";
 /// The shortest stroke the checks accept, metres of horizontal length (`too_short`).
-pub(crate) const PREVIEW_MIN_ENDPOINT_SEGMENT_M: f32 = 2.0;
+pub const PREVIEW_MIN_ENDPOINT_SEGMENT_M: f32 = 2.0;
 const PREVIEW_BRIDGE_GROUND_TOLERANCE_M: f32 = 0.05;
 // Degenerate profile steps shorter than this add no length.
 const SAMPLE_EPSILON_M: f32 = 0.001;
@@ -110,120 +111,120 @@ struct ValidationGraph {
 
 /// Machine-readable road-placement validation state shared by the UI and commit guard.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct RoadPreviewValidation {
+pub struct RoadPreviewValidation {
     /// True when the stroke can be placed as a road under the current road-profile rules.
-    pub(crate) is_valid: bool,
+    pub is_valid: bool,
     /// Stable reason key for invalid strokes, or an empty string when valid.
-    pub(crate) invalid_reason: &'static str,
+    pub invalid_reason: &'static str,
     /// The steepest grade (`grade::steepest_grade`) of the profiles the edit builds: the
     /// drawn road's finalized pieces and every profile it re-derives steeper than before, or,
     /// in the hover check and a refused stroke, the prepared profile's.
-    pub(crate) max_grade: f32,
+    pub max_grade: f32,
     /// Standard-road profile-solver grade target retained for diagnostics.
-    pub(crate) allowed_grade: f32,
+    pub allowed_grade: f32,
     /// `road_steep` when `max_grade` exceeds its road class's design grade (`ROAD-54`; 16% for
     /// streets): shown by the road tool, never refused. Empty otherwise.
-    pub(crate) warning_reason: &'static str,
+    pub warning_reason: &'static str,
     /// The design grade `max_grade` exceeds, or zero without a warning.
-    pub(crate) warning_limit: f32,
+    pub warning_limit: f32,
     /// Start station of the steepest measured span, in meters along the road.
-    pub(crate) offending_span_start_m: f32,
+    pub offending_span_start_m: f32,
     /// End station of the steepest measured span, in meters along the road.
-    pub(crate) offending_span_end_m: f32,
+    pub offending_span_end_m: f32,
     /// Horizontal length of the steepest span, in metres.
-    pub(crate) offending_span_run_m: f32,
+    pub offending_span_run_m: f32,
     /// Signed height delta across the steepest span, in metres.
-    pub(crate) offending_span_height_delta_m: f32,
+    pub offending_span_height_delta_m: f32,
     /// Road center height at the start of the steepest span.
-    pub(crate) offending_span_start_height_m: f32,
+    pub offending_span_start_height_m: f32,
     /// Road center height at the end of the steepest span.
-    pub(crate) offending_span_end_height_m: f32,
+    pub offending_span_end_height_m: f32,
     /// Source terrain height at the start of the steepest span.
-    pub(crate) offending_span_start_terrain_height_m: f32,
+    pub offending_span_start_terrain_height_m: f32,
     /// Source terrain height at the end of the steepest span.
-    pub(crate) offending_span_end_terrain_height_m: f32,
+    pub offending_span_end_terrain_height_m: f32,
     /// Road-minus-terrain delta at the start of the steepest span.
-    pub(crate) offending_span_start_support_delta_m: f32,
+    pub offending_span_start_support_delta_m: f32,
     /// Road-minus-terrain delta at the end of the steepest span.
-    pub(crate) offending_span_end_support_delta_m: f32,
+    pub offending_span_end_support_delta_m: f32,
     /// Existing graph node snapped to the start endpoint, or -1 when the start is open terrain.
-    pub(crate) start_endpoint_snapped_node_id: i32,
+    pub start_endpoint_snapped_node_id: i32,
     /// Existing graph node snapped to the end endpoint, or -1 when the end is open terrain.
-    pub(crate) end_endpoint_snapped_node_id: i32,
+    pub end_endpoint_snapped_node_id: i32,
     /// Road height at the start endpoint after profile preparation and endpoint snapping.
-    pub(crate) start_endpoint_height_m: f32,
+    pub start_endpoint_height_m: f32,
     /// Road height at the end endpoint after profile preparation and endpoint snapping.
-    pub(crate) end_endpoint_height_m: f32,
+    pub end_endpoint_height_m: f32,
     /// Source terrain height below the start endpoint.
-    pub(crate) start_endpoint_terrain_height_m: f32,
+    pub start_endpoint_terrain_height_m: f32,
     /// Source terrain height below the end endpoint.
-    pub(crate) end_endpoint_terrain_height_m: f32,
+    pub end_endpoint_terrain_height_m: f32,
     /// Start endpoint road-minus-terrain delta; positive means fill.
-    pub(crate) start_endpoint_support_delta_m: f32,
+    pub start_endpoint_support_delta_m: f32,
     /// End endpoint road-minus-terrain delta; positive means fill.
-    pub(crate) end_endpoint_support_delta_m: f32,
+    pub end_endpoint_support_delta_m: f32,
     /// Measured bridge/tunnel clearance at the sampled validation point.
-    pub(crate) clearance_m: f32,
+    pub clearance_m: f32,
     /// Required bridge/tunnel clearance at the sampled validation point.
-    pub(crate) required_clearance_m: f32,
+    pub required_clearance_m: f32,
     /// Measured value of the geometry check that refused the road (`ROAD-54`): grade, grade
     /// change per metre, curve radius in metres, junction arm angle in degrees or junction arm
     /// count.
-    pub(crate) geometry_measured: f32,
+    pub geometry_measured: f32,
     /// The limit that measurement broke, in the same unit. For a junction that does not fit
     /// (`ROAD-118`), the failing arm's road length as measured and the shortest that fits as the
     /// limit (0 when no length fits), rounded up to 0.1 m.
-    pub(crate) geometry_limit: f32,
+    pub geometry_limit: f32,
     /// The place a junction refusal names (`ROAD-118` round JS1); `None` for any other verdict.
-    pub(crate) junction_place: Option<JunctionPlace>,
+    pub junction_place: Option<JunctionPlace>,
     /// Each stroke end's road where a refused stroke ends on one between its nodes, start then
     /// end: the live edge id and the end's station along it from its start node, horizontal
     /// metres. `None` at a node, on open terrain and on accepted strokes.
-    pub(crate) endpoint_edges: [Option<(usize, f32)>; 2],
+    pub endpoint_edges: [Option<(usize, f32)>; 2],
     /// The end a `roads_overlap` refusal names (0 the start, 1 the end; `ROAD-118` round JS5b:
     /// the preview outlines its overlapped stretch); its road and station are in
     /// [`Self::endpoint_edges`]. `None` for any other verdict.
-    pub(crate) overlap_end: Option<usize>,
+    pub overlap_end: Option<usize>,
     /// The stroke's side a `roads_overlap` refusal names (`ROAD-118` round JS5d: running alongside
     /// a road or crossing it under the arm limit, no end involved): the road, its station and the
     /// drawn stretch; the preview outlines the overlapped stretch. `None` for any other verdict.
-    pub(crate) overlap_side: Option<SideOverlap>,
+    pub overlap_side: Option<SideOverlap>,
     /// The live nodes an accepted plan joined the stroke's ends to, start then end (`ROAD-118`
     /// rounds JS3, JS4a): the stroke it builds runs to them through its lead-ins. `None` for an
     /// end on no existing node.
-    pub(crate) joined_nodes: [Option<u32>; 2],
+    pub joined_nodes: [Option<u32>; 2],
     /// What each end of the drawn stroke touched, start then end (`ROAD-118` round JS4a): the
     /// node it joined or the point on a road's centreline its line runs on to, before any round
     /// JS3 join. `None` for an end that touched no road.
-    pub(crate) contacts: [Option<EndContact>; 2],
+    pub contacts: [Option<EndContact>; 2],
     /// Each end's lead-in, start then end (`ROAD-118` round JS5a): the junction's piece of
     /// centreline from the drawn end to the node it forms at, which [`built_stroke`] replays.
     /// `None` for an end built where it was drawn.
-    pub(crate) lead_ins: [Option<LeadIn>; 2],
+    pub lead_ins: [Option<LeadIn>; 2],
     /// The road end each end's corner grows, start then end (`ROAD-118` round JS5c): the old
     /// road runs straight on along its own line to the corner its lead-in ends at, which
     /// [`built_stroke`] replays. `None` for an end with no corner.
-    pub(crate) growths: [Option<Growth>; 2],
+    pub growths: [Option<Growth>; 2],
 }
 
 /// Where a junction refusal happened (`ROAD-118` round JS1), in the committed graph's ids where
 /// the edit keeps them.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct JunctionPlace {
+pub struct JunctionPlace {
     /// The node whose layout fails: its live id, `None` for a node the stroke makes.
-    pub(crate) node: Option<u32>,
+    pub node: Option<u32>,
     /// Where that node stands.
-    pub(crate) position: Vector3,
+    pub position: Vector3,
     /// The road the failing arm lies on: its live id (a split piece names the road it splits),
     /// `None` for a piece of the stroke.
-    pub(crate) arm_edge: Option<usize>,
+    pub arm_edge: Option<usize>,
     /// The failing node's role and the role of the node across the failing arm, after the edit.
-    pub(crate) roles: [NodeRole; 2],
+    pub roles: [NodeRole; 2],
 }
 
 impl RoadPreviewValidation {
     /// Creates a successful validation result with the measured maximum grade.
-    pub(crate) fn valid(max_grade: f32) -> Self {
+    pub fn valid(max_grade: f32) -> Self {
         Self {
             is_valid: true,
             invalid_reason: PREVIEW_VALID_REASON,
@@ -265,7 +266,7 @@ impl RoadPreviewValidation {
     }
 
     /// Replaces a valid result with one stable machine-readable rejection reason.
-    pub(crate) fn with_invalid_reason(mut self, invalid_reason: &'static str) -> Self {
+    pub fn with_invalid_reason(mut self, invalid_reason: &'static str) -> Self {
         self.is_valid = false;
         self.invalid_reason = invalid_reason;
         self
@@ -276,7 +277,7 @@ impl RoadPreviewValidation {
 /// checks, for synchronous editor feedback; the lanes size a tunnel stroke's section. Reads the
 /// local excerpt's tunnels and grounded roads for the crossings over a bore (`ROAD-61` round
 /// R8h). O(prepared points + endpoint snap lookups + the tunnel rules' excerpt work).
-pub(crate) fn validate_road_candidate_fast(
+pub fn validate_road_candidate_fast(
     prepared_input: &PreparedRoadInput,
     (fwd_lanes, bkw_lanes): (u8, u8),
     terrain: &TerrainSystem,
@@ -305,7 +306,7 @@ pub(crate) fn validate_road_candidate_fast(
 /// incomplete. `frontages` answers the stub guard (`ROAD-118` round JS3). A plan that joins the
 /// stroke's ends names their lead-ins and nodes; it builds [`built_stroke`].
 /// O(stroke points + local excerpt records), independent of distant roads.
-pub(crate) fn validate_road_edit(
+pub fn validate_road_edit(
     prepared_input: &PreparedRoadInput,
     fwd_lanes: u8,
     bkw_lanes: u8,
@@ -1010,7 +1011,7 @@ pub(crate) fn built_stroke(
 /// joint dissolves, stub removals or joins. `None` where the end makes no junction (no layout
 /// there, or one that fails) or the excerpt does not build. `O(stroke points + local excerpt
 /// records)`.
-pub(crate) fn stroke_end_mouth(
+pub fn stroke_end_mouth(
     points: &[Vector3],
     (fwd_lanes, bkw_lanes, median, parking, attributes): (
         u8,
@@ -1068,14 +1069,14 @@ pub(crate) fn stroke_end_mouth(
 
 /// A stroke's mouth at a junction ([`stroke_end_mouth`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct StrokeMouth {
+pub struct StrokeMouth {
     /// Horizontal metres from the node along the stroke's centreline.
-    pub(crate) station_m: f32,
+    pub station_m: f32,
     /// The stroke's profile height there: the junction's plane at its mouth.
-    pub(crate) height_m: f32,
+    pub height_m: f32,
     /// What a structure joint at the stroke's far end would reserve of it
     /// (`roadbed::joint_reserve_m`).
-    pub(crate) reserve_m: f32,
+    pub reserve_m: f32,
 }
 
 // The height of profile `points` `station_m` horizontal metres from its start (`at_start`) or

@@ -96,7 +96,7 @@ CREATE TABLE world_starting_plants(
 
 /// One authored lake fill record persisted in a reusable world definition.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct AuthoredLakeFill {
+pub struct AuthoredLakeFill {
     /// World-space X seed position in metres.
     pub world_x: f32,
     /// World-space Z seed position in metres.
@@ -107,7 +107,7 @@ pub(crate) struct AuthoredLakeFill {
 
 /// One authored edge-connected open-water fill record persisted in a reusable world definition.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct AuthoredOpenWaterFill {
+pub struct AuthoredOpenWaterFill {
     /// World-space X seed position in metres.
     pub world_x: f32,
     /// World-space Z seed position in metres.
@@ -119,7 +119,7 @@ pub(crate) struct AuthoredOpenWaterFill {
 /// One road a new game on the world starts with (`TERRAIN-106`), as the road tool would draw it.
 /// An end at the world's edge becomes a border connection.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct StartingRoad {
+pub struct StartingRoad {
     /// World X and Z of the stroke's points in metres, along the forward direction.
     pub points: Vec<(f32, f32)>,
     /// Forward lane count.
@@ -132,7 +132,7 @@ pub(crate) struct StartingRoad {
 }
 
 /// Borrowed view of one authored world ready for persistence.
-pub(crate) struct WorldDefinitionView<'a> {
+pub struct WorldDefinitionView<'a> {
     /// User-facing authored world name.
     pub name: &'a str,
     /// Authoritative world config for the authored world.
@@ -154,7 +154,7 @@ pub(crate) struct WorldDefinitionView<'a> {
 }
 
 /// Fully loaded blank-world definition ready to instantiate as runtime state.
-pub(crate) struct LoadedWorldDefinition {
+pub struct LoadedWorldDefinition {
     /// User-facing authored world name.
     pub name: String,
     /// Authoritative world config for the authored world.
@@ -179,7 +179,7 @@ pub(crate) struct LoadedWorldDefinition {
 
 /// Error produced while reading or writing one authored world definition.
 #[derive(Debug)]
-pub(crate) struct WorldDefinitionError(String);
+pub struct WorldDefinitionError(String);
 
 type WorldDefinitionResult<T> = Result<T, WorldDefinitionError>;
 
@@ -210,7 +210,7 @@ impl From<std::io::Error> for WorldDefinitionError {
 }
 
 /// Saves one authored blank-world definition to a single-file SQLite asset.
-pub(crate) fn save_world_definition_to_sqlite(
+pub fn save_world_definition_to_sqlite(
     path: &Path,
     view: WorldDefinitionView<'_>,
 ) -> WorldDefinitionResult<()> {
@@ -504,13 +504,13 @@ fn read_world_header(conn: &Connection) -> Result<WorldHeader, Refused> {
 /// aligned grid; an unreadable file is damaged. Opens the file read-only and reads one one-row
 /// table: O(1) pages, whatever the world's size. Terrain damaged past the header is found only
 /// by the load.
-pub(crate) fn check_world_definition(path: &Path) -> Result<(), Refused> {
+pub fn check_world_definition(path: &Path) -> Result<(), Refused> {
     let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     read_world_header(&conn).map(drop)
 }
 
 /// Loads one authored blank-world definition from a single-file SQLite asset.
-pub(crate) fn load_world_definition_from_sqlite(
+pub fn load_world_definition_from_sqlite(
     path: &Path,
 ) -> WorldDefinitionResult<LoadedWorldDefinition> {
     let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;

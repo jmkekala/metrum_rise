@@ -3,7 +3,7 @@
 //! Helpers of `grave_row::tests` that other test modules use too.
 
 /// The manifest of the coffin graves' row `n` of three, four tiers.
-pub(crate) fn row_toml(n: usize) -> String {
+pub fn row_toml(n: usize) -> String {
     let mut toml = format!(
         "asset_id = \"prop.grave.hautarivi_{n}\"\ndisplay_name = \"Row\"\n
 [prop]\ncategory = \"cemetery\"\nbounding_size_m = [5.83, 1.26, 0.74]\nsnap_mode = \"free\"\nterrain_behavior = \"conform_to_surface\"

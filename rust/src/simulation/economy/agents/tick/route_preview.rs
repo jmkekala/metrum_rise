@@ -33,40 +33,47 @@ use godot::prelude::Vector2;
 
 /// One stretch of lane on the route, from `from_d` to `to_d` metres along it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct RouteSpan {
-    pub(crate) lane_id: usize,
-    pub(crate) from_d: f32,
-    pub(crate) to_d: f32,
+pub struct RouteSpan {
+    pub lane_id: usize,
+    pub from_d: f32,
+    pub to_d: f32,
 }
 
 /// Where the route stops.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum RouteEnd {
+pub enum RouteEnd {
     /// The agent is not travelling, or its lane or plan is gone.
     #[default]
     None,
     /// Leaves the road into the destination's access path, then the door (`ingress`).
     Destination,
     /// The node path ends at `node` without a planned detach: a border, or a replan there.
-    PathEnd { node: u32 },
+    PathEnd {
+        /// The last node of the path.
+        node: u32,
+    },
     /// No lane leads on towards `node`; the movement tick drops the path and replans here.
-    NoConnection { node: u32 },
+    NoConnection {
+        /// The node that cannot be reached.
+        node: u32,
+    },
 }
 
 /// The route from the agent's position: driveway out, lanes, driveway in.
 #[derive(Debug, Default)]
-pub(crate) struct PlannedRoute {
+pub struct PlannedRoute {
     /// Remaining driveway points to the road while the agent leaves a building.
-    pub(crate) egress: Vec<Vector2>,
+    pub egress: Vec<Vector2>,
     /// Lanes and connectors in driving order; the first starts at the agent.
-    pub(crate) spans: Vec<RouteSpan>,
+    pub spans: Vec<RouteSpan>,
     /// Driveway points from the road to the destination door, the last one the door.
-    pub(crate) ingress: Vec<Vector2>,
-    pub(crate) end: RouteEnd,
+    pub ingress: Vec<Vector2>,
+    /// Why it stops where it does.
+    pub end: RouteEnd,
 }
 
 /// Plans agent `i`'s route. Cost is O(path nodes), plus the connectors at each junction.
-pub(crate) fn planned_route(
+pub fn planned_route(
     agents: &AgentVec,
     i: usize,
     allocator: &BuildingAllocator,
@@ -348,7 +355,7 @@ fn preparation_change(
 
 /// Agent `i`'s walk across the yard still ahead of it (`PARK-40` round W3), from where it stands,
 /// in place of the route's ingress: `None` off such a walk, or with its way gone. O(way points).
-pub(crate) fn yard_walk_points(
+pub fn yard_walk_points(
     agents: &AgentVec,
     i: usize,
     parking: &crate::simulation::parking::ParkingSystem,
@@ -360,7 +367,7 @@ pub(crate) fn yard_walk_points(
 
 /// Agent `i`'s whole walk across the yard (`PARK-40` round W3) in travel order, on the stack:
 /// `None` off such a walk, or with its way gone. O(way points), no allocation.
-pub(crate) fn yard_walk_path(
+pub fn yard_walk_path(
     agents: &AgentVec,
     i: usize,
     parking: &crate::simulation::parking::ParkingSystem,

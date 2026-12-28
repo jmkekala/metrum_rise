@@ -176,7 +176,7 @@ impl BuildingEntrance {
     /// Whether the entrance lies on a turning circle's rim (`ROAD-149`), reached across the
     /// disc's centre from the road's end, by both its lanes. O(1).
     #[inline]
-    pub(crate) fn on_rim(&self) -> bool {
+    pub fn on_rim(&self) -> bool {
         self.flags & ENTRANCE_ON_RIM != 0
     }
 
@@ -264,7 +264,7 @@ struct FreightCarCandidate {
 /// Fixed freight access geometry for a door, reusable until its entrance or lanes change.
 /// Traffic-dependent frontage times remain priced by the query.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct FreightEntranceAccess {
+pub struct FreightEntranceAccess {
     edge_idx: usize,
     // Departure and arrival slots indexed by the existing deterministic node rank.
     departure: [Option<FreightAccessEnd>; 2],
@@ -408,10 +408,12 @@ struct FreightBorderCandidate {
 }
 
 impl BuildingAllocator {
-    pub(crate) fn rebuild_entrance_cache(&mut self, graph: &RegionGraph, lanes: &LaneSystem) {
+    /// Works out the entrance of every building again from the roads and lanes. For a load or a
+    /// change of all lanes; an edit refreshes only its own buildings.
+    pub fn rebuild_entrance_cache(&mut self, graph: &RegionGraph, lanes: &LaneSystem) {
         let traffic_debug = crate::debug::Channel::Traffic.enabled();
         let old_entrances = traffic_debug.then(|| self.entrances.clone());
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.work_for_test[0] += 1;
         }
@@ -457,7 +459,7 @@ impl BuildingAllocator {
     /// geometry or lanes of the edge they front. Re-derives those in parallel and keeps the
     /// rest, with the full rebuild's revision bump and flow-field source check. A cache that is
     /// not current rebuilds whole. `O(changed / P)`.
-    pub(crate) fn rebuild_entrances_of(
+    pub fn rebuild_entrances_of(
         &mut self,
         changed: &[usize],
         graph: &RegionGraph,
@@ -469,7 +471,7 @@ impl BuildingAllocator {
         }
         let traffic_debug = crate::debug::Channel::Traffic.enabled();
         let old_entrances = traffic_debug.then(|| self.entrances.clone());
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.work_for_test[1] += changed.len() as u64;
         }
@@ -540,8 +542,8 @@ impl BuildingAllocator {
     /// Test builds, after an edit's entrance repair (`PARCEL-65`): the cache is current and
     /// every cached entrance equals its derivation from the graph and lanes as they stand, and
     /// the door audit of a whole rebuild holds. Changes nothing. `O(B / P)`.
-    #[cfg(test)]
-    pub(crate) fn assert_entrances_derived(&self, graph: &RegionGraph, lanes: &LaneSystem) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn assert_entrances_derived(&self, graph: &RegionGraph, lanes: &LaneSystem) {
         assert!(
             !self.entrances_dirty && self.entrances.len() == self.buildings.len(),
             "the entrance cache is current after the repair"
@@ -598,7 +600,7 @@ impl BuildingAllocator {
     }
 
     /// Appends the derived entrance for a newly appended building to a clean cache.
-    pub(crate) fn append_entrance_cache_for_building(
+    pub fn append_entrance_cache_for_building(
         &mut self,
         building_idx: usize,
         graph: &RegionGraph,
@@ -633,7 +635,7 @@ impl BuildingAllocator {
     /// The entrance building `building_idx` derives now, as a cache rebuild would derive it,
     /// whether or not the cache is current: for digests that a loaded game, whose cache is
     /// rebuilt at load, must reproduce (`SIM-02-J`). O(door derivation).
-    pub(crate) fn derived_entrance(
+    pub fn derived_entrance(
         &self,
         building_idx: usize,
         graph: &RegionGraph,
@@ -664,7 +666,7 @@ impl BuildingAllocator {
     /// The entrance an explicit building would have at `preview`'s pose, as the placed one's is
     /// derived; for `near_side` from its near lane alone, as a truck and trailer uses it
     /// (`PARK-49`). `None` for an asset not registered. O(anchors + lanes at the frontage).
-    pub(crate) fn explicit_site_entrance(
+    pub fn explicit_site_entrance(
         &self,
         asset_id: &str,
         preview: &super::placement::ExplicitServicePlacementPreview,
@@ -691,7 +693,7 @@ impl BuildingAllocator {
 
     /// Uses the placement transform and actual asset door without allocating a temporary building.
     /// Work is bounded by the candidate asset's anchors and its frontage lane geometry.
-    pub(crate) fn demand_site_entrance(
+    pub fn demand_site_entrance(
         &self,
         parcel_id: LandId,
         asset_id: &str,
@@ -924,7 +926,7 @@ impl BuildingAllocator {
 
     /// Reuses ordinary lane derivation for a retained parking endpoint at its exact driveway.
     /// O(edge geometry + local lanes), edit/load only; no building owner is required after removal.
-    pub(crate) fn parking_access_at(door: Vector2, curb: Vector2, edge_idx: usize, side: i8, graph: &RegionGraph, lanes: &LaneSystem) -> BuildingEntrance {
+    pub fn parking_access_at(door: Vector2, curb: Vector2, edge_idx: usize, side: i8, graph: &RegionGraph, lanes: &LaneSystem) -> BuildingEntrance {
         let mut entrance = Self::derive_door_entrance(Some(door),None,edge_idx,side,graph,lanes);
         if let Some(edge) = graph.get_edge(edge_idx) {
             entrance.entrance_s_m = Self::project_point_to_polyline_s(&edge.physical_geometry,curb);
@@ -949,7 +951,7 @@ impl BuildingAllocator {
     /// ([`lane_crossing`]) from the far lane; a far lane that crosses nothing (a one-way road's
     /// only lane) is always allowed. A building door keeps the edge's policy alone, as before
     /// `PARK-32`. O(lanes on the edge × their points), edit and load only.
-    pub(crate) fn vehicle_access_at(
+    pub fn vehicle_access_at(
         graph: &RegionGraph,
         edge_idx: usize,
         side: i8,
@@ -976,7 +978,7 @@ impl BuildingAllocator {
 
     /// Re-derives a cached entrance's lane ids from its retained edge and side, so a copy kept
     /// outside the allocator survives lane renumbering. O(lanes on the edge), allocation-free.
-    pub(crate) fn refresh_entrance_lanes(entrance: &mut BuildingEntrance, graph: &RegionGraph, lanes: &LaneSystem) {
+    pub fn refresh_entrance_lanes(entrance: &mut BuildingEntrance, graph: &RegionGraph, lanes: &LaneSystem) {
         entrance.foot_lane_fwd = INVALID_LANE_ID;
         entrance.foot_lane_bkw = INVALID_LANE_ID;
         entrance.car_lane_fwd = INVALID_LANE_ID;
@@ -1081,7 +1083,7 @@ impl BuildingAllocator {
 
     /// Freight car ETA from `border_node` to a building, with the network leg read from `costs`,
     /// the car costs from `border_node`: O(1) per call instead of a route query.
-    pub(crate) fn freight_car_eta_from_border_costs(
+    pub fn freight_car_eta_from_border_costs(
         &self,
         border_node: u32,
         destination_idx: usize,
@@ -1245,11 +1247,13 @@ fn entrance_has_foot_access_debug(entrance: &BuildingEntrance) -> bool {
 
 /// The road `(edge, side)` building's door opens onto: its front road, since no building records
 /// a side street (`PARCEL-12` round ZA1a). O(1).
-pub(crate) fn door_road(building: &Building) -> (usize, i8) {
+pub fn door_road(building: &Building) -> (usize, i8) {
     (building.edge_idx, building.side)
 }
 
-pub(crate) fn main_entrance_anchor(
+/// The anchor people enter by: the one entrance named `main`, or `None` when there is no such
+/// anchor or more than one.
+pub fn main_entrance_anchor(
     anchors: &[crate::assets::Anchor],
 ) -> Option<&crate::assets::Anchor> {
     let mut match_idx = None;
@@ -1264,7 +1268,8 @@ pub(crate) fn main_entrance_anchor(
     match_idx.map(|idx| &anchors[idx])
 }
 
-pub(crate) fn building_local_xz_pos(
+/// World position of a point given in the building's asset frame.
+pub fn building_local_xz_pos(
     building: &Building,
     anchor_position: [f32; 3],
     anchor_forward: [f32; 3],
@@ -1276,7 +1281,9 @@ pub(crate) fn building_local_xz_pos(
     Vector2::new(building.center_x, building.center_y) + basis_x * local_x + basis_z * local_z
 }
 
-pub(crate) fn building_local_xz_basis(
+/// World directions of the asset's x and z axes for a building whose front, `anchor_forward` in the
+/// asset, faces `facing_dir`.
+pub fn building_local_xz_basis(
     facing_dir: Vector2,
     anchor_forward: [f32; 3],
 ) -> (Vector2, Vector2) {
@@ -1933,7 +1940,7 @@ fn best_vehicle_lane(lanes: &LaneSystem, edge_idx: usize, is_fwd: bool) -> usize
     best_lane
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 crate::exact_hash_fields! {
     BuildingEntranceKey { edge, side, frontage, geometry, lanes, flags }
 }

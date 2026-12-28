@@ -2,20 +2,34 @@
 
 //! Helpers of `demand::tests` that other test modules use too.
 
+#[cfg(test)]
 use crate::simulation::buildings::allocator::{BuildingAllocator, LandId};
+#[cfg(test)]
 use crate::simulation::core::config::WorldConfig;
+#[cfg(test)]
 use crate::simulation::economy::demand::system::DemandSystem;
+#[cfg(test)]
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
+#[cfg(test)]
 use crate::simulation::economy::households::HouseholdSystem;
+#[cfg(test)]
 use crate::simulation::network::graph::RegionGraph;
+#[cfg(test)]
 use crate::simulation::network::roadbed::RoadbedSystem;
+#[cfg(test)]
 use crate::simulation::parcels::blocks::{APRON_DEPTH_MM, WorldFrame};
+#[cfg(test)]
 use crate::simulation::parcels::book::ParcelBook;
+#[cfg(test)]
 use crate::simulation::parcels::frontage::LineValue;
+#[cfg(test)]
 use crate::simulation::parcels::land_use::LandUse;
+#[cfg(test)]
 use crate::simulation::parcels::types::Point;
+#[cfg(test)]
 use crate::simulation::zoning::{ZoneType, ZoningProfileRegistry};
 
+#[cfg(test)]
 // The parcel book of `graph`'s roads, unpainted, made as a load makes it: `parcel_run`'s first
 // step, for tests that write their own strokes (`zone_stretch_in`; the allocator's, round
 // p12-P1-4).
@@ -26,6 +40,7 @@ pub(crate) fn parcel_book(graph: &RegionGraph) -> ParcelBook {
     ParcelBook::from_roads(world, graph, &roadbed)
 }
 
+#[cfg(test)]
 // The Street stroke from `from` to `to` (world millimetres) with `zone_type`'s low land use,
 // written through the book's `write_lines` as `SimCore::zone_stretch` writes a stroke on open
 // land: the curb of the open street side nearest `from` within the apron's reach, between the
@@ -49,6 +64,7 @@ pub(crate) fn zone_stretch_in(book: &mut ParcelBook, from: Point, to: Point, zon
     assert!(!step.expect("a valid line").added.is_empty(), "the stroke zones");
 }
 
+#[cfg(test)]
 // The land ids of `book`'s free parcels zoned with `zone_type`'s low land use, by block and
 // then the cut's order.
 pub(crate) fn free_land(book: &ParcelBook, zone_type: ZoneType) -> Vec<LandId> {
@@ -60,6 +76,7 @@ pub(crate) fn free_land(book: &ParcelBook, zone_type: ZoneType) -> Vec<LandId> {
         .collect()
 }
 
+#[cfg(test)]
 // The low-density land use of a zone type, as the test assets declare `density: low`.
 pub(crate) fn low_land_use(zone_type: ZoneType) -> LandUse {
     match zone_type {
@@ -70,6 +87,7 @@ pub(crate) fn low_land_use(zone_type: ZoneType) -> LandUse {
     }
 }
 
+#[cfg(test)]
 // `DemandSystem::run_hourly_pass` with the parcel book `parcels` where the planner reads parcels.
 pub(crate) fn run_hourly_pass_on(
     demand: &mut DemandSystem,

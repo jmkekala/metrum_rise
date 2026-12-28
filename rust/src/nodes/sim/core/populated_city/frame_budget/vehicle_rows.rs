@@ -19,7 +19,7 @@ use godot::prelude::{Vector2, Vector3};
 use super::vehicle_rows_fixtures::install_bundled_catalogue;
 
 #[derive(Default)]
-struct Counts {
+pub struct Counts {
     frames: usize,
     cars: usize,
     // Buckets and rows uploaded: 1b, then as 1a.

@@ -272,7 +272,7 @@ pub fn test_blocks() -> &'static [TestBlock] {
     BLOCKS.get_or_init(|| {
         let text = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/data/parcels/blocks.txt"
+            "/../tests/data/parcels/blocks.txt"
         ));
         data_lines(text)
             .map(|line| {
@@ -323,7 +323,7 @@ pub fn expected() -> &'static Expected {
     EXPECTED.get_or_init(|| {
         let text = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/data/parcels/expected.txt"
+            "/../tests/data/parcels/expected.txt"
         ));
         let mut lists = [ExpectedList {
             blocks: 0,
@@ -365,7 +365,7 @@ pub fn stored_results() -> &'static [StoredResult] {
     RESULTS.get_or_init(|| {
         let text = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/data/parcels/outputs.txt"
+            "/../tests/data/parcels/outputs.txt"
         ));
         let mut results: Vec<StoredResult> = Vec::new();
         let mut counts: Vec<usize> = Vec::new();

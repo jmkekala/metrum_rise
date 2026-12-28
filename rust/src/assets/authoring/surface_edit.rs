@@ -13,7 +13,7 @@ const LOT_EDGE_TOLERANCE_M: f64 = 0.001;
 
 /// `vertices` with vertex `index` at `point`, kept as given (the field's 0.1 mm), refused when it
 /// leaves the lot (`lot_half`, metres) or the outline stops being a simple polygon.
-pub(crate) fn set_vertex(
+pub fn set_vertex(
     vertices: &[[f64; 2]],
     index: usize,
     point: [f64; 2],
@@ -29,7 +29,7 @@ pub(crate) fn set_vertex(
 
 /// The axis-aligned rectangle with opposite corners `a` and `b`, wound as a new surface is, from
 /// its `-x, -z` corner; refused when it has no area or leaves the lot.
-pub(crate) fn rectangle(a: [f64; 2], b: [f64; 2], lot_half: [f64; 2]) -> Result<Vec<[f64; 2]>, String> {
+pub fn rectangle(a: [f64; 2], b: [f64; 2], lot_half: [f64; 2]) -> Result<Vec<[f64; 2]>, String> {
     let [x0, x1] = [a[0].min(b[0]), a[0].max(b[0])];
     let [z0, z1] = [a[1].min(b[1]), a[1].max(b[1])];
     if x1 - x0 < 0.01 || z1 - z0 < 0.01 {

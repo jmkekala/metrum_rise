@@ -301,7 +301,7 @@ mod tests {
     #[test]
     fn the_fence_pack_is_the_draft_of_its_facts() {
         let pack =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/tests/mods/verkkoaita-fence");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../godot/tests/mods/verkkoaita-fence");
         let mut sources: Vec<PathBuf> = std::fs::read_dir(pack.join("model_sources"))
             .unwrap()
             .map(|e| e.unwrap().path())
@@ -343,7 +343,7 @@ mod tests {
     /// with a line block are not a yard prop's.
     #[test]
     fn the_yard_pack_is_the_draft_of_its_facts() {
-        let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/tests/mods/yard-props");
+        let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../godot/tests/mods/yard-props");
         let mut sources: Vec<PathBuf> = std::fs::read_dir(pack.join("model_sources"))
             .unwrap()
             .map(|e| e.unwrap().path())
@@ -367,7 +367,7 @@ mod tests {
             assert_eq!(yard.cutout.is_some(), facts.name == "trampoliini", "{id}");
         }
         let fence = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../godot/tests/mods/verkkoaita-fence/model_sources/verkkoaita_post.model.json");
+            .join("../../godot/tests/mods/verkkoaita-fence/model_sources/verkkoaita_post.model.json");
         assert!(yard_toml(&read(&fence), false, None, &[]).is_err());
         // `--use` (`PARCEL-92`): a row each after the block, the check naming a slot it does not know
         let swing = read(&pack.join("model_sources/pihakeinu.model.json"));

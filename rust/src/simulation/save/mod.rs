@@ -52,13 +52,13 @@ mod camera;
 mod census_inputs;
 mod congestion;
 mod demand_queues;
-pub(crate) mod garbage;
+pub mod garbage;
 mod service_fleet;
 pub(crate) mod gridlock;
 mod handles;
 pub mod network;
-pub(crate) mod parcels;
-pub(crate) mod refusal;
+pub mod parcels;
+pub mod refusal;
 mod scheduler;
 pub mod schema;
 pub(crate) mod sqlite;
@@ -69,69 +69,95 @@ mod weather;
 mod workplace_quotes;
 pub mod world;
 
-pub(crate) use camera::SavedCameraState;
+pub use camera::SavedCameraState;
 use refusal::{RefusalKind, Refused};
 use schema::*;
 
 /// View of the live simulation state for serialization. A save is a function of this view
 /// alone: every table is written in an order that the state, not a hash map's iteration, fixes,
 /// so equal views save byte-equal files (`ROAD-68-K16`).
-pub(crate) struct SaveGameView<'a> {
+pub struct SaveGameView<'a> {
     /// Active orbit camera, absent for simulation-only snapshots.
     pub camera: Option<SavedCameraState>,
     /// The header's save time, in Unix seconds: the save's one wall-clock value, which the game
     /// takes from the clock and fixture recorders and tests fix.
     pub saved_at_unix: i64,
+    /// Size, seed and terrain settings of the world.
     pub config: &'a WorldConfig,
+    /// Settings of the forests and plants.
     pub vegetation: &'a VegetationConfig,
     /// Player placements and generated-cell tombstones.
     pub vegetation_edits: &'a VegetationEdits,
+    /// Game time.
     pub time: &'a TimeSystem,
+    /// Weather and its generator.
     pub weather: &'a WeatherState,
     /// How full the garbage bins are.
     pub garbage: &'a garbage::SavedGarbage,
     /// The service vehicles, as text their owner reads back.
     pub services: &'a str,
+    /// Ground heights and the player's terrain edits.
     pub terrain: &'a TerrainSystem,
+    /// Water bodies.
     pub water: &'a WaterSystem,
+    /// Natural resources in the ground.
     pub resource_deposits: &'a ResourceDepositSystem,
     /// The resolved biome map (`VEG-53`).
     pub biome_map: &'a BiomeMap,
+    /// Road nodes and edges.
     pub graph: &'a RegionGraph,
     /// The parcel system's book (`docs/parcels.md` section 19.6): its paint and built parcels;
     /// no job may hold it.
     pub parcels: &'a ParcelBook,
+    /// Pollution grid.
     pub pollution: &'a PollutionSystem,
+    /// Noise grid.
     pub noise: &'a NoiseSystem,
+    /// Growth state of the three land uses.
     pub demand: &'a DemandSystem,
+    /// New buildings chosen but not started.
     pub pending_demand_spawns: &'a VecDeque<PendingDemandSpawnAction>,
     /// Timing wheel and counters (`SIM-02`).
     pub scheduler: SavedScheduler,
+    /// Buildings, with their occupants and stock.
     pub allocator: &'a BuildingAllocator,
+    /// Households and their money.
     pub households: &'a HouseholdSystem,
+    /// Shipments under way.
     pub logistics: &'a ShipmentSystem,
+    /// Work state of the resource extractors.
     pub resource_extraction: &'a ResourceExtractionSystem,
+    /// Fields and their crops.
     pub agriculture: &'a AgricultureSystem,
+    /// Every agent.
     pub agents: &'a AgentSystem,
+    /// Parking places and cars.
     pub parking: &'a crate::simulation::parking::ParkingSystem,
+    /// Lanes and the routing data on them.
     pub network: &'a TransitNetwork,
+    /// The city's money.
     pub treasury: &'a CityTreasury,
+    /// Funding of the city services.
     pub service_policy: &'a CityServicePolicy,
+    /// Taxes and the rest of the city's fiscal settings.
     pub fiscal_policy: &'a CityFiscalPolicy,
+    /// Closed days of the city's budget, oldest first.
     pub budget_history: &'a VecDeque<DailyBudgetLedgerEntry>,
 }
 
-pub(crate) use scheduler::SavedScheduler;
+pub use scheduler::SavedScheduler;
 
 /// Fully hydrated simulation state after loading from disk.
-pub(crate) struct LoadedSimulation {
+pub struct LoadedSimulation {
     /// Saved presentation state, absent from older or simulation-only snapshots.
     pub camera: Option<SavedCameraState>,
+    /// Size, seed and terrain settings of the world.
     pub config: WorldConfig,
     /// Authored vegetation parameters.
     pub vegetation: VegetationConfig,
     /// Sparse player delta.
     pub vegetation_edits: VegetationEdits,
+    /// Game time.
     pub time: TimeSystem,
     /// Saved deterministic weather and cloud-drift state.
     pub weather: WeatherState,
@@ -139,12 +165,17 @@ pub(crate) struct LoadedSimulation {
     pub garbage: Option<garbage::SavedGarbage>,
     /// The service vehicles, as their owner wrote them.
     pub services: String,
+    /// Ground heights and the player's terrain edits.
     pub terrain: TerrainSystem,
+    /// Water bodies.
     pub water: WaterSystem,
+    /// Natural resources in the ground.
     pub resource_deposits: ResourceDepositSystem,
     /// The resolved biome map as saved, at revision 0.
     pub biome_map: BiomeMap,
+    /// Road nodes and edges.
     pub graph: RegionGraph,
+    /// Lanes and the routing data on them.
     pub transit_network: TransitNetwork,
     /// The built-in zoning-profile registry the loaded buildings were checked against.
     pub zone_profiles: Arc<ZoningProfileRegistry>,
@@ -152,26 +183,42 @@ pub(crate) struct LoadedSimulation {
     /// back in it. Its free parcels are cut once the buildings' land is told
     /// (`SimCore::apply_loaded_simulation`).
     pub parcels: ParcelBook,
+    /// Pollution grid.
     pub pollution: PollutionSystem,
+    /// Noise grid.
     pub noise: NoiseSystem,
+    /// Desirability grid.
     pub desirability: DesirabilitySystem,
+    /// Growth state of the three land uses.
     pub demand: DemandSystem,
+    /// New buildings chosen but not started.
     pub pending_demand_spawns: VecDeque<PendingDemandSpawnAction>,
     /// Timing wheel and counters (`SIM-02`).
     pub scheduler: SavedScheduler,
+    /// Buildings, with their occupants and stock.
     pub allocator: BuildingAllocator,
     /// The saved vacancy lists' order, restored once the loaded index is rebuilt with the live
     /// asset registry (`SIM-02`).
     pub vacancy_order: SavedVacancyOrder,
+    /// Households and their money.
     pub households: HouseholdSystem,
+    /// Shipments under way.
     pub logistics: ShipmentSystem,
+    /// Work state of the resource extractors.
     pub resource_extraction: ResourceExtractionSystem,
+    /// Fields and their crops.
     pub agriculture: AgricultureSystem,
+    /// Every agent.
     pub agents: AgentSystem,
+    /// Parking places and cars.
     pub parking: crate::simulation::parking::ParkingSystem,
+    /// The city's money.
     pub treasury: CityTreasury,
+    /// Funding of the city services.
     pub service_policy: CityServicePolicy,
+    /// Taxes and the rest of the city's fiscal settings.
     pub fiscal_policy: CityFiscalPolicy,
+    /// Closed days of the city's budget, oldest first.
     pub budget_history: VecDeque<DailyBudgetLedgerEntry>,
 }
 
@@ -355,11 +402,13 @@ fn load_budget_history(conn: &Connection) -> SaveLoadResult<VecDeque<DailyBudget
     Ok(history)
 }
 
+/// Why a save could not be written or read, as text for the player and the log.
 #[derive(Debug)]
-pub(crate) struct SaveLoadError(String);
+pub struct SaveLoadError(String);
 pub(crate) type SaveLoadResult<T> = Result<T, SaveLoadError>;
 
 impl SaveLoadError {
+    /// An error with its own text, for a value a save must not hold.
     pub fn custom(message: impl Into<String>) -> Self {
         Self(message.into())
     }
@@ -418,7 +467,7 @@ impl SnapshotMaps<'_> {
 }
 
 /// Entry point to save the live simulation state to a SQLite database.
-pub(crate) fn save_to_sqlite(path: &Path, view: SaveGameView<'_>) -> SaveLoadResult<()> {
+pub fn save_to_sqlite(path: &Path, view: SaveGameView<'_>) -> SaveLoadResult<()> {
     view.config.validate()?;
     view.parking.validate_custody(view.agents,view.households)?;
     validate_time_state(view.time, view.agents.sim_time)?;
@@ -600,8 +649,8 @@ fn write_snapshot(
 }
 
 /// Reads only a snapshot's road graph, without writing to the file, for routing benchmarks.
-#[cfg(test)]
-pub(crate) fn load_road_graph(path: &Path) -> SaveLoadResult<RegionGraph> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn load_road_graph(path: &Path) -> SaveLoadResult<RegionGraph> {
     let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     read_save_format(&conn).map_err(|refused| SaveLoadError::custom(refused.message))?;
     let mut graph = network::load_graph(&conn)?;
@@ -664,13 +713,13 @@ fn read_save_header(conn: &Connection) -> Result<WorldConfig, Refused> {
 /// decides it (`UI-16`): the format, then the aligned grid; an unreadable file is damaged.
 /// Opens the file read-only and reads two one-row tables: O(1) pages, whatever the city's size.
 /// Content damaged past the header is found only by the load.
-pub(crate) fn check_save(path: &Path) -> Result<(), Refused> {
+pub fn check_save(path: &Path) -> Result<(), Refused> {
     let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     read_save_header(&conn).map(drop)
 }
 
 /// Entry point to load a simulation state from a SQLite database.
-pub(crate) fn load_from_sqlite(
+pub fn load_from_sqlite(
     path: &Path,
     registry: &crate::assets::AssetRegistry,
 ) -> SaveLoadResult<LoadedSimulation> {

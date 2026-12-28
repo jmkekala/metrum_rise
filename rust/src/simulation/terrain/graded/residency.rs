@@ -36,7 +36,7 @@ pub struct PatchTilesScratch {
 }
 
 #[derive(Clone, Copy)]
-struct Candidate {
+pub struct Candidate {
     key: TileKey,
     rect: [f64; 4],
     base: (f64, f64),

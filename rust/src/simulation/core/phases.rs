@@ -12,21 +12,21 @@ use super::handles::Handle;
 use super::stable_hash64;
 
 /// Daily phases: one per slot of a game day at 16 slots per minute.
-pub(crate) const PHASES_PER_DAY: u32 = 24 * 60 * 16;
+pub const PHASES_PER_DAY: u32 = 24 * 60 * 16;
 /// Hourly phases: one per slot of a game hour.
-pub(crate) const PHASES_PER_HOUR: u32 = 60 * 16;
+pub const PHASES_PER_HOUR: u32 = 60 * 16;
 
 // Marks a handle slot that holds no bucket entry.
 const ABSENT: u32 = u32::MAX;
 
 /// Stable daily phase of `handle`.
-pub(crate) fn daily_phase<K>(handle: Handle<K>) -> u32 {
+pub fn daily_phase<K>(handle: Handle<K>) -> u32 {
     let key = (u64::from(handle.index()) << 32) | u64::from(handle.generation());
     (stable_hash64(key) % u64::from(PHASES_PER_DAY)) as u32
 }
 
 /// Live handles of one entity kind, bucketed by daily phase.
-pub(crate) struct PhaseBuckets<K> {
+pub struct PhaseBuckets<K> {
     buckets: Vec<Vec<Handle<K>>>,
     // Position of each handle slot's entry in its bucket.
     positions: Vec<u32>,
@@ -63,9 +63,10 @@ impl<K> Default for PhaseBuckets<K> {
 }
 
 // The readers below serve `EntityPhase` systems from `SIM-02-F`.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
 impl<K> PhaseBuckets<K> {
     /// Live handles.
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.len
     }
@@ -109,7 +110,7 @@ impl<K> PhaseBuckets<K> {
     }
 
     /// Handles whose daily phase is `phase`, in ascending handle order, written to `out`.
-    pub(crate) fn daily(&self, phase: u32, out: &mut Vec<Handle<K>>) {
+    pub fn daily(&self, phase: u32, out: &mut Vec<Handle<K>>) {
         out.clear();
         if let Some(bucket) = self.buckets.get(phase as usize) {
             out.extend_from_slice(bucket);
@@ -118,7 +119,7 @@ impl<K> PhaseBuckets<K> {
     }
 
     /// Handles whose hourly phase is `phase`, in ascending handle order, written to `out`.
-    pub(crate) fn hourly(&self, phase: u32, out: &mut Vec<Handle<K>>) {
+    pub fn hourly(&self, phase: u32, out: &mut Vec<Handle<K>>) {
         out.clear();
         if self.buckets.is_empty() {
             return;

@@ -7,7 +7,9 @@
 use i_overlay::core::{fill_rule::FillRule, overlay_rule::OverlayRule};
 use i_overlay::float::single::SingleFloatOverlay;
 
-pub(crate) fn clamp_translation(
+/// Limits the move `delta` so that the box `min` to `max` stays inside the lot of half size
+/// `half_lot`, axis by axis as [`clamp_interval`].
+pub fn clamp_translation(
     min: [f32; 2],
     max: [f32; 2],
     half_lot: [f32; 2],
@@ -22,7 +24,9 @@ pub(crate) fn clamp_translation(
     })
 }
 
-pub(crate) fn clamp_interval(value: f32, min: f32, max: f32) -> f32 {
+/// `value` clamped to `min..=max`, or the middle of the two when they are the wrong way round (a
+/// box larger than its lot).
+pub fn clamp_interval(value: f32, min: f32, max: f32) -> f32 {
     if min <= max {
         value.clamp(min, max)
     } else {
@@ -42,7 +46,7 @@ fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
 /// A Driveway's position on the lot edge facing `street` (an outward cardinal lot axis in
 /// `[x, z]`): `pos` moved onto that edge and along it, its centre kept `half_width` inside the
 /// edge's ends. The asset editor's driveway clamp; constant work.
-pub(crate) fn clamp_driveway_to_street_edge(
+pub fn clamp_driveway_to_street_edge(
     half_lot: [f32; 2],
     street: [f32; 2],
     half_width: f32,
@@ -89,7 +93,9 @@ pub(crate) fn intersection_area(a: &[[f32; 2]], b: &[[f32; 2]]) -> f64 {
     (twice * 0.5).abs()
 }
 
-pub(crate) fn is_valid(vertices: &[[f32; 2]]) -> bool {
+/// Whether the outline is a usable polygon: three or more finite corners, some area and no edge
+/// crossing another.
+pub fn is_valid(vertices: &[[f32; 2]]) -> bool {
     vertices.len() >= 3
         && vertices.iter().flatten().all(|value| value.is_finite())
         && signed_area(vertices).abs() > 0.001

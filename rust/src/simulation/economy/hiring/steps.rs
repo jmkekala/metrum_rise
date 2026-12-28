@@ -76,8 +76,8 @@ pub(super) struct CensusContext<'a, F> {
 
 /// Wall time spent in each step, in nanoseconds, summed over every census of the process;
 /// for the step-cost measurement only (`populated_city/census_churn.rs`).
-#[cfg(test)]
-pub(crate) static STEP_NANOS: [std::sync::atomic::AtomicU64; STEP_COUNT] =
+#[cfg(any(test, feature = "test-support"))]
+pub static STEP_NANOS: [std::sync::atomic::AtomicU64; STEP_COUNT] =
     [const { std::sync::atomic::AtomicU64::new(0) }; STEP_COUNT];
 
 /// Number of census steps, `Done` included.
@@ -86,7 +86,7 @@ pub(crate) const STEP_COUNT: usize = Step::Done as usize + 1;
 /// Work units a census used in each step, over all its closure passes (`SIM-02-K`); the next
 /// census's slices plan for them. [`Default`] is none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct StepWork([u64; STEP_COUNT]);
+pub struct StepWork([u64; STEP_COUNT]);
 
 impl Default for StepWork {
     fn default() -> Self {
@@ -95,8 +95,8 @@ impl Default for StepWork {
 }
 
 /// Step names in order, for the step-cost measurement.
-#[cfg(test)]
-pub(crate) const STEP_NAMES: [&str; STEP_COUNT] = [
+#[cfg(any(test, feature = "test-support"))]
+pub const STEP_NAMES: [&str; STEP_COUNT] = [
     "routes",
     "route_borders",
     "route_access",
@@ -455,7 +455,7 @@ impl Step {
 /// Where a census stands between slots: the next step, its cursor and what earlier steps pass
 /// on. [`Default`] is a census not yet started.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct CensusProgress {
+pub struct CensusProgress {
     step: Step,
     // Rows of the current step done: buildings, staffing slots or, for the market, chunks.
     cursor: usize,
@@ -670,7 +670,7 @@ impl JobFunding {
     where
         F: Fn(usize, u32, &EconomyProfileRuntime) -> u32 + Sync,
     {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _contract_phase = crate::debug::work::phases::enter("census");
         // The steps rewrite the funded rows (`SIM-02-K`).
         self.rows_generation = super::RowsGeneration::next();
@@ -687,14 +687,14 @@ impl JobFunding {
                 break;
             }
             let started = timing.then(std::time::Instant::now);
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             let measured = std::time::Instant::now();
             let step = progress.step;
             let used = self.census_step(ctx, logistics, progress, budget);
             if let Some(started) = started {
                 progress.times[step.timing_slot()] += started.elapsed().as_secs_f64() * 1000.0;
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             STEP_NANOS[step as usize].fetch_add(
                 measured.elapsed().as_nanos() as u64,
                 std::sync::atomic::Ordering::Relaxed,
@@ -1004,7 +1004,7 @@ impl JobFunding {
                     _ => unreachable!(),
                 }
                 if step == Step::Ceilings && progress.cursor >= buildings {
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "test-support"))]
                     {
                         self.closure_passes = 0;
                         self.propagation_rounds = 0;
@@ -1015,7 +1015,7 @@ impl JobFunding {
                 return used;
             }
             Step::PassStart => {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 {
                     self.closure_passes += 1;
                 }
@@ -1232,7 +1232,7 @@ impl JobFunding {
         logistics: &mut ShipmentSystem,
         progress: &mut CensusProgress,
     ) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.import_quote_replays = 0;
             self.household_detail = [0.0; 3];
@@ -1319,7 +1319,7 @@ impl JobFunding {
                 }
             }
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.market_rows = self
                 .market_dirty_chunks
@@ -1552,7 +1552,7 @@ impl JobFunding {
         progress: &mut CensusProgress,
     ) {
         let allocator = ctx.allocator;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let CensusContext {
             households,
             network,
@@ -1573,7 +1573,7 @@ impl JobFunding {
         ] = progress.setup;
         self.customer_units.resize(ports, -1.0);
         self.import_memo_units.resize(ports, 0.0);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.household_quotes.disabled {
             if progress.retained_customers {
                 self.customers.reset(
@@ -1624,9 +1624,9 @@ impl JobFunding {
         let catalog = ctx.catalog;
         let tuning = ctx.tuning;
         let minute_of_day = ctx.minute_of_day;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let profit_proof = !self.potential_customers.disabled;
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         let profit_proof = true;
         crate::thread_pools::install(|| {
             self.closure_ceilings[rows.clone()]
@@ -1680,9 +1680,9 @@ impl JobFunding {
         let fiscal = ctx.fiscal;
         let minute_of_day = ctx.minute_of_day;
         let utilities = utilities(catalog, tuning);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let import_replay_disabled = self.import_quote_replay_disabled;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let import_replays = std::sync::atomic::AtomicUsize::new(0);
         crate::thread_pools::install(|| {
             self.capacities[rows.clone()]
@@ -1774,15 +1774,15 @@ impl JobFunding {
                             && self.carrier_quotes[index].is_some()
                             && tuning.owa_export_price_multiplier > 0.0;
                         let memo_activity = self.closure_activity[index];
-                        #[cfg(test)]
+                        #[cfg(any(test, feature = "test-support"))]
                         let replay_enabled = !import_replay_disabled;
-                        #[cfg(not(test))]
+                        #[cfg(not(any(test, feature = "test-support")))]
                         let replay_enabled = true;
                         if replay_enabled
                             && memo.matches(self.closure_ceilings[index], memo_activity, &[], &[])
                         {
                             (*capacity, *activity, *headroom) = memo.result();
-                            #[cfg(test)]
+                            #[cfg(any(test, feature = "test-support"))]
                             import_replays.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             return;
                         }
@@ -1820,7 +1820,7 @@ impl JobFunding {
                     },
                 )
         });
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.import_quote_replays += import_replays.load(std::sync::atomic::Ordering::Relaxed);
         }
@@ -1850,9 +1850,9 @@ impl JobFunding {
             ..
         } = *ctx;
         let utilities = utilities(catalog, tuning);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let import_replay_disabled = self.import_quote_replay_disabled;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let timing = timing_category().enabled();
         let household_census =
             household_claims::Census::new(allocator, catalog, fiscal, network, graph);
@@ -1925,7 +1925,7 @@ impl JobFunding {
                 };
             }
             let units = &mut self.customer_units[ports.clone()];
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             let quote_start = timing.then(std::time::Instant::now);
             self.household_quotes.reserve(
                 index,
@@ -1935,7 +1935,7 @@ impl JobFunding {
                 units,
                 &household_census,
             );
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if let Some(start) = quote_start {
                 self.household_detail[0] += start.elapsed().as_secs_f64() * 1000.0;
             }
@@ -1961,9 +1961,9 @@ impl JobFunding {
             });
             let memo_activity = self.closure_activity[index];
             let memo_units = &self.import_memo_units[ports.clone()];
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             let replay_enabled = !import_replay_disabled;
-            #[cfg(not(test))]
+            #[cfg(not(any(test, feature = "test-support")))]
             let replay_enabled = true;
             if replay_enabled
                 && self.import_memos[index].matches(
@@ -1977,7 +1977,7 @@ impl JobFunding {
                 self.capacities[index] = capacity;
                 self.activities[index] = activity;
                 self.headroom[index] = headroom;
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 {
                     self.import_quote_replays += 1;
                 }
@@ -2015,7 +2015,7 @@ impl JobFunding {
                     )
                     .to_bits();
                 }
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 let staffing_start = timing.then(std::time::Instant::now);
                 operations += 1;
                 (self.capacities[index], self.activities[index]) = funded_private_operation(
@@ -2040,7 +2040,7 @@ impl JobFunding {
                             .and_then(|funding| funding.import_plans.get(index, catalog)),
                     }),
                 );
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 if let Some(start) = staffing_start {
                     self.household_detail[1] += start.elapsed().as_secs_f64() * 1000.0;
                 }
@@ -2053,11 +2053,11 @@ impl JobFunding {
                 );
             }
             let accepted = self.capacities[index] > 0;
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             let finish_start = timing.then(std::time::Instant::now);
             self.household_quotes
                 .finish(accepted, &mut self.customers, &household_census);
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if let Some(start) = finish_start {
                 self.household_detail[2] += start.elapsed().as_secs_f64() * 1000.0;
             }
@@ -2293,7 +2293,7 @@ impl JobFunding {
         let count = ctx.allocator.buildings.len();
         let minute_of_day = ctx.minute_of_day;
         log_funding_times(timing_category, count, minute_of_day, &progress.times);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             crate::debug_log!(
                 timing_category,

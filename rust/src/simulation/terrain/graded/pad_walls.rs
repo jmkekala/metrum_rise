@@ -429,7 +429,7 @@ pub(super) fn walled_marks_of<B, R: Fn(usize) -> bool>(
 /// The wall's top of the walled side of the tile of `inputs` passing within 1 cm of the world
 /// point `(x, z)` (the nearest), as the faces take it at their vertices. `None` where none
 /// passes. For the checks of the drawn bank between face vertices.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn true_top_at<B, R>(
     inputs: &PadInputs<'_, B, R>,
     scratch: &mut PadWallScratch,

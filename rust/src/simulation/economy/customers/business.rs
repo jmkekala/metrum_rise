@@ -723,7 +723,7 @@ impl BusinessBudgets {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 crate::exact_hash_fields! {
     Account { buyer, resource, units, goods, carrier, stock_exposure, batch, goods_multiplier,
         next_buyer, first_receipt }

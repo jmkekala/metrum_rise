@@ -58,7 +58,7 @@ pub(super) fn adjusted_unit_price(
 /// Identifies the current goods-price interval without invalidating quotes every minute.
 /// O(authored freight windows), no city scan or allocation; profiles with constant prices
 /// create no boundary. The same minute in another day has the same price interval.
-pub(crate) fn freight_price_phase(
+pub fn freight_price_phase(
     tuning: &crate::simulation::economy::definitions::RuntimeEconomyTuning,
     minute_of_day: u16,
 ) -> u16 {

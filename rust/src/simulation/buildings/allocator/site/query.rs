@@ -77,7 +77,7 @@ fn site_chunk_range(pos: Vector2, margin_m: f32) -> [i32; 4] {
 /// The allocator's point-in-footprint predicate ([`BuildingSiteClient::contains_point`]) on a
 /// footprint's corners: inside, or within `SITE_POINT_EPS_M` of a side. The graded terrain's
 /// `Pad` class reads it (`TERRAIN-07-C`), so the pad is the allocator's footprint exactly.
-pub(crate) fn site_footprint_contains(footprint: &[Vector2], pos: Vector2) -> bool {
+pub fn site_footprint_contains(footprint: &[Vector2], pos: Vector2) -> bool {
     point_in_polygon_slice(pos, footprint)
 }
 
@@ -145,8 +145,8 @@ impl BuildingAllocator {
     /// Whether any site's flat support pad meets `rect`. The pad is the graded terrain's `Pad`
     /// class, the part held at the support height; paving outside it follows the ground.
     /// O(candidate sites in the 64 m cells × footprint corners).
-    #[cfg(test)]
-    pub(crate) fn any_site_pad_in_bounds(&self, rect: [f64; 4]) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn any_site_pad_in_bounds(&self, rect: [f64; 4]) -> bool {
         let query = SiteRectQuery::new(rect, self.max_site_radius_m);
         let mut found = false;
         self.site_cells.visit(query.rect, |idx| {
@@ -160,14 +160,14 @@ impl BuildingAllocator {
     /// Whether any site's flat support pad holds `pos` (the graded terrain's `Pad` class at that
     /// point, [`site_footprint_contains`]). O(candidate sites in the 64 m cell × footprint
     /// corners).
-    #[cfg(test)]
-    pub(crate) fn any_site_pad_at(&self, pos: Vector2) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn any_site_pad_at(&self, pos: Vector2) -> bool {
         self.any_site_pad_at_where(pos, |_| true)
     }
 
     /// [`Self::any_site_pad_at`] among the buildings `keep` accepts (by index), which it asks only
     /// of sites whose pad holds `pos`. Same cost.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn any_site_pad_at_where(&self, pos: Vector2, keep: impl Fn(usize) -> bool) -> bool {
         let rect = [pos.x, pos.y, pos.x, pos.y].map(f64::from);
         let query = SiteRectQuery::new(rect, self.max_site_radius_m);
@@ -185,13 +185,13 @@ impl BuildingAllocator {
     /// ramp predicate), the ground the graded terrain draws from the site rather than the base
     /// and a terrain stroke keeps (`TERRAIN-74`). O(candidate sites in the 64 m cell x
     /// (footprint corners + rulings)).
-    pub(crate) fn any_site_hold_at(&self, pos: Vector2) -> bool {
+    pub fn any_site_hold_at(&self, pos: Vector2) -> bool {
         self.any_site_hold_at_where(pos, |_| true)
     }
 
     /// [`Self::any_site_hold_at`] among the buildings `keep` accepts (by index), which it asks
     /// only of sites holding `pos`. Same cost.
-    pub(crate) fn any_site_hold_at_where(
+    pub fn any_site_hold_at_where(
         &self,
         pos: Vector2,
         keep: impl Fn(usize) -> bool,
@@ -210,7 +210,7 @@ impl BuildingAllocator {
 
     /// Whether any site's held ground (its pad or a ramp, [`Self::any_site_hold_at`]) meets
     /// `rect`. O(candidate sites in the 64 m cells x (footprint corners + rulings)).
-    pub(crate) fn any_site_hold_in_bounds(&self, rect: [f64; 4]) -> bool {
+    pub fn any_site_hold_in_bounds(&self, rect: [f64; 4]) -> bool {
         let query = SiteRectQuery::new(rect, self.max_site_radius_m);
         let mut found = false;
         self.site_cells.visit(query.rect, |idx| {
@@ -231,7 +231,7 @@ impl BuildingAllocator {
 
     /// The support height of the site whose pad or paved surfaces hold `pos`, if any. When
     /// sites overlap, the lowest index wins so the answer does not depend on cell order.
-    pub(crate) fn site_support_height_at(&self, pos: Vector2) -> Option<f32> {
+    pub fn site_support_height_at(&self, pos: Vector2) -> Option<f32> {
         let rect = [pos.x, pos.y, pos.x, pos.y].map(f64::from);
         let query = SiteRectQuery::new(rect, self.max_site_radius_m);
         let mut best: Option<(usize, f32)> = None;
@@ -270,7 +270,7 @@ impl BuildingAllocator {
     /// read, so they can run off the simulation lock (`TERRAIN-07-D`, `TERRAIN-07-E`'s undo
     /// record); `None` while the site index is being rebuilt. `O(sites meeting each rectangle)`,
     /// each site copied once.
-    pub(crate) fn graded_site_snapshot(&self, rects: Vec<[f64; 4]>) -> Option<SiteSnapshot> {
+    pub fn graded_site_snapshot(&self, rects: Vec<[f64; 4]>) -> Option<SiteSnapshot> {
         if !self.building_site_query_index_ready() {
             return None;
         }
@@ -309,7 +309,7 @@ impl BuildingAllocator {
     /// [`Self::graded_site_snapshot`] filters by). For the vegetation queries run off the
     /// simulation lock (`RENDER-32-D`); `None` while the site index is being rebuilt.
     /// `O(sites in the rectangle's chunks)`, each copied site once.
-    pub(crate) fn site_snapshot_by_reach(&self, rect: [f64; 4]) -> Option<SiteSnapshot> {
+    pub fn site_snapshot_by_reach(&self, rect: [f64; 4]) -> Option<SiteSnapshot> {
         if !self.building_site_query_index_ready() {
             return None;
         }
@@ -419,13 +419,13 @@ impl SiteRectQuery {
 
 /// Ramps that stand in for some captured sites' own in a graded site query of the road tool's
 /// snapshots (`TERRAIN-78` round R2: a pose's ramps, [`super::ramp::PoseRamps`]), by lot centre.
-pub(crate) trait RampOverrides {
+pub trait RampOverrides {
     /// The ramps standing in for those of the captured site whose lot centre is `centre`.
     fn ramps_at(&self, centre: Vector2) -> Option<&SiteRamps>;
 }
 
 /// No captured site's ramps replaced: the published sites as captured.
-pub(crate) struct CapturedRamps;
+pub struct CapturedRamps;
 
 impl RampOverrides for CapturedRamps {
     #[inline]
@@ -436,7 +436,7 @@ impl RampOverrides for CapturedRamps {
 
 impl BuildingSiteTerrainSnapshot {
     /// The footprint and pad height of every captured site.
-    pub(crate) fn for_each_pad(&self, pad: &mut impl FnMut(&[Vector2], f32)) {
+    pub fn for_each_pad(&self, pad: &mut impl FnMut(&[Vector2], f32)) {
         for site in &self.sites {
             pad(&site.footprint_world, site.support_height_m);
         }
@@ -452,7 +452,7 @@ impl BuildingSiteTerrainSnapshot {
     /// bounds tested with them and no reach (the reach only prefilters, and a pose's ramp may
     /// reach past the captured radius). `O(captured sites of the snapshots + n log n)` for the
     /// `n` sites kept, `x log overrides` with overrides.
-    pub(crate) fn push_graded_sites(
+    pub fn push_graded_sites(
         snapshots: &[std::sync::Arc<BuildingSiteTerrainSnapshot>],
         rect: [f64; 4],
         overrides: &impl RampOverrides,
@@ -600,7 +600,9 @@ fn push_site_parts(
 }
 
 impl BuildingAllocator {
-    pub(crate) fn terrain_site_snapshot_for_world_bounds(
+    /// The sites a terrain build over these bounds needs, copied so that the build can run beside
+    /// the simulation. O(sites near the bounds).
+    pub fn terrain_site_snapshot_for_world_bounds(
         &self,
         min_x: f32,
         min_z: f32,
@@ -632,7 +634,9 @@ impl BuildingAllocator {
         }
     }
 
-    pub(crate) fn append_building_site_bounds_for_world_bounds(
+    /// Adds the bounds of every site that meets the rectangle to `out`, each as `[min x, min z, max
+    /// x, max z]`.
+    pub fn append_building_site_bounds_for_world_bounds(
         &self,
         min_x: f32,
         min_z: f32,
@@ -651,7 +655,8 @@ impl BuildingAllocator {
         );
     }
 
-    pub(crate) fn mark_building_site_terrain_bounds_dirty(
+    /// Marks the terrain within `margin_m` of `bounds` to be drawn again.
+    pub fn mark_building_site_terrain_bounds_dirty(
         &self,
         terrain: &mut TerrainSystem,
         bounds: (f32, f32, f32, f32),
@@ -670,7 +675,7 @@ impl BuildingAllocator {
 
 impl BuildingSiteTerrainSnapshot {
     /// Returns ordered paving regions from the captured local sites.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn paving_surfaces(&self) -> Vec<super::model::BuildingSiteSurfaceClient> {
         self.sites
             .iter()
@@ -688,7 +693,7 @@ fn overlaps(site: (f32, f32, f32, f32), query: (f32, f32, f32, f32)) -> bool {
 /// terrain query with the sites the allocator would give, so a bake from it equals the bake from
 /// the allocator bitwise, inputs included. A query inside none of the rectangles is a caller
 /// error (debug-asserted).
-pub(crate) struct SiteSnapshot {
+pub struct SiteSnapshot {
     rects: Vec<[f64; 4]>,
     max_site_radius_m: f32,
     sites: Vec<BuildingSiteClient>,
@@ -712,7 +717,7 @@ fn snapshot_bucket(pos: Vector2) -> (i32, i32) {
 
 impl SiteSnapshot {
     /// Built lots in this local snapshot, including the yard outside each pad.
-    pub(crate) fn grass_lots(&self) -> impl Iterator<Item = [Vector2; 4]> + '_ {
+    pub fn grass_lots(&self) -> impl Iterator<Item = [Vector2; 4]> + '_ {
         self.sites.iter().map(|site| site.lot_footprint_world)
     }
 
@@ -721,7 +726,7 @@ impl SiteSnapshot {
     /// round R2): a road commit's undo record bakes the tiles it replaced from the pre-commit
     /// roadbed, whose ramps its publication replaced. The site reach grows to cover the resolved
     /// ramps. `O(sites x pieces + near sites x resolve)`, off the simulation lock.
-    pub(crate) fn resolve_ramps_near(
+    pub fn resolve_ramps_near(
         &mut self,
         pieces: &[[f64; 4]],
         roadbed: &crate::simulation::network::roadbed::RoadbedSystem,
@@ -745,7 +750,7 @@ impl SiteSnapshot {
 
     /// [`BuildingAllocator::building_site_blocks_yard_plant`] at a point inside the snapshot's
     /// rectangles, from a snapshot taken by [`BuildingAllocator::site_snapshot_by_reach`].
-    pub(crate) fn blocks_yard_plant(&self, pos: Vector2) -> bool {
+    pub fn blocks_yard_plant(&self, pos: Vector2) -> bool {
         self.site_at(pos, |site| {
             site.contains_point(pos)
                 .then(|| site.blocks_yard_plant(pos))
@@ -755,14 +760,14 @@ impl SiteSnapshot {
 
     /// [`BuildingAllocator::in_yard_planting`] at a point inside the snapshot's rectangles,
     /// from a snapshot taken by [`BuildingAllocator::site_snapshot_by_reach`].
-    pub(crate) fn in_yard_planting(&self, pos: Vector2) -> bool {
+    pub fn in_yard_planting(&self, pos: Vector2) -> bool {
         self.site_at(pos, |site| site.contains_yard_planting(pos).then_some(()))
             .is_some()
     }
 
     /// [`BuildingAllocator::on_placed_lot`] at a point inside the snapshot's rectangles, from a
     /// snapshot taken by [`BuildingAllocator::site_snapshot_by_reach`].
-    pub(crate) fn on_placed_lot(&self, pos: Vector2) -> bool {
+    pub fn on_placed_lot(&self, pos: Vector2) -> bool {
         self.site_at(pos, |site| site.holds_placed_lot(pos).then_some(()))
             .is_some()
     }
@@ -867,7 +872,7 @@ impl BuildingSiteClient {
     }
 
     /// Whether `pos` lies inside one of the parts' plan boxes. O(boxes).
-    pub(crate) fn in_structure_box(&self, pos: Vector2) -> bool {
+    pub fn in_structure_box(&self, pos: Vector2) -> bool {
         self.walls
             .iter()
             .flat_map(|walls| walls.boxes())
@@ -876,17 +881,18 @@ impl BuildingSiteClient {
 
     /// The yard's walls placed in the world, where the paving's kerbs stop (`BUILD-06` F3): the
     /// parts' footprints uncut by passages, or their boxes where no part has one. O(1) each.
-    pub(crate) fn yard_walls(&self) -> impl Iterator<Item = &[Vector2]> + Clone {
+    pub fn yard_walls(&self) -> impl Iterator<Item = &[Vector2]> + Clone {
         self.walls.iter().flat_map(|walls| walls.yard())
     }
 
-    pub(crate) fn contains_point(&self, pos: Vector2) -> bool {
+    /// Whether the graded pad holds `pos`.
+    pub fn contains_point(&self, pos: Vector2) -> bool {
         point_in_polygon_slice(pos, &self.footprint_world)
     }
 
     /// Whether one of the site's ramps holds `pos` (`TERRAIN-78`, the graded terrain's
     /// predicate). O(rulings).
-    pub(crate) fn ramp_holds(&self, pos: Vector2) -> bool {
+    pub fn ramp_holds(&self, pos: Vector2) -> bool {
         let (x, z) = (f64::from(pos.x), f64::from(pos.y));
         self.ramps
             .iter()
@@ -898,7 +904,7 @@ impl BuildingSiteClient {
     /// parts' boxes, or, where a part has a footprint (`BUILD-06` F3), its solids and, inside the
     /// boxes, the strip [`PLANT_WALL_CLEARANCE_M`] round its outer wall, where its canopies,
     /// eaves, porches and steps stand. O(wall and paving points).
-    pub(crate) fn blocks_yard_plant(&self, pos: Vector2) -> bool {
+    pub fn blocks_yard_plant(&self, pos: Vector2) -> bool {
         let Some(walls) = self.walls.as_deref().filter(|walls| walls.boxes().next().is_some())
         else {
             return true;
@@ -921,7 +927,7 @@ impl BuildingSiteClient {
     }
 
     /// Whether the point lies in an authored planting polygon, using the site's edge tolerance.
-    pub(crate) fn contains_yard_planting(&self, pos: Vector2) -> bool {
+    pub fn contains_yard_planting(&self, pos: Vector2) -> bool {
         self.planting_world
             .iter()
             .any(|area| point_in_polygon_slice(pos, area))
@@ -932,7 +938,7 @@ impl BuildingSiteClient {
         self.placed && point_in_polygon_slice(pos, &self.lot_footprint_world)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn height_at(&self, pos: Vector2) -> Option<f32> {
         // Aprons are owned by the graded terrain, not an independent flat plane.
         self.contains_point(pos).then_some(self.support_height_m)
@@ -978,7 +984,7 @@ impl BuildingAllocator {
     /// readied alone ([`Self::prepare_site_query_chunks`], `ALLOC-05`), which is all a site
     /// query reads. Preview workers must defer unprepared inputs to normal allocator/terrain
     /// maintenance. O(1).
-    pub(crate) fn building_site_query_index_ready(&self) -> bool {
+    pub fn building_site_query_index_ready(&self) -> bool {
         self.building_sites.len() == self.buildings.len()
             && (self.buildings.is_empty() || self.site_chunks_ready())
     }
@@ -988,7 +994,7 @@ impl BuildingAllocator {
     /// the vacancy lists to building order, so a reader outside the simulation's order (a
     /// renderer, hover, pointer, overlay or inspector) readies only the site part instead
     /// ([`Self::prepare_site_query_chunks`], `ALLOC-05`).
-    pub(crate) fn prepare_building_site_query_index(&mut self, zone_cell_m: f32) {
+    pub fn prepare_building_site_query_index(&mut self, zone_cell_m: f32) {
         if self.building_sites.len() != self.buildings.len() {
             self.rebuild_building_site_clients(zone_cell_m);
         }
@@ -1002,19 +1008,19 @@ impl BuildingAllocator {
     /// rebuild also resets the vacancy lists to building order, which admission reads, so work
     /// that may run before the index's next reader (the census book's preparation for planning,
     /// `SIM-02-K`) waits until that reader has rebuilt it. O(1).
-    pub(crate) fn zone_index_needs_rebuild(&self) -> bool {
+    pub fn zone_index_needs_rebuild(&self) -> bool {
         self.dirty_index || (self.building_chunks.is_empty() && !self.buildings.is_empty())
     }
 
     /// Ground a site draws on: its lot and any paving run on past the lot line to the road.
-    pub(crate) fn site_dirty_bounds(&self, building_idx: usize) -> Option<(f32, f32, f32, f32)> {
+    pub fn site_dirty_bounds(&self, building_idx: usize) -> Option<(f32, f32, f32, f32)> {
         self.building_sites.get(building_idx).map(BuildingSiteClient::grading_bounds)
     }
 
     /// The site's side of a change for the graded terrain ([`SiteChange`]): its
     /// [`Self::site_dirty_bounds`] and support height now. Read before a change for the old
     /// site and after it for the new one.
-    pub(crate) fn site_change(&self, building_idx: usize) -> Option<SiteChange> {
+    pub fn site_change(&self, building_idx: usize) -> Option<SiteChange> {
         let bounds = self.site_dirty_bounds(building_idx)?;
         let site = &self.building_sites[building_idx];
         Some(SiteChange {
@@ -1027,7 +1033,7 @@ impl BuildingAllocator {
     /// Queues one site change's bounds in the terrain outbox. Boxes stay separate: a box
     /// merged over changes far apart would refresh every terrain patch between them
     /// (`SIM-02-K`). O(1) amortized.
-    pub(crate) fn accumulate_pending_site_dirty_bounds(
+    pub fn accumulate_pending_site_dirty_bounds(
         &mut self,
         bounds: Option<(f32, f32, f32, f32)>,
     ) {
@@ -1093,12 +1099,12 @@ impl BuildingAllocator {
 
     /// Takes the queued per-change site boxes, leaving the outbox empty; hand the storage back
     /// with [`Self::return_site_dirty_bounds_storage`] to keep its capacity.
-    pub(crate) fn take_pending_site_dirty_bounds(&mut self) -> Vec<(f32, f32, f32, f32)> {
+    pub fn take_pending_site_dirty_bounds(&mut self) -> Vec<(f32, f32, f32, f32)> {
         std::mem::take(&mut self.building_site_dirty_bounds)
     }
 
     /// Returns a drained outbox's storage when nothing was queued meanwhile. O(1).
-    pub(crate) fn return_site_dirty_bounds_storage(
+    pub fn return_site_dirty_bounds_storage(
         &mut self,
         mut storage: Vec<(f32, f32, f32, f32)>,
     ) {
@@ -1108,8 +1114,8 @@ impl BuildingAllocator {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn sample_building_site_height(&self, pos: Vector2) -> Option<f32> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn sample_building_site_height(&self, pos: Vector2) -> Option<f32> {
         self.site_at(pos, |site| site.height_at(pos))
     }
 
@@ -1117,7 +1123,7 @@ impl BuildingAllocator {
     /// building's own walls or on authored paving, so a yard's lawn takes hedges, shrubs and
     /// trees. Wild vegetation keeps the whole support clear through
     /// [`Self::sample_building_site_height`]. Same bounded chunk lookup.
-    pub(crate) fn building_site_blocks_yard_plant(&self, pos: Vector2) -> bool {
+    pub fn building_site_blocks_yard_plant(&self, pos: Vector2) -> bool {
         self.site_at(pos, |site| {
             site.contains_point(pos)
                 .then(|| site.blocks_yard_plant(pos))
@@ -1126,14 +1132,14 @@ impl BuildingAllocator {
     }
 
     /// Whether `pos` lies in a building's yard planting area. Same bounded chunk lookup.
-    pub(crate) fn in_yard_planting(&self, pos: Vector2) -> bool {
+    pub fn in_yard_planting(&self, pos: Vector2) -> bool {
         self.site_at(pos, |site| site.contains_yard_planting(pos).then_some(()))
             .is_some()
     }
 
     /// Whether `pos` lies on the lot of a building the player placed (`VEG-44`). Same bounded
     /// chunk lookup.
-    pub(crate) fn on_placed_lot(&self, pos: Vector2) -> bool {
+    pub fn on_placed_lot(&self, pos: Vector2) -> bool {
         self.site_at(pos, |site| site.holds_placed_lot(pos).then_some(()))
             .is_some()
     }
@@ -1187,8 +1193,8 @@ impl BuildingAllocator {
 
     /// The support height, yard-plant block and planting answers at `pos`, by `site_at` and by
     /// the unfiltered scan it replaced, for regressions that compare the two.
-    #[cfg(test)]
-    pub(crate) fn site_answers_both_ways(&self, pos: Vector2) -> [(Option<f32>, bool, bool); 2] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn site_answers_both_ways(&self, pos: Vector2) -> [(Option<f32>, bool, bool); 2] {
         let blocks = |site: &BuildingSiteClient| {
             site.contains_point(pos)
                 .then(|| site.blocks_yard_plant(pos))
@@ -1214,7 +1220,7 @@ impl BuildingAllocator {
     }
 
     // `site_at` before the lot-centre skip (`SIM-02-K`), unchanged.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn site_at_unfiltered<T>(
         &self,
         pos: Vector2,
@@ -1335,7 +1341,7 @@ impl BuildingAllocator {
     }
 
     /// Returns site indices whose chunk coverage may overlap the world bounds.
-    pub(crate) fn site_candidate_indices_for_bounds(
+    pub fn site_candidate_indices_for_bounds(
         &self,
         min_x: f32,
         min_z: f32,

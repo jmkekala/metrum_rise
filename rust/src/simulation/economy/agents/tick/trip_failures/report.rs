@@ -40,7 +40,7 @@ struct Folded {
 
 /// Flood-control state and the reused collection buffer. Never saved.
 #[derive(Default)]
-pub(crate) struct TripFailureLog {
+pub struct TripFailureLog {
     pub(in crate::simulation::economy::agents::tick) buffer: Vec<TripFailure>,
     minute: i64,
     // When each agent last failed this way: (render id, place, recovery) -> simulated seconds.
@@ -50,31 +50,31 @@ pub(crate) struct TripFailureLog {
     detailed: u32,
     folded: [Folded; CAUSES],
     /// Every line logged, for tests.
-    #[cfg(test)]
-    pub(crate) lines: Vec<String>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub lines: Vec<String>,
     /// Every failure's places, past the flood control, while a test's audit asks for them.
-    #[cfg(test)]
-    pub(crate) kept: Option<Vec<FailurePlaces>>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub kept: Option<Vec<FailurePlaces>>,
 }
 
 /// The nodes, roads and lanes one trip failure names, for a test's audit: its cause's and where
 /// the agent stood. `u32::MAX` and `usize::MAX` fill unused entries.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FailurePlaces {
+pub struct FailurePlaces {
     /// The cause's short name.
-    pub(crate) cause: &'static str,
+    pub cause: &'static str,
     /// The nodes the cause names.
-    pub(crate) nodes: [u32; 2],
+    pub nodes: [u32; 2],
     /// The roads the cause names.
-    pub(crate) edges: [usize; 2],
+    pub edges: [usize; 2],
     /// The lanes the cause names.
-    pub(crate) lanes: [usize; 2],
+    pub lanes: [usize; 2],
     /// The agent's node, road and lane at the failure.
-    pub(crate) agent: (u32, usize, usize),
+    pub agent: (u32, usize, usize),
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl FailurePlaces {
     fn of(failure: &TripFailure) -> Self {
         const NO_LANE: usize = usize::MAX;
@@ -129,7 +129,7 @@ impl FailurePlaces {
 impl TripFailureLog {
     fn emit(&mut self, line: String) {
         debug_log!("events", "{line}");
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.lines.push(line);
     }
 
@@ -198,7 +198,7 @@ impl AgentSystem {
         );
         // Stable: one agent's failures stay in the order its worker found them.
         failures.sort_by_key(|failure| failure.agent);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(kept) = &mut log.kept {
             kept.extend(failures.iter().map(FailurePlaces::of));
         }

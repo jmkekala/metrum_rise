@@ -14,39 +14,39 @@ use rusqlite::{Connection, Transaction, params};
 
 /// The timing wheel and its counters as saved.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct SavedScheduler {
+pub struct SavedScheduler {
     /// First slot the wheel has not popped.
-    pub(crate) next_slot: u64,
+    pub next_slot: u64,
     /// Next event insertion sequence.
-    pub(crate) next_event_seq: u64,
+    pub next_event_seq: u64,
     /// Next queued demand spawn id.
-    pub(crate) next_spawn_id: u64,
+    pub next_spawn_id: u64,
     /// Clock of building freight cooldowns (`ShipmentSystem::hour_ticks`).
-    pub(crate) logistics_hour_ticks: u32,
+    pub logistics_hour_ticks: u32,
     /// Next shipment id (`ShipmentSystem::next_shipment_id`): closed shipments leave the list,
     /// so the saved rows cannot recover it, and departures and drops follow ids (`SIM-02-J`).
-    pub(crate) logistics_next_shipment_id: u64,
+    pub logistics_next_shipment_id: u64,
     /// Freight departures placed per upcoming minute (`ShipmentSystem::departure_minutes`).
-    pub(crate) freight_departures: MinuteLeveler,
+    pub freight_departures: MinuteLeveler,
     /// Clock of job locks (`AgentSystem::settlement_days`).
-    pub(crate) agent_settlement_days: u32,
+    pub agent_settlement_days: u32,
     /// Rolling cost-weighted road length for daily upkeep (`SIM-02-G`, `ROAD-101`): last
     /// finished sweep in 2-lane-equivalent metres, current sweep in equivalent millimetres,
     /// edges frozen for it (saved as -1 before the first sweep) and the next edge, both edge ids
     /// (saved as they are since format 121, `SAVE-11`), and whether a sweep has finished.
-    pub(crate) road_upkeep: (f64, i64, Option<u64>, u64, bool),
+    pub road_upkeep: (f64, i64, Option<u64>, u64, bool),
     /// Rolling environment sweep (`SIM-02-H`) with edge indices, saved as they are (format 121,
     /// `SAVE-11`).
-    pub(crate) environment: EnvironmentSweep,
+    pub environment: EnvironmentSweep,
     /// Whether the freight route cache was valid for the saved topology
     /// ([`crate::simulation::economy::logistics::ShipmentSystem::route_cache_validity`],
     /// `SAVE-08`).
-    pub(crate) freight_route_validity: u8,
+    pub freight_route_validity: u8,
     /// Rolling demand snapshot (`SIM-02-I`); its buffers are encoded by the demand system.
-    pub(crate) demand_snapshot: SavedDemandSnapshot,
+    pub demand_snapshot: SavedDemandSnapshot,
     /// `(slot, seq, kind, a)` per pending event, in firing order; `kind` and `a` are owned by
     /// the simulation's event type.
-    pub(crate) events: Vec<(u64, u64, u16, u64)>,
+    pub events: Vec<(u64, u64, u16, u64)>,
 }
 
 pub(super) fn save(tx: &Transaction, scheduler: &SavedScheduler) -> SaveLoadResult<()> {

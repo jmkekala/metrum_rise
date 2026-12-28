@@ -2,22 +2,23 @@
 
 //! Placement-mode discovery and shared roadside building-site preparation and installation.
 
-pub(crate) mod feasibility;
-pub(crate) mod lot_verdicts;
-pub(crate) mod parcel_slot;
-pub(crate) use parcel_slot::{
-    KeptBlockScans, ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot,
-    generated_plot_stands, parcel_need,
+pub mod feasibility;
+pub mod lot_verdicts;
+pub mod parcel_slot;
+pub use parcel_slot::{
+    ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot, parcel_need,
 };
+pub(crate) use parcel_slot::{KeptBlockScans, generated_plot_stands};
 // Round G1b's painted grid town and placement, for the lifecycle tests of the core (round G3).
 // The checks of a building on a generated plot (rounds P13c and P13e2) and the docked shops'
 // junction tally (round P13e2), for the core's scenarios.
-#[cfg(test)]
-pub(crate) use parcel_slot::ScanCounts;
+#[cfg(any(test, feature = "test-support"))]
+pub use parcel_slot::ScanCounts;
 // The row houses' registry and checks (round P13r2), for the core's scenarios.
-pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
+pub use feasibility::BuildingSiteEnvironment;
+pub(crate) use feasibility::SiteFeasibilityCache;
 // What a plot offers a wanted rectangle, for the game tool's lot query (round NP1).
-pub(crate) use lot_verdicts::FitNumbers;
+pub use lot_verdicts::FitNumbers;
 
 use crate::assets::asset::{cemetery_rule, is_hearse_bay, landing_rule};
 use crate::simulation::economy::schools::school_rule;
@@ -60,7 +61,7 @@ const EXPLICIT_SERVICE_ROAD_OVERLAP_QUERY_PAD_M: f32 = 128.0;
 
 impl BuildingAllocator {
     /// Collects one preferred legal asset per lot, before economic reservations.
-    pub(crate) fn collect_demand_spawn_candidates_by_use(
+    pub fn collect_demand_spawn_candidates_by_use(
         &self,
         zone_cell_m: f32,
         profiles: &ZoningProfileRegistry,
@@ -85,7 +86,7 @@ impl BuildingAllocator {
 
     /// Reuses prepared profile assets for initial selection and later viable alternatives.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn collect_demand_spawn_candidates_from_assets(
+    pub fn collect_demand_spawn_candidates_from_assets(
         &self,
         zone_cell_m: f32,
         profiles: &ZoningProfileRegistry,
@@ -140,7 +141,7 @@ impl BuildingAllocator {
     }
 
     /// Prepares legal authored assets once per planning pass, shared by all lots.
-    pub(crate) fn collect_spawn_asset_candidates_by_profile(
+    pub fn collect_spawn_asset_candidates_by_profile(
         &self,
         profiles: &ZoningProfileRegistry,
         catalog: &RuntimeEconomyCatalog,
@@ -165,7 +166,7 @@ impl BuildingAllocator {
     /// `O(P + Σ_p A_p log A_p)` for P profiles, A_p being the registered assets of profile p's
     /// zone and density; each asset sits in one such bucket. Run when the registry is replaced,
     /// never per tick or per query.
-    pub(crate) fn stocked_zone_profiles(
+    pub fn stocked_zone_profiles(
         &self,
         profiles: &ZoningProfileRegistry,
         catalog: &RuntimeEconomyCatalog,
@@ -278,7 +279,7 @@ impl BuildingAllocator {
     /// Finds a legal alternative on the same lot after the preferred project is rejected.
     /// The caller checks current customers and workforce without reserving either here.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn select_demand_spawn_alternative(
+    pub fn select_demand_spawn_alternative(
         &self,
         preferred: &DemandSpawnAction,
         assets: &BTreeMap<u16, SpawnProfileAssetCandidates>,
@@ -413,7 +414,7 @@ impl BuildingAllocator {
     /// zoned land is taken); the support solve ignores those. The pose is kept and the first
     /// refusal named.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn preview_explicit_placement(
+    pub fn preview_explicit_placement(
         &self,
         kind: ExplicitPlacementKind,
         asset_id: &str,
@@ -482,7 +483,7 @@ impl BuildingAllocator {
     /// when the site is placed, and a removed neighbour only lifts a constraint). Every refusal
     /// comes before the caller takes the land; [`Self::place_explicit_site`] then cannot refuse.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare_explicit_placement(
+    pub fn prepare_explicit_placement(
         &self,
         kind: ExplicitPlacementKind,
         asset_id: &str,
@@ -506,7 +507,7 @@ impl BuildingAllocator {
 
     /// Places a prepared explicit building (after the caller took its land) and returns its
     /// index. Never refuses.
-    pub(crate) fn place_explicit_site(
+    pub fn place_explicit_site(
         &mut self,
         prepared: PreparedExplicitPlacement,
         catalog: &RuntimeEconomyCatalog,
@@ -991,7 +992,7 @@ impl BuildingAllocator {
     /// The explicit cell sites' lots for the road tool's land view (`ROAD-68-G` part 7), as
     /// this allocator holds them now.
     /// Call it with the site query index prepared. O(explicit sites).
-    pub(crate) fn explicit_site_snapshot(&self) -> ExplicitSiteSnapshot {
+    pub fn explicit_site_snapshot(&self) -> ExplicitSiteSnapshot {
         debug_assert!(self.building_site_query_index_ready());
         let sites = if self.has_explicit_cell_sites() {
             self.explicit_cell_sites
@@ -1025,7 +1026,7 @@ impl BuildingAllocator {
     /// Whether `snapshot` still holds this allocator's explicit cell sites: the same buildings,
     /// lots and largest lot radius. Call it with the site query index prepared. O(explicit
     /// sites), allocation-free.
-    pub(crate) fn explicit_site_snapshot_is_current(
+    pub fn explicit_site_snapshot_is_current(
         &self,
         snapshot: &ExplicitSiteSnapshot,
     ) -> bool {
@@ -1048,8 +1049,8 @@ impl BuildingAllocator {
 
     /// How many buildings an explicit-site query of `min`..`max` visits: the locality
     /// benchmark's witness that a placement's site test follows its neighbourhood.
-    #[cfg(test)]
-    pub(crate) fn explicit_site_candidate_count(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn explicit_site_candidate_count(
         &self,
         min: Vector2,
         max: Vector2,
@@ -1065,7 +1066,7 @@ impl BuildingAllocator {
     /// with the site query index prepared, else every site is a candidate. `test` must not
     /// depend on the order it is called in. O(sites in the chunks the bounds touch, widened by
     /// the largest lot), allocation-free with the index prepared.
-    pub(crate) fn first_explicit_site_lot(
+    pub fn first_explicit_site_lot(
         &self,
         min: Vector2,
         max: Vector2,
@@ -1285,7 +1286,7 @@ impl BuildingAllocator {
     /// (`prepare_site_support`), with its support footprint; `None` when no height is allowed.
     /// The plan-view checks are not repeated: a re-seat moves nothing in plan. Neighbours are
     /// not checked here ([`Self::support_height_fits_neighbours`]). O(one support solve).
-    pub(crate) fn reseated_support_height(
+    pub fn reseated_support_height(
         &self,
         building_idx: usize,
         zone_cell_m: f32,
@@ -1324,8 +1325,8 @@ impl BuildingAllocator {
 
     /// The street connection height placement prefers for building `building_idx` now: its
     /// primary driveway's road height, else its frontage's.
-    #[cfg(test)]
-    pub(crate) fn support_connection_height(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn support_connection_height(
         &self,
         building_idx: usize,
         zone_cell_m: f32,
@@ -1372,7 +1373,7 @@ impl BuildingAllocator {
         terrain: &TerrainSystem,
         read: &mut Option<NeighbourRead>,
     ) -> Result<(), DemandSpawnPlacementRejection> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.site_refused_at(placement.center_2d) {
             return Err(DemandSpawnPlacementRejection::WallsOnRoad);
         }
@@ -1836,7 +1837,10 @@ impl BuildingAllocator {
         )
     }
 
-    pub(crate) fn place_building_instance(
+    /// Writes a resolved placement as a building with its economy, site and entrance, and returns
+    /// its index. `applicant_seed` fixes the draw of its applicants; `None` takes the city's next
+    /// one.
+    pub fn place_building_instance(
         &mut self,
         placement: ResolvedPlacement,
         applicant_seed: Option<u64>,
@@ -2160,7 +2164,7 @@ struct DrivewayConnectionCandidate {
 
 /// The two kinds of explicit placement (`ZONE-11`): which tool's asset checks apply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ExplicitPlacementKind {
+pub enum ExplicitPlacementKind {
     /// A city service building (the Services tool).
     Service,
     /// A farm or mine (the Industry tool).
@@ -2169,26 +2173,26 @@ pub(crate) enum ExplicitPlacementKind {
 
 /// An explicit building validated by
 /// [`BuildingAllocator::prepare_explicit_placement`], waiting for its land to be taken.
-pub(crate) struct PreparedExplicitPlacement(ResolvedPlacement);
+pub struct PreparedExplicitPlacement(ResolvedPlacement);
 
 /// World-space preview of one explicit service building footprint.
-pub(crate) struct ExplicitServicePlacementPreview {
+pub struct ExplicitServicePlacementPreview {
     /// Ground-plane footprint corners in metres, ordered around the lot perimeter.
-    pub(crate) corners: [Vector2; 4],
+    pub corners: [Vector2; 4],
     /// World-space centre of the snapped candidate footprint.
-    pub(crate) center_2d: Vector2,
+    pub center_2d: Vector2,
     /// Flat support height selected for the building site in rendered metres.
-    pub(crate) support_height_m: f32,
+    pub support_height_m: f32,
     /// Unit vector pointing from the candidate frontage toward the road.
-    pub(crate) facing_dir: Vector2,
+    pub facing_dir: Vector2,
     /// Road edge the lot fronts.
     pub(crate) edge_idx: usize,
     /// Side of that edge the lot stands on, -1 or 1.
     pub(crate) side: i8,
     /// True when the preview can be committed without changing its current placement.
-    pub(crate) valid: bool,
+    pub valid: bool,
     /// Rejection reason for snapable previews that cannot be committed.
-    pub(crate) rejection: Option<ExplicitServicePlacementRejection>,
+    pub rejection: Option<ExplicitServicePlacementRejection>,
 }
 
 fn expected_utility_service_for_class(service_class: &str) -> Option<&'static str> {
@@ -2330,9 +2334,11 @@ struct AssetPlacementParams {
     retired_corner_side: bool,
 }
 
-pub(crate) struct SpawnAssetCandidate {
+/// One asset a zoning profile may build, prepared for the fit test of many lots.
+pub struct SpawnAssetCandidate {
     family_key: String,
-    pub(crate) qualified_id: String,
+    /// The asset as `pack:asset`.
+    pub qualified_id: String,
     params: AssetPlacementParams,
     // Economy profile runtime id; 0 without one.
     economy_profile: u16,
@@ -2342,8 +2348,9 @@ pub(crate) struct SpawnAssetCandidate {
 }
 
 /// Prepared placement parameters shared by all candidate lots of one zoning profile.
-pub(crate) struct SpawnProfileAssetCandidates {
-    pub(crate) candidates: Vec<SpawnAssetCandidate>,
+pub struct SpawnProfileAssetCandidates {
+    /// The profile's assets, in the order they are tried.
+    pub candidates: Vec<SpawnAssetCandidate>,
 }
 
 impl SpawnProfileAssetCandidates {
@@ -2355,7 +2362,9 @@ impl SpawnProfileAssetCandidates {
     }
 }
 
-pub(crate) struct ResolvedPlacement {
+/// A placement whose asset, land, street and pose are all decided: what the allocator writes
+/// without a further test.
+pub struct ResolvedPlacement {
     replaced_building: Option<usize>,
     // Redevelopment generation of the claimed parcel, carried so the placed building and the
     // asset selection that chose it agree on one value.
@@ -2364,7 +2373,8 @@ pub(crate) struct ResolvedPlacement {
     zone_profile_runtime_id: u16,
     zone_type: ZoneType,
     initial_level: u8,
-    pub(crate) parcel_id: LandId,
+    /// The land the building takes.
+    pub parcel_id: LandId,
     edge_idx: usize,
     side: i8,
     cell_x: usize,
@@ -2379,8 +2389,8 @@ pub(crate) struct ResolvedPlacement {
     side_offset_m: f32,
     // See `Building::front_gap_m`; measured with the site support, before commit.
     front_gap_m: [f32; 3],
-    // See `Building::plot_choice`: a building on a generated plot.
-    pub(crate) plot_choice: Option<crate::simulation::parcels::plot::PlotChoice>,
+    /// See `Building::plot_choice`: a building on a generated plot.
+    pub plot_choice: Option<crate::simulation::parcels::plot::PlotChoice>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -2414,7 +2424,7 @@ impl DemandSpawnCandidateSortKey {
 }
 
 #[derive(Default)]
-#[cfg_attr(test, derive(Debug, PartialEq))]
+#[cfg_attr(any(test, feature = "test-support"), derive(Debug, PartialEq))]
 struct DemandSpawnCandidateSortBuckets {
     availability: [SpawnSiteAvailability; 3],
     // The free land the parcel scan read (round G2): the keys its site solves may be cached
@@ -2479,11 +2489,11 @@ fn sort_demand_spawn_candidates(
     candidates.sort_unstable_by_key(|left| left.0);
 }
 
-// The tuple an asset is preferred by on a lot or a parcel, least first (round G2 shares it): the
-// commercial priority, the store rank, an ordinary asset after one declaring a retired corner side
-// (`AssetEntry::retired_corner_side`), then the stable hashes of the land, its generation and the
-// asset's family and id. `O(1)`, no allocation.
-pub(crate) fn spawn_selection_key(
+/// The tuple an asset is preferred by on a lot or a parcel, least first (round G2 shares it): the
+/// commercial priority, the store rank, an ordinary asset after one declaring a retired corner side
+/// (`AssetEntry::retired_corner_side`), then the stable hashes of the land, its generation and the
+/// asset's family and id. `O(1)`, no allocation.
+pub fn spawn_selection_key(
     priority: usize,
     candidate: &SpawnAssetCandidate,
     profile: u16,
@@ -2536,7 +2546,7 @@ struct ExplicitSite {
 /// It visits the sites of the chunks the allocator's own candidate query visits, with the same
 /// bounds and overlap tests, so its answers are the allocator's.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct ExplicitSiteSnapshot {
+pub struct ExplicitSiteSnapshot {
     // Empty when the allocator held no explicit site; in building order.
     sites: Vec<ExplicitSite>,
     // Each building chunk's sites, as positions in `sites`, ascending.
@@ -2549,7 +2559,7 @@ impl ExplicitSiteSnapshot {
     /// lowest-index site other than `ignore` of the candidate chunks whose lot bounds meet
     /// `min`..`max` and whose lot passes `test`. O(sites in the chunks the bounds touch, widened
     /// by the largest lot).
-    pub(crate) fn first_lot(
+    pub fn first_lot(
         &self,
         min: Vector2,
         max: Vector2,

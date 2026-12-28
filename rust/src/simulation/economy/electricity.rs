@@ -15,13 +15,13 @@ pub struct ElectricityUsage {
 
 impl ElectricityUsage {
     /// Accumulates one interval without deriving physical demand from payments.
-    pub(crate) fn record(&mut self, kwh: f32, local_fraction: f32) {
+    pub fn record(&mut self, kwh: f32, local_fraction: f32) {
         self.consumed_kwh += kwh;
         self.local_kwh += kwh * local_fraction;
     }
 
     /// Charges local and imported energy at their respective tariffs.
-    pub(crate) fn bill(self, local_price: f32, import_multiplier: f32) -> ElectricityBill {
+    pub fn bill(self, local_price: f32, import_multiplier: f32) -> ElectricityBill {
         ElectricityBill {
             local: self.local_kwh * local_price,
             imported: (self.consumed_kwh - self.local_kwh).max(0.0)
@@ -42,7 +42,7 @@ pub struct BuildingElectricityUsage {
 
 /// Electricity charges and unpaid balances, retaining the local/OWA recipient split.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
-pub(crate) struct ElectricityBill {
+pub struct ElectricityBill {
     /// Currency owed to the local utility operator.
     pub local: f32,
     /// Currency owed to OWA for delivered imports.
@@ -51,7 +51,7 @@ pub(crate) struct ElectricityBill {
 
 impl ElectricityBill {
     /// Total currency owed, independent of current cash.
-    pub(crate) fn total(self) -> f32 {
+    pub fn total(self) -> f32 {
         self.local + self.imported
     }
 

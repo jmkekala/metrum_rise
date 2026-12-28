@@ -17,23 +17,23 @@ use godot::prelude::{Vector2, Vector3};
 use rayon::prelude::*;
 
 /// The side of the cells the forest is counted in, metres: the default canopy grid's.
-pub(crate) const FOREST_CELL_M: f32 = 16.0;
+pub const FOREST_CELL_M: f32 = 16.0;
 /// How far a forwarder carries logs to a road: the greatest distance from a compartment's centre
 /// to the centre line of a road vehicles drive.
 pub(crate) const FORWARDING_REACH_M: f32 = 400.0;
 
 /// What a forest area's survey reads of the world.
 #[derive(Clone, Copy)]
-pub(crate) struct ForestGround<'a> {
+pub struct ForestGround<'a> {
     /// Where the stands are.
-    pub(crate) vegetation: &'a VegetationGenerator,
+    pub vegetation: &'a VegetationGenerator,
     /// Lakes and ponds, on which no forest is counted.
-    pub(crate) water: &'a WaterSystem,
+    pub water: &'a WaterSystem,
     /// The roads the logs are carried to.
-    pub(crate) graph: &'a RegionGraph,
+    pub graph: &'a RegionGraph,
     /// Roads that count beside the graph's: none, or those an offer would build
     /// ([`super::spurs`]). `None` asks for no road at all.
-    pub(crate) laid: Option<&'a [Spur]>,
+    pub laid: Option<&'a [Spur]>,
 }
 
 impl ForestGround<'_> {
@@ -66,7 +66,7 @@ impl ForestGround<'_> {
     /// bounds * (vertices + log edges + the points of the edges near each)), over the Rayon pool;
     /// the first edge in reach ends a compartment's search, and only one out of reach is asked for
     /// its forest.
-    pub(crate) fn hectares_out_of_reach(&self, footprint: &PolygonFootprint) -> f32 {
+    pub fn hectares_out_of_reach(&self, footprint: &PolygonFootprint) -> f32 {
         if self.laid.is_none() {
             return 0.0;
         }
@@ -116,7 +116,7 @@ impl ForestGround<'_> {
 }
 
 /// Whether the forest's stands grow at a world point, on dry land.
-pub(crate) fn forest_stands_at(
+pub fn forest_stands_at(
     vegetation: &VegetationGenerator,
     water: &WaterSystem,
     at: Vector2,

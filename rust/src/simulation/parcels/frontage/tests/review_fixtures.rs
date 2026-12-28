@@ -5,7 +5,9 @@
 use crate::simulation::parcels::blocks::{APRON_DEPTH_MM, BlockLand, RoadBlock, claim_shapes};
 use crate::simulation::parcels::blocks::overlay::difference;
 use crate::simulation::parcels::check::frontage_flags;
-use crate::simulation::parcels::frontage::cut::{CutPart, FrontageCut, cut_block};
+use crate::simulation::parcels::frontage::cut::{CutPart, FrontageCut};
+#[cfg(test)]
+use crate::simulation::parcels::frontage::cut::cut_block;
 use crate::simulation::parcels::frontage::leftover::unparcelled;
 use crate::simulation::parcels::frontage::lines::LineValue;
 use crate::simulation::parcels::frontage::matching::{BlockZoning, Zoned};
@@ -17,15 +19,15 @@ use serde_json::Value;
 
 /// One zoned block of the fixture: the block, its zoning, and its free parcels' keys and
 /// vertex counts as the save's book held them, in the book's order.
-pub(crate) struct TownBlock {
-    pub(crate) block: RoadBlock,
-    pub(crate) zoning: BlockZoning,
-    pub(crate) keys: Vec<u64>,
+pub struct TownBlock {
+    pub block: RoadBlock,
+    pub zoning: BlockZoning,
+    pub keys: Vec<u64>,
 }
 
 /// The town of 2026-12-09: its ten zoned blocks in the book's order (ascending key), so the
 /// free parcels numbered from 0 in that order are the numbers of the player's drawing.
-pub(crate) fn town() -> Vec<TownBlock> {
+pub fn town() -> Vec<TownBlock> {
     let text = include_str!("review/town_2026_12_09.json");
     let v: Value = serde_json::from_str(text).unwrap();
     let point = |p: &Value| [p[0].as_i64().unwrap(), p[1].as_i64().unwrap()];
@@ -88,6 +90,7 @@ pub(crate) fn town() -> Vec<TownBlock> {
         .collect()
 }
 
+#[cfg(test)]
 /// The cut of the town's block `key`, with the fixture's block and zoning.
 pub(super) fn town_cut(key: u64) -> (TownBlock, FrontageCut) {
     let t = town()
@@ -120,7 +123,7 @@ pub(super) fn town_cut(key: u64) -> (TownBlock, FrontageCut) {
 /// of zoned curb and 50 m2), `enclosed` (on no edge of the outline, 50 m2 or more), each with
 /// its summed area in m2.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Measures {
+pub struct Measures {
     pub(super) parcels: [u64; 2],
     pub(super) spikes: [u64; 2],
     pub(super) behind: [u64; 2],
@@ -133,12 +136,12 @@ pub(crate) struct Measures {
     pub(super) enclosed: (u64, f64),
     // round B: every piece wider than the rounding with any zoned curb on its boundary, by
     // count and m2 (land in no parcel beside a zoned street, slivers and small pieces too)
-    pub(crate) beside_zoned: (u64, f64),
+    pub beside_zoned: (u64, f64),
     pub(super) failed: u64,
 }
 
 impl Measures {
-    pub(crate) fn add(&mut self, o: &Measures) {
+    pub fn add(&mut self, o: &Measures) {
         for k in 0..2 {
             self.parcels[k] += o.parcels[k];
             self.spikes[k] += o.spikes[k];
@@ -159,7 +162,7 @@ impl Measures {
         self.failed += o.failed;
     }
 
-    pub(crate) fn line(&self) -> String {
+    pub fn line(&self) -> String {
         format!(
             "parcels strips {} box {} | spikes {}/{} | behind {}/{} | slanted rear {} | slanted side {}/{} | oversized {}/{} | unparcelled: rounding {}, slivers {} ({:.0} m2), zoned unused {} ({:.0} m2), enclosed {} ({:.0} m2) | unmeasured {} | beside zoned curb {} ({:.0} m2)",
             self.parcels[0],
@@ -269,7 +272,7 @@ pub(super) fn slanted_side_edge(p: &[Point], flags: &[bool]) -> Option<(usize, u
 }
 
 /// The measures of one block's cut (see [`Measures`]).
-pub(crate) fn measure(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut) -> Measures {
+pub fn measure(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut) -> Measures {
     let mut out = Measures::default();
     let mut flags = Vec::new();
     for (index, parcel) in cut.parcels[..cut.free as usize].iter().enumerate() {
@@ -374,7 +377,7 @@ pub(crate) fn measure(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut
 }
 
 // World metres of a block point, for the probes' lines.
-pub(crate) fn m(block: &RoadBlock, p: Point) -> String {
+pub fn m(block: &RoadBlock, p: Point) -> String {
     format!(
         "({:.1}, {:.1})",
         (p[0] + block.origin[0]) as f64 / 1000.0,
@@ -383,7 +386,7 @@ pub(crate) fn m(block: &RoadBlock, p: Point) -> String {
 }
 
 /// The box split's leaf that became free parcel `index` of `cut`: its part, the node's key.
-pub(crate) fn leaf_of(cut: &FrontageCut, index: usize) -> (&CutPart, u64) {
+pub fn leaf_of(cut: &FrontageCut, index: usize) -> (&CutPart, u64) {
     let part = cut
         .parts
         .iter()
@@ -445,7 +448,7 @@ fn twice_area_beyond(polygon: &[Point], outline: &[Point], kinds: &[EdgeKind], d
 ///
 /// `oversized` counts those over twice the grain (held whole: no cut of theirs passed).
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Causes {
+pub struct Causes {
     pub(super) beyond: u64,
     pub(super) other_cut: u64,
     pub(super) corner: u64,
@@ -454,7 +457,7 @@ pub(crate) struct Causes {
 }
 
 impl Causes {
-    pub(crate) fn add(&mut self, o: &Causes) {
+    pub fn add(&mut self, o: &Causes) {
         self.beyond += o.beyond;
         self.other_cut += o.other_cut;
         self.corner += o.corner;
@@ -462,7 +465,7 @@ impl Causes {
         self.oversized += o.oversized;
     }
 
-    pub(crate) fn line(&self) -> String {
+    pub fn line(&self) -> String {
         format!(
             "behind {} | beyond every street {} | another cut's leftover {} | corner {} | arm {} | of them oversized {}",
             self.beyond + self.other_cut + self.corner + self.arm,
@@ -495,7 +498,7 @@ fn fronts_round_a_corner(p: &[Point], front: &[bool]) -> bool {
 /// The causes of the box-split parcels of `cut` that lie behind their reach (see [`Causes`]),
 /// with a line for each through `each` (its index in the cut, the cause, its share behind in
 /// percent, its area in m2).
-pub(crate) fn causes(
+pub fn causes(
     block: &RoadBlock,
     cut: &FrontageCut,
     mut each: impl FnMut(usize, &str, i128, i128),
@@ -540,6 +543,7 @@ pub(crate) fn causes(
     out
 }
 
+#[cfg(test)]
 // The block point of the world point (`x`, `z`) in metres.
 pub(crate) fn at(block: &RoadBlock, x: f64, z: f64) -> Point {
     [

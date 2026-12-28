@@ -30,7 +30,7 @@ const ROAD_PROFILE_MAX_GRADE_CHANGE_PER_M: f32 = 0.018;
 /// bridge, the least clearance across its section where a draft's grade line spans as a bridge
 /// (`ROAD-143`), and how deep below the ground it must reach to be a tunnel or cut run
 /// (`ROAD-112` round H), metres.
-pub(crate) const PREVIEW_CLEARANCE_M: f32 = 1.0;
+pub const PREVIEW_CLEARANCE_M: f32 = 1.0;
 // The solve's design grade, which it relaxes span by span towards the ground's slope, up to the
 // hard maximum (`ROAD-68` open question 37).
 pub(super) const ROAD_PROFILE_MAX_GRADE: f32 = ROAD_GRADE_WARNING;
@@ -41,7 +41,7 @@ pub(super) const ROAD_PROFILE_MAX_GRADE: f32 = ROAD_GRADE_WARNING;
 /// segmentation (`nodes/sim/road_tool/height.rs`); a stroke drawn without one is `FollowGround`, or
 /// `Tunnel` with the tunnel intent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) enum RoadProfile {
+pub enum RoadProfile {
     /// Today's solve: the ends and met carriageways pin, the rest is the smoothed profile within
     /// the source band of the ground; the authored heights decide only the class, a bridge when
     /// an end stands more than [`PREVIEW_CLEARANCE_M`] above its support and none that far below
@@ -67,14 +67,14 @@ pub(crate) enum RoadProfile {
 impl RoadProfile {
     /// The profile of a stroke drawn with the retired tunnel toggle (`ROAD-61`; tests still name
     /// strokes by it): `Tunnel` or `FollowGround`.
-    #[cfg(test)]
-    pub(crate) fn from_tunnel(tunnel: bool) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn from_tunnel(tunnel: bool) -> Self {
         if tunnel { Self::Tunnel } else { Self::FollowGround }
     }
 
     /// The profile's code in the refusal report's replay record and the bridge: 0 follow ground,
     /// 1 held ground, 2 bridge, 3 tunnel.
-    pub(crate) fn code(self) -> i32 {
+    pub fn code(self) -> i32 {
         match self {
             Self::FollowGround => 0,
             Self::HeldGround => 1,
@@ -84,7 +84,7 @@ impl RoadProfile {
     }
 
     /// The profile of a [`Self::code`]; `None` out of range.
-    pub(crate) fn from_code(code: i32) -> Option<Self> {
+    pub fn from_code(code: i32) -> Option<Self> {
         Some(match code {
             0 => Self::FollowGround,
             1 => Self::HeldGround,
@@ -97,17 +97,17 @@ impl RoadProfile {
 
 /// Solved road-tool geometry plus optional profile edits to an existing terminal edge.
 #[derive(Clone, Debug)]
-pub(crate) struct PreparedRoadInput {
+pub struct PreparedRoadInput {
     /// Physical geometry for the new edge that will be previewed or committed.
-    pub(crate) points: Vec<Vector3>,
+    pub points: Vec<Vector3>,
     /// Road class inferred from the input heights.
-    pub(crate) class: EdgeClass,
+    pub class: EdgeClass,
     /// True when endpoint proximity to existing graph nodes is treated as an authored snap.
     pub(crate) endpoint_snap_enabled: bool,
     /// The road tool's tunnel intent (`ROAD-61`): the authored profile is kept on the tunnel
     /// lattice and the validation graph splits the stroke at its portals
     /// ([`super::tunnel`]). False for every stroke drawn without the toggle.
-    pub(crate) tunnel: bool,
+    pub tunnel: bool,
     /// The stroke was drawn with [`RoadProfile::Bridge`] (a draft's span, `ROAD-143`): its
     /// validation is the ground-transition rule over all its points, not the mid-point
     /// clearance an inferred bridge needs, since a merged gap or a wet margin may hold its middle
@@ -121,12 +121,12 @@ pub(crate) struct PreparedRoadInput {
     /// The ends, start then end, that stand above the ground (`ROAD-99`): a bridge's ends the
     /// class inference found above their support, which join no road mid-span. A standard
     /// stroke has none; a tunnel stroke's approach ends follow from its bore.
-    pub(crate) elevated_ends: [bool; 2],
+    pub elevated_ends: [bool; 2],
     /// The structure span each end, start then end, is snapped onto (`ROAD-99` follow-up B1,
     /// [`super::bridge::snapped_structure_span`]), in the committed graph's edge ids: a bridge's
     /// span is split there and the end joins it at a junction on the deck; a tunnel's is refused
     /// (`tunnel_join`). `None` for an end at a node or on no structure's level.
-    pub(crate) joined_spans: [Option<usize>; 2],
+    pub joined_spans: [Option<usize>; 2],
     /// The live nodes a plan joined the ends to, start then end (`ROAD-118` rounds JS3, JS5a,
     /// [`super::built_stroke`]): the built ends stand on them whatever the snap. The preparers
     /// leave `None`.
@@ -139,13 +139,13 @@ pub(crate) struct PreparedRoadInput {
     /// The stroke's median (`ROAD-80`), which its edge carries and its corridor checks widen
     /// by. Preparation never reads it: the preparers leave it `None` and
     /// [`super::plan_road_edit`] and the road tool's checks set the tool's.
-    pub(crate) median: Option<RoadMedian>,
+    pub median: Option<RoadMedian>,
     /// The stroke's kerbside parking (`PARK-05`), set like `median`.
-    pub(crate) parking: crate::simulation::network::graph::RoadParking,
+    pub parking: crate::simulation::network::graph::RoadParking,
     /// The stroke's road-type attributes (`ROAD-101`: speed, sidewalks, zoning), which its edge
     /// and every piece a crossing splits it into carry. Set beside the median, never read by
     /// preparation; the preparers leave the default.
-    pub(crate) attributes: RoadAttributes,
+    pub attributes: RoadAttributes,
 }
 
 // A stroke's prepared points, its inferred class, the grade a refused standard solve was forced
@@ -157,7 +157,7 @@ impl PreparedRoadInput {
     /// bridge as a structure joining roads mid-span at the ends its class inference found at
     /// its support, a tunnel stroke with its `bore` (knot indices) a structure between ground
     /// approaches.
-    pub(crate) fn grade(&self, bore: Option<[usize; 2]>) -> StrokeGrade {
+    pub fn grade(&self, bore: Option<[usize; 2]>) -> StrokeGrade {
         match (bore, self.class) {
             (Some(bore), _) => StrokeGrade::tunnel(self.points.len(), bore),
             (None, EdgeClass::Bridge) => {
@@ -343,7 +343,7 @@ fn snap_road_endpoints_to_structure_spans(
 /// (`ROAD-61`). A `level` road (a stroke with no car lane, or a gravel one, `ROAD-148`) lies on
 /// the ground where it takes its height from the ground; a kerbed road lies [`ground_seat_m`]
 /// below it (`TERRAIN-77`).
-pub(crate) fn prepare_road_input_for_tool(
+pub fn prepare_road_input_for_tool(
     raw_points: &[Vector3],
     terrain: &TerrainSystem,
     graph: &RegionGraph,

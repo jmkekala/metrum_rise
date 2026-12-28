@@ -31,7 +31,7 @@ pub enum BinKind {
 
 impl BinKind {
     /// Whether a push this strong knocks the bin over.
-    pub(crate) fn tips(self, push: Vector2) -> bool {
+    pub fn tips(self, push: Vector2) -> bool {
         let threshold = if self.is_big() { 8.0 } else { 4.0 };
         self != Self::Shed && push.is_finite() && push.length_squared() >= threshold * threshold
     }
@@ -291,7 +291,9 @@ fn find_place(
         .map(|(_, at, front)| (at, front))
 }
 
-pub(crate) fn corners(at: Vector2, front: Vector2, size: Vector2) -> [Vector2; 4] {
+/// The corners, in order round it, of a box of `size` (width, depth) at `at` whose front faces
+/// `front`.
+pub fn corners(at: Vector2, front: Vector2, size: Vector2) -> [Vector2; 4] {
     let (x, z) = (right_of(front) * (size.x * 0.5), front * (size.y * 0.5));
     [at - x - z, at + x - z, at + x + z, at - x + z]
 }
@@ -305,12 +307,13 @@ fn is_free(yard: &Yard<'_>, quad: &[Vector2; 4], off_paving: bool) -> bool {
             .all(|&(a, b, r)| clear_segment(quad, a, b, r))
 }
 
-pub(crate) fn clear_segment(quad: &[Vector2; 4], a: Vector2, b: Vector2, r: f32) -> bool {
+/// Whether the segment from `a` to `b` keeps `r` metres from the outline `quad` all the way.
+pub fn clear_segment(quad: &[Vector2; 4], a: Vector2, b: Vector2, r: f32) -> bool {
     !contains(quad, a) && edges(quad).all(|(c, d)| gap(a, b, c, d) >= r)
 }
 
-// Whether two outlines share no ground and keep `BESIDE_M` between them.
-pub(crate) fn is_apart(quad: &[Vector2; 4], other: &[Vector2]) -> bool {
+/// Whether two outlines share no ground and keep `BESIDE_M` between them.
+pub fn is_apart(quad: &[Vector2; 4], other: &[Vector2]) -> bool {
     other.len() < 3
         || (!contains(other, quad[0])
             && !contains(quad, other[0])

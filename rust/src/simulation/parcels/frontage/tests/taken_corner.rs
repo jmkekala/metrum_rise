@@ -259,7 +259,7 @@ struct Swept {
 // The strip's back line at 80 m, its side line half way back, or its curb at 80 m: land from the
 // curb 100 m back runs through the strip and 39.5 m behind it, as the played city's did.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Line {
+pub enum Line {
     Back,
     Side,
     Curb,

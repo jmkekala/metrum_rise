@@ -12,7 +12,7 @@ use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::types::{Block, Point};
 
 // Metres to world millimetres, as the game's bridge rounds a point.
-pub(crate) fn mm((x, z): (f32, f32)) -> Point {
+pub fn mm((x, z): (f32, f32)) -> Point {
     [(x * 1000.0) as i64, (z * 1000.0) as i64]
 }
 
@@ -21,7 +21,7 @@ pub(crate) fn mm((x, z): (f32, f32)) -> Point {
 // box split's. Returns the free parcels, the parts, the cuts given more than one part and the
 // cuts with parcels outside the whole block. Meant for blocks of one cut; F1's guarantees for two
 // cuts and built parcels are round F1b's.
-pub(crate) fn check_cuts(book: &ParcelBook) -> [usize; 4] {
+pub fn check_cuts(book: &ParcelBook) -> [usize; 4] {
     let mut counts = [0; 4];
     for (key, entry) in book.contents().free.blocks() {
         let cut = &entry.cut;
@@ -51,6 +51,7 @@ pub(crate) fn check_cuts(book: &ParcelBook) -> [usize; 4] {
     counts
 }
 
+#[cfg(test)]
 // The median and worst of `v`.
 pub(crate) fn median(v: &mut [f64]) -> (f64, f64) {
     v.sort_by(f64::total_cmp);
@@ -59,7 +60,7 @@ pub(crate) fn median(v: &mut [f64]) -> (f64, f64) {
 
 // A point of `block` that its outline holds, in world millimetres: the middle of the first
 // texel row's span the row scan finds, or `None` for a block that holds no texel centre.
-pub(crate) fn inside_point(block: &RoadBlock) -> Option<Point> {
+pub fn inside_point(block: &RoadBlock) -> Option<Point> {
     let outline = &block.input.outline;
     let (lo, hi) = outline.iter().fold((i64::MAX, i64::MIN), |(lo, hi), p| {
         (lo.min(p[1]), hi.max(p[1]))
@@ -83,13 +84,13 @@ pub(crate) fn inside_point(block: &RoadBlock) -> Option<Point> {
 }
 
 // The first free parcel of an entry with a land use, as `build_on` takes it.
-pub(crate) fn first_zoned(_: u64, e: &FreeBlock) -> Option<(Vec<Point>, LandUse)> {
+pub fn first_zoned(_: u64, e: &FreeBlock) -> Option<(Vec<Point>, LandUse)> {
     let i = (0..e.cut.free as usize).find(|&i| e.cut.land_use[i].is_some())?;
     Some((e.cut.parcels[i].polygon.clone(), e.cut.land_use[i]?))
 }
 
 // The centres of the grid city's nine blocks.
-pub(crate) const BLOCKS: [(f32, f32); 9] = [
+pub const BLOCKS: [(f32, f32); 9] = [
     (-100.0, -100.0),
     (0.0, -100.0),
     (100.0, -100.0),
@@ -104,7 +105,7 @@ pub(crate) const BLOCKS: [(f32, f32); 9] = [
 // A stretch along side `side` (0 south, 1 east, 2 north, 3 west) of the grid block centred at
 // `c`: 40 m from the centre (inside the block, 5 m from that side's curb), from `a` to `b` times
 // 35 m along it from the middle.
-pub(crate) fn stretch(c: (f32, f32), side: usize, a: f32, b: f32) -> ((f32, f32), (f32, f32)) {
+pub fn stretch(c: (f32, f32), side: usize, a: f32, b: f32) -> ((f32, f32), (f32, f32)) {
     let at = |t: f32| match side % 4 {
         0 => (c.0 + 35.0 * t, c.1 - 40.0),
         1 => (c.0 + 40.0, c.1 + 35.0 * t),
@@ -117,10 +118,10 @@ pub(crate) fn stretch(c: (f32, f32), side: usize, a: f32, b: f32) -> ((f32, f32)
 // What the mixed list keeps between steps: built parcels standing, and released ones with
 // their records and the blocks they were released from.
 #[derive(Default)]
-pub(crate) struct Mixed {
-    pub(crate) built: Vec<u64>,
-    pub(crate) released: Vec<(u64, BuiltRecord)>,
+pub struct Mixed {
+    pub built: Vec<u64>,
+    pub released: Vec<(u64, BuiltRecord)>,
 }
 
 // The number of steps of the mixed list (bar F2-2: at least a hundred).
-pub(crate) const STEPS: usize = 120;
+pub const STEPS: usize = 120;

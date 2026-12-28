@@ -102,8 +102,8 @@ impl SavedTable {
 
 impl ParkingSystem {
     /// O(places + vehicles), save boundary only. Source remapping belongs to the save graph map.
-    #[cfg(test)]
-    pub(crate) fn save_json(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn save_json(
         &self,
         map: impl Fn(PlaceSource) -> PlaceSource + Sync,
     ) -> Result<String, String> {
@@ -200,7 +200,7 @@ impl ParkingSystem {
 
     /// O(places + vehicles), rejects corrupt reciprocal custody before resuming. Rebuilds
     /// source/chunk indices and dirty buffers, without reallocating on later occupy/release.
-    pub(crate) fn load_json(json: &str) -> Result<Self, String> {
+    pub fn load_json(json: &str) -> Result<Self, String> {
         let saved: SavedParking = serde_json::from_str(json).map_err(|e| e.to_string())?;
         let mut system = Self {
             pending_households: saved.pending_households,
@@ -422,9 +422,9 @@ impl ParkingSystem {
                 system.set_parked(p, !system.vehicles.moving[v]);
             }
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         system.check_parked_lists()?;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         system.check_car_ways()?;
         for (key, after) in saved.arrival_cursors {
             let chunk = system.chunks.entry(key).or_default();
@@ -612,7 +612,7 @@ impl ParkingSystem {
                 return Err("trip has no exclusive custody".into());
             }
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.check_parked_lists()?;
         Ok(())
     }

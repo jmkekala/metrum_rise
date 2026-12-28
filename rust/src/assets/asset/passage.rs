@@ -143,7 +143,7 @@ pub(crate) fn class_structure_footprints(
 
 /// Refuses a passage that leaves its part's plan rectangle by more than the eaves margin: run
 /// once the part's bounds are imported, as a pack load does. O(P).
-pub(crate) fn check_passages_in_bounds(part: &MeshPart) -> Result<(), String> {
+pub fn check_passages_in_bounds(part: &MeshPart) -> Result<(), String> {
     if part.passages.is_empty() {
         return Ok(());
     }

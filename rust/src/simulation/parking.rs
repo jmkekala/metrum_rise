@@ -6,39 +6,41 @@
 mod candidates;
 mod data;
 mod docks;
-pub(crate) mod doors;
+pub mod doors;
 mod edits;
 mod geometry;
-pub(crate) mod kerb;
-pub(crate) mod paint;
-pub(crate) mod validation;
-pub(crate) mod lots;
-#[cfg(test)]
+pub mod kerb;
+pub mod paint;
+pub mod validation;
+pub mod lots;
+#[cfg(any(test, feature = "test-support"))]
 mod query;
 mod render;
 mod retired;
 mod standing;
-pub(crate) mod stats;
+pub mod stats;
 mod trips;
-pub(crate) mod turns;
+pub mod turns;
 mod ways;
 mod yard_walks;
 pub use trips::ParkingTrip;
-pub(crate) use trips::{KERB_STAND_FLOOR_MINUTES, ParkingTripPhase, route_budget};
+pub use trips::{KERB_STAND_FLOOR_MINUTES, ParkingTripPhase};
+pub(crate) use trips::route_budget;
 pub(crate) mod saved;
 #[cfg(test)]
 mod tests;
 
 use crate::simulation::core::handles::{Handle, HandleTable};
-pub(crate) use data::{Bay, DockRoute, DockWay, ParkingCost, Place, PlaceSource, Vehicle};
+pub use data::{Bay, DockWay, Place, PlaceSource, Vehicle};
+pub(crate) use data::{DockRoute, ParkingCost};
 pub(crate) use lots::obeys_junction_rule;
-#[cfg(test)]
-pub(crate) use validation::KERB_CUT_IN_JUNCTION;
-pub(crate) use validation::kerb_cut_clear_of_junctions;
+#[cfg(any(test, feature = "test-support"))]
+pub use validation::KERB_CUT_IN_JUNCTION;
+pub use validation::kerb_cut_clear_of_junctions;
 use data::{Chunk, chunk_at};
-pub(crate) use paint::PaintPublication;
-pub(crate) use render::{ParkedLooks, ParkedPublication};
-pub(crate) use standing::StandingVehicle;
+pub use paint::PaintPublication;
+pub use render::{ParkedLooks, ParkedPublication};
+pub use standing::StandingVehicle;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -54,13 +56,13 @@ pub(crate) const WIDER_ARRIVAL_CANDIDATES: usize = 8;
 /// A site under construction has neither: its lot is no supply before the building is finished
 /// (the user's decision of 2026-11-16, `PERF-25`), and nobody's trip ends at it, so completion
 /// publishes both. O(1).
-pub(crate) fn holds_parking(building: &crate::simulation::buildings::allocator::Building) -> bool {
+pub fn holds_parking(building: &crate::simulation::buildings::allocator::Building) -> bool {
     building.is_operational()
 }
 
 /// SoA parking stores and existing 512 m world-chunk convention. No per-tick iteration.
 #[derive(Default, Debug)]
-pub(crate) struct ParkingSystem {
+pub struct ParkingSystem {
     places: data::PlaceVec,
     vehicles: data::VehicleVec,
     place_handles: HandleTable<Place>,
@@ -71,7 +73,9 @@ pub(crate) struct ParkingSystem {
     sources: HashMap<PlaceSource, Vec<Handle<Place>>>,
     // At most one dirty entry per prepared chunk. Capacity grows only with supply edits/load.
     dirty: Vec<(i32, i32)>,
-    pub(crate) release_events: Vec<(i32, i32)>,
+    /// Chunks where a car left a place since the last wake, each listed once: trips that wait for a
+    /// place there try again.
+    pub release_events: Vec<(i32, i32)>,
     retired_dirty: Vec<Handle<Place>>,
     usable_places: usize,
     // One update per chunk, in chunk order. A list, because a map would allocate each time the
@@ -90,13 +94,13 @@ pub(crate) struct ParkingSystem {
     // Rebuild slots, reused every frame; `dirty` says how many are in use.
     jobs: Vec<render::ChunkJob>,
     // Chunk buffers and update lists created because no spare was free.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     buffer_creations: usize,
-    // Only off-map cars are indexed here. Parking release never scans sleeping vehicles.
-    // Each validated lot's issues, for inspection only: written by the site publication and the
-    // road reconcile, not saved; the load leaves it empty and the inspection queries validate
-    // the lots it lacks (`SimCore::parking_rejections`, `PARK-17`).
-    pub(crate) diagnostics: std::collections::BTreeMap<u64, Vec<String>>,
+    /// Only off-map cars are indexed here. Parking release never scans sleeping vehicles.
+    /// Each validated lot's issues, for inspection only: written by the site publication and the
+    /// road reconcile, not saved; the load leaves it empty and the inspection queries validate
+    /// the lots it lacks (`SimCore::parking_rejections`, `PARK-17`).
+    pub diagnostics: std::collections::BTreeMap<u64, Vec<String>>,
     building_sources: HashMap<u64, Vec<PlaceSource>>,
     // Each building's dock sources (`PARK-19`), in anchor order; not supply, so kept apart from
     // `building_sources`.
@@ -124,8 +128,8 @@ pub(crate) struct ParkingSystem {
     // The access of each dock row with a way out at its exit gate's road connection (`PARK-21`),
     // where its truck joins the road: derived with the row's access, never saved.
     dock_exits: HashMap<Handle<Place>, crate::simulation::buildings::allocator::BuildingEntrance>,
-    // Each validated lot's loading-bay rejections, for inspection only, as `diagnostics`.
-    pub(crate) dock_diagnostics: std::collections::BTreeMap<u64, Vec<String>>,
+    /// Each validated lot's loading-bay rejections, for inspection only, as `diagnostics`.
+    pub dock_diagnostics: std::collections::BTreeMap<u64, Vec<String>>,
     // Derived at every reconcile and site publication; not saved. The load rebuilds those of
     // the buildings on roads with a parking lane (`SimCore::rebuild_loaded_kerb_blockers`).
     kerb_blockers: HashMap<u64, Vec<kerb::KerbBlocker>>,
@@ -142,18 +146,18 @@ pub(crate) struct ParkingSystem {
     // Road edges a commit left to the frame after it, which reconciles them before anything
     // reads supply or a list; derived, never saved.
     pending_frontages: std::collections::BTreeSet<usize>,
-    // Inspection-only departure outcomes since load; never saved or read by decisions.
-    pub(crate) departures: stats::DepartureStats,
-    // Cars whose custody changed since the last agent tick, and the borrowers whose reservation
-    // ended: the events `has_car` and the trip recovery follow instead of scanning agents.
-    // Derived, never saved; reused between ticks.
-    pub(crate) custody_changes: Vec<Handle<Vehicle>>,
+    /// Inspection-only departure outcomes since load; never saved or read by decisions.
+    pub departures: stats::DepartureStats,
+    /// Cars whose custody changed since the last agent tick, and the borrowers whose reservation
+    /// ended: the events `has_car` and the trip recovery follow instead of scanning agents.
+    /// Derived, never saved; reused between ticks.
+    pub custody_changes: Vec<Handle<Vehicle>>,
     pub(crate) lost_reservations: Vec<crate::simulation::economy::agents::AgentHandle>,
 }
 
 impl ParkingSystem {
     /// Counts active supply belonging to one inspected building in O(its anchors).
-    pub(crate) fn building_place_count(&self, building: u64) -> usize {
+    pub fn building_place_count(&self, building: u64) -> usize {
         self.building_sources.get(&building).into_iter().flatten()
             .filter_map(|source| self.sources.get(source)).flatten()
             .filter(|&&h| self.place_handles.resolve(h).is_some_and(|p| self.places.active[p])).count()
@@ -161,7 +165,7 @@ impl ParkingSystem {
 
     /// Adds supply at an edit/spawn boundary; O(building anchor sources); may allocate,
     /// never a tick operation.
-    pub(crate) fn add_place(&mut self, source: PlaceSource, bay: Bay) -> Handle<Place> {
+    pub fn add_place(&mut self, source: PlaceSource, bay: Bay) -> Handle<Place> {
         if let PlaceSource::Building { building, .. } = source {
             let sources = self.building_sources.entry(building).or_default();
             if !sources.contains(&source) {
@@ -220,7 +224,7 @@ impl ParkingSystem {
     /// proves each by road and on foot. With `home`, a building's handle bits, only the places a
     /// trip to that building may take (`PARK-56`), for a car that is to stay in one. Searches the nine place chunks around `point`, as
     /// [`Self::nearest_with`] does. O(local places), on the stack, no allocation.
-    pub(crate) fn nearest_free_places(
+    pub fn nearest_free_places(
         &self,
         point: [f32; 2],
         home: Option<u64>,
@@ -368,7 +372,7 @@ impl ParkingSystem {
 
     /// Turns a free or self-reserved bay into occupancy; O(1), allocation-free.
     /// Existing occupancy must first be released by its lifecycle transition.
-    pub(crate) fn occupy(&mut self, car: Handle<Vehicle>, place: Handle<Place>) -> bool {
+    pub fn occupy(&mut self, car: Handle<Vehicle>, place: Handle<Place>) -> bool {
         let (Some(v), Some(p)) = (
             self.vehicle_handles.resolve(car),
             self.place_handles.resolve(place),
@@ -399,7 +403,7 @@ impl ParkingSystem {
 
     /// Clears reciprocal occupancy, preserving an independent destination reservation; O(1),
     /// allocation-free. The ordered release boundary then wakes only local off-map cars.
-    pub(crate) fn release(&mut self, car: Handle<Vehicle>) -> Option<[f32; 2]> {
+    pub fn release(&mut self, car: Handle<Vehicle>) -> Option<[f32; 2]> {
         let v = self.vehicle_handles.resolve(car)?;
         let p = self.place_handles.resolve(self.vehicles.place[v])?;
         let pos = self.places.position[p];
@@ -457,7 +461,7 @@ impl ParkingSystem {
 
     /// Test/debug boundary only. O(places), creates persistent deterministic models/colours;
     /// never called by normal gameplay or agent ticks.
-    pub(crate) fn fill_test_fleet(&mut self) -> usize {
+    pub fn fill_test_fleet(&mut self) -> usize {
         let mut count = 0;
         for p in 0..self.places.len() {
             if !self.places.active[p]

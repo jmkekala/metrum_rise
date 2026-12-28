@@ -580,9 +580,9 @@ struct StoreSize {
 
 /// A shop the residents miss: what it sells, and how much of it a day (`UI-25`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct WantedShop {
-    pub(crate) good: ResourceRuntimeId,
-    pub(crate) units: f32,
+pub struct WantedShop {
+    pub good: ResourceRuntimeId,
+    pub units: f32,
 }
 
 /// The sizes of store the registry can build for each resource it sells (`ECON-32`), with the
@@ -922,7 +922,7 @@ impl StoreSizes {
 /// describes, with the sizes the zoned assets can build and the city's stores of each counted
 /// first. A registry with one store size per good leaves the spawns untouched. Setup only:
 /// O(assets × sizes + B/p + spawns × sizes) when a good has several sizes.
-pub(crate) fn retain_setup_store_spawns(
+pub fn retain_setup_store_spawns(
     allocator: &BuildingAllocator,
     profiles: &ZoningProfileRegistry,
     catalog: &RuntimeEconomyCatalog,

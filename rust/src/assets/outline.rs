@@ -4,18 +4,24 @@
 
 use std::collections::BTreeMap;
 
-pub(crate) struct Grid {
-    pub(crate) nx: i32,
-    pub(crate) nz: i32,
-    pub(crate) origin: [f32; 2],
+/// The size and place of a raster of square cells over a model's plan.
+pub struct Grid {
+    /// Cells along x.
+    pub nx: i32,
+    /// Cells along z.
+    pub nz: i32,
+    /// Plan position of the grid's first corner, metres.
+    pub origin: [f32; 2],
 }
 
 impl Grid {
-    pub(crate) fn at(&self, x: i32, z: i32) -> Option<usize> {
+    /// Index of cell `(x, z)` in row order, or `None` outside the grid.
+    pub fn at(&self, x: i32, z: i32) -> Option<usize> {
         (x >= 0 && z >= 0 && x < self.nx && z < self.nz).then(|| (z * self.nx + x) as usize)
     }
 
-    pub(crate) fn cells(&self) -> usize {
+    /// Number of cells.
+    pub fn cells(&self) -> usize {
         (self.nx * self.nz) as usize
     }
 
@@ -36,8 +42,8 @@ impl Grid {
         out
     }
 
-    // The cells reachable from `seeds` through cells `open`, four-connected.
-    pub(crate) fn flood(&self, open: &[bool], seeds: impl IntoIterator<Item = (i32, i32)>) -> Vec<bool> {
+    /// The cells reachable from `seeds` through cells `open`, four-connected.
+    pub fn flood(&self, open: &[bool], seeds: impl IntoIterator<Item = (i32, i32)>) -> Vec<bool> {
         let mut seen = vec![false; open.len()];
         let mut stack: Vec<(i32, i32)> = Vec::new();
         for (x, z) in seeds {
@@ -57,8 +63,8 @@ impl Grid {
         seen
     }
 
-    // Directed rings with filled cells on the left.
-    pub(crate) fn loops(&self, piece: &[bool]) -> Vec<Vec<(i32, i32)>> {
+    /// Directed rings with filled cells on the left.
+    pub fn loops(&self, piece: &[bool]) -> Vec<Vec<(i32, i32)>> {
         let filled = |x: i32, z: i32| self.at(x, z).is_some_and(|i| piece[i]);
         // Directed boundary edges keyed by their start corner.
         let mut edges: BTreeMap<(i32, i32), Vec<(i32, i32)>> = BTreeMap::new();
@@ -108,9 +114,9 @@ impl Grid {
     }
 }
 
-// Douglas-Peucker on a closed ring: split at its first point and the point farthest from it,
-// each half simplified to `tolerance`.
-pub(crate) fn simplify(ring: &[[f32; 2]], tolerance: f32) -> Vec<[f32; 2]> {
+/// Douglas-Peucker on a closed ring: split at its first point and the point farthest from it,
+/// each half simplified to `tolerance`.
+pub fn simplify(ring: &[[f32; 2]], tolerance: f32) -> Vec<[f32; 2]> {
     let far = (1..ring.len())
         .max_by(|&a, &b| {
             let d = |i: usize| (ring[i][0] - ring[0][0]).hypot(ring[i][1] - ring[0][1]);

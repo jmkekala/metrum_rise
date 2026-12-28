@@ -6,17 +6,17 @@
 //! is the editor's (`AssetAuthoringFiles`); nothing here writes into an asset folder.
 //! Runs once per draft command, never in a simulation or rendering path.
 
-pub(crate) mod acceptance;
+pub mod acceptance;
 pub(crate) mod line;
 pub(crate) mod report;
-pub(crate) mod rules;
-pub(crate) mod sidecar;
-pub(crate) mod vehicle;
+pub mod rules;
+pub mod sidecar;
+pub mod vehicle;
 
 #[cfg(test)]
 pub(crate) mod doors_pack;
-#[cfg(test)]
-pub(crate) mod fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -28,23 +28,23 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// A read and checked sidecar with its role inputs, as the draft command received them.
-pub(crate) struct Inputs {
+pub struct Inputs {
     pub(crate) facts: Facts,
     /// The sidecar as read, copied verbatim into the ledger.
-    pub(crate) sidecar: Value,
+    pub sidecar: Value,
     /// The role with its defaults filled in, as the ledger records it.
-    pub(crate) role: Role,
+    pub role: Role,
     /// The sidecar's folder, which every file path in it is relative to.
     pub(crate) export: PathBuf,
     /// The models commit the files were copied from (`--source-commit`), checked by
     /// `sidecar::source_commit`; the ledger records it beside the sidecar's own commit.
-    pub(crate) source_commit: Option<String>,
+    pub source_commit: Option<String>,
 }
 
 /// Read the preconditions that need no pack: sidecar schema and version, a clean source, no hero
 /// model, well-formed role inputs, the model facts the role needs (`draftable`), and every listed
 /// hash. Each failure is a refusal.
-pub(crate) fn read_inputs(sidecar_path: &Path, role: Value) -> Result<Inputs, String> {
+pub fn read_inputs(sidecar_path: &Path, role: Value) -> Result<Inputs, String> {
     let text = std::fs::read_to_string(sidecar_path)
         .map_err(|e| format!("cannot read sidecar {}: {e}", sidecar_path.display()))?;
     let sidecar: Value =
@@ -96,20 +96,22 @@ fn draftable(facts: &Facts, role: &Role) -> Result<(), String> {
 }
 
 /// A draft derived for one pack, not yet published.
-pub(crate) struct Derived {
-    pub(crate) pack: PathBuf,
+pub struct Derived {
+    /// The pack's folder, which publishing writes to.
+    pub pack: PathBuf,
     /// The editor document (`params`, `sources`, `colour_sources`, `thumbnail_source`) that
     /// `AssetAuthoringFiles.publish_document` takes.
-    pub(crate) document: Value,
+    pub document: Value,
     /// The derived values and the free space around the building, for the report.
-    pub(crate) summary: Value,
+    pub summary: Value,
     /// R8's source and destination: the models preview, the thumbnail to write.
-    pub(crate) preview: PathBuf,
-    pub(crate) thumbnail: PathBuf,
+    pub preview: PathBuf,
+    /// The thumbnail to write.
+    pub thumbnail: PathBuf,
 }
 
 /// Derive the draft document for the role's pack in `mods`, the thumbnail going to `work`.
-pub(crate) fn derive(inputs: &Inputs, mods: &Path, work: &Path) -> Result<Derived, String> {
+pub fn derive(inputs: &Inputs, mods: &Path, work: &Path) -> Result<Derived, String> {
     let (facts, role) = (&inputs.facts, &inputs.role);
     let pack = files::pack_directory(mods, &role.pack_id)?;
     let manifest = std::fs::read_to_string(pack.join("pack.toml"))
@@ -219,18 +221,18 @@ fn tier_materials(facts: &Facts, export: &Path) -> Result<Vec<String>, String> {
 }
 
 /// What the report says of an asset that already exists.
-pub(crate) struct Existing {
+pub struct Existing {
     /// Role mismatches, then the stale-geometry report.
-    pub(crate) lines: Vec<report::Line>,
+    pub lines: Vec<report::Line>,
     /// The new sidecar's doors in the lot frame through the asset's present part
     /// (`report::placed_doors`); empty when the asset cannot be read.
-    pub(crate) doors: Vec<Value>,
+    pub doors: Vec<Value>,
 }
 
 /// The no-overwrite rule: `None` when `assets/<asset_id>` is free, else the report against what
 /// is there: role mismatches, then the stale-geometry report. Anything at that path (file,
 /// folder or link) counts.
-pub(crate) fn existing(pack: &Path, inputs: &Inputs) -> Option<Existing> {
+pub fn existing(pack: &Path, inputs: &Inputs) -> Option<Existing> {
     let asset_id = &inputs.role.asset_id;
     let target = pack.join("assets").join(asset_id);
     if !target.exists() && !target.is_symlink() {

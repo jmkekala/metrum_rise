@@ -211,9 +211,10 @@ impl DoorPaths {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl DoorPaths {
     // The given doors with no walls, for tests by coordinates.
+    #[cfg(test)]
     pub(super) fn of(doors: Vec<WalkedDoor>) -> DoorPaths {
         DoorPaths {
             doors,
@@ -222,6 +223,7 @@ impl DoorPaths {
     }
 
     // The yard's walls as read, turned to the need's frame.
+    #[cfg(test)]
     pub(super) fn rings(&self) -> &[Vec<[i64; 2]>] {
         &self.rings
     }

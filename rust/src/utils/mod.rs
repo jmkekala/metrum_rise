@@ -9,7 +9,7 @@ pub(crate) mod storage;
 /// Tests ray-crossing parity for a nonempty polygon, without a boundary tolerance halo.
 /// Near-horizontal crossings retain the production-area predicate's epsilon exclusion.
 #[inline]
-pub(crate) fn point_in_polygon(point: Vector2, polygon: &[Vector2]) -> bool {
+pub fn point_in_polygon(point: Vector2, polygon: &[Vector2]) -> bool {
     let mut inside = false;
     let mut prev = polygon[polygon.len() - 1];
     for &curr in polygon {

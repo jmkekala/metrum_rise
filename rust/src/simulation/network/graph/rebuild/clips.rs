@@ -180,14 +180,14 @@ impl RegionGraph {
     }
 
     /// Measures horizontal road station separation without importing the vertical profile.
-    pub(crate) fn edge_profile_point_distance_m(a: Vector3, b: Vector3) -> f32 {
+    pub fn edge_profile_point_distance_m(a: Vector3, b: Vector3) -> f32 {
         (a.x - b.x).hypot(a.z - b.z)
     }
 
     /// Height of a graph profile polyline at the XZ projection of a point: the nearest
     /// segment's lerp. The one height a road meets another road at mid-span (`ROAD-68` open
     /// questions 16 and 30). `O(profile points)`.
-    pub(crate) fn profile_height_at(profile: &[Vector3], x: f32, z: f32) -> f32 {
+    pub fn profile_height_at(profile: &[Vector3], x: f32, z: f32) -> f32 {
         Self::profile_nearest_at(profile, x, z).1
     }
 

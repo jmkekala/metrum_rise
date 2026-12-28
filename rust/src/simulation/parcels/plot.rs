@@ -27,8 +27,8 @@
 //! ([`Recipe`], [`AssetPlots`], [`PlotChoice`]), the shop recipe the second row.
 
 pub mod border;
-#[cfg(test)]
-pub(crate) mod corner_fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod corner_fixtures;
 #[cfg(test)]
 pub(crate) mod corner_tests;
 mod court;
@@ -42,7 +42,7 @@ mod house;
 pub mod industry;
 mod inputs;
 mod layout;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 mod paved_fixtures;
 #[cfg(test)]
 mod paved;
@@ -62,14 +62,17 @@ mod fixtures;
 mod tests;
 
 pub use form::{
-    COURT_FORMS, COURT_LADDER_RUNGS, GAP_STEP_MM, LADDER_RUNGS, MAX_GAP_STEP, PlotForm,
-    STREET_LINE_SALT, STREET_LINES, Walk, court_ladder, ladder, line_of_key, street_line,
-    street_side_key,
+    GAP_STEP_MM, MAX_GAP_STEP, PlotForm, Walk, court_ladder, line_of_key, street_side_key,
+};
+pub use form::{
+    COURT_FORMS, COURT_LADDER_RUNGS, LADDER_RUNGS, STREET_LINES, STREET_LINE_SALT, ladder,
+    street_line,
 };
 pub use house::HousePlot;
 pub use inputs::HouseInputs;
 pub use layout::PlotLayout;
-pub use recipe::{AssetPlots, BorderKind, PlotChoice, PlotOn, PlotRefusal, PlotsKey, RECIPES, Recipe};
+pub use recipe::{AssetPlots, BorderKind, PlotChoice, PlotOn, PlotRefusal, Recipe};
+pub use recipe::{PlotsKey, RECIPES};
 pub use site::PlotSite;
 
 use super::geom::{cross, dot, inside_land, len2, sub};

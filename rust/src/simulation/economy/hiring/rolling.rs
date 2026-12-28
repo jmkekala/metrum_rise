@@ -39,7 +39,7 @@ use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, RuntimeEcon
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 
 /// First slot of the hour at which the census runs: the copy has filled over the slots before.
-pub(crate) const CENSUS_WINDOW_START: u64 = FILL_SLOTS;
+pub const CENSUS_WINDOW_START: u64 = FILL_SLOTS;
 
 /// Window slots the census plans to leave unused at the window's end, for a census that needs
 /// more work than the previous one took (`SIM-02-K`): a fifth of the window.
@@ -49,14 +49,14 @@ pub(crate) const SLACK_SLOTS: u64 = 96;
 /// hour's planning slots, up to the actions slot in minute 3, read the census published at
 /// slot 0 before it. It is minute 4's first slot, a game minute after the actions slot's setup
 /// and half a minute after its plan (`SIM-02-K`).
-pub(crate) const REMOVAL_WINDOW_START: u64 = 4 * SLOTS_PER_MINUTE;
+pub const REMOVAL_WINDOW_START: u64 = 4 * SLOTS_PER_MINUTE;
 
 /// First slot of the hour at which a finished census's book is prepared for the planning slots
 /// of the hour it serves (`SIM-02-K`): minute 59's first slot. Every census refills its book,
 /// whose site rows were last merged and laid out two hours before, at its previous planning;
 /// preparing it this late leaves few building changes for the residential slot to merge again,
 /// and a game minute before that slot, so at 32× the two never share a frame.
-pub(crate) const PLANNING_PREPARATION_SLOT: u64 = SLOTS_PER_HOUR - SLOTS_PER_MINUTE;
+pub const PLANNING_PREPARATION_SLOT: u64 = SLOTS_PER_HOUR - SLOTS_PER_MINUTE;
 const _: () = assert!(PLANNING_PREPARATION_SLOT >= CENSUS_WINDOW_START);
 
 /// Slot of the hour at which a finished census's book has its planning pass rows and its
@@ -64,20 +64,20 @@ const _: () = assert!(PLANNING_PREPARATION_SLOT >= CENSUS_WINDOW_START);
 /// lending that opens and closes a pass and runs the supplier rows' factory without their
 /// layout, so the slot that lays them out keeps both and recomputes only the rows of the
 /// buildings changed since, as every lending of the book the previous pass started on does.
-pub(crate) const PLANNING_PREPARATION_ROWS_SLOT: u64 = PLANNING_PREPARATION_SLOT - 8;
+pub const PLANNING_PREPARATION_ROWS_SLOT: u64 = PLANNING_PREPARATION_SLOT - 8;
 const _: () = assert!(PLANNING_PREPARATION_ROWS_SLOT >= CENSUS_WINDOW_START);
 
 /// First slot of the hour at which the preparation's second half runs (`SIM-02-K`): the first
 /// slot lays the supplier rows out alone, and this one, nine slots later, everything else. A
 /// 32× frame crosses about 8.5 slots, so the two halves never share a frame.
-pub(crate) const PLANNING_PREPARATION_REST_SLOT: u64 = PLANNING_PREPARATION_SLOT + 9;
+pub const PLANNING_PREPARATION_REST_SLOT: u64 = PLANNING_PREPARATION_SLOT + 9;
 const _: () = assert!(PLANNING_PREPARATION_REST_SLOT < SLOTS_PER_HOUR);
 
 /// Slot of the hour at which a prepared census book's business finance masks are refreshed
 /// (`SIM-02-K`), a quarter minute after the second half, which leaves them when it runs in its
 /// own slot; a second half run later refreshes them itself. Masks only prune unclaimable
 /// buyers, so where they are refreshed changes no result.
-pub(crate) const PLANNING_PREPARATION_MASKS_SLOT: u64 = PLANNING_PREPARATION_REST_SLOT + 4;
+pub const PLANNING_PREPARATION_MASKS_SLOT: u64 = PLANNING_PREPARATION_REST_SLOT + 4;
 const _: () = assert!(PLANNING_PREPARATION_MASKS_SLOT < SLOTS_PER_HOUR);
 
 /// Whether building and household swap-removes may run at absolute `slot` (`SIM-02-J`): slots
@@ -85,14 +85,14 @@ const _: () = assert!(PLANNING_PREPARATION_MASKS_SLOT < SLOTS_PER_HOUR);
 /// hour would invalidate the published books the planning slots read; one in the census window
 /// would restart the census. Over these slots the input copy is filling, and it mirrors each
 /// swap-remove in O(1) (`CensusInputs::remove_building`, `CensusInputs::remove_household`).
-pub(crate) fn removals_allowed(slot: u64) -> bool {
+pub fn removals_allowed(slot: u64) -> bool {
     (REMOVAL_WINDOW_START..CENSUS_WINDOW_START).contains(&(slot % SLOTS_PER_HOUR))
 }
 
 /// Revisions that move only when building or household indices shift or are reused
 /// (`SIM-02-I`); appends and in-place changes keep them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct StructureRevisions {
+pub struct StructureRevisions {
     /// Building swap-removes, remaps, clears and undo restores.
     pub(crate) buildings: u64,
     /// Household swap-removes (exits) and clears.
@@ -104,7 +104,7 @@ pub(crate) struct StructureRevisions {
 /// policy its copy freezes. Appends and in-place changes keep it: a census covers the rows of
 /// its copy, and readers treat later rows as not in the census.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CensusKey {
+pub struct CensusKey {
     structure: StructureRevisions,
     policy: u64,
     cch_build: u32,
@@ -158,7 +158,7 @@ struct Run {
 /// The census built over the window and its progress (`SIM-02-I`). Saved as
 /// [`SavedRollingCensus`]; a loaded census in progress is recomputed from the saved copy.
 #[derive(Default)]
-pub(crate) struct RollingCensus {
+pub struct RollingCensus {
     funding: JobFunding,
     progress: CensusProgress,
     run: Option<Run>,
@@ -171,8 +171,8 @@ pub(crate) struct RollingCensus {
     // for (`SIM-02-K`); after a load that recomputed one, its warm pass's (`PERF-48`).
     expected_work: StepWork,
     /// Census restarts so far, for tests.
-    #[cfg(test)]
-    pub(crate) restarts: usize,
+    #[cfg(any(test, feature = "test-support"))]
+    pub restarts: usize,
 }
 
 /// The rolling census as saved: the slot that publishes the census in progress and whether it
@@ -218,7 +218,7 @@ impl RollingCensus {
     }
 
     /// Whether every step of the census has run.
-    pub(crate) fn is_done(&self) -> bool {
+    pub fn is_done(&self) -> bool {
         self.progress.is_done()
     }
 
@@ -329,7 +329,7 @@ impl RollingCensus {
     }
 
     /// Drops the census in progress, as when the census ran at once without the slots.
-    pub(crate) fn abandon(&mut self) {
+    pub fn abandon(&mut self) {
         self.run = None;
         self.progress = CensusProgress::default();
         self.complete_on_load = false;
@@ -479,15 +479,15 @@ impl RollingCensus {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl RollingCensus {
     /// The work the last finished census used in each step, or a load's warm pass (`PERF-48`).
-    pub(crate) fn planned_steps_for_test(&self) -> StepWork {
+    pub fn planned_steps_for_test(&self) -> StepWork {
         self.expected_work
     }
 
     /// The census being built.
-    pub(crate) fn funding(&self) -> &JobFunding {
+    pub fn funding(&self) -> &JobFunding {
         &self.funding
     }
 }

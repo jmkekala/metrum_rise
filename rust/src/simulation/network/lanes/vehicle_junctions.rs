@@ -27,7 +27,7 @@ use std::num::NonZeroU32;
 
 mod turn;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) use turn::TurnKind;
 pub(crate) use turn::VehicleTurn;
 
@@ -390,7 +390,7 @@ fn mark_ring_entries(
 /// Returns `true` when the node has a user vehicle lane connection, which puts every turn at
 /// the node in whitelist mode. Pedestrian rules (`RegionGraph::is_vehicle_turn_rule`: sidewalk
 /// lane `±100` or a footpath edge) never do.
-pub(crate) fn node_whitelists_vehicle_turns(graph: &RegionGraph, node_id: usize) -> bool {
+pub fn node_whitelists_vehicle_turns(graph: &RegionGraph, node_id: usize) -> bool {
     graph
         .node(node_id as u32)
         .lane_connections

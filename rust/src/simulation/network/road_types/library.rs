@@ -472,7 +472,7 @@ impl RoadTypeLibrary {
 
 /// The layout check, then the speed check of the cross-section it builds: the cross-section and
 /// the type's speed in km/h (0 for a walkway), or the first refusal. `O(parts)`.
-pub(crate) fn check_type(
+pub fn check_type(
     parts: &[RoadPart],
     speed_kmh: i64,
 ) -> Result<(RoadCrossSection, u16), LayoutRefusal> {

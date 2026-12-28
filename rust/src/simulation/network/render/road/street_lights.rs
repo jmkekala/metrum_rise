@@ -18,7 +18,7 @@ use godot::prelude::Vector3;
 /// Street light models, in the order of `godot/assets/models/street_lights/`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub(crate) enum StreetLightKind {
+pub enum StreetLightKind {
     /// 8 m galvanised conical pole with one arm, on residential streets.
     ResidentialSteel = 0,
     /// Wooden pole with a steel bracket and an older luminaire, on older residential streets.
@@ -32,10 +32,13 @@ pub(crate) enum StreetLightKind {
 /// One placed street light: the pole base on the ground and the yaw that turns the model's
 /// +X arm toward the road.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct StreetLight {
-    pub(crate) position: Vector3,
-    pub(crate) yaw: f32,
-    pub(crate) kind: StreetLightKind,
+pub struct StreetLight {
+    /// Base of the pole on the ground.
+    pub position: Vector3,
+    /// Turn about the vertical axis, radians.
+    pub yaw: f32,
+    /// The pole and lamp model.
+    pub kind: StreetLightKind,
 }
 
 // Distance kept clear at each end of a visible stretch, beyond the junction clip, so poles
@@ -62,7 +65,8 @@ const PATH_VERGE_OFFSET_M: f32 = 0.5;
 // Older streets keep wooden poles: the share of cosmetic age above this uses them.
 const WOODEN_POLE_MIN_AGE: f32 = 0.65;
 
-pub(crate) struct Rule {
+/// How one street is lit: the lamp, its spacing and the sides it stands on.
+pub struct Rule {
     kind: StreetLightKind,
     family: Family,
     // Upper bound: lights are spread evenly along a street at this spacing or less.

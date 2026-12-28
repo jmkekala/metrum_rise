@@ -10,35 +10,49 @@ use crate::debug_log;
 
 /// Inputs and decisions from the latest household admission pass.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct HouseholdAdmissionDiagnostics {
+pub struct HouseholdAdmissionDiagnostics {
     pub(crate) total_household_count: u32,
-    pub(crate) vacant_household_slots: u32,
-    pub(crate) connected_border_count: u32,
-    pub(crate) incoming_household_need: f32,
-    pub(crate) open_job_slots: u32,
-    pub(crate) move_in_job_slots: u32,
-    pub(crate) physical_worker_capacity: u32,
-    pub(crate) funded_worker_capacity: u32,
-    pub(crate) open_jobs_unfunded: u32,
-    pub(crate) existing_unemployed_member_count: u32,
-    pub(crate) planned_households: u32,
-    pub(crate) launched_households: u32,
+    /// Homes without a household.
+    pub vacant_household_slots: u32,
+    /// Map borders joined to the city by road, where newcomers arrive.
+    pub connected_border_count: u32,
+    /// Households the city wants to move in, before homes and jobs limit them.
+    pub incoming_household_need: f32,
+    /// Funded jobs without a worker.
+    pub open_job_slots: u32,
+    /// Jobs counted for newcomers.
+    pub move_in_job_slots: u32,
+    /// Workers the workplaces have room for.
+    pub physical_worker_capacity: u32,
+    /// Workers the workplaces can pay now.
+    pub funded_worker_capacity: u32,
+    /// Free places no one is hired for because the workplace cannot pay.
+    pub open_jobs_unfunded: u32,
+    /// Members of the city's own households who look for work.
+    pub existing_unemployed_member_count: u32,
+    /// Households the pass decided to admit.
+    pub planned_households: u32,
+    /// Households that have set out for the city.
+    pub launched_households: u32,
     /// Actual applicants checked against the batch's remaining recurring income.
-    pub(crate) examined_candidates: u32,
+    pub examined_candidates: u32,
     /// Applicants rejected without consuming wages, transfers or a home.
-    pub(crate) income_rejections: u32,
+    pub income_rejections: u32,
     /// Nonworker applicants that would consume housing already promised to a workforce.
-    pub(crate) worker_housing_rejections: u32,
+    pub worker_housing_rejections: u32,
 }
 
 /// Inputs and execution counts from the latest daily removal pass.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct HouseholdRemovalDiagnostics {
+pub struct HouseholdRemovalDiagnostics {
     pub(crate) total_household_count: u32,
     pub(crate) housed_household_count: u32,
-    pub(crate) unhoused_household_count: u32,
-    pub(crate) zero_budget_household_count: u32,
-    pub(crate) persistent_exit_eligible_household_count: u32,
+    /// Households without a home.
+    pub unhoused_household_count: u32,
+    /// Households with no money left.
+    pub zero_budget_household_count: u32,
+    /// Households whose hardship has lasted long enough for them to leave.
+    pub persistent_exit_eligible_household_count: u32,
     pub(crate) unhoused_household_ratio: f32,
     pub(crate) zero_budget_household_ratio: f32,
     pub(crate) removed_household_ratio: f32,
@@ -46,16 +60,21 @@ pub(crate) struct HouseholdRemovalDiagnostics {
     pub(crate) persistent_exit_credit_after: f32,
     pub(crate) persistent_exit_planned_households: u32,
     pub(crate) max_actionable_households: u32,
-    pub(crate) planned_households: u32,
-    pub(crate) removed_households: u32,
+    /// Households the pass decided to remove.
+    pub planned_households: u32,
+    /// Households that did leave.
+    pub removed_households: u32,
 }
 
 /// Latest private construction and closure decisions by zone.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct BuildingActionDiagnosticsByUse {
-    pub(crate) residential: BuildingActionDiagnostics,
-    pub(crate) commercial: BuildingActionDiagnostics,
-    pub(crate) industrial: BuildingActionDiagnostics,
+pub struct BuildingActionDiagnosticsByUse {
+    /// Homes.
+    pub residential: BuildingActionDiagnostics,
+    /// Shops and services.
+    pub commercial: BuildingActionDiagnostics,
+    /// Industry.
+    pub industrial: BuildingActionDiagnostics,
 }
 
 impl BuildingActionDiagnosticsByUse {
@@ -78,8 +97,8 @@ impl BuildingActionDiagnosticsByUse {
 
 /// Candidate, pacing, reservation and absorption decisions for one zone.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct BuildingActionDiagnostics {
-    pub(crate) spawn_candidates: usize,
+pub struct BuildingActionDiagnostics {
+    pub spawn_candidates: usize,
     /// Whether an hourly planner has produced this record since world creation/load.
     pub(crate) assessed: bool,
     /// Legal asset and free-lot availability before economic decisions.
@@ -89,7 +108,7 @@ pub(crate) struct BuildingActionDiagnostics {
     /// Earlier projects still waiting in the placement queue at assessment time.
     pub(crate) queued: u32,
     /// Missing household places before this pass selects actual residential capacities.
-    pub(crate) housing_needed_slots: u32,
+    pub housing_needed_slots: u32,
     /// What the city lacks of this use, for its growth bar only (`UI-21`): first-level homes,
     /// shops, or jobs for the adults without one. What is being built is taken off.
     pub(crate) lack: f32,
@@ -100,13 +119,13 @@ pub(crate) struct BuildingActionDiagnostics {
     /// Families waiting for a better home, and the homes free or in building for them
     /// (`ECON-52`); zero for businesses.
     pub(crate) home_levels: HomeLevelCounts,
-    pub(crate) spawn_planned: usize,
-    pub(crate) spawn_selected: usize,
-    pub(crate) spawn_rejected_absorption: usize,
+    pub spawn_planned: usize,
+    pub spawn_selected: usize,
+    pub spawn_rejected_absorption: usize,
     /// Service candidates whose remaining market cannot fund the first worker and overhead.
-    pub(crate) spawn_rejected_viability: usize,
+    pub spawn_rejected_viability: usize,
     /// Candidates whose workforce cannot be reserved by their construction completion.
-    pub(crate) spawn_rejected_workforce: usize,
+    pub spawn_rejected_workforce: usize,
     pub(crate) spawn_not_needed: usize,
     pub(crate) upgrade_candidates: usize,
     pub(crate) upgrade_budget_units: f32,
@@ -120,23 +139,23 @@ pub(crate) struct BuildingActionDiagnostics {
     pub(crate) downgrade_credit_after: f32,
     pub(crate) downgrade_planned: usize,
     pub(crate) downgrade_selected: usize,
-    pub(crate) despawn_candidates: usize,
+    pub despawn_candidates: usize,
     pub(crate) despawn_budget_units: f32,
-    pub(crate) despawn_credit_before: f32,
-    pub(crate) despawn_credit_after: f32,
+    pub despawn_credit_before: f32,
+    pub despawn_credit_after: f32,
     pub(crate) despawn_planned: usize,
-    pub(crate) despawn_selected: usize,
+    pub despawn_selected: usize,
 }
 
 impl DemandSystem {
     /// The shop residents miss most while no free lot can take a shop, as of the last hourly pass.
-    pub(crate) fn wanted_shop(&self) -> Option<super::WantedShop> {
+    pub fn wanted_shop(&self) -> Option<super::WantedShop> {
         let shops = &self.last_building_action_diagnostics.commercial;
         shops.wanted_shop.filter(|_| shops.spawn_candidates == 0)
     }
 
     /// Borrows existing decision records for read-only headless scenario reporting.
-    pub(crate) fn scenario_diagnostics(
+    pub fn scenario_diagnostics(
         &self,
     ) -> (
         &HouseholdAdmissionDiagnostics,
@@ -151,20 +170,20 @@ impl DemandSystem {
     }
 
     /// Returns the current admission opportunities without evaluating a hypothetical family.
-    pub(crate) fn last_admission_debug_summary(&self) -> &HouseholdAdmissionDiagnostics {
+    pub fn last_admission_debug_summary(&self) -> &HouseholdAdmissionDiagnostics {
         &self.last_admission_diagnostics
     }
 
     /// Sets the people without work the latest admission pass found.
-    #[cfg(test)]
-    pub(crate) fn set_unemployed_for_test(&mut self, members: u32) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_unemployed_for_test(&mut self, members: u32) {
         (self.last_admission_diagnostics).existing_unemployed_member_count = members;
     }
 
     /// Housing balance of the latest pass (`DEM-02-C`): net open jobs arrivals must staff,
     /// the vacant places housing construction retains, and households the latest daily pass
     /// removed.
-    pub(crate) fn housing_balance(&self) -> (u32, u32, u32) {
+    pub fn housing_balance(&self) -> (u32, u32, u32) {
         let admission = &self.last_admission_diagnostics;
         (
             admission.move_in_job_slots,
@@ -174,7 +193,7 @@ impl DemandSystem {
     }
 
     /// Emits actual batch capacity and applicant decisions from the most recent hour.
-    pub(crate) fn log_hourly_household_action_diagnostics(
+    pub fn log_hourly_household_action_diagnostics(
         &self,
         day_index: u32,
         minute_of_day: u16,
@@ -204,7 +223,7 @@ impl DemandSystem {
     }
 
     /// Emits the most recent private-building candidate, credit, and gate breakdown.
-    pub(crate) fn log_hourly_building_action_diagnostics(
+    pub fn log_hourly_building_action_diagnostics(
         &self,
         day_index: u32,
         minute_of_day: u16,
@@ -280,7 +299,7 @@ impl DemandSystem {
     }
 
     /// Reports household-specific exit eligibility and the remaining pacing credit.
-    pub(crate) fn log_daily_household_action_diagnostics(&self, day_index: u32) {
+    pub fn log_daily_household_action_diagnostics(&self, day_index: u32) {
         let d = self.last_removal_diagnostics;
         debug_log!(
             "economy",

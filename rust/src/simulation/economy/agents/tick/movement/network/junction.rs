@@ -277,7 +277,7 @@ pub(super) unsafe fn handle_lane_end(
             });
         }
 
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         probe_end_of_path(
             i,
             lane_id,
@@ -468,7 +468,7 @@ unsafe fn replan_if_missed_turn(
 
 // The `TRAFFIC-19` probe's count of route ends short of the exit, by agent kind, and a sample of
 // each walker's state there.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 unsafe fn probe_end_of_path(
     i: usize,
     lane_id: usize,

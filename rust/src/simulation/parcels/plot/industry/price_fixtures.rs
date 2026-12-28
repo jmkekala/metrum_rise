@@ -2,9 +2,12 @@
 
 //! Helpers of `price` that other test modules use too.
 
+#[cfg(test)]
 use crate::assets::asset::PlotNeed;
+#[cfg(test)]
 use crate::simulation::parcels::plot::industry::{IndustryInputs, IndustryLayout};
 
+#[cfg(test)]
 /// A factory of the pack as the record reads it.
 pub(super) struct PackFactory {
     pub(super) id: String,
@@ -14,6 +17,7 @@ pub(super) struct PackFactory {
     pub(super) authored_pad: [f32; 2],
 }
 
+#[cfg(test)]
 /// The generated pad's extent `[along, back]`, millimetres: the hull of the building box and
 /// every surface on the pad (not the setback ramps), as 18.3's rule makes the pad (the entrance
 /// landing lies within the front path). Test support.

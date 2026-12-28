@@ -245,7 +245,7 @@ impl AgentSystem {
         ) else {
             return false;
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             use crate::debug::work::{Work, add};
             // The drive round: the rest of its lane, the route's roads, the near lane to the gate.
@@ -587,7 +587,7 @@ impl AgentSystem {
     /// Whether carrier `holder` still holds `dock`: it is alive and pulling into the dock,
     /// standing in it or pulling out of it, short of the lane (`ParkingTrip::held_dock`). A
     /// dock's recorded holder counts only while this holds (`PARK-20`). O(1).
-    pub(crate) fn holds_freight_dock(&self, holder: AgentHandle, dock: Handle<Place>) -> bool {
+    pub fn holds_freight_dock(&self, holder: AgentHandle, dock: Handle<Place>) -> bool {
         self.handles
             .resolve(holder)
             .is_some_and(|i| holds_dock(&self.agents.parking_trip[i], dock))

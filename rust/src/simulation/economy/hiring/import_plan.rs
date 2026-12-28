@@ -37,7 +37,7 @@ pub(super) struct Row {
     headroom: [f64; 2],
     required: f64,
     valid: bool,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     /// Number of cross-census replays observed for this row.
     pub(super) replays: usize,
 }
@@ -107,7 +107,7 @@ impl Book {
             row.first = bounds[0];
             row.len = bounds[1].saturating_sub(bounds[0]);
             row.invalidate();
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             {
                 row.replays = 0;
             }

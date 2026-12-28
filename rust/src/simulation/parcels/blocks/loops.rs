@@ -61,7 +61,7 @@ pub(super) struct Loop {
     /// Every pass of the loop through a node, in the loop's order.
     pub(super) passes: Vec<Pass>,
     /// `[min x, min y, max x, max y]` of the chains before thinning.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
     pub(super) bounds: [i64; 4],
     /// The owners of its chains, ascending and without repeats.
     pub(super) owners: Vec<PieceId>,
@@ -486,7 +486,7 @@ fn crossing_towards_land(a: Point, b: Point, c: Point, d: Point) -> Option<Point
 }
 
 /// `[min x, min y, max x, max y]` of `points`.
-pub(crate) fn bounds_of(points: &[Point]) -> [i64; 4] {
+pub fn bounds_of(points: &[Point]) -> [i64; 4] {
     let mut b = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
     for p in points {
         b[0] = b[0].min(p[0]);

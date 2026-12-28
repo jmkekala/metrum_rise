@@ -10,7 +10,7 @@
 //! **Never modify [`graph::RegionGraph`] directly from outside this module.**
 
 use godot::prelude::*;
-pub(crate) mod grade;
+pub mod grade;
 pub mod graph;
 /// Road tool guide geometry: exact lines, arcs and Bezier spans and their flattening (`ROAD-112`).
 pub mod guide;
@@ -22,14 +22,14 @@ pub use render::NetworkMeshData;
 pub mod interaction;
 /// Physical lane geometry and connectivity system.
 pub mod lanes;
-pub(crate) mod cch_adoption;
+pub mod cch_adoption;
 mod congestion;
-pub(crate) mod pockets;
-pub(crate) mod road_edit;
-pub(crate) mod road_types;
-pub(crate) mod roundabouts;
+pub mod pockets;
+pub mod road_edit;
+pub mod road_types;
+pub mod roundabouts;
 pub mod topology;
-pub(crate) mod turning_circles;
+pub mod turning_circles;
 use crate::config;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -183,14 +183,14 @@ pub struct TransitNetwork {
     pub frontage_delay_elapsed_s: f32,
     /// Derived quote invalidation epoch; advances only when a published economy frontage price
     /// changes. Live per-second delay updates do not advance it.
-    pub(crate) frontage_delay_revision: u64,
+    pub frontage_delay_revision: u64,
     /// Roadbed pieces derived from the graph, with their chunk index and generation gate.
     pub roadbed: RoadbedSystem,
     // Routing rebuild waiting for its adoption frame (`ROAD-68-G`, `cch_adoption`).
     pending_cch: Option<cch_adoption::PendingCch>,
     // The car-congestion metric's pending customization (`TRAFFIC-17`, `congestion`).
     congestion: congestion::CongestionRouting,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     cch_job_prelude: Option<cch_adoption::CchJobPrelude>,
 }
 
@@ -246,7 +246,7 @@ impl TransitNetwork {
             ),
             pending_cch: None,
             congestion: Default::default(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             cch_job_prelude: None,
         }
     }
@@ -349,7 +349,7 @@ impl TransitNetwork {
     /// stroke's `median` (`ROAD-80`), kerbside `parking` (`PARK-05`) and road-type attributes
     /// (`ROAD-101`). Returns only the new stroke's surviving descendants, in id order.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn add_road_graded(
+    pub fn add_road_graded(
         &mut self,
         graph: &mut RegionGraph,
         points: Vec<Vector3>,
@@ -529,7 +529,7 @@ impl TransitNetwork {
     ///
     /// Lane heights decide lane lengths, which agents and route costs consume, so they must not
     /// wait for the renderer. Leaves lanes pending while the roadbed lags its source graph.
-    pub(crate) fn sync_new_lane_heights(&mut self, graph: &RegionGraph) {
+    pub fn sync_new_lane_heights(&mut self, graph: &RegionGraph) {
         if !self.lane_system.has_unsynced_lanes() {
             return;
         }
@@ -605,7 +605,7 @@ impl TransitNetwork {
     /// The render chunks beyond `target_chunks` whose street lights or signs the pieces built
     /// after roadbed generation `built_after` may move
     /// ([`RoadRenderer::street_furniture_chunks`]). The roadbed must be current.
-    pub(crate) fn street_furniture_chunks(
+    pub fn street_furniture_chunks(
         &self,
         graph: &RegionGraph,
         target_chunks: &BTreeSet<SurfaceChunkKey>,
@@ -680,7 +680,7 @@ impl TransitNetwork {
     /// What identifies the graph the flow fields are built on (`SIM-02-I`): the routing
     /// hierarchy's build generation and metric revision, which every topology or edge cost
     /// change moves once the hierarchy is rebuilt. O(1).
-    pub(crate) fn flow_graph_revision(
+    pub fn flow_graph_revision(
         &self,
     ) -> crate::simulation::pathing::flow_field::FlowGraphRevision {
         crate::simulation::pathing::flow_field::FlowGraphRevision {

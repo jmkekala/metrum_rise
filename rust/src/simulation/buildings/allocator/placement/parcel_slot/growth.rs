@@ -104,7 +104,7 @@ use std::collections::BTreeMap;
 /// Whether the land `land` is free for a planned or queued spawn: a free parcel key the book
 /// holds once (section 19.5). A zoning lot (none exists since `PARCEL-12` round Z2a1), a built
 /// parcel, no land, or a free key without a book is not. `O(log P)`.
-pub(crate) fn free_land_available(land: LandId, parcels: Option<&ParcelBook>) -> bool {
+pub fn free_land_available(land: LandId, parcels: Option<&ParcelBook>) -> bool {
     match land.kind() {
         LandKind::Free(key) => parcels.is_some_and(|book| book.free_parcel(key).is_some()),
         LandKind::Built(_) | LandKind::None => false,
@@ -117,7 +117,7 @@ pub(crate) fn free_land_available(land: LandId, parcels: Option<&ParcelBook>) ->
 /// need's plots (`ParcelBook::plot_order`, round NP2). `None` when the key names no single free
 /// parcel, is not zoned, or names no plot now. Adopt first. One fit; for a joined plot, the
 /// order's cost up to the plot named (at most every plot of the order).
-pub(crate) fn free_land_plot(
+pub fn free_land_plot(
     book: &ParcelBook,
     key: u64,
     need: &ParcelNeed<'_>,
@@ -140,7 +140,7 @@ pub(crate) fn free_land_plot(
 /// joined plot that gives lots ([`lot_on_node`]) and the pose stands on the lot;
 /// else [`free_land_plot`]'s plot whole. Adopt first. [`free_land_plot`]'s cost, and on such a
 /// plot [`landing_pose`]'s.
-pub(crate) fn landing_plot(
+pub fn landing_plot(
     book: &ParcelBook,
     key: u64,
     need: &ParcelNeed<'_>,
@@ -229,7 +229,7 @@ fn pose_on_lot(
 /// (its exact early test `O(f n)`; past it one rectangle fit, and per end one clip and three
 /// fits) and one or two poses; no allocation beyond the scratches' growth.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn landing_pose(
+pub fn landing_pose(
     need: &ParcelNeed<'_>,
     plot: &Plot<'_>,
     ends: Option<&GroupEnds>,
@@ -247,9 +247,9 @@ pub(crate) fn landing_pose(
     }
     let r = need.rect();
     let profile = Cut::of(land_use).profile();
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     ScanCounts::add_lot(LotCount::Asked);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if crate::simulation::parcels::lot::lot_out_of_reach(
         plot.polygon,
         plot.front,
@@ -260,7 +260,7 @@ pub(crate) fn landing_pose(
     let rect = (r.width, r.depth);
     let cut = group_lot(whole, plot.polygon, plot.front, &profile, rect, ends, lot);
     if cut.is_ok() {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         ScanCounts::add_lot(LotCount::Cut);
         let on = Plot {
             origin: plot.origin,
@@ -268,7 +268,7 @@ pub(crate) fn landing_pose(
             front: &lot.lot_front,
         };
         if let Ok(pose) = parcel_pose(need, &on, land, road_block, graph, scratch) {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             ScanCounts::add_lot(LotCount::Posed);
             return (true, Ok(pose));
         }
@@ -279,7 +279,7 @@ pub(crate) fn landing_pose(
 /// The request growth asks a block's joined plot with: the need's rectangle and its
 /// placement's fit ([`ParcelNeed::rule`], round NP2), keyed by the block's key, so the scan, a
 /// later read of the same land and the lot query's causes ask the same thing. O(1).
-pub(crate) fn joined_request(need: &ParcelNeed<'_>, block: u64) -> PlotRequest {
+pub fn joined_request(need: &ParcelNeed<'_>, block: u64) -> PlotRequest {
     let rect = need.rect();
     PlotRequest {
         rule: need.rule(),
@@ -328,7 +328,7 @@ struct Solves {
     starts: (f32, f32),
     // the corners of the lots and pads tried: the kept scans' premise that they lie in the
     // block's free parcels
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     tried: Vec<Vector2>,
 }
 
@@ -342,7 +342,7 @@ impl Default for Solves {
         Self {
             asset: String::new(),
             starts: Self::NONE,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             tried: Vec::new(),
         }
     }
@@ -429,7 +429,7 @@ impl BuildingAllocator {
         let scan = |s: &mut Scratch, key: u64| {
             let mut found = DemandSpawnCandidateSortBuckets::default();
             s.solves.starts = Solves::NONE;
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             s.solves.tried.clear();
             self.scan_block(
                 key,
@@ -443,7 +443,7 @@ impl BuildingAllocator {
                 s,
                 &mut found,
             );
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             kept::assert_in_parcels(book, key, &s.solves.tried);
             (found, s.solves.starts)
         };
@@ -462,7 +462,7 @@ impl BuildingAllocator {
             .filter(|&(key, stamp)| !held.holds(key, stamp, book.built().releases(key)))
             .collect();
         // Test builds: every kept block equals its scan made now.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if crate::debug::work::city_checks() {
             crate::thread_pools::install(|| {
                 (blocks.par_iter())
@@ -486,7 +486,7 @@ impl BuildingAllocator {
         }
         moved |= held.keep_only(&blocks);
         let out = held.merged();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.kept_scans.count(stale.len());
         crate::debug_log!(
             "spawn",
@@ -677,7 +677,7 @@ impl BuildingAllocator {
                     &mut best,
                 );
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             ScanCounts::add(ua.assets.len(), s.poses.len());
             if use_.profile().takes_turns() {
                 // weighed against the joined plots the land names, below
@@ -914,14 +914,14 @@ impl BuildingAllocator {
                 |p: ResolvedPlacement| p.asset_id,
             );
             let at = placement.insert(parcel_placement(id, tried, candidate, pose, graph));
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             self.note_tried(at, &mut solves.tried);
             self.check_parcel_placement(at, graph)?;
             (self.prepare_site_support_cached(at, graph, environment, &mut solves.starts))
                 .map_err(ParcelSlotRejection::Site)
         })
         .is_ok();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         ScanCounts::add_rungs(rungs.saturating_sub(1));
         let placement = placement?;
         let sort_key = DemandSpawnCandidateSortKey::of_parcel(&placement);
@@ -952,7 +952,7 @@ impl BuildingAllocator {
     /// spawn's free key) or the plot's key. Adopt first. The cost of `free_land_plot`,
     /// `resolve_parcel_slot` and `place_on_parcel`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn execute_parcel_spawn(
+    pub fn execute_parcel_spawn(
         &mut self,
         book: &mut ParcelBook,
         action: &DemandSpawnAction,
@@ -1127,7 +1127,7 @@ impl BuildingAllocator {
     /// cost of
     /// [`free_land_plot`] and one pose.
     #[allow(clippy::type_complexity)]
-    pub(crate) fn free_land_pose(
+    pub fn free_land_pose(
         &self,
         book: &ParcelBook,
         key: u64,
@@ -1167,7 +1167,7 @@ impl Walked {
         graph: &RegionGraph,
         (lot, scratch): (&mut LotScratch, &mut RectScratch),
     ) -> Walked {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         ScanCounts::add_joined();
         let placed = ordered.name.and_then(|_| {
             let plot = book.plot_to_build(key, &ordered.plot, land_use)?;
@@ -1312,38 +1312,38 @@ fn candidate_of(land: u64, asset_id: String) -> DemandSpawnCandidate {
 /// of risk 2): parcels, assets tried and poses placed (one `rect_fit` and an attachment each,
 /// the distinct needs). Counted only while a record has switched it on ([`ScanCounts::start`]),
 /// so the suite's other tests add nothing.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ScanCounts {
+pub struct ScanCounts {
     /// Free parcels offered an asset.
-    pub(crate) parcels: u64,
+    pub parcels: u64,
     /// Assets tried on them.
-    pub(crate) assets: u64,
+    pub assets: u64,
     /// Poses placed: distinct needs a parcel.
-    pub(crate) poses: u64,
+    pub poses: u64,
     /// Rungs of a house's ladder tried beyond the first (round P13s): each one more pose and
     /// site solve where the setback ramp refused the one before.
-    pub(crate) rungs: u64,
+    pub rungs: u64,
     /// Lots asked of the lot function (`PARCEL-28`): a distinct need on one parcel (every class
     /// since round UN3), each the early test and, past it, one rectangle fit and per end one clip
     /// and three fits.
-    pub(crate) lots: u64,
+    pub lots: u64,
     /// Of those, poses placed on the lot cut (the rest go to the whole parcel).
-    pub(crate) on_lots: u64,
+    pub on_lots: u64,
     /// Joined plots walked (round NP2): plots of a need's order the scan placed, each one plot
     /// to build and its pose (on its lot where one stands), once a scan and need; since round
     /// P77-L4 every plot of the order of a need that fits no single free parcel; on a land use
     /// that takes turns (`PARCEL-86`) of every need.
-    pub(crate) joined: u64,
+    pub joined: u64,
     /// Lots asked that the early test refused before any fit (round UN3); the others each ran
     /// the cut rectangle's fit.
-    pub(crate) early: u64,
+    pub early: u64,
     /// Lots asked that the lot function cut (a lot found, before the pose on it).
-    pub(crate) cut: u64,
+    pub cut: u64,
 }
 
 // What `ScanCounts::add_lot` counts of one lot asked.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Copy)]
 enum LotCount {
     Asked,
@@ -1352,10 +1352,10 @@ enum LotCount {
     Cut,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl ScanCounts {
     /// Zeroes the counts and starts counting.
-    pub(crate) fn start() {
+    pub fn start() {
         use std::sync::atomic::Ordering::SeqCst;
         for count in &scan_counts::COUNTS {
             count.store(0, SeqCst);
@@ -1364,7 +1364,7 @@ impl ScanCounts {
     }
 
     /// Stops counting and gives the counts since [`Self::start`].
-    pub(crate) fn stop() -> ScanCounts {
+    pub fn stop() -> ScanCounts {
         use std::sync::atomic::Ordering::SeqCst;
         scan_counts::ON.store(false, SeqCst);
         let [parcels, assets, poses, rungs, lots, on_lots, joined, early, cut] =
@@ -1421,7 +1421,7 @@ impl ScanCounts {
 }
 
 // The counts of `ScanCounts`, switched on by a record.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 mod scan_counts {
     use std::sync::atomic::{AtomicBool, AtomicU64};
     pub(super) static ON: AtomicBool = AtomicBool::new(false);

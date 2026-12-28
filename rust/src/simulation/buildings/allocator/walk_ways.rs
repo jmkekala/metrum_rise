@@ -19,7 +19,7 @@ use crate::simulation::buildings::walk_plan::MAX_WAY_POINTS;
 use godot::prelude::Vector2;
 
 /// The most points a building's walked way holds: the asset's way and the kerb point.
-pub(crate) const WALK_WAY_POINTS: usize = MAX_WAY_POINTS + 1;
+pub const WALK_WAY_POINTS: usize = MAX_WAY_POINTS + 1;
 
 // One building's way: 12 bytes. `len` 0 is no way.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -31,7 +31,7 @@ struct Span {
 
 /// Every building's walked way, by building index.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct WalkWays {
+pub struct WalkWays {
     spans: Vec<Span>,
     points: Vec<Vector2>,
     // By length: the start offsets of freed runs of that many points, newest last.
@@ -58,7 +58,7 @@ pub(crate) fn place_way(
 }
 
 /// A polyline's length, leg by leg in travel order. O(points).
-pub(crate) fn way_length(points: &[Vector2]) -> f32 {
+pub fn way_length(points: &[Vector2]) -> f32 {
     points.windows(2).map(|w| w[0].distance_to(w[1])).sum()
 }
 
@@ -94,7 +94,7 @@ fn building_way(
 impl WalkWays {
     /// Building `building`'s walked way, door first and kerb point last; empty where its
     /// walkers walk the straight line, or beyond the column. O(1).
-    pub(crate) fn way(&self, building: usize) -> &[Vector2] {
+    pub fn way(&self, building: usize) -> &[Vector2] {
         self.spans.get(building).map_or(&[], |span| {
             &self.points[span.start as usize..(span.start + span.len) as usize]
         })
@@ -112,8 +112,8 @@ impl WalkWays {
     }
 
     /// The column's memory in bytes: spans and pool, live and freed. O(1).
-    #[cfg(test)]
-    pub(crate) fn bytes(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn bytes(&self) -> usize {
         self.spans.len() * std::mem::size_of::<Span>()
             + self.points.len() * std::mem::size_of::<Vector2>()
     }

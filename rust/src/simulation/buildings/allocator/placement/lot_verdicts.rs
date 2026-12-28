@@ -13,34 +13,34 @@ pub(crate) mod cause;
 
 use crate::simulation::zoning::ZoningProfileRegistry;
 use super::*;
-pub(crate) use cause::FitNumbers;
+pub use cause::FitNumbers;
 use cause::LotCause;
 
 /// One candidate asset on one free lot: its verdict and its support height.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct LotVerdict {
+pub struct LotVerdict {
     /// The lot's raw parcel id; for free land of the parcel system, its free key.
-    pub(crate) parcel: u64,
+    pub parcel: u64,
     /// The candidate's qualified asset id.
-    pub(crate) asset: String,
+    pub asset: String,
     /// `None` when the site's support solve accepts it; else `noplot` when its need takes no
     /// plot from the land, or the placement's refusal by name (`ParcelSlotRejection`), or the
     /// recipe's refusal.
-    pub(crate) refusal: Option<String>,
+    pub refusal: Option<String>,
     /// The support height the solve chose (metres); 0 without a slot.
-    pub(crate) support_m: f32,
+    pub support_m: f32,
     /// The lot's own verdict, the same on each of its rows: `None` when some candidate of the
     /// lot is accepted, else the refusal of its first candidate in selection order, the reason a
     /// free lot or free parcel stays empty (`docs/parcels.md` section 18.3).
-    pub(crate) lot_refusal: Option<String>,
+    pub lot_refusal: Option<String>,
 }
 
 impl BuildingAllocator {
     /// Each free parcel's candidates by block and place, each in the profile's selection order,
     /// with the verdict of its placement. O(F x A) placements for F free parcels. The tests'
     /// reading; the tool reads [`Self::lot_causes`], the same rows.
-    #[cfg(test)]
-    pub(crate) fn lot_verdicts(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn lot_verdicts(
         &self,
         zone_cell_m: f32,
         profiles: &ZoningProfileRegistry,
@@ -55,7 +55,7 @@ impl BuildingAllocator {
     /// the refusing step with its numbers, `cause::LotCause`), one for each row, in the rows'
     /// order. The verdicts are the same rows; a cause costs its fit numbers
     /// (`cause::FitNumbers`) where a fit refused.
-    pub(crate) fn lot_causes(
+    pub fn lot_causes(
         &self,
         zone_cell_m: f32,
         profiles: &ZoningProfileRegistry,
@@ -124,7 +124,7 @@ impl BuildingAllocator {
     /// some candidate of the land use stands on it or it has none. The same rows as
     /// [`Self::lot_verdicts`] for that parcel: `O(A)` placements for its `A` candidates.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn free_parcel_refusal(
+    pub fn free_parcel_refusal(
         &self,
         key: u64,
         land_use: crate::simulation::parcels::land_use::LandUse,

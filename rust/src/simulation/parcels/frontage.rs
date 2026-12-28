@@ -14,15 +14,17 @@
 //! - [`cut_block`]: the cut of a block by its zoning;
 //! - [`unparcelled`]: the land of a zoned block in no parcel, and why (a reader for the tools).
 
-pub(crate) mod cut;
+pub mod cut;
 mod leftover;
-pub(crate) mod lines;
-pub(crate) mod matching;
-#[cfg(test)]
-pub(crate) mod tests;
+pub mod lines;
+pub mod matching;
+#[cfg(any(test, feature = "test-support"))]
+pub mod tests;
 
-pub use cut::{Cut, CutPart, CutRecord, FrontageCut, NoParcels, cut_block};
-pub use leftover::{Fronts, Leftover, Unparcelled, unparcelled};
+pub use cut::{Cut, FrontageCut, NoParcels, cut_block};
+pub use cut::{CutPart, CutRecord};
+pub use leftover::{Leftover, unparcelled};
+pub use leftover::{Fronts, Unparcelled};
 pub use lines::{FrontageLine, FrontageLines, LINE_TOLERANCE_MM, LineError, LineValue};
 pub use matching::{
     BlockZoning, MatchCounters, Zoned, blocks_of_line, edge_starts, match_block, match_run,

@@ -36,32 +36,35 @@ mod inputs;
 mod rolling;
 mod steps;
 
-pub(crate) use inputs::{CensusInputs, FILL_SLOTS, FrozenCensusParameters, SavedCensusInputs};
-pub(crate) use rolling::{
-    CENSUS_WINDOW_START, CensusKey, PLANNING_PREPARATION_MASKS_SLOT,
-    PLANNING_PREPARATION_REST_SLOT, PLANNING_PREPARATION_ROWS_SLOT, PLANNING_PREPARATION_SLOT,
-    REMOVAL_WINDOW_START, RollingCensus, SavedRollingCensus, StructureRevisions, WindowAction,
+pub use inputs::{FILL_SLOTS, FrozenCensusParameters};
+pub(crate) use inputs::{CensusInputs, SavedCensusInputs};
+pub use rolling::{
+    CENSUS_WINDOW_START, PLANNING_PREPARATION_MASKS_SLOT, PLANNING_PREPARATION_REST_SLOT,
+    PLANNING_PREPARATION_ROWS_SLOT, PLANNING_PREPARATION_SLOT, REMOVAL_WINDOW_START,
     removals_allowed,
 };
-pub(crate) use steps::{CensusProgress, StepWork};
-#[cfg(test)]
-pub(crate) use steps::{STEP_NAMES, STEP_NANOS};
+pub(crate) use rolling::{
+    CensusKey, RollingCensus, SavedRollingCensus, StructureRevisions, WindowAction,
+};
+pub use steps::{CensusProgress, StepWork};
+#[cfg(any(test, feature = "test-support"))]
+pub use steps::{STEP_NAMES, STEP_NANOS};
 
 /// Reused building/resource scratch. Employment and admission read the same funded capacities.
 #[derive(Clone, Default)]
-pub(crate) struct JobFunding {
+pub struct JobFunding {
     /// Maximum live employees supported by both recurring sales and working capital.
-    pub(crate) capacities: Vec<u32>,
+    pub capacities: Vec<u32>,
     // One bit per copied row: complete, not under construction, when the census copied it.
     saw_operating: Vec<u64>,
     // The shoppers the census left unfunded, recorded with its consumer budgets; `None` before
     // a census recorded them.
     unfunded_shoppers: Option<UnfundedShoppers>,
     /// Complete closure attempts in the latest census, for exact scaling diagnostics.
-    #[cfg(test)]
-    pub(crate) closure_passes: usize,
+    #[cfg(any(test, feature = "test-support"))]
+    pub closure_passes: usize,
     /// Positive customer-limit propagation rounds summed over the latest census.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) propagation_rounds: usize,
     // Accepted recipe activity, which can be smaller than the rounded worker fraction.
     activities: Vec<f32>,
@@ -92,23 +95,23 @@ pub(crate) struct JobFunding {
     input_repair_seen: Vec<bool>,
     input_repair_headroom: Vec<[f64; 2]>,
     /// Jointly financed customer commitments, forked with the input book for projects.
-    pub(crate) business: super::customers::business::BusinessMarket,
+    pub business: super::customers::business::BusinessMarket,
     /// Fiscal staffing ceilings, including unfinished services; these are not live jobs.
-    pub(crate) service_capacities: Vec<u32>,
+    pub service_capacities: Vec<u32>,
     /// Paid goods and unsettled sales available to the corresponding building.
-    pub(crate) freight_capital: Vec<f64>,
+    pub freight_capital: Vec<f64>,
     carrier_quotes: Vec<Option<f32>>,
     pricing_phase: u16,
     quote_revision: Option<(u64, u64, u32, u64, u64)>,
     /// The live city's key when the census started, for readers that lend its books; `None`
     /// for a census not run on the live city or since invalidated (`SIM-02-I`).
-    pub(crate) published: Option<CensusKey>,
+    pub published: Option<CensusKey>,
     // Identifies the funded rows `published` covers; see [`Self::rows_generation`].
     rows_generation: RowsGeneration,
     /// Whether a planning pass, or its preparation alone, has lent these books since a census
     /// last started refilling them (`SIM-02-K`): their site rows and planning storage persist
     /// across censuses, and a finished census's book is prepared again before it is published.
-    pub(crate) planning_prepared: bool,
+    pub planning_prepared: bool,
     border_nodes: Vec<u32>,
     quoted_border_nodes: Vec<u32>,
     // Resource slots contain full output capacity and recurring local demand, respectively.
@@ -118,7 +121,7 @@ pub(crate) struct JobFunding {
     market_production_revision: u64,
     market_changed_owners: Vec<usize>,
     market_dirty_chunks: Vec<bool>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     market_rows: usize,
     market: Vec<[f64; 2]>,
     // Sparse output-port quotas; negative entries retain the non-household buyer path.
@@ -135,16 +138,16 @@ pub(crate) struct JobFunding {
     phase_offsets: Vec<usize>,
     remapped_capacities: Vec<(usize, u32, u32, f64, f32, bool)>,
     /// Finite recurring supply left after funded live operations have made their input claims.
-    pub(crate) input_supply: RecurringSupply,
+    pub input_supply: RecurringSupply,
     /// Individual recurring household accounts prepared with this funding census.
-    pub(crate) customers: super::customers::ConsumerMarket,
-    #[cfg(test)]
+    pub customers: super::customers::ConsumerMarket,
+    #[cfg(any(test, feature = "test-support"))]
     import_quote_replay_disabled: bool,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     import_quote_replays: usize,
     // Household-claim reserve, staffing and finish times of the latest census, for its debug
     // line.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     household_detail: [f64; 3],
 }
 
@@ -191,7 +194,7 @@ impl Clone for RowsGeneration {
 impl JobFunding {
     /// Sets the key the book's funded rows are published under; every change draws a new
     /// [`Self::rows_generation`]. O(1).
-    pub(crate) fn set_published(&mut self, key: Option<CensusKey>) {
+    pub fn set_published(&mut self, key: Option<CensusKey>) {
         self.published = key;
         self.rows_generation = RowsGeneration::next();
     }
@@ -205,7 +208,7 @@ impl JobFunding {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Where each restart of [`JobFunding::refresh_in_slices_for_test`] on this thread left
     /// its census: the next step's name and its rows done.
@@ -217,7 +220,7 @@ impl JobFunding {
     /// Gives this copy of `live` the capacity of the arenas a census refills, the business
     /// receipts and the consumer claim staging (`SIM-02-K`): [`Clone`] gives a copy exact to
     /// its rows. Capacity never changes a result. O(1) without growth.
-    pub(crate) fn reserve_census_arenas_like(&mut self, live: &Self) {
+    pub fn reserve_census_arenas_like(&mut self, live: &Self) {
         self.business.reserve_like(&live.business);
         self.customers.reserve_like(&live.customers);
     }
@@ -229,8 +232,8 @@ impl JobFunding {
     }
 
     /// Checks private operation results, including both exact financing surpluses.
-    #[cfg(test)]
-    pub(crate) fn assert_same_operations_for_test(&self, other: &Self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn assert_same_operations_for_test(&self, other: &Self) {
         assert_eq!(self.capacities, other.capacities);
         assert_eq!(self.activities, other.activities);
         assert_eq!(self.headroom, other.headroom);
@@ -240,8 +243,8 @@ impl JobFunding {
     /// caches from earlier censuses (the previous household categories, the business port
     /// index) or keys on network and allocator revisions: what two censuses on the same inputs
     /// produce bit for bit whatever ran before them (`SIM-02-I`).
-    #[cfg(test)]
-    pub(crate) fn census_book_fingerprints_for_test(&self) -> [Vec<(&'static str, u64)>; 3] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn census_book_fingerprints_for_test(&self) -> [Vec<(&'static str, u64)>; 3] {
         let keep = |book: Vec<(&'static str, u64)>, cached: &[&str]| {
             book.into_iter()
                 .filter(|(name, _)| !name.contains("revision") && !cached.contains(name))
@@ -379,11 +382,11 @@ struct InputFunding<'a> {
 
 // Diagnostic counters are absent from gameplay builds. Aggregate once per operation,
 // including Rayon import ceilings; detailed tracing alone enables the extra lower-cost quote.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static FUNDING_SEARCH_COUNTS: [std::sync::atomic::AtomicU64; 14] =
     [const { std::sync::atomic::AtomicU64::new(0) }; 14];
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 struct FundingSearchTrace {
     enabled: bool,
     local: bool,
@@ -397,7 +400,7 @@ struct FundingSearchTrace {
     import_plan: Option<ImportPlanTrace>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 struct ImportPlanTrace {
     owner: u64,
     key: String,
@@ -407,7 +410,7 @@ struct ImportPlanTrace {
     required: u64,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Drop for FundingSearchTrace {
     fn drop(&mut self) {
         if !self.enabled {
@@ -548,7 +551,7 @@ impl JobFunding {
     /// Retains one accepted live operation for affected-input repricing during construction.
     /// O(1) apart from authored recipe-port area lookup; callers copy rows once per pass.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn funded_operation(
+    pub fn funded_operation(
         &self,
         index: usize,
         building: &Building,
@@ -584,13 +587,13 @@ impl JobFunding {
 
     /// Accepted recipe activity by building index, as a share of authored full output.
     /// Sales-scaled stores produce and restock at this rate; empty before the first census.
-    pub(crate) fn activities(&self) -> &[f32] {
+    pub fn activities(&self) -> &[f32] {
         &self.activities
     }
 
     /// Stands in for a census that accepted `activity` at building `index`.
-    #[cfg(test)]
-    pub(crate) fn set_activity(&mut self, index: usize, activity: f32) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_activity(&mut self, index: usize, activity: f32) {
         self.rows_generation = RowsGeneration::next();
         self.activities
             .resize(self.activities.len().max(index + 1), 0.0);
@@ -634,7 +637,7 @@ impl JobFunding {
 
     /// Registers a newly placed service's future input ceiling before the next hourly census.
     /// Existing entries stay intact. O(new indexed slots), O(1) when warm; creates no live job.
-    pub(crate) fn register_pending_service(
+    pub fn register_pending_service(
         &mut self,
         index: usize,
         building: &Building,
@@ -655,7 +658,7 @@ impl JobFunding {
     /// completed after its copy, or was placed after it, is still under construction for the
     /// readers of its books (workforce, construction supply, open jobs) until a census sees it
     /// complete, so its constructing claim never meets the jobs a later census funds. O(1).
-    pub(crate) fn saw_operating(&self, index: usize) -> bool {
+    pub fn saw_operating(&self, index: usize) -> bool {
         self.saw_operating
             .get(index / 64)
             .is_some_and(|word| word & (1 << (index % 64)) != 0)
@@ -717,7 +720,7 @@ impl JobFunding {
     /// in its books: readers treat them as unfunded and without supply, and the lent books lay
     /// out their buyer ports for the pass. O(connected borders), called once per planning
     /// pass.
-    pub(crate) fn has_current_input_supply(
+    pub fn has_current_input_supply(
         &self,
         key: CensusKey,
         borders: &[u32],
@@ -867,7 +870,7 @@ impl JobFunding {
     /// Freight rounding makes costs non-monotone, so binary
     /// search cannot safely reject smaller operations. Consumers read capacities in O(1).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn refresh(
+    pub fn refresh(
         &mut self,
         allocator: &BuildingAllocator,
         households: &[Household],
@@ -1250,7 +1253,7 @@ fn funded_private_operation(
     activity_ceiling: f32,
     mut proof: Option<ImportPlanRecord<'_>>,
 ) -> (u32, f32) {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let mut trace = FundingSearchTrace {
         enabled: crate::debug::Channel::EconomyPhases.enabled(),
         local: supply.is_some(),
@@ -1307,7 +1310,7 @@ fn funded_private_operation(
     } else {
         0.0
     };
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if trace.enabled && supply.is_none() {
         static DETAILS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         if *DETAILS.get_or_init(|| std::env::var_os("METRUM_TRACE_IMPORT_PLANS").is_some()) {
@@ -1371,7 +1374,7 @@ fn funded_private_operation(
     {
         *headroom = surplus;
         record.row.remember(key, activity, surplus, required);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             record.row.replays += 1;
         }
@@ -1399,7 +1402,7 @@ fn funded_private_operation(
     let retained = supply.as_ref().map_or((0, 0.0), |context| context.retained);
     for workers in (retained.0.max(1)..=desired).rev() {
         crate::debug::work::add(crate::debug::work::Work::StaffingTrials, 1);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if trace.enabled {
             trace.counts[1] += 1;
             let activity = market_activity.min(workers as f32 / physical.max(1) as f32);
@@ -1428,7 +1431,7 @@ fn funded_private_operation(
                 prices,
                 |resource, units| sales.export_units(resource, units),
             ) else {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 if trace.enabled {
                     trace.counts[6] += 1;
                 }
@@ -1450,7 +1453,7 @@ fn funded_private_operation(
             imported_capital
         };
         if costs.working_capital > capital {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if trace.enabled {
                 trace.counts[2] += 1;
             }
@@ -1459,12 +1462,12 @@ fn funded_private_operation(
         let activity = market_activity.min(workers as f32 / physical.max(1) as f32);
         let revenue = sales.revenue(activity);
         if revenue > costs.total() {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if let Some(plan) = &mut trace.import_plan {
                 plan.workers = workers;
                 plan.required = costs.working_capital.to_bits();
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if trace.enabled {
                 trace.counts[5] += 1;
             }
@@ -1481,7 +1484,7 @@ fn funded_private_operation(
             }
             return (workers, activity);
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if trace.enabled {
             trace.counts[3] += 1;
         }

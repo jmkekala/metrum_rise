@@ -6,32 +6,32 @@ use crate::simulation::economy::definitions::{RuntimeEconomyTuning, load_runtime
 use crate::simulation::zoning::ZoneType;
 
 /// Stable policy id for daily unemployment benefit paid per unemployed adult.
-pub(crate) const POLICY_UNEMPLOYMENT_BENEFIT: &str = "unemployment_benefit";
+pub const POLICY_UNEMPLOYMENT_BENEFIT: &str = "unemployment_benefit";
 /// Stable policy id for maximum unemployment benefit duration.
-pub(crate) const POLICY_UNEMPLOYMENT_MAX_DAYS: &str = "unemployment_max_days";
+pub const POLICY_UNEMPLOYMENT_MAX_DAYS: &str = "unemployment_max_days";
 /// Stable policy id for daily pension paid per elder.
-pub(crate) const POLICY_PENSION: &str = "pension";
+pub const POLICY_PENSION: &str = "pension";
 /// Stable policy id for daily child support paid per child.
-pub(crate) const POLICY_CHILD_SUPPORT: &str = "child_support";
+pub const POLICY_CHILD_SUPPORT: &str = "child_support";
 /// Stable policy id for the days of food a visit to the food aid gives.
-pub(crate) const POLICY_FOOD_AID_DAYS: &str = "food_aid_days";
+pub const POLICY_FOOD_AID_DAYS: &str = "food_aid_days";
 /// Stable policy id for wage income tax.
-pub(crate) const POLICY_INCOME_TAX: &str = "income_tax";
+pub const POLICY_INCOME_TAX: &str = "income_tax";
 /// Stable policy id for household purchase VAT.
-pub(crate) const POLICY_HOUSEHOLD_VAT: &str = "household_vat";
+pub const POLICY_HOUSEHOLD_VAT: &str = "household_vat";
 /// Stable policy id for positive business-budget growth tax.
-pub(crate) const POLICY_BUSINESS_PROFIT_TAX: &str = "business_profit_tax";
+pub const POLICY_BUSINESS_PROFIT_TAX: &str = "business_profit_tax";
 /// Stable policy id for daily residential property tax per occupied home.
-pub(crate) const POLICY_RESIDENTIAL_PROPERTY_TAX: &str =
+pub const POLICY_RESIDENTIAL_PROPERTY_TAX: &str =
     "residential_property_tax_per_home_per_day";
 /// Stable policy id for daily commercial property tax per private building.
-pub(crate) const POLICY_COMMERCIAL_PROPERTY_TAX: &str =
+pub const POLICY_COMMERCIAL_PROPERTY_TAX: &str =
     "commercial_property_tax_per_building_per_day";
 /// Stable policy id for daily industrial property tax per private building.
-pub(crate) const POLICY_INDUSTRIAL_PROPERTY_TAX: &str =
+pub const POLICY_INDUSTRIAL_PROPERTY_TAX: &str =
     "industrial_property_tax_per_building_per_day";
 /// Stable policy id for per-level property-tax multiplier.
-pub(crate) const POLICY_PROPERTY_TAX_LEVEL_MULTIPLIER: &str = "property_tax_level_multiplier";
+pub const POLICY_PROPERTY_TAX_LEVEL_MULTIPLIER: &str = "property_tax_level_multiplier";
 
 const TRANSFER_MIN: f32 = 0.0;
 const TRANSFER_MAX: f32 = 200.0;
@@ -49,7 +49,7 @@ const PROPERTY_TAX_MULTIPLIER_MAX: f32 = 5.0;
 
 /// Tax revenue collected by economy subsystems during one deterministic phase.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct FiscalRevenue {
+pub struct FiscalRevenue {
     /// Wage tax withheld from household gross income.
     pub income_tax: f32,
     /// Household purchase VAT collected from store shopping.
@@ -66,32 +66,32 @@ pub(crate) struct FiscalRevenue {
 
 /// Player-controlled fiscal policy used by live economy systems.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct CityFiscalPolicy {
+pub struct CityFiscalPolicy {
     /// Currency paid per unemployed adult per day while benefit duration remains.
-    pub(crate) unemployment_benefit_per_adult_per_day: f32,
+    pub unemployment_benefit_per_adult_per_day: f32,
     /// Maximum settled days an unemployed household may receive unemployment benefit.
-    pub(crate) unemployment_max_days: u32,
+    pub unemployment_max_days: u32,
     /// Currency paid per elder resident per day.
-    pub(crate) pension_per_elder_per_day: f32,
+    pub pension_per_elder_per_day: f32,
     /// Currency paid per child resident per day.
-    pub(crate) child_support_per_child_per_day: f32,
+    pub child_support_per_child_per_day: f32,
     /// Days of food a family in need gets per visit from the city (`ECON-62`); 0 closes the
     /// service.
-    pub(crate) food_aid_days: u32,
+    pub food_aid_days: u32,
     /// Fraction of gross daily wages withheld before household income is received.
-    pub(crate) income_tax_rate: f32,
+    pub income_tax_rate: f32,
     /// Fraction added to household store purchases and remitted to the city at pickup.
-    pub(crate) household_vat_rate: f32,
+    pub household_vat_rate: f32,
     /// Fraction of positive daily business operating-budget growth remitted to the city.
-    pub(crate) business_profit_tax_rate: f32,
+    pub business_profit_tax_rate: f32,
     /// Currency charged per occupied residential home per day.
-    pub(crate) residential_property_tax_per_home_per_day: f32,
+    pub residential_property_tax_per_home_per_day: f32,
     /// Currency charged per active private commercial building per day.
-    pub(crate) commercial_property_tax_per_building_per_day: f32,
+    pub commercial_property_tax_per_building_per_day: f32,
     /// Currency charged per active private industrial building per day.
-    pub(crate) industrial_property_tax_per_building_per_day: f32,
+    pub industrial_property_tax_per_building_per_day: f32,
     /// Per-level multiplier applied to property tax above level 1.
-    pub(crate) property_tax_level_multiplier: f32,
+    pub property_tax_level_multiplier: f32,
 }
 
 impl CityFiscalPolicy {
@@ -135,7 +135,7 @@ impl CityFiscalPolicy {
     }
 
     /// Applies one UI/API policy value after clamping to the supported range.
-    pub(crate) fn set_value(&mut self, policy_id: &str, value: f32) -> bool {
+    pub fn set_value(&mut self, policy_id: &str, value: f32) -> bool {
         if !value.is_finite() {
             return false;
         }
@@ -187,14 +187,14 @@ impl CityFiscalPolicy {
     }
 
     /// Returns one current control descriptor by stable policy id.
-    pub(crate) fn control(self, policy_id: &str) -> Option<FiscalPolicyControl> {
+    pub fn control(self, policy_id: &str) -> Option<FiscalPolicyControl> {
         self.controls()
             .into_iter()
             .find(|control| control.id == policy_id)
     }
 
     /// Returns stable UI control metadata for every live fiscal policy field.
-    pub(crate) fn controls(self) -> [FiscalPolicyControl; 12] {
+    pub fn controls(self) -> [FiscalPolicyControl; 12] {
         [
             FiscalPolicyControl::new(
                 POLICY_UNEMPLOYMENT_BENEFIT,
@@ -330,7 +330,7 @@ impl Default for CityFiscalPolicy {
 
 /// Presentation unit for one fiscal policy control.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum FiscalPolicyUnit {
+pub enum FiscalPolicyUnit {
     /// Currency amount paid every day.
     CurrencyPerDay,
     /// Fraction shown as a percentage in UI.
@@ -345,7 +345,7 @@ pub(crate) enum FiscalPolicyUnit {
 
 impl FiscalPolicyUnit {
     /// Returns the stable UI token for this unit.
-    pub(crate) fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::CurrencyPerDay => "currency_per_day",
             Self::Percent => "percent",
@@ -358,23 +358,23 @@ impl FiscalPolicyUnit {
 
 /// One slider/control descriptor exposed to Godot for the policy tab.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FiscalPolicyControl {
+pub struct FiscalPolicyControl {
     /// Stable policy id accepted by [`CityFiscalPolicy::set_value`].
-    pub(crate) id: &'static str,
+    pub id: &'static str,
     /// Human-facing control label.
-    pub(crate) label: &'static str,
+    pub label: &'static str,
     /// Human-facing section label.
-    pub(crate) group: &'static str,
+    pub group: &'static str,
     /// Presentation unit token.
-    pub(crate) unit: FiscalPolicyUnit,
+    pub unit: FiscalPolicyUnit,
     /// Current clamped value.
-    pub(crate) value: f32,
+    pub value: f32,
     /// Minimum slider/API value.
-    pub(crate) min: f32,
+    pub min: f32,
     /// Maximum slider/API value.
-    pub(crate) max: f32,
+    pub max: f32,
     /// Slider step size.
-    pub(crate) step: f32,
+    pub step: f32,
 }
 
 impl FiscalPolicyControl {

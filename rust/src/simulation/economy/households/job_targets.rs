@@ -23,7 +23,7 @@ use crate::simulation::parking::ParkingSystem;
 /// search takes about 20 µs at 30,000 residents, so a slot spends at most 0.6 ms of one worker;
 /// an hour's 960 slots reach 30,720 ends, twelve times what that city's 490 open workplaces
 /// have, and a new metric is caught up with in five game minutes there.
-pub(crate) const TARGET_SEARCHES_PER_SLOT: usize = 32;
+pub const TARGET_SEARCHES_PER_SLOT: usize = 32;
 
 /// How far the boards' members were walked under one metric; derived, never saved.
 #[derive(Clone, Copy, Debug, Default)]
@@ -77,7 +77,7 @@ impl HouseholdSystem {
     /// searches up to `limit` of the ends still missing; returns the searches. A slot passes
     /// [`TARGET_SEARCHES_PER_SLOT`], a load everything. O(limit), and O(1) once both boards are
     /// walked and their ends searched.
-    pub(crate) fn prepare_job_targets(
+    pub fn prepare_job_targets(
         &mut self,
         limit: usize,
         allocator: &BuildingAllocator,

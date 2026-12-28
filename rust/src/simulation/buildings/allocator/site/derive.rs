@@ -112,7 +112,7 @@ impl LocalLotSupport {
 
 impl BuildingAllocator {
     /// Replaces derived sites after an authoritative asset-pack refresh, invalidating old and new ground.
-    pub(crate) fn refresh_building_sites_after_asset_reload(&mut self, zone_cell_m: f32) {
+    pub fn refresh_building_sites_after_asset_reload(&mut self, zone_cell_m: f32) {
         if self.buildings.is_empty() {
             return;
         }
@@ -130,7 +130,9 @@ impl BuildingAllocator {
         self.rebuild_admission_order();
     }
 
-    pub(crate) fn rebuild_building_site_clients(&mut self, zone_cell_m: f32) {
+    /// Derives the site of every building again, with the cell index and the largest site radius. A
+    /// site whose ramp inputs are unchanged keeps its ramps. O(buildings), in parallel.
+    pub fn rebuild_building_site_clients(&mut self, zone_cell_m: f32) {
         // Filled in place with spare rows, so the first building appended after a load, whose
         // rebuild sized the clients exactly, does not copy them (`SIM-02-K`).
         let mut old = std::mem::take(&mut self.building_sites);
@@ -215,7 +217,7 @@ impl BuildingAllocator {
     }
 
     /// Appends a site client and indexes it; the caller keeps the radius maximum.
-    pub(crate) fn push_site_client(&mut self, client: BuildingSiteClient) {
+    pub fn push_site_client(&mut self, client: BuildingSiteClient) {
         self.site_cells.insert(self.building_sites.len(), &client);
         self.building_sites.push(client);
     }
@@ -223,7 +225,7 @@ impl BuildingAllocator {
     /// Undoes [`Self::remove_building_site_client`] from its journal: `removed` back at
     /// `building_idx`, and `moved`, the site its swap-remove brought there, back at the end.
     /// The caller recomputes the radius maximum.
-    pub(crate) fn restore_removed_site_client(
+    pub fn restore_removed_site_client(
         &mut self,
         building_idx: usize,
         removed: BuildingSiteClient,
@@ -242,8 +244,8 @@ impl BuildingAllocator {
 
     /// Indexes the site clients again (the cells and the radius maximum) after a test edited
     /// them in place.
-    #[cfg(test)]
-    pub(crate) fn reindex_site_clients(&mut self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn reindex_site_clients(&mut self) {
         self.site_cells.rebuild(&self.building_sites);
         self.recompute_max_site_radius_m();
     }
@@ -267,7 +269,8 @@ impl BuildingAllocator {
         }
     }
 
-    pub(crate) fn recompute_max_site_radius_m(&mut self) {
+    /// Finds the largest site radius again and how many sites have it. O(buildings), in parallel.
+    pub fn recompute_max_site_radius_m(&mut self) {
         // Main-thread site edits reach here outside any pool (CODE-17).
         (self.max_site_radius_m, self.max_site_radius_count) = crate::thread_pools::install(|| {
             self.building_sites
@@ -395,7 +398,7 @@ impl BuildingAllocator {
     /// off) as world XZ corners, in mesh part order,
     /// stopping at the first that passes. The rule that walls never stand on a road (`ZONE-16`,
     /// rule 2) tests them against the compiled road. O(mesh parts), allocation-free.
-    pub(crate) fn any_wall_world(
+    pub fn any_wall_world(
         &self,
         asset_id: &str,
         center: Vector2,
@@ -479,7 +482,7 @@ fn carry_ramps(old: &mut BuildingSiteClient, new: &mut BuildingSiteClient) -> bo
 /// The level pad of `manifest`'s own authored site on a centred lot of half sides
 /// `lot_half_width` by `lot_half_depth`: [`support_footprint_local`] for a reader that holds
 /// only an asset document (`metrum-asset`, the site tests).
-pub(crate) fn required_flat_support_footprint_local(
+pub fn required_flat_support_footprint_local(
     manifest: &AssetManifest,
     lot_half_width: f32,
     lot_half_depth: f32,

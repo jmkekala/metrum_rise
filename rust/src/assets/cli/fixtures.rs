@@ -72,12 +72,12 @@ vertices = [[6, -10], [20, -10], [20, 15], [6, 15]]
 "#;
 
 // A pack holding the fixture, in a folder of its own under the system's temporary directory.
-pub(crate) struct Fixture {
-    pub(crate) root: std::path::PathBuf,
+pub struct Fixture {
+    pub root: std::path::PathBuf,
 }
 
 impl Fixture {
-    pub(crate) fn new(tag: &str) -> Self {
+    pub fn new(tag: &str) -> Self {
         let root = std::env::temp_dir().join(format!("metrum-asset-cli-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join("pack/assets/building.residential.cli_fixture");
@@ -101,17 +101,17 @@ impl Fixture {
         Self { root }
     }
 
-    pub(crate) fn dir(&self) -> std::path::PathBuf {
+    pub fn dir(&self) -> std::path::PathBuf {
         self.root.join("pack/assets/building.residential.cli_fixture")
     }
 
-    pub(crate) fn run(&self, args: &[&str]) -> Result<(String, i32), String> {
+    pub fn run(&self, args: &[&str]) -> Result<(String, i32), String> {
         let mut all: Vec<String> = vec![args[0].to_owned(), self.dir().to_string_lossy().into_owned()];
         all.extend(args[1..].iter().map(|a| (*a).to_owned()));
         execute(&all)
     }
 
-    pub(crate) fn manifest(&self) -> String {
+    pub fn manifest(&self) -> String {
         std::fs::read_to_string(self.dir().join("asset.toml")).unwrap()
     }
 }
@@ -122,13 +122,14 @@ impl Drop for Fixture {
     }
 }
 
+#[cfg(test)]
 pub(super) fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|a| (*a).to_owned()).collect()
 }
 
 // A `.glb` of axis boxes `[x0, y0, z0, x1, y1, z1]`, twelve triangles each, its positions and
 // indices in the binary chunk.
-pub(crate) fn boxes_glb(boxes: &[[f32; 6]]) -> Vec<u8> {
+pub fn boxes_glb(boxes: &[[f32; 6]]) -> Vec<u8> {
     let mut positions: Vec<f32> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
     for b in boxes {
@@ -173,13 +174,13 @@ pub(crate) fn boxes_glb(boxes: &[[f32; 6]]) -> Vec<u8> {
 
 // `RENDER-149`: a 20 x 10 x 6 m block with a landing 0.3 m high and one step 0.15 m high before a
 // door in the middle of its front, asset-local z 0 at the wall.
-pub(crate) const STEPPED: [[f32; 6]; 3] = [
+pub const STEPPED: [[f32; 6]; 3] = [
     [-10.0, 0.0, -5.0, 10.0, 6.0, 5.0],
     [-1.0, 0.0, 5.0, 1.0, 0.3, 6.0],
     [-1.0, 0.0, 6.0, 1.0, 0.15, 6.3],
 ];
 
-pub(crate) fn main_steps(manifest: &str) -> Vec<[f32; 2]> {
+pub fn main_steps(manifest: &str) -> Vec<[f32; 2]> {
     let manifest: crate::assets::AssetManifest = manifest.parse().unwrap();
     crate::simulation::buildings::allocator::main_entrance_anchor(&manifest.anchors).unwrap().steps.clone()
 }

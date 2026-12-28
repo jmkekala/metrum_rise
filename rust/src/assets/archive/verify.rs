@@ -13,19 +13,19 @@ use std::fs;
 use std::path::Path;
 
 /// Differences between an installed pack and its checksums; all empty means intact.
-pub(crate) struct Verification {
-    pub(crate) files: usize,
-    pub(crate) changed: Vec<String>,
-    pub(crate) missing: Vec<String>,
+pub struct Verification {
+    pub files: usize,
+    pub changed: Vec<String>,
+    pub missing: Vec<String>,
     /// Files the pack would now export that the checksums do not list, e.g. a new asset.
-    pub(crate) extra: Vec<String>,
+    pub extra: Vec<String>,
     /// Why the pack no longer validates as an exportable pack, if it does not.
-    pub(crate) invalid: Option<String>,
+    pub invalid: Option<String>,
 }
 
 /// Check `mods/<pack>` against its `checksums.sha256`. Packs without one (made locally rather
 /// than imported) cannot be verified.
-pub(crate) fn verify(mods: &Path, pack: &str) -> Result<Verification, String> {
+pub fn verify(mods: &Path, pack: &str) -> Result<Verification, String> {
     let root = files::pack_directory(mods, pack)?;
     let listing = root.join(CHECKSUMS);
     if listing.is_symlink() || !listing.is_file() {

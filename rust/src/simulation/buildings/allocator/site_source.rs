@@ -27,17 +27,17 @@ use crate::simulation::parcels::plot::PlotChoice;
 /// axes (`docs/parcels.md` section 21.2). An authored site's lot is its cells centred on the
 /// asset's origin; a generated one need not be centred.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct LotRect {
+pub struct LotRect {
     /// The corner with the smaller `x` and `z`.
-    pub(crate) min: [f32; 2],
+    pub min: [f32; 2],
     /// The corner with the larger `x` and `z`.
-    pub(crate) max: [f32; 2],
+    pub max: [f32; 2],
 }
 
 impl LotRect {
     /// The lot of `cells` (`[x, z]`) whole cells of `cell_m` metres centred on the origin, in the
     /// arithmetic every centred lot read used: the half side is `cells x cell_m x 0.5`. O(1).
-    pub(crate) fn centred(cells: [u16; 2], cell_m: f32) -> Self {
+    pub fn centred(cells: [u16; 2], cell_m: f32) -> Self {
         Self::from_half_size(cells.map(|c| f32::from(c) * cell_m * 0.5))
     }
 
@@ -50,12 +50,12 @@ impl LotRect {
     }
 
     /// The side lengths `[x, z]`. Exact for a centred lot: `h - (-h)` is `2h`. O(1).
-    pub(crate) fn size(self) -> [f32; 2] {
+    pub fn size(self) -> [f32; 2] {
         [self.max[0] - self.min[0], self.max[1] - self.min[1]]
     }
 
     /// The centre `[x, z]`: the origin, exactly, for a centred lot. O(1).
-    pub(crate) fn centre(self) -> [f32; 2] {
+    pub fn centre(self) -> [f32; 2] {
         [
             (self.min[0] + self.max[0]) * 0.5,
             (self.min[1] + self.max[1]) * 0.5,
@@ -63,7 +63,7 @@ impl LotRect {
     }
 
     /// The half side lengths `[x, z]`, about [`Self::centre`]. O(1).
-    pub(crate) fn half_size(self) -> [f32; 2] {
+    pub fn half_size(self) -> [f32; 2] {
         self.size().map(|s| s * 0.5)
     }
 
@@ -71,7 +71,7 @@ impl LotRect {
     /// projection of its corners. For a centred lot this is `|dir.x| hx + |dir.z| hz`, the
     /// frontage limit the site derivation measured before, bit for bit (`max(-a, a)` is `|a|`).
     /// O(1).
-    pub(crate) fn reach(self, dir: [f32; 2]) -> f32 {
+    pub fn reach(self, dir: [f32; 2]) -> f32 {
         (dir[0] * self.min[0]).max(dir[0] * self.max[0])
             + (dir[1] * self.min[1]).max(dir[1] * self.max[1])
     }
@@ -85,7 +85,7 @@ impl LotRect {
     }
 
     /// The lot shrunk by `inset` metres on every side. O(1).
-    pub(crate) fn inset(self, inset: f32) -> Self {
+    pub fn inset(self, inset: f32) -> Self {
         Self {
             min: [self.min[0] + inset, self.min[1] + inset],
             max: [self.max[0] - inset, self.max[1] - inset],
@@ -94,7 +94,7 @@ impl LotRect {
 
     /// The four corners counter-clockwise from `min` as a centred lot listed them: `(-x, -z)`,
     /// `(-x, +z)`, `(+x, +z)`, `(+x, -z)`. O(1).
-    pub(crate) fn corners(self) -> [[f32; 2]; 4] {
+    pub fn corners(self) -> [[f32; 2]; 4] {
         let ([x0, z0], [x1, z1]) = (self.min, self.max);
         [[x0, z0], [x0, z1], [x1, z1], [x1, z0]]
     }
@@ -108,23 +108,23 @@ pub(crate) type StopWay = (u32, Box<[[f32; 2]]>);
 /// reader takes from it. Borrowed from the asset for an authored site; each part may be owned
 /// for a generated one, read the same way.
 #[derive(Clone, Debug)]
-pub(crate) struct Site<'a> {
+pub struct Site<'a> {
     /// The asset the building is: the building's own parts (model, walls, frontage, level,
     /// corner side) stay the asset's.
-    pub(crate) asset: &'a AssetEntry,
+    pub asset: &'a AssetEntry,
     /// The anchors: the main entrance, Driveways, parking places and loading bays.
-    pub(crate) anchors: Cow<'a, [Anchor]>,
+    pub anchors: Cow<'a, [Anchor]>,
     /// The paved surfaces.
-    pub(crate) surfaces: Cow<'a, [SiteSurface]>,
+    pub surfaces: Cow<'a, [SiteSurface]>,
     /// The walkers' way from the main entrance to the street (`PARK-40`), door first; `None`
     /// where they walk the straight line.
-    pub(crate) door_way: Option<Cow<'a, [[f32; 2]]>>,
+    pub door_way: Option<Cow<'a, [[f32; 2]]>>,
     /// Each parking anchor's way to the door (`PARK-40` round W3), by anchor index, ascending.
-    pub(crate) stop_ways: Cow<'a, [StopWay]>,
+    pub stop_ways: Cow<'a, [StopWay]>,
     /// The yard's hedge, if it has one.
-    pub(crate) yard_hedge: Option<Cow<'a, YardHedge>>,
+    pub yard_hedge: Option<Cow<'a, YardHedge>>,
     /// The yard's planting areas.
-    pub(crate) yard_planting: Cow<'a, [YardPlanting]>,
+    pub yard_planting: Cow<'a, [YardPlanting]>,
     // The lot: an authored site's whole cells `[x, z]` centred on the origin, or a generated
     // site's stated rectangle.
     lot: SiteLot,
@@ -154,13 +154,13 @@ pub(crate) struct LotFront {
 
 /// A lot's front placed in the world ([`Site::world_front`]).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct WorldFront {
+pub struct WorldFront {
     /// The lot's centre.
     pub(crate) centre: godot::prelude::Vector2,
     /// The centre of its street line.
-    pub(crate) front: godot::prelude::Vector2,
+    pub front: godot::prelude::Vector2,
     /// Half its run along the street.
-    pub(crate) half_width: f32,
+    pub half_width: f32,
     /// Half its depth.
     pub(crate) half_depth: f32,
 }
@@ -252,7 +252,7 @@ impl<'a> Site<'a> {
     /// else the authored one on `lot_cells`. A choice whose asset the recipe no longer serves
     /// falls back to the authored site; the load and the asset reload clear such a building
     /// (21.12). O(1), no allocation.
-    pub(crate) fn of_placed(
+    pub fn of_placed(
         asset: &'a AssetEntry,
         choice: Option<PlotChoice>,
         lot_cells: [u16; 2],
@@ -267,7 +267,7 @@ impl<'a> Site<'a> {
     /// centre moved `half_depth` along the facing) and the half sides. For an authored site the
     /// centre is `center` and the front `center + facing_dir * half_z`, bit for bit as the
     /// centred readers measured. O(1).
-    pub(crate) fn world_front(
+    pub fn world_front(
         &self,
         zone_cell_m: f32,
         center: godot::prelude::Vector2,
@@ -288,7 +288,7 @@ impl<'a> Site<'a> {
     }
 
     /// Whether the site is a generated plot's. O(1).
-    pub(crate) fn is_generated(&self) -> bool {
+    pub fn is_generated(&self) -> bool {
         matches!(self.lot, SiteLot::Stated(_))
     }
 
@@ -321,7 +321,7 @@ impl<'a> Site<'a> {
 
     /// The authored site of `asset` on its own cell lot (`lot_width_cells` x `lot_depth_cells`).
     /// O(1), no allocation.
-    pub(crate) fn of_asset(asset: &'a AssetEntry) -> Self {
+    pub fn of_asset(asset: &'a AssetEntry) -> Self {
         let cells = asset
             .manifest
             .building
@@ -332,7 +332,7 @@ impl<'a> Site<'a> {
 
     /// The lot rectangle in asset-local metres, the world's zoning cell being `zone_cell_m`
     /// metres. O(1).
-    pub(crate) fn lot(&self, zone_cell_m: f32) -> LotRect {
+    pub fn lot(&self, zone_cell_m: f32) -> LotRect {
         match self.lot {
             SiteLot::Cells(cells) => LotRect::centred(cells, zone_cell_m),
             SiteLot::Stated(lot) => lot,
@@ -341,7 +341,7 @@ impl<'a> Site<'a> {
 
     /// The main entrance: the one anchor that is an entrance named `main`; `None` with none or
     /// more than one. O(anchors).
-    pub(crate) fn main_entrance(&self) -> Option<&Anchor> {
+    pub fn main_entrance(&self) -> Option<&Anchor> {
         super::main_entrance_anchor(&self.anchors)
     }
 }
@@ -350,19 +350,19 @@ impl<'a> Site<'a> {
 /// reader that borrows the buildings and the registry apart (a parallel rebuild) holds one of
 /// these in place of the registry.
 #[derive(Clone, Copy)]
-pub(crate) struct SiteSource<'a> {
+pub struct SiteSource<'a> {
     registry: &'a AssetRegistry,
 }
 
 impl<'a> SiteSource<'a> {
     /// The source over `registry`. O(1).
-    pub(crate) fn new(registry: &'a AssetRegistry) -> Self {
+    pub fn new(registry: &'a AssetRegistry) -> Self {
         Self { registry }
     }
 
     /// The lot rectangle of `building`'s site ([`Site::lot`]), or its whole cells centred on its
     /// origin when its asset is missing (such a building has no other site part). O(1).
-    pub(crate) fn lot_of(self, building: &Building, zone_cell_m: f32) -> LotRect {
+    pub fn lot_of(self, building: &Building, zone_cell_m: f32) -> LotRect {
         self.site_of(building).map_or_else(
             || LotRect::centred([building.width_cells, building.depth_cells], zone_cell_m),
             |site| site.lot(zone_cell_m),
@@ -372,7 +372,7 @@ impl<'a> SiteSource<'a> {
     /// The front verges of `building`'s lot where it stands on `graph`
     /// (`geometry::lot_front_gaps`), measured on its site's lot front ([`Site::world_front`]),
     /// or its whole cells' when its asset is missing. O(road points near the line).
-    pub(crate) fn front_gaps_of(
+    pub fn front_gaps_of(
         self,
         building: &Building,
         graph: &crate::simulation::network::graph::RegionGraph,
@@ -417,7 +417,7 @@ impl<'a> SiteSource<'a> {
     /// The three points of `building`'s lot front [`Self::front_gaps_of`] measures its verges at
     /// (`geometry::lot_front_points`), for the test builds' premises of the attachment
     /// candidates (`PARCEL-65`). O(1).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn front_points_of(
         self,
         building: &Building,
@@ -456,21 +456,13 @@ impl<'a> SiteSource<'a> {
 
 impl super::BuildingAllocator {
     /// The site source over this store's registry. O(1).
-    pub(crate) fn sites(&self) -> SiteSource<'_> {
+    pub fn sites(&self) -> SiteSource<'_> {
         SiteSource::new(&self.registry)
     }
 
     /// The site of the building at `index` ([`SiteSource::site_of`]); `None` for an index past
     /// the end or an unregistered asset. O(1), no allocation.
-    pub(crate) fn site_of(&self, index: usize) -> Option<Site<'_>> {
+    pub fn site_of(&self, index: usize) -> Option<Site<'_>> {
         self.sites().site_of(self.buildings.get(index)?)
     }
-}
-
-#[cfg(test)]
-mod tests {
-    
-    
-    
-
 }

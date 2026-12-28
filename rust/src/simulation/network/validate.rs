@@ -24,7 +24,7 @@ const DESIGN_GRADE_CHANGE_PER_M: f32 = 0.018;
 const ILLEGAL_GRADE_CHANGE_PER_M: f32 = 0.06;
 /// Safety margin above the offset-curve folding radius (the roadbed half-width): the illegal
 /// horizontal radius in roadbed half-widths.
-pub(crate) const ILLEGAL_RADIUS_HALF_WIDTH_FACTOR: f32 = 1.25;
+pub const ILLEGAL_RADIUS_HALF_WIDTH_FACTOR: f32 = 1.25;
 // Length of road, in roadbed half-widths, over which turning is measured for the radius. With
 // the illegal radius at 1.25 half-widths, a stretch this long is refused once it turns more than
 // about 137 degrees: a hairpin, not a street corner.
@@ -46,7 +46,7 @@ const DESIGN_ARM_ANGLE_DEGREES: f32 = 60.0;
 /// user's decision of 2026-11-18 (`ROAD-126`; it was the specification's 30 with leeway, then 25).
 /// The one arm limit: the join rules (`road_edit::MIN_CONTACT_ANGLE_DEG` is this constant), the
 /// lead-ins and corners they build and the preview's marks all read it.
-pub(crate) const ILLEGAL_ARM_ANGLE_DEGREES: f32 = 20.0;
+pub const ILLEGAL_ARM_ANGLE_DEGREES: f32 = 20.0;
 
 /// The rounding of an angle between directions read from `f32` points, degrees: a junction or a
 /// join drawn exactly at an arm limit may read a hair under it (a 20 degree Y's points read
@@ -262,7 +262,7 @@ fn is_road(edge: &Edge) -> bool {
 }
 
 /// Physical alignment, falling back to control geometry for uncompiled edges.
-pub(crate) fn centreline(edge: &Edge) -> &[Vector3] {
+pub fn centreline(edge: &Edge) -> &[Vector3] {
     if edge.physical_geometry.is_empty() {
         &edge.geometry
     } else {
@@ -333,7 +333,7 @@ pub fn validate_edge(
 /// The grade check of [`validate_edge`] alone: `edge_id`'s steepest segment (the one grade,
 /// [`steepest_grade`]) against its class's tiers, at the segment's midpoint station. Placement's
 /// checks of the profiles an edit re-derives read only this. O(points), no allocation.
-pub(crate) fn grade_violation(
+pub fn grade_violation(
     graph: &RegionGraph,
     edge_id: usize,
     limits: &RoadGeometryLimits,

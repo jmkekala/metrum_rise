@@ -47,7 +47,7 @@ const PARALLEL_CANDIDATES: usize = 8;
 
 /// How the visits of a thread's commits were answered since the last [`take_answer_counts`]: the
 /// answers they took, and the trips they quoted again because the bays had moved.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::simulation::economy::agents) struct AnswerCounts {
     pub(in crate::simulation::economy::agents) legs: usize,
@@ -56,14 +56,14 @@ pub(in crate::simulation::economy::agents) struct AnswerCounts {
     pub(in crate::simulation::economy::agents) requoted_trips: usize,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     static COUNTS: std::cell::Cell<AnswerCounts> = const {
         std::cell::Cell::new(AnswerCounts { legs: 0, trips: 0, routes: 0, requoted_trips: 0 })
     };
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn count_answer(count: impl FnOnce(&mut AnswerCounts)) {
     let mut counts = COUNTS.get();
     count(&mut counts);
@@ -181,9 +181,9 @@ impl KnownVisit<'_> {
         let Some((_, quote)) = prepared.filter(|(prepared, _)| *prepared == key) else {
             return ask(Some(self.quotes));
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         count_answer(|counts| counts.legs += 1);
-        #[cfg(all(test, debug_assertions))]
+        #[cfg(all(any(test, feature = "test-support"), debug_assertions))]
         assert_eq!(
             quote.as_ref().map(ParkingLegQuote::bits),
             ask(None).as_ref().map(ParkingLegQuote::bits),
@@ -201,13 +201,13 @@ impl KnownVisit<'_> {
     ) -> Option<ParkingQuote> {
         let prepared = self.visit.and_then(|visit| visit.trip.as_ref());
         let Some((_, quote)) = prepared.filter(|(prepared, _)| *prepared == bays) else {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             count_answer(|counts| counts.requoted_trips += usize::from(prepared.is_some()));
             return ask(Some(self.quotes));
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         count_answer(|counts| counts.trips += 1);
-        #[cfg(all(test, debug_assertions))]
+        #[cfg(all(any(test, feature = "test-support"), debug_assertions))]
         assert_eq!(
             quote.as_ref().map(ParkingQuote::bits),
             ask(None).as_ref().map(ParkingQuote::bits),
@@ -220,7 +220,7 @@ impl KnownVisit<'_> {
     pub(super) fn route(&self, key: LegKey) -> Option<Option<&[u32]>> {
         let prepared = self.visit.and_then(|visit| visit.route.as_ref());
         let (_, nodes) = prepared.filter(|(prepared, _)| *prepared == key)?;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         count_answer(|counts| counts.routes += 1);
         Some(nodes.map(|(start, len)| &self.routes[start as usize..(start + len) as usize]))
     }
@@ -256,7 +256,7 @@ impl AgentSystem {
         graph: &RegionGraph,
     ) -> ParkingAnswers {
         let mut answers = std::mem::take(&mut self.parking_work.answers);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.parking_work.answers_off {
             answers.reset(1, candidates.len());
             return answers;

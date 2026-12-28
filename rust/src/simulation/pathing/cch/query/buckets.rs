@@ -43,7 +43,7 @@ thread_local! {
 /// Backward target searches shared by all sources under one topology and metric revision.
 /// Buckets contain exactly the labels used by point queries, including their path witnesses, so
 /// neither the order targets join in nor who searches one first can change an answer.
-pub(crate) struct CchBuckets {
+pub struct CchBuckets {
     /// Identifies this target numbering so worker caches cannot answer a different set. Targets
     /// that join keep it; dropping targets renews it.
     pub(crate) id: u64,
@@ -58,7 +58,7 @@ pub(crate) struct CchBuckets {
 
 /// Reusable forward labels of a single source/context.
 #[derive(Default)]
-pub(crate) struct CchBucketSource {
+pub struct CchBucketSource {
     prepared: Option<(u64, u32, usize)>,
     forward: SearchData,
     start: u32,
@@ -66,7 +66,7 @@ pub(crate) struct CchBucketSource {
 }
 impl CchBucketSource {
     /// Reserves O(states) storage once per target numbering.
-    pub(crate) fn prepare(&mut self, targets: &CchBuckets, cch: &CchGraph) {
+    pub fn prepare(&mut self, targets: &CchBuckets, cch: &CchGraph) {
         let revision = (targets.id, cch.build_generation, cch.parent.len());
         if self.prepared == Some(revision) {
             return;
@@ -180,8 +180,8 @@ impl CchBuckets {
     const RETAINED_TARGETS: usize = 1_024;
 
     /// Builds the buckets of all `targets`, numbered in canonical order.
-    #[cfg(test)]
-    pub(crate) fn build(cch: &CchGraph, targets: &[(u32, usize)], mask: u8) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn build(cch: &CchGraph, targets: &[(u32, usize)], mask: u8) -> Self {
         let mut buckets = Self::new(cch, mask);
         let mut targets: Vec<_> = targets
             .iter()
@@ -213,15 +213,15 @@ impl CchBuckets {
     }
 
     /// The targets' road nodes and canonical exits by index.
-    #[cfg(test)]
-    pub(crate) fn targets(&self) -> impl Iterator<Item = (u32, usize)> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn targets(&self) -> impl Iterator<Item = (u32, usize)> {
         self.targets.iter().map(|target| target.key)
     }
 
     /// Runs one upward source search, whose labels [`Self::cost`] and [`Self::path_in`] join
     /// with the buckets of the targets asked for. O(H log H + A_H), whatever the number of
     /// targets; prepared calls allocate nothing.
-    pub(crate) fn query_source(
+    pub fn query_source(
         &self,
         cch: &CchGraph,
         start: u32,
@@ -293,7 +293,7 @@ impl CchBuckets {
 
     /// The exact point-query cost bits from the last queried source to a searched target.
     /// O(labels of its bucket).
-    pub(crate) fn cost(
+    pub fn cost(
         &self,
         target: usize,
         cch: &CchGraph,
@@ -408,9 +408,10 @@ impl CchGraph {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl CchBucketSource {
     /// Counts retained buffers for allocation regression tests.
+    #[cfg(test)]
     pub(crate) fn capacities(&self) -> [usize; 2] {
         [
             self.forward.records.capacity(),

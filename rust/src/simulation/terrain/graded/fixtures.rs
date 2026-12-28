@@ -2,11 +2,14 @@
 
 //! Helpers of `graded::tests` that other test modules use too.
 
+#[cfg(test)]
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
-use crate::simulation::network::roadbed::fixtures::{
-    SLOPE, bend, connect, point, road_edge, t_junction,
-};
+#[cfg(test)]
+use crate::simulation::network::roadbed::fixtures::{SLOPE, connect, point, road_edge, t_junction};
+#[cfg(test)]
+use crate::simulation::network::roadbed::fixtures::bend;
+#[cfg(test)]
 use crate::simulation::network::types::NodeType;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::terrain::graded::grade::{CAP_M, TIE_IN_SLOPE};
@@ -16,11 +19,14 @@ use crate::simulation::terrain::graded::select::{SelectScratch, dirty_tiles_for_
 use crate::simulation::terrain::graded::tile::{
     Evaluation, Level, TILE_M, TileKey, TilePayload, bake_tiles, bake_tiles_with, lattice,
 };
+#[cfg(test)]
 use godot::prelude::Vector3;
 use std::time::Instant;
 
+#[cfg(test)]
 pub(super) const LEVELS: [Level; 4] = [Level::Gl0, Level::Gl1, Level::Gl2, Level::Gl3 { step: 2 }];
 
+#[cfg(test)]
 pub(super) fn compiled(graph: &RegionGraph) -> RoadbedSystem {
     let mut roadbed = RoadbedSystem::new(64.0);
     roadbed.compile_dirty(graph);
@@ -28,6 +34,7 @@ pub(super) fn compiled(graph: &RegionGraph) -> RoadbedSystem {
     roadbed
 }
 
+#[cfg(test)]
 // A junction hub with arms at `arms` degrees, 60 m long.
 pub(super) fn hub(arms: &[f32], sloped: bool) -> RegionGraph {
     let mut graph = RegionGraph::new();
@@ -45,6 +52,7 @@ pub(super) fn hub(arms: &[f32], sloped: bool) -> RegionGraph {
     graph
 }
 
+#[cfg(test)]
 // Two parallel straight roads 30 m apart and 12 m apart in height: their footprints are closer
 // than 1:2 allows, so the cones conflict between them.
 pub(super) fn conflict() -> RegionGraph {
@@ -61,6 +69,7 @@ pub(super) fn conflict() -> RegionGraph {
     graph
 }
 
+#[cfg(test)]
 // A 65 x 65 heightmap of 8 m cells centred on the origin (a legal 512 m world, so the `GL3`
 // lattice is in phase with the tiles), heights from `height(x, z)`.
 pub(super) fn terrain(height: impl Fn(f32, f32) -> f32) -> TerrainSystem {
@@ -74,6 +83,7 @@ pub(super) fn terrain(height: impl Fn(f32, f32) -> f32) -> TerrainSystem {
     terrain
 }
 
+#[cfg(test)]
 // The reference fixtures with their terrain: on the road plane, the conflict pair on an 8%
 // slope across it, and a mound under a T.
 pub(super) fn fixtures() -> Vec<(&'static str, RegionGraph, TerrainSystem)> {
@@ -97,6 +107,7 @@ pub(super) fn fixtures() -> Vec<(&'static str, RegionGraph, TerrainSystem)> {
     ]
 }
 
+#[cfg(test)]
 // The 16 tiles of the 256 m window around the origin.
 pub(super) fn window_tiles() -> Vec<TileKey> {
     let mut tiles = Vec::new();
@@ -142,7 +153,7 @@ pub(super) fn texel_bits(payload: &TilePayload) -> Vec<[u32; 4]> {
 
 /// A digest of every product of `payloads` in order (texels, rows, walls, the graded flag,
 /// inputs and stats, by their bits), to compare builds bitwise (`TERRAIN-07-E`). Untimed.
-pub(crate) fn payload_digest<'a>(payloads: impl IntoIterator<Item = &'a TilePayload>) -> u64 {
+pub fn payload_digest<'a>(payloads: impl IntoIterator<Item = &'a TilePayload>) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let words = |values: &[f32], hasher: &mut std::collections::hash_map::DefaultHasher| {
@@ -228,7 +239,7 @@ fn on_workers<R: Send>(workers: usize, op: impl FnOnce() -> R + Send) -> R {
 /// and do not depend on the batch (all tiles,
 /// or one at a time), the tile order or the worker count (1, 4 and 8). Returns the pruned bakes'
 /// conflict samples and second-pass samples.
-pub(crate) fn assert_exact_pruning(
+pub fn assert_exact_pruning(
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,
     sites: &impl SiteSource,
@@ -308,7 +319,7 @@ pub(crate) fn assert_lanes_equal_scalar(
 
 /// [`assert_lanes_equal_scalar`] on every tile within the cap of a grounded road seam at
 /// `level`; returns how many.
-pub(crate) fn assert_lanes_equal_scalar_on_road_tiles(
+pub fn assert_lanes_equal_scalar_on_road_tiles(
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,
     level: Level,
@@ -325,7 +336,7 @@ pub(crate) fn assert_lanes_equal_scalar_on_road_tiles(
 /// bake of those tiles on the shared pool. Median of 7 warm runs, as JSON with the tiles, their
 /// measurements, the undo record's slots under T20 (a) and a digest of the texel bits (to
 /// compare builds and backgrounds).
-pub(crate) fn graded_stage(
+pub fn graded_stage(
     terrain: &TerrainSystem,
     before: &RoadbedSystem,
     after: &RoadbedSystem,
@@ -456,7 +467,7 @@ fn assert_selection_covers(
 /// every tile within the cap of a grounded road seam baked at `level`, in batches of 64, as a
 /// JSON record of the tiles, graded tiles, conflict samples, conflict samples within one
 /// lattice spacing of a road seam, and the largest seam row and window.
-pub(crate) fn graded_census(
+pub fn graded_census(
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,
     sites: &impl SiteSource,
@@ -620,7 +631,7 @@ fn tile_walls(terrain: &TerrainSystem, roadbed: &RoadbedSystem, tile: TileKey) -
 /// pieces (the walled seam's and the one setting `L`; a span is its edge): the worst sample's
 /// world x/z, the seams' height difference and the distance between them there, the largest wall
 /// at each piece's edge and the number of walled samples. Diagnostics, never timed.
-pub(crate) fn wall_sites(
+pub fn wall_sites(
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,
     sites: usize,
@@ -686,7 +697,7 @@ pub(crate) fn wall_sites(
 /// Writes one wall site's graded `GL0` samples for renders as JSON to `path`: every lattice
 /// point of the 64 m square centred on `(x, z)` with its base, delta and footprint distance, the
 /// road seams meeting the square and the grounded top triangles meeting it.
-pub(crate) fn dump_site(
+pub fn dump_site(
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,
     x: f64,

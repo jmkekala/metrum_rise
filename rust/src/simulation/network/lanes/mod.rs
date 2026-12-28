@@ -28,21 +28,22 @@ mod turn_speeds;
 /// High-level logic for vehicle connections at junctions.
 pub mod vehicle_junctions;
 
-pub(crate) use bounds::LanePlanarBox;
-pub(crate) use identity::LaneIdentity;
+pub use bounds::LanePlanarBox;
+pub use identity::LaneIdentity;
+pub use lane_use::approach_lane_lacks_movement;
 pub(crate) use lane_use::{
-    approach_arrow_masks, approach_group, approach_lane_lacks_movement, approach_needs_lane_choice,
-    approach_offers_turns, lane_rank, pocket_fork_sources,
+    approach_arrow_masks, approach_group, approach_needs_lane_choice, approach_offers_turns,
+    lane_rank, pocket_fork_sources,
 };
 #[cfg(test)]
 pub(crate) use lane_use::transition_needs_lane_choice;
 pub use successors::LaneSuccessors;
-pub(crate) use turn_speeds::connector_turn_speed;
+pub use turn_speeds::connector_turn_speed;
 
 /// Length of the solid zone before a junction on an approach whose lanes serve different
 /// movements (`ROAD-94`): no lane change starts in its last this many metres, and its dividers
 /// are painted solid there.
-pub(crate) const APPROACH_SOLID_LENGTH_M: f32 = 20.0;
+pub const APPROACH_SOLID_LENGTH_M: f32 = 20.0;
 
 /// Types of travel lanes supported by the network.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -71,7 +72,7 @@ impl CrosswalkMarking {
     /// where the sidewalk with the lower lane index ends) to the other; the connector from that
     /// kerb owns it. The one function pedestrian lanes and the renderer's zebras and crossing
     /// signs orient a crossing with.
-    pub(crate) fn of_arm(key: ArmKey, [right, left]: [Vector3; 2]) -> Self {
+    pub fn of_arm(key: ArmKey, [right, left]: [Vector3; 2]) -> Self {
         let (start, end) = if starts_left(key) {
             (left, right)
         } else {
@@ -236,7 +237,7 @@ impl LaneSystem {
     /// footpath's lane in the opposite direction, whose walkers come toward `lane_id`'s. `None`
     /// for a vehicle lane, a junction connector or a one-way walkway. The two share their
     /// centre line, ends and length. O(lanes of the edge).
-    pub(crate) fn opposing_foot_lane(&self, lane_id: usize) -> Option<usize> {
+    pub fn opposing_foot_lane(&self, lane_id: usize) -> Option<usize> {
         let lane = self.lanes.get(lane_id)?;
         if lane.lane_type != LaneType::Foot || lane.edge_id == usize::MAX {
             return None;
@@ -324,7 +325,7 @@ impl LaneSystem {
 
     /// Changes whenever physical lane IDs or connector topology are rebuilt, even when
     /// terrain authoring leaves the CCH hierarchy unchanged. Building edits do not change it.
-    pub(crate) fn revision(&self) -> u64 {
+    pub fn revision(&self) -> u64 {
         self.revision
     }
 
@@ -338,7 +339,9 @@ impl LaneSystem {
         self.crosswalk(lane_id)?.marking
     }
 
-    pub(crate) fn sync_heights_to_visible_surface(
+    /// Lifts every lane onto the published road surface. O(lane points); a road edit lifts only the
+    /// lanes of its own edges and nodes.
+    pub fn sync_heights_to_visible_surface(
         &mut self,
         graph: &RegionGraph,
         roadbed: &RoadbedSystem,
@@ -357,8 +360,8 @@ impl LaneSystem {
     /// Live lanes (an edge's or a node's) whose points a full surface sync would still move:
     /// zero when every lane follows the published roadbed (`ROAD-68-G`). Retired lanes keep
     /// their last geometry and are not counted. O(lane points).
-    #[cfg(test)]
-    pub(crate) fn lanes_off_surface(&self, graph: &RegionGraph, roadbed: &RoadbedSystem) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn lanes_off_surface(&self, graph: &RegionGraph, roadbed: &RoadbedSystem) -> usize {
         self.edge_lanes
             .values()
             .chain(self.node_lanes.values())
@@ -374,7 +377,7 @@ impl LaneSystem {
     }
 
     /// True when a rebuild appended or reused lanes that still carry flat build heights.
-    pub(crate) fn has_unsynced_lanes(&self) -> bool {
+    pub fn has_unsynced_lanes(&self) -> bool {
         self.surface_synced_len < self.lanes.len() || !self.unlifted_reused.is_empty()
     }
 
@@ -657,8 +660,8 @@ fn lane_visible_surface_height(
 #[cfg(test)]
 pub mod tests;
 
-#[cfg(test)]
-pub(crate) mod trajectory_fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod trajectory_fixtures;
 /// Junction connector trajectory invariants and the measurement the save sweep shares.
 #[cfg(test)]
 pub(crate) mod trajectory_tests;

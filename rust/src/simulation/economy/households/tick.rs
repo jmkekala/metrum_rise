@@ -18,7 +18,7 @@ impl HouseholdSystem {
     /// Runs what is left of the operational-hour household pass: pending arrivals, member
     /// checks, the logistics clock and the commute-quote expiry. Freight, housing, restock,
     /// visits and job search are served by their request queues (`SIM-02-J`).
-    pub(crate) fn operational_hour_tick(
+    pub fn operational_hour_tick(
         &mut self,
         agents: &mut AgentSystem,
         allocator: &BuildingAllocator,
@@ -41,7 +41,7 @@ impl HouseholdSystem {
         self.debug_validate_agent_household_refs(agents);
         // Agents a loader or tool appended directly join their lists before housing walks them.
         agents.register_appended_household_members();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if crate::debug::work::city_checks() {
             agents.assert_household_members_match_rebuild();
         }
@@ -78,7 +78,7 @@ impl HouseholdSystem {
     /// Ends the hour's city totals at its last slot, after every phase of the hour
     /// (`SIM-02-I`): the service-sales prices and pool, then electricity dispatch and coverage,
     /// for the next hour, and logs the hour's housing requests. O(profiles² + resources).
-    pub(crate) fn close_city_hour(&mut self, catalog: &RuntimeEconomyCatalog) {
+    pub fn close_city_hour(&mut self, catalog: &RuntimeEconomyCatalog) {
         self.service_sales.close_hour(catalog);
         self.close_electricity_hour();
         self.close_housing_hour();

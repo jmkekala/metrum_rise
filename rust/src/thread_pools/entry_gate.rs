@@ -5,8 +5,8 @@
 //! The extension disables Rayon's global pool (`CODE-17`), so a Rayon entry that runs on a thread
 //! outside the extension's pools (Godot's main thread, the simulation thread, a test thread)
 //! panics with "The global thread pool has not been initialized." where it starts. That panic
-//! is the only runtime check and it fires only on executed paths, so this test reads the crate's
-//! non-test source and requires every Rayon entry to lie lexically inside a pool-entry closure.
+//! is the only runtime check and it fires only on executed paths, so this test reads the
+//! non-test source of both crates and requires every Rayon entry to lie lexically inside a pool-entry closure.
 //!
 //! - Rayon entries: a `.par_*` method call or `.into_par_iter()` (the traits of
 //!   `rayon::prelude`), and the `rayon::` free functions that use the current registry, the
@@ -22,9 +22,9 @@
 //!   `install_background`) and `async_jobs.spawn` (`AsyncJobs::spawn` queues it with
 //!   `thread_pools::spawn`). `thread_pools.rs` is the pool implementation and is not scanned.
 //! - Not scanned: items under a cfg that excludes them from a non-test build (`#[cfg(test)]`,
-//!   `#[cfg(all(test, ..))]`), `#[test]` functions, and every module mounted under such a cfg.
-//!   The walk follows `mod` declarations from `lib.rs`, so a test-only file is skipped whatever
-//!   its name.
+//!   `#[cfg(all(test, ..))]`, and the feature `test-support`), `#[test]` functions, and every
+//!   module mounted under such a cfg. The walk follows `mod` declarations from the roots of the
+//!   simulation's and the bridge's crate, so a test-only file is skipped whatever its name.
 //!
 //! Bare entries are counted per function (`file::Type::function`, nested functions and
 //! `macro_rules!` definitions by their own name). `bare_entries.txt` lists the functions that
@@ -273,7 +273,9 @@ fn cfg_value(tokens: &[Token], close: &[usize], at: usize) -> (Option<bool>, usi
         return (value, end + 1);
     }
     if tokens.get(at + 1).is_some_and(|t| t.text == "=") {
-        return (None, at + 3);
+        // The simulation's hooks for the bridge's tests: no shipped build turns the feature on.
+        let hooks = name == "feature" && tokens[at + 2].text == "\"test-support\"";
+        return (hooks.then_some(false), at + 3);
     }
     (if name == "test" { Some(false) } else { None }, at + 1)
 }
@@ -613,11 +615,11 @@ fn classify(path: &str) -> Class {
     }
 }
 
-// The non-test `.rs` files of the crate, by walking `mod` declarations from `lib.rs`, with their
-// scans.
-fn scan_crate(src: &Path) -> BTreeMap<String, FileScan> {
+// The non-test `.rs` files of the crate whose root file is `root`, by walking `mod` declarations
+// from it, with their scans.
+fn scan_crate(src: &Path, root: &str) -> BTreeMap<String, FileScan> {
     let mut scans = BTreeMap::new();
-    let mut queue = vec![src.join("lib.rs")];
+    let mut queue = vec![src.join(root)];
     while let Some(path) = queue.pop() {
         let rel = path
             .strip_prefix(src)
@@ -636,7 +638,7 @@ fn scan_crate(src: &Path) -> BTreeMap<String, FileScan> {
         };
         let parent = path.parent().expect("a file has a directory");
         let children = match path.file_name().and_then(|name| name.to_str()) {
-            Some("lib.rs" | "mod.rs") => parent.to_path_buf(),
+            Some("lib.rs" | "sim_lib.rs" | "mod.rs") => parent.to_path_buf(),
             _ => parent.join(path.file_stem().expect("a module file has a stem")),
         };
         for (name, around) in &scan.modules {
@@ -701,8 +703,9 @@ fn lines(lines: &[u32]) -> String {
 
 #[test]
 fn rayon_entries_stay_inside_the_extension_pools() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let scans = scan_crate(&src);
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src");
+    let mut scans = scan_crate(&src, "sim_lib.rs");
+    scans.extend(scan_crate(&src, "lib.rs"));
     let bare = bare_entries(&scans);
     let listed = parse_allowlist();
     let waived: BTreeMap<&str, (usize, &str)> = WAIVERS
@@ -805,6 +808,8 @@ fn the_lexer_keeps_literals_and_comments_opaque() {
         fn c() { v.par_iter(); }
         #[cfg(all(test, debug_assertions))]
         mod d { fn e() { v.par_iter(); } }
+        #[cfg(any(test, feature = "test-support"))]
+        fn hook() { v.par_iter(); }
         #[cfg(not(test))]
         fn f() { crate::thread_pools::install(|| v.par_iter()); rayon::join(|| (), || ()); }
         impl<T> Drop for Wrapper<T> { fn drop(&mut self) { rayon::current_num_threads(); } }
@@ -819,8 +824,8 @@ fn the_lexer_keeps_literals_and_comments_opaque() {
         found,
         [
             ("x.rs::b", 5, ".par_iter"),
-            ("x.rs::f", 11, "rayon::join"),
-            ("x.rs::Wrapper::drop", 12, "rayon::current_num_threads"),
+            ("x.rs::f", 13, "rayon::join"),
+            ("x.rs::Wrapper::drop", 14, "rayon::current_num_threads"),
         ]
     );
     assert!(scan.problems.is_empty(), "{:?}", scan.problems);

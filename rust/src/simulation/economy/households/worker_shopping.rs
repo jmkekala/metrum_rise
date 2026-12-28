@@ -32,7 +32,7 @@ const WORKER_TRIP_COUNTS: usize = 12;
 /// The restocks given to workers since the system was made or loaded, at the `WORKER_*` indices.
 /// Diagnostics only: not saved, and nothing in the simulation reads them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct WorkerTripCounts(pub(crate) [u64; WORKER_TRIP_COUNTS]);
+pub struct WorkerTripCounts(pub [u64; WORKER_TRIP_COUNTS]);
 
 /// Requests queued for a worker, no member being free at home.
 pub(super) const WORKER_QUEUED: usize = 0;
@@ -148,7 +148,7 @@ impl HouseholdSystem {
     /// The slot at which `household`'s shopper, just reserved at `slot`, leaves its workplace:
     /// its shift end as the scheduler would send it home. `None` for a shopper at home, whose
     /// departure is paced. O(1).
-    pub(crate) fn worker_departure_slot(
+    pub fn worker_departure_slot(
         &self,
         slot: u64,
         household: Handle<Household>,
@@ -166,7 +166,7 @@ impl HouseholdSystem {
     /// workplace, `Some(false)` for home; `None` without a shopper, and for one on its way that
     /// is not known to have left work: a home trip, or any trip under way when the save was
     /// loaded. O(trips under way from work).
-    pub(crate) fn shops_from_work(&self, hid: usize, agents: &AgentSystem) -> Option<bool> {
+    pub fn shops_from_work(&self, hid: usize, agents: &AgentSystem) -> Option<bool> {
         let household = &self.households[hid];
         let agent = agents.resolve_agent(household.shopping_agent)?;
         if agents.held_at_work(agent) || self.worker_trips.contains(&self.handles.handle(hid)) {

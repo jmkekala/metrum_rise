@@ -11,7 +11,7 @@
 //! the clock is held, so installing early changes no simulated outcome.
 
 use std::sync::Arc;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use std::time::Duration;
 
 use super::graph::RegionGraph;
@@ -20,7 +20,7 @@ use crate::simulation::core::pure_job::{JobCompletion, JobStart, PureJob};
 use crate::simulation::pathing::cch::CchGraph;
 
 /// Test-only work a routing rebuild job runs before it builds (`ROAD-68-G`).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) type CchJobPrelude = Arc<dyn Fn() + Send + Sync>;
 
 /// Frames a routing rebuild has before its adoption frame: the frames after the commit that
@@ -29,7 +29,7 @@ pub(crate) type CchJobPrelude = Arc<dyn Fn() + Send + Sync>;
 /// offset, one frame, adds no idle frames to a quick build. The sim thread waits for a late
 /// build outside the core lock ([`TransitNetwork::cch_adoption_completion`]), so a short
 /// offset never queues Godot's acknowledgements behind it (`ROAD-68-G`).
-pub(crate) const CCH_ADOPTION_FRAMES: u32 = 1;
+pub const CCH_ADOPTION_FRAMES: u32 = 1;
 
 /// A routing hierarchy rebuild waiting for its adoption frame.
 pub(super) struct PendingCch {
@@ -43,7 +43,7 @@ impl TransitNetwork {
     /// snapshot, replacing any rebuild still pending; the hold restarts. The old hierarchy stays
     /// installed but unread until adoption. O(1) here; the build runs on the background pool,
     /// beside no frame's work (`crate::thread_pools`).
-    pub(crate) fn schedule_cch_rebuild(&mut self, graph: Arc<RegionGraph>) {
+    pub fn schedule_cch_rebuild(&mut self, graph: Arc<RegionGraph>) {
         self.schedule_cch_rebuild_unstarted(graph).start();
     }
 
@@ -51,11 +51,11 @@ impl TransitNetwork {
     /// (`ROAD-68-G` part 8: a commit starts it after its lot plan). A build nobody started yet
     /// runs on the thread that first needs it, the adoption frame's caller or a reader that
     /// installs it early, so the result and the frame that adopts it are the same. O(1).
-    pub(crate) fn schedule_cch_rebuild_unstarted(&mut self, graph: Arc<RegionGraph>) -> JobStart {
-        #[cfg(test)]
+    pub fn schedule_cch_rebuild_unstarted(&mut self, graph: Arc<RegionGraph>) -> JobStart {
+        #[cfg(any(test, feature = "test-support"))]
         let prelude = self.cch_job_prelude.clone();
         let (job, start) = PureJob::unstarted(move || {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if let Some(prelude) = prelude {
                 prelude();
             }
@@ -78,7 +78,7 @@ impl TransitNetwork {
     /// the extension's pools, or after [`Self::cch_adoption_completion`] finished the job
     /// (`pure_job`).
     /// O(1) without a pending result.
-    pub(crate) fn install_pending_cch(&mut self) {
+    pub fn install_pending_cch(&mut self) {
         if let Some(job) = self
             .pending_cch
             .as_mut()
@@ -94,7 +94,7 @@ impl TransitNetwork {
     /// run; at the adoption frame installs the rebuild (waiting if it is late) and returns
     /// false. Flow fields follow the new hierarchy's generation at that frame. O(1) apart from
     /// the wait.
-    pub(crate) fn hold_frame_for_cch(&mut self) -> bool {
+    pub fn hold_frame_for_cch(&mut self) -> bool {
         let Some(pending) = &mut self.pending_cch else {
             return false;
         };
@@ -110,7 +110,7 @@ impl TransitNetwork {
     /// Installs a pending rebuild (waiting for it) and ends the hold, so the next frame runs.
     /// A save does this: held frames advance nothing, so ending them early changes no outcome,
     /// and the saved game then continues frame for frame like the game loaded from it.
-    pub(crate) fn settle_cch(&mut self) {
+    pub fn settle_cch(&mut self) {
         self.install_pending_cch();
         self.pending_cch = None;
     }
@@ -118,7 +118,7 @@ impl TransitNetwork {
     /// The pending rebuild's completion when the next frame adopts it and it may not have
     /// finished, so the frame's caller can wait for it outside the extension's pools (and the sim
     /// thread without the core lock). O(1).
-    pub(crate) fn cch_adoption_completion(&self) -> Option<JobCompletion> {
+    pub fn cch_adoption_completion(&self) -> Option<JobCompletion> {
         let pending = self.pending_cch.as_ref()?;
         if pending.frames_left > 0 {
             return None;
@@ -127,12 +127,12 @@ impl TransitNetwork {
     }
 
     /// Whether a routing rebuild is waiting for its adoption frame.
-    pub(crate) fn cch_adoption_pending(&self) -> bool {
+    pub fn cch_adoption_pending(&self) -> bool {
         self.pending_cch.is_some()
     }
 
     /// Whether a rebuilt hierarchy waits to be installed.
-    pub(crate) fn cch_result_pending(&self) -> bool {
+    pub fn cch_result_pending(&self) -> bool {
         self.pending_cch
             .as_ref()
             .is_some_and(|pending| pending.job.is_some())
@@ -140,7 +140,7 @@ impl TransitNetwork {
 
     /// Whether the installed hierarchy is the current graph's: no rebuild result is waiting to
     /// be installed and no edited chunk waits for a rebuild.
-    pub(crate) fn cch_current(&self) -> bool {
+    pub fn cch_current(&self) -> bool {
         self.cch_dirty_chunks.is_empty() && !self.cch_result_pending()
     }
 
@@ -153,14 +153,14 @@ impl TransitNetwork {
 
     /// Delays every later rebuild job by `delay` before it builds, to test that a late job
     /// changes nothing but the wait (`ROAD-68-G`).
-    #[cfg(test)]
-    pub(crate) fn delay_cch_jobs_for_test(&mut self, delay: Duration) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn delay_cch_jobs_for_test(&mut self, delay: Duration) {
         self.cch_job_prelude = Some(Arc::new(move || std::thread::sleep(delay)));
     }
 
     /// Runs `prelude` in every later rebuild job before it builds (`ROAD-68-G`).
-    #[cfg(test)]
-    pub(crate) fn prelude_cch_jobs_for_test(&mut self, prelude: CchJobPrelude) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn prelude_cch_jobs_for_test(&mut self, prelude: CchJobPrelude) {
         self.cch_job_prelude = Some(prelude);
     }
 }

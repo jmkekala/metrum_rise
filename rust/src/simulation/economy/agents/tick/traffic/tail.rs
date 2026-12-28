@@ -109,7 +109,7 @@ impl<'a> TailRule<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     // The looks for a tail on this thread, for the test that a city without a combination makes none.
     static LOOKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -155,7 +155,7 @@ fn tail_on_way(
     body: LaneBody,
     lane_buckets: &[Vec<LaneEntry>],
 ) -> Option<Tail> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     LOOKS.with(|looks| looks.set(looks.get() + 1));
     if let Some(lead) = first_body(next, lane_buckets) {
         return tail_of(lead, next, 0.0, body);

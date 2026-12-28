@@ -157,7 +157,7 @@ pub(super) unsafe fn delay_or_recover_after_network_replan_failure(
                 failure: failures,
                 of: NETWORK_REPLAN_WATCHDOG_FAILURES,
             };
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             super::super::trip_failures::probe_tally::add(
                 super::super::trip_failures::probe_tally::WATCHDOG,
                 &failure,
@@ -176,7 +176,7 @@ pub(super) unsafe fn delay_or_recover_after_network_replan_failure(
             Some(outcome) => outcome,
             None => recover_to_border(i, sim_time, allocator, graph, reason, slices),
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         super::super::trip_failures::probe_tally::add(
             super::super::trip_failures::probe_tally::WATCHDOG,
             &failure,

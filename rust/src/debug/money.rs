@@ -10,9 +10,9 @@
 //! every [`record`] call to nothing.
 
 /// One kind of money crossing the city boundary.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MoneyFlow {
+pub enum MoneyFlow {
     /// Owner capital of a newly placed or topped-up business.
     OwnerCapital,
     /// Cash an immigrant household brings.
@@ -34,12 +34,12 @@ pub(crate) enum MoneyFlow {
 }
 
 /// Number of [`MoneyFlow`] kinds.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const MONEY_FLOW_COUNT: usize = MoneyFlow::DepartedHouseholdCash as usize + 1;
+#[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
+pub const MONEY_FLOW_COUNT: usize = MoneyFlow::DepartedHouseholdCash as usize + 1;
 
 /// Stable report names, in flow order.
-#[cfg(test)]
-pub(crate) const MONEY_FLOW_NAMES: [&str; MONEY_FLOW_COUNT] = [
+#[cfg(any(test, feature = "test-support"))]
+pub const MONEY_FLOW_NAMES: [&str; MONEY_FLOW_COUNT] = [
     "owner_capital",
     "immigrant_cash",
     "outside_sales",
@@ -51,12 +51,12 @@ pub(crate) const MONEY_FLOW_NAMES: [&str; MONEY_FLOW_COUNT] = [
     "departed_household_cash",
 ];
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static LEDGER: std::sync::Mutex<[f64; MONEY_FLOW_COUNT]> =
     std::sync::Mutex::new([0.0; MONEY_FLOW_COUNT]);
 
 /// Records `amount` crossing the city boundary; positive enters the city. Test builds only.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn record(flow: MoneyFlow, amount: f64) {
     LEDGER
         .lock()
@@ -64,7 +64,7 @@ pub(crate) fn record(flow: MoneyFlow, amount: f64) {
 }
 
 /// Records `amount` crossing the city boundary; positive enters the city. Compiled out.
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 #[inline(always)]
 pub(crate) fn record(_flow: MoneyFlow, _amount: f64) {}
 
@@ -76,8 +76,8 @@ pub(crate) fn record_change(flow: MoneyFlow, before: f32, after: f32) {
 }
 
 /// Cumulative recorded flows, for subtraction across a checked interval.
-#[cfg(test)]
-pub(crate) fn snapshot() -> [f64; MONEY_FLOW_COUNT] {
+#[cfg(any(test, feature = "test-support"))]
+pub fn snapshot() -> [f64; MONEY_FLOW_COUNT] {
     *LEDGER
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())

@@ -766,7 +766,7 @@ vertices = [[-10, -10], [10, -10], [10, -3.5], [-10, -3.5]]
 fn imported_support_bounds_apply_scale_yaw_and_pivot_without_padding() {
     let mut manifest: AssetManifest = toml::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../benchmarks/fixtures/kuopio-terrain/building-site.toml"
+        "/../../benchmarks/fixtures/kuopio-terrain/building-site.toml"
     )))
     .unwrap();
     manifest.anchors.clear();

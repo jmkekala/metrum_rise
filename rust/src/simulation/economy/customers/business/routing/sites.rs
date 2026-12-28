@@ -270,7 +270,7 @@ impl BusinessMarket {
     /// [`Self::rebuild_indices`]'s first phase (`SIM-02-K`): each resource's bucket entries of
     /// the selected ports, into storage kept between rebuilds. O(ports), serial.
     pub(super) fn collect_index_entries(&mut self, resources: usize, sites: bool) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.index_builds += 1;
         }

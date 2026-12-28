@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 /// A hall along the x axis with one lane straight through it, a passage from end to end.
 #[derive(Clone, Copy)]
-pub(crate) struct Hall {
+pub struct Hall {
     /// The mouths' x: the train enters at the first, the greater, and leaves at the second.
     pub mouths: [f32; 2],
     /// The lane's middle.
@@ -17,11 +17,11 @@ pub(crate) struct Hall {
 }
 
 /// The hall's plan is this deep on either side of its lane's middle.
-pub(crate) const HALL_HALF_DEPTH_M: f32 = 8.0;
+pub const HALL_HALF_DEPTH_M: f32 = 8.0;
 
 /// A lot of 240 m by 60 m facing +z, all paved, and its hall's bounds: 16 m gates at `gates`, and from one to the other the way in, a 10 m bay heading
 /// -x whose stop is at `stop`, and the way out.
-pub(crate) fn hall_lot(
+pub fn hall_lot(
     hall: Hall,
     gates: [f32; 2],
     stop: [f32; 2],
@@ -55,7 +55,7 @@ pub(super) fn paved(x: [f32; 2], z: [f32; 2]) -> Value {
 }
 
 /// The one dock of `lot`: its entry in the payload, or its rejection's.
-pub(crate) fn dock(lot: &(Value, [f32; 6])) -> Result<Value, Value> {
+pub fn dock(lot: &(Value, [f32; 6])) -> Result<Value, Value> {
     let payload = editor_lot_payload(&lot.0, &lot.1);
     let rejected = &payload["dock_rejected"][0];
     if rejected.is_null() { Ok(payload["docks"][0].clone()) } else { Err(rejected.clone()) }

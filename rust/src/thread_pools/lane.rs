@@ -24,7 +24,7 @@ type Shared<T> = Arc<(Mutex<LaneState<T>>, Condvar)>;
 
 /// Where a frame's payload is between the main thread and its job, and the deltas of frames
 /// whose job was late. Every operation is `O(1)` on the main thread.
-pub(crate) struct FrameLane<T> {
+pub struct FrameLane<T> {
     shared: Shared<T>,
     // Seconds of frames that started no job, carried into the next.
     carried_delta: f64,
@@ -45,7 +45,7 @@ impl<T: Default> Default for FrameLane<T> {
 }
 
 /// What [`FrameLane::take`] found.
-pub(crate) enum Taken<T> {
+pub enum Taken<T> {
     /// A payload a job prepared: install it, then start the next.
     Landed(Box<T>),
     /// A payload that was not at a job (the first, or after the synchronous path): start it.
@@ -62,7 +62,7 @@ impl<T: Send + 'static> FrameLane<T> {
     /// Takes the payload for this frame's `delta` seconds, never waiting: returns it with the
     /// delta its job is to cover (this one's plus every late frame's since the last start), or
     /// [`Taken::Late`] and carries `delta` on. A lane whose jobs read no frame time passes 0.
-    pub(crate) fn take(&mut self, delta: f64) -> (Taken<T>, f64) {
+    pub fn take(&mut self, delta: f64) -> (Taken<T>, f64) {
         let mut state = self.state();
         let taken = match std::mem::replace(&mut *state, LaneState::Running) {
             LaneState::Running => {
@@ -80,7 +80,7 @@ impl<T: Send + 'static> FrameLane<T> {
 
     /// Takes the payload, waiting for a job in flight (the synchronous path: tests and tools),
     /// and whether a job prepared it (its outputs not yet installed).
-    pub(crate) fn take_waiting(&mut self) -> (Box<T>, bool) {
+    pub fn take_waiting(&mut self) -> (Box<T>, bool) {
         let (lock, landed) = &*self.shared;
         let mut state = landed
             .wait_while(
@@ -97,13 +97,13 @@ impl<T: Send + 'static> FrameLane<T> {
 
     /// Keeps `frame` on the main thread (the synchronous path, or no job to start), readable by
     /// [`Self::resident`].
-    pub(crate) fn keep(&mut self, frame: Box<T>) {
+    pub fn keep(&mut self, frame: Box<T>) {
         *self.state() = LaneState::Resident(frame);
     }
 
     /// The job that runs `prepare` on `frame` and lands it for the next [`Self::take`]: the
     /// caller queues it on the background pool. The payload must have come from `take`.
-    pub(crate) fn job(
+    pub fn job(
         &self,
         mut frame: Box<T>,
         prepare: impl FnOnce(&mut T) + Send + 'static,
@@ -117,12 +117,12 @@ impl<T: Send + 'static> FrameLane<T> {
 
     /// Lands `frame`, prepared on the calling thread, for the next [`Self::take`]. The payload
     /// must have come from `take`.
-    pub(crate) fn land(&mut self, frame: Box<T>) {
+    pub fn land(&mut self, frame: Box<T>) {
         land(&self.shared, frame);
     }
 
     /// The payload kept on the main thread by the synchronous path, if it is there.
-    pub(crate) fn resident<R>(&self, read: impl FnOnce(&T) -> R) -> Option<R> {
+    pub fn resident<R>(&self, read: impl FnOnce(&T) -> R) -> Option<R> {
         match &*self.state() {
             LaneState::Resident(frame) => Some(read(frame)),
             _ => None,
@@ -130,8 +130,8 @@ impl<T: Send + 'static> FrameLane<T> {
     }
 
     /// Waits until no job runs (tests).
-    #[cfg(test)]
-    pub(crate) fn wait_landed(&self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn wait_landed(&self) {
         let (lock, landed) = &*self.shared;
         drop(
             landed
@@ -143,7 +143,7 @@ impl<T: Send + 'static> FrameLane<T> {
     }
 
     /// Frames whose job was still running when they asked for it, since the lane began.
-    pub(crate) fn late_frames(&self) -> u64 {
+    pub fn late_frames(&self) -> u64 {
         self.late_frames
     }
 }

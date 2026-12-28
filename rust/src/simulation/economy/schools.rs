@@ -11,7 +11,7 @@ pub(crate) const EDUCATION_SERVICE_CLASS: &str = "education";
 
 /// Why a building cannot be exported or placed as a school (`ECON-78`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SchoolFault {
+pub enum SchoolFault {
     /// The class `education` without a profile of the kind `school`.
     ProfileKind,
     /// A profile of the kind `school` on another class.
@@ -20,7 +20,7 @@ pub(crate) enum SchoolFault {
 
 impl SchoolFault {
     /// The refusal in words, for the export, the asset check and placement.
-    pub(crate) fn message(self) -> &'static str {
+    pub fn message(self) -> &'static str {
         match self {
             Self::ProfileKind => "a school needs an economy profile of the kind school",
             Self::ServiceClass => "a school profile needs service_class education",

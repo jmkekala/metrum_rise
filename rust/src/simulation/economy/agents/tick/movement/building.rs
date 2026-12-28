@@ -85,7 +85,7 @@ pub(super) unsafe fn handle_in_building(
                 // A pupil's work is its school (`ECON-78`). Away from home anyone may have
                 // nothing more to do there (`PARK-54`).
                 let school = *slices.school.get(i);
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 let school = if slices.pupils_stay_home { usize::MAX } else { school };
                 (school != usize::MAX || curr_bldg != *s_home.get(i))
                     .then_some((school, ACTIVITY_SCHOOL))

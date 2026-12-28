@@ -33,7 +33,8 @@ pub enum ShipmentEndpoint {
 }
 
 impl ShipmentEndpoint {
-    pub(crate) fn building_id(self) -> Option<usize> {
+    /// The building's index, or `None` at the border.
+    pub fn building_id(self) -> Option<usize> {
         match self {
             ShipmentEndpoint::Building(building_id) => Some(building_id),
             ShipmentEndpoint::OwaBorder(_) => None,
@@ -125,7 +126,8 @@ pub enum ShipmentStatus {
 }
 
 impl ShipmentStatus {
-    pub(crate) fn code(self) -> i64 {
+    /// The number a save stores for the status.
+    pub fn code(self) -> i64 {
         match self {
             ShipmentStatus::InTransit => 1,
             ShipmentStatus::Fulfilled => 2,
@@ -146,11 +148,13 @@ impl ShipmentStatus {
         }
     }
 
-    pub(crate) fn is_open(self) -> bool {
+    /// Whether the shipment still has a carrier on its way, out or back.
+    pub fn is_open(self) -> bool {
         matches!(self, ShipmentStatus::InTransit | ShipmentStatus::Returning)
     }
 
-    pub(crate) fn reserves_cargo(self) -> bool {
+    /// Whether its cargo is still set aside for the destination.
+    pub fn reserves_cargo(self) -> bool {
         self == ShipmentStatus::InTransit
     }
 }
@@ -174,7 +178,7 @@ pub struct Shipment {
     pub status: ShipmentStatus,
     /// Physical carrier agent; [`AgentHandle::NONE`] until dispatched. It stays set after the
     /// carrier leaves, so "dispatched" never depends on the agent store.
-    pub(crate) carrier: AgentHandle,
+    pub carrier: AgentHandle,
     /// Input buyer's reserved goods-plus-freight payment, or gross OWA export sale value.
     pub total_cost: f32,
     /// Fixed carrier quote. Settled once on delivery; included in input reservations,
@@ -189,10 +193,10 @@ pub struct Shipment {
     /// Slot of the shipment's one live trip event, its departure or its next carrier check; an
     /// event of this shipment due at another slot is a leftover and does nothing (`SIM-02-J`).
     /// Zero before the first is scheduled.
-    pub(crate) trip_event_slot: u64,
+    pub trip_event_slot: u64,
     /// Whether the cargo has left the source building's stock: loaded at the end of the slot that
     /// planned it, carried from the carrier's departure on (`SIM-02-E`, `SIM-02-J`).
-    pub(crate) cargo_loaded: bool,
+    pub cargo_loaded: bool,
 }
 
 impl Shipment {
@@ -241,14 +245,14 @@ pub struct ShipmentSystem {
     /// Next stable shipment id to assign. Saved, so ids are never reused across a load.
     pub next_shipment_id: u64,
     /// Logistics hours started so far; the clock of carrier leg timeouts. Saved.
-    pub(crate) hour_ticks: u32,
+    pub hour_ticks: u32,
     /// Shipments loaded since SimCore last scheduled their carriers' departures, in id order.
-    pub(crate) held_dispatches: Vec<u64>,
+    pub held_dispatches: Vec<u64>,
     /// Freight departures already placed in each upcoming minute (`SIM-02-J`). Saved.
-    pub(crate) departure_minutes: MinuteLeveler,
+    pub departure_minutes: MinuteLeveler,
     /// Freight requests the building phases queued and the `freight requests` queue has not
     /// served yet, oldest first (`SIM-02-J`). Saved in order.
-    pub(crate) freight_requests: VecDeque<FreightRequest>,
+    pub freight_requests: VecDeque<FreightRequest>,
     /// Per building handle slot, the generation and the kinds it has queued (`requests.rs`).
     /// Derived from the queue: rebuilt on load, not saved.
     pub(super) request_pending: Vec<(u32, u8)>,
@@ -273,15 +277,18 @@ pub struct ShipmentSystem {
     /// graph changes. Derived, not saved.
     pub(super) freight_topology: FreightTopology,
     /// Hour-long rolling build of the dispatch supplier index (`SIM-02-I`); saved.
-    pub(crate) supplier_roll: SupplierRoll,
+    pub supplier_roll: SupplierRoll,
 }
 
 /// Freight records removed when one building is bulldozed.
-pub(crate) struct ShipmentBuildingUndo {
-    pub(crate) shipments: Vec<Shipment>,
+pub struct ShipmentBuildingUndo {
+    /// The removed shipments.
+    pub shipments: Vec<Shipment>,
     pub(crate) request_failures: Vec<(FreightRequestKey, FreightRequestFailure)>,
-    pub(crate) carrier_agent_ids: Vec<usize>,
-    pub(crate) mutated_building_ids: Vec<usize>,
+    /// Agents that carried them.
+    pub carrier_agent_ids: Vec<usize>,
+    /// Other buildings whose stock or reservations changed.
+    pub mutated_building_ids: Vec<usize>,
 }
 
 impl ShipmentSystem {
@@ -309,7 +316,7 @@ impl ShipmentSystem {
     }
 
     /// Captures only freight state that building invalidation removes or refunds.
-    pub(crate) fn capture_building_undo(
+    pub fn capture_building_undo(
         &self,
         removed_building: usize,
         agents: &AgentSystem,
@@ -363,7 +370,7 @@ impl ShipmentSystem {
 
     /// Reinserts freight state removed by building invalidation and returns the restored
     /// shipments' ids, whose trips the caller resumes.
-    pub(crate) fn restore_building_undo(&mut self, undo: ShipmentBuildingUndo) -> Vec<u64> {
+    pub fn restore_building_undo(&mut self, undo: ShipmentBuildingUndo) -> Vec<u64> {
         let restored = undo.shipments.iter().map(|shipment| shipment.id).collect();
         for shipment in undo.shipments {
             if let Some(views) = &mut self.reservations {
@@ -459,21 +466,21 @@ impl ShipmentSystem {
 
     /// Records `slot` as shipment `id`'s one live trip event, so any other event of it is a
     /// leftover. O(log S).
-    pub(crate) fn set_trip_event_slot(&mut self, id: u64, slot: u64) {
+    pub fn set_trip_event_slot(&mut self, id: u64, slot: u64) {
         if let Ok(idx) = self.shipments.binary_search_by_key(&id, |job| job.id) {
             self.shipments[idx].trip_event_slot = slot;
         }
     }
 
     /// Whether shipment `id` is listed with a live trip event due at `slot`. O(log S).
-    pub(crate) fn trip_event_due(&self, id: u64, slot: u64) -> bool {
+    pub fn trip_event_due(&self, id: u64, slot: u64) -> bool {
         self.shipments
             .binary_search_by_key(&id, |job| job.id)
             .is_ok_and(|idx| self.shipments[idx].trip_event_slot == slot)
     }
 
     /// Points shipment `shipment_id` at its carrier restored with a new handle by undo. O(log S).
-    pub(crate) fn rebind_carrier(&mut self, shipment_id: u64, carrier: AgentHandle) {
+    pub fn rebind_carrier(&mut self, shipment_id: u64, carrier: AgentHandle) {
         if let Ok(idx) = self
             .shipments
             .binary_search_by_key(&shipment_id, |job| job.id)
@@ -508,7 +515,7 @@ impl ShipmentSystem {
     /// return loaded export cargo to its source, every carrier is removed, and closed ones leave
     /// the list. The save can only write a border endpoint
     /// at a node it saves. O(S), plus the cancellation when a shipment names such a node.
-    pub(crate) fn invalidate_unreachable_borders(
+    pub fn invalidate_unreachable_borders(
         &mut self,
         graph: &RegionGraph,
         allocator: &mut BuildingAllocator,

@@ -568,7 +568,7 @@ impl DemandSystem {
     // Counts a later slot's failed re-proofs (`SIM-02-I`).
     fn count_reproof_drops(&mut self, dropped: usize) {
         crate::debug::work::add(crate::debug::work::Work::ReproofDrops, dropped as u64);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.reproof_drops += dropped as u64;
         }
@@ -1031,7 +1031,7 @@ impl DemandSystem {
                         &mut self.workforce_reservations,
                         &mut store_sizes,
                     );
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "test-support"))]
                     self.contest_openings.extend(opened.iter().cloned());
                     selected.extend(opened.into_iter().map(|(action, _)| action));
                 }
@@ -1511,7 +1511,7 @@ impl DemandSystem {
             by_use[use_kind as usize].push(candidate);
         }
         // Test builds: each zone's list equals that zone's own scan, as slot 3 ran it.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if crate::debug::work::city_checks() {
             for use_kind in [
                 DemandUse::Residential,

@@ -12,9 +12,9 @@ mod yielding;
 pub(crate) use yielding::{Junctions, occupied, walked};
 mod tail;
 
-pub(crate) use idm::idm_acceleration;
+pub use idm::idm_acceleration;
 pub(super) use idm::{braking_speed_for_distance, idm_new_speed, limit_speed_change};
-pub(crate) use junction::connector_turn_speed;
+pub use junction::connector_turn_speed;
 pub(super) use junction::{junction_car_speed, junction_entry_speed};
 pub(super) use lane_change::{
     LANE_CHANGE_FINISH_EPS_M, LANE_CHANGE_MIN_LENGTH_M, LaneChangeKind, LaneChangeParams,
@@ -25,9 +25,9 @@ pub(super) use lane_change::{
 #[cfg(test)]
 pub(super) use lane_change::{cruise_lane_return_target, overtaking_lane_target};
 pub(in crate::simulation::economy::agents) use occupancy::lane_attach_slot_clear;
-#[cfg(test)]
-pub(crate) use occupancy::lane_half_length;
-pub(crate) use occupancy::{LaneBody, lane_body};
+#[cfg(any(test, feature = "test-support"))]
+pub use occupancy::lane_half_length;
+pub use occupancy::{LaneBody, lane_body};
 pub(in crate::simulation::economy::agents) use occupancy::{OffLaneRow, off_lane_bucket_entries};
 pub(super) use occupancy::{
     ConnectorEntry, claim_connector_entry, claim_lane_entry, crossing_gap_clear, entry_lane_d,

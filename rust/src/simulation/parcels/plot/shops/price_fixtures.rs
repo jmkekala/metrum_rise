@@ -2,23 +2,40 @@
 
 //! Helpers of `price` that other test modules use too.
 
+#[cfg(test)]
 use crate::assets::AssetRegistry;
+#[cfg(test)]
 use crate::assets::asset::PlotNeed;
+#[cfg(test)]
 use crate::assets::authoring::glb_bounds::glb_bounds;
+#[cfg(test)]
 use crate::assets::scanner::scan_pack;
+#[cfg(test)]
 use crate::simulation::parcels::blocks::split_input;
+#[cfg(test)]
 use crate::simulation::parcels::box_split::box_split_tree;
+#[cfg(test)]
 use crate::simulation::parcels::check::frontage_flags;
+#[cfg(test)]
 use crate::simulation::parcels::fixtures::test_blocks;
+#[cfg(test)]
 use crate::simulation::parcels::joined::{TreeScratch, free_pieces, joined_nodes};
+#[cfg(test)]
 use crate::simulation::parcels::place::Plot;
+#[cfg(test)]
 use crate::simulation::parcels::plot::shops::{ShopInputs, plot_shop_on};
+#[cfg(test)]
 use crate::simulation::parcels::price_list_fixtures::city_blocks;
+#[cfg(test)]
 use crate::simulation::parcels::rect::{RectScratch, rect_fit};
+#[cfg(test)]
 use crate::simulation::parcels::types::{Block, ParcelKind, Point, Profile};
+#[cfg(test)]
 use rayon::prelude::*;
+#[cfg(test)]
 use std::path::Path;
 
+#[cfg(test)]
 /// A shop of the pack as the record reads it.
 pub(super) struct PackShop {
     pub(super) id: String,
@@ -26,6 +43,7 @@ pub(super) struct PackShop {
     pub(super) authored: PlotNeed,
 }
 
+#[cfg(test)]
 /// The assets of the pack at `PLOT_PACK`, each part's bounds from its first level of detail as the
 /// game's bridge sets them.
 pub(in crate::simulation::parcels::plot) fn pack_registry() -> AssetRegistry {
@@ -44,6 +62,7 @@ pub(in crate::simulation::parcels::plot) fn pack_registry() -> AssetRegistry {
     registry
 }
 
+#[cfg(test)]
 // One size's counts on one list: free parcels holding it alone, valid joined nodes above leaf
 // height, those placed, a set of them built at once (the lowest), and plots at once alone or
 // joined (the lowest free pieces, leaves included).
@@ -56,7 +75,9 @@ pub(crate) struct Count {
     at_once: u64,
 }
 
+#[cfg(test)]
 impl Count {
+    #[cfg(test)]
     pub(super) fn add(mut self, o: Count) -> Count {
         self.alone += o.alone;
         self.joined += o.joined;
@@ -67,6 +88,7 @@ impl Count {
     }
 }
 
+#[cfg(test)]
 // One list's counts: per shop its recipe and its authored need; for the set, parcels holding
 // any recipe, any authored need, the profile's rectangle; free parcels, dead ends.
 #[derive(Clone, Debug, Default)]
@@ -80,7 +102,9 @@ pub(super) struct Price {
     pub(super) profile: u64,
 }
 
+#[cfg(test)]
 impl Price {
+    #[cfg(test)]
     pub(super) fn add(mut self, o: Price) -> Price {
         if self.recipe.is_empty() {
             return o;
@@ -105,6 +129,7 @@ impl Price {
     }
 }
 
+#[cfg(test)]
 // The reused buffers of one block's count: no allocation per parcel once grown.
 #[derive(Default)]
 struct Buffers {
@@ -115,6 +140,7 @@ struct Buffers {
     below: Vec<bool>,
 }
 
+#[cfg(test)]
 // The lowest of a list of tree nodes, those with no listed node under them: in a tree, nodes not
 // one over the other share no land, so these are a greatest set built at once (round 11a's rule).
 // O(nodes x height).
@@ -134,6 +160,7 @@ fn lowest(tree: &[super::super::super::TreeNode], nodes: &[u32], below: &mut Vec
     nodes.iter().filter(|&&i| !below[i as usize]).count() as u64
 }
 
+#[cfg(test)]
 // One block (or root) cut by the box split, its origin `origin`.
 pub(super) fn price_block(block: &Block, origin: Point, profile: &Profile, shops: &[PackShop]) -> Price {
     let split = box_split_tree(block, profile);
@@ -222,6 +249,7 @@ pub(super) fn price_block(block: &Block, origin: Point, profile: &Profile, shops
     price
 }
 
+#[cfg(test)]
 pub(super) fn print(list: &str, shops: &[PackShop], p: &Price) {
     eprintln!(
         "P13E1_PRICE {list} free {} dead_ends {} any_recipe {} any_authored {} profile_rect {}",
@@ -251,6 +279,7 @@ pub(super) fn print(list: &str, shops: &[PackShop], p: &Price) {
     }
 }
 
+#[cfg(test)]
 /// The counts of `shops` on the test blocks and the benchmark city's (`PARCEL_BLOCKS_CITY`), cut
 /// by `profile`, printed under `tag`: the price list's own measure for other shops.
 pub(super) fn print_fits(tag: &str, profile: &Profile, shops: &[PackShop]) {

@@ -164,9 +164,9 @@ fn merge_chunk_bounds(a: Option<[i32; 4]>, b: Option<[i32; 4]>) -> Option<[i32; 
 /// building order, admission, rehousing and the admission order read positions in them, and a
 /// rebuild recovers only building order.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct SavedVacancyOrder {
+pub struct SavedVacancyOrder {
     /// The saved index was stale; its next reader rebuilds it, so no order is kept.
-    pub(crate) stale: bool,
+    pub stale: bool,
     /// Each vacancy list's building ids in order, by zone slot.
     pub(crate) lists: [Vec<usize>; 3],
 }
@@ -177,7 +177,7 @@ impl BuildingAllocator {
     /// allocating; a stale index readies only its chunk lists first
     /// ([`Self::prepare_site_query_chunks`]), so a pick never moves the simulation's order
     /// (`ALLOC-05`).
-    pub(crate) fn nearest_building_idx_at(
+    pub fn nearest_building_idx_at(
         &mut self,
         world_x: f32,
         world_z: f32,
@@ -220,7 +220,7 @@ impl BuildingAllocator {
     /// The building whose site footprint holds the point: a direct hit, never the nearest one
     /// beside it. Where footprints overlap, the one with the nearest lot center (then the
     /// lower index). `O(sites in the point's 64 m site cell)` through `site_cells`.
-    pub(crate) fn building_idx_containing(
+    pub fn building_idx_containing(
         &mut self,
         world_x: f32,
         world_z: f32,
@@ -256,7 +256,7 @@ impl BuildingAllocator {
     /// and back into the map, keeping its storage. The indices equal a serial pass's
     /// (`SIM-02-K`). O(B/p + chunks) plus an O(B) ordered fill.
     pub fn rebuild_zone_index(&mut self) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.work_for_test[2] += 1;
         }
@@ -301,7 +301,7 @@ impl BuildingAllocator {
     /// step, as the full preparation would (derived, unordered). O(1) when the site queries
     /// are ready, else O(B/p + chunks) plus an O(B) fill, once until the index is next marked
     /// stale; the queries then visit only the chunks they touch.
-    pub(crate) fn prepare_site_query_chunks(&mut self, zone_cell_m: f32) {
+    pub fn prepare_site_query_chunks(&mut self, zone_cell_m: f32) {
         if self.building_sites.len() != self.buildings.len() {
             self.rebuild_building_site_clients(zone_cell_m);
         }
@@ -388,7 +388,7 @@ impl BuildingAllocator {
             }
         }
         self.building_chunks.retain(|_, list| !list.is_empty());
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if crate::debug::work::city_checks() {
             let mut direct = HashMap::<(i32, i32), Vec<usize>>::new();
             for (idx, entry) in entries.iter().enumerate() {
@@ -424,7 +424,7 @@ impl BuildingAllocator {
     }
 
     /// Whether the vacancy lists may be stale: a stale index is rebuilt by its next reader.
-    pub(crate) fn vacancy_index_stale(&self) -> bool {
+    pub fn vacancy_index_stale(&self) -> bool {
         self.dirty_index || self.vacancy_pos.len() != self.buildings.len()
     }
 
@@ -434,7 +434,7 @@ impl BuildingAllocator {
     /// changed capacities since the save, or a catalog refresh left the lists as they were. A
     /// stale saved index stays rebuilt and is marked stale again, so its next reader rebuilds it
     /// where the saved game's would. O(V log V).
-    pub(crate) fn restore_vacancy_order(&mut self, saved: &SavedVacancyOrder) {
+    pub fn restore_vacancy_order(&mut self, saved: &SavedVacancyOrder) {
         if saved.stale {
             self.mark_index_stale();
             return;
@@ -543,7 +543,7 @@ impl BuildingAllocator {
 
     /// Marks the zone index stale for its next reader's rebuild; an index kept across
     /// swap-removes then waits for a rebuild too.
-    pub(crate) fn mark_index_stale(&mut self) {
+    pub fn mark_index_stale(&mut self) {
         self.dirty_index = true;
         self.kept_index.kept = false;
         self.site_chunks_current = false;
@@ -721,7 +721,7 @@ impl BuildingAllocator {
     /// whole-city checks compare the kept index with a rebuild. O(V log V) for the vacancy lists
     /// and the admission order, plus O(B) for a maximum and O(chunks) for the bounds when they
     /// may fall.
-    pub(crate) fn rebuild_kept_zone_index(&mut self) {
+    pub fn rebuild_kept_zone_index(&mut self) {
         self.repair_kept_zone_index(true);
     }
 
@@ -730,7 +730,7 @@ impl BuildingAllocator {
     /// index is repaired without the admission order (O(V log V) for the vacancy lists, plus the
     /// maxima and bounds as [`Self::rebuild_kept_zone_index`]), one not kept is rebuilt; outside
     /// a span a rebuild, as before.
-    pub(crate) fn repair_stale_zone_index(&mut self) {
+    pub fn repair_stale_zone_index(&mut self) {
         if self.defer_admission_order {
             self.repair_kept_zone_index(false);
         } else {
@@ -742,14 +742,14 @@ impl BuildingAllocator {
     /// the built parcels it takes. Between two removals nobody reads the admission order (only
     /// the housing requests' frame step and the test drivers do), so a repair inside the span
     /// leaves it cleared and [`Self::end_removal_span`] recomputes it once.
-    pub(crate) fn begin_removal_span(&mut self) {
+    pub fn begin_removal_span(&mut self) {
         self.defer_admission_order = true;
     }
 
     /// Closes a removal span: the admission order over the final residential vacancy list,
     /// once, when the index is clean and the order does not describe that list. A stale index
     /// leaves it to the index's next repair or rebuild, which recomputes it. O(V log V).
-    pub(crate) fn end_removal_span(&mut self) {
+    pub fn end_removal_span(&mut self) {
         self.defer_admission_order = false;
         let Some(slot) = baseline_private_zone_slot(ZoneType::Residential) else {
             return;
@@ -803,7 +803,7 @@ impl BuildingAllocator {
         self.dirty_index = false;
         // As the rebuild leaves them: each zone's flow fields compare their sources.
         self.dirty_zones = [true; 3];
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if crate::debug::work::city_checks() {
             self.assert_kept_index_matches_rebuild(admission);
         }
@@ -830,7 +830,7 @@ impl BuildingAllocator {
     // Test builds: the kept index equals a rebuild's, which then stands; without `admission` (a
     // removal span's repair) the rebuild's admission order is cleared again, as release builds
     // leave it.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn assert_kept_index_matches_rebuild(&mut self, admission: bool) {
         let lists = |allocator: &Self| {
             (
@@ -933,7 +933,7 @@ impl BuildingAllocator {
     }
 
     /// Latches abandonment and immediately withdraws the home from admission and rehousing. O(1).
-    pub(crate) fn mark_building_deserted(&mut self, building_idx: usize) {
+    pub fn mark_building_deserted(&mut self, building_idx: usize) {
         if !self.buildings[building_idx].is_deserted {
             self.record_production_change(building_idx);
             crate::debug::work::add(crate::debug::work::Work::Desertions, 1);
@@ -947,7 +947,7 @@ impl BuildingAllocator {
 
     /// Predicts the vacancy claims made by forced rehousing without mutating allocator indices.
     /// The caller rebuilds a stale index first, as the rehousing it predicts does.
-    pub(crate) fn preview_vacancy_claims_except(
+    pub fn preview_vacancy_claims_except(
         &self,
         excluded_building: usize,
         claim_count: usize,

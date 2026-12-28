@@ -25,7 +25,7 @@ use crate::utils::point_in_polygon;
 use godot::prelude::Vector2;
 
 /// Maximum accepted gap from the mine footprint to its extraction polygon.
-pub(crate) const EXTRACTOR_POLYGON_LINK_DISTANCE_M: f32 = 10.0;
+pub const EXTRACTOR_POLYGON_LINK_DISTANCE_M: f32 = 10.0;
 /// Coal units contributed by one square metre of full-richness authored deposit.
 pub(crate) const COAL_UNITS_PER_FULL_RICHNESS_M2: f32 = 480.0;
 /// Peat units contributed by one square metre of full-richness authored deposit: a usable layer
@@ -36,26 +36,26 @@ const MIN_EXTRACTOR_POLYGON_AREA_M2: f32 = 1.0;
 
 /// One placed extraction area and its depletion state.
 #[derive(Clone, Debug)]
-pub(crate) struct ExtractorSite {
+pub struct ExtractorSite {
     /// Building index that owns this extraction polygon.
-    pub(crate) building_idx: usize,
+    pub building_idx: usize,
     /// Authored economy resource id, such as `"coal"`.
-    pub(crate) resource_id: String,
+    pub resource_id: String,
     /// Player-authored world-space polygon in metres, using `(x, z)`.
-    pub(crate) polygon_world: Vec<Vector2>,
+    pub polygon_world: Vec<Vector2>,
     /// Cached unsigned extraction polygon area in square metres.
-    pub(crate) area_m2: f32,
+    pub area_m2: f32,
     /// Current-area reserve snapshot, floored at this mine's cumulative extracted amount.
-    pub(crate) total_reserve_units: f32,
+    pub total_reserve_units: f32,
     /// Full-richness kg/m² fixed when the site is opened, including across tuning migrations.
-    pub(crate) reserve_density_kg_per_m2: f32,
+    pub reserve_density_kg_per_m2: f32,
     /// Cumulative extraction by this mine, retained when its polygon changes.
-    pub(crate) extracted_units: f32,
+    pub extracted_units: f32,
 }
 
 impl ExtractorSite {
     /// Remaining units that can still be extracted from this site.
-    pub(crate) fn remaining_reserve_units(&self) -> f32 {
+    pub fn remaining_reserve_units(&self) -> f32 {
         (self.total_reserve_units - self.extracted_units).max(0.0)
     }
 
@@ -70,21 +70,21 @@ impl ExtractorSite {
 
 /// Result returned after creating or replacing an extractor polygon.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ExtractorSiteSummary {
+pub struct ExtractorSiteSummary {
     /// Accepted extraction area in square metres.
-    pub(crate) area_m2: f32,
+    pub area_m2: f32,
     /// Updated total reserve, including units already extracted before an area change.
-    pub(crate) total_reserve_units: f32,
+    pub total_reserve_units: f32,
     /// Reserve units remaining after any previous depletion.
-    pub(crate) remaining_reserve_units: f32,
+    pub remaining_reserve_units: f32,
     /// The mine's index after the commit: the land an area takes may demolish buildings, whose
     /// swap-removes move it (`ZONE-11`).
-    pub(crate) building_idx: usize,
+    pub building_idx: usize,
 }
 
 /// Runtime extraction state for all explicit industry extractor buildings.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct ResourceExtractionSystem {
+pub struct ResourceExtractionSystem {
     // Unique, ascending owner indices support lookup and shared swap-remove repair.
     sites: Vec<ExtractorSite>,
     visual_revision: u64,
@@ -92,12 +92,12 @@ pub(crate) struct ResourceExtractionSystem {
 
 impl ResourceExtractionSystem {
     /// Creates an empty extraction system.
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self::default()
     }
 
     /// Restores extraction sites from persistence after validation.
-    pub(crate) fn from_sites(mut sites: Vec<ExtractorSite>) -> Self {
+    pub fn from_sites(mut sites: Vec<ExtractorSite>) -> Self {
         sites.sort_unstable_by_key(|site| site.building_idx);
         let visual_revision = u64::from(!sites.is_empty());
         Self {
@@ -107,17 +107,17 @@ impl ResourceExtractionSystem {
     }
 
     /// Returns all committed extraction sites.
-    pub(crate) fn sites(&self) -> &[ExtractorSite] {
+    pub fn sites(&self) -> &[ExtractorSite] {
         &self.sites
     }
 
     /// Monotonic visual-state revision for terrain pit mask refreshes.
-    pub(crate) fn visual_revision(&self) -> u64 {
+    pub fn visual_revision(&self) -> u64 {
         self.visual_revision
     }
 
     /// Clears all extraction sites.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         if self.sites.is_empty() {
             return;
         }
@@ -126,7 +126,7 @@ impl ResourceExtractionSystem {
     }
 
     /// Returns the extraction site attached to one building, if present.
-    pub(crate) fn site_for_building(&self, building_idx: usize) -> Option<&ExtractorSite> {
+    pub fn site_for_building(&self, building_idx: usize) -> Option<&ExtractorSite> {
         self.sites
             .binary_search_by_key(&building_idx, |site| site.building_idx)
             .ok()
@@ -134,7 +134,7 @@ impl ResourceExtractionSystem {
     }
 
     /// Removes sites for a swap-removed building and remaps the moved last building.
-    pub(crate) fn remove_building_after_swap_remove(
+    pub fn remove_building_after_swap_remove(
         &mut self,
         removed_building_idx: usize,
         last_building_idx_before_remove: usize,
@@ -152,7 +152,7 @@ impl ResourceExtractionSystem {
 
     /// Restores extractor sites affected by undoing one swap-remove building deletion, and their
     /// polygons in the allocator's extraction-area index.
-    pub(crate) fn restore_sites_after_building_removal_undo(
+    pub fn restore_sites_after_building_removal_undo(
         &mut self,
         restored_building_idx: usize,
         last_building_idx_before_remove: usize,
@@ -182,7 +182,7 @@ impl ResourceExtractionSystem {
     /// D-extraction-rules), then the reserve, which an area with no deposit under it does not
     /// have (`ECON-51`).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn validate_site(
+    pub fn validate_site(
         &self,
         building_idx: usize,
         polygon_world: Vec<Vector2>,
@@ -251,7 +251,7 @@ impl ResourceExtractionSystem {
     /// Commits or replaces the extraction polygon for one placed extractor building, validated
     /// as [`Self::validate_site`] does with `land`; nothing is written on a refusal.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn commit_site(
+    pub fn commit_site(
         &mut self,
         building_idx: usize,
         polygon_world: Vec<Vector2>,
@@ -325,7 +325,7 @@ impl ResourceExtractionSystem {
 
     /// Produces the extractor output of `building_idx`'s site for one operational hour, at the
     /// building's hourly phase (`SIM-02-F`). O(log sites).
-    pub(crate) fn produce_for_building(
+    pub fn produce_for_building(
         &mut self,
         building_idx: usize,
         allocator: &mut BuildingAllocator,
@@ -941,7 +941,7 @@ mod tests {
         let world = crate::simulation::world_definition::load_world_definition_from_sqlite(
             std::path::Path::new(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../godot/bootstrap/worlds/kuopio_18432m_8m.sqlite"
+                "/../../godot/bootstrap/worlds/kuopio_18432m_8m.sqlite"
             )),
         )
         .unwrap();

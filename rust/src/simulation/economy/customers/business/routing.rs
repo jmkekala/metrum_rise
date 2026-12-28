@@ -36,7 +36,7 @@ pub(crate) struct BusinessSales {
 /// Road components are borrowed from the caller's existing access census; this book owns
 /// only account buckets, not another road graph or spatial partition.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct BusinessMarket {
+pub struct BusinessMarket {
     budgets: BusinessBudgets,
     access: Vec<Access>,
     profiles: Vec<u16>,
@@ -62,11 +62,11 @@ pub(crate) struct BusinessMarket {
     // Scan events the claims visited and carrier quotes they priced so far, which the funding
     // census counts as work (`SIM-02-K`); monotonic, never read by any result.
     claim_work: [u64; 2],
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     index_builds: u64,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     quote_counts: [u64; 3],
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     rejection_causes: [u64; 5],
     price_classes: Vec<Vec<u32>>,
     account_masks: Vec<u64>,
@@ -75,7 +75,7 @@ pub(crate) struct BusinessMarket {
     buyer_dirty: Vec<bool>,
     // The census's own layout while a planning pass covers buildings appended since.
     census_buyers: Option<CensusBuyers>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     disable_finance_masks: bool,
 }
 
@@ -125,21 +125,21 @@ impl BusinessMarket {
 
     /// Lifetime affordability prechecks, rejected routes, and rejects that free freight
     /// would not prove. Diagnostics only; production does not repeat the free-price check.
-    #[cfg(test)]
-    pub(crate) fn quote_counts_for_test(&self) -> [u64; 3] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn quote_counts_for_test(&self) -> [u64; 3] {
         self.quote_counts
     }
 
     /// Examined rejected account rows, quantity-rounding loss, invalid financing, remaining
     /// free-freight failures, and carrier-only failures. Rows can exceed rejected ports.
-    #[cfg(test)]
-    pub(crate) fn rejection_causes_for_test(&self) -> [u64; 5] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn rejection_causes_for_test(&self) -> [u64; 5] {
         self.rejection_causes
     }
 
     /// Buyers whose finance masks wait for the next refresh, for tests.
-    #[cfg(test)]
-    pub(crate) fn changed_finance_buyers_for_test(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn changed_finance_buyers_for_test(&self) -> usize {
         self.dirty_buyers.len()
     }
 
@@ -171,7 +171,7 @@ impl BusinessMarket {
             self.indices.sites.clear();
             self.revision = source.revision;
             self.sites.layout = None;
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             {
                 self.index_builds = source.index_builds;
                 self.quote_counts = source.quote_counts;
@@ -944,7 +944,7 @@ impl BusinessMarket {
                     graph,
                     tuning,
                 );
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 {
                     self.quote_counts[0] += 1;
                 }
@@ -964,7 +964,7 @@ impl BusinessMarket {
                     slot = account.next_buyer;
                 }
                 if !claimable {
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "test-support"))]
                     {
                         self.quote_counts[1] += 1;
                         let mut slot = self.budgets.buyer_accounts[buyer];
@@ -1290,8 +1290,8 @@ impl BusinessMarket {
     /// affordability, so a wider mask only adds rejected visits. The check requires the
     /// refreshed live masks to contain every exact bit, then fingerprints the exact masks.
     /// Proposed-site rows and scan scratch are planner-owned and excluded.
-    #[cfg(test)]
-    pub(crate) fn live_fingerprint_for_test(&self) -> Vec<(&'static str, u64)> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn live_fingerprint_for_test(&self) -> Vec<(&'static str, u64)> {
         let mut market = self.clone();
         market.refresh_finance_masks();
         let cached = market.port_masks.clone();
@@ -1570,7 +1570,7 @@ fn sync_account(
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 crate::exact_hash_fields! {
     Access { chunk, components }
 }

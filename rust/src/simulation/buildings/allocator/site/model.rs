@@ -9,56 +9,56 @@ use godot::prelude::Vector2;
 
 /// Runtime surface polygon authored inside a building site.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct BuildingSiteSurfaceClient {
+pub struct BuildingSiteSurfaceClient {
     /// Material class for the surface.
-    pub(crate) material: SiteSurfaceMaterial,
+    pub material: SiteSurfaceMaterial,
     /// A drive or walk across a lawn setback (`BUILD-05`): outside the pad, on its own eased
     /// ramp ([`super::ramp::resolve_ramps`]).
-    pub(crate) setback: bool,
+    pub setback: bool,
     /// Editor-authored label used by diagnostics.
-    pub(crate) name: String,
+    pub name: String,
     /// World-space polygon vertices.
-    pub(crate) vertices_world: Vec<Vector2>,
+    pub vertices_world: Vec<Vector2>,
 }
 
 /// A site's walls, world `[x, z]`, each polygon clockwise ([`crate::assets::asset::walls::Walls::placed`]).
-pub(crate) type SiteWalls = crate::assets::asset::walls::Walls<Vector2>;
+pub type SiteWalls = crate::assets::asset::walls::Walls<Vector2>;
 
 /// Runtime client that owns the required flat building-site support surface.
 #[derive(Clone, Debug)]
-pub(crate) struct BuildingSiteClient {
+pub struct BuildingSiteClient {
     /// World-space flat support footprint corners.
-    pub(crate) footprint_world: Vec<Vector2>,
+    pub footprint_world: Vec<Vector2>,
     /// World-space lot reservation corners.
-    pub(crate) lot_footprint_world: [Vector2; 4],
+    pub lot_footprint_world: [Vector2; 4],
     /// Flat building/yard support height; edge paving outside the pad follows engineered ground.
-    pub(crate) support_height_m: f32,
+    pub support_height_m: f32,
     /// Authored site surface polygons transformed into world space.
-    pub(crate) surfaces: Vec<BuildingSiteSurfaceClient>,
+    pub surfaces: Vec<BuildingSiteSurfaceClient>,
     /// The asset's walls placed in the world (`BUILD-06`, the registry's
     /// [`crate::assets::AssetEntry::walls`]), one point pool: the mesh parts' plan boxes (what a
     /// yard plant and the paving's kerbs keep off) and, when a part declares a passage
     /// (`PARK-19`) or a footprint, the walls each vehicle class meets. `None` when the asset has
     /// no imported bounds.
-    pub(crate) walls: Option<Box<SiteWalls>>,
+    pub walls: Option<Box<SiteWalls>>,
     /// World-space yard planting areas, where a yard tree may stand nearer the house than a
     /// tree's usual room allows.
-    pub(crate) planting_world: Vec<Vec<Vector2>>,
+    pub planting_world: Vec<Vec<Vector2>>,
     /// Unit direction from the lot towards its street (the building's `facing_dir`): the
     /// direction of its ramps' rulings. Zero where the site has none to resolve.
-    pub(crate) front_dir: Vector2,
+    pub front_dir: Vector2,
     /// The ramps between the pad and the street (`TERRAIN-78`, `site/ramp.rs`): derived from the
     /// footprint, the lot and the roadbed's grounded outer chains, never saved. Empty until
     /// resolved; a site holds its previous ramps between a mutator and its publication.
-    pub(crate) ramps: SiteRamps,
+    pub ramps: SiteRamps,
     /// A shop's or factory's yard (`docs/parcels.md` 21.36, round YD2, `site/paving.rs`): the
     /// surfaces its resolve appended after the recipe's and the level sides they pave. Derived
     /// from the land, the pad and the ground, never saved; none until resolved, held like the
     /// ramps between a mutator and its publication.
-    pub(crate) yard: SiteYard,
+    pub yard: SiteYard,
     /// Whether the player placed the building, on no land of its own: its lot then reads as
     /// zoned land does to the wild vegetation (`VEG-44`, [`Self::holds_placed_lot`]).
-    pub(crate) placed: bool,
+    pub placed: bool,
 }
 
 /// What a site's yard resolve laid (`site/paving.rs`): the paved sides' bits
@@ -66,12 +66,12 @@ pub(crate) struct BuildingSiteClient {
 /// many surfaces it appended at the end of the client's surfaces. Two bytes, in the client's
 /// padding.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct SiteYard {
+pub struct SiteYard {
     /// The paved sides' bits; 0 for none (the pad alone, or not resolved).
-    pub(crate) sides: u8,
+    pub sides: u8,
     /// The surfaces appended after the recipe's; 0 before the first resolve and for a site
     /// without a yard.
-    pub(crate) surfaces: u8,
+    pub surfaces: u8,
 }
 
 /// How many rulings a site's single ramp may have and still be held in the client itself
@@ -84,7 +84,7 @@ const INLINE_RULINGS: usize = 4;
 /// (`PERF-07`'s snapshot component, round R1c); any other set is a list on the heap. Built only
 /// through `From<Vec<SiteRamp>>`, so a set has one form and equal sets compare equal.
 #[derive(Clone, Debug)]
-pub(crate) enum SiteRamps {
+pub enum SiteRamps {
     // At most one ramp: `len` rulings of it, none for no ramp, and whether it is eased (a
     // setback ramp, `BUILD-05`). The rest of the array is unused.
     Inline {
@@ -99,13 +99,13 @@ pub(crate) enum SiteRamps {
 
 /// One of a site's ramps, borrowed from [`SiteRamps`].
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct RampView<'a> {
+pub struct RampView<'a> {
     /// Unit direction of every ruling, from the pad towards the street.
-    pub(crate) facing: Vector2,
+    pub facing: Vector2,
     /// At least two rulings, by ascending position across `facing` ([`SiteRamp::rulings`]).
-    pub(crate) rulings: &'a [RampRuling],
+    pub rulings: &'a [RampRuling],
     /// Whether the ramp is eased ([`SiteRamp::eased`]).
-    pub(crate) eased: bool,
+    pub eased: bool,
 }
 
 const NO_RULING: RampRuling = RampRuling {
@@ -177,7 +177,7 @@ impl From<Vec<SiteRamp>> for SiteRamps {
 
 impl SiteRamps {
     /// The ramps in order. `O(1)` each, no allocation.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = RampView<'_>> {
+    pub fn iter(&self) -> impl Iterator<Item = RampView<'_>> {
         let (inline, listed) = match self {
             Self::Inline {
                 facing,
@@ -222,8 +222,8 @@ impl SiteRamps {
     }
 
     /// Whether the site has no ramp (tests).
-    #[cfg(test)]
-    pub(crate) fn is_empty(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn is_empty(&self) -> bool {
         self.iter().next().is_none()
     }
 }
@@ -237,15 +237,15 @@ impl PartialEq for SiteRamps {
 /// One ramp piece of a site (`TERRAIN-78`): the straight surface from the pad's edge to the
 /// road's outer edge, along rulings parallel to the lot's facing direction, ordered across it.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct SiteRamp {
+pub struct SiteRamp {
     /// Unit direction of every ruling, from the pad towards the street.
-    pub(crate) facing: Vector2,
+    pub facing: Vector2,
     /// At least two rulings, by ascending position across `facing`: between two the pad's edge,
     /// the road's edge and its height are linear.
-    pub(crate) rulings: Vec<RampRuling>,
+    pub rulings: Vec<RampRuling>,
     /// A setback ramp (`BUILD-05`): along each ruling its height follows the eased profile
     /// ([`crate::simulation::terrain::graded::eased_fraction`]), not a straight line.
-    pub(crate) eased: bool,
+    pub eased: bool,
 }
 
 /// One ramp of a set being built ([`SiteRamps::from_parts`]): its facing, the range of its
@@ -283,7 +283,7 @@ impl SiteChange {
 
 /// Minimal immutable building-site data needed by asynchronous terrain jobs.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct BuildingSiteTerrainSnapshot {
+pub struct BuildingSiteTerrainSnapshot {
     pub(super) sites: Vec<BuildingSiteTerrainClient>,
     // The allocator's largest lot radius when the snapshot was taken: the reach of its graded
     // terrain site queries (`TERRAIN-07-E`).
@@ -321,7 +321,7 @@ impl BuildingSiteTerrainClient {
 
 impl BuildingSiteClient {
     /// What the site's ramps are resolved from (`TERRAIN-78`).
-    pub(crate) fn ramp_inputs(&self) -> super::ramp::RampInputs<'_> {
+    pub fn ramp_inputs(&self) -> super::ramp::RampInputs<'_> {
         super::ramp::RampInputs {
             footprint: &self.footprint_world,
             lot: &self.lot_footprint_world,
@@ -332,16 +332,17 @@ impl BuildingSiteClient {
     }
 
     /// XZ bounds of the footprint, surfaces and ramps.
-    pub(crate) fn bounds(&self) -> (f32, f32, f32, f32) {
+    pub fn bounds(&self) -> (f32, f32, f32, f32) {
         site_surface_bounds(&self.footprint_world, &self.surfaces, &self.ramps)
     }
 
     /// Lowest and highest road height of the ramps; the support height twice without one.
-    pub(crate) fn ramp_heights_m(&self) -> [f32; 2] {
+    pub fn ramp_heights_m(&self) -> [f32; 2] {
         ramp_heights_m(&self.ramps, self.support_height_m)
     }
 
-    pub(crate) fn lot_bounds(&self) -> (f32, f32, f32, f32) {
+    /// The lot's bounds as `(min x, min z, max x, max z)`.
+    pub fn lot_bounds(&self) -> (f32, f32, f32, f32) {
         polygon_slice_bounds(&self.lot_footprint_world)
     }
 

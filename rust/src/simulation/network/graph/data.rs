@@ -60,11 +60,11 @@ pub struct Node {
     /// a removed ring's node without an arm). It is a hole, as a merged node is but without an
     /// alias: in no index, never snapped to, its other fields read by no one, saved as no row
     /// and loaded as a retired hole. Ids are never reused, so only an undo brings it back.
-    pub(crate) retired: bool,
+    pub retired: bool,
     /// The surface radius in metres of the turning circle at this road end (`ROAD-149`), `None`
     /// at every other node. The player places it; the road's one arm ends in an open paved disc
     /// about the node instead of its round cap ([`super::super::turning_circles`]).
-    pub(crate) turning_circle: Option<f32>,
+    pub turning_circle: Option<f32>,
 }
 
 /// A directed road segment connecting two [`Node`]s.
@@ -213,7 +213,7 @@ impl RegionGraph {
     /// the copy equals `clone()`'s field for field. For the commit's one graph copy, which a
     /// single thread made in about 2.4 ms at 100k residents. Call it on a pool worker or inside
     /// `crate::thread_pools::install`. `O(graph / P)`.
-    pub(crate) fn clone_on_pool(&self) -> Self {
+    pub fn clone_on_pool(&self) -> Self {
         // Destructured whole, so a new field cannot be left out of the copy.
         let Self {
             nodes,
@@ -257,7 +257,7 @@ impl RegionGraph {
 }
 
 /// Local authoritative graph checkpoint used by the bounded undo history.
-pub(crate) struct RegionGraphUndoDelta {
+pub struct RegionGraphUndoDelta {
     original_node_count: usize,
     original_edge_count: usize,
     nodes: Vec<(u32, Node)>,
@@ -268,7 +268,7 @@ pub(crate) struct RegionGraphUndoDelta {
 impl RegionGraphUndoDelta {
     /// Combines chronological local edits, keeping the earliest record for each original id.
     /// Appended records disappear at the first checkpoint's counts. O(records log records).
-    pub(crate) fn combine(mut first: Self, later: impl IntoIterator<Item = Self>) -> Self {
+    pub fn combine(mut first: Self, later: impl IntoIterator<Item = Self>) -> Self {
         for delta in later {
             first.nodes.extend(
                 delta
@@ -300,7 +300,7 @@ impl RegionGraphUndoDelta {
 
     /// The live roads this inverse keeps, each with the sidewalks it would give them back: what
     /// an undo must check against the doors on them (`ROAD-109`). O(records).
-    pub(crate) fn restored_sidewalks(&self) -> impl Iterator<Item = (usize, SidewalkSides)> + '_ {
+    pub fn restored_sidewalks(&self) -> impl Iterator<Item = (usize, SidewalkSides)> + '_ {
         self.edges
             .iter()
             .filter(|(_, edge)| !edge.deleted)
@@ -334,7 +334,7 @@ impl RegionGraphUndoDelta {
     }
 
     /// Returns every stored or subsequently appended topology ID affected by this inverse.
-    pub(crate) fn affected_topology_ids(
+    pub fn affected_topology_ids(
         &self,
         current_node_count: usize,
         current_edge_count: usize,
@@ -404,7 +404,7 @@ impl RegionGraph {
     }
 
     /// Captures graph records that can be changed by a polyline edit and nearby junction solving.
-    pub(crate) fn capture_undo_for_polyline(
+    pub fn capture_undo_for_polyline(
         &self,
         points: &[Vector3],
         margin_m: f32,
@@ -430,7 +430,7 @@ impl RegionGraph {
     }
 
     /// Captures specified topology plus one incident edge ring used by junction profile solving.
-    pub(crate) fn capture_undo_for_local_topology(
+    pub fn capture_undo_for_local_topology(
         &self,
         mut edge_ids: HashSet<usize>,
         mut node_ids: HashSet<u32>,
@@ -500,7 +500,7 @@ impl RegionGraph {
     }
 
     /// Captures the complete graph for legacy callers that have no spatial edit scope.
-    pub(crate) fn capture_full_undo(&self) -> RegionGraphUndoDelta {
+    pub fn capture_full_undo(&self) -> RegionGraphUndoDelta {
         self.capture_undo_for_local_topology(
             (0..self.edges.len()).collect(),
             (0..self.nodes.len())
@@ -515,7 +515,7 @@ impl RegionGraph {
     /// from another graph replicates that graph's records here; it must then cover every record
     /// past this graph's counts. A node whose role the restore changes (a border connection's
     /// undo, `ROAD-122`) moves the role revision, as [`Self::set_node_type`] does.
-    pub(crate) fn restore_undo_delta_local(&mut self, delta: &RegionGraphUndoDelta) {
+    pub fn restore_undo_delta_local(&mut self, delta: &RegionGraphUndoDelta) {
         let (edge_count, node_count) = (delta.original_edge_count, delta.original_node_count);
         if delta.nodes.iter().any(|(node_id, node)| {
             self.nodes
@@ -710,7 +710,7 @@ impl RegionGraph {
     }
 
     /// Returns whether this ID owns a live node rather than a retired alias.
-    pub(crate) fn is_live_canonical_node(&self, node_id: u32) -> bool {
+    pub fn is_live_canonical_node(&self, node_id: u32) -> bool {
         self.get_valid_node(node_id) == node_id && self.node_has_live_incident_edge(node_id)
     }
 
@@ -736,7 +736,7 @@ impl RegionGraph {
     }
 
     /// Revision of node roles set outside topology edits; see [`Self::set_node_type`].
-    pub(crate) fn node_role_revision(&self) -> u64 {
+    pub fn node_role_revision(&self) -> u64 {
         self.node_role_revision
     }
 
@@ -805,7 +805,7 @@ impl RegionGraph {
     /// Sets or clears the turning circle at road end `node_id` (`ROAD-149`), a surface radius in
     /// metres that [`super::super::turning_circles::validate_turning_circle`] accepts there. The
     /// node's layout and the one at its road's other end read it; the caller lays both out again.
-    pub(crate) fn set_turning_circle(&mut self, node_id: u32, radius_m: Option<f32>) {
+    pub fn set_turning_circle(&mut self, node_id: u32, radius_m: Option<f32>) {
         self.nodes[node_id as usize].turning_circle = radius_m;
     }
 
@@ -857,7 +857,7 @@ impl RegionGraph {
     /// at it, and no merge names another node for it. It leaves the adjacency and the 16 m node
     /// grid, so nothing finds it, and the save writes it as a hole. Its other fields stay as
     /// they were, read by no one, for an undo restoring the record. `O(nodes in its grid cell)`.
-    pub(crate) fn retire_node(&mut self, node: u32) {
+    pub fn retire_node(&mut self, node: u32) {
         debug_assert_eq!(self.get_valid_node(node), node, "a merged node is a hole already");
         self.adjacency[node as usize].clear();
         self.remove_node_from_spatial_index(node, self.nodes[node as usize].pos);
@@ -865,7 +865,7 @@ impl RegionGraph {
     }
 
     /// Whether `node` is a retired hole ([`Node::retired`]). `O(1)`.
-    pub(crate) fn is_retired_node(&self, node: u32) -> bool {
+    pub fn is_retired_node(&self, node: u32) -> bool {
         self.nodes[node as usize].retired
     }
 
@@ -892,7 +892,7 @@ impl RegionGraph {
 
     /// Replaces the node and edge lists wholesale. For test setup only — does not update spatial
     /// indices or adjacency; call [`rebuild_adjacency_list`](Self::rebuild_adjacency_list) after.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn set_nodes_edges_for_test(&mut self, nodes: Vec<Node>, edges: Vec<Edge>) {
         self.nodes = nodes;
         self.edges = edges;

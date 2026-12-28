@@ -50,10 +50,10 @@ pub mod check;
 pub mod corner_cut;
 #[cfg(test)]
 mod cost_record;
-#[cfg(test)]
-pub(crate) mod fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
 pub mod frontage;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) mod generate;
 pub mod geom;
 pub mod hash;
@@ -63,7 +63,7 @@ pub mod lot;
 pub mod paint;
 pub mod place;
 pub mod plot;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 mod price_list_fixtures;
 #[cfg(test)]
 mod price_list;
@@ -71,15 +71,17 @@ pub mod rect;
 pub mod strips;
 #[cfg(test)]
 mod rect_audit;
-#[cfg(test)]
-pub(crate) mod slab_check;
+#[cfg(any(test, feature = "test-support"))]
+pub mod slab_check;
 #[cfg(test)]
 mod tests;
 pub mod types;
 
-pub use box_split::{BoxSplit, BoxStats, TreeNode, box_split, box_split_tree};
+pub use box_split::{box_split, box_split_tree};
+pub use box_split::{BoxSplit, BoxStats, TreeNode};
 pub use check::{Violations, check_parcels};
-pub use hash::{block_hash, list_hash, mix};
+pub use hash::mix;
+pub use hash::{block_hash, list_hash};
 pub use joined::{
     PlotRequest, StripPlot, StripSite, StripSites, pick_node, pick_plot, pick_strip_plot,
     strip_sites,
@@ -88,10 +90,13 @@ pub use place::{
     EnginePose, PlacedSite, Plot, SavedSite, SitePose, place_site, side_frontage,
 };
 pub use rect::{FoundRect, RectScratch, rect_any, rect_fit};
-pub use strips::{StripsStats, strips, strips_with_stats};
+pub use strips::strips;
+pub use strips::{StripsStats, strips_with_stats};
 pub use types::{
-    Block, BlockError, BlockInput, BlockSide, BuiltParcel, DRIVE_WIDTH_MM, EdgeKind,
-    MAX_BLOCK_EXTENT_MM, NO_SIDE, Parcel, ParcelKind, Point, Profile, SplitMethod, StreetSide,
+    Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Parcel, Point, Profile, StreetSide,
+};
+pub use types::{
+    BlockError, BlockSide, DRIVE_WIDTH_MM, MAX_BLOCK_EXTENT_MM, ParcelKind, SplitMethod,
 };
 
 /// Cuts one block by the method of its profile (`docs/parcels.md` section 4): the strips for

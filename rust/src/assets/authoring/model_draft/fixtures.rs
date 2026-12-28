@@ -3,27 +3,29 @@
 //! Helpers of `model_draft::tests` that other test modules use too.
 
 use crate::assets::authoring::files::token;
+#[cfg(test)]
 use crate::assets::authoring::model_draft::{Inputs, read_inputs};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
 
 /// A temporary models export, its sidecar, and a packs folder with one empty pack.
-pub(crate) struct Fixture {
-    pub(crate) root: PathBuf,
-    pub(crate) sidecar: Value,
+pub struct Fixture {
+    pub root: PathBuf,
+    pub sidecar: Value,
 }
 
-pub(crate) const PACK: &str = "draft-test";
+pub const PACK: &str = "draft-test";
 
-pub(crate) const ASSET: &str = "building.residential.house_3";
+pub const ASSET: &str = "building.residential.house_3";
 
 pub(super) const NAME: &str = "rintamamiestalo_porch";
 
 pub(super) const VARIANTS: [&str; 5] = ["red", "yellow", "white", "blue", "green"];
 
 impl Fixture {
-    pub(crate) fn new() -> Self {
+    #[allow(clippy::new_without_default)] // a fixture: it writes files, which a default should not
+    pub fn new() -> Self {
         let root = std::env::temp_dir().join(format!("metrum-model-draft-{}", token()));
         let export = root.join("models/export");
         fs::create_dir_all(&export).unwrap();
@@ -64,24 +66,25 @@ impl Fixture {
     pub(crate) fn export(&self) -> PathBuf {
         self.root.join("models/export")
     }
-    pub(crate) fn sidecar_path(&self) -> PathBuf {
+    pub fn sidecar_path(&self) -> PathBuf {
         self.export().join(format!("{NAME}.model.json"))
     }
-    pub(crate) fn mods(&self) -> PathBuf {
+    pub fn mods(&self) -> PathBuf {
         self.root.join("mods")
     }
-    pub(crate) fn pack(&self) -> PathBuf {
+    pub fn pack(&self) -> PathBuf {
         self.mods().join(PACK)
     }
-    pub(crate) fn write_sidecar(&self) {
+    pub fn write_sidecar(&self) {
         fs::write(self.sidecar_path(), self.sidecar.to_string()).unwrap();
     }
 
-    pub(crate) fn role(&self) -> Value {
+    pub fn role(&self) -> Value {
         json!({"pack_id": PACK, "asset_id": ASSET, "display_name": "House 3",
                "zone_type": "residential", "density": "low", "level": 1})
     }
 
+    #[cfg(test)]
     pub(crate) fn inputs(&self) -> Inputs {
         read_inputs(&self.sidecar_path(), self.role()).unwrap()
     }

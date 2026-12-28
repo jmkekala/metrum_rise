@@ -128,20 +128,20 @@ impl<'a> StrokeSupport<'a> {
 /// a query allocates nothing, so the road tool reads it on every pointer move for its ground
 /// markers (round H2).
 #[derive(Clone, Copy)]
-pub(crate) struct DraftGround<'a> {
+pub struct DraftGround<'a> {
     terrain: &'a TerrainSystem,
     roadbed: &'a RoadbedSystem,
 }
 
 impl<'a> DraftGround<'a> {
     /// The ground of one terrain and roadbed generation.
-    pub(crate) fn new(terrain: &'a TerrainSystem, roadbed: &'a RoadbedSystem) -> Self {
+    pub fn new(terrain: &'a TerrainSystem, roadbed: &'a RoadbedSystem) -> Self {
         Self { terrain, roadbed }
     }
 
     /// The ground height at a world XZ point, metres. `O(pieces in the point's query cell)`, no
     /// allocation.
-    pub(crate) fn height_at(&self, x: f32, z: f32) -> f32 {
+    pub fn height_at(&self, x: f32, z: f32) -> f32 {
         let mut best: Option<f32> = None;
         self.roadbed
             .for_each_grounded_carriageway_top_at(x, z, |_, height_m| {
@@ -157,7 +157,7 @@ impl<'a> DraftGround<'a> {
     /// [`Self::height_at`] and whether it read a grounded carriageway (`ROAD-143`: a bridge
     /// does not end over a road). `O(pieces in the point's query cell)`, no allocation. Its own
     /// loop, so `height_at`, which the hue rows read per vertex, keeps its code.
-    pub(crate) fn sample(&self, x: f32, z: f32) -> (f32, bool) {
+    pub fn sample(&self, x: f32, z: f32) -> (f32, bool) {
         let mut best: Option<f32> = None;
         self.roadbed
             .for_each_grounded_carriageway_top_at(x, z, |_, height_m| {
@@ -185,7 +185,7 @@ impl<'a> DraftGround<'a> {
 /// with its lead-ins ([`built_stroke`]), as the prepared one, so its cost, water and land checks
 /// read the road it builds.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn plan_road_edit(
+pub fn plan_road_edit(
     raw_points: &[Vector3],
     fwd_lanes: u8,
     bkw_lanes: u8,

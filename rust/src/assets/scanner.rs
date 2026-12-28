@@ -183,13 +183,14 @@ fn collect_assets(dir: &Path, out: &mut Vec<(AssetManifest, String)>, warnings: 
 /// Every file under a mods directory with its size and write time, in path order: two equal
 /// stamps mean a pack load would read the same files again. Reads no file. `O(files)`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct PackStamp(Vec<(std::path::PathBuf, u64, Option<std::time::SystemTime>)>);
+pub struct PackStamp(Vec<(std::path::PathBuf, u64, Option<std::time::SystemTime>)>);
 
 impl PackStamp {
-    // Of no file.
-    pub(crate) const EMPTY: Self = Self(Vec::new());
+    /// Of no file.
+    pub const EMPTY: Self = Self(Vec::new());
 
-    pub(crate) fn of(dir: &Path) -> Self {
+    /// The stamp of every file under `dir` now.
+    pub fn of(dir: &Path) -> Self {
         let mut files = Vec::new();
         Self::collect(dir, &mut files);
         files.sort();

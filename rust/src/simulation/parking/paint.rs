@@ -46,11 +46,11 @@ const MIN_PIECE_M: f32 = 0.5;
 // burst paints over four snapshots.
 const PLACES_PER_SNAPSHOT: usize = 32;
 /// Floats per instance: a row-major 3 x 4 transform, as `MultiMesh` takes it.
-pub(crate) const STRIDE: usize = 12;
+pub const STRIDE: usize = 12;
 /// The length of a line's y axis (its normal) when it stands on a building's pad: such a line
 /// keeps its height under a held terrain stroke, the others follow its live change
 /// (`TERRAIN-74`, `road_marking.gdshader`'s lot paint). Lines elsewhere keep a unit normal.
-pub(crate) const PAD_LINE_NORMAL_SCALE: f32 = 2.0;
+pub const PAD_LINE_NORMAL_SCALE: f32 = 2.0;
 
 /// One place's rectangle as the paint reads it: the centre, the heading the place rows keep
 /// (the forward axis, entry to head, is `(-sin, -cos)`), the width and the length, and whether it
@@ -88,12 +88,12 @@ pub(crate) type Segment = [[f32; 2]; 2];
 
 /// One chunk's published paint: its buildings' instance rows, one after another in building id
 /// order, each list shared with the store, and the store revision that last changed them.
-#[cfg(test)]
-pub(crate) type PaintChunk = lot_rows::RowsChunk;
+#[cfg(any(test, feature = "test-support"))]
+pub type PaintChunk = lot_rows::RowsChunk;
 
 /// The paint half of a render snapshot: every chunk that ever held paint (an empty one was
 /// cleared at `version`) and the newest revision. Cloning copies one `Arc`.
-pub(crate) type PaintPublication = RowsPublication;
+pub type PaintPublication = RowsPublication;
 
 /// The paint store: the docks' chunk lists and the buildings' rows (`lot_rows::LotRows`: the
 /// buildings to repaint, each painted building's chunk, that of its first painted place, and
@@ -107,7 +107,7 @@ pub(super) struct LotPaint {
 }
 
 /// One building's rebuilt paint: its id, its chunk (none without a painted place) and rows.
-pub(crate) type BuiltPaint = lot_rows::BuiltRows;
+pub type BuiltPaint = lot_rows::BuiltRows;
 
 fn add(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
     [a[0] + b[0], a[1] + b[1]]
@@ -292,7 +292,7 @@ pub(crate) fn paint_segments(places: impl IntoIterator<Item = PaintPlace>) -> Ve
 /// The square a graded gather covers for every height `paint_rows` reads on `segments`: its
 /// centre and half side, the segments' bounds plus a centimetre; none without a segment. Every
 /// point read lies on a segment, inside it. O(segments).
-pub(crate) fn gather_square(segments: &[Segment]) -> Option<([f64; 2], f64)> {
+pub fn gather_square(segments: &[Segment]) -> Option<([f64; 2], f64)> {
     lot_rows::gather_square(segments.iter().flatten())
 }
 
@@ -301,7 +301,7 @@ pub(crate) fn gather_square(segments: &[Segment]) -> Option<([f64; 2], f64)> {
 /// straight along it to `HEIGHT_TOLERANCE_M` (three inner samples), else it is halved, down to
 /// `MIN_PIECE_M`. O(lines + pieces) height queries; a level pad gives one instance and five
 /// queries a line.
-pub(crate) fn paint_rows(
+pub fn paint_rows(
     segments: &[Segment],
     mut height: impl FnMut(f32, f32) -> f32,
     rows: &mut Vec<f32>,
@@ -367,7 +367,7 @@ impl ParkingSystem {
     /// Marks every building with places, docks or paint, rebuilt at the next snapshot at once:
     /// a load, a ground reset (a reloaded world, a dense terrain undo). O(buildings log
     /// buildings).
-    pub(crate) fn mark_all_paint(&mut self) {
+    pub fn mark_all_paint(&mut self) {
         let buildings = self.building_sources.keys().chain(self.building_docks.keys());
         self.paint.rows.mark_all(buildings.copied());
     }
@@ -425,7 +425,7 @@ impl ParkingSystem {
     /// `PLACES_PER_SNAPSHOT` places and docks (one building at least; one without any counts as
     /// one), or every one after [`Self::mark_all_paint`]; the store forgets them.
     /// O(taken x (log marked + their places)).
-    pub(crate) fn take_paint_dirty(&mut self) -> Vec<u64> {
+    pub fn take_paint_dirty(&mut self) -> Vec<u64> {
         let (sources, building_sources, building_docks) =
             (&self.sources, &self.building_sources, &self.building_docks);
         let rows = |list: Option<&Vec<PlaceSource>>| {
@@ -442,14 +442,14 @@ impl ParkingSystem {
     }
 
     /// Marks one building's paint for a rebuild, as an edit of its lot does (tests, diagnostics).
-    #[cfg(test)]
-    pub(crate) fn repaint_building(&mut self, building: u64) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn repaint_building(&mut self, building: u64) {
         self.paint.rows.mark(building);
     }
 
     /// The buildings whose paint waits to be rebuilt, in id order (tests).
-    #[cfg(test)]
-    pub(crate) fn paint_marked(&self) -> Vec<u64> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn paint_marked(&self) -> Vec<u64> {
         self.paint.rows.marked()
     }
 
@@ -467,7 +467,7 @@ impl ParkingSystem {
     /// The merged marking lines of `building`'s active places and docks, and the chunk of its
     /// first painted place (none without one); a place whose centre fails `takes_paint` has no
     /// line. O(P log P) for its P places and docks, and a test each.
-    pub(crate) fn paint_lines(
+    pub fn paint_lines(
         &self,
         building: u64,
         takes_paint: impl Fn([f32; 2]) -> bool,
@@ -500,17 +500,17 @@ impl ParkingSystem {
     /// buildings' rows in id order, under one new revision; nothing changing moves nothing.
     /// O(rebuilt rows + the changed chunks' buildings), plus one copy of the chunk map while a
     /// snapshot holds it: a chunk's rows are shared, never copied.
-    pub(crate) fn install_paint(&mut self, built: Vec<BuiltPaint>) {
+    pub fn install_paint(&mut self, built: Vec<BuiltPaint>) {
         self.paint.rows.install(built);
     }
 
     /// The paint half of a snapshot. O(1).
-    pub(crate) fn paint_publication(&self) -> PaintPublication {
+    pub fn paint_publication(&self) -> PaintPublication {
         self.paint.rows.publication()
     }
 
     /// Whether any building's paint waits to be rebuilt. O(1).
-    pub(crate) fn has_paint_dirty(&self) -> bool {
+    pub fn has_paint_dirty(&self) -> bool {
         self.paint.rows.has_dirty()
     }
 }

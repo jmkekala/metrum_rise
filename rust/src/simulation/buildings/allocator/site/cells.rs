@@ -28,12 +28,12 @@ struct CellEntry {
 }
 
 // A cell entry as `SiteCells::entries` lists it: cell, building index, bounds and heights bits.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 type EntryBits = ((i32, i32), u32, [u32; 4], [u32; 2]);
 
 /// The site clients by the 64 m cells their bounds meet.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct SiteCells {
+pub struct SiteCells {
     cells: CellMap,
 }
 
@@ -55,7 +55,7 @@ fn site_bounds(site: &BuildingSiteClient) -> [f32; 4] {
 impl SiteCells {
     /// Every entry as (cell, building index, bounds bits, heights bits), sorted, duplicates
     /// kept (tests).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn entries(&self) -> Vec<EntryBits> {
         let mut out: Vec<_> = self
             .cells
@@ -135,7 +135,7 @@ impl SiteCells {
     // compiler's choice it was outlined once `any_site_pad_at` came, and the 30k 1x day ran
     // +3 % (`TERRAIN-74` round TB4).
     #[inline]
-    pub(crate) fn visit(&self, rect: [f32; 4], visit: impl FnMut(usize)) {
+    pub fn visit(&self, rect: [f32; 4], visit: impl FnMut(usize)) {
         self.visit_where(rect, |_, _| true, visit);
     }
 

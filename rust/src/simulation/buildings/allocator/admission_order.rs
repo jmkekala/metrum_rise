@@ -27,7 +27,7 @@ type RehousingHome = (u8, (i32, i32), usize);
 /// Residential `vacancy_index` positions grouped by offered household size, each group ordered by
 /// position. Kept in step with every residential vacancy push, swap-remove and occupancy change.
 #[derive(Clone, Default)]
-pub(crate) struct AdmissionOrder {
+pub struct AdmissionOrder {
     // Offered size per vacancy position; 0 where admission skips the entry
     // ([`BuildingAllocator::admission_size`]).
     sizes: Vec<u16>,
@@ -47,8 +47,8 @@ pub(crate) struct AdmissionOrder {
 impl AdmissionOrder {
     /// Whether `other` orders the same vacancies the same way; groups emptied by incremental
     /// upkeep count as absent.
-    #[cfg(test)]
-    pub(crate) fn same_as(&self, other: &Self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn same_as(&self, other: &Self) -> bool {
         fn groups<T: Ord>(groups: &[BTreeSet<T>]) -> &[BTreeSet<T>] {
             let used = groups
                 .iter()
@@ -223,7 +223,7 @@ impl BuildingAllocator {
     /// Finds the highest eligible residential level and then the lowest building ID.
     /// Uses the existing vacancy lifecycle; O(levels + log V), without scanning vacant homes.
     /// The caller rebuilds a stale index first.
-    pub(crate) fn first_rehousing_vacancy(&self, eligible: impl Fn(u8) -> bool) -> Option<usize> {
+    pub fn first_rehousing_vacancy(&self, eligible: impl Fn(u8) -> bool) -> Option<usize> {
         // No reader inside a removal span, whose repairs clear the order (`PARCEL-67`).
         debug_assert!(!self.defer_admission_order);
         self.admission_order
@@ -279,7 +279,7 @@ impl BuildingAllocator {
     /// past the entries admission skips ([`Self::admission_size`]); `None` when it skips all.
     /// Admission and the housing need's walk of its offers share this. The caller rebuilds a
     /// stale index first. O(sizes x log V).
-    pub(crate) fn arrival_vacancy(&self, cursor: usize) -> Option<(usize, usize)> {
+    pub fn arrival_vacancy(&self, cursor: usize) -> Option<(usize, usize)> {
         debug_assert!(!self.defer_admission_order);
         let vacancies = &self.vacancy_index[baseline_private_zone_slot(ZoneType::Residential)?];
         debug_assert!(self.admission_order.covers(vacancies.len()));

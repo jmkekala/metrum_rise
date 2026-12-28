@@ -55,7 +55,7 @@ use godot::prelude::Vector2;
 use rayon::prelude::*;
 
 /// The paved side beyond the pad's box front line (towards the street).
-pub(crate) const FRONT: u8 = 1;
+pub const FRONT: u8 = 1;
 /// The paved side beyond the box's back line.
 pub(crate) const BACK: u8 = 2;
 /// The paved side beyond the box's side line on the facing's left (`(-f.z, f.x)` negative).
@@ -63,7 +63,7 @@ pub(crate) const SIDE_A: u8 = 4;
 /// The paved side beyond the box's other side line.
 pub(crate) const SIDE_B: u8 = 8;
 /// The whole land paved, in place of the pad and the pieces.
-pub(crate) const WHOLE: u8 = 16;
+pub const WHOLE: u8 = 16;
 const EVERY: u8 = FRONT | BACK | SIDE_A | SIDE_B | WHOLE;
 
 /// The steepest slope a paved side may hold between two lattice points 0.5 m apart along an
@@ -92,11 +92,11 @@ const REACH_M: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
 /// How far from a land's outline a reading of its yard may lie, metres, with slack: a change
 /// whose reach stays this far from a land cannot move its yard.
-pub(crate) const YARD_READING_REACH_M: f64 = 0.71;
+pub const YARD_READING_REACH_M: f64 = 0.71;
 
 /// Which test a side passes: the game's rule, or round YD2's comparison.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum YardTest {
+pub enum YardTest {
     /// The rule: the slope and bend bars ([`SLOPE_PERMILLE`], [`BEND_MM`]).
     Smooth,
     /// Every reading within [`LEVEL_MM`] of the pad's height: the first design of 21.36,
@@ -108,9 +108,9 @@ pub(crate) enum YardTest {
 /// counter-clockwise), the pad's outline and height, the building's facing, and how far short of
 /// each of the land's lines the paving stops (round YD3).
 #[derive(Clone, Copy)]
-pub(crate) struct YardInputs<'a> {
+pub struct YardInputs<'a> {
     /// The built parcel's polygon, world millimetres.
-    pub(crate) land: &'a [[i64; 2]],
+    pub land: &'a [[i64; 2]],
     /// Per edge of `land` (edge `i` from vertex `i` to the next), how far short of it the paving
     /// stops, millimetres, by what the border rule stands on it (`SimCore::yard_line_insets`):
     /// 0 for no border or a fence on the line, `STREET_INSET_MM` for the land's own fence's
@@ -122,23 +122,23 @@ pub(crate) struct YardInputs<'a> {
     /// The pad's height, metres.
     pub(crate) support_height_m: f32,
     /// Unit direction towards the street.
-    pub(crate) facing: Vector2,
+    pub facing: Vector2,
 }
 
 /// Reused buffers of a yard resolve.
 #[derive(Default)]
-pub(crate) struct YardScratch {
+pub struct YardScratch {
     query: QueryScratch,
     block: Option<Box<LatticeBlock>>,
     masks: Vec<u8>,
     heights: Vec<f64>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl YardScratch {
     /// How many tiles' moved pad points the resolves found themselves
     /// ([`QueryScratch::pad_wall_finds`]).
-    pub(crate) fn pad_wall_finds(&self) -> u32 {
+    pub fn pad_wall_finds(&self) -> u32 {
         self.query.pad_wall_finds()
     }
 }
@@ -226,10 +226,10 @@ fn round_mm(metres: f64) -> i64 {
     (metres * 1000.0).round() as i64
 }
 
-// A line in world millimetres: a point on it and its direction; the side beyond it is where
-// `d x (p - q) >= 0`.
+/// A line in world millimetres: a point on it and its direction; the side beyond it is where
+/// `d x (p - q) >= 0`.
 #[derive(Clone, Copy)]
-struct Line {
+pub struct Line {
     q: [i64; 2],
     d: [i64; 2],
 }
@@ -338,7 +338,7 @@ fn near_land(land: &[[i64; 2]], p: [i64; 2]) -> bool {
 /// ([`YardCounts::unindexed`]). 0 for a site without a box (no facing, pad or land).
 /// The module's cost; the tiles' moved pad points the scratch has to find itself are found once
 /// a tile for the resolve, not once a block ([`QueryScratch::hold_pad_walls`], `PARCEL-52`).
-pub(crate) fn resolve_yard(
+pub fn resolve_yard(
     surface: &GradedSurface<'_>,
     inputs: &YardInputs,
     test: YardTest,
@@ -482,7 +482,7 @@ fn test_row(
 /// The piece of a yard `inputs` that holds the world point `point` (metres): [`FRONT`] beyond the
 /// pad box's front line, [`BACK`] beyond its back line, [`SIDE_A`] or [`SIDE_B`] beyond a side
 /// line between them, 0 inside the box or without one (the paving query's neighbour count).
-pub(crate) fn side_facing(inputs: &YardInputs, point: Vector2) -> u8 {
+pub fn side_facing(inputs: &YardInputs, point: Vector2) -> u8 {
     let Some(pad) = PadBox::of(inputs) else {
         return 0;
     };
@@ -696,17 +696,17 @@ pub(crate) fn yard_surfaces(inputs: &YardInputs, sides: u8) -> (SiteYard, Vec<Bu
 /// What a yard resolve did: the sites resolved, those whose yard changed and the lattice
 /// points read off their pads.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct YardCounts {
+pub struct YardCounts {
     /// Sites resolved.
     pub(crate) resolved: usize,
     /// Sites whose yard changed and was installed.
-    pub(crate) changed: usize,
+    pub changed: usize,
     /// Lattice points read off the pads.
-    pub(crate) readings: usize,
+    pub readings: usize,
     /// Those of them read without the query index, by the gather reference's preparation of
     /// each point alone: every one when no index is given, else those of the blocks the index
     /// is not ready for. A load and a publication read none so (`PARCEL-51`).
-    pub(crate) unindexed: usize,
+    pub unindexed: usize,
 }
 
 // One site's fresh yard: its index, what it laid, its surfaces and the points read, all and
@@ -717,7 +717,7 @@ impl BuildingAllocator {
     /// What the yard of the site at `idx` is resolved from, when it has one: a building on a
     /// built parcel whose land the allocator holds, standing on a generated plot of the shop or
     /// industry recipe (21.4). `O(log n)`.
-    pub(crate) fn yard_inputs(&self, idx: usize) -> Option<YardInputs<'_>> {
+    pub fn yard_inputs(&self, idx: usize) -> Option<YardInputs<'_>> {
         let building = self.buildings.get(idx)?;
         let LandKind::Built(id) = building.parcel_id.kind() else {
             return None;
@@ -780,7 +780,7 @@ impl BuildingAllocator {
     /// ([`Self::record_site_ground_change`]: a class and kerb change, no height). Nothing while
     /// the site clients are being rebuilt. `O(sites x resolve / workers)` plus
     /// `O(changed x (surfaces + cells each meets))`.
-    pub(crate) fn resolve_site_yards(
+    pub fn resolve_site_yards(
         &mut self,
         indices: &[usize],
         insets: &[Vec<i64>],
@@ -833,7 +833,7 @@ impl BuildingAllocator {
     /// site after [`Self::yards_all_pending`]), by index, ascending, once each, and the notes
     /// cleared. None, keeping them noted, while the site clients are being rebuilt.
     /// `O(p log p)` for the `p` notes.
-    pub(crate) fn take_pending_yards(&mut self) -> Vec<usize> {
+    pub fn take_pending_yards(&mut self) -> Vec<usize> {
         if self.building_sites.len() != self.buildings.len() {
             return Vec::new();
         }
@@ -869,13 +869,13 @@ impl BuildingAllocator {
 
     /// Notes for the yard resolve every site whose ramps are pending (its site was recorded or
     /// re-derived), before the ramps' resolve consumes the list. `O(pending)`.
-    pub(crate) fn note_ramp_pending_yards(&mut self) {
+    pub fn note_ramp_pending_yards(&mut self) {
         self.yard_pending.extend_from_slice(&self.ramp_pending);
         self.yards_all_pending |= self.ramps_all_pending;
     }
 
     /// Whether a yard resolve is owed.
-    pub(crate) fn yards_pending(&self) -> bool {
+    pub fn yards_pending(&self) -> bool {
         self.yards_all_pending || !self.yard_pending.is_empty() || !self.yard_land_marks.is_empty()
     }
 
@@ -898,8 +898,8 @@ impl BuildingAllocator {
     /// insets in `insets` (by index): empty whenever every edit has been published (round YD2,
     /// the test build's check beside `stale_site_ramps`). Reads the gather reference.
     /// `O(sites x resolve / workers)`.
-    #[cfg(test)]
-    pub(crate) fn stale_yards(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn stale_yards(
         &self,
         insets: &[Vec<i64>],
         terrain: &TerrainSystem,

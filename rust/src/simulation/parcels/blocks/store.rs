@@ -1392,7 +1392,7 @@ impl PaintBlocks for BlockStore {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl BlockStore {
     /// The pieces whose chains in the store are not the roadbed's: a piece the store holds
     /// otherwise than the roadbed has it, or holds and the roadbed lacks. Empty after every
@@ -1437,7 +1437,7 @@ impl BlockStore {
     /// their loops, the loops with their classes, rings, islands and aprons, the three chunk
     /// indices and the entries' keys. Section slots are left out: they are given out in the
     /// order of the edits and name nothing.
-    pub(crate) fn state(&self) -> String {
+    pub fn state(&self) -> String {
         use std::fmt::Write;
         let mut out = String::new();
         for (id, piece) in &self.pieces {

@@ -25,10 +25,11 @@ use godot::prelude::{Vector2, Vector3};
 use std::f32::consts::TAU;
 
 mod joins;
-pub(crate) use joins::{join_near_bare_node, ring_walk};
+pub use joins::ring_walk;
+pub(crate) use joins::join_near_bare_node;
 
 /// A ring's speed limit, 20 km/h.
-pub(crate) const RING_SPEED_MS: f32 = 20.0 / 3.6;
+pub const RING_SPEED_MS: f32 = 20.0 / 3.6;
 /// The most lanes a ring has.
 pub(crate) const RING_MAX_LANES: u8 = 2;
 /// The largest diameter that replaces a junction (D14): every car and walker inside the circle
@@ -63,7 +64,7 @@ pub(crate) fn diameter_range_m(lanes: u8) -> (f32, f32) {
 }
 
 /// The diameter a ring of `lanes` lanes starts at: 36 m on one lane, 50 m on two.
-pub(crate) fn default_diameter_m(lanes: u8) -> f32 {
+pub fn default_diameter_m(lanes: u8) -> f32 {
     if lanes >= RING_MAX_LANES { 50.0 } else { 36.0 }
 }
 
@@ -146,7 +147,7 @@ impl RoundaboutRing {
 
 /// The circle of a ring of `lanes` lanes and `diameter_m` at `centre` as one closed polyline, the
 /// outline a refused ring shows. `O(1)`: 64 points.
-pub(crate) fn circle_outline(centre: Vector3, diameter_m: f32, lanes: u8) -> Vec<Vector3> {
+pub fn circle_outline(centre: Vector3, diameter_m: f32, lanes: u8) -> Vec<Vector3> {
     let radius_m = ring_radius_m(diameter_m, lanes);
     let ring = RoundaboutRing {
         centre: Vector2::new(centre.x, centre.z),
@@ -156,7 +157,7 @@ pub(crate) fn circle_outline(centre: Vector3, diameter_m: f32, lanes: u8) -> Vec
 }
 
 /// A circle of `radius_m` about `centre` as one closed polyline at its height. `O(1)`: 64 sides.
-pub(crate) fn polygon_about(centre: Vector3, radius_m: f32) -> Vec<Vector3> {
+pub fn polygon_about(centre: Vector3, radius_m: f32) -> Vec<Vector3> {
     let circle = RoundaboutRing {
         centre: Vector2::new(centre.x, centre.z),
         radius_m,
@@ -171,7 +172,7 @@ fn ring_radius_m(diameter_m: f32, lanes: u8) -> f32 {
 
 /// Where a roundabout goes.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum RoundaboutSite {
+pub enum RoundaboutSite {
     /// A bare ring of `lanes` lanes at `centre`, on empty ground.
     Ground {
         /// The ring's centre; its height is the ring's.
@@ -189,7 +190,7 @@ pub(crate) enum RoundaboutSite {
 
 impl RoundaboutSite {
     /// The ring's lanes here. `O(degree)` at a junction.
-    pub(crate) fn lanes(self, graph: &RegionGraph) -> u8 {
+    pub fn lanes(self, graph: &RegionGraph) -> u8 {
         match self {
             Self::Ground { lanes, .. } => lanes,
             Self::Junction(node) => junction_lanes(graph, node),
@@ -200,7 +201,7 @@ impl RoundaboutSite {
     /// The diameters a ring takes here, `(min, max)`: [`diameter_range_m`] at its lanes, a
     /// replacement capped at [`CONVERSION_MAX_DIAMETER_M`]; a turning circle's at a road's end
     /// ([`circles::site_diameter_range_m`]). `O(degree)` at a junction.
-    pub(crate) fn diameter_range_m(self, graph: &RegionGraph) -> (f32, f32) {
+    pub fn diameter_range_m(self, graph: &RegionGraph) -> (f32, f32) {
         let (min_m, max_m) = diameter_range_m(self.lanes(graph));
         match self {
             Self::Ground { .. } => (min_m, max_m),
@@ -212,15 +213,15 @@ impl RoundaboutSite {
 
 /// One roundabout edit.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RoundaboutRequest {
+pub struct RoundaboutRequest {
     /// Where it goes.
-    pub(crate) site: RoundaboutSite,
+    pub site: RoundaboutSite,
     /// The diameter between the outside asphalt kerbs in metres, the sidewalk additional (D21).
-    pub(crate) diameter_m: f32,
+    pub diameter_m: f32,
 }
 
 /// A roundabout's plan: the ring and the arms cut to it, the incident records only.
-pub(crate) struct RoundaboutLayout {
+pub struct RoundaboutLayout {
     // The ring nodes in ring order; ring edge `i` leaves node `i` for the next one.
     points: Vec<Vector3>,
     ring: Vec<Edge>,
@@ -234,7 +235,7 @@ pub(crate) struct RoundaboutLayout {
 /// How a conversion shortened one arm, for its dependents (`ROAD-62`), or a turning circle
 /// lengthened its road (`ROAD-149`).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ArmTrim {
+pub struct ArmTrim {
     /// The arm, keeping its id.
     pub(crate) edge: usize,
     /// Whether the arm lost its start, or grew there, so that its stations shift.
@@ -246,13 +247,13 @@ pub(crate) struct ArmTrim {
 }
 
 /// The ids a [`RoundaboutLayout::apply`] installed.
-pub(crate) struct RoundaboutApplied {
+pub struct RoundaboutApplied {
     /// The ring nodes in ring order.
-    pub(crate) nodes: Vec<u32>,
+    pub nodes: Vec<u32>,
     /// The ring edges; edge `i` leaves node `i`.
-    pub(crate) ring: Vec<usize>,
+    pub ring: Vec<usize>,
     /// The arms, each keeping its id, in the ring order of their nodes.
-    pub(crate) arms: Vec<usize>,
+    pub arms: Vec<usize>,
 }
 
 impl RoundaboutLayout {
@@ -264,7 +265,7 @@ impl RoundaboutLayout {
     /// `roundabout_arms_too_close` (nodes too close to build an edge between),
     /// `roundabout_overlaps_road`. `O(arm points + ring points + clearance)`, with
     /// [`Self::validate_clearance`]'s bound; 3 to 6 arms.
-    pub(crate) fn prepare(
+    pub fn prepare(
         graph: &RegionGraph,
         request: RoundaboutRequest,
     ) -> Result<Self, &'static str> {
@@ -382,7 +383,7 @@ impl RoundaboutLayout {
     }
 
     /// The ring's edges, for the corridor guards of the transaction.
-    pub(crate) fn ring_edges(&self) -> &[Edge] {
+    pub fn ring_edges(&self) -> &[Edge] {
         &self.ring
     }
 
@@ -391,7 +392,7 @@ impl RoundaboutLayout {
     /// circle. The zoned land on it is taken by the rules that take the land under the ring's
     /// pieces, so no lot is left inside the island with an arm stub for its street. `O(1)`: 64
     /// points.
-    pub(crate) fn island_footprint(&self) -> PolygonFootprint<'static> {
+    pub fn island_footprint(&self) -> PolygonFootprint<'static> {
         let half_m = 0.5 * f32::from(self.lanes) * config::LANE_WIDTH;
         // Every piece of this generated ring has the same outer sidewalk.
         let outer_side = if ring_sidewalk_side().right() { -1 } else { 1 };
@@ -406,12 +407,12 @@ impl RoundaboutLayout {
     }
 
     /// The junction the ring replaces, if any.
-    pub(crate) fn old_node(&self) -> Option<u32> {
+    pub fn old_node(&self) -> Option<u32> {
         self.old_node
     }
 
     /// The ring's centreline as one closed polyline. `O(ring points)`.
-    pub(crate) fn outline(&self) -> Vec<Vector3> {
+    pub fn outline(&self) -> Vec<Vector3> {
         let mut points: Vec<Vector3> = self
             .ring
             .iter()
@@ -422,7 +423,7 @@ impl RoundaboutLayout {
     }
 
     /// Each arm's id with the point it is cut at, in the ring order of their nodes.
-    pub(crate) fn arm_cuts(&self) -> impl Iterator<Item = (usize, Vector3)> + '_ {
+    pub fn arm_cuts(&self) -> impl Iterator<Item = (usize, Vector3)> + '_ {
         self.arms.iter().map(|(id, arm)| {
             let at_start = Some(arm.start_node) == self.old_node;
             let points = &arm.geometry;
@@ -431,7 +432,7 @@ impl RoundaboutLayout {
     }
 
     /// What the cuts take off each arm of `graph`, read before [`Self::apply`].
-    pub(crate) fn arm_trims(&self, graph: &RegionGraph) -> Vec<ArmTrim> {
+    pub fn arm_trims(&self, graph: &RegionGraph) -> Vec<ArmTrim> {
         let trim = |(id, arm): &(usize, Edge)| ArmTrim {
             edge: *id,
             at_start: Some(arm.start_node) == self.old_node,
@@ -445,7 +446,7 @@ impl RoundaboutLayout {
     /// and moved to its ring node under its own id, the old node retired with its crossing
     /// overrides. The caller lays out the ring nodes ([`RoundaboutApplied::nodes`]), solves the
     /// arms' profiles and owns lanes, dependents, terrain and undo. `O(ring points + arm points)`.
-    pub(crate) fn apply(&self, graph: &mut RegionGraph) -> RoundaboutApplied {
+    pub fn apply(&self, graph: &mut RegionGraph) -> RoundaboutApplied {
         let nodes: Vec<u32> = self
             .points
             .iter()
@@ -544,7 +545,7 @@ fn stroke_verdict(
 
 /// Whether a live ring edge lies within the join tolerance of `points`' bounds, so the stroke may
 /// join a ring. One R-tree visit, `O(log E + edges near)`.
-pub(crate) fn ring_near_stroke(graph: &RegionGraph, points: &[Vector3]) -> bool {
+pub fn ring_near_stroke(graph: &RegionGraph, points: &[Vector3]) -> bool {
     let (mut min, mut max) = (points[0], points[0]);
     for point in points {
         min = min.coord_min(*point);
@@ -560,7 +561,7 @@ pub(crate) fn ring_near_stroke(graph: &RegionGraph, points: &[Vector3]) -> bool 
 }
 
 /// The ring through `node`, if a live ring edge touches it. `O(degree)`.
-pub(crate) fn ring_at(graph: &RegionGraph, node: u32) -> Option<RoundaboutRing> {
+pub fn ring_at(graph: &RegionGraph, node: u32) -> Option<RoundaboutRing> {
     graph.node_adjacency(node).iter().find_map(|&id| {
         let edge = graph.edge(id);
         edge.roundabout.filter(|_| !edge.deleted)
@@ -597,7 +598,7 @@ pub(crate) fn ring_neighbours(graph: &RegionGraph, a: u32, b: u32) -> bool {
 /// with 1 or 2 lanes in the ring's sense, the ring's speed and sidewalk side, no zoning, median or
 /// pocket, on the surface, a real circle, and with its ring closed at both ends, the same circle
 /// arriving at its start and leaving its end. The error is the stable reason. `O(degree)`.
-pub(crate) fn validate_ring_edge(graph: &RegionGraph, id: usize) -> Result<(), &'static str> {
+pub fn validate_ring_edge(graph: &RegionGraph, id: usize) -> Result<(), &'static str> {
     let edge = graph.edge(id);
     let Some(ring) = edge.roundabout else {
         return Ok(());

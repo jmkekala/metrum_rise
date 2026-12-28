@@ -51,7 +51,7 @@ impl AgentSystem {
     /// road demolition), which name every agent the batch's evacuations, evictions and remaps
     /// change when `buildings` holds the removed buildings and every building their
     /// swap-removes move. O(A/p * log buildings).
-    pub(crate) fn agents_referencing_any_building(&self, buildings: &[usize]) -> Vec<usize> {
+    pub fn agents_referencing_any_building(&self, buildings: &[usize]) -> Vec<usize> {
         debug_assert!(buildings.is_sorted());
         let agents = &self.agents;
         crate::thread_pools::install(|| {
@@ -113,7 +113,7 @@ impl AgentSystem {
 
     /// Assigns an agent to a household (`usize::MAX` for none) without touching movement state,
     /// keeping the household member lists sorted. O(household sizes).
-    pub(crate) fn assign_household_id(&mut self, agent_idx: usize, household_id: usize) {
+    pub fn assign_household_id(&mut self, agent_idx: usize, household_id: usize) {
         if agent_idx < self.agents.len() {
             self.set_household_membership(agent_idx, household_id);
         }
@@ -210,7 +210,7 @@ impl AgentSystem {
     }
 
     /// Updates a household member after their household relocates to a new home.
-    pub(crate) fn relocate_household_member_home(
+    pub fn relocate_household_member_home(
         &mut self,
         agent_idx: usize,
         old_home: usize,
@@ -295,7 +295,7 @@ impl AgentSystem {
     }
 
     /// Updates a household member after their household loses its home.
-    pub(crate) fn evict_household_member_home(&mut self, agent_idx: usize, old_home: usize) {
+    pub fn evict_household_member_home(&mut self, agent_idx: usize, old_home: usize) {
         if agent_idx >= self.agents.len() {
             return;
         }
@@ -360,7 +360,7 @@ impl AgentSystem {
     /// Gives child `agent_idx` a place at school `school` (`usize::MAX` for none) in place of its
     /// present one, and keeps both schools' numbers of pupils (`ECON-78`). A pupil in or on its way
     /// to the old one goes home as a worker does whose job ends. O(1).
-    pub(crate) fn set_school(
+    pub fn set_school(
         &mut self,
         agent_idx: usize,
         school: usize,
@@ -446,7 +446,7 @@ impl AgentSystem {
 
     /// Assigns or clears an agent's workplace and invalidates derived work-trip caches. The job is
     /// one that asks for no schooling; hiring sets another level after this.
-    pub(crate) fn assign_work_building(
+    pub fn assign_work_building(
         &mut self,
         agent_idx: usize,
         mut work_building: usize,
@@ -589,7 +589,7 @@ impl AgentSystem {
     }
 
     /// Prepares agents inside a building for visible displacement before that building is removed.
-    pub(crate) fn evacuate_building_for_removal(
+    pub fn evacuate_building_for_removal(
         &mut self,
         building_id: usize,
         households: &mut HouseholdSystem,
@@ -652,7 +652,7 @@ impl AgentSystem {
     /// `candidates` are [`Self::agents_referencing_any_building`]'s over the batch.
     /// O(candidates) per building plus the evacuees' trips.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn evacuate_buildings_among(
+    pub fn evacuate_buildings_among(
         &mut self,
         buildings: &[usize],
         candidates: &[usize],

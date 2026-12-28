@@ -44,14 +44,14 @@ use godot::prelude::Vector3;
 /// the plan lays a piece with the road's cross-section from the end to `target` and dissolves the
 /// end into it, so the road keeps its id and runs on.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Growth {
+pub struct Growth {
     /// The road whose end grows, in the ids of the graph it was found in.
-    pub(crate) road: usize,
+    pub road: usize,
     /// The road end the growth starts from, in the same ids.
-    pub(crate) node: u32,
+    pub node: u32,
     /// Where the growth ends, on the road's line: the corner the stroke runs on to, or the point
     /// on the stroke's centreline the road meets.
-    pub(crate) target: Vector3,
+    pub target: Vector3,
 }
 
 // A growth no longer than this is no growth: the stroke joins the road end itself (round JS5a's

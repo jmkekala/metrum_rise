@@ -157,10 +157,11 @@ impl PortalWindow {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl PortalWindow {
     /// A window of rows with corners `a` and `b` (the road on their left) and no vertices, for
     /// the lane kernel's tests.
+    #[cfg(test)]
     pub(super) fn of_rows(rows: &[([f64; 2], [f64; 2])]) -> Self {
         let rows = rows.iter().map(|&(a, b)| PortalRow {
             key: [a[0], 0.0, a[1], b[0], 0.0, b[1]].map(f64::to_bits),

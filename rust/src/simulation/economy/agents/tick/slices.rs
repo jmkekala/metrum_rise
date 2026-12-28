@@ -106,7 +106,7 @@ pub(crate) struct MovementSlices<'a> {
     pub(super) work: RawSlice<usize>,
     // Read only, by the schedule of a resident who holds no job (`ECON-78`).
     pub(super) school: RawSlice<usize>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) pupils_stay_home: bool,
     pub(super) age_group: RawSlice<u8>,
     // Read only, for a student's bicycle (`cycling::rider_group`).
@@ -188,7 +188,7 @@ impl<'a> MovementSlices<'a> {
             home: RawSlice::new(&mut agents.home_building),
             work: RawSlice::new(&mut agents.work_building),
             school: RawSlice::new(&mut agents.school_building),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             pupils_stay_home: false,
             age_group: RawSlice::new(&mut agents.age_group),
             education: RawSlice::new(&mut agents.education),

@@ -43,16 +43,16 @@ mod corner;
 mod curb;
 mod holes;
 mod keys;
-pub(crate) mod large;
-pub(crate) mod loops;
+pub mod large;
+pub mod loops;
 mod open_curb;
 pub(crate) mod overlay;
 #[cfg(test)]
 mod overlay_tests;
-pub(crate) mod reach;
+pub mod reach;
 mod store;
-#[cfg(test)]
-pub(crate) mod tests;
+#[cfg(any(test, feature = "test-support"))]
+pub mod tests;
 mod zoned;
 
 use super::types::{BlockError, BlockInput, Point};
@@ -61,22 +61,25 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
 use rayon::prelude::*;
 
-pub use reach::{split_blocks, split_input, split_road_block};
+pub use reach::{split_blocks, split_road_block};
+pub use reach::split_input;
 pub(super) use keys::closed_block_key;
 pub(super) use reach::{Given, Taken, claim_shapes, frontage_land, nearest_edge};
-#[cfg(test)]
-pub(crate) use large::{holes_dropped, read_every_hole};
+#[cfg(any(test, feature = "test-support"))]
+pub use large::{holes_dropped, read_every_hole};
 #[cfg(test)]
 pub(super) use large::needles_dropped;
 pub(super) use reach::TAKE_OUT_SEAM_MM;
-#[cfg(test)]
-pub(crate) use reach::OVERLAY_SHIFT_BOUND_UM;
-pub use open_curb::{OpenSide, OpenStreet};
+#[cfg(any(test, feature = "test-support"))]
+pub use reach::OVERLAY_SHIFT_BOUND_UM;
+pub use open_curb::OpenSide;
+pub use open_curb::OpenStreet;
 pub use store::{BlockStore, StoreCounters};
 pub use zoned::{
-    CurbCopy, OpenBlock, OpenBlocks, OpenDefect, ZONED_BLOCK_BOUND_MM, ZONED_EDIT_REACH_MM, ZonedBlocks,
-    ZonedClass, ZonedCounters, ZonedEdit, ZonedReach, ZonedWindow,
+    CurbCopy, OpenBlocks, ZONED_BLOCK_BOUND_MM, ZONED_EDIT_REACH_MM, ZonedBlocks, ZonedClass,
+    ZonedCounters, ZonedEdit,
 };
+pub use zoned::{OpenBlock, OpenDefect, ZonedReach, ZonedWindow};
 
 /// Side of a world cell in millimetres: 512 m, the roadbed's chunk grid.
 pub const WORLD_CELL_MM: i64 = 512_000;
@@ -282,7 +285,7 @@ fn blocks_of_chains(
     let traced = loops::trace(gathered, world, &mut defects);
     let blocks = closed_of(&traced, gathered, world, &mut defects);
     let made = in_order(blocks, defects);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     tests::record_products(&made);
     made
 }
@@ -319,8 +322,8 @@ fn closed_of(
 /// as the store made them before round U4 (`docs/parcels.md` section 3.5): the reference that
 /// large land's rule, which rule 7's fall-back of zoned blocks reads per cell, is held to by its
 /// tests. Nothing in the game makes these blocks.
-#[cfg(test)]
-pub(crate) fn blocks_with_large_land(
+#[cfg(any(test, feature = "test-support"))]
+pub fn blocks_with_large_land(
     graph: &RegionGraph,
     roadbed: &RoadbedSystem,
     world: &WorldFrame,
@@ -332,7 +335,7 @@ pub(crate) fn blocks_with_large_land(
 
 // Test only: [`blocks_of_chains`] with the blocks of large land besides
 // ([`blocks_with_large_land`]).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn blocks_of_chains_with_large_land(
     gathered: &chains::Gathered,
     world: &WorldFrame,

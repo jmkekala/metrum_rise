@@ -25,9 +25,9 @@
 //! throughout the codebase. A disabled call is one relaxed atomic load and never allocates.
 
 mod crash;
-pub(crate) mod money;
-pub(crate) mod profile_guard;
-pub(crate) mod work;
+pub mod money;
+pub mod profile_guard;
+pub mod work;
 
 pub mod channel;
 pub mod log;
@@ -36,12 +36,14 @@ pub mod visual;
 use std::sync::OnceLock;
 
 pub use channel::{Channel, mask, set_mask};
-pub use crash::{CRASH_DIAGNOSTICS_ENABLED, is_crash_diagnostics_enabled};
-pub(crate) use crash::{
+pub use crash::is_crash_diagnostics_enabled;
+pub use crash::CRASH_DIAGNOSTICS_ENABLED;
+pub use crash::{
     CrashCommand, CrashRoadGeometry, CrashSimSnapshot, LoadPause, flush_crash_diagnostics,
     record_crash_command, record_crash_frame, record_crash_phase, shutdown, suspend_hang_watchdog,
 };
-pub use log::{Source, emit};
+pub use log::Source;
+pub use log::emit;
 
 struct Startup {
     debug_session: bool,

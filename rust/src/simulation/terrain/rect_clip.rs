@@ -16,7 +16,7 @@ use glam::DVec3;
 /// A vertex of a clipped triangle: its position and its barycentric weights in the triangle,
 /// with which the caller interpolates its attributes.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct ClipVertex {
+pub struct ClipVertex {
     /// World position in metres.
     pub(crate) point: DVec3,
     /// Weights of the triangle's three vertices.
@@ -54,7 +54,7 @@ impl ClipPolygon {
 /// `rect = [min_x, min_z, max_x, max_z]`, skipping exactly degenerate faces. The passes clip
 /// between two buffers in place, so no polygon is copied or returned by value: whether the
 /// optimiser removed such copies followed the crate's codegen-unit partition (`ROAD-68-F`).
-pub(crate) fn clip_triangle_to_rect(
+pub fn clip_triangle_to_rect(
     triangle: [DVec3; 3],
     rect: [f64; 4],
     emit: impl FnMut([ClipVertex; 3]),

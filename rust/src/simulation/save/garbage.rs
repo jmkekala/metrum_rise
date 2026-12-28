@@ -11,11 +11,11 @@ use crate::simulation::buildings::bins::{BinKind, Household};
 
 /// The bins of a city as a save keeps them.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct SavedGarbage {
+pub struct SavedGarbage {
     /// The buildings and households the day's sweep counted at its start, once one started.
-    pub(crate) sweep: Option<(u64, u64)>,
+    pub sweep: Option<(u64, u64)>,
     /// The indices of the buildings and their bins, in order.
-    pub(crate) stores: Vec<(usize, BinStore)>,
+    pub stores: Vec<(usize, BinStore)>,
 }
 
 // Bytes of a bin: its kind, litres, and the minutes it was emptied and became full.

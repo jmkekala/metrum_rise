@@ -16,9 +16,13 @@
 //! bit may differ between platforms.
 
 use super::fixtures::RawBlock;
-use super::geom::{inside_land, is_simple, twice_area};
+use super::geom::{is_simple, twice_area};
+#[cfg(test)]
+use super::geom::inside_land;
 use super::hash::mix;
-use super::types::{BuiltParcel, EdgeKind, Parcel, Point};
+use super::types::{EdgeKind, Point};
+#[cfg(test)]
+use super::types::{BuiltParcel, Parcel};
 
 /// A full turn in radians, the nearest 64-bit value.
 // written out as the prototype's generator has it; the stream is pinned by a fingerprint test
@@ -444,6 +448,7 @@ pub fn generated_block(r: &mut Rng) -> Option<RawBlock> {
     })
 }
 
+#[cfg(test)]
 /// The built parcels of a generated case: a random third of a result's parcels, one draw per
 /// parcel in output order.
 pub fn pick_built(r: &mut Rng, parcels: &[Parcel]) -> Vec<BuiltParcel> {
@@ -456,6 +461,7 @@ pub fn pick_built(r: &mut Rng, parcels: &[Parcel]) -> Vec<BuiltParcel> {
         .collect()
 }
 
+#[cfg(test)]
 /// The edit of a generated case, one of three by a draw: a vertex moved by up to 2 m each way
 /// (taken back if the outline is then not simple or turns the other way round); a street edge
 /// turned into no street (the rest of its side beyond it becomes a side of its own); or
@@ -497,6 +503,7 @@ pub fn edit_block(r: &mut Rng, block: &RawBlock) -> RawBlock {
     g
 }
 
+#[cfg(test)]
 /// The built parcels that are still inside the land after an edit; the game would refuse an
 /// edit that cuts into a built parcel, so the others are dropped.
 pub fn built_still_inside(edited: &RawBlock, built: Vec<BuiltParcel>) -> Vec<BuiltParcel> {

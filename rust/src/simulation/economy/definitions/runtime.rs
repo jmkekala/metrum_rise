@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 /// Authored economy-side runtime tuning used by the live simulation.
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub(crate) struct RuntimeEconomyTuning {
+pub struct RuntimeEconomyTuning {
     /// Shared operational clock state and authored schedule profiles.
     pub operational_clock: OperationalClockRuntimeTuning,
     /// Household relocation and eviction thresholds.
@@ -60,7 +60,7 @@ pub(crate) struct RuntimeEconomyTuning {
 
 /// Shared operational-clock tuning used by labor, replenishment, and freight.
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub(crate) struct OperationalClockRuntimeTuning {
+pub struct OperationalClockRuntimeTuning {
     /// Real seconds required to advance one authored operational day at `1.0x`.
     pub seconds_per_day: f64,
     /// Minutes between cached commute-estimate refreshes.
@@ -93,7 +93,7 @@ pub(crate) struct OperationalClockRuntimeTuning {
 
 /// Runtime controls for batched freight.
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub(crate) struct LogisticsRuntimeTuning {
+pub struct LogisticsRuntimeTuning {
     /// Maximum cargo mass of one truck, independent of batching.
     pub truck_payload_kg: f32,
     /// Maximum cargo mass of one truck and trailer (`carrier = "combination"` or
@@ -112,7 +112,7 @@ pub(crate) struct LogisticsRuntimeTuning {
 
 /// Runtime controls for fresh private building construction.
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub(crate) struct ConstructionRuntimeTuning {
+pub struct ConstructionRuntimeTuning {
     /// Fresh residential construction hours by target level, indexed from level 1.
     #[serde(deserialize_with = "deserialize_u16_vec_from_numbers")]
     pub residential_hours_by_level: Vec<u16>,
@@ -126,7 +126,7 @@ pub(crate) struct ConstructionRuntimeTuning {
 
 /// Runtime fiscal policy that controls city treasury revenue flows.
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub(crate) struct FiscalRuntimeTuning {
+pub struct FiscalRuntimeTuning {
     /// Fraction of gross daily wages withheld before household income is received.
     pub income_tax_rate: f32,
     /// Fraction added to household store purchases and remitted to the city at pickup.
@@ -145,7 +145,7 @@ pub(crate) struct FiscalRuntimeTuning {
 
 /// One authored minute range from operational midnight.
 #[derive(Clone, Copy, Serialize, Deserialize, Debug)]
-pub(crate) struct MinuteWindow {
+pub struct MinuteWindow {
     /// Inclusive start minute from midnight.
     #[serde(default, deserialize_with = "deserialize_u16_from_number")]
     pub start_minute: u16,
@@ -158,7 +158,7 @@ pub(crate) struct MinuteWindow {
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default)]
 #[derive(Default)]
-pub(crate) struct WorkTimingProfile {
+pub struct WorkTimingProfile {
     /// Stable id used by the broad zone-type lookup table.
     pub id: String,
     /// Acceptable arrival windows for this schedule.
@@ -186,7 +186,7 @@ impl WorkTimingProfile {
 /// Soft preferred freight receive or dispatch timing profile.
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default)]
-pub(crate) struct FreightTimingProfile {
+pub struct FreightTimingProfile {
     /// Stable id used by the broad zone-type lookup table.
     pub id: String,
     /// Preferred receive or dispatch windows for this profile.
@@ -203,7 +203,7 @@ pub(crate) const HOME_LEVELS: usize = 3;
 
 /// Household-side runtime tuning values derived from `economy/profiles.toml`.
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub(crate) struct HouseholdRuntimeTuning {
+pub struct HouseholdRuntimeTuning {
     /// Pantry days granted to newly-arrived immigrant households.
     pub immigrant_starting_stock_days: f32,
     /// Starting currency granted per household member when an immigrant household arrives.
@@ -229,7 +229,7 @@ pub(crate) struct HouseholdRuntimeTuning {
 
 /// Building-side viability thresholds derived from `economy/profiles.toml`.
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub(crate) struct BuildingViabilityRuntimeTuning {
+pub struct BuildingViabilityRuntimeTuning {
     /// Minimum occupancy ratio required to upgrade into each residential target level.
     pub residential_min_occupancy_ratio_for_upgrade: Vec<f32>,
     /// Maximum occupancy ratio below which residential downgrade becomes viable for each level.
@@ -243,11 +243,11 @@ pub(crate) struct BuildingViabilityRuntimeTuning {
 }
 
 /// Compact runtime resource id resolved from authored resource names.
-pub(crate) type ResourceRuntimeId = u16;
+pub type ResourceRuntimeId = u16;
 
 /// Canonical resource or utility quantity; rates use these quantities per operational day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum QuantityUnit {
+pub enum QuantityUnit {
     /// Physical goods are accounted and carried by mass.
     #[serde(rename = "kg")]
     Kilogram,
@@ -266,7 +266,7 @@ pub(crate) enum QuantityUnit {
 /// hold every job at or below it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
-pub(crate) enum EducationTier {
+pub enum EducationTier {
     /// No schooling, or a job that asks for none.
     #[default]
     None = 0,
@@ -281,10 +281,10 @@ pub(crate) const EDUCATION_TIERS: usize = 3;
 
 impl EducationTier {
     /// Every tier, lowest first; a tier's place is its number.
-    pub(crate) const ALL: [Self; EDUCATION_TIERS] = [Self::None, Self::Secondary, Self::Higher];
+    pub const ALL: [Self; EDUCATION_TIERS] = [Self::None, Self::Secondary, Self::Higher];
 
     /// The tier an agent column holds; a number above the highest is the highest.
-    pub(crate) fn from_u8(value: u8) -> Self {
+    pub fn from_u8(value: u8) -> Self {
         Self::ALL[usize::from(value).min(EDUCATION_TIERS - 1)]
     }
 }
@@ -318,7 +318,7 @@ pub(crate) fn fill_jobs(jobs: &mut TierCounts, people: TierCounts) -> TierCounts
 /// rest has none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub(crate) struct SchoolingShares {
+pub struct SchoolingShares {
     /// Percent with higher schooling.
     pub higher: u8,
     /// Percent with secondary schooling.
@@ -350,7 +350,7 @@ impl SchoolingShares {
 /// Schooling's part in pay and in who arrives (`ECON-35`).
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct EducationRuntimeTuning {
+pub struct EducationRuntimeTuning {
     /// Pay of a secondary-level job, as a multiple of the profile's average wage; at least 1.
     pub secondary_wage_factor: f32,
     /// Pay of a higher-level job, as a multiple of the profile's average wage; at least the
@@ -362,7 +362,7 @@ pub(crate) struct EducationRuntimeTuning {
 
 impl QuantityUnit {
     /// Display symbol for an already canonical quantity; no numeric conversion is needed.
-    pub(crate) fn symbol(self) -> &'static str {
+    pub fn symbol(self) -> &'static str {
         match self {
             Self::Kilogram => "kg",
             Self::KilowattHour => "kWh",
@@ -374,7 +374,7 @@ impl QuantityUnit {
 
 /// Immutable dimensional and batching metadata indexed by stable resource id.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ResourceMeasure {
+pub struct ResourceMeasure {
     /// Canonical quantity for inventory, rates and prices.
     pub unit: QuantityUnit,
     /// Minimum freight batch in kg; services have no freight batch.
@@ -391,7 +391,7 @@ pub(crate) struct ResourceMeasure {
 
 /// One compiled runtime resource port.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RuntimeResourcePort {
+pub struct RuntimeResourcePort {
     /// Runtime resource id carried through this port.
     pub resource_runtime_id: ResourceRuntimeId,
     /// Authored throughput in the resource's canonical quantity per operational day.
@@ -406,7 +406,7 @@ pub(crate) struct RuntimeResourcePort {
 /// unit, on a business. It is a cost and an aggregate need, never an inventory slot or a routed
 /// supplier claim.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RuntimeServiceNeed {
+pub struct RuntimeServiceNeed {
     /// Service resource bought.
     pub resource_runtime_id: ResourceRuntimeId,
     /// Units a day at full authored staffing; the hourly need follows staffed workers.
@@ -420,7 +420,7 @@ pub(crate) struct RuntimeServiceNeed {
 
 /// Broad runtime behavior class compiled from one authored economy profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EconomyProfileRuntimeKind {
+pub enum EconomyProfileRuntimeKind {
     /// Upstream producing building that writes directly into its output stock buffer.
     Producer,
     /// Renewable producer whose output is scaled by a committed player-drawn field polygon.
@@ -452,7 +452,7 @@ const PUPILS_PER_WORKER: u32 = 10;
 
 /// What a school profile states (`ECON-78`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SchoolProfile {
+pub struct SchoolProfile {
     /// Pupils it has room for.
     pub places: u32,
     /// Schooling it gives, secondary or higher.
@@ -462,14 +462,14 @@ pub(crate) struct SchoolProfile {
 impl SchoolProfile {
     /// Jobs funded for `enrolled` pupils: one per ten, rounded up; the caller keeps them within
     /// the profile's workers. O(1).
-    pub(crate) fn positions(&self, enrolled: u32) -> u32 {
+    pub fn positions(&self, enrolled: u32) -> u32 {
         enrolled.div_ceil(PUPILS_PER_WORKER)
     }
 }
 
 /// The food aid a building of the profile hands out (`ECON-62`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct FoodAidProfile {
+pub struct FoodAidProfile {
     /// Households one worker serves in an hour.
     pub serves_per_worker_hour: u32,
     /// Minute of the day from which it is handed out.
@@ -488,7 +488,7 @@ impl FoodAidProfile {
 /// Daily electricity coefficients; operating load is per hectare for field/mine profiles.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub(crate) struct ElectricityDemand {
+pub struct ElectricityDemand {
     /// Standby load once per occupied building, independent of production.
     pub idle_kwh_per_day: f32,
     /// Additional full-activity load, scaled by the existing production activity.
@@ -499,7 +499,7 @@ pub(crate) struct ElectricityDemand {
 
 /// Compiled runtime view of one authored `economy_profile`.
 #[derive(Clone, Debug)]
-pub(crate) struct EconomyProfileRuntime {
+pub struct EconomyProfileRuntime {
     /// Stable compact runtime id used on live buildings.
     pub runtime_id: u16,
     /// Authored stable profile id.
@@ -593,14 +593,14 @@ pub(crate) struct EconomyProfileRuntime {
 impl EconomyProfileRuntime {
     /// One shift's crew: the authored worker slots shared over the schedule's shifts, rounded up;
     /// every slot of a schedule of one shift. O(1).
-    pub(crate) fn shift_crew(&self) -> u32 {
+    pub fn shift_crew(&self) -> u32 {
         self.worker_capacity.div_ceil(self.shifts)
     }
 
     /// Fewest workers a private project of this profile opens with when the town cannot house its
     /// crew (`DEM-02-C`): any worker for a store or a service store, one shift's crew for a
     /// factory, whose line needs its hands (`ECON-44`). O(1).
-    pub(crate) fn least_opening_crew(&self) -> u32 {
+    pub fn least_opening_crew(&self) -> u32 {
         match self.kind {
             EconomyProfileRuntimeKind::Store | EconomyProfileRuntimeKind::ServiceStore => 1,
             _ => self.shift_crew(),
@@ -609,7 +609,7 @@ impl EconomyProfileRuntime {
 
     /// Checks the crop's minimum of the area that yields, for previews and commits, before land or
     /// cash changes.
-    pub(crate) fn validate_field_area(&self, area_m2: f32) -> Result<(), String> {
+    pub fn validate_field_area(&self, area_m2: f32) -> Result<(), String> {
         if area_m2 < self.minimum_field_area_m2 {
             if self.harvests_forest {
                 return Err(format!(
@@ -630,14 +630,14 @@ impl EconomyProfileRuntime {
     /// Whether a building of this profile in `zone` is a processor the player placed, which works
     /// as a grown factory does (`ECON-66`): an explicit site has no zone, and of the kinds placed
     /// there only this one is a private business without a drawn area. O(1), no asset lookup.
-    pub(crate) fn runs_placed(&self, zone: ZoneType) -> bool {
+    pub fn runs_placed(&self, zone: ZoneType) -> bool {
         zone == ZoneType::None && self.kind == EconomyProfileRuntimeKind::Processor
     }
 
     /// Whether a business of this profile in `zone` is run as a shop, selling to the city's
     /// households: any on commercial land, and a service store on industrial land too, as a car
     /// repair there (`ECON-85`). O(1), no asset lookup.
-    pub(crate) fn sells_as_shop(&self, zone: ZoneType) -> bool {
+    pub fn sells_as_shop(&self, zone: ZoneType) -> bool {
         zone == ZoneType::Commercial
             || (zone == ZoneType::Industrial && self.kind == EconomyProfileRuntimeKind::ServiceStore)
     }
@@ -666,7 +666,7 @@ impl EconomyProfileRuntime {
     }
 
     /// Private-building utility demand, including area maintenance independent of production.
-    pub(crate) fn utility_demand_units_per_day(&self, hectares: f32) -> [f32; 3] {
+    pub fn utility_demand_units_per_day(&self, hectares: f32) -> [f32; 3] {
         let area = if matches!(
             self.kind,
             EconomyProfileRuntimeKind::FieldProducer | EconomyProfileRuntimeKind::Extractor
@@ -705,7 +705,7 @@ impl EconomyProfileRuntime {
     }
 
     /// Charges added area only; shrinking or recommitting an unchanged site grants no refund.
-    pub(crate) fn area_expansion_cost(&self, previous_m2: f32, new_m2: f32) -> f64 {
+    pub fn area_expansion_cost(&self, previous_m2: f32, new_m2: f32) -> f64 {
         (f64::from(new_m2) - f64::from(previous_m2)).max(0.0) / 10_000.0
             * f64::from(self.area_build_cost_per_hectare)
     }
@@ -717,17 +717,17 @@ impl EconomyProfileRuntime {
     }
 
     /// Daily wage of a job of `level`: the job decides it, not its holder's schooling. O(1).
-    pub(crate) fn daily_wage(&self, level: EducationTier) -> f32 {
+    pub fn daily_wage(&self, level: EducationTier) -> f32 {
         self.average_daily_wage() * self.level_wage_factors[level as usize]
     }
 
     /// The levels of `funded` jobs, lowest first ([`SchoolingShares::split`]). O(1).
-    pub(crate) fn jobs_by_level(&self, funded: u32) -> [u32; EDUCATION_TIERS] {
+    pub fn jobs_by_level(&self, funded: u32) -> [u32; EDUCATION_TIERS] {
         self.job_shares.split(funded)
     }
 
     /// Daily wages of `workers_by_level`, lowest first. O(1).
-    pub(crate) fn wages_of(&self, workers_by_level: [u32; EDUCATION_TIERS]) -> f64 {
+    pub fn wages_of(&self, workers_by_level: [u32; EDUCATION_TIERS]) -> f64 {
         EducationTier::ALL
             .into_iter()
             .map(|level| {
@@ -743,13 +743,13 @@ impl EconomyProfileRuntime {
     }
 
     /// Mean daily wage in a full crew of `workers` funded jobs, of one worker for none. O(1).
-    pub(crate) fn mean_daily_wage(&self, workers: u32) -> f32 {
+    pub fn mean_daily_wage(&self, workers: u32) -> f32 {
         let workers = workers.max(1);
         (self.daily_payroll(workers) / f64::from(workers)) as f32
     }
 
     /// Returns one compiled input port by resource id.
-    pub(crate) fn input_port(
+    pub fn input_port(
         &self,
         resource_runtime_id: ResourceRuntimeId,
     ) -> Option<&RuntimeResourcePort> {
@@ -759,7 +759,7 @@ impl EconomyProfileRuntime {
     }
 
     /// Returns one compiled output port by resource id.
-    pub(crate) fn output_port(
+    pub fn output_port(
         &self,
         resource_runtime_id: ResourceRuntimeId,
     ) -> Option<&RuntimeResourcePort> {
@@ -769,7 +769,7 @@ impl EconomyProfileRuntime {
     }
 
     /// Output available to customers after the recipe's same-resource upkeep.
-    pub(crate) fn net_output_units_per_day(&self, port: &RuntimeResourcePort) -> f32 {
+    pub fn net_output_units_per_day(&self, port: &RuntimeResourcePort) -> f32 {
         (port.units_per_day
             - self
                 .input_port(port.resource_runtime_id)
@@ -835,7 +835,7 @@ impl EconomyProfileRuntime {
     }
 
     /// Initial owner equity for a zoned business: seven payroll days and opening input buffers.
-    pub(crate) fn zoned_startup_budget(
+    pub fn zoned_startup_budget(
         &self,
         catalog: &RuntimeEconomyCatalog,
         imports: f32,
@@ -867,7 +867,7 @@ pub(crate) struct VisitedService {
 
 /// Cached compiled runtime economy catalog derived from authored `economy_profile` data.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct RuntimeEconomyCatalog {
+pub struct RuntimeEconomyCatalog {
     // Compiled catalogs are immutable after construction. Retaining this token prevents
     // address reuse from making a replacement catalog look like the cached one.
     identity: std::sync::Arc<()>,
@@ -897,7 +897,7 @@ pub(crate) struct RuntimeEconomyCatalog {
 impl RuntimeEconomyCatalog {
     /// This catalog with `profile`'s jobs of the levels in `shares`, all paid alike, so that only
     /// who may hold them differs.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn with_job_shares(mut self, profile: &str, shares: SchoolingShares) -> Self {
         self.identity = Default::default();
         let profile = self.profiles.iter_mut().find(|found| found.id == profile).unwrap();
@@ -927,7 +927,7 @@ impl RuntimeEconomyCatalog {
     }
 
     /// Returns immutable quantity and batching metadata in O(1) by stable resource id.
-    pub(crate) fn resource_measure(&self, resource: ResourceRuntimeId) -> Option<ResourceMeasure> {
+    pub fn resource_measure(&self, resource: ResourceRuntimeId) -> Option<ResourceMeasure> {
         resource
             .checked_sub(1)
             .and_then(|slot| self.resource_measures.get(slot as usize))
@@ -935,7 +935,7 @@ impl RuntimeEconomyCatalog {
     }
 
     /// Whether every load of `resource` goes by truck and trailer. O(1).
-    pub(crate) fn ships_by_combination(&self, resource: ResourceRuntimeId) -> bool {
+    pub fn ships_by_combination(&self, resource: ResourceRuntimeId) -> bool {
         self.resource_measure(resource)
             .is_some_and(|measure| measure.by_combination)
     }
@@ -960,20 +960,20 @@ impl RuntimeEconomyCatalog {
     }
 
     /// Returns one compiled runtime profile by authored id.
-    pub(crate) fn profile_for_id(&self, profile_id: &str) -> Option<&EconomyProfileRuntime> {
+    pub fn profile_for_id(&self, profile_id: &str) -> Option<&EconomyProfileRuntime> {
         let runtime_id = *self.by_id.get(profile_id)?;
         self.profile_by_runtime_id(runtime_id)
     }
 
     /// Returns one compiled runtime profile by compact runtime id.
-    pub(crate) fn profile_by_runtime_id(&self, runtime_id: u16) -> Option<&EconomyProfileRuntime> {
+    pub fn profile_by_runtime_id(&self, runtime_id: u16) -> Option<&EconomyProfileRuntime> {
         runtime_id
             .checked_sub(1)
             .and_then(|idx| self.profiles.get(idx as usize))
     }
 
     /// Returns one compiled runtime resource by authored id.
-    pub(crate) fn resource_runtime_id_for_id(
+    pub fn resource_runtime_id_for_id(
         &self,
         resource_id: &str,
     ) -> Option<ResourceRuntimeId> {
@@ -981,13 +981,13 @@ impl RuntimeEconomyCatalog {
     }
 
     /// Returns the number of compiled runtime resources in the catalog.
-    pub(crate) fn resource_count(&self) -> usize {
+    pub fn resource_count(&self) -> usize {
         self.resource_by_id.len()
     }
 
     /// Returns the authored resource id string for a given compact runtime id, or `None`.
     ///
-    pub(crate) fn resource_id_for_runtime_id(&self, runtime_id: u16) -> Option<&str> {
+    pub fn resource_id_for_runtime_id(&self, runtime_id: u16) -> Option<&str> {
         runtime_id
             .checked_sub(1)
             .and_then(|idx| self.resource_id_by_runtime_id.get(idx as usize))
@@ -1010,7 +1010,7 @@ impl RuntimeEconomyCatalog {
     }
 
     /// Returns a slice of all compiled runtime profiles in this catalog.
-    pub(crate) fn all_profiles(&self) -> &[EconomyProfileRuntime] {
+    pub fn all_profiles(&self) -> &[EconomyProfileRuntime] {
         &self.profiles
     }
 
@@ -1026,7 +1026,7 @@ impl RuntimeEconomyCatalog {
 
     /// Lowest home class (level less 1) whose residents buy `resource`: 0 when every home does.
     /// O(1).
-    pub(crate) fn home_class_min(&self, resource: ResourceRuntimeId) -> usize {
+    pub fn home_class_min(&self, resource: ResourceRuntimeId) -> usize {
         resource
             .checked_sub(1)
             .and_then(|slot| self.home_level_min_by_resource.get(usize::from(slot)))
@@ -1066,7 +1066,7 @@ impl RuntimeEconomyCatalog {
     /// (`RENDER-137`): of a school, a cemetery or churchyard and an office ([`Self::is_office`])
     /// that no shift staffs through the night. `None` for every other profile, whose windows stay
     /// lit while it is dark. O(1), no string lookup.
-    pub(crate) fn closing_minute(&self, runtime_id: u16) -> Option<u16> {
+    pub fn closing_minute(&self, runtime_id: u16) -> Option<u16> {
         let profile = self.profile_by_runtime_id(runtime_id)?;
         let closes = matches!(
             profile.kind,

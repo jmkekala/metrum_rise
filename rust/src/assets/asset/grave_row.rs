@@ -203,7 +203,7 @@ impl GraveBed {
     }
 
     /// Whether the asset-local point lies in the bed. O(1).
-    pub(crate) fn contains(&self, p: [f32; 2]) -> bool {
+    pub fn contains(&self, p: [f32; 2]) -> bool {
         (0..2).all(|i| self.min[i] <= p[i] && p[i] <= self.max[i])
     }
 
@@ -416,7 +416,7 @@ impl AssetManifest {
 
 /// Why a building cannot be exported or placed as a cemetery (`ECON-74`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CemeteryFault {
+pub enum CemeteryFault {
     /// The class `cemetery` without a profile of the kind `cemetery` that has workers.
     ProfileKind,
     /// A profile of the kind `cemetery` on another class.
@@ -429,7 +429,7 @@ pub(crate) enum CemeteryFault {
 
 impl CemeteryFault {
     /// The refusal in words, for the export, the asset check and placement.
-    pub(crate) fn message(self) -> &'static str {
+    pub fn message(self) -> &'static str {
         match self {
             Self::ProfileKind => "a cemetery needs an economy profile of the kind cemetery",
             Self::ServiceClass => "a cemetery profile needs service_class cemetery",
@@ -466,8 +466,8 @@ pub(crate) fn cemetery_rule(
     }
 }
 
-#[cfg(test)]
-pub(crate) mod fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

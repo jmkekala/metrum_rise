@@ -13,22 +13,22 @@ use godot::prelude::{Vector2, Vector4};
 use std::ops::RangeInclusive;
 
 /// Texels along a compartment's side.
-pub(crate) const COMPARTMENT_TEXELS: usize = (COMPARTMENT_M / FOREST_CELL_M) as usize;
+pub const COMPARTMENT_TEXELS: usize = (COMPARTMENT_M / FOREST_CELL_M) as usize;
 /// The day of the cut is kept modulo this, in the second byte's lower bits.
-pub(crate) const FELLED_DAY_CYCLE: u32 = 128;
+pub const FELLED_DAY_CYCLE: u32 = 128;
 // Texels round the outermost compartments, always 0: the coverage's filter ends inside the mask.
 const RING: usize = 1;
 // The side of the texture without a forest area.
 const EMPTY_SIDE: usize = 2;
 
 /// One compartment's texels, row by row.
-pub(crate) type CompartmentTexels = [[u8; 2]; COMPARTMENT_TEXELS * COMPARTMENT_TEXELS];
+pub type CompartmentTexels = [[u8; 2]; COMPARTMENT_TEXELS * COMPARTMENT_TEXELS];
 /// The columns and rows of the compartments that the forest areas' bounds touch.
-pub(crate) type CompartmentBounds = [RangeInclusive<i32>; 2];
+pub type CompartmentBounds = [RangeInclusive<i32>; 2];
 
 /// The mask over all forest areas' compartments.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct FelledGround {
+pub struct FelledGround {
     bounds: Option<CompartmentBounds>,
     // The world position of the first texel's outer corner.
     corner: Vector2,
@@ -40,7 +40,7 @@ pub(crate) struct FelledGround {
 
 impl FelledGround {
     /// The mask over `bounds` with no compartment bare. `O(texels)`.
-    pub(crate) fn over(
+    pub fn over(
         calendar: &FellingCalendar,
         bounds: Option<CompartmentBounds>,
         revision: u64,
@@ -63,17 +63,17 @@ impl FelledGround {
     }
 
     /// The compartments held.
-    pub(crate) fn bounds(&self) -> &Option<CompartmentBounds> {
+    pub fn bounds(&self) -> &Option<CompartmentBounds> {
         &self.bounds
     }
 
     /// Moves with every change of the texels or the bounds.
-    pub(crate) fn revision(&self) -> u64 {
+    pub fn revision(&self) -> u64 {
         self.revision
     }
 
     /// Writes compartments of the bounds; one new revision if a texel differs. O(their texels).
-    pub(crate) fn write(&mut self, filled: &[(Compartment, CompartmentTexels)]) {
+    pub fn write(&mut self, filled: &[(Compartment, CompartmentTexels)]) {
         let Some([columns, rows]) = &self.bounds else {
             return;
         };
@@ -94,17 +94,17 @@ impl FelledGround {
     }
 
     /// The texture's columns and rows, 2 x 2 without a forest area.
-    pub(crate) fn size(&self) -> [usize; 2] {
+    pub fn size(&self) -> [usize; 2] {
         if self.bounds.is_none() { [EMPTY_SIDE; 2] } else { self.size }
     }
 
     /// The texels' bytes, row by row; none without a forest area.
-    pub(crate) fn bytes(&self) -> &[u8] {
+    pub fn bytes(&self) -> &[u8] {
         self.texels.as_flattened()
     }
 
     /// `(min_x, min_z, width, depth)` in world metres, zeros without a forest area.
-    pub(crate) fn world_bounds(&self) -> Vector4 {
+    pub fn world_bounds(&self) -> Vector4 {
         let [width, depth] = self.size.map(|side| side as f32 * FOREST_CELL_M);
         Vector4::new(self.corner.x, self.corner.y, width, depth)
     }

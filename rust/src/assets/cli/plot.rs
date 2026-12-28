@@ -85,8 +85,8 @@ pub(super) fn samples(w: i64, d: i64) -> Vec<(&'static str, Vec<Point>, Vec<bool
 /// writes it, each part's imported bounds read from its model), as `(pack id, manifest, asset
 /// folder)` entries for a test registry: what a test grows from a pack outside the repository
 /// (round P13m's pack copy). Assets in sorted folder order. O(assets × the models' read).
-#[cfg(test)]
-pub(crate) fn pack_entries(
+#[cfg(any(test, feature = "test-support"))]
+pub fn pack_entries(
     pack: &std::path::Path,
 ) -> Result<Vec<(String, crate::assets::AssetManifest, String)>, String> {
     pack_entries_of(pack, |_| true)
@@ -94,8 +94,8 @@ pub(crate) fn pack_entries(
 
 /// [`pack_entries`] of the asset folders whose names `keep` accepts (a pack copy's buildings,
 /// its props aside: the editor's export takes buildings only).
-#[cfg(test)]
-pub(crate) fn pack_entries_of(
+#[cfg(any(test, feature = "test-support"))]
+pub fn pack_entries_of(
     pack: &std::path::Path,
     keep: impl Fn(&str) -> bool,
 ) -> Result<Vec<(String, crate::assets::AssetManifest, String)>, String> {
@@ -511,7 +511,7 @@ mod tests {
     fn doors_asset(id: &str) -> Asset {
         Asset::open(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../godot/tests/mods/kuopio-doors/assets")
+                .join("../../godot/tests/mods/kuopio-doors/assets")
                 .join(id),
         )
         .unwrap()
@@ -608,7 +608,7 @@ mod tests {
             let mut params = manifest_document(DOORS_PACK, &manifest);
             (params["pack_name"], params["pack_author"]) = (json!(DOORS_PACK), json!(""));
             let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../godot/tests/mods/kuopio-doors/assets")
+                .join("../../godot/tests/mods/kuopio-doors/assets")
                 .join(&id);
             let colours = crate::assets::authoring::colours::exported_sources(&params, &dir).unwrap();
             let state = json!({"params": params, "sources": [], "colour_sources": colours});

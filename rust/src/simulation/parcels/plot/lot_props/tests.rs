@@ -199,7 +199,7 @@ fn the_registry_sorts_each_sets_rows_and_keeps_lot_props_out_of_the_houses_pool(
     assert!(kinds.is_empty() && registry.holds_yard_props() == (false, true));
     let swing = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../godot/tests/mods/yard-props/assets/prop.yard.pihakeinu/asset.toml"
+        "/../../godot/tests/mods/yard-props/assets/prop.yard.pihakeinu/asset.toml"
     ));
     registry.register("yard-props", swing.parse().unwrap(), String::new());
     registry.yard_kinds(&mut kinds);

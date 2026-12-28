@@ -57,7 +57,7 @@ impl LaneSystem {
         if self.turn_speeds.built_for == Some((self.revision, self.lanes.len()))
             && let Some(&speed) = self.turn_speeds.speeds.get(id)
         {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             debug_assert!(
                 self.lanes[id].lane_type != LaneType::Vehicle
                     || speed == connector_turn_speed(&self.lanes[id], self),
@@ -106,7 +106,7 @@ const TURN_BACK_MAX_DOT: f32 = -0.9;
 /// Returns the curvature-limited speed cap for a junction connector lane of `lanes`: a curve as
 /// long as the lane that turns as far, and round a turning circle (`ROAD-149`) no wider than the
 /// circle's path, as a loop's length counts its way in and out. `O(1)` for a lane's geometry.
-pub(crate) fn connector_turn_speed(connector_lane: &Lane, lanes: &LaneSystem) -> f32 {
+pub fn connector_turn_speed(connector_lane: &Lane, lanes: &LaneSystem) -> f32 {
     let Some(start_tangent) = lane_end_tangent(connector_lane, true) else {
         return CAR_JUNCTION_SPEED_MS;
     };

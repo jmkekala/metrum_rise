@@ -24,13 +24,13 @@ use godot::prelude::Vector2;
 /// Stable identity of a building's yard, as the yard tables save it: the number of its
 /// [`YardOwner`] and the build generation. Building indices are swap-removed, so they cannot
 /// name what a yard hedge belongs to.
-pub(crate) type YardKey = (u64, u32);
+pub type YardKey = (u64, u32);
 
 /// Whose yard a [`YardKey`] names, read from its number ([`YardOwner::of`]). The two ranges
 /// never meet: a land's raw id has one of [`LandId`]'s two top bits, and a handle's bits, its
 /// slot above bit 32, stay below them for any store of under 2^30 buildings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum YardOwner {
+pub enum YardOwner {
     /// The building on this land of its own.
     Land(LandId),
     /// A building the player placed, on no land, by its handle (`VEG-44`).
@@ -39,7 +39,7 @@ pub(crate) enum YardOwner {
 
 impl YardOwner {
     /// The owner `key` names. O(1).
-    pub(crate) fn of(key: YardKey) -> Self {
+    pub fn of(key: YardKey) -> Self {
         let land = LandId::from_raw(key.0);
         match land.kind() {
             LandKind::None => Self::Placed(Handle::from_bits(key.0)),
@@ -50,33 +50,46 @@ impl YardOwner {
 
 /// One planned hedge row in world metres, with whether each end may join a hedge it meets.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct YardHedgeRowWorld {
-    pub(crate) from: Vector2,
-    pub(crate) to: Vector2,
-    pub(crate) join_from: bool,
-    pub(crate) join_to: bool,
+pub struct YardHedgeRowWorld {
+    /// One end, on the ground plan.
+    pub from: Vector2,
+    /// The other end.
+    pub to: Vector2,
+    /// Whether the hedge may join another at `from`.
+    pub join_from: bool,
+    /// Whether the hedge may join another at `to`.
+    pub join_to: bool,
 }
 
 /// One planting area in its lot's frame: `polygon` is asset-local `[x, z]`, and a local point
 /// lands in the world at `origin + basis_x * x + basis_z * z`.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct YardPlantingArea {
-    pub(crate) plants: YardPlantKind,
-    pub(crate) polygon: Vec<[f32; 2]>,
-    pub(crate) origin: Vector2,
-    pub(crate) basis_x: Vector2,
-    pub(crate) basis_z: Vector2,
+pub struct YardPlantingArea {
+    /// What grows there.
+    pub plants: YardPlantKind,
+    /// The outline in the asset's frame.
+    pub polygon: Vec<[f32; 2]>,
+    /// World position of the asset frame's origin.
+    pub origin: Vector2,
+    /// World direction of the asset's x axis.
+    pub basis_x: Vector2,
+    /// World direction of the asset's z axis.
+    pub basis_z: Vector2,
 }
 
 /// A yard change SimCore applies after the allocator step that made it.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum YardEvent {
+pub enum YardEvent {
     /// A building was placed whose asset lines its yard with `hedge` along `rows` and plants
     /// `planting`; either may be absent.
     Placed {
+        /// The yard the change is about.
         key: YardKey,
+        /// The hedge's kind, or `None` for a yard without one.
         hedge: Option<YardHedgeKind>,
+        /// Where the hedge stands, in world metres.
         rows: Vec<YardHedgeRowWorld>,
+        /// The areas to plant.
         planting: Vec<YardPlantingArea>,
     },
     /// A house on a generated plot was placed, restored, or its plot changed: its hedge is laid
@@ -124,7 +137,7 @@ fn holds_beds(site: &Site<'_>) -> bool {
 impl BuildingAllocator {
     /// The key of the yard of the building at `building_idx`: its land's, or its handle's for a
     /// building the player placed. `None` for a building without a handle. O(1).
-    pub(crate) fn yard_key(&self, building_idx: usize) -> Option<YardKey> {
+    pub fn yard_key(&self, building_idx: usize) -> Option<YardKey> {
         let building = self.buildings.get(building_idx)?;
         let owner = if building.parcel_id.is_none() {
             let handle = self.building_handles.handle(building_idx);
@@ -139,7 +152,7 @@ impl BuildingAllocator {
     }
 
     /// The standing building of that build whose yard is `key`. O(1).
-    pub(crate) fn yard_building(&self, key: YardKey) -> Option<usize> {
+    pub fn yard_building(&self, key: YardKey) -> Option<usize> {
         let handle = match YardOwner::of(key) {
             YardOwner::Placed(handle) => handle,
             YardOwner::Land(land) => match land.kind() {
@@ -214,7 +227,7 @@ impl BuildingAllocator {
     /// The yard hedge rows of the building at `building_idx` in world metres, the rows of
     /// `street_edges` inset as the front row is (`ZONE-16`); none when its asset authors no
     /// hedge. O(rows * samples * surface and wall vertices).
-    pub(crate) fn yard_hedge_rows(
+    pub fn yard_hedge_rows(
         &self,
         building_idx: usize,
         zone_cell_m: f32,
@@ -270,7 +283,7 @@ impl BuildingAllocator {
     /// walls, the authored yard's sampled test (`cut_row`), so the drive's opening follows.
     /// A join flag stays only at a stretch's own end. `O(L / 0.25 x V)` for the rows' length
     /// `L` and the paving's and walls' `V` vertices.
-    pub(crate) fn border_rows(
+    pub fn border_rows(
         &self,
         building_idx: usize,
         stretches: &[BorderStretch],
@@ -291,7 +304,7 @@ impl BuildingAllocator {
     /// cut on `stretches`, every open piece kept however short, each in millimetres on its
     /// stretch (the stretch's own ends exact, a cut's end its offset along the stretch rounded
     /// to the millimetre), in order. `O(L / 0.25 x V)`.
-    pub(crate) fn fence_pieces(&self, building_idx: usize, stretches: &[BorderStretch]) -> Vec<FencePiece> {
+    pub fn fence_pieces(&self, building_idx: usize, stretches: &[BorderStretch]) -> Vec<FencePiece> {
         let mut pieces = Vec::new();
         let mut cuts = Vec::new();
         self.border_cuts(building_idx, stretches, Some(&mut cuts), |_, _, _, _, _| {});
@@ -322,7 +335,7 @@ impl BuildingAllocator {
     /// The site's Driveways of the building at `building_idx` in world millimetres as the fence
     /// reads them (round P13v): point, forward (a thousandth of a metre a unit) and width.
     /// O(anchors).
-    pub(crate) fn fence_driveways(&self, building_idx: usize) -> Vec<FenceDriveway> {
+    pub fn fence_driveways(&self, building_idx: usize) -> Vec<FenceDriveway> {
         let Some(building) = self.buildings.get(building_idx) else {
             return Vec::new();
         };
@@ -430,7 +443,7 @@ impl BuildingAllocator {
     /// the strip just outside each such lot line as four world XZ corners, kept clear of the
     /// line's corners by the sidewalk's corner radius so the front road's rounding at a corner
     /// does not count. O(hedged edges) calls of `meets_road`.
-    pub(crate) fn yard_street_edges(
+    pub fn yard_street_edges(
         &self,
         building_idx: usize,
         zone_cell_m: f32,
@@ -489,7 +502,7 @@ impl BuildingAllocator {
     /// And the grave rows of every placed building with beds (`PARCEL-98`): not saved either.
     ///
     /// O(buildings).
-    pub(crate) fn queue_loaded_borders(&mut self, has_hedge: impl Fn(YardKey) -> bool) {
+    pub fn queue_loaded_borders(&mut self, has_hedge: impl Fn(YardKey) -> bool) {
         use crate::simulation::parcels::plot::BorderKind;
         let fenced = self.registry.fence_family().is_some();
         let (house_props, lot_props) = self.registry.holds_yard_props();
@@ -530,7 +543,7 @@ impl BuildingAllocator {
     /// Queues the grave rows of every placed building with beds and of every yard of `held`
     /// (those a store holds, whose asset may have lost its beds) to be planned again: a load, an
     /// asset reload. O(buildings).
-    pub(crate) fn queue_graves(&mut self, held: impl IntoIterator<Item = YardKey>) {
+    pub fn queue_graves(&mut self, held: impl IntoIterator<Item = YardKey>) {
         let mut keys: std::collections::BTreeSet<YardKey> = held.into_iter().collect();
         for (index, building) in self.buildings.iter().enumerate() {
             if self.sites().site_of(building).is_some_and(|site| holds_beds(&site)) {
@@ -546,7 +559,7 @@ impl BuildingAllocator {
     /// or a road edit's undo gave the building back on roads it restores after (`PARCEL-31`;
     /// any yard, an authored one laid again as placed), or a removal's undo gave it back
     /// (`PARCEL-53`: the entrance rebuild may have queued its border already). `O(1)`.
-    pub(crate) fn queue_border_again(&mut self, building_idx: usize, zone_cell_m: f32) {
+    pub fn queue_border_again(&mut self, building_idx: usize, zone_cell_m: f32) {
         self.queue_yard_removal(building_idx);
         self.queue_yard(building_idx, zone_cell_m);
     }

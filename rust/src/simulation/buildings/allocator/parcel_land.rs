@@ -120,7 +120,7 @@ impl From<LandId> for u64 {
 /// other's: the write's own list of touched owners, so an area written costs the tap what it
 /// touched, not every building. An owner's index is read as a handle at the write, which a
 /// later swap removal does not move.
-pub(crate) struct AreaWrites<'a> {
+pub struct AreaWrites<'a> {
     index: &'a mut FieldClearanceIndex,
     handles: &'a HandleTable<Building>,
     noted: &'a mut Vec<Handle<Building>>,
@@ -151,7 +151,7 @@ impl<'a> AreaWrites<'a> {
     /// Replaces building `building_idx`'s polygon ([`FieldClearanceIndex::set`]), noting the
     /// building when it held one or is given one; a write of nothing over nothing notes none.
     /// `O(1)` beyond the index's write.
-    pub(crate) fn set(&mut self, building_idx: usize, points: &[godot::prelude::Vector2]) {
+    pub fn set(&mut self, building_idx: usize, points: &[godot::prelude::Vector2]) {
         if self.index.has_field(building_idx) || points.len() >= 3 {
             self.note(building_idx);
         }
@@ -160,7 +160,7 @@ impl<'a> AreaWrites<'a> {
 
     /// Drops every polygon ([`FieldClearanceIndex::clear`]), noting each owner it held: `O(n)`
     /// for its `n` owners (the load's rebuild, which tells every building anyway).
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         for building_idx in self.index.owners() {
             let handle = self.handles.handle(building_idx);
             if !handle.is_none() {
@@ -184,7 +184,7 @@ impl BuildingAllocator {
     /// the land for the yards beside it ([`Self::note_land_for_yards`]). The removal's release
     /// drops both, noting it too (`vacate_land`). `O(log n + v)` for the polygon's `v`
     /// vertices.
-    pub(crate) fn index_built_land(&mut self, id: u64, handle: Handle<Building>, polygon: &[Point]) {
+    pub fn index_built_land(&mut self, id: u64, handle: Handle<Building>, polygon: &[Point]) {
         self.parcel_buildings.insert(id, handle);
         self.parcel_lands.insert(id, polygon.into());
         self.note_land_for_yards(id);
@@ -193,8 +193,8 @@ impl BuildingAllocator {
     /// Where [`Self::parcel_buildings`] and [`Self::parcel_lands`] differ from `book`: an id in
     /// one and not the other, or a polygon not the book's (test builds' check, round YD2).
     /// `O(n v)`.
-    #[cfg(test)]
-    pub(crate) fn built_land_drift(&self, book: &ParcelBook) -> Option<String> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn built_land_drift(&self, book: &ParcelBook) -> Option<String> {
         if !self.parcel_buildings.keys().eq(self.parcel_lands.keys()) {
             return Some(format!(
                 "parcel_buildings {} ids, parcel_lands {} ids",
@@ -221,7 +221,7 @@ impl BuildingAllocator {
     ///
     /// `O(1)` with nothing noted; `O(r + k log k)` and each `set_taken_land` for `r` releases
     /// and `k` noted buildings; `O(B)` tellings when everything is told again.
-    pub(crate) fn tell_book(&mut self, book: &mut ParcelBook, zone_cell_m: f32) {
+    pub fn tell_book(&mut self, book: &mut ParcelBook, zone_cell_m: f32) {
         for id in self.released_parcels.drain(..) {
             book.release_built_of_building(id);
         }
@@ -259,11 +259,11 @@ impl BuildingAllocator {
         self.land_noted = noted;
     }
 
-    // The taken land of building `idx`, world millimetres, each polygon counter-clockwise: none
-    // for a building on a built parcel (its land is the built parcel), else its lot's rectangle
-    // (the site's lot, `placement_site_corners`' reading of the pose) and the polygon of its
-    // field, forest or extraction area. `O(v)` for the areas' `v` vertices.
-    pub(crate) fn land_of(&self, idx: usize, zone_cell_m: f32) -> Vec<Vec<Point>> {
+    /// The taken land of building `idx`, world millimetres, each polygon counter-clockwise: none
+    /// for a building on a built parcel (its land is the built parcel), else its lot's rectangle
+    /// (the site's lot, `placement_site_corners`' reading of the pose) and the polygon of its
+    /// field, forest or extraction area. `O(v)` for the areas' `v` vertices.
+    pub fn land_of(&self, idx: usize, zone_cell_m: f32) -> Vec<Vec<Point>> {
         let building = &self.buildings[idx];
         if matches!(building.parcel_id.kind(), LandKind::Built(_) | LandKind::Free(_)) {
             return Vec::new();
@@ -312,7 +312,7 @@ impl BuildingAllocator {
 ///
 /// A building on a generated plot (`PARCEL-13` rounds P13c and P13e2) was placed with its
 /// layout's need for its plot choice, while its asset's recipe serves it.
-pub(crate) fn placed_need(
+pub fn placed_need(
     building: &Building,
     registry: &crate::assets::AssetRegistry,
 ) -> PlotNeed {

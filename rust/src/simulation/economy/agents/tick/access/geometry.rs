@@ -51,11 +51,11 @@ pub(super) fn entrance_edge_normal(
 
 /// How far inside the kerb a drop-off car's kerb stop puts the car's centre (`PARK-34`): half a
 /// car's width (1.8 m, the car row of the lot proof) and a little room.
-pub(crate) const DROP_OFF_KERB_INSET_M: f32 = 1.0;
+pub const DROP_OFF_KERB_INSET_M: f32 = 1.0;
 
 /// How far inside the kerb a freight truck's kerb stop puts the truck's centre (`PARK-36`): half
 /// a truck's width (2.6 m, the truck row of the lot proof) and the same room as a car's.
-pub(crate) const FREIGHT_KERB_INSET_M: f32 = 1.4;
+pub const FREIGHT_KERB_INSET_M: f32 = 1.4;
 
 /// The kerb stop at `entrance`'s door (`PARK-34`, `PARK-36`): the door's own entrance with its
 /// door point moved to `inset` inside the door side's kerb, on the door's road connection
@@ -64,7 +64,7 @@ pub(crate) const FREIGHT_KERB_INSET_M: f32 = 1.4;
 /// the far lane of a two-sided frontage) to the stop, and back. `None` when the door's road is
 /// gone. On a turning circle's rim (`ROAD-149`) the stop lies inside the rim's kerb towards the
 /// door, beside its lot. O(edge points).
-pub(crate) fn kerb_stop_entrance(
+pub fn kerb_stop_entrance(
     entrance: &BuildingEntrance,
     graph: &RegionGraph,
     inset: f32,
@@ -166,7 +166,7 @@ pub(crate) fn gate_line_d(gate_d: f32, slot: usize, places: LinePlaces) -> f32 {
 /// at the kerb beside its lane point in the line before the gate, and one sent to the line at a
 /// kerb stop by a save from before the line moved there leaves its lane beside its place, so its
 /// access path ends at it. O(edge points).
-pub(crate) fn kerb_stop_beside(
+pub fn kerb_stop_beside(
     entrance: &BuildingEntrance,
     graph: &RegionGraph,
     point: Vector2,

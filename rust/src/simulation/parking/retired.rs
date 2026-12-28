@@ -107,7 +107,7 @@ impl ParkingSystem {
     /// Rebinds only newly retired endpoints, or all of them once on load, through the existing
     /// edge R-tree. O(E × (log roads + local edge geometry)), E dirty retained endpoints.
     /// No new spatial index or simulation-tick search is introduced.
-    pub(crate) fn refresh_retired_access(
+    pub fn refresh_retired_access(
         &mut self,
         network: &TransitNetwork,
         graph: &RegionGraph,

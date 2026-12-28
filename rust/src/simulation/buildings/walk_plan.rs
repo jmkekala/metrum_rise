@@ -47,7 +47,8 @@ mod manifest;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use document::{document_payload, foot_way_warnings};
+pub use document::document_payload;
+pub(crate) use document::foot_way_warnings;
 pub(crate) use manifest::{AssetStopWays, AssetWays, asset_ways};
 #[cfg(test)]
 pub(crate) use manifest::door_way;

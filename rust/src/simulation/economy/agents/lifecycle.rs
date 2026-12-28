@@ -36,7 +36,7 @@ impl AgentSystem {
     }
 
     /// Spawns one housed resident with an explicit lifecycle class.
-    pub(crate) fn spawn_housed_agent_with_age_group(
+    pub fn spawn_housed_agent_with_age_group(
         &mut self,
         home: usize,
         init_x: f32,
@@ -69,7 +69,7 @@ impl AgentSystem {
     /// Places a car at the start of road lane `lane_id`, driving `path` from
     /// `path[0]` with no home or destination building. For debugging and bridge tests only: it
     /// changes the simulation outside the tick, so the session is no longer reproducible.
-    pub(crate) fn spawn_debug_car(
+    pub fn spawn_debug_car(
         &mut self,
         path: Vec<u32>,
         lanes: &crate::simulation::network::lanes::LaneSystem,
@@ -84,7 +84,7 @@ impl AgentSystem {
     }
 
     /// Spawns a household carrier with the applicant's `composition` as admission drew it.
-    pub(crate) fn spawn_household_arrival_carrier(
+    pub fn spawn_household_arrival_carrier(
         &mut self,
         home: usize,
         household_size: u16,
@@ -108,7 +108,7 @@ impl AgentSystem {
 
     /// Starts one paced move-in: O(k + Q), one cached candidate scan and one border route.
     /// With no parking the household walks and retains its car off-map; no car ends at a door.
-    pub(crate) fn start_parking_move_in(
+    pub fn start_parking_move_in(
         &mut self,
         i: usize,
         parking: &mut crate::simulation::parking::ParkingSystem,
@@ -229,8 +229,8 @@ impl AgentSystem {
 
     /// The walk from the border a carrier without a car or a free place set out on before
     /// `PARK-34`, for a test of an older save holding one. O(Q).
-    #[cfg(test)]
-    pub(crate) fn start_border_walk_for_test(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn start_border_walk_for_test(
         &mut self,
         i: usize,
         allocator: &BuildingAllocator,
@@ -296,7 +296,7 @@ impl AgentSystem {
     /// Tries connected borders in stable order; the reserved car stays unavailable until pull-in.
     /// With none that reaches its home the car is towed into the free bay. Returns whether it left
     /// the waiting list.
-    pub(crate) fn start_stored_car_arrival(
+    pub fn start_stored_car_arrival(
         &mut self,
         car: crate::simulation::core::handles::Handle<crate::simulation::parking::Vehicle>,
         borders: &[u32],
@@ -343,7 +343,7 @@ impl AgentSystem {
 
     /// Retires only completed delivery carriers through the normal lifecycle helpers.
     /// O(completed carriers + lane entries), after the tick; handles survive each swap removal.
-    pub(crate) fn remove_completed_parking_deliveries(&mut self) {
+    pub fn remove_completed_parking_deliveries(&mut self) {
         let mut completed = std::mem::take(&mut self.completed_parking_deliveries);
         for handle in completed.drain(..) {
             if let Some(i) = self.resolve_agent(handle) {
@@ -396,7 +396,7 @@ impl AgentSystem {
     /// lane buckets while its lane state still names its entries, enters its home and has its
     /// held departure released, so it then materializes as on an ordinary arrival. Only the
     /// prepopulated economy city (`PopulatedCity`) skips the drive in. O(entries on its lanes).
-    pub(crate) fn place_arrival_carrier_at_home(&mut self, agent_idx: usize) {
+    pub fn place_arrival_carrier_at_home(&mut self, agent_idx: usize) {
         self.leave_lane_buckets(agent_idx);
         self.agents.transit[agent_idx] = TRANSIT_IN_BUILDING;
         self.agents.current_building[agent_idx] = self.agents.home_building[agent_idx];
@@ -405,12 +405,12 @@ impl AgentSystem {
 
     /// Keeps an agent where it is until [`Self::release_departure`]: its next trip waits for a
     /// paced departure slot (`SIM-02-E`). Uses the replan gate every departure already obeys.
-    pub(crate) fn hold_departure(&mut self, agent_idx: usize) {
+    pub fn hold_departure(&mut self, agent_idx: usize) {
         self.agents.next_replan_time[agent_idx] = DEPARTURE_HOLD;
     }
 
     /// Whether the agent waits for a paced departure.
-    pub(crate) fn departure_held(&self, agent_idx: usize) -> bool {
+    pub fn departure_held(&self, agent_idx: usize) -> bool {
         self.agents.next_replan_time[agent_idx] == DEPARTURE_HOLD
     }
 
@@ -423,7 +423,7 @@ impl AgentSystem {
     }
 
     /// Lets a held agent start its trip on the next frame; false when it was not held.
-    pub(crate) fn release_departure(&mut self, agent_idx: usize) -> bool {
+    pub fn release_departure(&mut self, agent_idx: usize) -> bool {
         let held = self.departure_held(agent_idx);
         if held {
             self.agents.next_replan_time[agent_idx] = 0.0;
@@ -433,7 +433,7 @@ impl AgentSystem {
 
     /// Whether the agent stands at work held for a shopping trip on its way home (`ECON-38`):
     /// it works on until its paced departure, its shift end. O(1).
-    pub(crate) fn held_at_work(&self, agent_idx: usize) -> bool {
+    pub fn held_at_work(&self, agent_idx: usize) -> bool {
         self.departure_held(agent_idx)
             && self.agents.transit[agent_idx] == TRANSIT_IN_BUILDING
             && self.agents.activity[agent_idx] == ACTIVITY_WORK
@@ -453,7 +453,7 @@ impl AgentSystem {
 
     /// Rebuilds [`Self::arrival_carriers`] from the carriers' pending households, in dense
     /// order, after a load replaced the store. O(agents).
-    pub(crate) fn rebuild_arrival_carriers(&mut self) {
+    pub fn rebuild_arrival_carriers(&mut self) {
         if self.completed_parking_deliveries.capacity() < self.agents.len() {
             self.completed_parking_deliveries.reserve(self.agents.len() - self.completed_parking_deliveries.len());
         }
@@ -558,7 +558,7 @@ impl AgentSystem {
     }
 
     /// Reroutes an existing freight carrier from one building to another.
-    pub(crate) fn route_freight_carrier_building_to_building(
+    pub fn route_freight_carrier_building_to_building(
         &mut self,
         agent_idx: usize,
         source_building: usize,
@@ -1175,7 +1175,7 @@ impl AgentSystem {
     }
 
     /// Checks that an agent slot still belongs to the expected physical shipment.
-    pub(crate) fn freight_carrier_matches(&self, index: usize, shipment_id: u64) -> bool {
+    pub fn freight_carrier_matches(&self, index: usize, shipment_id: u64) -> bool {
         index < self.agents.len()
             && is_freight_carrier(self.agents.vehicle_type[index])
             && self.agents.freight_shipment_id[index] == shipment_id

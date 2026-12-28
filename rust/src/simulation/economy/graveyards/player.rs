@@ -14,7 +14,7 @@ use crate::simulation::core::handles::Handle;
 
 /// Why the cemeteries leave a body for the player.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum LeftBecause {
+pub enum LeftBecause {
     /// They drive a hearse.
     Drives,
     /// The city's phone tells them of the dead.
@@ -35,7 +35,7 @@ impl Yard {
     }
 
     /// The open fetches as a save holds them: the player's waits again. O(open fetches).
-    pub(crate) fn fetches_to_save(&self) -> Vec<Fetch> {
+    pub fn fetches_to_save(&self) -> Vec<Fetch> {
         let mut fetches = self.fetches.clone();
         if let Some(carried) = self.carried {
             fetches.insert(self.place_in_line(carried.death_day), carried);
@@ -48,7 +48,7 @@ impl Graveyards {
     /// Whether a body is left for the player for this reason from now on, `day` being today; one is
     /// as long as either holds. Who drives no hearse any longer gives theirs back. The caller then
     /// sends the hearses at home ([`Self::send_hearses`]). O(yards).
-    pub(crate) fn leave_for_player(&mut self, why: LeftBecause, on: bool, day: u32) {
+    pub fn leave_for_player(&mut self, why: LeftBecause, on: bool, day: u32) {
         self.left_because[why as usize] = on;
         self.left_from = self.left_because.contains(&true).then_some(day);
         if matches!(why, LeftBecause::Drives) && !on {
@@ -57,7 +57,7 @@ impl Graveyards {
     }
 
     /// The bodies no hearse is out for, each with its cemetery. O(open fetches).
-    pub(crate) fn waiting(&self) -> impl Iterator<Item = (usize, &Fetch)> {
+    pub fn waiting(&self) -> impl Iterator<Item = (usize, &Fetch)> {
         self.yards.iter().flat_map(|yard| {
             let waits = yard.fetches.iter().skip_while(|fetch| !fetch.hearse.is_none());
             waits.map(|fetch| (yard.building, fetch))
@@ -66,7 +66,7 @@ impl Graveyards {
 
     /// Gives the player the oldest body that waits at `home` for `cemetery`; whether there is
     /// one and they have no other. O(yards + open fetches).
-    pub(crate) fn take(&mut self, cemetery: Handle<Building>, home: Handle<Building>) -> bool {
+    pub fn take(&mut self, cemetery: Handle<Building>, home: Handle<Building>) -> bool {
         if self.yards.iter().any(|yard| yard.carried.is_some()) {
             return false;
         }
@@ -83,7 +83,7 @@ impl Graveyards {
 
     /// The player gives the job up: their body waits again, if they have one. O(yards + open
     /// fetches).
-    pub(crate) fn give_back(&mut self) {
+    pub fn give_back(&mut self) {
         for yard in &mut self.yards {
             if let Some(carried) = yard.carried.take() {
                 yard.fetches.insert(yard.place_in_line(carried.death_day), carried);
@@ -92,7 +92,7 @@ impl Graveyards {
     }
 
     /// The player's body is in its grave; whether they had one. O(yards).
-    pub(crate) fn bury_carried(&mut self) -> bool {
+    pub fn bury_carried(&mut self) -> bool {
         let Some(yard) = self.yards.iter_mut().find(|yard| yard.carried.is_some()) else {
             return false;
         };

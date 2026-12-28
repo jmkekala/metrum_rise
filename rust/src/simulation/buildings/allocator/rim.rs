@@ -16,9 +16,9 @@ use godot::prelude::Vector2;
 
 /// The end of a road that lies in a turning circle, with the circle round it.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RimEnd {
+pub struct RimEnd {
     /// The disc's centre, the road end's node.
-    pub(crate) centre: Vector2,
+    pub centre: Vector2,
     /// Whether the circle lies at the road's start.
     pub(crate) at_start: bool,
     // The surface's radius, and its walk's or shoulder's outer edge's, the narrower side's.
@@ -28,7 +28,7 @@ pub(crate) struct RimEnd {
 
 impl RimEnd {
     /// The circles at the ends of `edge`. O(1).
-    pub(crate) fn ends<'a>(
+    pub fn ends<'a>(
         graph: &'a RegionGraph,
         edge: &'a Edge,
     ) -> impl Iterator<Item = Self> + 'a {
@@ -50,7 +50,7 @@ impl RimEnd {
     /// The circle a building attached at `t` of edge `edge_idx` stands round: `t` is exactly the
     /// end of the road that a circle lies at. `None` for every other building, whose cost is one
     /// comparison. O(1).
-    pub(crate) fn at(graph: &RegionGraph, edge_idx: usize, t: f32) -> Option<Self> {
+    pub fn at(graph: &RegionGraph, edge_idx: usize, t: f32) -> Option<Self> {
         if t > 0.0 && t < 1.0 {
             return None;
         }
@@ -60,7 +60,7 @@ impl RimEnd {
 
     /// Whether a building attached at `t` of edge `edge_idx` is attached at exactly the end that
     /// lies at `node`: [`Self::at`] for the circle there when an edit has just ended it. O(1).
-    pub(crate) fn was_at(graph: &RegionGraph, edge_idx: usize, t: f32, node: u32) -> bool {
+    pub fn was_at(graph: &RegionGraph, edge_idx: usize, t: f32, node: u32) -> bool {
         (t <= 0.0 || t >= 1.0)
             && graph.get_edge(edge_idx).is_some_and(|edge| {
                 let end = if t <= 0.0 { edge.start_node } else { edge.end_node };
@@ -89,12 +89,12 @@ impl RimEnd {
     }
 
     /// How far the walk round the rim reaches from the centre, metres: where a lot's front begins.
-    pub(crate) fn reach_m(&self) -> f32 {
+    pub fn reach_m(&self) -> f32 {
         self.outer_m
     }
 
     /// How far `point` lies outside the walk round the rim, metres (negative within it).
-    pub(crate) fn gap_m(&self, point: Vector2) -> f32 {
+    pub fn gap_m(&self, point: Vector2) -> f32 {
         self.centre.distance_to(point) - self.outer_m
     }
 
@@ -117,7 +117,7 @@ impl RimEnd {
     /// outer edge of its walk or shoulder: what
     /// [`BuildingAllocator::claimed_road_side_connection_pos`] is beside a road. The point towards
     /// `from` where the line passes the circle by.
-    pub(crate) fn connection(&self, from: Vector2, facing: Vector2) -> Vector2 {
+    pub fn connection(&self, from: Vector2, facing: Vector2) -> Vector2 {
         let out_m = self.outer_m - BUILDING_SITE_ROAD_SAMPLE_INSET_M;
         match self.ahead_m(from, facing, out_m) {
             Some(ahead) => from + facing * ahead,

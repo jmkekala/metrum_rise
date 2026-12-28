@@ -75,8 +75,8 @@ pub fn block_fill(
     fill_with(block, lines, value, at, counters, ROUND_CORNERS)
 }
 
-// `block_fill` with the rule's one decision given (`ROUND_CORNERS`).
-pub(crate) fn fill_with(
+/// `block_fill` with the rule's one decision given (`ROUND_CORNERS`).
+pub fn fill_with(
     block: &RoadBlock,
     lines: &FrontageLines,
     value: LineValue,
@@ -284,14 +284,12 @@ pub fn run_fill(zoning: &[Zoned], length: i64, ring: bool, value: LineValue, pla
     }
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
     use super::*;
-    
-    
+
     use crate::simulation::parcels::land_use::LandUse;
 
-    pub(crate) const HOUSES: LineValue = LineValue::Land(LandUse::ResidentialLow);
-    pub(crate) const SHOPS: LineValue = LineValue::Land(LandUse::CommercialLow);
-
+    pub const HOUSES: LineValue = LineValue::Land(LandUse::ResidentialLow);
+    pub const SHOPS: LineValue = LineValue::Land(LandUse::CommercialLow);
 }

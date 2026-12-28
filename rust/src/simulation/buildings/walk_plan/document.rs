@@ -176,7 +176,7 @@ fn issue_name(issue: NoWay) -> &'static str {
 /// ({points, length_m, straight} or null), issue}], stops [{anchor, label, position, street ({street,
 /// points, length_m} or null), owners [{owner, entry, points, length_m}]}], portals [{street,
 /// from, to}], warnings [{anchor, level, message}]}`, asset-local `[x, z]`. O(the derivation).
-pub(crate) fn document_payload(params: &Value, part_bounds: &[f32]) -> Value {
+pub fn document_payload(params: &Value, part_bounds: &[f32]) -> Value {
     let inputs = document_inputs(params, part_bounds);
     let plan = derive(&inputs);
     let anchors = params["anchors"]

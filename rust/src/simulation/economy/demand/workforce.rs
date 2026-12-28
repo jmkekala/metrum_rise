@@ -537,7 +537,7 @@ impl WorkforceReservations {
 
     /// The seed, applicant adults and members the calendar credits a proposed home with
     /// ([`Self::add_home`] on a one-hour scratch calendar), as `match_homes` draws them.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn proposed_home_estimate_for_test(
         allocator: &BuildingAllocator,
         tuning: &RuntimeEconomyTuning,
@@ -1016,7 +1016,7 @@ impl BuildingHours {
         match reservations {
             Some(claims) => {
                 // Test builds: the rows hold every building the predicate selects.
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 if crate::debug::work::city_checks() {
                     let rows = claims.constructing_rows();
                     for (idx, building) in allocator.buildings.iter().enumerate() {

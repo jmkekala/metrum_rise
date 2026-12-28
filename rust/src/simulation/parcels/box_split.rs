@@ -114,11 +114,11 @@ pub struct BoxStats {
     /// Candidate cuts made and put to the tests of their pieces (a candidate that could not be
     /// made is not counted). Kept in test builds only (round B3's cost probe), so the candidate
     /// loop of a game build writes nothing for it.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub tested: u32,
     /// Pieces that tried candidate cuts, by how many they tried: entry `k` counts the pieces
     /// that tried `k` candidates (at most five an axis, so at most ten). Test builds only.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub tried: [u32; 11],
 }
 
@@ -572,7 +572,7 @@ impl<'a> Split<'a> {
         // leaves a piece whole
         let mut first_behind: Option<KeptCut> = None;
         // candidates tried by this piece, for the test builds' counts
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let mut tried = 0;
         for attempt in 0..2 {
             // attempt 0 cuts across the long side, attempt 1 is turned by a quarter turn
@@ -584,7 +584,7 @@ impl<'a> Split<'a> {
                 if ci >= first_tries && given_up && !self.along_frontage {
                     break;
                 }
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 {
                     tried += 1;
                 }
@@ -598,7 +598,7 @@ impl<'a> Split<'a> {
                 ) else {
                     continue;
                 };
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 {
                     self.stats.tested += 1;
                 }
@@ -623,7 +623,7 @@ impl<'a> Split<'a> {
                 let Some(dealt) = self.deal_built(&piece, &kids) else {
                     continue;
                 };
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 {
                     self.stats.tried[tried] += 1;
                 }
@@ -631,7 +631,7 @@ impl<'a> Split<'a> {
                 return;
             }
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.stats.tried[tried] += 1;
         }

@@ -508,7 +508,7 @@ fn facts_offer(params: &Value, facts: Option<Result<Facts, String>>) -> Value {
 
 /// The asset's model draft ledger in `pack` (`<pack>/model_sources/<asset_id>.json`): `None`
 /// without one or without a pack.
-pub(crate) fn ledger(params: &Value, pack: &Path) -> Option<Result<Facts, String>> {
+pub fn ledger(params: &Value, pack: &Path) -> Option<Result<Facts, String>> {
     let id = text(params, "asset_id");
     if pack.as_os_str().is_empty() || id.is_empty() {
         return None;
@@ -673,7 +673,7 @@ fn preview(state: &Value, part_bounds: &[f32]) -> Value {
 /// recipe serves, `preview` (`{need, refusal, samples: [{name, label, placed, line, parcel, front,
 /// lot, surfaces, anchors, door_way, stop_ways}]}`, asset-local metres). Made once a document
 /// edit: O(doors × walls + the ledger + `document_report`).
-pub(crate) fn page(state: &Value, part_bounds: &[f32], pack: &Path) -> Value {
+pub fn page(state: &Value, part_bounds: &[f32], pack: &Path) -> Value {
     let params = &state["params"];
     let form = form(params);
     let mut out =
@@ -711,14 +711,19 @@ pub(crate) fn page(state: &Value, part_bounds: &[f32], pack: &Path) -> Value {
 /// select after it. The bridge applies it to the document's dictionaries key by key, so nothing
 /// the edit does not name is rewritten; [`apply`] applies it to JSON.
 #[derive(Debug, Default, PartialEq)]
-pub(crate) struct DoorEdit {
-    pub(crate) set: Vec<(usize, &'static str, Value)>,
-    pub(crate) unset: Vec<(usize, &'static str)>,
-    pub(crate) delete: Vec<usize>,
-    pub(crate) push: Vec<Value>,
-    pub(crate) keys: Vec<(&'static str, Option<Value>)>,
+pub struct DoorEdit {
+    /// Fields to set: anchor index, field and value.
+    pub set: Vec<(usize, &'static str, Value)>,
+    /// Fields to remove: anchor index and field.
+    pub unset: Vec<(usize, &'static str)>,
+    /// Indices of the anchors to delete.
+    pub delete: Vec<usize>,
+    /// Anchors to append.
+    pub push: Vec<Value>,
+    /// Top-level keys to set, or to remove where the value is `None`.
+    pub keys: Vec<(&'static str, Option<Value>)>,
     /// The anchor index to select once the edit is applied.
-    pub(crate) select: Option<usize>,
+    pub select: Option<usize>,
 }
 
 /// [`DoorEdit`] applied to JSON `params`, in the bridge's order: fields, then deletions (highest
@@ -757,7 +762,7 @@ pub(crate) fn apply(params: &mut Value, edit: &DoorEdit) {
 /// freight) or, beside the main entrance of a building of several dwellings that are not all
 /// served, a dwelling's `entrance` named `dwelling`, `dwelling 2`, … `None` for an entrance the
 /// building may not have another of (the create command's own refusal then stands). O(anchors).
-pub(crate) fn new_door(params: &Value, kind: &str) -> Option<Value> {
+pub fn new_door(params: &Value, kind: &str) -> Option<Value> {
     let front = if params["frontage_forward"].is_array() {
         params["frontage_forward"].clone()
     } else {
@@ -852,7 +857,7 @@ fn number_arg(args: &Value, key: &str) -> Result<f64, String> {
 ///
 /// A door is an `entrance`, a `service_door` or a `loading_door`. Refused, with the reason, when
 /// the edit does not apply. O(anchors + walls), once an edit.
-pub(crate) fn edit(
+pub fn edit(
     params: &Value,
     op: &str,
     target: Option<usize>,

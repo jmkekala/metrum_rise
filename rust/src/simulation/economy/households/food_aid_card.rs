@@ -12,7 +12,7 @@ use crate::simulation::economy::definitions::RuntimeEconomyCatalog;
 
 /// Whether a church hands out food aid, or the first reason in this order why it does not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FoodAidState {
+pub enum FoodAidState {
     /// The policy slider stands at 0.
     ClosedByPolicy,
     /// Nobody works at the church.
@@ -27,7 +27,7 @@ pub(crate) enum FoodAidState {
 
 impl FoodAidState {
     /// The name the inspector chooses its words by.
-    pub(crate) fn id(self) -> &'static str {
+    pub fn id(self) -> &'static str {
         match self {
             Self::ClosedByPolicy => "closed_by_policy",
             Self::NoWorkers => "no_workers",
@@ -40,29 +40,29 @@ impl FoodAidState {
 
 /// One church's food aid as its inspector shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct FoodAidCard {
+pub struct FoodAidCard {
     /// Families standing in its line.
-    pub(crate) in_line: u32,
+    pub in_line: u32,
     /// Families whose basket is reserved and whose shopper is not in the line yet: on the way, or
     /// about to leave.
-    pub(crate) on_way: u32,
+    pub on_way: u32,
     /// Households served today at every church of the city: the day total, not kept by church.
-    pub(crate) served_today: u32,
+    pub served_today: u32,
     /// Buildings of the city with the service, this one included.
-    pub(crate) churches: u32,
+    pub churches: u32,
     /// Minute of the day from which it hands out.
-    pub(crate) open_minute: u16,
+    pub open_minute: u16,
     /// Minute of the day at which it closes.
-    pub(crate) close_minute: u16,
+    pub close_minute: u16,
     /// Whether it hands out, and if not why.
-    pub(crate) state: FoodAidState,
+    pub state: FoodAidState,
 }
 
 impl Household {
     /// The one rule of who is on food aid on `day` with the policy at `policy_days` days of food:
     /// its shopper is bound for a church, or its last basket is of today or one of the
     /// `policy_days - 1` days before, the days that basket is for. O(1).
-    pub(crate) fn is_on_food_aid(&self, day: u32, policy_days: u32) -> bool {
+    pub fn is_on_food_aid(&self, day: u32, policy_days: u32) -> bool {
         self.food_aid.church != usize::MAX
             || self.food_aid.last_day.is_some_and(|last| day.saturating_sub(last) < policy_days)
     }
@@ -72,7 +72,7 @@ impl HouseholdSystem {
     /// The food aid of `building` for its inspector; `None` for one without the service or out of
     /// use. `policy_days` is the slider and `treasury` the city's money. O(cemeteries), and in an
     /// open church the buildings up to the first grocery with food.
-    pub(crate) fn food_aid_card(
+    pub fn food_aid_card(
         &self,
         building: usize,
         allocator: &BuildingAllocator,

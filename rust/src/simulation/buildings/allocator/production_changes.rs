@@ -10,14 +10,14 @@ use crate::simulation::economy::definitions::{
 
 impl Building {
     /// Its workers by the level of the job they hold, lowest first. O(1).
-    pub(crate) fn workers_by_level(&self) -> [u32; EDUCATION_TIERS] {
+    pub fn workers_by_level(&self) -> [u32; EDUCATION_TIERS] {
         by_tier(self.worker_count, self.schooled_workers)
     }
 
     /// Free jobs of each level, lowest first, when `funded` jobs of `profile` are funded: the
     /// level's jobs less their holders, and never more than all its free jobs, since after
     /// `funded` fell a level may hold more than its count until its holders leave. O(1).
-    pub(crate) fn free_jobs_by_level(
+    pub fn free_jobs_by_level(
         &self,
         profile: &EconomyProfileRuntime,
         funded: u32,
@@ -37,7 +37,7 @@ impl BuildingAllocator {
 
     /// Changes authoritative employment and records the affected owner in O(1).
     /// Repeating the current count leaves the revision and history unchanged.
-    pub(crate) fn set_worker_count(&mut self, index: usize, count: u32) {
+    pub fn set_worker_count(&mut self, index: usize, count: u32) {
         if self.buildings[index].worker_count == count {
             return;
         }
@@ -69,7 +69,7 @@ impl BuildingAllocator {
 
     /// Counts every school's pupils from the agents (`ECON-78`), as a load and an undo do, whose
     /// agent rows come back as they were. O(agents).
-    pub(crate) fn count_pupils(&mut self, agents: &AgentSystem) {
+    pub fn count_pupils(&mut self, agents: &AgentSystem) {
         for building in &mut self.buildings {
             building.enrolled = 0;
         }

@@ -71,7 +71,7 @@ impl HouseholdSystem {
     /// it is the youngest adult beyond two of its household and has a job. The queue empties
     /// within slots, so none waits in it twice. O(1), O(members) in a household of more than two
     /// adults; no allocation but the queue's growth.
-    pub(crate) fn request_move_out(&mut self, agent_idx: usize, agents: &AgentSystem) {
+    pub fn request_move_out(&mut self, agent_idx: usize, agents: &AgentSystem) {
         if agents.age_group[agent_idx] != AGE_ADULT
             || self.youngest_adult_beyond_two(agents.household_id[agent_idx], agents)
                 != Some(agent_idx)
@@ -92,7 +92,7 @@ impl HouseholdSystem {
     /// seed, from which the vacancy walk of an arriving family starts too. Returns the requests
     /// taken. O(1) with nothing queued, else O(members + sizes × log V) each, after a stale
     /// vacancy index's rebuild.
-    pub(crate) fn serve_move_outs(
+    pub fn serve_move_outs(
         &mut self,
         quota: usize,
         cursor: usize,

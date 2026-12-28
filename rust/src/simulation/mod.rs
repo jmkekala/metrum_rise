@@ -6,24 +6,24 @@
 //! there is no shared global state. The canonical tick order is:
 //! time → terrain (passive) → water → network (road edits) → pathing → grid (env) → buildings → agents.
 
-pub(crate) mod agriculture;
-pub(crate) mod biome;
+pub mod agriculture;
+pub mod biome;
 pub mod buildings;
 pub mod core;
 pub mod economy;
-pub(crate) mod extraction;
+pub mod extraction;
 pub mod grid;
 pub mod network;
 pub mod pathing;
 pub mod parcels;
-pub(crate) mod parking;
-pub(crate) mod resources;
-pub(crate) mod save;
+pub mod parking;
+pub mod resources;
+pub mod save;
 pub mod terrain;
 pub mod vegetation;
 pub mod water;
-pub(crate) mod work_area;
-pub(crate) mod world_definition;
+pub mod work_area;
+pub mod world_definition;
 pub mod zoning;
 
 /// Shared road-configuration table used by parametrized tests across all subsystems.
@@ -32,7 +32,7 @@ pub mod zoning;
 /// road behaviour should iterate this slice so new road types are automatically covered
 /// without duplicating test bodies. **Add a row here whenever a new road configuration
 /// is introduced; that is the only change required to extend all parametrized tests.**
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub const LANE_CONFIGS: &[(u8, u8, &str)] = &[
     (1, 0, "1-way 1-lane"),
     (2, 0, "1-way 2-lane"),

@@ -199,9 +199,11 @@ pub(crate) struct Variant {
 /// What a vehicle draft needs that the sidecar cannot say.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct VehicleRole {
-    pub(crate) pack_id: String,
-    pub(crate) asset_id: String,
+pub struct VehicleRole {
+    /// The pack the vehicle goes to.
+    pub pack_id: String,
+    /// The vehicle's asset id in that pack.
+    pub asset_id: String,
     /// Absent or empty: `default_display_name` of the asset id.
     #[serde(default)]
     pub(crate) display_name: String,
@@ -229,7 +231,7 @@ pub(crate) struct RolePaint {
 }
 
 /// Whether a parsed sidecar is a vehicle's (`kind: "vehicle"`); a building's has no kind.
-pub(crate) fn is_vehicle(sidecar: &Value) -> bool {
+pub fn is_vehicle(sidecar: &Value) -> bool {
     sidecar.get("kind").is_some()
 }
 
@@ -482,19 +484,21 @@ impl VehicleRole {
 
 /// A read and checked vehicle sidecar with its role.
 #[derive(Debug)]
-pub(crate) struct VehicleInputs {
+pub struct VehicleInputs {
     pub(crate) facts: VehicleFacts,
     /// The sidecar as read, copied verbatim into the ledger.
-    pub(crate) sidecar: Value,
-    pub(crate) role: VehicleRole,
+    pub sidecar: Value,
+    /// The role given with the sidecar.
+    pub role: VehicleRole,
     /// The sidecar's folder.
     pub(crate) export: PathBuf,
-    pub(crate) source_commit: Option<String>,
+    /// Commit of the models project the export was built from, when known.
+    pub source_commit: Option<String>,
 }
 
 /// Read a vehicle sidecar already parsed as `sidecar` and its role: a clean source, a well-formed
 /// role and every listed hash. Each failure is a refusal.
-pub(crate) fn read_inputs(sidecar_path: &Path, sidecar: Value, role: Value) -> Result<VehicleInputs, String> {
+pub fn read_inputs(sidecar_path: &Path, sidecar: Value, role: Value) -> Result<VehicleInputs, String> {
     let facts = VehicleFacts::from_value(sidecar.clone())?;
     if facts.source.dirty {
         return Err(format!(
@@ -515,20 +519,25 @@ pub(crate) fn read_inputs(sidecar_path: &Path, sidecar: Value, role: Value) -> R
 }
 
 /// A vehicle draft derived for one pack, not yet published.
-pub(crate) struct Derived {
-    pub(crate) pack: PathBuf,
-    pub(crate) asset_toml: String,
+pub struct Derived {
+    /// The pack's folder, which publishing writes to.
+    pub pack: PathBuf,
+    /// The asset's manifest text.
+    pub asset_toml: String,
     /// The tiers, as `files::plan` takes models (their textures come with them).
-    pub(crate) models: Vec<(String, PathBuf)>,
+    pub models: Vec<(String, PathBuf)>,
     /// Maps and albedos (one the tiers do not reference included), and the thumbnail.
-    pub(crate) extras: Vec<(String, PathBuf)>,
-    pub(crate) summary: Value,
-    pub(crate) preview: PathBuf,
-    pub(crate) thumbnail: PathBuf,
+    pub extras: Vec<(String, PathBuf)>,
+    /// The derived values, for the report.
+    pub summary: Value,
+    /// The models project's preview, which the thumbnail is made from.
+    pub preview: PathBuf,
+    /// The thumbnail to write.
+    pub thumbnail: PathBuf,
 }
 
 /// Derive the `[vehicle]` asset for the role's pack in `mods`, the thumbnail going to `work`.
-pub(crate) fn derive(inputs: &VehicleInputs, mods: &Path, work: &Path) -> Result<Derived, String> {
+pub fn derive(inputs: &VehicleInputs, mods: &Path, work: &Path) -> Result<Derived, String> {
     let (facts, role) = (&inputs.facts, &inputs.role);
     let pack = crate::assets::authoring::files::pack_directory(mods, &role.pack_id)?;
     let thumbnail = work.join(super::rules::THUMBNAIL_FILE);
@@ -702,7 +711,7 @@ fn snake(value: &impl std::fmt::Debug) -> String {
 /// The no-overwrite rule for a vehicle: `None` when `assets/<asset_id>` is free, else the stale
 /// report: role values the manifest no longer carries, and every published tier or map whose
 /// digest differs from the new sidecar's.
-pub(crate) fn existing(pack: &Path, inputs: &VehicleInputs) -> Option<Vec<Line>> {
+pub fn existing(pack: &Path, inputs: &VehicleInputs) -> Option<Vec<Line>> {
     let directory = pack.join("assets").join(&inputs.role.asset_id);
     if !directory.exists() && !directory.is_symlink() {
         return None;
@@ -771,7 +780,7 @@ pub(crate) fn existing(pack: &Path, inputs: &VehicleInputs) -> Option<Vec<Line>>
 }
 
 /// The vehicle acceptance check: the asset as the scanner loads it, with no warning naming it.
-pub(crate) fn check(mods: &Path, pack_id: &str, asset_id: &str) -> super::acceptance::Outcome {
+pub fn check(mods: &Path, pack_id: &str, asset_id: &str) -> super::acceptance::Outcome {
     let mut outcome = super::acceptance::Outcome::default();
     let scan = crate::assets::scan_pack_dir(mods);
     let manifest = mods.join(pack_id).join("assets").join(asset_id).join("asset.toml");
@@ -792,11 +801,11 @@ pub(crate) fn check(mods: &Path, pack_id: &str, asset_id: &str) -> super::accept
 }
 
 /// The role as the ledger records it.
-pub(crate) fn ledger_role(role: &VehicleRole) -> Value {
+pub fn ledger_role(role: &VehicleRole) -> Value {
     json!(role)
 }
 
-#[cfg(test)]
-pub(crate) mod fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests;

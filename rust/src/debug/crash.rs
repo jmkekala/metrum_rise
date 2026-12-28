@@ -102,44 +102,44 @@ impl CrashRecorder {
 
 /// Compact authoritative-state summary captured by the crash flight recorder.
 #[derive(Clone, Copy)]
-pub(crate) struct CrashSimSnapshot {
+pub struct CrashSimSnapshot {
     /// Current 1-indexed operational day.
-    pub(crate) day_index: u32,
+    pub day_index: u32,
     /// Current minute after operational midnight.
-    pub(crate) minute_of_day: u16,
+    pub minute_of_day: u16,
     /// Active simulation speed multiplier.
-    pub(crate) speed_multiplier: f32,
+    pub speed_multiplier: f32,
     /// Total live agents in the authoritative SoA.
-    pub(crate) agent_count: usize,
+    pub agent_count: usize,
     /// Total pathfinding calls observed this session.
-    pub(crate) pathfind_count: u32,
+    pub pathfind_count: u32,
     /// Total allocated building records.
-    pub(crate) building_count: usize,
+    pub building_count: usize,
     /// Total household records.
-    pub(crate) household_count: usize,
+    pub household_count: usize,
     /// Road graph node slot count.
-    pub(crate) road_node_count: usize,
+    pub road_node_count: usize,
     /// Road graph edge slot count.
-    pub(crate) road_edge_count: usize,
+    pub road_edge_count: usize,
     /// Published road-tool surface generation.
-    pub(crate) road_generation: u64,
+    pub road_generation: u64,
     /// Pending demand spawn queue length.
-    pub(crate) pending_demand_spawns: usize,
+    pub pending_demand_spawns: usize,
     /// Last agent tick duration in microseconds.
-    pub(crate) last_agent_tick_us: u64,
+    pub last_agent_tick_us: u64,
     /// Last daily economy tick duration in milliseconds.
-    pub(crate) last_tick_duration_ms: f64,
+    pub last_tick_duration_ms: f64,
     /// Whether terrain has unacknowledged render dirtiness.
-    pub(crate) terrain_dirty: bool,
+    pub terrain_dirty: bool,
     /// Whether water has unacknowledged render dirtiness.
-    pub(crate) water_dirty: bool,
+    pub water_dirty: bool,
     /// Whether network visuals have unacknowledged render dirtiness.
-    pub(crate) network_dirty: bool,
+    pub network_dirty: bool,
 }
 
 /// Command marker captured by the crash flight recorder.
 #[derive(Clone, Copy)]
-pub(crate) enum CrashCommand {
+pub enum CrashCommand {
     /// Speed multiplier command from Godot.
     SetSpeed {
         /// Requested simulation speed.
@@ -177,7 +177,7 @@ pub(crate) enum CrashCommand {
 
 /// Allocation-free geometry identity retained with an `AddRoad` flight-recorder event.
 #[derive(Clone, Copy)]
-pub(crate) struct CrashRoadGeometry {
+pub struct CrashRoadGeometry {
     start: [f32; 3],
     end: [f32; 3],
     points_hash: u64,
@@ -185,7 +185,7 @@ pub(crate) struct CrashRoadGeometry {
 
 impl CrashRoadGeometry {
     /// Captures both endpoints and an exact stable fingerprint of every submitted float bit.
-    pub(crate) fn from_points(points: &[Vector3]) -> Self {
+    pub fn from_points(points: &[Vector3]) -> Self {
         let components = |point: Vector3| [point.x, point.y, point.z];
         let start = points.first().copied().map_or([0.0; 3], components);
         let end = points.last().copied().map_or([0.0; 3], components);
@@ -276,18 +276,18 @@ pub fn is_crash_diagnostics_enabled() -> bool {
 }
 
 /// Records the current high-level simulation phase in the crash flight recorder.
-pub(crate) fn record_crash_phase(phase: &'static str, summary: CrashSimSnapshot) {
+pub fn record_crash_phase(phase: &'static str, summary: CrashSimSnapshot) {
     record_crash_event(CrashEventKind::Phase { phase }, summary);
 }
 
 /// Records an input command in the crash flight recorder.
-pub(crate) fn record_crash_command(command: CrashCommand, summary: CrashSimSnapshot) {
+pub fn record_crash_command(command: CrashCommand, summary: CrashSimSnapshot) {
     record_crash_event(CrashEventKind::Command { command }, summary);
 }
 
 /// Records a completed simulation frame in the crash flight recorder.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn record_crash_frame(
+pub fn record_crash_frame(
     summary: CrashSimSnapshot,
     active_ms: f64,
     command_ms: f64,
@@ -320,7 +320,7 @@ pub(crate) fn record_crash_frame(
 }
 
 /// Writes the flight recorder once for a caught fatal path.
-pub(crate) fn flush_crash_diagnostics(reason: &str) {
+pub fn flush_crash_diagnostics(reason: &str) {
     if !is_crash_diagnostics_enabled() {
         return;
     }
@@ -328,7 +328,7 @@ pub(crate) fn flush_crash_diagnostics(reason: &str) {
 }
 
 /// Disarms hang detection after an orderly simulation-thread shutdown.
-pub(crate) fn suspend_hang_watchdog() {
+pub fn suspend_hang_watchdog() {
     WATCHDOG_MONITOR_ACTIVE.store(false, Ordering::Release);
 }
 
@@ -336,11 +336,11 @@ pub(crate) fn suspend_hang_watchdog() {
 /// the simulation thread waits for it and makes no progress, however well the load goes. When the
 /// last one is dropped the simulation has the whole timeout to go on.
 #[must_use]
-pub(crate) struct LoadPause(());
+pub struct LoadPause(());
 
 impl LoadPause {
     /// Starts the pause; take it before the core's lock.
-    pub(crate) fn start() -> Self {
+    pub fn start() -> Self {
         WATCHDOG_LOADS.fetch_add(1, Ordering::AcqRel);
         Self(())
     }
@@ -376,7 +376,7 @@ fn stalled_ms() -> Option<u64> {
 
 /// Stops the hang watchdog and joins its thread, so it cannot run once the library unloads.
 /// A later [`init`] may start it again.
-pub(crate) fn shutdown() {
+pub fn shutdown() {
     let watchdog = HANG_WATCHDOG
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

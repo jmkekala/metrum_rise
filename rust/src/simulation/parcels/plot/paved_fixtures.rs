@@ -2,10 +2,14 @@
 
 //! Helpers of `paved` that other test modules use too.
 
+#[cfg(test)]
 use crate::assets::asset::PlotNeed;
+#[cfg(test)]
 use crate::simulation::parcels::plot::GROUND_STRIP_MM;
+#[cfg(test)]
 use crate::simulation::parcels::plot::shops::fixtures::{covered, overlaps};
 
+#[cfg(test)]
 /// One form of one asset's plot: its paving in `R`'s frame, the recipe's own surfaces first and
 /// the doors' paths (round P13m) from `paths` on, the building box and the need (`R`'s size).
 pub(super) struct Paved {
@@ -16,6 +20,7 @@ pub(super) struct Paved {
     pub(super) need: PlotNeed,
 }
 
+#[cfg(test)]
 // Whether two rectangles are joined: an edge of positive length shared, or an overlap.
 fn joined(r: [i64; 4], s: [i64; 4]) -> bool {
     let common = |k: usize| r[k + 2].min(s[k + 2]) - r[k].max(s[k]);
@@ -23,6 +28,7 @@ fn joined(r: [i64; 4], s: [i64; 4]) -> bool {
     (a >= 0 && b >= 0) && (a > 0 || b > 0)
 }
 
+#[cfg(test)]
 /// The number of connected pieces of `paving`, by [`joined`]. Union-find, O(n²).
 pub(super) fn pieces(paving: &[[i64; 4]]) -> usize {
     let mut root: Vec<usize> = (0..paving.len()).collect();
@@ -46,6 +52,7 @@ pub(super) fn pieces(paving: &[[i64; 4]]) -> usize {
         .count()
 }
 
+#[cfg(test)]
 /// The strip between `r` and `s` along axis `k` (0 along `a`, 1 along `b`) when `s` lies beyond
 /// `r` by less than [`GROUND_STRIP_MM`] and their extents across overlap; `None` otherwise. O(1).
 fn strip_between(r: [i64; 4], s: [i64; 4], k: usize) -> Option<[i64; 4]> {
@@ -60,6 +67,7 @@ fn strip_between(r: [i64; 4], s: [i64; 4], k: usize) -> Option<[i64; 4]> {
     Some(strip)
 }
 
+#[cfg(test)]
 /// Every strip of ground narrower than [`GROUND_STRIP_MM`] between two paved pieces facing each
 /// other that paving does not cover whole: `(strip, on the building box)`. O(n³) with the cover
 /// test.
@@ -80,6 +88,7 @@ pub(super) fn narrow_ground(paving: &[[i64; 4]], building: [i64; 4]) -> Vec<([i6
     out
 }
 
+#[cfg(test)]
 /// Every strip of ground narrower than [`GROUND_STRIP_MM`] between a paved piece and the
 /// building box facing it, not paved whole: the planting strips by the walls, for review. O(n²).
 fn by_the_walls(paving: &[[i64; 4]], building: [i64; 4]) -> Vec<[i64; 4]> {
@@ -97,6 +106,7 @@ fn by_the_walls(paving: &[[i64; 4]], building: [i64; 4]) -> Vec<[i64; 4]> {
     out
 }
 
+#[cfg(test)]
 /// The rule's failures for one case, in words; empty when it holds. Strips on the building box
 /// and by the walls go to `walls` (`(case, strip)`), for review.
 pub(super) fn faults(case: &Paved, walls: &mut Vec<(String, [i64; 4])>) -> Vec<String> {

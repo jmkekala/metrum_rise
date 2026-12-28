@@ -78,7 +78,7 @@ impl ParkingSystem {
 
     /// Reconciles one owner's geometry, keeping identical poses and live custody. O(old log old + new)
     /// expected map/sort work plus local towing. Called only at topology/asset boundaries.
-    pub(crate) fn replace_source(&mut self, source: PlaceSource, bays: &[Bay]) {
+    pub fn replace_source(&mut self, source: PlaceSource, bays: &[Bay]) {
         self.replace_source_ways(source, bays, &[]);
     }
 
@@ -151,7 +151,7 @@ impl ParkingSystem {
 
     /// Queues a deduplicated supply event in O(1) expected chunk work. No vehicle is relocated.
     /// Local waiting cars are considered only by bounded scheduled delivery events.
-    pub(crate) fn rehouse_near(&mut self, point: [f32; 2]) {
+    pub fn rehouse_near(&mut self, point: [f32; 2]) {
         let key = chunk_at(point);
         let chunk = self.chunks.entry(key).or_default();
         chunk.wake_after = None;
@@ -163,7 +163,7 @@ impl ParkingSystem {
 
     /// Next stable waiting handle across nine home chunks: O(9 log W), allocation-free.
     /// The saved cursor bounds each continuation without rescanning an already considered car.
-    pub(crate) fn next_stored_car(&mut self, key: (i32, i32)) -> Option<Handle<Vehicle>> {
+    pub fn next_stored_car(&mut self, key: (i32, i32)) -> Option<Handle<Vehicle>> {
         use std::ops::Bound::{Excluded, Unbounded};
         let after = self.chunks.get(&key).and_then(|chunk| chunk.wake_after);
         let mut next = None;
@@ -191,7 +191,7 @@ impl ParkingSystem {
     }
 
     /// Ends this finite wake cycle in O(1) expected chunk work; failed cars sleep until supply changes.
-    pub(crate) fn finish_supply_event(&mut self, key: (i32, i32)) {
+    pub fn finish_supply_event(&mut self, key: (i32, i32)) {
         if let Some(chunk) = self.chunks.get_mut(&key) {
             chunk.release_pending = false;
             chunk.wake_after = None;
@@ -199,7 +199,7 @@ impl ParkingSystem {
     }
 
     /// O(1) event lookups of a stored car's live home; temporary/debug fleets have none.
-    pub(crate) fn stored_car_home(&self, car: Handle<Vehicle>) -> Option<u64> {
+    pub fn stored_car_home(&self, car: Handle<Vehicle>) -> Option<u64> {
         let v = self.vehicle_handles.resolve(car)?;
         (!self.vehicles.moving[v] && self.vehicles.place[v].is_none())
             .then_some(self.vehicles.home_building[v])
@@ -218,16 +218,16 @@ impl ParkingSystem {
 
     /// Place `place`'s long way (`PARK-25`), or `None` when its row's path is its whole way.
     /// O(its points), test builds only.
-    #[cfg(test)]
-    pub(crate) fn long_way(&self, place: Handle<Place>) -> Option<Vec<[f32; 2]>> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn long_way(&self, place: Handle<Place>) -> Option<Vec<[f32; 2]>> {
         let p = self.place_handles.resolve(place)?;
         Some(self.place_way(p).to_vec()).filter(|way| !way.is_empty())
     }
 
     /// Test builds: the long-way pool against the rows (`ways::CarWays::audit`), and its
     /// high-water mark in points. O(places + pool points).
-    #[cfg(test)]
-    pub(crate) fn check_car_ways(&self) -> Result<usize, String> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn check_car_ways(&self) -> Result<usize, String> {
         let live = self.places.way.iter().copied().filter(|&w| w != ways::NO_WAY);
         self.car_ways.audit(live)?;
         Ok(self.car_ways.pool_len())
@@ -263,7 +263,7 @@ impl ParkingSystem {
     /// bounded by its asset-local swept-path validation, never city size. `ways` (anchor, whole
     /// way; `PARK-25`) names the bays whose way is longer than their `path`: a place's own route
     /// (`PARK-26`). O(old × ways) more for their lookup and O(their points) to store.
-    pub(crate) fn replace_building(
+    pub fn replace_building(
         &mut self,
         building: u64,
         bays: &[(u32, Bay)],

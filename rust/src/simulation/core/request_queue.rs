@@ -20,7 +20,7 @@ use super::handles::Handle;
 const NOT_QUEUED: u32 = u32::MAX;
 
 /// Requests of entities of kind `K`, oldest first, at most one per entity.
-pub(crate) struct RequestQueue<K> {
+pub struct RequestQueue<K> {
     requests: VecDeque<(u64, Handle<K>)>,
     // Generation of the handle queued from each handle slot, or `NOT_QUEUED`.
     queued: Vec<u32>,
@@ -70,7 +70,7 @@ impl<K> RequestQueue<K> {
 
     /// Queues `handle`'s request from `slot` unless it already waits. Returns whether it was
     /// queued. O(1) amortized.
-    pub(crate) fn push(&mut self, slot: u64, handle: Handle<K>) -> bool {
+    pub fn push(&mut self, slot: u64, handle: Handle<K>) -> bool {
         if handle.is_none() || self.is_queued(handle) {
             return false;
         }
@@ -101,8 +101,8 @@ impl<K> RequestQueue<K> {
     }
 
     /// Whether every mark is the one the queue's requests give, as `restore` rebuilds them.
-    #[cfg(test)]
-    pub(crate) fn marks_follow_queue(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn marks_follow_queue(&self) -> bool {
         let rebuilt = Self::restore(self.iter());
         let used = |marks: &[u32]| {
             marks
@@ -124,7 +124,7 @@ impl<K> RequestQueue<K> {
     }
 
     /// Whether no request waits.
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.requests.is_empty()
     }
 
@@ -143,8 +143,8 @@ impl<K> RequestQueue<K> {
 /// Service of one queue over an hour: requests taken, the most in one slot, the slots that
 /// left requests waiting and the longest such backlog.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct QueueStats {
-    pub(crate) taken: u32,
+pub struct QueueStats {
+    pub taken: u32,
     busiest_slot: u32,
     carried_slots: u32,
     longest_backlog: u32,
@@ -152,7 +152,7 @@ pub(crate) struct QueueStats {
 
 impl QueueStats {
     /// Adds one slot that took `taken` requests and left `backlog` waiting.
-    pub(crate) fn record_slot(&mut self, taken: usize, backlog: usize) {
+    pub fn record_slot(&mut self, taken: usize, backlog: usize) {
         self.taken = self.taken.saturating_add(taken as u32);
         self.busiest_slot = self.busiest_slot.max(taken as u32);
         if backlog > 0 {

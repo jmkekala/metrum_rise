@@ -61,7 +61,7 @@ pub(crate) type Bucket<'a> = &'a [LaneEntry];
 
 /// The opposing lane of a walker's walkway: its bucket and length.
 #[derive(Clone, Copy)]
-pub(crate) struct Opposing<'a> {
+pub struct Opposing<'a> {
     /// The opposing lane's bucket.
     pub bucket: Bucket<'a>,
     /// The opposing lane's length, metres.
@@ -138,7 +138,7 @@ pub(crate) fn walker_lane_speed<'a>(
 /// bucket).
 #[allow(clippy::too_many_arguments)]
 #[inline]
-pub(crate) fn walker_lateral_m(
+pub fn walker_lateral_m(
     preferred: f32,
     d: f32,
     agent: usize,

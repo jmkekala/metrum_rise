@@ -7,11 +7,11 @@ use std::collections::VecDeque;
 
 /// The distance between two neighbours of a line on the ground, metres: place `k` is `k` times it
 /// from the head.
-pub(crate) const PLACE_SPACING_M: f32 = 0.8;
+pub const PLACE_SPACING_M: f32 = 0.8;
 
 /// Members in order of arrival, each with the slot it joined at. A member stands in it once.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct WaitLine<T> {
+pub struct WaitLine<T> {
     members: VecDeque<(T, u64)>,
 }
 
@@ -41,7 +41,7 @@ impl<T: Copy + PartialEq> WaitLine<T> {
     }
 
     /// The place of `member`, 0 at the head. O(place).
-    pub(crate) fn place(&self, member: T) -> Option<usize> {
+    pub fn place(&self, member: T) -> Option<usize> {
         self.members.iter().position(|&(other, _)| other == member)
     }
 
@@ -58,12 +58,13 @@ impl<T: Copy + PartialEq> WaitLine<T> {
     }
 
     /// Members and the slots they joined at, in order.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (T, u64)> + '_ {
+    pub fn iter(&self) -> impl Iterator<Item = (T, u64)> + '_ {
         self.members.iter().copied()
     }
 
     /// How many wait. O(1).
-    pub(crate) fn len(&self) -> usize {
+    #[allow(clippy::len_without_is_empty)] // a count for reports and tests; nothing asks whether it is zero
+    pub fn len(&self) -> usize {
         self.members.len()
     }
 }

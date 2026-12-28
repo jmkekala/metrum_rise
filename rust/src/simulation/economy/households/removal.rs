@@ -21,7 +21,7 @@ use rayon::prelude::*;
 
 /// Household-specific conditions for leaving after an unsuccessful rehousing period.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct HouseholdExitPolicy {
+pub struct HouseholdExitPolicy {
     /// Maximum pantry coverage for an early departure due to destitution.
     pub(crate) destitute_stock_days: f32,
     /// Minimum time without a home before a destitute household leaves.
@@ -51,7 +51,7 @@ impl HouseholdExitPolicy {
 impl HouseholdSystem {
     /// Whether household `household_id` may leave under `exit_policy` now, checked at its daily
     /// phase (`SIM-02-G`). O(1).
-    pub(crate) fn exit_eligible(
+    pub fn exit_eligible(
         &self,
         household_id: usize,
         exit_policy: HouseholdExitPolicy,
@@ -69,7 +69,7 @@ impl HouseholdSystem {
     /// a household that recovered meanwhile stays. The claims are paced by the daily exit
     /// credit; the caller serves only in the hour's removal window. Returns how many left.
     /// O(1) with nothing queued, else O(quota + members) plus the removal's parallel remaps.
-    pub(crate) fn serve_departures(
+    pub fn serve_departures(
         &mut self,
         quota: usize,
         exit_policy: HouseholdExitPolicy,
@@ -204,7 +204,7 @@ impl HouseholdSystem {
     /// homes; returns how many households left. The ids are sorted descending first, so swap-removal cannot move one still to
     /// remove. O(members log members + removed households) plus the parallel O(agents)
     /// household remap.
-    pub(crate) fn remove_households(
+    pub fn remove_households(
         &mut self,
         ids: &mut Vec<usize>,
         agents: &mut AgentSystem,
@@ -297,7 +297,7 @@ impl HouseholdSystem {
         }
 
         let last_household_id = self.households.len() - 1;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             let departing = &self.households[household_id];
             let escrow = if departing.replenishment_state == REPLENISHMENT_SHOPPING_TO_STORE {

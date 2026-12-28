@@ -52,7 +52,7 @@ impl EditNodes {
 
 /// Agent lane references keyed by their pre-rebuild lane id; see
 /// [`AgentSystem::capture_lane_identities`].
-pub(crate) struct AgentLaneIdentities(HashMap<usize, LaneIdentity>);
+pub struct AgentLaneIdentities(HashMap<usize, LaneIdentity>);
 
 impl AgentSystem {
     /// Remaps household indices after a `swap_remove` in `HouseholdSystem`, and moves the
@@ -134,7 +134,7 @@ impl AgentSystem {
             }
         }
         // Test builds: no agent outside the candidates named `old`.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if crate::debug::work::city_checks() {
             assert!(
                 self.agents_referencing_buildings(old, old).is_empty(),
@@ -450,7 +450,7 @@ impl AgentSystem {
     /// [`LaneSystem::rebuild`] renumbers all lane ids.
     ///
     /// O(A), plus one O(L) pass when any agent is inside a junction connector.
-    pub(crate) fn capture_lane_identities(&self, lane_system: &LaneSystem) -> AgentLaneIdentities {
+    pub fn capture_lane_identities(&self, lane_system: &LaneSystem) -> AgentLaneIdentities {
         let agents = &self.agents;
         let mut lane_ids = HashSet::new();
         for i in 0..agents.len() {
@@ -477,7 +477,7 @@ impl AgentSystem {
     /// A reference whose lane the rebuild removed is dropped the way a road edit drops it: the
     /// agent loses its current lane, abandons a junction crossing and replans, and
     /// [`Self::reattach_invalidated_lanes_for_edges`] can then reattach it.
-    pub(crate) fn restore_lane_identities(
+    pub fn restore_lane_identities(
         &mut self,
         captured: &AgentLaneIdentities,
         lane_system: &LaneSystem,
@@ -601,10 +601,10 @@ impl AgentSystem {
             || CchGraph::path_has_valid_vehicle_turns(&[node], incoming, outgoing, graph)
     }
 
-    // Drops agent `i`'s route and access plan as a road edit through them does; the movement
-    // pass plans it again. Also used when a freight gate a carrier is bound for moves or goes
-    // (`PARK-20`). O(1).
-    pub(crate) fn clear_route_plan_after_road_edit(&mut self, i: usize, lane_system: &LaneSystem) {
+    /// Drops agent `i`'s route and access plan as a road edit through them does; the movement
+    /// pass plans it again. Also used when a freight gate a carrier is bound for moves or goes
+    /// (`PARK-20`). O(1).
+    pub fn clear_route_plan_after_road_edit(&mut self, i: usize, lane_system: &LaneSystem) {
         let freight_border_node = self.agents.freight_target_border_node[i];
         let preserve_freight_border = freight_border_node != u32::MAX
             && (self.agents.access_flags[i] & ACCESS_FREIGHT_BORDER_DESTINATION) != 0;

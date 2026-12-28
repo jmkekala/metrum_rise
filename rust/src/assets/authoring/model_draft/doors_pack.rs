@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 pub(crate) const DOORS_PACK: &str = "kuopio-doors";
 
 fn tests_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/tests/mods")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../godot/tests/mods")
 }
 
 // The frozen ledgers' asset ids, sorted.

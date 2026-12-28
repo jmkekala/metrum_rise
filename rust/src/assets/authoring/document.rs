@@ -7,7 +7,8 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-pub(crate) const HISTORY_LIMIT: usize = 100;
+/// Most undo steps a document keeps; the oldest is dropped past it.
+pub const HISTORY_LIMIT: usize = 100;
 
 struct Command<T> {
     before: Arc<T>,
@@ -15,7 +16,8 @@ struct Command<T> {
     label: String,
 }
 
-pub(crate) struct Document<T> {
+/// An edited value with its last saved state, its undo history and at most one open transaction.
+pub struct Document<T> {
     data: Arc<T>,
     saved: Arc<T>,
     history: VecDeque<Command<T>>,
@@ -37,10 +39,13 @@ impl<T: Default + PartialEq> Default for Document<T> {
 }
 
 impl<T: Default + PartialEq> Document<T> {
-    pub(crate) fn data(&self) -> &T {
+    /// The current value, changes of an open transaction included.
+    pub fn data(&self) -> &T {
         &self.data
     }
-    pub(crate) fn revisions(&self) -> impl Iterator<Item = &T> {
+    /// Every value the document still holds: current, saved, those undo and redo can return to, and
+    /// the open transaction's start. Values may repeat.
+    pub fn revisions(&self) -> impl Iterator<Item = &T> {
         std::iter::once(self.data.as_ref())
             .chain(std::iter::once(self.saved.as_ref()))
             .chain(
@@ -50,29 +55,36 @@ impl<T: Default + PartialEq> Document<T> {
             )
             .chain(self.transaction.iter().map(|(before, _)| before.as_ref()))
     }
-    pub(crate) fn is_dirty(&self) -> bool {
+    /// Whether the current value differs from the saved one.
+    pub fn is_dirty(&self) -> bool {
         self.data != self.saved
     }
-    pub(crate) fn is_editing(&self) -> bool {
+    /// Whether a transaction is open.
+    pub fn is_editing(&self) -> bool {
         self.transaction.is_some()
     }
-    pub(crate) fn mark_saved(&mut self) {
+    /// Makes the current value the saved one.
+    pub fn mark_saved(&mut self) {
         self.saved = self.data.clone();
     }
-    pub(crate) fn can_undo(&self) -> bool {
+    /// Whether [`Self::undo`] has a step to take back; never during a transaction.
+    pub fn can_undo(&self) -> bool {
         self.transaction.is_none() && self.cursor > 0
     }
-    pub(crate) fn can_redo(&self) -> bool {
+    /// Whether [`Self::redo`] has a step to repeat; never during a transaction.
+    pub fn can_redo(&self) -> bool {
         self.transaction.is_none() && self.cursor < self.history.len()
     }
-    pub(crate) fn undo_label(&self) -> &str {
+    /// Label of the step undo would take back, or an empty text.
+    pub fn undo_label(&self) -> &str {
         if self.can_undo() {
             &self.history[self.cursor - 1].label
         } else {
             ""
         }
     }
-    pub(crate) fn redo_label(&self) -> &str {
+    /// Label of the step redo would repeat, or an empty text.
+    pub fn redo_label(&self) -> &str {
         if self.can_redo() {
             &self.history[self.cursor].label
         } else {
@@ -80,7 +92,9 @@ impl<T: Default + PartialEq> Document<T> {
         }
     }
 
-    pub(crate) fn reset(&mut self, data: T, saved: bool) {
+    /// Replaces the value and forgets the history. The new value counts as saved only when `saved`
+    /// is set.
+    pub fn reset(&mut self, data: T, saved: bool) {
         self.data = Arc::new(data);
         self.saved = if saved {
             self.data.clone()
@@ -92,7 +106,9 @@ impl<T: Default + PartialEq> Document<T> {
         self.transaction = None;
     }
 
-    pub(crate) fn apply(&mut self, data: T, label: String) -> bool {
+    /// Sets the value as one undo step, or as part of the open transaction. Returns `false` when
+    /// nothing changed.
+    pub fn apply(&mut self, data: T, label: String) -> bool {
         if *self.data == data {
             return false;
         }
@@ -103,13 +119,17 @@ impl<T: Default + PartialEq> Document<T> {
         true
     }
 
-    pub(crate) fn begin(&mut self, label: String) {
+    /// Opens a transaction: the changes until [`Self::commit`] become one undo step. Does nothing
+    /// when one is open.
+    pub fn begin(&mut self, label: String) {
         if self.transaction.is_none() {
             self.transaction = Some((self.data.clone(), label));
         }
     }
 
-    pub(crate) fn commit(&mut self) -> bool {
+    /// Closes the transaction and records its changes as one step. Returns whether it changed
+    /// anything.
+    pub fn commit(&mut self) -> bool {
         let Some((before, label)) = self.transaction.take() else {
             return false;
         };
@@ -119,7 +139,8 @@ impl<T: Default + PartialEq> Document<T> {
         true
     }
 
-    pub(crate) fn cancel(&mut self) -> bool {
+    /// Closes the transaction and restores the value it began with. Returns whether one was open.
+    pub fn cancel(&mut self) -> bool {
         let Some((before, _)) = self.transaction.take() else {
             return false;
         };
@@ -127,7 +148,8 @@ impl<T: Default + PartialEq> Document<T> {
         true
     }
 
-    pub(crate) fn undo(&mut self) -> bool {
+    /// Takes back the latest step. Returns whether there was one.
+    pub fn undo(&mut self) -> bool {
         if !self.can_undo() {
             return false;
         }
@@ -136,7 +158,8 @@ impl<T: Default + PartialEq> Document<T> {
         true
     }
 
-    pub(crate) fn redo(&mut self) -> bool {
+    /// Repeats the step last taken back. Returns whether there was one.
+    pub fn redo(&mut self) -> bool {
         if !self.can_redo() {
             return false;
         }

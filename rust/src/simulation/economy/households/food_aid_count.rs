@@ -20,9 +20,9 @@ const LOW_PANTRY_DAYS: f32 = 1.0;
 
 /// Households and the people in them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-pub(crate) struct Tally {
+pub struct Tally {
     /// Households counted.
-    pub(crate) households: u32,
+    pub households: u32,
     /// Members of those households.
     pub(crate) people: u32,
 }
@@ -36,7 +36,7 @@ impl Tally {
 
 /// The households at one moment.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-pub(crate) struct FoodAidState {
+pub struct FoodAidState {
     /// Households with at least one member.
     pub(crate) households: Tally,
     /// Under 1.5 days of food in the pantry and less cash than one day of food costs.
@@ -67,11 +67,11 @@ pub(crate) struct FoodAidState {
 
 /// What happened since the watch started or was last taken.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-pub(crate) struct FoodAidFlows {
+pub struct FoodAidFlows {
     /// Households evicted by their housing review.
-    pub(crate) evicted: Tally,
+    pub evicted: Tally,
     /// Of `evicted`: served food aid at least once, however long ago.
-    pub(crate) evicted_served: Tally,
+    pub evicted_served: Tally,
     /// Households that left the city.
     pub(crate) left: Tally,
     /// Of `left`: without a home.
@@ -90,7 +90,7 @@ pub(crate) struct FoodAidWatch {
 
 impl HouseholdSystem {
     /// Starts counting evictions and departures, from empty. O(1) over the small catalog.
-    pub(crate) fn watch_food_aid(&mut self, catalog: &RuntimeEconomyCatalog, vat_rate: f32) {
+    pub fn watch_food_aid(&mut self, catalog: &RuntimeEconomyCatalog, vat_rate: f32) {
         self.food_aid_watch = Some(FoodAidWatch {
             unit_cost: household_supply_unit_price(catalog) * (1.0 + vat_rate),
             flows: FoodAidFlows::default(),
@@ -98,19 +98,19 @@ impl HouseholdSystem {
     }
 
     /// Whether a watch is running.
-    pub(crate) fn food_aid_watched(&self) -> bool {
+    pub fn food_aid_watched(&self) -> bool {
         self.food_aid_watch.is_some()
     }
 
     /// The flows counted so far, leaving the watch empty; `None` without a watch. O(1).
-    pub(crate) fn take_food_aid_flows(&mut self) -> Option<FoodAidFlows> {
+    pub fn take_food_aid_flows(&mut self) -> Option<FoodAidFlows> {
         self.food_aid_watch
             .as_mut()
             .map(|watch| std::mem::take(&mut watch.flows))
     }
 
     /// The flows counted so far; `None` without a watch.
-    pub(crate) fn food_aid_flows(&self) -> Option<FoodAidFlows> {
+    pub fn food_aid_flows(&self) -> Option<FoodAidFlows> {
         self.food_aid_watch.map(|watch| watch.flows)
     }
 
@@ -143,7 +143,7 @@ impl HouseholdSystem {
     }
 
     /// The households as they stand, in a city of `buildings`. O(households).
-    pub(crate) fn food_aid_state(
+    pub fn food_aid_state(
         &self,
         buildings: usize,
         catalog: &RuntimeEconomyCatalog,

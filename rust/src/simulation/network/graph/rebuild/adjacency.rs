@@ -21,7 +21,7 @@ impl RegionGraph {
     /// Deletes an edge from the graph alone: the edge index, its flag and its two endpoint
     /// adjacency lists, which keep their order. `O(endpoint degree + log edges)`; what a road
     /// removal tries before it commits (`ROAD-68` open question 11 (c)).
-    pub(crate) fn delete_edge_locally(&mut self, edge_idx: usize) {
+    pub fn delete_edge_locally(&mut self, edge_idx: usize) {
         self.remove_from_spatial_index(edge_idx);
         let edge = &mut self.edges[edge_idx];
         edge.deleted = true;

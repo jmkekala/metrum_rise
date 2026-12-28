@@ -56,7 +56,7 @@ use std::fs;
 use std::path::Path;
 
 /// The bundle manifest: `<sha256 hex>  <worlds|mods>/<name>` per bundled entry, sorted by path.
-pub(crate) const MANIFEST: &str = include_str!("../../../godot/bootstrap/manifest.sha256");
+pub const MANIFEST: &str = include_str!("../../../godot/bootstrap/manifest.sha256");
 /// The install receipt's file name in the profile root (`user://bundled.toml`).
 pub(crate) const RECEIPT: &str = "bundled.toml";
 /// Prefix of an entry's staging sibling. The leading dot keeps the pack scanner and the world
@@ -120,7 +120,7 @@ struct ReceiptFile {
 /// What the caller does for one entry. Paths are relative to `res://bootstrap/` (the bundled
 /// copy) and to the profile root (the installed copy and its staging sibling).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Operation {
+pub enum Operation {
     /// Remove the staging or retired sibling an interrupted step left. The receipt does not
     /// change.
     RemoveStaging,
@@ -160,7 +160,7 @@ impl Operation {
     ];
 
     /// The name the bridge passes to GDScript and back.
-    pub(crate) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::RemoveStaging => "remove_staging",
             Self::Seed => "seed",
@@ -174,7 +174,7 @@ impl Operation {
     }
 
     /// The operation of a [`Operation::name`].
-    pub(crate) fn from_name(name: &str) -> Option<Self> {
+    pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|op| op.name() == name)
     }
 
@@ -204,24 +204,24 @@ impl Operation {
 
 /// One planned step for one entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Action {
+pub struct Action {
     /// The entry, `worlds/<file>` or `mods/<folder>`.
-    pub(crate) path: String,
+    pub path: String,
     /// What to do.
-    pub(crate) operation: Operation,
+    pub operation: Operation,
     /// The manifest digest the receipt records after the step; empty when the entry is not
     /// bundled ([`Operation::Remove`], [`Operation::Forget`] of a dropped entry).
-    pub(crate) revision: String,
+    pub revision: String,
 }
 
 impl Action {
     /// True for a pack folder, false for a world file.
-    pub(crate) fn is_pack(&self) -> bool {
+    pub fn is_pack(&self) -> bool {
         self.path.starts_with("mods/")
     }
 
     /// The staging sibling copies go through: `mods/.bundled-<name>` for `mods/<name>`.
-    pub(crate) fn staging(&self) -> String {
+    pub fn staging(&self) -> String {
         let (folder, name) = self.path.split_once('/').unwrap_or(("", &self.path));
         format!("{folder}/{STAGING_PREFIX}{name}")
     }
@@ -236,16 +236,16 @@ impl Action {
 /// copy), for the caller to log. An entry with a problem gets no step and is planned again at
 /// the next start.
 #[derive(Debug, Default)]
-pub(crate) struct Plan {
+pub struct Plan {
     /// Steps in execution order.
-    pub(crate) actions: Vec<Action>,
+    pub actions: Vec<Action>,
     /// One message per problem.
-    pub(crate) problems: Vec<String>,
+    pub problems: Vec<String>,
 }
 
 /// Plan the start-up reconciliation of the profile at `user_dir` against `manifest` (the
 /// [`MANIFEST`] text in the game). Writes nothing. Errors only on a malformed manifest.
-pub(crate) fn plan(manifest: &str, user_dir: &Path) -> Result<Plan, String> {
+pub fn plan(manifest: &str, user_dir: &Path) -> Result<Plan, String> {
     plan_with(manifest, LEGACY, user_dir, &mut installed_digest)
 }
 
@@ -426,7 +426,7 @@ impl Planner<'_, '_> {
 /// profile without a receipt), an entry that is not a pack folder (a link, a file) and a pack
 /// whose staging or retired sibling an earlier step left. Reads the receipt and stats three
 /// paths; hashes nothing.
-pub(crate) fn restore(manifest: &str, user_dir: &Path, name: &str) -> Result<Action, String> {
+pub fn restore(manifest: &str, user_dir: &Path, name: &str) -> Result<Action, String> {
     let manifest = parse_manifest(manifest)?;
     let receipt = read_receipt(user_dir)?.unwrap_or_default();
     let path = format!("mods/{name}");
@@ -438,7 +438,7 @@ pub(crate) fn restore(manifest: &str, user_dir: &Path, name: &str) -> Result<Act
 
 /// The names of the bundled packs [`restore`] accepts in the profile at `user_dir`: the player's
 /// copies, by the receipt. Empty without a readable receipt. O(manifest entries) stats.
-pub(crate) fn restorable(manifest: &str, user_dir: &Path) -> Vec<String> {
+pub fn restorable(manifest: &str, user_dir: &Path) -> Vec<String> {
     let (Ok(manifest), Ok(Some(receipt))) = (parse_manifest(manifest), read_receipt(user_dir))
     else {
         return Vec::new();
@@ -592,7 +592,7 @@ pub(crate) fn read_receipt(user_dir: &Path) -> Result<Option<BTreeMap<String, Re
 /// sets a record for a path that is not `worlds/<name>` or `mods/<name>`, or with a revision
 /// that is not a SHA-256, is refused; the others are still recorded and the first refusal is
 /// returned. O(receipt entries + actions).
-pub(crate) fn record(user_dir: &Path, actions: &[Action]) -> Result<(), String> {
+pub fn record(user_dir: &Path, actions: &[Action]) -> Result<(), String> {
     let (mut entries, mut changed) = match read_receipt(user_dir) {
         Ok(Some(entries)) => (entries, false),
         Ok(None) | Err(_) => (BTreeMap::new(), true),
@@ -654,7 +654,7 @@ fn apply_record(entries: &mut BTreeMap<String, Record>, action: &Action) -> Resu
 /// entry and refuses a path that is not a bundled entry. On an error the entry is left as the
 /// next plan handles it: an interrupted rename or removal leaves a sibling the next start
 /// cleans. O(files of the removed entries).
-pub(crate) fn commit(user_dir: &Path, action: &Action) -> Result<(), String> {
+pub fn commit(user_dir: &Path, action: &Action) -> Result<(), String> {
     let installed = user_dir.join(&action.path);
     let staging = user_dir.join(action.staging());
     let retired = user_dir.join(action.retired());

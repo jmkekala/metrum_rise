@@ -31,17 +31,25 @@ const PARKING_SERVICE_CLASS: &str = "parking";
 
 /// What one asset is, as far as the browser groups it. Declaration order is display order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum BrowserGroup<'a> {
+pub enum BrowserGroup<'a> {
     /// A zoned private building, ordered by zone, then low, medium and high, then other
     /// densities by name.
     Zoned {
+        /// The zone class, in display order.
         zone: u8,
+        /// Order of the density: low, medium, high, then the others.
         density_rank: u8,
+        /// The density's name.
         density: &'a str,
     },
     /// An explicit building with a declared service class other than parking, ordered as the
     /// editor lists service subtypes, unknown classes after them by name.
-    Service { rank: u8, class: &'a str },
+    Service {
+        /// Place of the class in the editor's list; one past its end for an unknown class.
+        rank: u8,
+        /// The service class as authored.
+        class: &'a str,
+    },
     /// An explicit building of service class `parking`.
     Parking,
     /// An explicit building extracting the named resource.
@@ -139,7 +147,7 @@ impl<'a> BrowserGroup<'a> {
     }
 
     /// The group's heading, such as `Residential · low density` or `Service · Fire`.
-    pub(crate) fn label(&self) -> String {
+    pub fn label(&self) -> String {
         match *self {
             Self::Zoned { zone, density, .. } => {
                 format!("{} · {density} density", zone_label(zone))
@@ -163,7 +171,7 @@ impl<'a> BrowserGroup<'a> {
 
     /// The editor's creation type (`authoring::TYPES`) a New asset in this group starts as, or
     /// `""` where the editor creates no such asset.
-    pub(crate) fn creation_type(&self) -> &'static str {
+    pub fn creation_type(&self) -> &'static str {
         match *self {
             Self::Zoned { zone, .. } => match zone {
                 z if z == ZoneClass::Residential as u8 => "residential",
@@ -196,7 +204,7 @@ fn zone_label(zone: u8) -> &'static str {
 
 /// One level chip: a registered asset of a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct BrowserLevel<'a> {
+pub struct BrowserLevel<'a> {
     /// The building level; `0` for an asset that is not a building.
     pub level: u8,
     /// The qualified id `pack_id:asset_id`.
@@ -205,7 +213,7 @@ pub(crate) struct BrowserLevel<'a> {
 
 /// One browser row: a single asset, or the members of one `asset_set` in one pack and group.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct BrowserRow<'a> {
+pub struct BrowserRow<'a> {
     /// The lowest level's display name.
     pub label: &'a str,
     /// The upgrade family, when the row is one.
@@ -216,7 +224,7 @@ pub(crate) struct BrowserRow<'a> {
 
 /// One group heading and its rows, ordered by display name (ASCII case folded), then id.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct BrowserGroupRows<'a> {
+pub struct BrowserGroupRows<'a> {
     /// What the group holds.
     pub group: BrowserGroup<'a>,
     /// Assets in the group's rows (not rows).
@@ -227,7 +235,7 @@ pub(crate) struct BrowserGroupRows<'a> {
 
 /// One pack and its groups, packs ordered by id.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct BrowserPack<'a> {
+pub struct BrowserPack<'a> {
     /// The owning pack id.
     pub pack_id: &'a str,
     /// Assets in the pack's groups (not rows).
@@ -238,7 +246,7 @@ pub(crate) struct BrowserPack<'a> {
 
 /// A parsed browser search: whitespace-separated terms, each of which an asset must match.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct BrowserQuery {
+pub struct BrowserQuery {
     terms: Vec<Term>,
 }
 
@@ -252,7 +260,7 @@ enum Term {
 
 impl BrowserQuery {
     /// Parses a search; case is ignored and an empty search matches every asset.
-    pub(crate) fn parse(query: &str) -> Self {
+    pub fn parse(query: &str) -> Self {
         let lower = query.to_lowercase();
         let mut words = lower.split_whitespace().peekable();
         let mut terms = Vec::new();
@@ -277,7 +285,7 @@ impl BrowserQuery {
     }
 
     /// Whether the search has no terms, so every asset matches.
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.terms.is_empty()
     }
 
@@ -338,7 +346,7 @@ type Members<'a> = Vec<(BrowserLevel<'a>, &'a str)>;
 type Groups<'a> = BTreeMap<BrowserGroup<'a>, BTreeMap<RowKey<'a>, Members<'a>>>;
 
 /// Builds the browser's packs, groups and rows for the assets matching `query`.
-pub(crate) fn browser_packs<'a>(
+pub fn browser_packs<'a>(
     registry: &'a AssetRegistry,
     query: &BrowserQuery,
 ) -> Vec<BrowserPack<'a>> {
@@ -412,7 +420,7 @@ fn group_rows<'a>(
 /// gameplay (`services`, see [`executable_services`]), parking lots, placed industry, and each
 /// resource an executable extractor or field profile produces. Other explicit buildings, props, vehicles and
 /// characters have no such list.
-pub(crate) fn catalogue_groups<'a>(
+pub fn catalogue_groups<'a>(
     zoned: impl IntoIterator<Item = (ZoneClass, &'a str)>,
     services: impl IntoIterator<Item = &'a str>,
     extractor_resources: impl IntoIterator<Item = &'a str>,
@@ -434,7 +442,7 @@ pub(crate) fn catalogue_groups<'a>(
 /// The editor's service subtypes that some executable catalogue profile serves, by the editor's
 /// own profile test (`authoring::profile_matches`); a subtype without one has no gameplay.
 /// `O(S P)` for `S` subtypes and `P` catalogue profiles.
-pub(crate) fn executable_services<'a>(
+pub fn executable_services<'a>(
     catalog: &RuntimeEconomyCatalog,
 ) -> impl Iterator<Item = &'a str> {
     SERVICES
@@ -455,7 +463,7 @@ pub(crate) fn executable_services<'a>(
 
 /// The resources the catalogue's executable profiles of `kind` produce: an extractor or field
 /// asset authored for any other resource has no profile to run (`authoring::profile_matches`).
-pub(crate) fn profile_resources(
+pub fn profile_resources(
     catalog: &RuntimeEconomyCatalog,
     kind: EconomyProfileRuntimeKind,
 ) -> impl Iterator<Item = &str> {
@@ -469,7 +477,7 @@ pub(crate) fn profile_resources(
 
 /// The `catalogue` groups no registered asset of any pack is in, in group order. `O(N log G)`
 /// for `N` registered assets and `G` catalogue groups.
-pub(crate) fn missing_groups<'a>(
+pub fn missing_groups<'a>(
     registry: &AssetRegistry,
     mut catalogue: Vec<BrowserGroup<'a>>,
 ) -> Vec<BrowserGroup<'a>> {

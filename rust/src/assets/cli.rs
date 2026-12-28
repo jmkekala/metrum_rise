@@ -8,7 +8,7 @@
 //! nothing here runs in the game.
 
 mod check;
-pub(crate) mod document;
+pub mod document;
 mod door_steps;
 mod explain;
 mod foot_ways;
@@ -18,11 +18,11 @@ mod line_check;
 mod ops;
 mod pack_version;
 mod plan;
-pub(crate) mod plot;
+pub mod plot;
 mod plot_needs;
-pub(crate) mod raster;
-#[cfg(test)]
-pub(crate) mod fixtures;
+pub mod raster;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests;
 

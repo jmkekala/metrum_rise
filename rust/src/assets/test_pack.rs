@@ -26,7 +26,7 @@ macro_rules! frozen {
     ($($id:literal),* $(,)?) => {
         [$(($id, include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../godot/tests/mods/kuopio-test/assets/",
+            "/../../godot/tests/mods/kuopio-test/assets/",
             $id,
             "/asset.toml"
         )))),*]
@@ -67,12 +67,12 @@ const FROZEN: [(&str, &str); 27] = frozen!(
 // The test pack `kuopio-doors` (`PARCEL-13` round P13f): the frozen pack's models with facts,
 // drafted in the building's manifest contract of generated plots
 // (`assets/authoring/model_draft/doors_pack.rs`). Not frozen and in no city.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 macro_rules! doors {
     ($($id:literal),* $(,)?) => {
         [$(($id, include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../godot/tests/mods/kuopio-doors/assets/",
+            "/../../godot/tests/mods/kuopio-doors/assets/",
             $id,
             "/asset.toml"
         )))),*]
@@ -80,10 +80,10 @@ macro_rules! doors {
 }
 
 /// The doors pack's id.
-#[cfg(test)]
-pub(crate) const DOORS_PACK: &str = "kuopio-doors";
+#[cfg(any(test, feature = "test-support"))]
+pub const DOORS_PACK: &str = "kuopio-doors";
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 const DOORS: [(&str, &str); 20] = doors!(
     "building.commercial.barber_1",
     "building.commercial.clinic_1",
@@ -111,7 +111,7 @@ macro_rules! bundled {
     ($(($pack:literal, $id:literal)),* $(,)?) => {
         [$(($pack, $id, include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../godot/bootstrap/mods/",
+            "/../../godot/bootstrap/mods/",
             $pack,
             "/assets/",
             $id,
@@ -145,7 +145,7 @@ const BUNDLED: [(&str, &str, &str); 17] = bundled!(
 // `pack:asset\tpart\tmin x y z\tmax x y z` per part; `#` lines are comments.
 const BOUNDS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../godot/tests/lod0_bounds.txt"
+    "/../../godot/tests/lod0_bounds.txt"
 ));
 
 // The setback test versions (`_setback3`, `_setback5` of the machinery factory and rowhouse 1,
@@ -198,7 +198,7 @@ fn bounds() -> Result<Bounds, String> {
 
 /// The frozen (or bundled parking and vehicle) assets `ids`, qualified, in order, each part given
 /// its LOD0 bounds; `validate` checks each manifest first.
-pub(crate) fn test_pack_entries(ids: &[&str], validate: bool) -> Result<Vec<Entry>, String> {
+pub fn test_pack_entries(ids: &[&str], validate: bool) -> Result<Vec<Entry>, String> {
     let bounds = bounds()?;
     ids.iter()
         .map(|id| {
@@ -254,8 +254,8 @@ const TOWN: [&str; 18] = [
 const TOWN_LEFT_OUT: [&str; 1] = ["building.commercial.kiosk_1"];
 
 /// Every frozen asset, in the freeze's order, each part given its LOD0 bounds.
-#[cfg(test)]
-pub(crate) fn frozen_entries() -> Result<Vec<Entry>, String> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn frozen_entries() -> Result<Vec<Entry>, String> {
     let ids: Vec<String> = FROZEN.iter().map(|(asset, _)| format!("{TEST_PACK}:{asset}")).collect();
     test_pack_entries(&ids.iter().map(String::as_str).collect::<Vec<_>>(), true)
 }
@@ -264,14 +264,14 @@ pub(crate) fn frozen_entries() -> Result<Vec<Entry>, String> {
 /// assets but the kiosk, then the bundled parking lots and vehicles, each building part given its LOD0
 /// bounds as the game's import gives them. Embedded, so a copied binary builds the town without a
 /// checkout.
-pub(crate) fn town_entries() -> Result<Vec<Entry>, String> {
+pub fn town_entries() -> Result<Vec<Entry>, String> {
     town_stock(&TOWN_LEFT_OUT)
 }
 
 /// [`town_entries`] with the kiosk: `TOOLS-57` TP2's first town, whose 1 x 1 lots stand beside
 /// the larger ones (`ZONE-28`).
-#[cfg(test)]
-pub(crate) fn town_entries_with_kiosk() -> Result<Vec<Entry>, String> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn town_entries_with_kiosk() -> Result<Vec<Entry>, String> {
     town_stock(&[])
 }
 
@@ -287,12 +287,12 @@ fn town_stock(left_out: &[&str]) -> Result<Vec<Entry>, String> {
 }
 
 /// `metrum-game`'s `test`: the hillside kinds.
-pub(crate) fn hillside_entries() -> Result<Vec<Entry>, String> {
+pub fn hillside_entries() -> Result<Vec<Entry>, String> {
     test_pack_entries(&HILLSIDE_KINDS, false)
 }
 
 /// `metrum-game`'s `test:setback`: the setback test versions, then the 10 m setback kinds.
-pub(crate) fn hillside_setback_entries() -> Result<Vec<Entry>, String> {
+pub fn hillside_setback_entries() -> Result<Vec<Entry>, String> {
     let mut entries = mirrored_entries(SETBACK_VERSIONS, true)?;
     entries.extend(test_pack_entries(&HILLSIDE_SETBACK_KINDS, true)?);
     Ok(entries)
@@ -300,8 +300,8 @@ pub(crate) fn hillside_setback_entries() -> Result<Vec<Entry>, String> {
 
 /// The doors pack's assets (`kuopio-doors`, round P13f), validated, each part given the LOD0
 /// bounds of the frozen asset of the same id (the same model, `lod0_bounds.txt`).
-#[cfg(test)]
-pub(crate) fn doors_entries() -> Result<Vec<Entry>, String> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn doors_entries() -> Result<Vec<Entry>, String> {
     let bounds = bounds()?;
     DOORS
         .iter()
@@ -323,7 +323,7 @@ pub(crate) fn doors_entries() -> Result<Vec<Entry>, String> {
 /// with its part's LOD0 bounds read from its model, so the row-house recipe's tests in the game
 /// (`PARCEL-13` round P13r2) grow both row houses of the pack. One entrance for four dwellings
 /// (the old form).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn kuopio_rowhouse_2() -> Entry {
     let mut manifest: AssetManifest =
         toml::from_str(include_str!("test_pack/rowhouse_2.toml")).expect("the row house's manifest");
@@ -334,8 +334,8 @@ pub(crate) fn kuopio_rowhouse_2() -> Entry {
 }
 
 /// The frozen asset `asset` (unqualified), its parts' bounds set.
-#[cfg(test)]
-pub(crate) fn test_pack_manifest(asset: &str) -> AssetManifest {
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_pack_manifest(asset: &str) -> AssetManifest {
     let id = format!("{TEST_PACK}:{asset}");
     test_pack_entries(&[id.as_str()], false).unwrap().remove(0).1
 }
@@ -356,7 +356,7 @@ struct Kind {
 /// setback test versions' form and `metrum-game`'s mirror files) in its order: pack id, manifest
 /// with its parts' imported bounds from the mirror, and no folder. `validate` checks each
 /// manifest first.
-pub(crate) fn mirrored_entries(
+pub fn mirrored_entries(
     kinds: &str,
     validate: bool,
 ) -> Result<Vec<(String, AssetManifest, String)>, String> {
@@ -386,8 +386,8 @@ pub(crate) fn mirrored_entries(
 /// pack added beside them for a test (the frozen test pack) leaves the cities as they are. The
 /// registry takes them in pack id order, the order one shared folder gave, so registry indices
 /// are unchanged.
-pub(crate) fn city_pack_folders() -> impl Iterator<Item = String> {
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/tests/city_packs.txt"))
+pub fn city_pack_folders() -> impl Iterator<Item = String> {
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../godot/tests/city_packs.txt"))
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
@@ -402,7 +402,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     fn godot() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot")
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../godot")
     }
 
     fn hex(bytes: &[u8]) -> String {

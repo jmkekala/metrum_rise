@@ -25,14 +25,14 @@ pub const CURB_STEP_HEIGHT_M: f32 = 0.12;
 ///
 /// `level`: the road has no kerb step, a walkway or a gravel road ([`Edge::lies_level`],
 /// `ROAD-148`).
-pub(crate) fn ground_seat_m(level: bool) -> f32 {
+pub fn ground_seat_m(level: bool) -> f32 {
     if level { 0.0 } else { CURB_STEP_HEIGHT_M }
 }
 
 /// The widest roadbed half width a road can have (`ROAD-118` round JS4a): four lanes, a parking
 /// lane, half the widest (12 m) median and a sidewalk. The contact query pads an end's own half
 /// width by it, as the edge R-tree holds centreline bounds. A test holds the widest road to it.
-pub(crate) const MAX_ROADBED_HALF_WIDTH_M: f32 = 4.0 * config::LANE_WIDTH
+pub const MAX_ROADBED_HALF_WIDTH_M: f32 = 4.0 * config::LANE_WIDTH
     + crate::simulation::network::graph::PARKING_LANE_WIDTH_M
     + 6.0
     + crate::simulation::network::graph::SIDEWALK_WIDTH_MAX_M;
@@ -441,7 +441,7 @@ impl PocketNarrowing {
 }
 
 /// Returns the complete visible roadbed half-width, including curb or shoulder and sidewalk.
-pub(crate) fn visual_roadbed_half_width_m(edge: &Edge) -> f32 {
+pub fn visual_roadbed_half_width_m(edge: &Edge) -> f32 {
     RoadProfile::for_edge(edge).half_width_m()
 }
 
@@ -464,14 +464,14 @@ pub(crate) fn side_band_width_m(edge: &Edge, side: i8) -> f32 {
 /// The wider of `edge`'s two [`side_band_width_m`]s: the band a symmetric corridor about the
 /// carriageway reads (the parcel and water checks of an edit), so a road with one sidewalk is
 /// held to the sidewalk's width on both sides (`ROAD-107`, D4). `O(1)`.
-pub(crate) fn widest_side_band_width_m(edge: &Edge) -> f32 {
+pub fn widest_side_band_width_m(edge: &Edge) -> f32 {
     side_band_width_m(edge, 1).max(side_band_width_m(edge, -1))
 }
 
 /// Returns the visible roadbed half-width for one not-yet-committed road candidate with
 /// `median` (`ROAD-80`: the median widens the corridor every stroke check reads) and its road
 /// type's `attributes` (`ROAD-101`: a road without sidewalks has only its shoulders).
-pub(crate) fn preview_candidate_roadbed_half_width_m(
+pub fn preview_candidate_roadbed_half_width_m(
     prepared_points: &[Vector3],
     edge_class: EdgeClass,
     fwd_lanes: u8,

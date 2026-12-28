@@ -28,11 +28,11 @@ use std::thread::JoinHandle;
 
 use rayon::{ThreadPool, ThreadPoolBuildError, ThreadPoolBuilder};
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy, test_economy};
 
 /// A Rayon pool that joins its worker threads when dropped.
-pub(crate) struct JoinedPool {
+pub struct JoinedPool {
     // Field order is the shutdown order: dropping the pool tells its workers to finish their
     // queued and spawned work and exit, then `_workers` joins them.
     pool: ThreadPool,
@@ -52,7 +52,7 @@ impl Drop for Workers {
 
 impl JoinedPool {
     /// Builds `builder`'s pool on threads that this value joins, keeping its names and sizes.
-    pub(crate) fn build(builder: ThreadPoolBuilder) -> Result<Self, ThreadPoolBuildError> {
+    pub fn build(builder: ThreadPoolBuilder) -> Result<Self, ThreadPoolBuildError> {
         let mut workers = Workers(Vec::new());
         // If a spawn fails, Rayon has already told the started workers to exit and `workers`
         // joins them on the early return.
@@ -93,10 +93,12 @@ enum State {
     Stopped,
 }
 
-// Which of the extension's pools a worker belongs to.
+/// Which of the extension's pools a worker belongs to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Role {
+pub enum Role {
+    /// The pool the frame and the simulation step use.
     Shared,
+    /// The pool of the jobs that run beside them.
     Background,
 }
 
@@ -199,7 +201,7 @@ static BACKGROUND: SharedPool = SharedPool::new(Role::Background, || {
 // The pools of the tests on another economy catalog than the shipped one: a worker that starts
 // there stands on it, so the choice of a test thread reaches every worker its work can run on,
 // nested and stolen jobs included, and no other test's (`definitions::TestEconomy`).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 macro_rules! test_economy_pool {
     ($pool:ident, $role:ident, $economy:ident, $name:literal) => {
         static $pool: SharedPool = SharedPool::new(Role::$role, || {
@@ -212,42 +214,42 @@ macro_rules! test_economy_pool {
         });
     };
 }
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(FIXTURE_SHARED, Shared, Fixture, "metrum-fixture-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(FIXTURE_BACKGROUND, Background, Fixture, "metrum-fixture-bg-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(GATED_SHARED, Shared, GatedPersonalServices, "metrum-gated-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(GATED_BACKGROUND, Background, GatedPersonalServices, "metrum-gated-bg-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(LEISURE_SHARED, Shared, LeisureTown, "metrum-leisure-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(LEISURE_BACKGROUND, Background, LeisureTown, "metrum-leisure-bg-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(CHURCHYARD_SHARED, Shared, Churchyard, "metrum-churchyard-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(CHURCHYARD_BACKGROUND, Background, Churchyard, "metrum-churchyard-bg-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(MIXED_SHARED, Shared, MixedJobs, "metrum-mixed-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(MIXED_BACKGROUND, Background, MixedJobs, "metrum-mixed-bg-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(GOODS_SHARED, Shared, GoodsBarber, "metrum-goods-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(GOODS_BACKGROUND, Background, GoodsBarber, "metrum-goods-bg-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(SCHOOL_SHARED, Shared, SchoolTown, "metrum-school-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(SCHOOL_BACKGROUND, Background, SchoolTown, "metrum-school-bg-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(PLAIN_SHARED, Shared, PlainJobs, "metrum-plain-{}");
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(PLAIN_BACKGROUND, Background, PlainJobs, "metrum-plain-bg-{}");
 
 // The pool of `role` for the calling thread's work.
 fn pool(role: Role) -> &'static SharedPool {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     match (test_economy(), role) {
         (TestEconomy::Shipped, _) => {}
         (TestEconomy::Fixture, Role::Shared) => return &FIXTURE_SHARED,
@@ -277,21 +279,21 @@ fn pool(role: Role) -> &'static SharedPool {
 /// never block on work it did not start: a worker waiting in a join runs whatever it steals, so
 /// the work it would wait for, or a part of it, may lie lower on its own stack or on another
 /// blocked worker's ([`crate::simulation::core::pure_job`]). O(1).
-pub(crate) fn on_pool_worker() -> bool {
+pub fn on_pool_worker() -> bool {
     ROLE.get().is_some()
 }
 
 /// Runs `op` in the shared pool and returns its result, as Rayon runs work that a thread
 /// outside every pool submits to the global pool: the caller blocks and does not steal other
 /// work. Runs inline when the caller already is a Rayon worker, or after [`stop`].
-pub(crate) fn install<R: Send>(op: impl FnOnce() -> R + Send) -> R {
+pub fn install<R: Send>(op: impl FnOnce() -> R + Send) -> R {
     pool(Role::Shared).install(op)
 }
 
 /// Runs `op` in the background pool and returns its result: [`install`] for work that belongs
 /// there, a pure job its owner finishes. Runs inline when the caller already is a Rayon worker,
 /// or after [`stop`].
-pub(crate) fn install_background<R: Send>(op: impl FnOnce() -> R + Send) -> R {
+pub fn install_background<R: Send>(op: impl FnOnce() -> R + Send) -> R {
     pool(Role::Background).install(op)
 }
 
@@ -300,7 +302,7 @@ pub(crate) fn install_background<R: Send>(op: impl FnOnce() -> R + Send) -> R {
 /// pool ([`install`]) by `par_iter`. One function, two drivers, the same results: for short
 /// work a hand-over to sleeping workers costs more than it saves (`PARCEL-39` round PF4,
 /// `docs/parcels.md` 20.32). `O(n)` calls of `f`, as `par_iter` makes.
-pub(crate) fn map_short_on_caller<T: Sync, R: Send>(
+pub fn map_short_on_caller<T: Sync, R: Send>(
     items: &[T],
     work: usize,
     pool_from: usize,
@@ -316,8 +318,8 @@ pub(crate) fn map_short_on_caller<T: Sync, R: Send>(
 /// Queues `op` on the background pool without waiting for it, from any thread of the extension
 /// (a worker of a test's own pool queues it there); [`stop`] waits for it to finish.
 #[track_caller]
-pub(crate) fn spawn(op: impl FnOnce() + Send + 'static) {
-    #[cfg(test)]
+pub fn spawn(op: impl FnOnce() + Send + 'static) {
+    #[cfg(any(test, feature = "test-support"))]
     let op = spans::recorded(op, std::panic::Location::caller());
     pool(Role::Background).spawn(op);
 }
@@ -325,14 +327,14 @@ pub(crate) fn spawn(op: impl FnOnce() + Send + 'static) {
 /// Queues `op` on the shared pool without waiting for it: work whose owner joins it later in the
 /// same frame, off the frame's own thread meanwhile (the road tool's footprint hue, `ROAD-123`
 /// round HF2), so it must not wait behind the background pool's long jobs. [`stop`] waits for it.
-pub(crate) fn spawn_shared(op: impl FnOnce() + Send + 'static) {
+pub fn spawn_shared(op: impl FnOnce() + Send + 'static) {
     pool(Role::Shared).spawn(op);
 }
 
 /// When each spawned job ran, for benchmarks that place a frame's stall against the background
 /// work beside it (`TERRAIN-07-E` round 3). Off until a benchmark turns it on.
-#[cfg(test)]
-pub(crate) mod spans {
+#[cfg(any(test, feature = "test-support"))]
+pub mod spans {
     use std::panic::Location;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, PoisonError};
@@ -347,7 +349,7 @@ pub(crate) mod spans {
 
     /// Milliseconds from the first [`start`] (or call) in this process to `at`, so a benchmark
     /// prints its stages and the recorded jobs on one clock.
-    pub(crate) fn ms(at: Instant) -> f64 {
+    pub fn ms(at: Instant) -> f64 {
         let epoch = *EPOCH.get_or_init(Instant::now);
         at.saturating_duration_since(epoch).as_secs_f64() * 1000.0
     }
@@ -371,14 +373,14 @@ pub(crate) mod spans {
     }
 
     /// Records the jobs spawned from now on, dropping any recorded before.
-    pub(crate) fn start() {
+    pub fn start() {
         ms(Instant::now());
         SPANS.lock().unwrap_or_else(PoisonError::into_inner).clear();
         RECORDING.store(true, Ordering::Relaxed);
     }
 
     /// The jobs recorded so far that have ended, in end order.
-    pub(crate) fn take() -> Vec<Span> {
+    pub fn take() -> Vec<Span> {
         std::mem::take(&mut *SPANS.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
@@ -386,7 +388,7 @@ pub(crate) mod spans {
 /// Waits for the pools' work in flight, then joins their workers. Called once before the
 /// extension unloads, after the nodes that submit work have been freed. The shared pool goes
 /// first: its workers may still queue background work, and no background job enters it.
-pub(crate) fn stop() {
+pub fn stop() {
     SHARED.stop();
     BACKGROUND.stop();
 }
@@ -396,7 +398,7 @@ pub(crate) fn stop() {
 /// initialized.", which turns work started outside [`install`]/[`spawn`] into a panic at its
 /// call site instead of threads that keep running extension code after the library unloads.
 /// Returns false when the global pool already existed and so stays usable.
-pub(crate) fn disable_global_pool() -> bool {
+pub fn disable_global_pool() -> bool {
     let mut refused = false;
     let built = ThreadPoolBuilder::new()
         .num_threads(1)
@@ -411,7 +413,7 @@ pub(crate) fn disable_global_pool() -> bool {
     built.is_err() && refused
 }
 
-pub(crate) mod lane;
+pub mod lane;
 
 #[cfg(test)]
 mod entry_gate;

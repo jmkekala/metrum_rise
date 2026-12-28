@@ -4,7 +4,7 @@
 
 pub mod graded;
 mod patch_masks;
-pub(crate) mod rect_clip;
+pub mod rect_clip;
 
 use godot::prelude::Vector3;
 use std::collections::{HashMap, HashSet};
@@ -15,7 +15,7 @@ use crate::simulation::network::graph::RegionGraph;
 
 const DEFAULT_TERRAIN_CHUNK_CELLS: usize = 64;
 /// Texels of neighbouring terrain each render patch texture carries beyond its own samples.
-pub(crate) const TERRAIN_RENDER_PATCH_BORDER_TEXELS: usize = 4;
+pub const TERRAIN_RENDER_PATCH_BORDER_TEXELS: usize = 4;
 /// Metres per stored height unit in world definitions written before heights were metres
 /// (formats before 6). Their loader multiplies by it once, at load; nothing else uses it.
 pub(crate) const LEGACY_HEIGHT_UNIT_M: f32 = 20.0;
@@ -29,11 +29,11 @@ const HEIGHT_REVISION_REGION_M: f32 = RegionGraph::CHUNK_SIZE;
 const HEIGHT_REVISION_MARGIN_M: f32 = 96.0;
 
 /// Fine render step used by planned and committed road-clipped terrain patches.
-pub(crate) const ROAD_LOCKED_TERRAIN_RENDER_STEP_M: f32 = 2.0;
+pub const ROAD_LOCKED_TERRAIN_RENDER_STEP_M: f32 = 2.0;
 /// Span of the fixed world-aligned terrain CDT tile, the CDT, cache and ledger unit inside a
 /// render patch, in millimetres.
 /// Returns the deterministic margin used by bounded terrain grading queries.
-pub(crate) fn terrain_local_sample_margin_m(
+pub fn terrain_local_sample_margin_m(
     terrain: &TerrainSystem,
     render_step_m: f32,
 ) -> f32 {
@@ -47,7 +47,7 @@ pub(crate) fn terrain_local_sample_margin_m(
 /// A patch can be selected by the pad even when the road seam lies just beyond the unpadded
 /// grading margin. Clip-source queries must include the same pad or that selected patch can be
 /// misclassified as road-owned with no road sources.
-pub(crate) fn terrain_road_query_margin_m(
+pub fn terrain_road_query_margin_m(
     terrain: &TerrainSystem,
     render_step_m: f32,
     grading_margin_m: f32,
@@ -57,7 +57,7 @@ pub(crate) fn terrain_road_query_margin_m(
 
 /// One deterministic render-patch snapshot of visual terrain.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct TerrainPatchSnapshot {
+pub struct TerrainPatchSnapshot {
     /// Patch X index on the render-patch grid.
     pub patch_x: usize,
     /// Patch Z index on the render-patch grid.
@@ -88,7 +88,7 @@ pub(crate) struct TerrainPatchSnapshot {
 
 /// Centre of a render frame spanning `size_m` from `min_m`: the local origin of a terrain patch
 /// and of the road render chunk over it (`ROAD-68-D`, open question 23).
-pub(crate) fn render_frame_centre(min_m: f32, size_m: f32) -> f32 {
+pub fn render_frame_centre(min_m: f32, size_m: f32) -> f32 {
     min_m + size_m * 0.5
 }
 
@@ -260,7 +260,7 @@ impl TerrainSystem {
 
     /// An upper bound on every source height of the map, metres (`VEG-36`): the highest sample
     /// this system has held, so a lowered sample leaves it where it was. `O(1)`.
-    pub(crate) fn source_ceiling(&self) -> f32 {
+    pub fn source_ceiling(&self) -> f32 {
         self.source_ceiling
     }
 
@@ -281,18 +281,18 @@ impl TerrainSystem {
     }
 
     /// Returns the terrain sample spacing in metres.
-    pub(crate) fn cell_size_m(&self) -> f32 {
+    pub fn cell_size_m(&self) -> f32 {
         self.cell_size
     }
 
     /// Returns the current authoritative terrain revision for exact derived-cache validation.
-    pub(crate) fn source_generation(&self) -> u64 {
+    pub fn source_generation(&self) -> u64 {
         self.source_generation
     }
 
     /// Returns the latest source height change that can move a draped overlay owned by
     /// one world-zero-aligned 512 m chunk. O(1); unrelated edits elsewhere leave it unchanged.
-    pub(crate) fn height_revision_for_chunk(&self, chunk: (i32, i32)) -> u64 {
+    pub fn height_revision_for_chunk(&self, chunk: (i32, i32)) -> u64 {
         self.height_region_revisions
             .get(&chunk)
             .copied()
@@ -617,23 +617,23 @@ impl TerrainSystem {
 
     /// Writes one in-bounds source sample through [`Self::write_source`], so the source ceiling
     /// (`VEG-36`) holds. The caller registers the changed rectangle in bulk.
-    pub(crate) fn set_source_sample(&mut self, x: usize, z: usize, value: f32) {
+    pub fn set_source_sample(&mut self, x: usize, z: usize, value: f32) {
         self.write_source(x, z, value);
     }
 
     /// Registers a local batch of source edits without requesting a full terrain payload.
-    pub(crate) fn record_live_source_edit(&mut self, [x0, z0, x1, z1]: [usize; 4]) {
+    pub fn record_live_source_edit(&mut self, [x0, z0, x1, z1]: [usize; 4]) {
         self.source_generation = self.source_generation.wrapping_add(1);
         self.record_height_grid_rect(x0, x1, z0, z1);
     }
 
     /// Returns a dense row-major snapshot of the authoritative source terrain buffer (metres).
-    pub(crate) fn clone_source_dense(&self) -> Vec<f32> {
+    pub fn clone_source_dense(&self) -> Vec<f32> {
         self.source_data.clone_dense()
     }
 
     /// Replaces the authoritative source terrain buffer from a dense row-major snapshot.
-    pub(crate) fn replace_source_from_dense(&mut self, dense: &[f32]) -> Result<(), String> {
+    pub fn replace_source_from_dense(&mut self, dense: &[f32]) -> Result<(), String> {
         self.source_data.replace_from_dense(dense)?;
         // `O(samples)` on the pool, as the replacement itself is `O(samples)`.
         let highest = crate::thread_pools::install(|| {
@@ -648,21 +648,21 @@ impl TerrainSystem {
 
     /// The source terrain grid itself, for a reader that keeps a [`Self::source_snapshot`] and
     /// compares it with the live grid later. O(1).
-    pub(crate) fn source_grid(&self) -> &SparseChunkGrid<f32> {
+    pub fn source_grid(&self) -> &SparseChunkGrid<f32> {
         &self.source_data
     }
 
     /// The source terrain as a shared clone, for an undo record: `O(chunks)` pointer copies.
     /// The live grid's later writes copy only the chunks they touch (`Arc::make_mut` in
     /// `SparseChunkGrid::set`), so the record costs `O(edited chunks)` memory beyond the pointers.
-    pub(crate) fn source_snapshot(&self) -> SparseChunkGrid<f32> {
+    pub fn source_snapshot(&self) -> SparseChunkGrid<f32> {
         self.source_data.clone()
     }
 
     /// Puts back an undo record's [`Self::source_snapshot`], with the same generation bump and
     /// whole-grid height reset as a dense replacement. O(1) beyond dropping the replaced chunks.
     /// The record's samples were this system's, so the source ceiling already covers them.
-    pub(crate) fn replace_source_from_snapshot(
+    pub fn replace_source_from_snapshot(
         &mut self,
         snapshot: SparseChunkGrid<f32>,
     ) -> Result<(), String> {
@@ -676,7 +676,7 @@ impl TerrainSystem {
     }
 
     /// Returns the full terrain extent in metres.
-    pub(crate) fn world_size(&self) -> (f32, f32) {
+    pub fn world_size(&self) -> (f32, f32) {
         (
             (self.width.saturating_sub(1)) as f32 * self.cell_size,
             (self.height.saturating_sub(1)) as f32 * self.cell_size,
@@ -684,18 +684,18 @@ impl TerrainSystem {
     }
 
     /// Returns half-width and half-height in metres.
-    pub(crate) fn half_world_extents(&self) -> (f32, f32) {
+    pub fn half_world_extents(&self) -> (f32, f32) {
         let (world_w, world_h) = self.world_size();
         (world_w * 0.5, world_h * 0.5)
     }
 
     /// Returns the authored terrain-chunk span used for render-patch layout.
-    pub(crate) fn chunk_span_m(&self) -> f32 {
+    pub fn chunk_span_m(&self) -> f32 {
         self.chunk_span_m
     }
 
     /// Returns the number of render patches across the X axis.
-    pub(crate) fn render_patch_cols(&self) -> usize {
+    pub fn render_patch_cols(&self) -> usize {
         if self.width <= 1 {
             1
         } else {
@@ -704,17 +704,17 @@ impl TerrainSystem {
     }
 
     /// Returns the number of terrain intervals owned by one render patch.
-    pub(crate) fn render_patch_interval_cells(&self) -> usize {
+    pub fn render_patch_interval_cells(&self) -> usize {
         self.render_patch_interval_cells
     }
 
     /// Returns the world-space margin sampled around each render patch texture.
-    pub(crate) fn render_patch_border_margin_m(&self) -> f32 {
+    pub fn render_patch_border_margin_m(&self) -> f32 {
         TERRAIN_RENDER_PATCH_BORDER_TEXELS as f32 * self.cell_size
     }
 
     /// Returns the number of render patches across the Z axis.
-    pub(crate) fn render_patch_rows(&self) -> usize {
+    pub fn render_patch_rows(&self) -> usize {
         if self.height <= 1 {
             1
         } else {
@@ -723,24 +723,24 @@ impl TerrainSystem {
     }
 
     /// Returns the current set of dirty terrain render patches.
-    pub(crate) fn dirty_render_patches(&self) -> &HashSet<(usize, usize)> {
+    pub fn dirty_render_patches(&self) -> &HashSet<(usize, usize)> {
         &self.dirty_render_patches
     }
 
     /// Marks one render patch dirty if it exists on the terrain patch grid.
-    pub(crate) fn mark_render_patch_dirty(&mut self, patch_x: usize, patch_z: usize) {
+    pub fn mark_render_patch_dirty(&mut self, patch_x: usize, patch_z: usize) {
         if patch_x < self.render_patch_cols() && patch_z < self.render_patch_rows() {
             self.dirty_render_patches.insert((patch_x, patch_z));
         }
     }
 
     /// Acknowledges one render patch without disturbing dirtiness added to other patches.
-    pub(crate) fn clear_render_patch_dirty(&mut self, patch_x: usize, patch_z: usize) {
+    pub fn clear_render_patch_dirty(&mut self, patch_x: usize, patch_z: usize) {
         self.dirty_render_patches.remove(&(patch_x, patch_z));
     }
 
     /// Returns the render-patch keys whose sample bounds overlap the given world-space rectangle.
-    pub(crate) fn render_patch_keys_for_world_bounds(
+    pub fn render_patch_keys_for_world_bounds(
         &self,
         min_x: f32,
         min_z: f32,
@@ -754,7 +754,7 @@ impl TerrainSystem {
 
     /// Appends the render-patch keys whose sample bounds overlap the given world-space
     /// rectangle, in [`Self::render_patch_keys_for_world_bounds`]'s order. O(patches).
-    pub(crate) fn append_render_patch_keys_for_world_bounds(
+    pub fn append_render_patch_keys_for_world_bounds(
         &self,
         min_x: f32,
         min_z: f32,
@@ -781,7 +781,7 @@ impl TerrainSystem {
     }
 
     /// Returns the owned world-space rectangle for one terrain render patch.
-    pub(crate) fn render_patch_world_bounds(
+    pub fn render_patch_world_bounds(
         &self,
         patch_x: usize,
         patch_z: usize,
@@ -811,7 +811,7 @@ impl TerrainSystem {
     /// Marks the render patches overlapping a world-space rectangle dirty for a refresh of what
     /// they draw from the sites, recording no height change: no base sample moved, so the graded
     /// tiles' base revisions stay (`TERRAIN-78` round R2: a ramp that followed its road's edge).
-    pub(crate) fn mark_render_patches_unchanged_heights(
+    pub fn mark_render_patches_unchanged_heights(
         &mut self,
         min_x: f32,
         min_z: f32,
@@ -833,7 +833,7 @@ impl TerrainSystem {
     }
 
     /// Marks every terrain render patch dirty after a whole-world replacement.
-    pub(crate) fn mark_all_render_patches_dirty(&mut self) {
+    pub fn mark_all_render_patches_dirty(&mut self) {
         self.record_height_reset();
         for patch_z in 0..self.render_patch_rows() {
             for patch_x in 0..self.render_patch_cols() {
@@ -843,7 +843,7 @@ impl TerrainSystem {
     }
 
     /// Returns one source-terrain render patch with a neighboring-sample border ring.
-    pub(crate) fn source_patch_snapshot(
+    pub fn source_patch_snapshot(
         &self,
         patch_x: usize,
         patch_z: usize,
@@ -924,7 +924,7 @@ impl TerrainSystem {
     }
 
     /// Returns the terrain-border perimeter loop as world-space top positions.
-    pub(crate) fn border_loop_positions(&self) -> Vec<Vector3> {
+    pub fn border_loop_positions(&self) -> Vec<Vector3> {
         if self.width < 2 || self.height < 2 {
             return Vec::new();
         }
@@ -946,7 +946,7 @@ impl TerrainSystem {
     }
 
     /// Converts one world-space position to fractional terrain-grid coordinates.
-    pub(crate) fn world_to_grid_coords(&self, world_x: f32, world_z: f32) -> (f32, f32) {
+    pub fn world_to_grid_coords(&self, world_x: f32, world_z: f32) -> (f32, f32) {
         let (half_w, half_h) = self.half_world_extents();
         (
             (world_x + half_w) / self.cell_size,
@@ -955,7 +955,7 @@ impl TerrainSystem {
     }
 
     /// Converts one terrain sample index back to world-space coordinates.
-    pub(crate) fn grid_to_world_coords(&self, grid_x: usize, grid_z: usize) -> (f32, f32) {
+    pub fn grid_to_world_coords(&self, grid_x: usize, grid_z: usize) -> (f32, f32) {
         let (half_w, half_h) = self.half_world_extents();
         (
             grid_x as f32 * self.cell_size - half_w,
@@ -964,7 +964,7 @@ impl TerrainSystem {
     }
 
     /// Converts one world-space AABB to a clamped inclusive terrain-grid rectangle.
-    pub(crate) fn grid_rect_for_world_bounds(
+    pub fn grid_rect_for_world_bounds(
         &self,
         min_x: f32,
         min_z: f32,
@@ -1107,7 +1107,7 @@ impl TerrainSystem {
     /// by the same margin (`TERRAIN-28`). `None` when the brush can write no sample: a position
     /// or radius that is not finite, a radius not above zero, or a footprint wholly outside the
     /// world. Inside the world the rectangle is the footprint grown by the margin. O(1).
-    pub(crate) fn brush_world_bounds(
+    pub fn brush_world_bounds(
         &self,
         world_x: f32,
         world_z: f32,

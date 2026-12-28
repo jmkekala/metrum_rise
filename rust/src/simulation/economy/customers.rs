@@ -89,7 +89,7 @@ pub(crate) struct ConsumerBudgets {
     // for: the shopping that adult's wage will fund (`ECON-28`).
     unfunded_wageless_residents: f64,
     revalidation: revalidation::Revalidation,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     discard_receipt_estimate: bool,
 }
 
@@ -393,7 +393,7 @@ impl ConsumerBudgets {
         crate::utils::storage::resize_rows(&mut self.owners, owners, usize::MAX);
         // Warm-start estimate only. Every commit preflights reusable cells: census commits
         // grow exactly, and enclosing proofs grow between attempts and replay.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.discard_receipt_estimate {
             // Retained census claims stay intact; only spare cells are dropped.
             self.committed.shrink_to_fit();
@@ -852,7 +852,7 @@ impl ConsumerBudgets {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 crate::exact_hash_fields! {
     Category { resource, units_per_resident, home_class_min, budget_share }
     Funds { units, gross_spending }

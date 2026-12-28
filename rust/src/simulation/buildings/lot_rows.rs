@@ -142,24 +142,26 @@ pub(crate) fn gather_square<'a>(
 /// One chunk's published rows: its buildings' instance rows, one after another in building id
 /// order, each list shared with the store, and the store revision that last changed them.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct RowsChunk {
+pub struct RowsChunk {
+    /// Store revision that last changed the chunk.
     pub version: u64,
+    /// Instance rows of each building in the chunk, in building id order.
     pub buildings: Arc<[Arc<[f32]>]>,
 }
 
 impl RowsChunk {
     /// The floats of the chunk's rows. O(its buildings).
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.buildings.iter().map(|rows| rows.len()).sum()
     }
 
     /// Whether the chunk holds no rows (it lost its last building). O(1).
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.buildings.is_empty()
     }
 
     /// Copies the chunk's rows into `out`, which is [`Self::len`] floats long. O(rows).
-    pub(crate) fn copy_rows(&self, out: &mut [f32]) {
+    pub fn copy_rows(&self, out: &mut [f32]) {
         let mut start = 0;
         for rows in self.buildings.iter() {
             out[start..start + rows.len()].copy_from_slice(rows);
@@ -168,8 +170,8 @@ impl RowsChunk {
     }
 
     /// The chunk's rows, joined (tests).
-    #[cfg(test)]
-    pub(crate) fn rows(&self) -> Vec<f32> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn rows(&self) -> Vec<f32> {
         let mut out = vec![0.0; self.len()];
         self.copy_rows(&mut out);
         out
@@ -179,13 +181,15 @@ impl RowsChunk {
 /// A store's half of a render snapshot: every chunk that ever held rows (an empty one was
 /// cleared at `version`) and the newest revision. Cloning copies one `Arc`.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct RowsPublication {
+pub struct RowsPublication {
+    /// The newest revision of any chunk.
     pub revision: u64,
+    /// The chunks by their coordinate.
     pub chunks: Arc<BTreeMap<(i32, i32), RowsChunk>>,
 }
 
 /// One building's rebuilt rows: its id, its chunk (none without rows) and the rows.
-pub(crate) type BuiltRows = (u64, Option<(i32, i32)>, Vec<f32>);
+pub type BuiltRows = (u64, Option<(i32, i32)>, Vec<f32>);
 
 // A building's chunk and rows, shared with the chunks published since.
 type BuildingRows = ((i32, i32), Arc<[f32]>);
@@ -193,7 +197,7 @@ type BuildingRows = ((i32, i32), Arc<[f32]>);
 /// The per-building row store: the buildings to rebuild, each building's chunk and rows, each
 /// chunk's buildings, and the published rows.
 #[derive(Debug, Default)]
-pub(crate) struct LotRows {
+pub struct LotRows {
     dirty: BTreeSet<u64>,
     // Every building was marked at once (a load, a ground reset): the next snapshot rebuilds all.
     full: bool,
@@ -205,33 +209,33 @@ pub(crate) struct LotRows {
 
 impl LotRows {
     /// Notes that `building`'s rows must be rebuilt. O(log marked).
-    pub(crate) fn mark(&mut self, building: u64) {
+    pub fn mark(&mut self, building: u64) {
         self.dirty.insert(building);
     }
 
     /// Marks every building with rows and every one of `others`, rebuilt at the next snapshot
     /// at once: a load, a ground reset. O(buildings log buildings).
-    pub(crate) fn mark_all(&mut self, others: impl IntoIterator<Item = u64>) {
+    pub fn mark_all(&mut self, others: impl IntoIterator<Item = u64>) {
         self.full = true;
         self.dirty.extend(self.buildings.keys().copied());
         self.dirty.extend(others);
     }
 
     /// Whether any building waits to be rebuilt. O(1).
-    pub(crate) fn has_dirty(&self) -> bool {
+    pub fn has_dirty(&self) -> bool {
         !self.dirty.is_empty()
     }
 
     /// The marked buildings, in id order (tests). O(marked).
-    #[cfg(test)]
-    pub(crate) fn marked(&self) -> Vec<u64> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn marked(&self) -> Vec<u64> {
         self.dirty.iter().copied().collect()
     }
 
     /// The next marked buildings, in id order, while their `weight`s sum below `budget` (one
     /// building at least), or every one after [`Self::mark_all`]; the store forgets them.
     /// O(taken x (log marked + their weight)).
-    pub(crate) fn take(&mut self, budget: usize, mut weight: impl FnMut(u64) -> usize) -> Vec<u64> {
+    pub fn take(&mut self, budget: usize, mut weight: impl FnMut(u64) -> usize) -> Vec<u64> {
         if std::mem::take(&mut self.full) {
             return std::mem::take(&mut self.dirty).into_iter().collect();
         }
@@ -250,7 +254,7 @@ impl LotRows {
     /// buildings' rows in id order, under one new revision; nothing changing moves nothing.
     /// O(rebuilt rows + the changed chunks' buildings), plus one copy of the chunk map while a
     /// snapshot holds it: a chunk's rows are shared, never copied.
-    pub(crate) fn install(&mut self, built: Vec<BuiltRows>) {
+    pub fn install(&mut self, built: Vec<BuiltRows>) {
         let mut changed = BTreeSet::new();
         for (building, chunk, rows) in built {
             let same = |(old, old_rows): &BuildingRows| {
@@ -313,7 +317,7 @@ impl LotRows {
     }
 
     /// The store's half of a snapshot. O(1).
-    pub(crate) fn publication(&self) -> RowsPublication {
+    pub fn publication(&self) -> RowsPublication {
         self.published.clone()
     }
 }

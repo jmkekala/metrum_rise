@@ -205,7 +205,7 @@ impl IndustryInputs {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl IndustryInputs {
     // A factory of the given inputs, for tests by coordinates; front `+Z`. `doors` are the
     // loading doors on the front, left and right faces.
@@ -225,6 +225,7 @@ impl IndustryInputs {
     }
 
     // The same factory with its loading doors' check left to the caller.
+    #[cfg(test)]
     pub(super) fn unchecked(
         box_lo: [i64; 2],
         box_hi: [i64; 2],

@@ -29,11 +29,11 @@ const SEARCH_M: [f32; 2] = [512.0, 65_536.0];
 
 /// One straight road in plan, world metres, from the road it leaves to its free end.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Spur {
+pub struct Spur {
     /// The point on the road it joins.
-    pub(crate) from: Vector2,
+    pub from: Vector2,
     /// Its free end.
-    pub(crate) to: Vector2,
+    pub to: Vector2,
 }
 
 impl Spur {
@@ -61,7 +61,7 @@ impl ForestGround<'_> {
     /// order they are laid; empty where all are, `None` where the map has no road to start from or
     /// [`MAX_SPURS`] are not enough. `O(K (log edges + edges near each) + MAX_SPURS K)` for the `K`
     /// compartments out of reach, over the Rayon pool.
-    pub(crate) fn spurs(&self, footprint: &PolygonFootprint) -> Option<Vec<Spur>> {
+    pub fn spurs(&self, footprint: &PolygonFootprint) -> Option<Vec<Spur>> {
         let in_row = |row| -> Vec<Option<Far>> {
             centres(footprint, COMPARTMENT_M, row)
                 .filter(|&at| !self.road_in_reach(at) && self.holds_forest(footprint, at))

@@ -15,15 +15,18 @@ pub(crate) const NEAR_SLOTS: u64 = 24 * 60 * 16;
 
 /// One scheduled event with its due slot and insertion sequence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct TimedEvent<E> {
-    pub(crate) slot: u64,
-    pub(crate) seq: u64,
-    pub(crate) event: E,
+pub struct TimedEvent<E> {
+    /// The slot it fires in.
+    pub slot: u64,
+    /// Its place among the events of one slot: lower fires first.
+    pub seq: u64,
+    /// What happens.
+    pub event: E,
 }
 
 /// Events due at absolute slots at or after [`TimingWheel::next_slot`].
 #[derive(Clone, Debug)]
-pub(crate) struct TimingWheel<E> {
+pub struct TimingWheel<E> {
     // `ring[slot % NEAR_SLOTS]` holds events for slots in `next_slot..next_slot + NEAR_SLOTS`.
     ring: Vec<Vec<TimedEvent<E>>>,
     far: BTreeMap<u64, Vec<TimedEvent<E>>>,
@@ -35,7 +38,7 @@ pub(crate) struct TimingWheel<E> {
 
 impl<E: Copy> TimingWheel<E> {
     /// An empty wheel whose first poppable slot is `next_slot`.
-    pub(crate) fn new(next_slot: u64) -> Self {
+    pub fn new(next_slot: u64) -> Self {
         Self {
             ring: (0..NEAR_SLOTS).map(|_| Vec::new()).collect(),
             far: BTreeMap::new(),
@@ -46,23 +49,24 @@ impl<E: Copy> TimingWheel<E> {
     }
 
     /// Scheduled events not yet popped.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.len
     }
 
     /// First slot [`Self::pop_slot`] has not yet emptied.
-    pub(crate) fn next_slot(&self) -> u64 {
+    pub fn next_slot(&self) -> u64 {
         self.next_slot
     }
 
     /// Next insertion sequence number, saved with the wheel.
-    pub(crate) fn next_seq(&self) -> u64 {
+    pub fn next_seq(&self) -> u64 {
         self.next_seq
     }
 
     /// Schedules `event` at `slot`; a slot already popped fires at the next popped slot.
-    pub(crate) fn schedule(&mut self, slot: u64, event: E) {
+    pub fn schedule(&mut self, slot: u64, event: E) {
         let seq = self.next_seq;
         self.next_seq += 1;
         self.insert(TimedEvent {
@@ -83,7 +87,7 @@ impl<E: Copy> TimingWheel<E> {
 
     /// Moves every event due at `slot` into `out` in insertion order and advances past it.
     /// Slots must be popped in ascending order; skipped slots are popped first.
-    pub(crate) fn pop_slot(&mut self, slot: u64, out: &mut Vec<TimedEvent<E>>) {
+    pub fn pop_slot(&mut self, slot: u64, out: &mut Vec<TimedEvent<E>>) {
         while self.next_slot <= slot {
             let current = self.next_slot;
             let bucket = &mut self.ring[(current % NEAR_SLOTS) as usize];
@@ -99,7 +103,7 @@ impl<E: Copy> TimingWheel<E> {
     }
 
     /// Every pending event in firing order, for saving and inspection. O(N + near ring).
-    pub(crate) fn pending(&self) -> Vec<TimedEvent<E>> {
+    pub fn pending(&self) -> Vec<TimedEvent<E>> {
         let mut events = Vec::with_capacity(self.len);
         for offset in 0..NEAR_SLOTS {
             let slot = self.next_slot + offset;
@@ -112,7 +116,7 @@ impl<E: Copy> TimingWheel<E> {
     }
 
     /// Rebuilds a saved wheel; `events` must be in firing order with sequences below `next_seq`.
-    pub(crate) fn restore(
+    pub fn restore(
         next_slot: u64,
         next_seq: u64,
         events: impl IntoIterator<Item = TimedEvent<E>>,
@@ -138,7 +142,7 @@ impl<E: Copy> TimingWheel<E> {
 
     /// Keeps only the events `keep` accepts, in firing order. O(N + near ring); for rare
     /// wholesale changes such as undo, never per slot.
-    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&E) -> bool) {
+    pub fn retain(&mut self, mut keep: impl FnMut(&E) -> bool) {
         let mut removed = 0;
         for bucket in self.ring.iter_mut().chain(self.far.values_mut()) {
             let before = bucket.len();
@@ -159,7 +163,7 @@ impl<E: Copy> TimingWheel<E> {
     }
 
     /// Restarts an empty wheel at `next_slot`, for a world that is replaced wholesale.
-    pub(crate) fn reset(&mut self, next_slot: u64) {
+    pub fn reset(&mut self, next_slot: u64) {
         self.clear();
         self.next_slot = next_slot;
         self.next_seq = 0;

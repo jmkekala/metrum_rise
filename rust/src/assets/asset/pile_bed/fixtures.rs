@@ -23,7 +23,7 @@ pub(crate) fn pile(min: [f32; 2], max: [f32; 2]) -> PileBed {
 
 /// Registers `manifest` in `pack` with the two test stacks and a pile bed of `cells` cells
 /// along its front, a metre behind it, its lot widened to hold them.
-pub(crate) fn register_landing(
+pub fn register_landing(
     registry: &mut crate::assets::AssetRegistry,
     pack: &str,
     mut manifest: AssetManifest,

@@ -22,14 +22,14 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 /// The three profiles the box split serves.
-pub(crate) const BOX_PROFILES: [(&str, Profile); 3] = [
+pub const BOX_PROFILES: [(&str, Profile); 3] = [
     ("city", Profile::CITY),
     ("industry", RECORDED_INDUSTRY),
     ("shops", Profile::SHOPS),
 ];
 
 // The twelve layouts both methods are run on, each with its blocks.
-pub(crate) fn split_layouts() -> Vec<(&'static str, RoadBlocks)> {
+pub fn split_layouts() -> Vec<(&'static str, RoadBlocks)> {
     let (deep, deep_roads) = square_block(400.0);
     let mut layouts: Vec<(&str, RoadBlocks)> = vec![
         ("four streets", crate::simulation::parcels::blocks::tests::closed_fixtures::four_streets().blocks()),
@@ -352,7 +352,7 @@ fn timed(threads: usize, run: impl Fn() -> RoadBlocks + Sync) -> (Duration, Road
 // `PARCEL06_SPLIT` line, one `PARCEL06_SPLIT_FAULT` line per block with a fault, one
 // `PARCEL06_SPLIT_EMPTY` line per block that gave no parcel and one `PARCEL06_SPLIT_DEFECT`
 // line per defect; returns the count of faults.
-pub(crate) fn record(name: &str, run: impl Fn() -> RoadBlocks + Sync) -> usize {
+pub fn record(name: &str, run: impl Fn() -> RoadBlocks + Sync) -> usize {
     let (one, blocks) = timed(1, &run);
     let (eight, again) = timed(8, &run);
     assert_eq!(blocks, again, "the thread count changes nothing");

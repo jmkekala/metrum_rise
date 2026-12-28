@@ -16,8 +16,8 @@
 //! editing a type changes only the roads drawn after it. Engine-free: the Godot API resolves the
 //! file path and converts the parts (`nodes::simulation_node::network_api::road_types`).
 
-pub(crate) mod cost;
-pub(crate) mod library;
+pub mod cost;
+pub mod library;
 #[cfg(test)]
 mod tests;
 
@@ -158,7 +158,7 @@ pub const FOOTPATH_MAX_WIDTH_M: f32 = 5.0;
 pub const FOOTPATH_WIDTH_STEP_M: f32 = 0.5;
 
 /// Validates an authored walkway width in metres. Existing edge records store their own width.
-pub(crate) fn validate_footpath_width(width_m: f32) -> Result<(), &'static str> {
+pub fn validate_footpath_width(width_m: f32) -> Result<(), &'static str> {
     if (FOOTPATH_MIN_WIDTH_M..=FOOTPATH_MAX_WIDTH_M).contains(&width_m)
         && width_m % FOOTPATH_WIDTH_STEP_M == 0.0
     {
@@ -614,7 +614,7 @@ impl RoadAttributes {
     }
 
     /// These attributes with their authored sidewalk widths in the forward frame. O(1).
-    pub(crate) fn with_sidewalk_widths(self, widths: SidewalkWidths) -> Self {
+    pub fn with_sidewalk_widths(self, widths: SidewalkWidths) -> Self {
         Self {
             sidewalk_widths: widths.for_sides(self.sidewalks),
             ..self
@@ -624,7 +624,7 @@ impl RoadAttributes {
     /// These attributes with cycling on `sides` (`ROAD-153`): a car road's sidewalks, or the
     /// side of a walkway its cycling half lies on. Set after the widths; not checked here
     /// ([`SidewalkWidths::validate_cycling`]). O(1).
-    pub(crate) fn with_cycling(self, sides: SidewalkSides) -> Self {
+    pub fn with_cycling(self, sides: SidewalkSides) -> Self {
         Self {
             sidewalk_widths: self.sidewalk_widths.with_cycling(sides),
             ..self
@@ -632,7 +632,7 @@ impl RoadAttributes {
     }
 
     /// The width this section stores on an edge: the footpath or the full carriageway.
-    pub(crate) fn carriageway_width_m(
+    pub fn carriageway_width_m(
         self,
         fwd: u8,
         bkw: u8,
@@ -878,7 +878,8 @@ pub struct RoadTypeRefusal {
 }
 
 impl RoadTypeRefusal {
-    pub(crate) fn new(reason: &'static str, detail: impl Into<String>) -> Self {
+    /// A refusal with its stable key and a detail for the log.
+    pub fn new(reason: &'static str, detail: impl Into<String>) -> Self {
         Self {
             reason,
             detail: detail.into(),
@@ -923,7 +924,8 @@ pub struct RoadType {
 }
 
 impl RoadType {
-    pub(crate) fn from_builtin(builtin: &BuiltinRoadType) -> Self {
+    /// The road type a shipped definition stands for.
+    pub fn from_builtin(builtin: &BuiltinRoadType) -> Self {
         Self {
             id: builtin.id.to_string(),
             name: builtin.name.to_string(),

@@ -89,7 +89,7 @@ impl TransitNetwork {
     /// customizes here (the launching frame reaches the adoption slot, or no frame runs).
     /// O(edges + lanes) for the snapshot and O(1) to start; nothing for a hierarchy without a
     /// car metric.
-    pub(crate) fn launch_congestion(
+    pub fn launch_congestion(
         &mut self,
         graph: &RegionGraph,
         adopt_slot: u64,
@@ -122,7 +122,7 @@ impl TransitNetwork {
     /// finished here, so the frame's caller waits for it outside the pools first
     /// ([`Self::congestion_adoption_completion`]). A result customized on a hierarchy a rebuild
     /// replaced is dropped.
-    pub(crate) fn adopt_congestion(&mut self, slot: u64) {
+    pub fn adopt_congestion(&mut self, slot: u64) {
         if !matches!(&self.congestion.pending, Some(launched) if launched.adopt_slot == slot) {
             return;
         }
@@ -139,7 +139,7 @@ impl TransitNetwork {
     /// The pending customization's completion when its adoption slot is at most
     /// `through_slot` and it may not have finished: the frame's caller waits for it before
     /// entering the pools. O(1).
-    pub(crate) fn congestion_adoption_completion(
+    pub fn congestion_adoption_completion(
         &self,
         through_slot: u64,
     ) -> Option<JobCompletion> {
@@ -155,7 +155,7 @@ impl TransitNetwork {
 
     /// The pending customization's weights and adoption slot (save); none for one customized
     /// on a hierarchy a rebuild has replaced, which its adoption would drop. O(1).
-    pub(crate) fn pending_congestion(&self) -> Option<(&[f32], u64)> {
+    pub fn pending_congestion(&self) -> Option<(&[f32], u64)> {
         let launched = self.congestion.pending.as_ref()?;
         (launched.build_generation == self.cch_graph.build_generation)
             .then_some((&self.congestion.snapshot[..], launched.adopt_slot))
@@ -190,7 +190,7 @@ impl TransitNetwork {
     /// roads' new lanes read 0. A frame calls it after its routing rebuild, so the game routes
     /// the same way whichever thread or moment installed the rebuild. O(1) when the hierarchy
     /// has one; otherwise O(edges + lanes) plus one customize, synchronously.
-    pub(crate) fn refresh_congestion(&mut self, graph: &RegionGraph) {
+    pub fn refresh_congestion(&mut self, graph: &RegionGraph) {
         if self.cch_graph.congestion_weights().is_some()
             || self.cch_graph.congestion_customizer().is_none()
         {

@@ -47,13 +47,13 @@ pub(crate) const UNSERVED_NOBODY_FREE: usize = 5;
 
 /// What a household keeps of its food aid. Saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct HouseholdFoodAid {
+pub struct HouseholdFoodAid {
     /// The church its shopper goes to for the basket reserved at its grocery, or `usize::MAX`.
-    pub(crate) church: usize,
+    pub church: usize,
     /// The day it was last served.
-    pub(crate) last_day: Option<u32>,
+    pub last_day: Option<u32>,
     /// Whether that shopper stands in the church's line. Saved with the line.
-    pub(crate) in_line: bool,
+    pub in_line: bool,
 }
 
 impl Default for HouseholdFoodAid {
@@ -65,7 +65,7 @@ impl Default for HouseholdFoodAid {
 impl Household {
     /// Where its shopper is bound on the way out: the church of its food aid, else the store of
     /// its purchase.
-    pub(crate) fn shopping_goal(&self) -> usize {
+    pub fn shopping_goal(&self) -> usize {
         if self.food_aid.church == usize::MAX {
             self.reserved_store_building_id
         } else {
@@ -96,16 +96,16 @@ impl Household {
 
 /// The city's terms for the restocks of one slot.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RestockTerms {
+pub struct RestockTerms {
     /// VAT on what a household buys.
-    pub(crate) household_vat_rate: f32,
+    pub household_vat_rate: f32,
     /// Days of food a visit to the food aid gives; 0 closes it.
-    pub(crate) food_aid_days: u32,
+    pub food_aid_days: u32,
     /// Whether the treasury holds any money to pay a basket.
-    pub(crate) funded: bool,
+    pub funded: bool,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl From<f32> for RestockTerms {
     // Purchases at a VAT rate in a city without food aid.
     fn from(household_vat_rate: f32) -> Self {

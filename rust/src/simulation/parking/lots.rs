@@ -25,7 +25,7 @@ use godot::prelude::Vector2;
 /// A building's lot as its anchors prove it (`PARK-19`): the car bays, the docks and the
 /// reasons each rejected anchor gives.
 #[derive(Default)]
-pub(crate) struct LotProof {
+pub struct LotProof {
     /// One place per valid parking anchor, by anchor index.
     pub bays: Vec<(u32, Bay)>,
     /// One reason per rejected parking anchor, or the lot's one reason.
@@ -55,7 +55,7 @@ pub(crate) fn obeys_junction_rule(site: &Site<'_>, driveway: &Anchor) -> bool {
 }
 
 /// [`lot_proof`]'s car half, for the callers that read no dock. Same bound.
-pub(crate) fn lot_bays(
+pub fn lot_bays(
     allocator: &BuildingAllocator,
     index: usize,
     graph: &RegionGraph,
@@ -67,13 +67,13 @@ pub(crate) fn lot_bays(
 
 /// Whether `anchors` hold a freight Driveway and a loading bay a truck may stop at: the assets
 /// whose lots `lot_proof` proves docks for. O(anchors).
-pub(crate) fn has_freight_anchors(anchors: &[Anchor]) -> bool {
+pub fn has_freight_anchors(anchors: &[Anchor]) -> bool {
     anchors.iter().any(is_freight_driveway) && anchors.iter().any(is_dock_anchor)
 }
 
 /// How many loading bays of `anchors` a truck may stop at: the docks a building of the asset
 /// could publish, as the inspector counts them. O(anchors).
-pub(crate) fn dock_anchor_count(anchors: &[Anchor]) -> usize {
+pub fn dock_anchor_count(anchors: &[Anchor]) -> usize {
     anchors.iter().filter(|a| is_dock_anchor(a)).count()
 }
 
@@ -96,7 +96,7 @@ fn is_dock_anchor(anchor: &Anchor) -> bool {
 /// publish no bay. Loading bays are validated only when the asset has a freight Driveway, so
 /// an asset without one costs what it did before docks. No work depends on the city's total
 /// building count.
-pub(crate) fn lot_proof(
+pub fn lot_proof(
     allocator: &BuildingAllocator,
     index: usize,
     graph: &RegionGraph,

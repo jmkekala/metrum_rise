@@ -26,7 +26,7 @@ use std::collections::HashMap;
 
 mod player;
 
-pub(crate) use player::LeftBecause;
+pub use player::LeftBecause;
 
 /// Days a grave is taken: one buried on day `d` is free again from the start of day `d` + 25.
 pub(crate) const GRAVE_REST_DAYS: usize = 25;
@@ -36,26 +36,26 @@ pub(crate) const CEMETERY_SERVICE_CLASS: &str = "cemetery";
 
 /// A body to be fetched from its home to the cemetery that holds its grave.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Fetch {
+pub struct Fetch {
     /// The building the resident lived in.
-    pub(crate) home: Handle<Building>,
+    pub home: Handle<Building>,
     /// The day of the death.
-    pub(crate) death_day: u32,
+    pub death_day: u32,
     /// The hearse out for it, or none while it waits.
-    pub(crate) hearse: AgentHandle,
+    pub hearse: AgentHandle,
     /// The loading bay that hearse belongs to, by the asset's anchor; 0 while the fetch waits.
-    pub(crate) bay: u32,
+    pub bay: u32,
 }
 
 /// One cemetery's graves and fetches.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Yard {
+pub struct Yard {
     /// The cemetery's building index.
-    pub(crate) building: usize,
+    pub building: usize,
     // Its handle, none until [`Graveyards::refresh`].
     handle: Handle<Building>,
     /// Graves taken, by the day of the burial modulo [`GRAVE_REST_DAYS`]. Saved.
-    pub(crate) ring: [u16; GRAVE_REST_DAYS],
+    pub ring: [u16; GRAVE_REST_DAYS],
     // The open fetches in the order of the deaths, so those with a hearse out come first: the
     // oldest waiting is sent next. Each has its grave in the ring, so there are never more than
     // the graves, which they have room for. Saved.
@@ -82,18 +82,18 @@ impl Yard {
     }
 
     /// The open fetches, oldest death first; those with a hearse out come first.
-    #[cfg(test)]
-    pub(crate) fn fetches(&self) -> &[Fetch] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fetches(&self) -> &[Fetch] {
         &self.fetches
     }
 
     /// Bodies not in their graves yet, of the graves taken. O(1).
-    pub(crate) fn open_fetches(&self) -> usize {
+    pub fn open_fetches(&self) -> usize {
         self.fetches.len() + usize::from(self.carried.is_some())
     }
 
     /// Whether the hearse of the loading bay `bay` is at home. O(hearses out).
-    pub(crate) fn hearse_at_home(&self, bay: u32) -> bool {
+    pub fn hearse_at_home(&self, bay: u32) -> bool {
         !self.out().any(|fetch| fetch.bay == bay)
     }
 
@@ -103,27 +103,27 @@ impl Yard {
     }
 
     /// Graves taken now. O(1).
-    pub(crate) fn used(&self) -> u32 {
+    pub fn used(&self) -> u32 {
         self.used
     }
 
     /// Hearses on the road. O(hearses out).
-    pub(crate) fn hearses_out(&self) -> usize {
+    pub fn hearses_out(&self) -> usize {
         self.out().count()
     }
 
     /// Of those who died the day before `day`, today, the ones who have a grave here. O(1).
-    pub(crate) fn buried_yesterday(&self, day: u32) -> u32 {
+    pub fn buried_yesterday(&self, day: u32) -> u32 {
         u32::from(self.ring[(day as usize + GRAVE_REST_DAYS - 1) % GRAVE_REST_DAYS])
     }
 
     /// Graves whose 25 days end as the day after `day`, today, starts. O(1).
-    pub(crate) fn free_tomorrow(&self, day: u32) -> u32 {
+    pub fn free_tomorrow(&self, day: u32) -> u32 {
         u32::from(self.ring[(day as usize + 1) % GRAVE_REST_DAYS])
     }
 
     /// Graves the yard holds. O(1).
-    pub(crate) fn graves(&self) -> u32 {
+    pub fn graves(&self) -> u32 {
         self.graves
     }
 
@@ -226,16 +226,16 @@ fn remove_hearse(hearse: AgentHandle, agents: &mut AgentSystem) {
 
 /// Every cemetery's graves and the deaths that found none.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Graveyards {
+pub struct Graveyards {
     // One a placed cemetery, in building index order.
     yards: Vec<Yard>,
     /// Deaths buried outside the city because no yard had a free grave, today and yesterday.
     /// Saved.
-    pub(crate) outside_full: [u32; 2],
+    pub outside_full: [u32; 2],
     /// Deaths buried outside the city because no hearse brought the body in time or could reach
     /// the home, or because the home or the cemetery was removed first, today and yesterday.
     /// Saved.
-    pub(crate) outside_not_fetched: [u32; 2],
+    pub outside_not_fetched: [u32; 2],
     // The cemeteries whose graves shown or hearses at home may have changed since the last
     // snapshot; never saved.
     changed: Vec<Handle<Building>>,
@@ -265,17 +265,17 @@ impl Graveyards {
 
     /// Notes the building `cemetery` as changed: its grave rows or its docks were made anew.
     /// O(marked).
-    pub(crate) fn mark(&mut self, cemetery: Handle<Building>) {
+    pub fn mark(&mut self, cemetery: Handle<Building>) {
         mark(&mut self.changed, cemetery);
     }
 
     /// A cemetery that changed since it was last taken, or none. O(1).
-    pub(crate) fn take_changed(&mut self) -> Option<Handle<Building>> {
+    pub fn take_changed(&mut self) -> Option<Handle<Building>> {
         self.changed.pop()
     }
 
     /// The yard of `building`, or none. O(log yards).
-    pub(crate) fn yard(&self, building: usize) -> Option<&Yard> {
+    pub fn yard(&self, building: usize) -> Option<&Yard> {
         let at = self.yards.binary_search_by_key(&building, |yard| yard.building).ok()?;
         Some(&self.yards[at])
     }
@@ -283,7 +283,7 @@ impl Graveyards {
     /// The docks of `building` were published anew: if it is a cemetery, its hearses at home stand
     /// in the new ones and those on their way back are named theirs. O(log yards + hearses out ×
     /// bays).
-    pub(crate) fn docks_published(
+    pub fn docks_published(
         &mut self,
         building: usize,
         agents: &mut AgentSystem,
@@ -298,13 +298,13 @@ impl Graveyards {
 
     /// The loading bay the hearse `hearse` of the cemetery `building` belongs to, by its anchor.
     /// O(log yards + hearses of the yard).
-    pub(crate) fn bay_of(&self, building: usize, hearse: AgentHandle) -> Option<u32> {
+    pub fn bay_of(&self, building: usize, hearse: AgentHandle) -> Option<u32> {
         self.yard(building)?.out().find(|fetch| fetch.hearse == hearse).map(|fetch| fetch.bay)
     }
 
     /// Of those who died the day before `day`, today, the ones who have a grave in the city.
     /// O(yards).
-    pub(crate) fn buried_yesterday(&self, day: u32) -> u32 {
+    pub fn buried_yesterday(&self, day: u32) -> u32 {
         self.yards.iter().map(|yard| yard.buried_yesterday(day)).sum()
     }
 
@@ -312,7 +312,7 @@ impl Graveyards {
     /// want of a free grave, and those of bodies not fetched. Both 0 in a city without a cemetery;
     /// the first is also 0 while no grave was taken before today, as the first cemetery is just
     /// built and those deaths had none to go to. O(1), or O(yards) on such a day.
-    pub(crate) fn warnings(&self, day: u32) -> [u32; 2] {
+    pub fn warnings(&self, day: u32) -> [u32; 2] {
         let (full, not_fetched) = (self.outside_full[1], self.outside_not_fetched[1]);
         let today = day as usize % GRAVE_REST_DAYS;
         let in_use = |yard: &Yard| yard.used > u32::from(yard.ring[today]);
@@ -323,13 +323,13 @@ impl Graveyards {
     }
 
     /// The yards in building index order.
-    pub(crate) fn yards(&self) -> &[Yard] {
+    pub fn yards(&self) -> &[Yard] {
         &self.yards
     }
 
     /// Gives `building`, just placed or put back by an undo, an empty yard if it is a cemetery.
     /// O(yards) plus the asset's grave plan.
-    pub(crate) fn place(&mut self, building: usize, allocator: &BuildingAllocator) {
+    pub fn place(&mut self, building: usize, allocator: &BuildingAllocator) {
         if is_cemetery(allocator, building)
             && let Err(at) = self.yards.binary_search_by_key(&building, |yard| yard.building)
         {
@@ -342,7 +342,7 @@ impl Graveyards {
 
     /// Reads every yard's graves again after a load or a change of the asset registry, and gives
     /// a yard to a building that became a cemetery with it. O(buildings) registry lookups.
-    pub(crate) fn refresh(&mut self, allocator: &BuildingAllocator) {
+    pub fn refresh(&mut self, allocator: &BuildingAllocator) {
         for yard in &mut self.yards {
             yard.read_graves(allocator);
             mark(&mut self.changed, yard.handle);
@@ -355,7 +355,7 @@ impl Graveyards {
     /// Gives up every open fetch of `building` (its handle `handle`), which is about to be
     /// removed, as the cemetery or as the home, with the hearses out for them. The cemetery's next
     /// burial, return or day close sends a hearse freed so. O(yards + open fetches).
-    pub(crate) fn give_up_building(
+    pub fn give_up_building(
         &mut self,
         building: usize,
         handle: Handle<Building>,
@@ -387,7 +387,7 @@ impl Graveyards {
     }
 
     /// Drops the yard of `building`, which is being removed. O(yards).
-    pub(crate) fn remove(&mut self, building: usize) {
+    pub fn remove(&mut self, building: usize) {
         self.yards.retain(|yard| yard.building != building);
     }
 
@@ -412,7 +412,7 @@ impl Graveyards {
     /// cemetery has a bay for a hearse; the caller sends it ([`Self::send_hearses`]). Returns the
     /// yard's building, or none when every grave is taken and the death counts as buried outside.
     /// O(yards), no allocation.
-    pub(crate) fn bury(
+    pub fn bury(
         &mut self,
         home: usize,
         day: u32,
@@ -457,7 +457,7 @@ impl Graveyards {
     /// Takes `graves` more graves of the yard of `building`, in equal numbers for each of the 24
     /// days before `day`, today, as if their bodies were fetched long ago: a scene's cemetery in
     /// use. False, and nothing taken, without a yard or that many free graves. O(log yards).
-    pub(crate) fn fill(&mut self, building: usize, graves: u32, day: u32) -> bool {
+    pub fn fill(&mut self, building: usize, graves: u32, day: u32) -> bool {
         let Ok(at) = self.yards.binary_search_by_key(&building, |yard| yard.building) else {
             return false;
         };
@@ -480,7 +480,7 @@ impl Graveyards {
     /// Sends the hearses at home, each for its cemetery's oldest waiting fetch. O(yards + bays ×
     /// hearses out of those with one waiting) plus one route plan a fetch sent, or given up for want
     /// of a route.
-    pub(crate) fn send_hearses(
+    pub fn send_hearses(
         &mut self,
         agents: &mut AgentSystem,
         parking: &mut ParkingSystem,
@@ -502,7 +502,7 @@ impl Graveyards {
     /// cemetery it is done, and the next waiting fetch is sent. Nothing for one still on its way,
     /// waiting at the gate for a bay, or gone. O(log yards + hearses of the yard) plus a route
     /// plan.
-    pub(crate) fn check_hearse(
+    pub fn check_hearse(
         &mut self,
         hearse: AgentHandle,
         agents: &mut AgentSystem,
@@ -557,7 +557,7 @@ impl Graveyards {
     /// end of the day after its death is given up, its hearse taken off the road; the graves taken
     /// 25 days ago are free and today's outside counts become yesterday's. The caller then sends
     /// the hearses that freed. O(yards + open fetches).
-    pub(crate) fn close_day(&mut self, day: u32, agents: &mut AgentSystem) {
+    pub fn close_day(&mut self, day: u32, agents: &mut AgentSystem) {
         for yard in &mut self.yards {
             let open = yard.fetches.len();
             // Not always in the order of the deaths: the player may have given an old one back.

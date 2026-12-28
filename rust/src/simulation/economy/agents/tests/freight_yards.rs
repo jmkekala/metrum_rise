@@ -28,7 +28,7 @@ const GATE_OFFSET: f32 = 20.0;
 const GATE_X: f32 = YARD_X + GATE_OFFSET;
 const PACKAGED_FOOD: &str = "packaged_food";
 
-struct Yard {
+pub struct Yard {
     agents: AgentSystem,
     parking: ParkingSystem,
     allocator: BuildingAllocator,

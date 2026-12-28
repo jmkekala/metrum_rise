@@ -19,7 +19,7 @@ impl HouseholdSystem {
     /// former midnight settlement: transfers, residential property tax, water and sewage, then
     /// the electricity bill. The window then closes; the caller reports it and opens the next.
     /// O(1).
-    pub(crate) fn settle_household_day(
+    pub fn settle_household_day(
         &mut self,
         household_id: usize,
         allocator: &BuildingAllocator,
@@ -48,7 +48,7 @@ impl HouseholdSystem {
     /// Queues household `household_id`'s housing review from `slot`: housing affordability,
     /// relocation and eviction, which the `housing requests` queue serves (`SIM-02-G`,
     /// `SIM-02-J`). O(1).
-    pub(crate) fn request_housing_review(&mut self, household_id: usize, slot: u64) {
+    pub fn request_housing_review(&mut self, household_id: usize, slot: u64) {
         if self.households[household_id].member_count > 0 {
             self.housing_reviews
                 .push(slot, self.handles.handle(household_id));
@@ -57,7 +57,7 @@ impl HouseholdSystem {
 
     /// Queues household `household_id` to leave the city through the `departures` queue
     /// (`SIM-02-J`). O(1).
-    pub(crate) fn queue_exit(&mut self, household_id: usize) {
+    pub fn queue_exit(&mut self, household_id: usize) {
         self.exits.push_back(self.handles.handle(household_id));
     }
 }

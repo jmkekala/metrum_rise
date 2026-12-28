@@ -28,13 +28,13 @@ use std::collections::BTreeSet;
 
 /// Where stranded walkers wait, as of the last report.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct StrandedReport {
+pub struct StrandedReport {
     /// `(node, walkers waiting there)`, ascending by node.
-    pub(crate) junctions: Vec<(u32, u32)>,
+    pub junctions: Vec<(u32, u32)>,
     /// Stranded walkers in all.
-    pub(crate) walkers: u32,
+    pub walkers: u32,
     /// Walkers waiting on the road for their household's next home (`TRAFFIC-19`).
-    pub(crate) waiting_for_home: u32,
+    pub waiting_for_home: u32,
 }
 
 /// The stranded walkers by agent handle, and their last report.
@@ -48,7 +48,7 @@ pub(crate) struct StrandedWalkers {
 
 impl AgentSystem {
     /// The last stranded-walker report.
-    pub(crate) fn stranded_report(&self) -> &StrandedReport {
+    pub fn stranded_report(&self) -> &StrandedReport {
         &self.stranded.report
     }
 
@@ -82,7 +82,7 @@ impl AgentSystem {
 
     /// Rebuilds the report from the set (the `gridlock check` slot), dropping the walkers that are
     /// neither stranded nor waiting for a home. O(stranded × log stranded).
-    pub(crate) fn refresh_stranded_report(
+    pub fn refresh_stranded_report(
         &mut self,
         network: &TransitNetwork,
         graph: &RegionGraph,
@@ -128,7 +128,7 @@ impl AgentSystem {
 
     /// Rebuilds the set and the report from the agents' stranded bits and homeless walkers, after a
     /// load. O(agents).
-    pub(crate) fn rebuild_stranded_walkers(
+    pub fn rebuild_stranded_walkers(
         &mut self,
         network: &TransitNetwork,
         graph: &RegionGraph,

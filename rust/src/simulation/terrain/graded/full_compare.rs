@@ -16,12 +16,12 @@ use std::fmt::Debug;
 // The fixtures assert some counters and report all of them.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct FullComparison {
+pub struct FullComparison {
     pub(crate) queries: usize,
-    pub(crate) lifts: u32,
-    pub(crate) lift_gathers: u32,
-    pub(crate) lift_sites: u32,
-    pub(crate) full_gathers: u32,
+    pub lifts: u32,
+    pub lift_gathers: u32,
+    pub lift_sites: u32,
+    pub full_gathers: u32,
 }
 
 // A vehicle's contacts about a point: one gather within 2.5 m, every contact its own query.
@@ -34,7 +34,7 @@ fn bits<const N: usize>(values: [f64; N]) -> [u64; N] {
 /// Compares at each of `points` every point query of the indexed `surface` (its query index
 /// must be ready) with the same query of the index-free reference over the same inputs,
 /// bitwise, panicking at the first difference. `label` names the fixture.
-pub(crate) fn compare_every_query(
+pub fn compare_every_query(
     surface: &GradedSurface<'_>,
     points: impl IntoIterator<Item = [f64; 2]>,
     label: &str,

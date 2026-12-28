@@ -35,7 +35,7 @@ use crate::simulation::parking::ParkingSystem;
 
 /// What one slot's requests for a school read: the hour's destination front, lent until
 /// [`HouseholdSystem::close_enrolment`], and the city's free places.
-pub(crate) struct EnrolmentRound {
+pub struct EnrolmentRound {
     front: DestinationFront,
     bounds: ModeBounds,
     // Free places at the front's schools as the round opened, less those given since, by the
@@ -47,7 +47,7 @@ pub(crate) struct EnrolmentRound {
 /// when its school has at least half the workers its enrolment funds. A child who is 18 on `day`
 /// with [`SECONDARY_DAYS`] of them leaves school with secondary schooling and asks for a
 /// university, this once ([`HouseholdSystem::wants_school`]). O(1).
-pub(crate) fn attend_school(
+pub fn attend_school(
     agent_idx: usize,
     day: u32,
     agents: &mut AgentSystem,
@@ -113,7 +113,7 @@ fn holds_classes(
 
 /// Whether the school at `building` has at least half the workers its enrolment funds, without
 /// which a day there does not count; `None` when it is no operating school. O(1).
-pub(crate) fn school_has_staff(
+pub fn school_has_staff(
     catalog: &RuntimeEconomyCatalog,
     building: &Building,
 ) -> Option<bool> {
@@ -129,7 +129,7 @@ impl HouseholdSystem {
     /// Whether resident `agent_idx` asks for a school on `day`, after its school day
     /// ([`attend_school`]): a child of 7 to 17 with a home and without a place, one that has just
     /// finished school, or a pupil or student with a place it got at an earlier home. O(1).
-    pub(crate) fn wants_school(
+    pub fn wants_school(
         &self,
         agent_idx: usize,
         day: u32,
@@ -149,7 +149,7 @@ impl HouseholdSystem {
     /// Opens the round of `slot`'s requests for a school, unless no destination front has listed
     /// one: a city without a school builds no front for it and changes nothing. O(schools) once
     /// a slot with a request, and a front built at once if the hour had none.
-    pub(crate) fn open_enrolment(
+    pub fn open_enrolment(
         &mut self,
         slot: u64,
         allocator: &mut BuildingAllocator,
@@ -183,7 +183,7 @@ impl HouseholdSystem {
     }
 
     /// Gives back the front of `round`. O(1).
-    pub(crate) fn close_enrolment(&mut self, round: EnrolmentRound) {
+    pub fn close_enrolment(&mut self, round: EnrolmentRound) {
         self.destinations.restore_front(round.front);
     }
 
@@ -194,7 +194,7 @@ impl HouseholdSystem {
     /// free place in the city it asks again the next day, in O(1); else O(inspected schools) and
     /// one trip estimate per school inside the scan's bound, allocation-free.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn seek_school(
+    pub fn seek_school(
         &self,
         agent_idx: usize,
         round: &mut EnrolmentRound,

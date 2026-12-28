@@ -15,21 +15,21 @@ use crate::simulation::economy::definitions::{EducationTier, TierCounts};
 
 /// The housed residents of the city by age group, with the sum their mean age is read from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct PopulationOverview {
+pub struct PopulationOverview {
     /// Residents under 18, and students (`ECON-78`).
-    pub(crate) children: u32,
+    pub children: u32,
     /// Residents of working age.
-    pub(crate) adults: u32,
+    pub adults: u32,
     /// Residents from 65 on.
-    pub(crate) elders: u32,
+    pub elders: u32,
     /// Children of the ages a school takes, 7 to 17 (`ECON-78`).
-    pub(crate) school_age: u32,
+    pub school_age: u32,
     /// [`Self::adults`] by schooling, lowest first.
-    pub(crate) adults_by_schooling: TierCounts,
+    pub adults_by_schooling: TierCounts,
     /// Housed households.
-    pub(crate) households: u32,
+    pub households: u32,
     /// Those of [`Self::households`] on food aid (`ECON-62`, `Household::is_on_food_aid`).
-    pub(crate) on_food_aid: u32,
+    pub on_food_aid: u32,
     // Sum of the ages of the `aged` residents, those with a birth day.
     age_sum: i64,
     aged: u32,
@@ -37,7 +37,7 @@ pub(crate) struct PopulationOverview {
 
 impl PopulationOverview {
     /// Mean age in years; 0 in a city without residents.
-    pub(crate) fn mean_age(&self) -> f64 {
+    pub fn mean_age(&self) -> f64 {
         self.age_sum as f64 / f64::from(self.aged.max(1))
     }
 
@@ -91,7 +91,7 @@ impl HouseholdSystem {
     /// group comes at the resident's own daily phase; and those households, with the ones on food
     /// aid while the policy gives `food_aid_days` days. One parallel pass, O(agents), no
     /// allocation: integer sums, so the split among workers does not show.
-    pub(crate) fn population_overview(
+    pub fn population_overview(
         &self,
         agents: &AgentSystem,
         allocator: &BuildingAllocator,
@@ -129,7 +129,7 @@ impl HouseholdSystem {
 
 /// Ages on `day` of household `household_id`'s members, oldest first; one without a birth day
 /// is left out. O(members log members).
-pub(crate) fn household_ages(household_id: usize, agents: &AgentSystem, day: u32) -> Vec<i32> {
+pub fn household_ages(household_id: usize, agents: &AgentSystem, day: u32) -> Vec<i32> {
     let mut ages: Vec<i32> = agents
         .household_members(household_id)
         .filter_map(|member| age_on(agents.birth_day[member], day))

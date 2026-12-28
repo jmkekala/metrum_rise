@@ -21,7 +21,7 @@ impl BuildingAllocator {
     /// on order).
     /// O(candidates × one support solve), the solves in parallel, plus O(passes × candidates ×
     /// sites near each).
-    pub(crate) fn reseat_support_heights(
+    pub fn reseat_support_heights(
         &mut self,
         candidates: &[usize],
         zone_cell_m: f32,
@@ -66,7 +66,7 @@ impl BuildingAllocator {
     /// kept, and one building revision step naming the rows, which redraws their instances and
     /// construction sites. Returns each building's index and old height, in the given order.
     /// O(listed buildings), plus O(B) when one held the highest support.
-    pub(crate) fn set_support_heights(
+    pub fn set_support_heights(
         &mut self,
         heights: &[(usize, f32)],
         zone_cell_m: f32,

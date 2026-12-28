@@ -97,7 +97,7 @@ struct Kept {
 // What the follow did, for the cost test.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Counts {
+pub struct Counts {
     normalisations: usize,
     row_writes: usize,
     lookups: usize,

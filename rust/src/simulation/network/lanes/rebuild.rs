@@ -64,7 +64,7 @@ fn collect_walkways(graph: &RegionGraph, nodes: &[u32], parallel: bool) -> Walkw
 /// the centre of the edge profile's raised walkway on that lane's side, midway between the
 /// carriageway edge and the sidewalk's outer edge, where the junction layout's walkways run too.
 /// Per side, so a pocket edge's moved kerb (`ROAD-95`) moves its sidewalk lane with it.
-pub(crate) fn sidewalk_offset(edge: &Edge, lane_idx: i8) -> f32 {
+pub fn sidewalk_offset(edge: &Edge, lane_idx: i8) -> f32 {
     let profile = RoadProfile::for_edge(edge);
     let side_mul = if config::DRIVE_ON_LEFT { -1.0 } else { 1.0 };
     let side = if lane_idx > 0 { -1.0 } else { 1.0 };
@@ -84,7 +84,7 @@ fn sidewalk_lane_on_positive_side(lane_idx: i8) -> bool {
 /// `0, 1, ..` and backward lanes `-1, -2, ..`, each a lane further out than the last from the
 /// line between the two lane groups ([`Edge::lane_group_offset`], `ROAD-100`), on the driving
 /// side, each group half the median's width off that line (`ROAD-80`). `O(1)`.
-pub(crate) fn vehicle_lane_offset(edge: &Edge, lane_idx: i8) -> f32 {
+pub fn vehicle_lane_offset(edge: &Edge, lane_idx: i8) -> f32 {
     let side_mul = if config::DRIVE_ON_LEFT { -1.0 } else { 1.0 };
     let median_m = if lane_idx >= 0 {
         edge.median_half_width()
@@ -363,7 +363,7 @@ impl LaneSystem {
     ///
     /// Every live edge incident to an endpoint of `affected_edges` is included because a changed
     /// junction clip moves the lane mouth on all of its road arms.
-    pub(crate) fn incremental_rebuild_edge_closure(
+    pub fn incremental_rebuild_edge_closure(
         graph: &RegionGraph,
         affected_edges: &HashSet<usize>,
     ) -> HashSet<usize> {

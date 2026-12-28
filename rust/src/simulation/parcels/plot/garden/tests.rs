@@ -557,7 +557,7 @@ fn a_row_off_a_street_edge_keeps_clear_of_its_hedge() {
 /// young bush at 3). Counts only, for review: no distance changes.
 #[test]
 fn the_apple_trees_real_crown_against_the_plans_distances() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/assets/models/vegetation/garden/garden.json");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../godot/assets/models/vegetation/garden/garden.json");
     let document: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let facts = |name: &str| {
         let member = document["members"].as_array().unwrap().iter().find(|m| m["name"] == name).unwrap();

@@ -35,8 +35,8 @@ impl RegionGraph {
 
     /// Every edge the R-tree holds with its envelope, sorted by edge id, for index consistency
     /// checks against the live edges.
-    #[cfg(test)]
-    pub(crate) fn spatial_edge_entries(&self) -> Vec<(usize, [f32; 4])> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn spatial_edge_entries(&self) -> Vec<(usize, [f32; 4])> {
         let mut entries: Vec<_> = self
             .spatial_edge_rt
             .iter()
@@ -116,8 +116,8 @@ impl RegionGraph {
 
     /// The 16 m node grid's cells with their nodes, both ascending, empty cells left out: what a
     /// loaded graph must rebuild exactly (`ROAD-124`). Tests only.
-    #[cfg(test)]
-    pub(crate) fn node_grid_cells(&self) -> Vec<((i32, i32), Vec<u32>)> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn node_grid_cells(&self) -> Vec<((i32, i32), Vec<u32>)> {
         let mut cells: Vec<_> = self
             .spatial_node_grid
             .iter()
@@ -167,7 +167,7 @@ impl RegionGraph {
     }
 
     /// Visits intersecting edge bounds without allocating traversal or candidate buffers.
-    pub(crate) fn visit_edges_near_aabb(
+    pub fn visit_edges_near_aabb(
         &self,
         min: Vector3,
         max: Vector3,
@@ -206,7 +206,7 @@ impl RegionGraph {
 
     /// Visits indexed nodes inside an inclusive XZ rectangle without allocating candidates.
     /// Cost is O(min(covered cells, hash table capacity) + nodes in visited cells).
-    pub(crate) fn visit_nodes_near_aabb(
+    pub fn visit_nodes_near_aabb(
         &self,
         min: Vector3,
         max: Vector3,
@@ -248,7 +248,7 @@ impl RegionGraph {
     }
 
     /// Returns sorted, unique node IDs inside an inclusive XZ rectangle.
-    pub(crate) fn get_nodes_near_aabb(&self, min: Vector3, max: Vector3) -> Vec<u32> {
+    pub fn get_nodes_near_aabb(&self, min: Vector3, max: Vector3) -> Vec<u32> {
         let mut nodes = Vec::new();
         self.visit_nodes_near_aabb(min, max, |node_id| nodes.push(node_id));
         nodes.sort_unstable();

@@ -19,10 +19,10 @@ use crate::simulation::parcels::types::{
 use rayon::prelude::*;
 
 /// A pattern: for a side's index and length, its stretches `(start, end, cut index)`.
-pub(crate) type Pattern = fn(usize, i64) -> Vec<(i64, i64, usize)>;
+pub type Pattern = fn(usize, i64) -> Vec<(i64, i64, usize)>;
 
 /// The sweeps: a name and a pattern, each cut index naming [`CUT_USES`]' land use.
-pub(crate) const PATTERNS: [(&str, Pattern); 13] = [
+pub const PATTERNS: [(&str, Pattern); 13] = [
     ("houses, the middle half of every side", |_, l| {
         vec![(l / 4, 3 * l / 4, 0)]
     }),
@@ -74,7 +74,7 @@ pub(crate) const PATTERNS: [(&str, Pattern); 13] = [
 ];
 
 /// The zoning of `block` by `pattern`.
-pub(crate) fn zoning_by(block: &RoadBlock, pattern: Pattern) -> BlockZoning {
+pub fn zoning_by(block: &RoadBlock, pattern: Pattern) -> BlockZoning {
     let normal = Block::new(&block.input).unwrap();
     let lengths = side_lengths(&normal);
     let mut z = BlockZoning::unzoned(lengths.len());
@@ -93,7 +93,7 @@ pub(crate) fn zoning_by(block: &RoadBlock, pattern: Pattern) -> BlockZoning {
 }
 
 /// The test blocks, those the split accepts, as closed blocks at the origin.
-pub(crate) fn test_blocks() -> Vec<RoadBlock> {
+pub fn test_blocks() -> Vec<RoadBlock> {
     test_road_blocks().into_iter().map(|(_, b)| b).collect()
 }
 
@@ -115,12 +115,12 @@ type Run = (usize, i64, i64);
 /// end where the curb turns under 135 degrees is (a), each kept apart; any other is the
 /// overshoot proper.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Beyond {
-    pub(crate) on_unzoned: u64,
+pub struct Beyond {
+    pub on_unzoned: u64,
     pub(super) slid: u64,
     pub(super) other_run: u64,
-    pub(crate) strips_mm: f64,
-    pub(crate) box_mm: f64,
+    pub strips_mm: f64,
+    pub box_mm: f64,
     pub(super) slid_mm: f64,
     pub(super) other_run_mm: f64,
     /// Runs (zoned stretches of one cut) that no free parcel of their cut fronts on, by kind
@@ -131,7 +131,7 @@ pub(crate) struct Beyond {
 }
 
 impl Beyond {
-    pub(crate) fn add(&mut self, o: &Beyond) {
+    pub fn add(&mut self, o: &Beyond) {
         self.on_unzoned += o.on_unzoned;
         self.slid += o.slid;
         self.other_run += o.other_run;
@@ -145,7 +145,7 @@ impl Beyond {
     }
 
     /// One line: the three causes and the overshoots.
-    pub(crate) fn line(&self) -> String {
+    pub fn line(&self) -> String {
         format!(
             "F1-4: on unzoned curb (c) {}, (a) slid {}, (b) in the cut's reach {} | beyond the run's end: strips {:.1} mm, box split {:.1} mm, (a) slid {:.1} mm, (b) in the cut's reach {:.1} mm | runs without a parcel: failed {}, short {}, taken {}, too small {}, others of a cut with parcels {}",
             self.on_unzoned,
@@ -605,7 +605,7 @@ fn print_failed(set: &str, pattern: &str, block: &RoadBlock, cut: &FrontageCut) 
 }
 
 /// Every third free parcel of `cut` built: `block` with them as built parcels.
-pub(crate) fn with_a_third_built(block: &RoadBlock, cut: &FrontageCut) -> RoadBlock {
+pub fn with_a_third_built(block: &RoadBlock, cut: &FrontageCut) -> RoadBlock {
     let mut built = block.clone();
     built.input.built.extend(
         (cut.parcels[..cut.free as usize].iter().step_by(3)).map(|p| BuiltParcel {
@@ -618,7 +618,7 @@ pub(crate) fn with_a_third_built(block: &RoadBlock, cut: &FrontageCut) -> RoadBl
 /// One sweep over `blocks`: each pattern, then the rezoning with a third built (the block zoned
 /// whole for houses and cut, every third parcel built, then zoned by `rezone`). Prints one line
 /// per pattern and returns the tallies and F1-4's measure summed.
-pub(crate) fn sweep(
+pub fn sweep(
     name: &str,
     blocks: &[RoadBlock],
     patterns: &[(&str, Pattern)],
@@ -691,7 +691,7 @@ pub(crate) fn sweep(
 }
 
 /// `count` generated blocks of section 13, item 3 (seed 13), as closed blocks at the origin.
-pub(crate) fn generated(count: u64) -> Vec<RoadBlock> {
+pub fn generated(count: u64) -> Vec<RoadBlock> {
     (0..count)
         .filter_map(|case| {
             let raw: RawBlock = generated_block(&mut Rng::for_case(13, case))?;
@@ -702,7 +702,7 @@ pub(crate) fn generated(count: u64) -> Vec<RoadBlock> {
 
 // The zonings of `PARCEL-86`'s sweeps: apartments alone, with houses on alternate sides and on
 // the quarters of every side, and among all five cuts.
-pub(crate) fn apartment_patterns() -> [(&'static str, Pattern); 4] {
+pub fn apartment_patterns() -> [(&'static str, Pattern); 4] {
     let pick = |name: &str| PATTERNS.iter().copied().find(|p| p.0 == name).unwrap();
     [
         ("apartments on every side", |_, l| vec![(0, l, 4)]),
@@ -730,7 +730,7 @@ pub(crate) fn apartment_patterns() -> [(&'static str, Pattern); 4] {
 // and the reach cover the whole block, so the rule gives the block as it is (section 3.10; on
 // `f85d9f9168f9059f` as its one root, which is the block itself). With 14 x 18 m both pieces
 // are parcels, the deep parcel stays free and the roots are trimmed.
-pub(crate) const GIVEN_WHOLE_WITH_A_THIRD_BUILT: [u64; 4] = [
+pub const GIVEN_WHOLE_WITH_A_THIRD_BUILT: [u64; 4] = [
     0x1d7c_1851_6d7c_5ccf,
     0x8557_aaee_4b18_1fb3,
     0x8c01_c0b3_091e_7234,

@@ -79,7 +79,7 @@ fn slot(u: LandUse) -> usize {
 
 // One profile's counts on a list of blocks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Tally {
+pub struct Tally {
     blocks: u64,
     parcels: u64,
     // per land use of the profile, in `LandUse::ALL` order: parcels that take one of its assets

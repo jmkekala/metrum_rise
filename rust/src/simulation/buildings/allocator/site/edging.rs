@@ -27,7 +27,7 @@
 //! Where the paving meets a gravel road instead, [`mouths`] lays the road's gravel over the grass
 //! its outer edge thins into (`ROAD-148`), in rows of the same store and draw.
 
-pub(crate) mod mouths;
+pub mod mouths;
 
 use super::model::BuildingSiteSurfaceClient;
 use crate::assets::SiteSurfaceEdge;
@@ -35,28 +35,28 @@ use crate::simulation::buildings::lot_rows::{OnLine, ground_pieces};
 use godot::prelude::Vector2;
 
 /// Width of a raised kerb, metres: the road kerb's (`CURB_BAND_WIDTH_M`).
-pub(crate) const KERB_WIDTH_M: f32 = crate::simulation::network::roadbed::CURB_BAND_WIDTH_M;
+pub const KERB_WIDTH_M: f32 = crate::simulation::network::roadbed::CURB_BAND_WIDTH_M;
 /// Width of a flush stone row, metres (a row of 140 mm setts).
-pub(crate) const FLUSH_WIDTH_M: f32 = 0.14;
+pub const FLUSH_WIDTH_M: f32 = 0.14;
 /// How far a free kerb end tapers to the ground, metres, or half the stretch when shorter.
 pub(crate) const TAPER_M: f32 = 0.5;
 /// Floats per instance: a row-major 3 x 4 transform, then the custom data (the `EdgeEnd`
 /// mitres, the flags below and the kind's `KIND_*` code), as a `MultiMesh` with custom data
 /// takes it.
-pub(crate) const STRIDE: usize = 16;
+pub const STRIDE: usize = 16;
 /// Custom-data flag: the piece's start stands at the ground (a taper rising from it).
-pub(crate) const FLAG_START_LOW: u32 = 1;
+pub const FLAG_START_LOW: u32 = 1;
 /// Custom-data flag: the piece's end stands at the ground (a taper falling to it).
-pub(crate) const FLAG_END_LOW: u32 = 2;
+pub const FLAG_END_LOW: u32 = 2;
 /// Custom-data flag: the piece's midpoint lies on the building's pad, which a held terrain
 /// stroke does not move (`TERRAIN-74`).
 pub(crate) const FLAG_ON_PAD: u32 = 4;
 /// Custom-data kind code of a raised kerb's piece.
-pub(crate) const KIND_KERB: f32 = 0.0;
+pub const KIND_KERB: f32 = 0.0;
 /// Custom-data kind code of a flush row's piece.
-pub(crate) const KIND_FLUSH: f32 = 1.0;
+pub const KIND_FLUSH: f32 = 1.0;
 /// Custom-data kind code of a gravel mouth's piece ([`mouths`]).
-pub(crate) const KIND_GRAVEL: f32 = 2.0;
+pub const KIND_GRAVEL: f32 = 2.0;
 
 // How far beyond a side the planner looks for what lies there. Paving, a road or a wall within
 // it counts as touching: authored paving stops a centimetre or two short of a line by hand, and
@@ -90,7 +90,7 @@ pub(crate) const PAD_DEPTH_M: f32 = 0.75;
 
 /// What one end of a stretch does.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum EdgeEnd {
+pub enum EdgeEnd {
     /// It ends where nothing continues it: a kerb tapers to the ground there.
     Free,
     /// It meets another stretch of its kind in a mitre: the inner edge runs `mitre_m` past the
@@ -104,11 +104,16 @@ pub(crate) enum EdgeEnd {
 /// One planned edge: its kind, its outer line on the polygon side (`from` to `to`), the
 /// horizontal unit direction into the paving, and its two ends.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct EdgeStretch {
+pub struct EdgeStretch {
+    /// What the edge is made of.
     pub kind: SiteSurfaceEdge,
+    /// Start of the outer line, world `[x, z]`.
     pub from: [f32; 2],
+    /// End of the outer line, world `[x, z]`.
     pub to: [f32; 2],
+    /// Unit direction from the line into the paving.
     pub inward: [f32; 2],
+    /// How it ends at `from` and at `to`.
     pub ends: [EdgeEnd; 2],
 }
 
@@ -122,7 +127,7 @@ pub(crate) fn edge_width(kind: SiteSurfaceEdge) -> f32 {
 }
 
 /// Everything one site's edges depend on, in world metres.
-pub(crate) struct EdgeSite<'a> {
+pub struct EdgeSite<'a> {
     /// The site's surfaces, in authored order.
     pub surfaces: &'a [BuildingSiteSurfaceClient],
     /// Each surface's edge kind ([`crate::assets::SiteSurface::edge_kind`]).
@@ -145,12 +150,12 @@ fn vec2(p: [f32; 2]) -> Vector2 {
     Vector2::new(p[0], p[1])
 }
 
-// One kept piece of a side before merging: its kind, its line (whose key and interval merge it),
-// whether the paving lies left of the line's direction, and the side's own geometry: the piece's
-// end where the line's interval starts and its unit direction along the line, from which a
-// merged stretch takes its points (the line's direction is rounded to 1e-4 rad).
+/// One kept piece of a side before merging: its kind, its line (whose key and interval merge it),
+/// whether the paving lies left of the line's direction, and the side's own geometry: the piece's
+/// end where the line's interval starts and its unit direction along the line, from which a
+/// merged stretch takes its points (the line's direction is rounded to 1e-4 rad).
 #[derive(Clone, Copy)]
-struct Piece {
+pub struct Piece {
     kind: SiteSurfaceEdge,
     line: OnLine,
     left: bool,
@@ -177,7 +182,7 @@ impl Piece {
 
 /// Plans the edges of `site`, sorted by kind, line and position, the same for any order of its
 /// neighbours' paving and walls. O(S x (N + W + D + R) + S^2) as the module says.
-pub(crate) fn plan_edges(site: &EdgeSite<'_>) -> Vec<EdgeStretch> {
+pub fn plan_edges(site: &EdgeSite<'_>) -> Vec<EdgeStretch> {
     let mut pieces = Vec::new();
     let mut cuts = Vec::new();
     let mut kept = Vec::new();
@@ -389,8 +394,8 @@ fn subtract(kept: &mut Vec<(f32, f32)>, (g0, g1): (f32, f32)) {
     *kept = out;
 }
 
-// A merged stretch before its ends are known: kind, line (interval and offset), paving side.
-type Line = Piece;
+/// A merged stretch before its ends are known: kind, line (interval and offset), paving side.
+pub type Line = Piece;
 
 // Merges pieces of one kind on one line with the paving on one side where they overlap or
 // touch, takes the kerbs' intervals out of flush rows on the same line and side, and drops
@@ -566,7 +571,7 @@ fn segment_distance(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> f32 {
 /// Whether `stretch`'s centre line lies inside the pad `footprint` and at least
 /// [`PAD_DEPTH_M`] from its outline: the ground there is the pad, level at its support height,
 /// and a held terrain stroke does not move it. O(footprint corners).
-pub(crate) fn deep_on_pad(stretch: &EdgeStretch, footprint: &[Vector2]) -> bool {
+pub fn deep_on_pad(stretch: &EdgeStretch, footprint: &[Vector2]) -> bool {
     let [a, b] = centre_line(stretch).map(vec2);
     if footprint.len() < 3 || !super::geometry::point_in_polygon_slice(a, footprint) {
         return false;
@@ -579,7 +584,7 @@ pub(crate) fn deep_on_pad(stretch: &EdgeStretch, footprint: &[Vector2]) -> bool 
 
 /// The square a graded gather covers for every height [`edge_rows`] reads on `stretches`: the
 /// centre lines' ends. O(stretches).
-pub(crate) fn edge_gather_square<'a>(
+pub fn edge_gather_square<'a>(
     stretches: impl IntoIterator<Item = &'a EdgeStretch>,
 ) -> Option<([f64; 2], f64)> {
     let points: Vec<[f32; 2]> = stretches
@@ -603,7 +608,7 @@ pub(crate) fn edge_gather_square<'a>(
 /// inner edge's mitre run at the start and at the end (metres, on the stretch's first and last
 /// piece), the `FLAG_*` bits and the `KIND_*` code. O(pieces) height reads; a level stretch with
 /// no free end is one row and five reads.
-pub(crate) fn edge_rows(
+pub fn edge_rows(
     stretches: &[EdgeStretch],
     mut height: impl FnMut(usize, f32, f32) -> f32,
     on_pad: impl Fn([f32; 2]) -> bool,

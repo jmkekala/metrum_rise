@@ -19,10 +19,10 @@
 use godot::prelude::Vector2;
 
 /// The radius a car's bends are drawn with, metres.
-pub(crate) const CAR_TURN_RADIUS_M: f32 = 2.5;
+pub const CAR_TURN_RADIUS_M: f32 = 2.5;
 /// The radius a freight carrier's bends are drawn with, metres: every vehicle in a dock
 /// manoeuvre, a van included, is proven with the freight body.
-pub(crate) const FREIGHT_TURN_RADIUS_M: f32 = 6.0;
+pub const FREIGHT_TURN_RADIUS_M: f32 = 6.0;
 /// The longest tangent length of a drawn turn, metres: a truck's at 90°. A sharper bend gets a
 /// smaller radius, so the drawn pose keeps within [`MAX_DRAWN_OFFSET_M`] of the simulated one.
 const MAX_TANGENT_M: f32 = 6.0;
@@ -33,17 +33,18 @@ const MAX_BEND_OFFSET_M: f32 = 2.0 * MAX_TANGENT_M + 0.05;
 /// The farthest the drawn position of a car off every lane lies from its simulated one: on a
 /// bend inside the lot (12.05 m), or on the hop half of its gate turn
 /// ([`GATE_HOP_OFFSET_M`], `PARK-31`), whichever bounds more.
-pub(crate) const MAX_DRAWN_OFFSET_M: f32 = if GATE_HOP_OFFSET_M > MAX_BEND_OFFSET_M {
+pub const MAX_DRAWN_OFFSET_M: f32 = if GATE_HOP_OFFSET_M > MAX_BEND_OFFSET_M {
     GATE_HOP_OFFSET_M
 } else {
     MAX_BEND_OFFSET_M
 };
 
 mod gate;
-pub(crate) use gate::{
-    CAR_GATE_RADIUS_M, FREIGHT_GATE_RADIUS_M, GATE_HOP_OFFSET_M, GATE_LANE_OFFSET_M, GateLane,
-    LOT_HAND, on_lane as gate_on_lane,
+pub use gate::{
+    CAR_GATE_RADIUS_M, FREIGHT_GATE_RADIUS_M, GATE_LANE_OFFSET_M, GateLane, LOT_HAND,
+    on_lane as gate_on_lane,
 };
+pub(crate) use gate::GATE_HOP_OFFSET_M;
 // Bends below 5° keep their corner.
 const MIN_BEND_RAD: f32 = 5.0 * std::f32::consts::PI / 180.0;
 // Legs shorter than this are not rounded at either end.
@@ -128,8 +129,8 @@ fn fillet(points: &[Vector2], j: usize, radius: f32) -> Option<Fillet> {
 /// is drawn at `current` facing `points[target]` as before. The progress is `current` projected
 /// onto the leg. O(1): the bends at the leg's two ends, no allocation. The snapshot reads
 /// [`drawn_arc`]; this is its tests' form.
-#[cfg(test)]
-pub(crate) fn drawn_turn(
+#[cfg(any(test, feature = "test-support"))]
+pub fn drawn_turn(
     points: &[Vector2],
     target: usize,
     current: Vector2,
@@ -140,7 +141,7 @@ pub(crate) fn drawn_turn(
 
 /// [`drawn_turn`] with the arc's curvature, 1/m, positive turning to the driver's left of
 /// travel (`RENDER-66`: the steered wheels). O(1), no allocation.
-pub(crate) fn drawn_arc(
+pub fn drawn_arc(
     points: &[Vector2],
     target: usize,
     current: Vector2,
@@ -174,7 +175,7 @@ pub(crate) fn drawn_arc(
 
 /// The line a vehicle on `points` is drawn along, as a polyline: the ends, the corners kept and
 /// each arc sampled at least every 10° of turn. For the asset editor; allocates.
-pub(crate) fn rounded_line(points: &[Vector2], radius: f32) -> Vec<Vector2> {
+pub fn rounded_line(points: &[Vector2], radius: f32) -> Vec<Vector2> {
     let mut line = Vec::with_capacity(points.len() * 4);
     for (j, &point) in points.iter().enumerate() {
         match fillet(points, j, radius) {

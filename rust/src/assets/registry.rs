@@ -51,10 +51,10 @@ pub struct AssetEntry {
     /// The paved way the game's walkers follow from the main entrance to the street
     /// (`PARK-40`), asset-local `[x, z]`, the door first and the street end last; `None` where
     /// they keep the straight line. Derived at registration, never saved.
-    pub(crate) door_way: Option<Box<[[f32; 2]]>>,
+    pub door_way: Option<Box<[[f32; 2]]>>,
     /// The main entrance's steps ([`crate::assets::Anchor::steps`]), empty without: what a drawn
     /// person at the door reads. Copied at registration, never saved.
-    pub(crate) door_steps: Box<[[f32; 2]]>,
+    pub door_steps: Box<[[f32; 2]]>,
     /// The asset's walls (`BUILD-06`), asset-local: the parts' plan boxes and, when a part
     /// declares a passage or a footprint, each vehicle class's walls. `None` without imported
     /// bounds. Derived at registration, never saved; a placed site transforms them.
@@ -62,13 +62,13 @@ pub struct AssetEntry {
     /// Each parking anchor's way across the plot to the main entrance's door (`PARK-40` round
     /// W3), by anchor index, ascending, asset-local `[x, z]`, the stop first and the door last.
     /// Derived at registration with `door_way`, never saved.
-    pub(crate) stop_ways: crate::simulation::buildings::walk_plan::AssetStopWays,
+    pub stop_ways: crate::simulation::buildings::walk_plan::AssetStopWays,
     /// The generated plots of an asset a recipe serves (`PARCEL-13` rounds P13c and P13e2,
     /// `docs/parcels.md` sections 21.12 and 21.16): a house's both drive sides' sites, a shop's
     /// one site, or why the recipe refuses it (it then grows on no parcel of its land use);
     /// `None` for an asset no recipe serves (`Recipe::serving`). Made at registration, never
     /// saved.
-    pub(crate) plots: Option<
+    pub plots: Option<
         Result<
             Box<crate::simulation::parcels::plot::AssetPlots>,
             crate::simulation::parcels::plot::PlotRefusal,
@@ -141,15 +141,15 @@ pub struct AssetRegistry {
 /// A placed building's grave rows or log stacks as planned on its lot
 /// ([`AssetRegistry::bed_plan`]).
 #[derive(Clone, Debug, Default)]
-pub(crate) struct GravePlan {
+pub struct GravePlan {
     /// The rows, in the order they are shown.
-    pub(crate) rows: Vec<crate::assets::asset::GraveRow>,
+    pub rows: Vec<crate::assets::asset::GraveRow>,
     /// What a row's `prop` indexes: the prop's place among the registered grave rows and its
     /// cell's width, metres; `None` for one that is not registered (no row names it).
-    pub(crate) props: Vec<Option<(u32, f32)>>,
+    pub props: Vec<Option<(u32, f32)>>,
     /// The low stack of each cell of a log landing's pile (`ECON-82`), which takes the place of
     /// `rows`' full one while the last load is under half; empty for graves.
-    pub(crate) low: Vec<crate::assets::asset::GraveRow>,
+    pub low: Vec<crate::assets::asset::GraveRow>,
 }
 
 /// Level-change pool key for assets outside any upgrade family.
@@ -617,7 +617,7 @@ impl AssetRegistry {
 
     /// Whether any building may have a pull-over (`[building.pull_over]`, `ECON-82`): the one test
     /// a city without one pays. O(1).
-    pub(crate) fn has_pull_over(&self) -> bool {
+    pub fn has_pull_over(&self) -> bool {
         self.has_pull_over
     }
 
@@ -625,7 +625,7 @@ impl AssetRegistry {
     /// section 21.3, step 8, round P13v): of the families the registered line props make
     /// (`family_of`: a bay, a half bay, a post, gates), the one holding the lowest qualified id;
     /// `None` when none is registered, and the plot keeps its hedge. O(line props log line props).
-    pub(crate) fn fence_family(&self) -> Option<crate::assets::LineFamily> {
+    pub fn fence_family(&self) -> Option<crate::assets::LineFamily> {
         let mut by_family: std::collections::BTreeMap<&str, Vec<(&str, &AssetManifest)>> =
             std::collections::BTreeMap::new();
         for id in &self.line_props {
@@ -650,18 +650,18 @@ impl AssetRegistry {
     /// sorted, the houses' first and the lot props (`PARCEL-92`) after them: a plot's props name
     /// one by its index here (the rows' piece code). Every one is valid: an invalid
     /// `[prop.yard]` refuses its manifest. O(1) to start.
-    pub(crate) fn yard_prop_ids(&self) -> impl Iterator<Item = &str> {
+    pub fn yard_prop_ids(&self) -> impl Iterator<Item = &str> {
         (self.yard_props.iter().chain(&self.lot_props)).map(String::as_str)
     }
 
     /// Whether a prop of a house's back yard is registered, and whether a lot prop is. O(1).
-    pub(crate) fn holds_yard_props(&self) -> (bool, bool) {
+    pub fn holds_yard_props(&self) -> (bool, bool) {
         (!self.yard_props.is_empty(), !self.lot_props.is_empty())
     }
 
     /// The `use` rows of the lot props of the buildings' set `set`, sorted by slot, rank, asset
     /// id and row; empty for a set no prop names. O(log sets).
-    pub(crate) fn lot_uses(&self, set: &str) -> &[crate::assets::LotUse] {
+    pub fn lot_uses(&self, set: &str) -> &[crate::assets::LotUse] {
         self.lot_uses.get(set).map_or(&[], Vec::as_slice)
     }
 
@@ -689,7 +689,7 @@ impl AssetRegistry {
 
     /// The plan's numbers of the houses' yard props (no lot prop), in [`Self::yard_prop_ids`]'
     /// order, written into `out` (cleared): no allocation once `out` has grown. O(yard props).
-    pub(crate) fn yard_kinds(&self, out: &mut Vec<crate::assets::YardKind>) {
+    pub fn yard_kinds(&self, out: &mut Vec<crate::assets::YardKind>) {
         out.clear();
         for id in &self.yard_props {
             if let Some(yard) = self.entries.get(id).and_then(|e| e.manifest.prop_yard()) {
@@ -700,13 +700,13 @@ impl AssetRegistry {
 
     /// The lamps of the registered buildings' yard prop parts (`PARCEL-101`), each once, sorted by
     /// [`YardLamp::key`](crate::assets::asset::YardLamp). O(1).
-    pub(crate) fn yard_lamps(&self) -> &[crate::assets::asset::YardLamp] {
+    pub fn yard_lamps(&self) -> &[crate::assets::asset::YardLamp] {
         &self.yard_lamps
     }
 
     /// The registered grave rows (`PARCEL-98`) and log stacks (`ECON-82`), by qualified id,
     /// sorted. O(1) to start.
-    pub(crate) fn grave_row_ids(&self) -> impl Iterator<Item = &str> {
+    pub fn grave_row_ids(&self) -> impl Iterator<Item = &str> {
         self.grave_rows.iter().map(String::as_str)
     }
 
@@ -758,7 +758,7 @@ impl AssetRegistry {
 
     /// What fills the beds of the placed building `entry`: a cemetery's grave rows or a log
     /// landing's stacks. The bounds of [`Self::grave_plan`] and [`Self::pile_plan`].
-    pub(crate) fn bed_plan(&self, entry: &AssetEntry) -> Option<GravePlan> {
+    pub fn bed_plan(&self, entry: &AssetEntry) -> Option<GravePlan> {
         self.grave_plan(entry).or_else(|| self.pile_plan(entry))
     }
 
@@ -772,13 +772,13 @@ impl AssetRegistry {
     }
 
     /// Revision of asset registration/removal, including replacement of an existing manifest.
-    pub(crate) fn revision(&self) -> u64 {
+    pub fn revision(&self) -> u64 {
         self.revision
     }
 
     /// Marks every product derived from the registry as stale without changing an asset, as a
     /// world load needs: another city's caches must not pass for this one's.
-    pub(crate) fn touch(&mut self) {
+    pub fn touch(&mut self) {
         self.revision = self.revision.wrapping_add(1);
     }
 }
@@ -930,7 +930,7 @@ mod tests {
 
     #[test]
     fn registering_all_is_registering_one_by_one() {
-        let packs = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/bootstrap/mods");
+        let packs = concat!(env!("CARGO_MANIFEST_DIR"), "/../../godot/bootstrap/mods");
         let mut entries: Vec<_> = (1..=4)
             .map(|level| {
                 let mut house = make_building_manifest("b.res.house", ZoneClass::Residential, 2, 2);

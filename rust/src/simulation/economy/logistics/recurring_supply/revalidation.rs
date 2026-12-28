@@ -243,8 +243,8 @@ impl RecurringSupply {
 
     /// Live-book state a later census or pass reads, for exact pass-rollback checks; the
     /// planner's projected sources and quote scratch are excluded.
-    #[cfg(test)]
-    pub(crate) fn live_fingerprint_for_test(&self) -> Vec<(&'static str, u64)> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn live_fingerprint_for_test(&self) -> Vec<(&'static str, u64)> {
         crate::exact_fingerprint!("offsets" => self.offsets, "active" => self.active, "revision" => self.revision,
             "remaining" => self.remaining, "production" => self.production, "committed" => self.committed,
             "owner_receipts" => self.owner_receipts, "owner_tails" => self.owner_tails,

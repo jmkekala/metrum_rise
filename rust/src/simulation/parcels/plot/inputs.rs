@@ -237,7 +237,7 @@ pub(super) fn crosses_open(p: [i64; 2], q: [i64; 2], r: [i64; 4]) -> bool {
     less(lo, hi) && less(lo, (1, 1)) && less((0, 1), hi)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl HouseInputs {
     // A house of the given inputs, for tests by coordinates; `places` households.
     pub(super) fn of(
@@ -279,6 +279,7 @@ impl HouseInputs {
     }
 
     // The same test as `read`'s, on given rings (asset-local millimetres).
+    #[cfg(test)]
     pub(super) fn walk_crosses(&self, rings: &[Vec<[i64; 2]>]) -> bool {
         let strip = self.walk_test_strip();
         let fi = self.front.map(i64::from);
