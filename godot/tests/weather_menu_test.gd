@@ -8,6 +8,10 @@ const ConditionsWheel = preload("res://scripts/ui/conditions_wheel.gd")
 const TopMenu = preload("res://scripts/ui/top_menu.gd")
 const DayCycleConfig = preload("res://scripts/core/day_cycle.gd")
 
+const Lighting = preload("res://scripts/core/scene_lighting.gd")
+const SkyShader = preload("res://scripts/shaders/sky_cloud_cover.gdshader")
+const March = preload("res://scripts/shaders/weather_cloud_march.glsl")
+
 class SceneRoot extends Node:
 	var hours: Array = []
 	var weather: Array = []
@@ -40,7 +44,54 @@ func _open(wheel: ConditionsWheel, category: int) -> void:
 	wheel.back()
 	wheel.choose(category)
 
+func _weather_step(light: Lighting, second: float, mode: float, rain := 0.0) -> Vector4:
+	var deck := Vector4(10, 20, 1, 2.5)
+	var clouds := light._clear_shower(Vector4(rain, 0, 0, mode), deck, second)
+	light._apply_rain(rain, second, Vector2.ZERO, Color.WHITE)
+	return clouds
+
+func _after_rain() -> void:
+	var light := Lighting.new()
+	_weather_step(light, 0, 0, 1.0)
+	_weather_step(light, 0, 1)
+	_expect(light.rain == 0 and light._wet == 1 and Lighting.gutter_fill == 1
+		and Lighting.gutter_rain > 0, "wet ground and running drains without rain")
+	for second in range(1, 11):
+		_weather_step(light, second, 1)
+	_weather_step(light, 10, 1)
+	_expect(is_equal_approx(light._bow_strength(20), 0.5), "half fade holds on pause")
+	for second in range(11, 201):
+		_weather_step(light, second, 1)
+	_expect(light._wet == 1 and Lighting.gutter_fill == 1, "manual hold")
+	_expect(light._bow_strength(8) == 1 and light._bow_strength(40) > 0, "low sun")
+	for elevation in [-8, 0, 42, 60]:
+		_expect(light._bow_strength(elevation) == 0, "night or high sun")
+	for second in range(201, 221):
+		_weather_step(light, second, 0)
+	_expect(light._wet < 1 and Lighting.gutter_fill < 1 and light._bow_strength(10) == 0, "release")
+	_weather_step(light, 221, -1)
+	_expect(light._bow_strength(10) == 0, "automatic starts dry")
+	_weather_step(light, 222, -1, 0.6)
+	light._wet = 0.8
+	light._pool = 0.7
+	var clouds := _weather_step(light, 223, -1)
+	_expect(absf(light._wet - 0.8) < 0.01 and absf(Lighting.gutter_fill - 0.7) < 0.01 and Lighting.gutter_rain > 0,
+		"scheduled rain leaves the pools it filled and running drains")
+	for second in range(224, 244):
+		clouds = _weather_step(light, second, -1)
+	_expect(clouds.z < 0.6 and light._bow_strength(10) == 1, "scheduled shower clears")
+	for second in range(244, 404):
+		clouds = _weather_step(light, second, -1)
+	_expect(clouds.z == 1 and light._bow_strength(10) == 0 and Lighting.gutter_rain == 0,
+		"scheduled deck returns and runoff stops")
+	_expect(light._wet < 0.5 and Lighting.gutter_fill < 0.5, "scheduled pools recede")
+	light.free()
+	_expect(not SkyShader.get_shader_uniform_list().is_empty(), "sky shader")
+	_expect(March.get_spirv().compile_error_compute.is_empty()
+		and not March.get_spirv().bytecode_compute.is_empty(), "cloud march shader")
+
 func _run() -> void:
+	_after_rain()
 	var scene := SceneRoot.new()
 	root.add_child(scene)
 	var menu := TopMenu.new()
@@ -62,12 +113,16 @@ func _run() -> void:
 	_expect(not wheel.is_open(), "C must close the wheel")
 
 	# The weather ring follows the Rust WeatherScenario order after Automatic.
-	_expect(ConditionsWheel.weather_scenarios() == [0, 1, 2, 3, 4], "Weather must list every scenario")
+	_expect(ConditionsWheel.weather_scenarios() == [0, 1, 2, 3, 4, 5], "Weather must list every scenario")
 	_open(wheel, ConditionsWheel.CATEGORY_WEATHER)
 	wheel.choose(4)
 	_expect(scene.weather == [3], "Weather > Storm must request scenario 3, got %s" % [scene.weather])
 	_expect(scene.hours.is_empty(), "choosing a weather must leave the hour alone")
 	_expect(not wheel.is_open(), "choosing an item must close the wheel")
+	_open(wheel, ConditionsWheel.CATEGORY_WEATHER)
+	_expect(wheel._slice(6).slice(0, 2) == ["After rain", ""], "After rain label alone")
+	wheel.choose(6)
+	_expect(scene.weather.back() == 5 and scene.hours.is_empty(), "After rain leaves the hour alone")
 	_open(wheel, ConditionsWheel.CATEGORY_WEATHER)
 	wheel.choose(0)
 	_expect(scene.automatic, "Automatic must hand the weather back to the schedule")

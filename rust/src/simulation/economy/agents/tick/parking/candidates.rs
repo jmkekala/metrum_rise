@@ -24,6 +24,7 @@
 use super::super::super::{AGE_CHILD, TRANSIT_IN_BUILDING};
 use super::super::slices::MovementSlices;
 use super::super::TripQueryScratch;
+use super::super::lane_nav::is_connector;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::economy::agents::{AgentHandle, AgentSystem};
 use crate::simulation::network::TransitNetwork;
@@ -240,13 +241,10 @@ impl AgentSystem {
             if !on_a_car_leg(trip) || parking.trip_reserved(trip.vehicle, trip.destination) {
                 return false;
             }
-            // A junction connector is no place to replan from: the flags wait for its end.
+            // A car on a junction connector whose plan still stands drives on to its road: the
+            // flags wait for the connector's end.
             let on_connector = trip.phase == ParkingTripPhase::Drive
-                && network
-                    .lane_system
-                    .lanes
-                    .get(agents.current_lane_id[i])
-                    .is_some_and(|lane| lane.edge_id == usize::MAX);
+                && is_connector(agents.current_lane_id[i], network);
             if !on_connector {
                 trip.ready = true;
                 trip.replan_needed = true;

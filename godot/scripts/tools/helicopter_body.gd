@@ -106,6 +106,8 @@ class Command:
 signal bumped(into: float)
 ## The rotor went into a tree at so many m/s.
 signal tree_cut(into: float)
+## It knocked a road sign or marker post over, flying at this pace, m/s.
+signal sign_felled(mps: float)
 signal landed(at_mps: float)
 
 var simulation_node: Node
@@ -123,6 +125,8 @@ var on_ground := true
 ## The rotor's share of its full speed, and how hard it pulls, 0 to 1.
 var rotor := 0.0
 var load := 0.0
+## How hard its wind blows on what is below, 0 to 1; 0 from WIND_M up.
+var blows := 0.0
 ## Whether the engine runs; off, the rotor runs down.
 var running := true
 ## The height over what is below.
@@ -365,6 +369,7 @@ func _move(step: Vector3) -> void:
 	at = next
 	_feel()
 	at.y = maxf(at.y, _floor)
+	_fell_signs()
 	for push in 3:
 		var contacts := _contacts(at)
 		if contacts.is_empty():
@@ -374,6 +379,15 @@ func _move(step: Vector3) -> void:
 			at.x += away.x * contact.z
 			at.z += away.y * contact.z
 			_bounce(away, contact.w > 0.0)
+
+
+# Road signs and marker posts fall before it and don't move it.
+func _fell_signs() -> void:
+	var flat := Vector2(at.x, at.z)
+	var way := Vector2(velocity.x, velocity.z)
+	for shape in obstacles.signs_under(flat, BODY_REACH_M, at.y):
+		obstacles.knock_over(shape, way if way.length() > 0.5 else shape.centre - flat)
+		sign_felled.emit(velocity.length())
 
 
 func _bounce(away: Vector2, tree := false) -> void:
@@ -418,7 +432,7 @@ func _contacts(where: Vector3) -> Array[Vector4]:
 		if where.y < tree.base_y + tree.tall - INTO_CROWNS_M - 0.4 and gap < TREE_REACH_M and gap > 0.01:
 			found.append(Vector4(away.x / gap, away.y / gap, minf(TREE_REACH_M - gap, 0.4), 1.0))
 	if where.y - _floor < LOW_M:
-		var contact := obstacles.hit(flat, BODY_REACH_M, where.y)
+		var contact := obstacles.hit(flat, BODY_REACH_M, where.y, false)
 		if not contact.is_empty() and contact.shape.tall <= 0.0:
 			found.append(Vector4(contact.normal.x, contact.normal.y, contact.depth, 0.0))
 	return found
@@ -520,8 +534,8 @@ func _blow(delta: float) -> void:
 	if not is_inside_tree() or not is_visible_in_tree():
 		return
 	_wind_clock = fposmod(_wind_clock + delta, ROTOR_WIND_PERIOD)
-	var over := maxf(at.y - _floor, 0.0)
-	var blows := clampf((rotor - 0.2) / 0.8, 0.0, 1.0)
+	var over := over_floor()
+	blows = clampf((rotor - 0.2) / 0.8, 0.0, 1.0)
 	blows *= blows * lerpf(0.25, 1.0, minf(load * 2.0, 1.0))
 	if over > WIND_M:
 		blows = 0.0
@@ -529,6 +543,11 @@ func _blow(delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("rotor_wind", Vector4(hub.x, hub.y, hub.z, blows))
 	RenderingServer.global_shader_parameter_set("rotor_wind_clock", _wind_clock)
 	_dust.follow(at, blows > 0.05 and over < DUST_M, delta)
+
+
+## The metres from the skids to what is under them.
+func over_floor() -> float:
+	return maxf(at.y - _floor, 0.0)
 
 
 func _exit_tree() -> void:

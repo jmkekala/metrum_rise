@@ -34,7 +34,8 @@ float hash12(vec2 p) {
 	return fract((p3.x + p3.y) * p3.z);
 }
 
-float noise2d(vec2 p) {
+// The noise that repeats nowhere, for what Rust computes too (beach_litter.rs).
+float noise2d_hashed(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
 	float a = hash12(i);
@@ -43,6 +44,30 @@ float noise2d(vec2 p) {
 	float d = hash12(i + vec2(1.0, 1.0));
 	vec2 u = f * f * (3.0 - 2.0 * f);
 	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+// hash12 of the lattice points -256 to 255 on both axes, 8 bits, repeating past them: noise2d's
+// four corners in one read instead of four hashes, which over the ground cost more than its photos
+// (`RENDER-124`). The blend between them stays in full precision, as a filtered read's would not.
+global uniform sampler2D lattice_hash : filter_nearest, repeat_enable;
+#endif
+
+float noise2d(vec2 p) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	return noise2d_hashed(p);
+#else
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	// Gathered counter-clockwise from the upper left: (0, 1), (1, 1), (1, 0), (0, 0).
+	vec4 corners = textureGather(lattice_hash, (i + 1.0) / 512.0);
+	float a = corners.w;
+	float b = corners.z;
+	float c = corners.x;
+	float d = corners.y;
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+#endif
 }
 
 vec2 hash22(vec2 p) {
@@ -310,11 +335,19 @@ vec3 cared_turf(vec3 color, vec4 growth, float shade, float distance_m) {
 	return lawn * (1.0 - 0.38 * shade);
 }
 
+// The meadow's patches tens of metres across, for its colour and its ripe stands.
+float meadow_mid(vec2 xz) {
+	return warped_noise(xz, 0.026, vec2(11.0, 131.0));
+}
+
 // Warm stands of ripe seed seen collectively from above. Stem heights use this
 // same field on the cards, including the small groups within each broad stand.
+float summer_stand_of(vec2 xz, float mid) {
+	return 0.63 * mid + 0.37 * noise2d(xz * 0.23 + vec2(47.0, 5.0));
+}
+
 float summer_stand(vec2 xz) {
-	return 0.63 * warped_noise(xz, 0.026, vec2(11.0, 131.0))
-		+ 0.37 * noise2d(xz * 0.23 + vec2(47.0, 5.0));
+	return summer_stand_of(xz, meadow_mid(xz));
 }
 
 // The albedo detail is strongly yellow. Cool both its ground and the blade roots
@@ -324,9 +357,8 @@ vec3 summer_grass(vec3 color, float stand) {
 	return color * mix(vec3(0.74, 0.83, 1.02), vec3(1.02, 0.95, 1.10), dry);
 }
 
-vec3 grass_meadow_variation(vec2 world_xz) {
+vec3 grass_meadow_variation(vec2 world_xz, float mid) {
 	float broad = meadow_broad(world_xz);
-	float mid = warped_noise(world_xz, 0.026, vec2(11.0, 131.0));
 	float fine = noise2d(world_xz * 0.085 + vec2(47.0, 5.0));
 	// Hue matters more than value here. Sunlit vegetation in the Kuopio reference photographs
 	// measures hue 59-79 degrees - yellow-green and olive - at luminance 0.36-0.43, and the
@@ -360,7 +392,7 @@ float grass_micro_visibility_from_footprint(float footprint) {
 	return 1.0 - smoothstep(fade_start, fade_end, footprint);
 }
 
-vec3 grass_material_layer(vec3 base_color, vec3 grass_color, vec2 world_xz, float contrast, float green_anchor) {
+vec3 grass_material_layer(vec3 base_color, vec3 grass_color, vec3 meadow_color, float contrast, float green_anchor) {
 	float target_luma = color_luminance(base_color);
 	float grass_luma = max(color_luminance(grass_color), 0.001);
 	float detail = clamp((grass_luma - 0.28) * contrast, -0.32, 0.30);
@@ -369,7 +401,6 @@ vec3 grass_material_layer(vec3 base_color, vec3 grass_color, vec2 world_xz, floa
 		vec3(0.0),
 		vec3(1.0)
 	);
-	vec3 meadow_color = grass_meadow_variation(world_xz);
 	vec3 anchored_color = mix(base_color, meadow_color, clamp(green_anchor, 0.0, 1.0));
 	float texture_weight = clamp(0.50 + contrast * 0.20, 0.58, 0.82);
 	vec3 textured_color = mix(anchored_color, grass_contrast, texture_weight);
@@ -409,19 +440,22 @@ vec3 apply_grass_detail(vec3 color, vec3 grass_position, float grass_mask) {
 	// Skip colour and noise work hidden under solid duff.
 	if (grass_mask <= 0.0) return color;
 	float micro_visibility = grass_micro_visibility_from_footprint(footprint);
+	float mid = meadow_mid(grass_position.xz);
+	vec3 meadow = grass_meadow_variation(grass_position.xz, mid);
+	float stand = summer_stand_of(grass_position.xz, mid);
 	float master_strength = grass_mask * clamp(terrain_grass_albedo_strength, 0.0, 1.0);
 	color = mix(
 		color,
-		grass_material_layer(color, macro_grass, grass_position.xz, 0.90, 0.50),
+		grass_material_layer(color, macro_grass, meadow, 0.90, 0.50),
 		master_strength * clamp(terrain_grass_macro_strength, 0.0, 1.0)
 	);
 	color = mix(
 		color,
-		grass_material_layer(color, mid_grass, grass_position.xz, 1.10, 0.58),
+		grass_material_layer(color, mid_grass, meadow, 1.10, 0.58),
 		master_strength * clamp(terrain_grass_mid_strength, 0.0, 1.0)
 	);
 	if (micro_visibility <= 0.0) {
-		return mix(color, summer_grass(color, summer_stand(grass_position.xz)), grass_mask);
+		return mix(color, summer_grass(color, stand), grass_mask);
 	}
 	// Read only where they show, near the camera (`RENDER-122`), so with their own gradients.
 	vec3 micro_grass = mix(
@@ -436,13 +470,13 @@ vec3 apply_grass_detail(vec3 color, vec3 grass_position, float grass_mask) {
 	);
 	color = mix(
 		color,
-		grass_material_layer(color, micro_grass, grass_position.xz, 1.35, 0.42),
+		grass_material_layer(color, micro_grass, meadow, 1.35, 0.42),
 		master_strength
 			* clamp(terrain_grass_micro_strength, 0.0, 1.0)
 			* micro_visibility
 	);
 	float detail_mask = grass_mask * micro_visibility;
-	return mix(color, summer_grass(color, summer_stand(grass_position.xz)), grass_mask) * mix(
+	return mix(color, summer_grass(color, stand), grass_mask) * mix(
 		1.0,
 		grass_detail_brightness(micro_grass, mid_grass, height_detail, grass_position.xz),
 		detail_mask
@@ -515,7 +549,8 @@ vec3 grass_ground_mean(vec3 color, vec3 grass_position, float tone) {
 	vec3 micro_grass = textureLod(terrain_grass_albedo, grass_position.xz * terrain_grass_detail_scale,
 		max(log2(texels * terrain_grass_detail_scale), 0.0)).rgb;
 	float master_strength = clamp(terrain_grass_albedo_strength, 0.0, 1.0);
-	color = mix(color, grass_material_layer(color, micro_grass, grass_position.xz, 1.35, 0.42),
+	color = mix(color, grass_material_layer(color, micro_grass,
+		grass_meadow_variation(grass_position.xz, meadow_mid(grass_position.xz)), 1.35, 0.42),
 		master_strength * clamp(terrain_grass_micro_strength + terrain_grass_mid_strength, 0.0, 1.0));
 	return summer_grass(color, tone);
 }

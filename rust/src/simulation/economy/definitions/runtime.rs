@@ -53,6 +53,9 @@ pub(crate) struct RuntimeEconomyTuning {
     pub pension_daily_benefit_per_elder: f32,
     /// Currency paid per child resident per day from the city treasury.
     pub child_support_daily_benefit_per_child: f32,
+    /// Days of food a family in need gets per visit from the city (`ECON-62`); 0 is no service.
+    #[serde(deserialize_with = "deserialize_u32_from_number")]
+    pub food_aid_days: u32,
 }
 
 /// Shared operational-clock tuning used by labor, replenishment, and freight.
@@ -464,6 +467,24 @@ impl SchoolProfile {
     }
 }
 
+/// The food aid a building of the profile hands out (`ECON-62`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FoodAidProfile {
+    /// Households one worker serves in an hour.
+    pub serves_per_worker_hour: u32,
+    /// Minute of the day from which it is handed out.
+    pub open_minute: u16,
+    /// Minute of the day by which the estimate must have a family served for it to be sent.
+    pub close_minute: u16,
+}
+
+impl FoodAidProfile {
+    /// Households `workers` serve in an hour; 0 is a closed service. O(1).
+    pub(crate) fn serves_per_hour(&self, workers: u32) -> u32 {
+        self.serves_per_worker_hour * workers
+    }
+}
+
 /// Daily electricity coefficients; operating load is per hectare for field/mine profiles.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -556,6 +577,8 @@ pub(crate) struct EconomyProfileRuntime {
     /// A school's places and what it gives (`ECON-78`): `Some` for the kind
     /// [`EconomyProfileRuntimeKind::School`] and for no other.
     pub school: Option<SchoolProfile>,
+    /// The food aid it hands out; `None` for every profile that states none.
+    pub food_aid: Option<FoodAidProfile>,
     /// Compiled typed input ports used by the live runtime.
     pub inputs: Vec<RuntimeResourcePort>,
     /// Compiled typed output ports used by the live runtime.

@@ -2795,3 +2795,23 @@ fn wild_bush_candidates_only_pin_juniper_and_spruce() {
     assert!(core.undo_action_internal());
     assert!(generated_candidate(&core, cell, size, salt).is_some());
 }
+
+#[test]
+fn no_plant_in_a_roadside_ditch() {
+    use crate::simulation::network::graph::{SidewalkSides, SidewalkWidths};
+    use crate::simulation::network::types::TransitFlags;
+
+    let mut core = core();
+    vegetation_test_path(&mut core, Vector2::new(-60., 0.), Vector2::new(60., 0.), 1);
+    let edge = core.region_graph.edge_mut(0);
+    edge.allowed_types |= TransitFlags::CAR;
+    edge.set_sidewalks(SidewalkSides::BOTH);
+    edge.sidewalk_widths = SidewalkWidths::new(2., 2.).unwrap();
+    edge.gravel = true;
+    core.transit_network.roadbed.compile_dirty(&core.region_graph);
+    core.terrain_query_index.rebuild_all(&core.transit_network.roadbed, &core.allocator);
+    for side in [-1., 1.] {
+        assert!(!clear_site(&core, 0., side * 7., 0.1, 3., false));
+        assert!(clear_site(&core, 0., side * 10., 0.1, 3., false));
+    }
+}

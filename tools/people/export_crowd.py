@@ -6,14 +6,15 @@
 tools/bicycles.py RIDER, with `<name>_ride_shapes.exr` for the seated body. `<name>_vat_umbrella.exr` is the
 walk with an umbrella in the right hand, which keeps still; printed is where it holds it (umbrella.gdshader).
 
-    blender -b --factory-startup -P tools/people/export_crowd.py -- godot/assets/models/people/crowd [umbrella|scooter]
+    blender -b --factory-startup -P tools/people/export_crowd.py -- godot/assets/models/people/crowd [umbrella|scooter|react]
 
 With `umbrella` that walk alone is baked, with `scooter` the stand on the e-scooter (tools/scooter_model.py):
-`<name>_vat_scooter.exr` and `<name>_scooter_shapes.exr`.
+`<name>_vat_scooter.exr` and `<name>_scooter_shapes.exr`, with `react` how they react to the player
+(reactions.py), `<name>_vat_react.exr`.
 """
 import sys, os; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.dirname(HERE)]
-import bpy, json; import numpy as np; import crowd; from people import SI; from pose import *; from clips import gait, leg; from bicycles import RIDER
-OUT = sys.argv[sys.argv.index("--")+1]; os.makedirs(OUT, exist_ok=True); FRAMES = 30; ONLY = sys.argv[-1] if sys.argv[-1] in ("umbrella", "scooter") else ""
+import bpy, json; import numpy as np; import crowd; from people import SI; from pose import *; from clips import gait, leg; from bicycles import RIDER; from reactions import reactions
+OUT = sys.argv[sys.argv.index("--")+1]; os.makedirs(OUT, exist_ok=True); FRAMES = 30; ONLY = sys.argv[-1] if sys.argv[-1] in ("umbrella", "scooter", "react") else ""
 # sRGB: what the game does not recolour keeps these; the top, trousers and hair are each walker's own
 PALETTE = dict(skin=(.86, .69, .60), top=(.36, .42, .52), layer=(.82, .82, .80), trousers=(.24, .28, .36), shoes=(.17, .16, .16), sole=(.72, .71, .68), hair=(.36, .27, .19), white=(.86, .85, .83), iris=(.34, .42, .48), pupil=(.06, .06, .06), band=(.8, .8, .8), trim=(.15, .15, .16))
 def write(path, clip):
@@ -73,6 +74,8 @@ for who, outfit, hair, stride in crowd.WHO:
     def riding(G, name_of):
         write(f"{OUT}/{name}_vat_{name_of}.exr", np.stack([flip(at(P, r, m)-rest) for r, m in G]))
         write(f"{OUT}/{name}_{name_of}_shapes.exr", np.stack([np.mean([flip(at(P+d, r, m)-at(P, r, m)) for r, m in G[:-1:4]], 0) for d in (b.heavy(P), b.old(P), b.muscular(P))]))
+    if ONLY in ("", "react"): write(f"{OUT}/{name}_vat_react.exr", np.stack([flip(V-(0, 0, min(V[:, 2].min(), 0))-rest) for V in (at(P, r, m) for r, m in reactions(b, arm))]))     # nothing of them in the ground
+    if ONLY == "react": continue
     if ONLY != "umbrella": riding(scooter(b, FRAMES), "scooter")
     if ONLY == "scooter": continue
     # the walk begins as the left foot lands, one row more than the cycle so that the last is the first again

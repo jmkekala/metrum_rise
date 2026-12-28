@@ -100,6 +100,7 @@ impl HouseholdSystem {
             household.consumption_rate,
         );
         if household.member_count == 0 {
+            self.aid_lines.leave(self.handles.handle(household_id), &mut household.food_aid);
             clear_replenishment_request(household);
         }
         household.employed_adults = employed;

@@ -2,7 +2,7 @@
 
 //! Authored TOML schema for economy resources, profiles, and runtime tuning.
 
-use super::runtime::{ElectricityDemand, QuantityUnit, RuntimeEconomyTuning, SchoolingShares};
+use super::runtime::{ElectricityDemand, MinuteWindow, QuantityUnit, RuntimeEconomyTuning, SchoolingShares};
 use super::serde_helpers::{deserialize_u16_from_number, deserialize_u32_from_number};
 use crate::simulation::work_area::EXPLICIT_WORK_AREA_BASE_M2;
 use serde::{Deserialize, Serialize};
@@ -167,6 +167,12 @@ pub(super) struct EconomyProfile {
     /// Schooling a school gives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) gives: Option<SchoolGives>,
+    /// Households a worker hands food aid to in an hour (`ECON-62`); only for the kind `cemetery`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) food_aid_serves_per_worker_hour: Option<u32>,
+    /// Hours of the day in which it is handed out; stated with the number above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) food_aid_hours: Option<MinuteWindow>,
     #[serde(default)]
     pub(super) work_schedule_profile: Option<String>,
     #[serde(default)]

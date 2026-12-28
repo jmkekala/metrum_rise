@@ -8,6 +8,7 @@
 extends RefCounted
 
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
+const Look = preload("res://scripts/ui/build_menu/build_look.gd")
 const Glyph = preload("res://scripts/ui/road_builder/road_part_glyph.gd")
 const SpeedSignPicker = preload("res://scripts/ui/speed_sign_picker.gd")
 const RoadThumbnail = preload("res://scripts/ui/hud_road_thumbnail.gd")
@@ -58,7 +59,7 @@ static func build(type: Dictionary, cost: PackedStringArray) -> Control:
 	var heading := HBoxContainer.new()
 	heading.add_theme_constant_override("separation", 10)
 	column.add_child(heading)
-	var title := _label(String(type.get("name", "Road")), 16, UIStyle.TEXT_PRIMARY)
+	var title := _label(String(type.get("name", "Road")), 16, Look.DARK_INK)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	heading.add_child(title)
@@ -79,12 +80,12 @@ static func build(type: Dictionary, cost: PackedStringArray) -> Control:
 	var costs := HBoxContainer.new()
 	costs.add_theme_constant_override("separation", 6)
 	costs.add_child(_icon(money))
-	costs.add_child(_label("%s / m" % cost[0], 13, UIStyle.TEXT_PRIMARY))
+	costs.add_child(_label("%s / m" % cost[0], 13, Look.DARK_INK))
 	var gap := Control.new()
 	gap.custom_minimum_size.x = 8
 	costs.add_child(gap)
 	costs.add_child(_icon(money))
-	costs.add_child(_label("%s / m / day" % cost[1], 13, UIStyle.TEXT_PRIMARY))
+	costs.add_child(_label("%s / m / day" % cost[1], 13, Look.DARK_INK))
 	column.add_child(costs)
 	return column
 
@@ -120,7 +121,6 @@ static func _chips(type: Dictionary) -> Array[Control]:
 		turns.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		turns.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var chip := _chip(turns, "%d m" % int(pockets.get("body_m", 0.0)))
-		_accent(chip)
 		chips.append(chip)
 	if fwd + bkw > 0:
 		match int(type.get("sidewalks", 3)):
@@ -167,15 +167,12 @@ static func _icon(texture: Texture2D) -> TextureRect:
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return rect
 
-# A rounded chip: an optional icon and an optional short text; `muted` for a missing feature.
+# A chip: an optional icon and an optional short text; `muted` for a missing feature.
 static func _chip(icon: Control, text: String, muted := false) -> PanelContainer:
 	var chip := PanelContainer.new()
 	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(1, 1, 1, 0.06)
-	style.border_color = Color(1, 1, 1, 0.10)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(6)
+	style.bg_color = Look.DARK_HOVER
 	style.content_margin_left = 6
 	style.content_margin_right = 7
 	style.content_margin_top = 2
@@ -189,15 +186,8 @@ static func _chip(icon: Control, text: String, muted := false) -> PanelContainer
 			icon.modulate = Color(1, 1, 1, 0.55)
 		row.add_child(icon)
 	if not text.is_empty():
-		row.add_child(_label(text, 13, UIStyle.TEXT_DIM if muted else UIStyle.TEXT_PRIMARY))
+		row.add_child(_label(text, 13, Look.NIGHT["dim"] if muted else Look.DARK_INK))
 	return chip
-
-static func _accent(chip: PanelContainer) -> void:
-	var style := chip.get_theme_stylebox("panel") as StyleBoxFlat
-	style.bg_color = Color(UIStyle.HUD_ACCENT, 0.14)
-	style.border_color = Color(UIStyle.HUD_ACCENT, 0.55)
-	for label in chip.find_children("*", "Label", true, false):
-		(label as Label).add_theme_color_override("font_color", UIStyle.HUD_ACCENT)
 
 static func _label(text: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()

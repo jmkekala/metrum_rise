@@ -250,6 +250,13 @@ pub struct Anchor {
     /// read by nothing: every anchor serves the front street.
     #[serde(default)]
     pub street: Option<AnchorStreet>,
+    /// The steps before an entrance (`RENDER-149`): `[distance_m, height_m]` from the door out,
+    /// the height of the walked surface above the ground, straight between the points and 0 from
+    /// the last one on. Measured from the model at every export
+    /// ([`crate::assets::authoring::door_steps`]); absent without steps. Only where a person is
+    /// drawn reads it.
+    #[serde(default)]
+    pub steps: Vec<[f32; 2]>,
 }
 
 impl Anchor {

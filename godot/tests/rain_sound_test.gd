@@ -33,6 +33,8 @@ func _run() -> void:
 		_check(mixer._players[0].stream == null, "dry start")
 		mixer.rain(1, 0.1, "open", 0)
 		_check(mixer._sound.is_playing("weather.rain.ground_drop"), "separate drop")
+		mixer.stop_shower()
+		_check(not mixer.is_heard() and not mixer._sound.is_playing("weather.rain.ground_drop"), "After rain")
 		mixer.rain(1, 0.6, "open", 1)
 		_check(mixer._levels.z > mixer._levels.y, "leaf cover")
 		mixer.rain(0.1, 0.6, "car", 0)

@@ -41,6 +41,7 @@ const TRUNK_HALVES_M: Array[Vector2] = [Vector2(4.7, 0.14), Vector2(3.5, 0.15), 
 const PIN_MASK := 0x7F
 const LAMP_RADIUS_M := 0.12
 const SIGN_RADIUS_M := 0.1
+const SIGN_M := 2.6
 const HEDGE_HALF_WIDTH_M := 0.45
 # A thing lower than this is driven over.
 const LOWEST_M := 0.35
@@ -75,16 +76,24 @@ class Shape:
 	var tall := 0.0
 	# A road sign: its chunk, kind and place among the chunk's signs of that kind.
 	var sign_at: Array = []
+	# How high that sign or marker post stands.
+	var sign_m := 0.0
 	var bin_home := Vector3.INF
 	var bin_pose := Vector4.INF
 	var bin_turn := Vector2.ZERO
 	var is_hedge := false
+	# What a car hears when it runs into it (drive_sounds.gd `hit`): "pole", "rock", "wood", "wall" or a car's metal.
+	var made := ""
 	# A yard's metal fence: post, bay or gate.
 	var is_fence := false
 	# Another car, how it moves, and the look that tells it from the next.
 	var is_car := false
 	var velocity := Vector2.ZERO
 	var kind := -1
+	# As its row has it: the origin and yaw, and the look's length, width and height.
+	var place := Vector3.ZERO
+	var yaw := 0.0
+	var size := Vector3.ZERO
 
 
 ## A building part waiting for the car to come near.
@@ -99,6 +108,10 @@ class Part:
 
 ## What the player left standing, solid as the city's cars are.
 var left_behind: Array[Shape] = []
+## The city's people near the player on foot or on the scooter (city_people.gd); none for a car.
+var people: Array[Shape] = []
+## The car standing here is not solid for the moment: it is the one that asks.
+var leave_out := Vector2.INF
 
 var simulation_node: Node
 var _buildings: Node
@@ -143,12 +156,71 @@ var _fence_rows: Dictionary[Vector2i, PackedFloat32Array] = {}
 var _fence_boxes: Dictionary[int, AABB] = {}
 
 
+# Only mesh cuts survive a change of placement. Re-read all live poses on entry.
+var _near_rows := PackedFloat32Array()
+var _near_index := 0
+var _near_chunks: Array[Vector2i] = []
+var _near := Vector2.ZERO
+var _cuts := {}
+
+
+func prepare_near(simulation: Node, tree: SceneTree, at: Vector2) -> void:
+	if not simulation.has_method("get_building_part_rows"):
+		return
+	_buildings = tree.root.find_child("Buildings", true, false)
+	if _buildings == null:
+		return
+	_near = at
+	_near_chunks.clear()
+	_near_rows = PackedFloat32Array()
+	_near_index = 0
+	var reach := Vector2.ONE * (PART_REACH_M + CELL_M * 2.0)
+	var low := Vector2i(((at - reach) / BUILDING_CHUNK_M).floor())
+	var high := Vector2i(((at + reach) / BUILDING_CHUNK_M).floor())
+	for x in range(low.x, high.x + 1):
+		for z in range(low.y, high.y + 1):
+			_near_chunks.append(Vector2i(x, z))
+
+
+func has_pending_cuts() -> bool:
+	return not _near_chunks.is_empty() or not _near_rows.is_empty()
+
+
+func prepare_cuts(simulation: Node, until: int) -> bool:
+	while is_instance_valid(_buildings) and Time.get_ticks_usec() < until:
+		if _near_index + 13 >= _near_rows.size():
+			_near_rows = PackedFloat32Array()
+			if _near_chunks.is_empty():
+				return true
+			_near_rows = simulation.get_building_part_rows(_near_chunks.pop_back())
+			_near_index = 0
+			continue
+		var i := _near_index
+		_near_index += 14
+		var at := Vector2(_near_rows[i + 3], _near_rows[i + 11])
+		if maxf(absf(_near.x - at.x), absf(_near.y - at.y)) > PART_REACH_M + CELL_M * 2.0:
+			continue
+		var mesh := _part_mesh(int(_near_rows[i + 12]))
+		if mesh != null:
+			var height := (_near_rows[i + 13] + BUMPER_M - _near_rows[i + 7]) / _near_rows[i + 5]
+			if not _outlines.has([mesh, snappedf(height, 0.01)]) and not _cuts.has([mesh, height]):
+				_cuts[[mesh, height]] = _cut(mesh, height)
+	return not is_instance_valid(_buildings)
+
+
 ## Forgets the last drive's shapes and reads the squares round `at`.
 func begin(simulation: Node, tree: SceneTree, at: Vector2) -> void:
 	forget(simulation, tree)
 	for x in range(-1, 2):
 		for z in range(-1, 2):
 			_read(_key(at) + Vector2i(x, z))
+	discard_cuts()
+
+
+func discard_cuts() -> void:
+	_near_rows = PackedFloat32Array()
+	_near_chunks.clear()
+	_cuts.clear()
 
 
 ## Forgets every shape and reads none; `read_round` does, a square a call.
@@ -167,6 +239,7 @@ func forget(simulation: Node, tree: SceneTree) -> void:
 	_passing.clear()
 	_heights.clear()
 	_cars.clear()
+	people.clear()
 	_buildings = tree.root.find_child("Buildings", true, false) if simulation.has_method("get_building_part_rows") else null
 	_parts.clear()
 	_part_chunks.clear()
@@ -217,7 +290,8 @@ func read_round(at: Vector2, reach: float) -> bool:
 
 
 ## The first shape a circle at `at` (height `y`) overlaps: `{shape, normal, depth}`, or empty.
-func hit(at: Vector2, radius: float, y: float) -> Dictionary:
+## Without `signs` it sees past road signs and marker posts.
+func hit(at: Vector2, radius: float, y: float, signs := true) -> Dictionary:
 	var walls: PackedVector3Array = _walls.get(Vector2i((at / WALL_CELL_M).floor()), PackedVector3Array())
 	var beside := Vector2.ZERO
 	var least := radius
@@ -230,8 +304,11 @@ func hit(at: Vector2, radius: float, y: float) -> Dictionary:
 			least = far
 			beside = on_wall
 	if least < radius:
+		_wall_shape.made = "wall"
 		return {"shape": _wall_shape, "normal": (at - beside) / least, "depth": radius - least}
 	for shape: Shape in _cells.get(_key(at), []):
+		if not signs and not shape.sign_at.is_empty():
+			continue
 		var contact := _touch(shape, at, radius, y)
 		if not contact.is_empty():
 			return contact
@@ -239,6 +316,7 @@ func hit(at: Vector2, radius: float, y: float) -> Dictionary:
 		for stone: Vector4 in _floor.solid_stones_at(at):
 			var contact := _touch(_circle(Vector2(stone.x, stone.z), stone.w, stone.y), at, radius, y)
 			if not contact.is_empty():
+				contact.shape.made = "rock"
 				return contact
 	if is_instance_valid(_bins):
 		var near := _bins.solid_at(at)
@@ -255,10 +333,16 @@ func hit(at: Vector2, radius: float, y: float) -> Dictionary:
 			if not contact.is_empty():
 				return contact
 	for car in _cars:
+		if car.centre.distance_to(leave_out) < 0.6:
+			continue
 		var contact := _touch(car, at, radius, y)
 		if not contact.is_empty():
 			return contact
 	for shape in left_behind:
+		var contact := _touch(shape, at, radius, y)
+		if not contact.is_empty():
+			return contact
+	for shape in people:
 		var contact := _touch(shape, at, radius, y)
 		if not contact.is_empty():
 			return contact
@@ -390,6 +474,11 @@ func _touch(shape: Shape, at: Vector2, radius: float, y: float) -> Dictionary:
 	return {"shape": shape, "normal": out.normalized(), "depth": radius + best if inside else radius - best}
 
 
+## The renderer of the parked cars, or null.
+func parked_cars() -> Node:
+	return _parked if is_instance_valid(_parked) else null
+
+
 ## Reads the cars near `at` as they are drawn, driving and parked, once a frame.
 func see_cars(at: Vector3, delta: float) -> void:
 	var before := _cars
@@ -405,7 +494,12 @@ func see_cars(at: Vector3, delta: float) -> void:
 				var step := old.centre.distance_to(car.centre)
 				if old.kind == car.kind and step < nearest:
 					nearest = step
-					car.velocity = (car.centre - old.centre) / delta if delta > 0.0 else old.velocity
+					car.velocity = old.velocity
+					if delta > 0.0:
+						# Some frames draw the traffic where the last one did and the next makes up for
+						# it: the mean of a few is its speed.
+						var now := (car.centre - old.centre) / delta
+						car.velocity = now if old.velocity == Vector2.ZERO else old.velocity.lerp(now, 0.25)
 	if is_instance_valid(_parked):
 		var from := Vector2i(((Vector2(at.x, at.z) - Vector2.ONE * CARS_M) / PARKED_CHUNK_M).floor())
 		var to := Vector2i(((Vector2(at.x, at.z) + Vector2.ONE * CARS_M) / PARKED_CHUNK_M).floor())
@@ -430,6 +524,9 @@ func _add_cars(rows: PackedFloat32Array, parked := false) -> void:
 			Vector2(rows[i], rows[i + 8]).normalized() * size.y * 0.5, rows[i + 7])
 		car.is_car = true
 		car.kind = -1 if parked else look
+		car.place = Vector3(rows[i + 3], rows[i + 7], rows[i + 11])
+		car.yaw = atan2(rows[i + 2], rows[i + 10])
+		car.size = size
 		_cars.append(car)
 
 
@@ -461,6 +558,15 @@ func trees_near(at: Vector2) -> float:
 ## Whether trees stand on the ground round `at`.
 func in_stand(at: Vector2) -> bool:
 	return _trees.get(_key(at), 0) >= STAND_TREES
+
+
+## The signs and marker posts a circle at `at` touches that stand higher than `y`.
+func signs_under(at: Vector2, radius: float, y: float) -> Array[Shape]:
+	var found: Array[Shape] = []
+	for shape: Shape in _cells.get(_key(at), []):
+		if not shape.sign_at.is_empty() and y < shape.base_y + shape.sign_m and not _touch(shape, at, radius, y).is_empty():
+			found.append(shape)
+	return found
 
 
 ## Knocks sign `shape` over, away from `push`.
@@ -551,6 +657,10 @@ func source_mesh(asset_id: String, index: int) -> Mesh:
 	return _buildings.lod_renderer.get_source_mesh(asset_id, index)
 
 
+func source_materials(mesh: Mesh) -> Array:
+	return _buildings.lod_renderer.source_materials(mesh) if _buildings != null else []
+
+
 func part_file(asset_id: String, index: int) -> String:
 	var id := _part_id(asset_id, index)
 	return "" if id < 0 else str(_buildings.lod_renderer.catalog[id].paths[0])
@@ -604,6 +714,14 @@ func _outline(mesh: ArrayMesh, height: float) -> PackedVector3Array:
 	var cache := [mesh, snappedf(height, 0.01)]
 	if _outlines.has(cache):
 		return _outlines[cache]
+	# The first real encounter still determines the exact cut for this centimetre.
+	var exact := [mesh, height]
+	var lines: PackedVector3Array = _cuts[exact] if _cuts.has(exact) else _cut(mesh, height)
+	_outlines[cache] = lines
+	return lines
+
+
+static func _cut(mesh: ArrayMesh, height: float) -> PackedVector3Array:
 	var lines := PackedVector3Array()
 	for surface in mesh.get_surface_count():
 		if mesh.surface_get_primitive_type(surface) != Mesh.PRIMITIVE_TRIANGLES:
@@ -630,7 +748,6 @@ func _outline(mesh: ArrayMesh, height: float) -> PackedVector3Array:
 				lines.append(b.lerp(c, (height - b.y) / (c.y - b.y)))
 			if up_c != up_a:
 				lines.append(c.lerp(a, (height - c.y) / (a.y - c.y)))
-	_outlines[cache] = lines
 	return lines
 
 
@@ -667,6 +784,7 @@ func _read_plants(key: Vector2i, origin: Vector2) -> void:
 		if species == TreeSpecies.ROCK and radius < LOWEST_M:
 			continue
 		var plant := _circle(Vector2(plants[i], plants[i + 2]), radius, plants[i + 1])
+		plant.made = "rock" if species == TreeSpecies.ROCK else "wood"
 		if species != TreeSpecies.ROCK:
 			plant.tall = _model_height(int(plants[i + 5])) * plants[i + 4]
 		_add(plant, key)
@@ -684,11 +802,15 @@ func _read_plants(key: Vector2i, origin: Vector2) -> void:
 # A stump stops a car as a small rock does; a fallen trunk along its whole length.
 func _read_dead_wood(at: Vector2, base_y: float, yaw: float, variant: int, key: Vector2i) -> void:
 	if variant < TreeSpecies.TRUNK_FIRST_VARIANT:
-		_add(_circle(at, STUMP_RADIUS_M, base_y), key)
+		var stump := _circle(at, STUMP_RADIUS_M, base_y)
+		stump.made = "wood"
+		_add(stump, key)
 		return
 	var trunk: Vector2 = TRUNK_HALVES_M[variant - TreeSpecies.TRUNK_FIRST_VARIANT]
 	var along := Vector2(cos(yaw), -sin(yaw))
-	_add(_box(at, along * trunk.x, along.orthogonal() * trunk.y, base_y), key)
+	var fallen := _box(at, along * trunk.x, along.orthogonal() * trunk.y, base_y)
+	fallen.made = "wood"
+	_add(fallen, key)
 
 
 # The height of a tree's model, by the plant's packed species and variant.
@@ -713,14 +835,18 @@ func _read_poses(key: Vector2i, origin: Vector2, renderer: Node, radius: float) 
 		var counts := {}
 		for i in range(0, poses.size() - 4, 5):
 			var kind := int(poses[i + 4])
+			if renderer == _signs and RoadSigns.MODELS[kind] == RoadSigns.CULVERT:
+				continue
 			var nth: int = counts.get(kind, 0)
 			counts[kind] = nth + 1
 			var at := Vector2(base.x + poses[i], base.z + poses[i + 2])
 			if not square.has_point(at):
 				continue
 			var shape := _circle(at, radius, base.y + poses[i + 1])
+			shape.made = "pole"
 			if renderer == _signs:
 				shape.sign_at = [chunk, kind, nth]
+				shape.sign_m = RoadSigns.POST_SIZE_M.y if RoadSigns.MODELS[kind] == RoadSigns.MARKER_POST else SIGN_M
 			_add(shape, key)
 
 
@@ -728,10 +854,9 @@ func _find_fences(renderer: Node) -> void:
 	if renderer == null or not simulation_node.has_method("get_lot_fences"):
 		return
 	for piece: Dictionary in simulation_node.get_lot_fence_catalogue().get("pieces", []):
-		# A lamp among a building's own parts has no model here: the building's walls are read anyway.
-		if piece["lods"].is_empty():
-			continue
-		var mesh: Mesh = renderer._resources.load_mesh(piece["lods"][0])
+		# A piece without a model of its own is a building's (lot_fences.gd).
+		var lods: PackedStringArray = piece["lods"]
+		var mesh: Mesh = null if lods.is_empty() else renderer._resources.load_mesh(lods[0])
 		if mesh != null and mesh.get_aabb().size.y > LOWEST_M:
 			_fence_boxes[int(piece["code"])] = mesh.get_aabb()
 	for chunk: Dictionary in simulation_node.get_lot_fences(-1, 0).get("chunks", []):

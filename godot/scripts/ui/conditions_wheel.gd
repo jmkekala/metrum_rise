@@ -11,7 +11,7 @@ extends Control
 const DayCycleConfig = preload("res://scripts/core/day_cycle.gd")
 
 # Labels in the order of the Rust WeatherScenario indices that set_weather_scenario takes.
-const WEATHER_SCENARIOS := ["Clear", "Fair Cumulus", "Overcast", "Storm", "Rain"]
+const WEATHER_SCENARIOS := ["Clear", "Fair Cumulus", "Overcast", "Storm", "Rain", "After rain"]
 # Label, hour preset, weather scenario and optional preview day selection.
 const LOOK_PRESETS := [
 	["Misty Lake Morning", "Early Morning", 0, "mist"],
@@ -57,6 +57,7 @@ const WEATHER_SWATCHES := [
 	[Color("8d949b"), Color("b7bcc1"), Color("3e4a3f")],
 	[Color("14181e"), Color("3a434e"), Color("1d2419")],
 	[Color("59626b"), Color("848c93"), Color("2c362d")],
+	[Color("397ebe"), Color("f6e5bb"), Color("355458")],
 ]
 const AUTOMATIC_SWATCH := [Color("30363e"), Color("4a525c"), Color("22272e")]
 

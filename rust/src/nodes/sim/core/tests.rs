@@ -587,6 +587,10 @@ fn unacknowledged_local_road_generations_accumulate_chunk_payloads() {
     assert!(core.acknowledge_network_render_generation(core.cached_road_mesh_generation));
     assert!(core.pending_road_mesh_chunks.is_empty());
     assert!(core.published_road_mesh_chunks.is_empty());
+    // Uploaded streets stay readable: the wheels ask them about the gutters.
+    let snapshot = core.build_snapshot();
+    assert!(snapshot.road_mesh_chunks.is_empty());
+    assert!(first_payloads.keys().all(|chunk| snapshot.road_surface_chunks.contains_key(chunk)));
 }
 
 #[test]
@@ -1444,6 +1448,7 @@ fn register_test_asset_with(
             route_out: Vec::new(),
             stand: None,
             street: None,
+            steps: Vec::new(),
         }],
         site_surfaces: vec![],
         building: Some(BuildingData {

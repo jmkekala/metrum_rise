@@ -367,6 +367,7 @@ pub(super) fn site_anchor(
         route_out: Vec::new(),
         stand: None,
         street: None,
+        steps: Vec::new(),
     }
 }
 

@@ -36,7 +36,7 @@ func _ready() -> void:
 	add_child(agents_icon)
 	_agents_label = _make_value_label()
 	add_child(_agents_label)
-	UIStyle.set_font_size(_agents_label, 12)
+	UIStyle.set_font_size(_agents_label, 14)
 	_agents_label.add_theme_color_override("font_color", UIStyle.TEXT_DIM)
 
 	set_stats(0.0, 0)
@@ -54,7 +54,7 @@ func set_stats(treasury_balance: float, agent_count: int) -> void:
 
 func _make_value_label() -> Label:
 	var label := Label.new()
-	UIStyle.set_font_size(label, 12)
+	UIStyle.set_font_size(label, 14)
 	label.add_theme_color_override("font_color", UIStyle.TEXT_PRIMARY)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

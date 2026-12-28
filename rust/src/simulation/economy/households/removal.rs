@@ -104,6 +104,7 @@ impl HouseholdSystem {
         if ids.is_empty() {
             return 0;
         }
+        self.watch_departures(&ids, allocator.buildings.len());
         self.remove_households(&mut ids, agents, allocator)
     }
 
@@ -315,6 +316,7 @@ impl HouseholdSystem {
         self.note_household_structure_change();
         crate::debug::work::add(crate::debug::work::Work::HouseholdsRemoved, 1);
         self.parking_changes.push(self.handles.handle(household_id));
+        self.leave_church(household_id);
         self.handles
             .swap_remove(household_id, self.households.len());
         self.households.swap_remove(household_id);

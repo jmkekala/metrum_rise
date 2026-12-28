@@ -21,6 +21,7 @@ varying vec2 mask_cell_local_m;
 varying flat ivec2 mask_cell;
 // Linear over each cell triangle, as the terrain surface interpolates its delta.
 varying float mask_delta_m;
+varying float drain_depth;
 // 1 at a vertex moved onto a walled pad side (`TERRAIN-83`), 0 elsewhere: linear over a triangle,
 // it falls from the wall's line to 0 at the triangle's unmoved vertex.
 varying float mask_wall;
@@ -45,6 +46,7 @@ void vertex() {
 	mask_cell_local_m = drawn_m;
 	mask_cell = ivec2(cell.slot, cell.code);
 	mask_delta_m = texel.r;
+	drain_depth = fract(texel.a);
 	mask_wall = texel.a >= 8192.0 ? 1.0 : 0.0;
 }
 
@@ -64,7 +66,9 @@ void fragment() {
 		CellMask mask = cell_mask(
 			cell_frame_from(mask_cell, int(round(terrain_cell_m * 2.0))), mask_cell_local_m
 		);
-		ALBEDO = vec3(float(mask.sdf >= 0.0 && mask.class_id == 0 && !beside_wall),
+		// Spare range above one in the floating-point grass mask.
+		float open_ground = float(mask.sdf >= 0.0 && mask.class_id == 0 && !beside_wall);
+		ALBEDO = vec3(open_ground * (1.0 + drain_depth),
 			max(mask_delta_m, 0.0), max(-mask_delta_m, 0.0));
 	}
 }

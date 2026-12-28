@@ -8,7 +8,7 @@ use super::portal::PortalWindow;
 use super::prune::{BinGrid, bin_side, box_distance};
 use super::sample::{BaseGrid, BaseWindow};
 use super::seams::{Seam, road_seam};
-use super::sites::{SiteBuffer, SiteSource, box_seam};
+use super::graded_sites::{SiteBuffer, SiteSource, box_seam};
 use super::tile::{Level, TILE_M, TileKey, grown, lattice, meets, window};
 use crate::simulation::buildings::allocator::SiteChange;
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem, TerrainChanges};
@@ -148,7 +148,7 @@ pub fn dirty_tiles_for_road_changes_where(
             .map(|&tile| {
                 CANDIDATE.with_borrow_mut(|candidate| {
                     reached(
-                        terrain, after, sites, changed, tile, level, &grid, candidate,
+                        terrain, &[before, after], sites, changed, tile, level, &grid, candidate,
                     ) || covering_triangles_changed(before, after, pieces, candidate)
                         || portals_changed(before, after, portals, band, candidate)
                 })
@@ -244,7 +244,7 @@ pub fn dirty_tiles_for_site_changes_where(
                         band + level.edge_reach_m() + PIECE_PAD_M,
                     );
                     changed.iter().any(|seam| meets(seam.box_xz(), rect))
-                        || reached(terrain, roadbed, sites, changed, tile, level, &grid, candidate)
+                        || reached(terrain, &[roadbed], sites, changed, tile, level, &grid, candidate)
                 })
             })
             .collect_into_vec(&mut scratch.dirty);
@@ -445,6 +445,10 @@ pub fn site_change_reaches(
                 floor = floor.min(lowest(&road_seam(a, b)));
             });
             // A bridge deck's bound may hold a ground below every seam (`TERRAIN-90`).
+            let drains = super::ditch::possible(roadbed, &candidate.pieces);
+            if drains {
+                floor -= 3.0;
+            }
             roadbed.deck_pieces_in_bounds(window, &mut candidate.pieces);
             if !candidate.pieces.is_empty() {
                 floor = f64::NEG_INFINITY;
@@ -457,7 +461,7 @@ pub fn site_change_reaches(
             } else {
                 floor = f64::NEG_INFINITY;
             }
-            let mut reach = grown(area, band);
+            let mut reach = grown(area, if drains { band.max(super::ditch::REACH) } else { band });
             let lift = lift_reach(seam.height_range().1, floor);
             if lift > 0.0 {
                 reach = union(reach, grown(area, lift));
@@ -533,7 +537,7 @@ pub fn site_change_extent(changes: &[SiteChange], level: Level, cell_m: f64) -> 
 
 // Whether a changed seam may change a value of the tile's lattice: the bake's pass 1 lists it
 // in a bin of the tile, or its lower bound may rise above the tile's floor, the lowest
-// `h_lo + k D` over the window's seams before and after the change (`roadbed`'s and the sites'
+// `h_lo + k D` over the window's seams before and after the change (the last roadbed's and the sites'
 // pad seams, which hold one side of the change, and the changed ones): at a sample whose
 // first-pass ground lies below the base that ground is at least the upper bound `U >= h + k d`
 // of some seam there, so pass 2 lists no seam whose lower bound stays below the floor. A site
@@ -542,7 +546,7 @@ pub fn site_change_extent(changes: &[SiteChange], level: Level, cell_m: f64) -> 
 #[allow(clippy::too_many_arguments)]
 fn reached(
     terrain: &TerrainSystem,
-    roadbed: &RoadbedSystem,
+    roadbeds: &[&RoadbedSystem],
     sites: &impl SiteSource,
     changed: &[Seam],
     tile: TileKey,
@@ -569,6 +573,17 @@ fn reached(
     if !changed.iter().any(|seam| in_window(&seam)) {
         return false;
     }
+    // A ditch near the tile, before or after the change, may start, end or taper elsewhere.
+    if changed.iter().any(|s| box_distance(s.box_xz(), rect) <= super::ditch::EDIT_REACH)
+        && roadbeds.iter().any(|roadbed| {
+            let near = grown(rect, super::ditch::EDIT_REACH);
+            roadbed.grounded_pieces_in_bounds(near, &mut scratch.pieces);
+            super::ditch::possible(roadbed, &scratch.pieces)
+        })
+    {
+        return true;
+    }
+    let roadbed = roadbeds[roadbeds.len() - 1];
     let lowest =
         |seam: &Seam| seam.height_range().0 + TIE_IN_SLOPE * box_distance(seam.box_xz(), rect);
     let lifts = |seam: &Seam, floor: f64| {
@@ -594,6 +609,10 @@ fn reached(
     });
     // A bridge deck's bound may hold a first-pass ground below every seam's `h + k D`
     // (`TERRAIN-90`): with a deck in the window any lift within the cap may reach it.
+    if super::ditch::possible(roadbed, &scratch.pieces) {
+        // At the cut foot a drain can cap the base below the seam's upper cone.
+        floor -= 3.0;
+    }
     roadbed.deck_pieces_in_bounds(window, &mut scratch.pieces);
     if !scratch.pieces.is_empty() {
         floor = f64::NEG_INFINITY;

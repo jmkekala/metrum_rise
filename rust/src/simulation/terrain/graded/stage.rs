@@ -16,7 +16,7 @@ use super::select::{
     road_change_extent, site_change_extent,
 };
 use crate::simulation::buildings::allocator::SiteChange;
-use super::sites::SiteSource;
+use super::graded_sites::SiteSource;
 use super::tile::{BakeError, Level, TILE_M, TileKey, TilePayload, bake_unless_held};
 use crate::simulation::network::roadbed::{RoadbedSystem, TerrainChanges};
 use crate::simulation::terrain::TerrainSystem;

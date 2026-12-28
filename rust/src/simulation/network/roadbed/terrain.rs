@@ -40,7 +40,7 @@ pub struct TerrainChanges {
 // bound the ground from above only (`TERRAIN-90`: a span that becomes a bridge with its chains'
 // bits unchanged changes the ground under it). A one-vertex chain is a segment from the vertex
 // to itself that starts and ends its chain.
-type ChainSegmentKey = ([u64; 6], bool, bool, bool, bool, bool);
+type ChainSegmentKey = ([u64; 6], bool, bool, bool, bool, bool, [bool; 3]);
 
 // Net count of each grounded or deck chain segment over the pieces published (`+1`) and
 // replaced (`-1`) since the last take, so a piece rebuilt unchanged, or a clear followed by the
@@ -60,7 +60,14 @@ impl ChainChanges {
             Piece::Span(span) => (span.mesh(), false),
             Piece::Node(node) => (node.mesh(), true),
         };
-        for chain in mesh.outer_chains().iter().chain(mesh.wall_runs()) {
+        for (side, chain) in mesh.outer_chains().iter().chain(mesh.wall_runs()).enumerate() {
+            let ditch = match &piece.piece {
+                Piece::Span(span) if span.ditches.get(side) == Some(&true) => {
+                    // The second chain runs backwards from the end mouth.
+                    [true, span.ditch_stops[side], span.ditch_stops[1 - side]]
+                }
+                _ => [false; 3],
+            };
             let vertices = chain.vertices();
             let segments = vertices.len().saturating_sub(1).max(1);
             for index in 0..segments {
@@ -73,6 +80,11 @@ impl ChainChanges {
                     index == 0,
                     index + 1 == segments,
                     deck,
+                    [
+                        ditch[0],
+                        index == 0 && ditch[1],
+                        index + 1 == segments && ditch[2],
+                    ],
                 );
                 let count = self.0.entry(key).or_insert(0);
                 *count += sign;

@@ -13,6 +13,8 @@ pub(crate) const POLICY_UNEMPLOYMENT_MAX_DAYS: &str = "unemployment_max_days";
 pub(crate) const POLICY_PENSION: &str = "pension";
 /// Stable policy id for daily child support paid per child.
 pub(crate) const POLICY_CHILD_SUPPORT: &str = "child_support";
+/// Stable policy id for the days of food a visit to the food aid gives.
+pub(crate) const POLICY_FOOD_AID_DAYS: &str = "food_aid_days";
 /// Stable policy id for wage income tax.
 pub(crate) const POLICY_INCOME_TAX: &str = "income_tax";
 /// Stable policy id for household purchase VAT.
@@ -35,6 +37,8 @@ const TRANSFER_MIN: f32 = 0.0;
 const TRANSFER_MAX: f32 = 200.0;
 const UNEMPLOYMENT_DAYS_MIN: f32 = 0.0;
 const UNEMPLOYMENT_DAYS_MAX: f32 = 365.0;
+/// Most days of food one visit to the food aid gives (`ECON-62`).
+pub(crate) const FOOD_AID_DAYS_MAX: f32 = 7.0;
 const INCOME_TAX_MAX: f32 = 0.75;
 const VAT_MAX: f32 = 0.50;
 const BUSINESS_PROFIT_TAX_MAX: f32 = 0.75;
@@ -71,6 +75,9 @@ pub(crate) struct CityFiscalPolicy {
     pub(crate) pension_per_elder_per_day: f32,
     /// Currency paid per child resident per day.
     pub(crate) child_support_per_child_per_day: f32,
+    /// Days of food a family in need gets per visit from the city (`ECON-62`); 0 closes the
+    /// service.
+    pub(crate) food_aid_days: u32,
     /// Fraction of gross daily wages withheld before household income is received.
     pub(crate) income_tax_rate: f32,
     /// Fraction added to household store purchases and remitted to the city at pickup.
@@ -101,6 +108,7 @@ impl CityFiscalPolicy {
             child_support_per_child_per_day: tuning
                 .child_support_daily_benefit_per_child
                 .clamp(TRANSFER_MIN, TRANSFER_MAX),
+            food_aid_days: clamp_aid_days(tuning.food_aid_days as f32),
             income_tax_rate: tuning.fiscal.income_tax_rate.clamp(0.0, INCOME_TAX_MAX),
             household_vat_rate: tuning.fiscal.household_vat_rate.clamp(0.0, VAT_MAX),
             business_profit_tax_rate: tuning
@@ -145,6 +153,9 @@ impl CityFiscalPolicy {
             POLICY_CHILD_SUPPORT => {
                 self.child_support_per_child_per_day = value.clamp(TRANSFER_MIN, TRANSFER_MAX);
             }
+            POLICY_FOOD_AID_DAYS => {
+                self.food_aid_days = clamp_aid_days(value);
+            }
             POLICY_INCOME_TAX => {
                 self.income_tax_rate = value.clamp(0.0, INCOME_TAX_MAX);
             }
@@ -183,7 +194,7 @@ impl CityFiscalPolicy {
     }
 
     /// Returns stable UI control metadata for every live fiscal policy field.
-    pub(crate) fn controls(self) -> [FiscalPolicyControl; 11] {
+    pub(crate) fn controls(self) -> [FiscalPolicyControl; 12] {
         [
             FiscalPolicyControl::new(
                 POLICY_UNEMPLOYMENT_BENEFIT,
@@ -223,6 +234,16 @@ impl CityFiscalPolicy {
                 self.child_support_per_child_per_day,
                 TRANSFER_MIN,
                 TRANSFER_MAX,
+                1.0,
+            ),
+            FiscalPolicyControl::new(
+                POLICY_FOOD_AID_DAYS,
+                "Food aid",
+                "Transfers",
+                FiscalPolicyUnit::DaysOrClosed,
+                self.food_aid_days as f32,
+                0.0,
+                FOOD_AID_DAYS_MAX,
                 1.0,
             ),
             FiscalPolicyControl::new(
@@ -316,6 +337,8 @@ pub(crate) enum FiscalPolicyUnit {
     Percent,
     /// Whole operational days.
     Days,
+    /// Whole days of a service that 0 closes.
+    DaysOrClosed,
     /// Unitless multiplier.
     Multiplier,
 }
@@ -327,6 +350,7 @@ impl FiscalPolicyUnit {
             Self::CurrencyPerDay => "currency_per_day",
             Self::Percent => "percent",
             Self::Days => "days",
+            Self::DaysOrClosed => "days_or_closed",
             Self::Multiplier => "multiplier",
         }
     }
@@ -424,6 +448,10 @@ fn clamp_days(value: f32) -> u32 {
         .round() as u32
 }
 
+fn clamp_aid_days(value: f32) -> u32 {
+    value.clamp(0.0, FOOD_AID_DAYS_MAX).round() as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,6 +493,11 @@ mod tests {
         assert_eq!(policy.unemployment_max_days, 0);
         assert!(policy.set_value(POLICY_PENSION, 500.0));
         assert!((policy.pension_per_elder_per_day - TRANSFER_MAX).abs() < f32::EPSILON);
+        assert_eq!(policy.food_aid_days, 3, "the shipped default");
+        assert!(policy.set_value(POLICY_FOOD_AID_DAYS, 9.0));
+        assert_eq!(policy.food_aid_days, 7);
+        assert!(policy.set_value(POLICY_FOOD_AID_DAYS, 0.0));
+        assert_eq!(policy.food_aid_days, 0);
         assert!(!policy.set_value("unknown", 1.0));
         assert!(!policy.set_value(POLICY_CHILD_SUPPORT, f32::NAN));
     }

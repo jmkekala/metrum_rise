@@ -3,8 +3,8 @@
 //! Compilation from authored economy profiles into compact runtime catalog data.
 
 use super::runtime::{
-    EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, HOME_LEVELS,
-    QuantityUnit, ResourceMeasure,
+    EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier,
+    FoodAidProfile, HOME_LEVELS, QuantityUnit, ResourceMeasure,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
     RuntimeServiceNeed, SchoolProfile, VisitedService, WorkTimingProfile,
 };
@@ -154,6 +154,7 @@ pub(super) fn compile_runtime_catalog(
             compiled.shifts = (work_profile.arrival_windows.len() as u32).max(1);
             compiled.closing_minute = work_profile.closing_minute();
         }
+        compiled.food_aid = compile_food_aid(profile, compiled.kind)?;
         for port in compiled.inputs.iter_mut().chain(&mut compiled.outputs) {
             let measure = &catalog.resource_measures[port.resource_runtime_id as usize - 1];
             port.shipment_batch_kg = measure.shipment_batch_kg;
@@ -726,11 +727,41 @@ fn compile_runtime_profile(
         power_fuel: None,
         full_crew_residents: profile.full_crew_residents,
         school,
+        // Needs the work schedules: set by catalog compilation.
+        food_aid: None,
         inputs: compiled_inputs,
         outputs: compiled_outputs,
         service_inputs: Vec::new(),
         runtime_supported,
     })
+}
+
+// The food aid `profile` hands out (`ECON-62`) in the hours it states. Only a cemetery's building
+// may state it, as the city finds the service among those.
+fn compile_food_aid(
+    profile: &EconomyProfile,
+    kind: EconomyProfileRuntimeKind,
+) -> Result<Option<FoodAidProfile>, String> {
+    match (profile.food_aid_serves_per_worker_hour, profile.food_aid_hours) {
+        (None, None) => Ok(None),
+        (Some(serves_per_worker_hour), Some(hours))
+            if serves_per_worker_hour > 0
+                && kind == EconomyProfileRuntimeKind::Cemetery
+                && hours.start_minute < hours.end_minute
+                && hours.end_minute <= crate::simulation::core::time::MINUTES_PER_DAY =>
+        {
+            Ok(Some(FoodAidProfile {
+                serves_per_worker_hour,
+                open_minute: hours.start_minute,
+                close_minute: hours.end_minute,
+            }))
+        }
+        _ => Err(format!(
+            "profile '{}' food_aid_serves_per_worker_hour must be positive and needs the kind \
+             'cemetery' and food_aid_hours that end within the day after they start",
+            profile.id
+        )),
+    }
 }
 
 // A business service (`ECON-41`) is bought by a staffed zoned private business (processor, store

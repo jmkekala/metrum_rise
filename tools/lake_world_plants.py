@@ -98,9 +98,9 @@ LONE = [
 ]
 # Birches beside the road between the forest and the town site: (x along it, side, distance, height).
 ROADSIDE = [
-    (-668, 1, 14, 19), (-655, 1, 13, 21), (-638, 1, 15, 18), (-618, 1, 13, 20), (-604, 1, 14, 17),
-    (-640, -1, 14, 20), (-622, -1, 13, 18), (-528, -1, 13, 20), (-514, -1, 14, 18.5), (-498, -1, 13, 21),
-    (-486, -1, 15, 17), (-340, 1, 13, 20), (-326, 1, 14, 18), (-309, 1, 13, 21), (-318, -1, 14, 19),
+    (-668, 1, 16, 19), (-655, 1, 15, 21), (-638, 1, 17, 18), (-618, 1, 15, 20), (-604, 1, 16, 17),
+    (-640, -1, 16, 20), (-622, -1, 15, 18), (-528, -1, 15, 20), (-514, -1, 16, 18.5), (-498, -1, 15, 21),
+    (-486, -1, 17, 17), (-340, 1, 15, 20), (-326, 1, 16, 18), (-309, 1, 15, 21), (-318, -1, 16, 19),
 ]
 
 # Field stones cleared to one spot, with what grew up between them: (x, z, half-width, stones).
@@ -130,11 +130,11 @@ class Planter:
         self.rows, self.trees, self.stones, self.refused = [], [], [], []
 
     def clear(self, kind, x, z):
-        """Whether the game has room: a tree's 6 m footprint (4 m beyond a road's edge), level and
+        """Whether the game has room: a tree's 6 m footprint (4 m beyond a road's ditch), level and
         off the bare rock."""
         tree = kind not in ("juniper", "boulder")
         room = 6.6 if tree else 3.4
-        if self.dry(x, z) < (8.7 if tree else 3.7) or np.hypot(*(self.road - (x, z)).T).min() < (12.5 if tree else 10):
+        if self.dry(x, z) < (8.7 if tree else 3.7) or np.hypot(*(self.road - (x, z)).T).min() < (13.9 if tree else 11.4):
             return False
         if (self.rocky(x, z) and kind != "boulder") or self.rise(x, z, room) > (2.8 if tree else 1.1):
             return False
@@ -194,7 +194,7 @@ class Planter:
                 continue
             here, ahead, behind = (np.array([np.interp(s + d, at, line[:, i]) for i in (0, 1)]) for d in (0, 1, -1))
             along = (ahead - behind) / np.hypot(*(ahead - behind))
-            x, z = here + np.array([-along[1], along[0]]) * side * (7.5 + abs(self.rng.normal(0, 1.7)))
+            x, z = here + np.array([-along[1], along[0]]) * side * (8.9 + abs(self.rng.normal(0, 1.7)))
             if stems and np.hypot(*(np.array(stems) - (x, z)).T).min() < .56:
                 continue
             if self.trees and np.hypot(*(np.array(self.trees) - (x, z)).T).min() < 1.2:

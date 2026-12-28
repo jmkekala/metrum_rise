@@ -97,6 +97,7 @@ fn register_test_utility_asset(
                 route_out: Vec::new(),
                 stand: None,
                 street: None,
+                steps: Vec::new(),
             }],
             site_surfaces: vec![],
             building: Some(BuildingData {
@@ -165,6 +166,7 @@ fn register_explicit_profile_asset(
                 route_out: Vec::new(),
                 stand: None,
                 street: None,
+                steps: Vec::new(),
             }],
             site_surfaces: vec![],
             building: Some(BuildingData {
@@ -289,6 +291,7 @@ fn register_family_asset_with_economy_profile_and_flat_size(
             route_out: Vec::new(),
             stand: None,
             street: None,
+            steps: Vec::new(),
         }],
         site_surfaces: vec![],
         building: Some(BuildingData {
@@ -446,6 +449,7 @@ fn housed_household(
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     }
 }
 

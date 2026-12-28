@@ -7,7 +7,7 @@
 
 use super::super::Outcome;
 use crate::nodes::sim::core::day_record::{
-    day_fingerprint, sampled_day_departures, semantic_fingerprint,
+    day_fingerprint, food_aid_counts, sampled_day_departures, semantic_fingerprint, watch_food_aid,
 };
 use crate::nodes::sim::core::{FRAME_DT_S, PopulatedCity, SimCore};
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
@@ -93,7 +93,8 @@ pub(in super::super) fn day_row(core: &SimCore, departures: u32) -> Value {
         "households": record.households, "residents": record.residents, "employed": record.employed,
         "jobs": record.jobs, "buildings": record.buildings, "vacant_homes": record.vacant_homes,
         "unhoused_households": record.unhoused_households, "net_open_jobs": record.net_open_jobs,
-        "departures": record.departures, "treasury": record.treasury})
+        "departures": record.departures, "treasury": record.treasury,
+        "food_aid": food_aid_counts(core)})
 }
 
 /// Steps whole frames until the clock reaches `to`, recording each day it enters into `clock`
@@ -113,6 +114,7 @@ pub(in super::super) fn run_to(core: &mut SimCore, clock: &mut Clock, to: &RunTo
         return Err(format!("a run's speed is above 0 and at most {fastest}, not {speed}").into());
     }
     core.time.speed_multiplier = speed;
+    watch_food_aid(core);
     let mut day = core.time.day_index;
     let mut frames = 0u64;
     let first = clock.days.len();
@@ -123,6 +125,7 @@ pub(in super::super) fn run_to(core: &mut SimCore, clock: &mut Clock, to: &RunTo
             day = core.time.day_index;
             clock.departures += sampled_day_departures(core);
             clock.days.push(day_row(core, clock.departures));
+            core.households.take_food_aid_flows();
         }
     }
     let days: Vec<Value> = clock.days[first..].iter().map(|d| d["day"].clone()).collect();

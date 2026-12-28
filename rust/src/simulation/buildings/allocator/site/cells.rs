@@ -15,8 +15,8 @@ const SITE_CELL_M: f32 = 64.0;
 
 type CellMap = HashMap<(i32, i32), Vec<CellEntry>, foldhash::fast::FixedState>;
 
-// One site in a cell: its building index, the bounds of its footprint, surfaces and ramps
-// (`BuildingSiteClient::bounds`), `[min_x, min_z, max_x, max_z]`, and the heights its pad seams
+// One site in a cell: its building index, the bounds of its lot, footprint, surfaces and ramps
+// (`BuildingSiteClient::grading_bounds`), `[min_x, min_z, max_x, max_z]`, and the heights its pad seams
 // span, so a reader can leave a site out without reading its client (`TERRAIN-78` round R4).
 #[derive(Clone, Copy, Debug)]
 struct CellEntry {
@@ -48,7 +48,7 @@ fn cell_range(bounds: [f32; 4]) -> Option<[i32; 4]> {
 }
 
 fn site_bounds(site: &BuildingSiteClient) -> [f32; 4] {
-    let (min_x, min_z, max_x, max_z) = site.bounds();
+    let (min_x, min_z, max_x, max_z) = site.grading_bounds();
     [min_x, min_z, max_x, max_z]
 }
 

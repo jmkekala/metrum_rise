@@ -13,6 +13,7 @@ pub(crate) mod scheduler;
 pub(crate) mod sparse_chunk_grid;
 pub mod time;
 pub(crate) mod timing_wheel;
+pub(crate) mod wait_line;
 pub mod weather;
 
 /// Mixes a stable integer seed into a well-distributed 64-bit value (SplitMix64 finalizer).

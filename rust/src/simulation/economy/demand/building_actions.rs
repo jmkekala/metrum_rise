@@ -858,6 +858,7 @@ impl DemandSystem {
             // Only households need a capacity target; businesses claim their own shared
             // customers and workforce below. The minute queue paces physical placement.
             // `lack` and `stock` are for the growth bars only: nothing is selected by them.
+            let mut wanted_shop = None;
             let (housing_needed_slots, lack, stock) = match use_kind {
                 DemandUse::Residential => {
                     let incoming = incoming_household_need(
@@ -880,17 +881,17 @@ impl DemandSystem {
                         homes,
                     )
                 }
-                DemandUse::Commercial => (
-                    0,
+                DemandUse::Commercial => {
                     // Before this pass's own selections, as the homes and the jobs: the market
                     // already holds the queued and constructing stores.
-                    store_sizes.shops_lacking(
+                    let goods = || {
                         (snapshot.committed_unmet_commercial_consumer_demand_by_resource.iter())
-                            .map(|&(resource, _)| resource),
-                        &absorption_context,
-                    ),
-                    open_shops,
-                ),
+                            .map(|&(resource, _)| resource)
+                    };
+                    wanted_shop = store_sizes.wanted_shop(goods(), &absorption_context);
+                    let lack = store_sizes.shops_lacking(goods(), &absorption_context);
+                    (0, lack, open_shops)
+                }
                 DemandUse::Industrial => (
                     0,
                     self.workforce_reservations.jobs_lacking(snapshot) as f32,
@@ -1114,6 +1115,7 @@ impl DemandSystem {
                 housing_needed_slots,
                 lack,
                 stock,
+                wanted_shop,
                 home_levels: if use_kind == DemandUse::Residential {
                     snapshot.home_levels
                 } else {

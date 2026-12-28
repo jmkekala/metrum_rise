@@ -263,6 +263,7 @@ fn register_building_fixture(
                 route_out: Vec::new(),
                 stand: None,
                 street: None,
+                steps: Vec::new(),
             }],
             site_surfaces: vec![],
             building: Some(building),
@@ -439,5 +440,6 @@ pub(super) fn make_household(
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     }
 }

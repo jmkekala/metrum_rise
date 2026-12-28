@@ -31,6 +31,8 @@ var _meshes := {}
 var _versions := {}
 ## Each drawn chunk's cars by look, 16 floats a car: what the driven car can hit.
 var parked_rows := {}
+# The cars the player pushed: their own place to the drawn one, [origin, yaw] (city_cars.gd).
+var _pushed: Dictionary[Vector3, Array] = {}
 var _epoch := -1
 var _full := true
 var _fresh := false
@@ -127,6 +129,7 @@ func apply_publication(payload: Dictionary) -> void:
 		_stream.clear_parked_chunks()
 		_versions.clear()
 		parked_rows.clear()
+		_pushed.clear()
 		_epoch = epoch
 		_paint_epoch = -1
 		_edge_epoch = -1
@@ -147,6 +150,8 @@ func apply_publication(payload: Dictionary) -> void:
 		if _versions.get(key, -1) == version:
 			continue
 		var buckets: Dictionary = update["buckets"]
+		if not _pushed.is_empty():
+			_keep_pushed(key, buckets)
 		for look: int in buckets:
 			if not _meshes.has(look):
 				_register_look(look)
@@ -157,6 +162,72 @@ func apply_publication(payload: Dictionary) -> void:
 			complete = false
 	if complete:
 		simulation_node.acknowledge_parked_cars(epoch, payload["serial"])
+
+## The place of the parked car drawn at `at`, which the player may have pushed there.
+func place_of(at: Vector3) -> Vector3:
+	for place in _pushed:
+		if at.distance_to(_pushed[place][0]) < 0.01:
+			return place
+	return at
+
+## Draws the parked car now drawn at `at` at `to`, turned to `yaw` and leaning on its springs by `lean`
+## to its right and forwards, until it leaves. False when none is there.
+## O(cars of the chunks around).
+func shove(at: Vector3, to: Vector3, yaw: float, lean := Vector2.ZERO) -> bool:
+	for key: Vector2i in parked_rows:
+		var buckets: Dictionary = parked_rows[key]
+		for look: int in buckets:
+			var rows: PackedFloat32Array = buckets[look]
+			for i in range(0, rows.size(), 16):
+				if absf(rows[i + 3] - at.x) > 0.01 or absf(rows[i + 11] - at.z) > 0.01 or absf(rows[i + 7] - at.y) > 0.01:
+					continue
+				var place := place_of(at)
+				# The ground's own up: the row's may lean from the frame before.
+				var up: Vector3 = _pushed[place][2] if _pushed.has(place) else Vector3(rows[i + 1], rows[i + 5], rows[i + 9])
+				_pushed[place] = [to, yaw, up]
+				_put(rows, i, to, yaw, up, lean)
+				buckets[look] = rows
+				return _stream.set_parked_chunk(key, buckets)
+	return false
+
+func _put(rows: PackedFloat32Array, i: int, to: Vector3, yaw: float, up: Vector3, lean := Vector2.ZERO) -> void:
+	var back := Vector3(sin(yaw), 0.0, cos(yaw))
+	back = (back - up * back.dot(up)).normalized()
+	var right := up.cross(back)
+	up = up.rotated(back, -lean.x)
+	right = right.rotated(back, -lean.x)
+	up = up.rotated(right, -lean.y)
+	back = back.rotated(right, -lean.y)
+	for axis in 3:
+		rows[i + axis * 4 + 1] = up[axis]
+		rows[i + axis * 4] = right[axis]
+		rows[i + axis * 4 + 2] = back[axis]
+		rows[i + axis * 4 + 3] = to[axis]
+
+# A chunk came anew with everybody in their own place: the pushed ones go back to where they were
+# pushed, and those that have left are forgotten.
+func _keep_pushed(key: Vector2i, buckets: Dictionary) -> void:
+	var before: Dictionary = parked_rows.get(key, {})
+	var here := []
+	for look: int in before:
+		var rows: PackedFloat32Array = before[look]
+		for i in range(0, rows.size(), 16):
+			var place := place_of(Vector3(rows[i + 3], rows[i + 7], rows[i + 11]))
+			if _pushed.has(place):
+				here.append(place)
+	for look: int in buckets:
+		var rows: PackedFloat32Array = buckets[look]
+		var put := false
+		for i in range(0, rows.size(), 16):
+			var place := Vector3(rows[i + 3], rows[i + 7], rows[i + 11])
+			if _pushed.has(place):
+				_put(rows, i, _pushed[place][0], _pushed[place][1], _pushed[place][2])
+				here.erase(place)
+				put = true
+		if put:
+			buckets[look] = rows
+	for place: Vector3 in here:
+		_pushed.erase(place)
 
 # A look's tiers, each car drawn in the tier whose band holds its own camera distance (Rust widens
 # each batch's range to cover its cars); with no catalogue look (the procedural fallback) one mesh

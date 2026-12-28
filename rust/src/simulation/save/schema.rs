@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 152;
+pub const SAVE_VERSION: i64 = 153;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -618,7 +618,22 @@ CREATE TABLE households(
     gross_daily_wages REAL NOT NULL,
     employed_adults INTEGER NOT NULL,
     paid_workers_in_window INTEGER NOT NULL,
-    shopping_has_car INTEGER NOT NULL
+    shopping_has_car INTEGER NOT NULL,
+    aid_church INTEGER NOT NULL,
+    last_aid_day INTEGER NOT NULL
+);
+CREATE TABLE food_aid_churches(
+    church INTEGER PRIMARY KEY,
+    free_from INTEGER NOT NULL,
+    carry INTEGER NOT NULL,
+    armed INTEGER NOT NULL
+);
+CREATE TABLE food_aid_lines(
+    church INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    household INTEGER NOT NULL,
+    joined INTEGER NOT NULL,
+    PRIMARY KEY(church, position)
 );
 CREATE TABLE city_treasury(
     balance REAL NOT NULL,
@@ -645,6 +660,7 @@ CREATE TABLE city_service_policy(
     electricity_funding REAL NOT NULL
 );
 CREATE TABLE city_fiscal_policy(
+    food_aid_days INTEGER NOT NULL,
     unemployment_benefit_per_adult_per_day REAL NOT NULL,
     unemployment_max_days INTEGER NOT NULL,
     pension_per_elder_per_day REAL NOT NULL,
@@ -677,6 +693,7 @@ CREATE TABLE city_budget_history(
     unemployment_benefits REAL NOT NULL,
     pensions REAL NOT NULL,
     child_support REAL NOT NULL,
+    food_aid REAL NOT NULL,
     city_wages REAL NOT NULL,
     fuel_input_purchases REAL NOT NULL,
     imports_owa REAL NOT NULL,

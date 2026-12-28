@@ -676,9 +676,10 @@ fn loaded_departure_backoff(agents: &AgentSystem, i: usize) -> bool {
 }
 
 // A car whose drive to its bay was cut off waits out its backoff at, or on its way to, a lane's
-// end with no plan (`TRAFFIC-34`); its step is retry state the running game keeps.
+// end with no plan (`TRAFFIC-34`), over the rest of a junction too (`TRAFFIC-57`); its step is
+// retry state the running game keeps.
 fn loaded_cut_off_backoff(agents: &AgentSystem, i: usize) -> bool {
-    agents.transit[i] == TRANSIT_NETWORK
+    matches!(agents.transit[i], TRANSIT_NETWORK | TRANSIT_INTERSECTION)
         && agents.parking_trip[i].phase == crate::simulation::parking::ParkingTripPhase::Drive
         && agents.network_replan_failures[i] > 0
 }

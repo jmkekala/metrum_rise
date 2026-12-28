@@ -16,6 +16,10 @@ const VehicleSounds := preload("res://scripts/audio/vehicle_sounds.gd")
 const WalkerSounds := preload("res://scripts/audio/walker_sounds.gd")
 
 ## Stands in for the InputManager's simulation speed (0 while paused).
+class GroundNamed:
+	var kind := ""
+	func get_step_ground(_at: Vector3) -> String: return kind
+
 class FakeInput extends Node:
 	var speed := 1.0
 	func simulation_speed() -> float:
@@ -55,6 +59,7 @@ func _run_autoload_test(test_root: String, workshop: String) -> void:
 	_test_sound_options()
 	await _test_speed_sounds(workshop)
 	_test_building_mix(workshop)
+	_test_landscape_mix(workshop)
 	_test_vehicle_voices()
 	_test_engine_routing(workshop)
 	_test_street_listener(workshop)
@@ -90,6 +95,13 @@ func _test_scan(workshop: String, shipped: String) -> void:
 	var missing := SoundBank.new()
 	missing.scan(workshop.path_join("nowhere"), shipped)
 	_expect("does not exist" in "\n".join(missing.problems), "a missing workshop folder is a problem")
+	# The project keeps the .import of a sound that was taken out.
+	_write_text(workshop.path_join("ui/gone/old_1.wav.import"), "[remap]\n")
+	var after := SoundBank.new()
+	after.scan(workshop, shipped)
+	_expect(not after.events.has("ui.gone") or after.events["ui.gone"].files.is_empty(), "a sound taken out does not play from its .import")
+	DirAccess.remove_absolute(workshop.path_join("ui/gone/old_1.wav.import"))
+	DirAccess.remove_absolute(workshop.path_join("ui/gone"))
 
 func _test_save_settings(workshop: String, shipped: String) -> void:
 	var bank := SoundBank.new()
@@ -265,6 +277,41 @@ func _test_building_mix(workshop: String) -> void:
 	_expect(not player.stream_paused, "approaching again resumes the loop")
 	mix._stop_layers()
 
+## The shore is heard where water meets land, open water away from it, birds on a dry day.
+func _test_landscape_mix(workshop: String) -> void:
+	var sound: Node = root.get_node("Sound")
+	for layer in ["shore/near", "water/near", "forest/birds"]:
+		_write_wav(workshop.path_join("ambience/%s/air.wav" % layer), 22050)
+		_write_text(workshop.path_join("ambience/%s/event.cfg" % layer), "[event]\nloop=true\n")
+	sound.reload()
+	var mix: Node = sound.ambience
+	mix._rebuild_layers(PackedStringArray())
+	mix._distance = 50.0
+	var heard := func(forest: float, water: float, birds: float) -> Array:
+		mix._sample[0] = forest
+		mix._sample[1] = water
+		mix._birds = birds
+		mix._mix(20.0)
+		return ["shore.near", "water.near", "forest.birds"].map(
+			func(id: String) -> float: return snappedf(mix._gains["ambience." + id], 0.01))
+	_expect(heard.call(0.0, 0.0, 1.0) == [0.0, 0.0, 0.0], "dry open land is silent")
+	_expect(heard.call(0.0, 0.5, 1.0) == [0.0, 0.0, 0.0], "water far from the focus makes no shore")
+	mix._hear_shore(Vector4(1.0, 0.0, 0.5, 0.5), 65.0, Vector2.RIGHT)
+	_expect(heard.call(0.0, 0.2, 1.0)[0] > 0.9 and absf(mix._panner.pan) < 0.1, "at the water's edge the shore is all around")
+	mix._hear_shore(Vector4(1.0, 0.0, 30.0, 0.4), 65.0, Vector2.RIGHT)
+	var off: float = heard.call(0.0, 0.2, 1.0)[0]
+	_expect(off > 0.1 and off < 0.4 and mix._panner.pan > 0.6, "30 m off it is quiet and to its side (%.2f, %.2f)" % [off, mix._panner.pan])
+	mix._hear_shore(Vector4(1.0, 0.0, 30.0, 0.1), 65.0, Vector2.LEFT)
+	_expect(heard.call(0.0, 0.2, 1.0)[0] < off and mix._panner.pan < -0.6, "a brook is quieter, and turning round swaps the side")
+	mix._hear_shore(Vector4(0.0, 0.0, 0.0, 1.0), 65.0, Vector2.RIGHT)
+	_expect(heard.call(0.0, 1.0, 1.0) == [0.0, 1.0, 0.0], "out on the lake only open water is heard")
+	mix._hear_shore(Vector4(0.0, 0.0, -1.0, 0.0), 65.0, Vector2.RIGHT)
+	_expect(heard.call(1.0, 0.0, 1.0) == [0.0, 0.0, 1.0], "birds sing in a forest")
+	_expect(heard.call(1.0, 0.0, 0.0) == [0.0, 0.0, 0.0], "a layer of birds follows their level")
+	_expect(mix.birds_level(30.0, 0.0) == 1.0 and mix.birds_level(-10.0, 0.0) == 0.0
+		and mix.birds_level(30.0, 1.0) == 0.0, "birds sing by day and stop for the night and the rain")
+	mix._stop_layers()
+
 ## Each voice keeps following its own car when the nearest-first order changes; a car that
 ## leaves frees its voice, and a new car takes a free one.
 func _test_vehicle_voices() -> void:
@@ -415,6 +462,12 @@ func _test_footsteps() -> void:
 	_expect(pool.steps(_cars([Vector3(40, 0, 40)], Vector4(0.6, 0, 0, 0))).is_empty(),
 		"a walker newly followed makes no step at once")
 	pool.free()
+	var ground := GroundNamed.new()
+	for case: Array in [["road", false, ""], ["gravel", false, "_gravel"], ["verge", true, "_grass"],
+			["mesic_forest", true, "_forest"], ["mesic_forest", false, "_grass"], ["open_mire", false, "_grass"]]:
+		ground.kind = case[0]
+		_expect(WalkerSounds.step_event(ground, Vector3.ZERO, case[1]) == "world.footstep" + case[2],
+			"the step on %s, %s trees" % [case[0], "among" if case[1] else "without"])
 
 ## The Rust query hands back whole rows, nearest first, each with its bucket key.
 func _test_nearest_agent_rows() -> void:

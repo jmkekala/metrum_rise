@@ -634,6 +634,18 @@ of [yielding](traffic.md) (contests, claims, holds, sirens) is made anew each ti
 and older are refused. The Kuopio reference save (no service vehicle) is re-saved at format 152 as at
 150; a second run writes the same bytes; `placements.json` re-pinned.
 
+Save format 153 (`ECON-62`, 2026-12-27) adds `food_aid_days` to `city_fiscal_policy`, `food_aid` to
+`city_budget_history`, `aid_church` and `last_aid_day` (-1 = never) to `households`, the amount
+paid, the families and people served and the unserved by cause to the saved day totals, and two
+tables: `food_aid_churches` (church, `free_from` = the slot it can serve again, `carry` = what the
+whole slots left of the interval, `armed` = its event is pending) and `food_aid_lines` (church,
+position, household, `joined` = the slot it came). Families on their way are counted again from the
+households. The serving is a saved event, `TripEvent::AidServe` (saved kind 13). A line that is out
+of order, without its church or its event, or with a family not bound for it is refused. Saves of format 152 and older are refused. The Kuopio reference save (no household) is
+re-saved at format 153 as at 152: its `save_meta` set to 153 and the empty tables, the policy (3
+days) and the day totals given the fields, then `record_kuopio_reference_save` with
+`KUOPIO_RESAVE`; a second run writes the same bytes; `placements.json` re-pinned.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per
@@ -2743,6 +2755,36 @@ deliveries arrive (10,000: 796 to 512; 30,000: 2,084 to 1,611); from the second 
 **Gate.** Passed whole except the two tests of the plant pack's art, `vegetation_appearance_test` (`VEG-43`) and
 `vegetation_level_match_test` (`VEG-65`), which need a new bake in the pack's own repository. Not run: the macOS build and
 the release workflow with the plant pack.
+
+### Landing record of the second driving merge (2026-12-28)
+
+It brings the fork's second batch, `TRAFFIC-57`, and what landed on `dev` since the record above without a timing of its
+own: mipmaps (`RENDER-146`), food aid (`ECON-62`), door steps (`RENDER-149`) and students' bicycles (`ROAD-153`). Level L,
+unprofiled release builds, the same boot; the control is the merged build of the record above, and its 1x day, click and
+camera rows are the ones timed then. Frozen Kuopio city of 30,000 residents:
+
+| Row | Control | Merged | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 7.58 | 7.61 and 7.97 | limit 8 |
+| 1x mean / agent step, ms | 1.076 / 0.756 | 1.082 / 0.756 | level |
+| 32x worst unpreempted frame, ms | 10.40 and 10.66 | 10.80 and 11.47 | over the limit in both (`PERF-48`) |
+| 32x mean, ms | 4.03 | 4.06 | level |
+
+The K22 click is acknowledged in 8.90 ms. The economy contract passed (10,000: 2.0 ms an hour; 30,000: 4.7 ms); its
+control row was not timed.
+
+**Moving camera** (31 rows, two runs a side): the graphics card's time is level or up to 0.08 ms better in 29 rows and
+0.03-0.04 ms worse in two. The median frame is 0.3-0.7 ms longer in seven rows (the first half-second turn 11.2 to 11.9,
+the zooms +0.3-0.4, two night turns and one water turn +0.3-0.4), level or shorter in the others. Frames over 33.3 ms: one
+a run in the first turn, on both sides.
+
+**City days.** All 56 recorded `SIM-02` days have new fingerprints and were recorded anew; the cities behave the same.
+Means of the 14 days: employed residents within 0.05 % and deliveries within 0.4 % of the record above; households out
+of food 9.3 to 9.7 a day (30,000), 20.8 to 21.2 (30,000 under stress), 1.1 in both 10,000 cities. A repeat run, one and
+three worker threads, and a save and reload in the middle give the same city.
+
+**Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
+the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
 
 ## GPU compute
 

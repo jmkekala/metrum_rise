@@ -46,6 +46,21 @@ func _run() -> void:
 		_expect(input._simulation_speed == 2.0 and display.speed == 2.0, "rejected requests must preserve the controller and HUD speed")
 	await create_timer(0.1).timeout
 	_expect(float(simulation.get_road_benchmark_state()["simulation_speed"]) == 2.0, "rejected UI requests must preserve the accepted simulation speed")
+	input.set_simulation_speed(8.0)
+	input._driving = true
+	input._hold_clock()
+	_expect(input._simulation_speed == 1.0 and display.speed == 1.0, "driving slows a fast clock to 1x")
+	input.step_simulation_speed(1)
+	_expect(input._simulation_speed == 1.0, "and it cannot be sped up there")
+	input._driving = false
+	input._hold_clock()
+	_expect(input._simulation_speed == 8.0 and display.speed == 8.0, "afterwards it runs on as before")
+	input._driving = true
+	input._hold_clock()
+	input.set_simulation_speed(0.0)
+	input._driving = false
+	input._hold_clock()
+	_expect(input._simulation_speed == 0.0, "but stays paused if the player paused it")
 	input.set_simulation_speed(-2.0)
 	_expect(input._simulation_speed == 0.0 and display.speed == 0.0, "finite negative speed must pause the controller and HUD")
 	await create_timer(0.1).timeout

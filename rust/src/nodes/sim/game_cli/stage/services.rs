@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Service buildings of a scene: `{"op":"place"}` puts an explicit building in a city or a save, as
-//! its tool does, and `{"op":"bury"}` takes a cemetery's graves (`ECON-74`) as the burials of the
+//! its tool does, `{"op":"out_of_food"}` makes families poor, and `{"op":"bury"}` takes a cemetery's graves (`ECON-74`) as the burials of the
 //! days before would have, through the game's own books. Nobody dies of it.
 
 use super::Outcome;
@@ -22,6 +22,16 @@ pub(super) fn bury(core: &mut SimCore, cemetery: usize, graves: u32) -> Outcome<
     }
     core.build_snapshot();
     Ok(json!({"op": "bury", "building": cemetery, "used": used, "graves": holds}))
+}
+
+// What a grocery is given to sell, in units: more than the baskets of a city's poor take.
+const FULL_SHELF: f32 = 5_000.0;
+
+/// Leaves the first `families` families without food and money before full groceries, as those
+/// who come to a church for food aid are (`ECON-62`).
+pub(super) fn out_of_food(core: &mut SimCore, families: usize) -> Value {
+    let poor = crate::nodes::sim::core::street_scene::run_out_of_food(core, families, FULL_SHELF);
+    json!({"op": "out_of_food", "families": poor, "households": core.households.households.len()})
 }
 
 /// Puts the explicit `asset` (qualified id) at the ground point `at` through its tool, on the

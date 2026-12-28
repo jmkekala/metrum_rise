@@ -10,7 +10,8 @@
 //! rolling `household destinations` index; `job requests` runs agents' job searches against
 //! the hour's job board. A shopper reserved at home leaves near its household's slot of the hour
 //! ahead (`spread_slot`), in the least busy minute nearby (`MinuteLeveler`), and one reserved at
-//! work at its shift end, the slot it would have left for home (`ECON-38`); a visitor, paced by the
+//! work at its shift end, the slot it would have left for home (`ECON-38`); one bound for a church in
+//! the morning near the slot that brings it there before the hand-out (`ECON-62`); a visitor, paced by the
 //! visit credit, leaves at the next slot.
 
 use super::schedule::slot_calendar;
@@ -18,6 +19,7 @@ use super::state::SimCore;
 use super::trips::TripEvent;
 use crate::simulation::core::scheduler::spread_slot;
 use crate::simulation::economy::households::TARGET_SEARCHES_PER_SLOT;
+use crate::simulation::economy::households::food_aid::RestockTerms;
 
 impl SimCore {
     /// One slot of the `housing requests` queue: up to `quota` rehousings and housing reviews,
@@ -53,11 +55,15 @@ impl SimCore {
             &mut self.allocator,
             &self.transit_network,
             &self.region_graph,
-            self.fiscal_policy.household_vat_rate,
+            RestockTerms {
+                household_vat_rate: self.fiscal_policy.household_vat_rate,
+                food_aid_days: self.fiscal_policy.food_aid_days,
+                funded: self.treasury.balance > 0.0,
+            },
             Some(&self.parking),
         );
         let mut shoppers = std::mem::take(&mut self.households.held_shoppers);
-        for household in shoppers.drain(..) {
+        for (household, morning) in shoppers.drain(..) {
             let shift_end = self.households.worker_departure_slot(
                 slot,
                 household,
@@ -67,7 +73,7 @@ impl SimCore {
             let departure = shift_end.unwrap_or_else(|| {
                 self.households
                     .shopper_departures
-                    .place(slot, spread_slot(slot, household.to_bits()))
+                    .place(slot, morning.unwrap_or_else(|| spread_slot(slot, household.to_bits())))
             });
             self.schedule_trip(departure, TripEvent::ShopperDeparture { household });
         }
@@ -165,7 +171,7 @@ mod tests {
         for (slot, households) in [(start, 0..40), (start + 3, 40..80), (start + 7, 80..120)] {
             core.households
                 .held_shoppers
-                .extend(households.map(|index| Handle::from_parts(index, 0)));
+                .extend(households.map(|index| (Handle::from_parts(index, 0), None)));
             core.serve_restock_request_queue(slot, 16);
             assert!(core.households.held_shoppers.is_empty());
         }

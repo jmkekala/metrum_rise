@@ -13,7 +13,7 @@ const MUD := Color(0.095, 0.060, 0.034)
 const SAND := Color(0.340, 0.265, 0.175)
 const DUST := Color(0.170, 0.145, 0.115)
 const GROUNDS: Dictionary[String, Array] = {
-	"road": [0.45, 12000.0, DUST], "yard": [0.45, 6000.0, DUST],
+	"road": [0.45, 12000.0, DUST], "yard": [0.45, 6000.0, DUST], "gravel": [0.55, 2500.0, DUST],
 	"verge": [0.6, 200.0, EARTH], "kept_lawn": [0.6, 200.0, EARTH], "lawn": [0.6, 160.0, EARTH],
 	"meadow": [0.65, 60.0, EARTH], "clearcut": [1.0, 20.0, MUD], "beach": [1.0, 35.0, SAND],
 	"lakeshore": [1.0, 12.0, MUD], "water": [1.0, 8.0, MUD]}

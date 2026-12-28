@@ -5,6 +5,7 @@
 //! twins' exact test can keep.
 
 use super::*;
+use super::super::car_shoves::Shove;
 use std::collections::BTreeMap;
 
 // A car pose: yaw about +Y at `origin`.
@@ -227,5 +228,49 @@ fn candidates_hold_every_agent_the_exact_test_keeps_after_the_camera_moved() {
         let kept = keep(&rows);
         assert!(!kept.is_empty());
         assert_eq!(keep(&candidates), kept, "eye moved {moved:?}");
+    }
+}
+
+#[test]
+fn a_shoved_car_stands_off_its_place_and_goes_back_to_the_same_bits() {
+    let mut shoved = AgentFrame::default();
+    let mut control = AgentFrame::default();
+    for frame in 0..60 {
+        for (agents, pushes) in [(&mut shoved, (10..40).contains(&frame)), (&mut control, false)] {
+            agents.view.alpha = CarVisualSmoother::alpha(DELTAS[frame % DELTAS.len()]);
+            agents.take_snapshot(&snapshot(frame));
+            agents.shoves.shoves.clear();
+            if pushes {
+                agents.shoves.shoves.push(Shove { id: 5, offset: Vec3::new(2.0, 0.0, -1.0), yaw: 0.5, lean: [0.1, 0.0] });
+                agents.shoves.player = Some(Vec3::from_array([0.0; 3]));
+            }
+            agents.smooth_cars();
+            agents.smoother.solve_pending(|_, poses, mask| solve(frame, poses, mask));
+            agents.finish();
+        }
+        // Car 5 is the second in bucket 10; everybody else stands as they would.
+        for key in [0u8, 10, 20] {
+            let (a, b) = (shoved.smoother.drawn_bucket(key), control.smoother.drawn_bucket(key));
+            assert_eq!(a.len(), b.len());
+            for (index, (a, b)) in a.chunks(CAR_ROW).zip(b.chunks(CAR_ROW)).enumerate() {
+                if key != 10 || index != 1 || !(10..40).contains(&frame) {
+                    assert_eq!(a, b, "bucket {key} car {index} in frame {frame}");
+                    continue;
+                }
+                let (at, own) = (Vec3::new(a[3], a[7], a[11]), Vec3::new(b[3], b[7], b[11]));
+                assert!(at.distance(own + Vec3::new(2.0, 0.0, -1.0)) < 1e-4);
+                let turned = a[2].atan2(a[10]) - b[2].atan2(b[10]);
+                assert!((turned.sin() - 0.5f32.sin()).abs() < 1e-3, "{turned}");
+                // It leans to its right: its right side is down.
+                assert!((a[4] - b[4] + 0.1f32.sin()).abs() < 5e-3, "{} {}", a[4], b[4]);
+                let place = shoved.shoves.places[0];
+                assert_eq!((place.0, shoved.shoves.places.len()), (5, 1));
+                assert!(place.1.distance(own) < 1e-4 && place.2.dot(Vec3::new(-b[2], 0.0, -b[10])) > 0.999);
+                assert!(shoved.smoother.changed().contains(&key));
+                if let Some(id) = shoved.shoves.car_at(at) {
+                    assert_eq!(id, 5);
+                }
+            }
+        }
     }
 }

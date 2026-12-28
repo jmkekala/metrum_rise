@@ -191,6 +191,12 @@ pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
         f32::INFINITY,
         "runtime_tuning.child_support_daily_benefit_per_child",
     )?;
+    validate_range(
+        tuning.food_aid_days as f32,
+        0.0,
+        crate::simulation::economy::fiscal::FOOD_AID_DAYS_MAX,
+        "runtime_tuning.food_aid_days",
+    )?;
     validate_work_profiles(&tuning.operational_clock)?;
     validate_freight_profiles(&tuning.operational_clock)?;
     validate_range(

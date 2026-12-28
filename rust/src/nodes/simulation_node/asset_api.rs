@@ -8,6 +8,7 @@ use crate::nodes::sim::render::agent_inspection::building_name;
 use crate::simulation::economy::households::{
     filled_jobs_by_level, household_ages, school_has_staff,
 };
+use std::sync::PoisonError;
 
 // Households a home's inspector lists with their members' ages.
 const INSPECTED_HOUSEHOLDS: usize = 12;
@@ -18,8 +19,22 @@ pub(crate) struct LoadedPacks {
     enabled: Vec<String>,
     /// The registry's revision after the last call; another one means something else changed it.
     revision: u64,
-    /// The revision at which the files were last read.
-    read_at: u64,
+    /// The files' own number, [`files_number`].
+    files: i64,
+}
+
+// The last read's files and selection in this process, whichever node read them, and their number.
+static LAST_FILES: Mutex<(i64, PackStamp, Vec<String>)> =
+    Mutex::new((0, PackStamp::EMPTY, Vec::new()));
+
+// A number, from 1, that stays while the files and the selection do: a new game scene after the
+// main menu finds the renderer's imported meshes under it.
+fn files_number(stamp: &PackStamp, enabled: &[String]) -> i64 {
+    let mut last = LAST_FILES.lock().unwrap_or_else(PoisonError::into_inner);
+    if last.0 == 0 || last.1 != *stamp || last.2 != enabled {
+        *last = (last.0 + 1, stamp.clone(), enabled.to_vec());
+    }
+    last.0
 }
 
 #[godot_api(secondary)]
@@ -62,22 +77,23 @@ impl SimulationNode {
         let revision = core.allocator.registry.revision();
         drop(core);
         self.loaded_packs = Some(LoadedPacks {
+            files: files_number(&stamp, &enabled),
             stamp,
             enabled,
             revision,
-            read_at: revision,
         });
         warnings
     }
 
     /// Changes whenever an asset may have: equal numbers mean the meshes imported for one call
-    /// still fit the other. A world load alone keeps it.
+    /// still fit the other. A world load alone keeps it, and so does a new node that reads the
+    /// same files with the same selection; it is negative when an asset changed otherwise.
     #[func]
     pub fn asset_files_revision(&self) -> i64 {
         let revision = self.lock_core().allocator.registry.revision();
         match &self.loaded_packs {
-            Some(last) if last.revision == revision => last.read_at as i64,
-            _ => revision as i64,
+            Some(last) if last.revision == revision => last.files,
+            _ => -1 - revision as i64,
         }
     }
 
@@ -375,7 +391,10 @@ impl SimulationNode {
         let mut elder_agents = 0i32;
         let mut household_count = 0i32;
         let mut household_budget_total = 0.0f32;
+        let mut household_budget_min = f32::INFINITY;
         let mut household_power_arrears = 0.0f32;
+        let mut households_on_food_aid = 0i32;
+        let mut food_aid_last_day = None;
         let mut household_stock_total = 0.0f32;
         let mut household_stock_days_total = 0.0f32;
         let mut household_stock_days_min = f32::INFINITY;
@@ -399,7 +418,12 @@ impl SimulationNode {
                     adult_agents += h.adult_count as i32;
                     elder_agents += h.elder_count as i32;
                     household_budget_total += h.budget;
+                    household_budget_min = household_budget_min.min(h.budget);
                     household_power_arrears += h.power_arrears.total();
+                    if h.is_on_food_aid(core.time.day_index, core.fiscal_policy.food_aid_days) {
+                        households_on_food_aid += 1;
+                        food_aid_last_day = food_aid_last_day.max(h.food_aid.last_day);
+                    }
                     household_stock_total += h.stock;
                     household_stock_days_total += h.stock_days;
                     household_stock_days_min = household_stock_days_min.min(h.stock_days);
@@ -452,9 +476,18 @@ impl SimulationNode {
             dict.set("household_ages", ages_by_household);
             dict.set("household_budget_total", household_budget_total as f64);
             dict.set("household_power_arrears", household_power_arrears as f64);
+            // Food aid (`ECON-62`): how many are on it, and the day of their last basket, -1 before
+            // the first.
+            dict.set("households_on_food_aid", households_on_food_aid);
+            dict.set("food_aid_last_day", food_aid_last_day.map_or(-1, i64::from));
             dict.set(
                 "household_budget_avg",
                 (household_budget_total / household_divisor) as f64,
+            );
+            // The poorest household's money.
+            dict.set(
+                "household_budget_min",
+                if household_budget_min.is_finite() { f64::from(household_budget_min) } else { 0.0 },
             );
             dict.set("household_stock_total", household_stock_total as f64);
             dict.set(
@@ -489,6 +522,22 @@ impl SimulationNode {
             dict.set("hearses", core.parking.building_docks(handle).count() as i64);
             dict.set("hearses_out", out as i64);
             dict.set("bodies_waiting", (yard.open_fetches() - out) as i64);
+        }
+        // A church's food aid (`ECON-62`), none for a building without the service.
+        if let Some(aid) = core.households.food_aid_card(
+            best_idx,
+            &core.allocator,
+            catalog,
+            core.fiscal_policy.food_aid_days,
+            core.treasury.balance,
+        ) {
+            dict.set("food_aid_state", GString::from(aid.state.id()));
+            dict.set("food_aid_in_line", i64::from(aid.in_line));
+            dict.set("food_aid_on_way", i64::from(aid.on_way));
+            dict.set("food_aid_served_today", i64::from(aid.served_today));
+            dict.set("food_aid_churches", i64::from(aid.churches));
+            dict.set("food_aid_open_minute", i64::from(aid.open_minute));
+            dict.set("food_aid_close_minute", i64::from(aid.close_minute));
         }
         // A school's pupils, staff rule and the daily wages of its present workers (`ECON-78`).
         let school_staffed = school_has_staff(catalog, b);
@@ -745,5 +794,26 @@ impl SimulationNode {
     pub fn get_pack_manifest_json(&self, output_dir: GString) -> GString {
         use crate::nodes::sim::asset_export::get_pack_manifest_json_internal;
         GString::from(get_pack_manifest_json_internal(&output_dir.to_string()).as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_files_number_moves_only_with_the_files_or_the_selection() {
+        let dir = std::env::temp_dir().join(format!("metrum-files-number-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.glb"), "one").unwrap();
+        let both = ["a".to_string(), "b".to_string()];
+        let first = files_number(&PackStamp::of(&dir), &both);
+        assert!(first > 0);
+        assert_eq!(files_number(&PackStamp::of(&dir), &both), first);
+        let one_pack = files_number(&PackStamp::of(&dir), &both[..1]);
+        assert_ne!(one_pack, first);
+        std::fs::write(dir.join("a.glb"), "longer").unwrap();
+        assert_ne!(files_number(&PackStamp::of(&dir), &both[..1]), one_pack);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

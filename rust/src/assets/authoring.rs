@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 pub(crate) mod colours;
 pub(crate) mod document;
 pub(crate) mod door_bay;
+pub(crate) mod door_steps;
 pub(crate) mod edits;
 pub(crate) mod export_issues;
 pub(crate) mod files;

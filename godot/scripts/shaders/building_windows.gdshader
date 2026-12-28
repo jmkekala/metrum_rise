@@ -34,8 +34,6 @@ uniform bool ao_uv2 = false;
 varying vec3 window_radiance;
 #ifdef WINDOW_ROOMS
 #include "res://scripts/shaders/window_rooms.gdshaderinc"
-// Linear light of the mask that is glass all over: the masks paint it unevenly, grey on black.
-const float GLASS_MASK = 0.05;
 const float GLASS_ROUGHNESS = 0.08;
 #endif
 // After the material uniforms: its light() reads `specular`.
@@ -63,6 +61,7 @@ varying flat float draw_fade;
 #include "res://scripts/shaders/terrain_brush.gdshaderinc"
 #include "res://scripts/shaders/vegetation_brush.gdshaderinc"
 #include "res://scripts/shaders/vegetation_wind.gdshaderinc"
+#include "res://scripts/shaders/driven_press.gdshaderinc"
 // An upright floor plant's height in its model's metres, set per draw (understory_floor.gd
 // _finish): above 0 it bends in the wind as the grass does (floor_wind_bend); rocks, mats and
 // the floating lilies keep 0 and hold still.
@@ -146,10 +145,25 @@ void vertex() {
 		float scale = length(MODEL_MATRIX[1].xyz);
 		vec3 bend = floor_wind_bend(MODEL_MATRIX[3].xyz, VERTEX.y * scale, floor_sway_height_m * scale,
 			distance(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz), VIEWPORT_SIZE);
+		if (floor_open_sky) {
+			// Reeds and their like give way to whoever is driven through them.
+			float still;
+			vec3 pushed = driven_reed((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, VERTEX.y * scale,
+				floor_sway_height_m * scale, still);
+			bend = bend * still + pushed;
+		}
 		VERTEX += transpose(mat3(MODEL_MATRIX)) * bend / (scale * scale);
-	} else if (floor_open_sky && rotor_wind.w > 0.0) {
+	} else if (floor_open_sky) {
 		// The floating lilies.
-		VERTEX += inverse(mat3(MODEL_MATRIX)) * rotor_wind_float((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
+		vec3 pad = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		vec3 moved = vec3(0.0);
+		if (rotor_wind.w > 0.0) {
+			moved = rotor_wind_float(pad);
+		}
+		if (driven_reach.y > 0.0 || water_wake_bounds.z > 0.0) {
+			moved += driven_pad(pad, MODEL_MATRIX[3].xz);
+		}
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * moved;
 	}
 	// The floor stands on the ground as terrain strokes leave it (`TERRAIN-105`): a sheet left at
 	// its built height hangs over lowered ground and hides the plants that went down with it. Water
@@ -298,19 +312,19 @@ void fragment() {
 	ALPHA_HASH_SCALE = 1.0;
 #endif
 #ifdef WINDOW_EMISSION
-	vec3 mask = texture(texture_emission, emission_uv2 ? UV2 : UV).rgb;
-	EMISSION = mask * window_radiance;
+	vec4 mask = texture(texture_emission, emission_uv2 ? UV2 : UV);
+	EMISSION = mask.rgb * window_radiance;
 #ifdef WINDOW_ROOMS
-	// Glass is grey in the mask. A sign or a lamp has a colour and shines as it is painted, and so
-	// does a skylight, which has no room behind it.
-	float most = max(mask.r, max(mask.g, mask.b));
-	float glass = clamp(most / GLASS_MASK, 0.0, 1.0)
-		* step(most - min(mask.r, min(mask.g, mask.b)), most * 0.12) * step(abs(room_facing.y), 0.5);
+	// Import classifies glass before filtering. Skylights still have no room behind them.
+	float glass = mask.a * step(abs(room_facing.y), 0.5);
 	if (glass > 0.01) {
 		vec3 day;
 		vec2 tilt;
 		vec3 room = window_room(window_tint, window_strength / 3.0, day, tilt);
-		EMISSION = mix(EMISSION, room, glass);
+		// A pane's grey is no light of its own: beside a pane only a colour, a sign or a lamp, shines.
+		float most = max(mask.r, max(mask.g, mask.b));
+		float own = step(most * 0.12, most - min(mask.r, min(mask.g, mask.b)));
+		EMISSION = mix(EMISSION * own, room, glass);
 		ALBEDO = mix(ALBEDO, day, glass);
 		ROUGHNESS = mix(ROUGHNESS, GLASS_ROUGHNESS, glass);
 		METALLIC *= 1.0 - glass;

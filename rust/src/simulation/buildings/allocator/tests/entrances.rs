@@ -158,6 +158,7 @@ fn test_rebuild_entrance_cache_uses_authored_anchor_meters_without_preview_scale
             route_out: Vec::new(),
             stand: None,
             street: None,
+            steps: Vec::new(),
         }],
         site_surfaces: vec![],
         building: Some(BuildingData {

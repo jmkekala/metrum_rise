@@ -42,6 +42,13 @@ pub(crate) const MAX_ROADBED_HALF_WIDTH_M: f32 = 4.0 * config::LANE_WIDTH
 // (`RENDER-83`) shares the curb's.
 pub(crate) const CURB_BAND_WIDTH_M: f32 = 0.15;
 pub(crate) const SHOULDER_BAND_WIDTH_M: f32 = 0.75;
+/// How much of a band `width_m` wide beside the asphalt is a shoulder, 0 for a kerb (0.15 m) and 1
+/// for a shoulder (0.75 m): its edge is drawn that share of the way down to the asphalt.
+pub(crate) fn shoulder_share(width_m: f64) -> f64 {
+    const KERB_WIDTH_M: f64 = 0.25;
+    const SHOULDER_WIDTH_M: f64 = 0.65;
+    ((width_m - KERB_WIDTH_M) / (SHOULDER_WIDTH_M - KERB_WIDTH_M)).clamp(0.0, 1.0)
+}
 // `(sidewalk, curb or shoulder)` widths of one side of a car road (`ROAD-107`): the sidewalk
 // proper and its curb, which together are the authored side width, or the shoulder alone.
 const SHOULDER_SIDE_BANDS_M: (f32, f32) = (0.0, SHOULDER_BAND_WIDTH_M);

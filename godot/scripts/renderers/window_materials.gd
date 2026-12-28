@@ -41,6 +41,7 @@ static func create(source: BaseMaterial3D, preview: bool = false, brightness: fl
 	if door: flags += "#define WINDOW_SCREEN_DOOR\n"
 	# A yard's hedge run stands on a held terrain stroke's live ground (`TERRAIN-74`).
 	if follows_ground: flags += "#define WINDOW_FOLLOWS_GROUND\n"
+	# The default black sampler has opaque alpha. Only a bound mask can enable glass.
 	if source.emission_texture != null: flags += "#define WINDOW_EMISSION\n"
 	if source.emission_texture != null and rooms: flags += "#define WINDOW_ROOMS\n"
 	if lamp_lens and source.emission_texture != null: flags += "#define WINDOW_LAMP_LENS\n"

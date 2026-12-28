@@ -2,7 +2,7 @@
 
 //! Ordered private-car departures and parking phase boundaries; movement uses the existing FSM.
 
-use super::super::cycling::takes_bicycle;
+use super::super::cycling::{rider_group, takes_bicycle};
 use super::super::{
     ACTIVITY_HOME, ACTIVITY_SHOPPING, AGE_CHILD, AgentHandle, AgentSystem, MODE_CAR, MODE_WALK,
     TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_IN_BUILDING,
@@ -589,7 +589,7 @@ impl AgentSystem {
             && self.agents.parking_trip[i].phase == ParkingTripPhase::None
             && takes_bicycle(
                 self.agents.schedule_seed[i],
-                self.agents.age_group[i],
+                rider_group(self.agents.age_group[i], self.agents.education[i]),
                 plan.seconds,
             );
         self.apply_parking_leg(i, plan, origin);

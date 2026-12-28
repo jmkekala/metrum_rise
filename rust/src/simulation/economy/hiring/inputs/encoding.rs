@@ -523,6 +523,8 @@ pub(super) fn put_household(out: &mut Writer, household: &Household) {
         unhoused_days_elapsed,
         replenishment_offset_hours,
         unemployment_days_elapsed,
+        // Nor where a family gets its food aid.
+        food_aid: _,
     } = household;
     let ElectricityBill { local, imported } = power_arrears;
     out.index(*home_building_id);
@@ -607,6 +609,7 @@ pub(super) fn read_household(reader: &mut Reader<'_>) -> Result<Household, Strin
         unhoused_days_elapsed,
         replenishment_offset_hours,
         unemployment_days_elapsed,
+        food_aid: Default::default(),
     })
 }
 
@@ -617,6 +620,7 @@ pub(super) fn put_fiscal(out: &mut Writer, policy: &CityFiscalPolicy) {
         unemployment_max_days,
         pension_per_elder_per_day,
         child_support_per_child_per_day,
+        food_aid_days,
         income_tax_rate,
         household_vat_rate,
         business_profit_tax_rate,
@@ -627,6 +631,7 @@ pub(super) fn put_fiscal(out: &mut Writer, policy: &CityFiscalPolicy) {
     } = policy;
     out.f32(*unemployment_benefit_per_adult_per_day);
     out.u32(*unemployment_max_days);
+    out.u32(*food_aid_days);
     for value in [
         *pension_per_elder_per_day,
         *child_support_per_child_per_day,
@@ -646,6 +651,7 @@ pub(super) fn put_fiscal(out: &mut Writer, policy: &CityFiscalPolicy) {
 pub(super) fn read_fiscal(reader: &mut Reader<'_>) -> Result<CityFiscalPolicy, String> {
     let unemployment_benefit_per_adult_per_day = reader.f32()?;
     let unemployment_max_days = reader.u32()?;
+    let food_aid_days = reader.u32()?;
     let mut rates = [0.0; 9];
     for rate in &mut rates {
         *rate = reader.f32()?;
@@ -666,6 +672,7 @@ pub(super) fn read_fiscal(reader: &mut Reader<'_>) -> Result<CityFiscalPolicy, S
         unemployment_max_days,
         pension_per_elder_per_day,
         child_support_per_child_per_day,
+        food_aid_days,
         income_tax_rate,
         household_vat_rate,
         business_profit_tax_rate,

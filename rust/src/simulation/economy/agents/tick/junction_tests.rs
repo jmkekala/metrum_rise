@@ -419,6 +419,82 @@ fn the_driver_behind_a_standing_player_is_told() {
 }
 
 #[test]
+fn a_player_at_the_end_of_the_street_is_honked_at_later() {
+    let mut hub = Hub::new(4, false);
+    let car = hub.add(0, 2, 60.);
+    let lane = hub.cars.current_lane_id[car];
+    let mut body = hub.body(lane, hub.network.lane_system.lanes[lane].length - 6., 0.);
+    body.id = u32::MAX;
+    hub.cars.set_road_bodies(BodySource::Player, &[body]);
+    let mut told = None;
+    for _ in 0..400 {
+        hub.step();
+        if told.is_none() && hub.cars.driver_held_by(u32::MAX, &hub.network).is_some() {
+            told = Some(hub.cars.agents.overtake_blocked_time_s[car]);
+        }
+    }
+    let held = told.expect("nobody honks");
+    assert!((4.0..4.5).contains(&held), "impatient after {held} s");
+    assert_eq!(hub.cars.current_lane_id[car], lane, "no room to pass before the junction");
+}
+
+#[test]
+fn a_car_that_has_waited_passes_close_before_the_junction() {
+    let mut hub = Hub::new(4, false);
+    let car = hub.add(0, 2, 95.);
+    let lane = hub.cars.current_lane_id[car];
+    let at = hub.network.lane_system.lanes[lane].length - 20.;
+    // No lane changes on the last metres, which a car does not pass on at once.
+    hub.network.lane_system.lanes[lane].solid_zone_m = 15.;
+    let body = hub.body(lane, at, 0.);
+    hub.cars.set_road_bodies(BodySource::Player, &[body]);
+    let mut waited = 0f32;
+    for _ in 0..500 {
+        hub.step();
+        waited = waited.max(hub.cars.agents.overtake_blocked_time_s[car]);
+        if hub.cars.current_lane_id[car] != lane {
+            assert!(waited > 7.9, "it waits first, not {waited} s");
+            return;
+        }
+        let (d, side) = (hub.cars.lane_distance[car], hub.cars.road_offset(car).abs());
+        assert!(side >= 2. || (d - at).abs() >= 4.45, "contact at {d}, {side}");
+    }
+    panic!("still waits at {}", hub.cars.lane_distance[car]);
+}
+
+#[test]
+fn a_landed_helicopter_and_its_crew_stop_both_directions() {
+    let mut hub = Hub::new(4, false);
+    let car = hub.add(0, 2, 80.);
+    let lane = hub.cars.current_lane_id[car];
+    let ls = &hub.network.lane_system;
+    let other = ls.edge_lanes[&0].iter().copied()
+        .find(|&id| id != lane && ls.lanes[id].lane_type == LaneType::Vehicle).unwrap();
+    let length = ls.lanes[other].length;
+    let against = hub.cars.spawn_debug_car(vec![0, 1], &hub.network.lane_system, other, Vector2::ZERO);
+    hub.cars.lane_distance[against] = 3.;
+    // The helicopter in the car's lane, a medic in the other.
+    let mut machine = hub.body(lane, length - 40., 0.);
+    (machine.id, machine.half_length, machine.half_width) = (u32::MAX, 6.2, 3.5);
+    let mut medic = hub.body(other, 30., 0.);
+    (medic.id, medic.half_length, medic.half_width) = (u32::MAX - 1, 0.6, 0.6);
+    hub.cars.set_road_bodies(BodySource::Player, &[medic, machine]);
+    assert_eq!(hub.cars.player_body().unwrap().id, u32::MAX);
+    for _ in 0..400 {
+        hub.step();
+        assert!(hub.cars.lane_distance[car] < length - 40. - 6.2 - 2.25);
+        assert!(hub.cars.lane_distance[against] < 30. - 0.6 - 2.25);
+        assert_eq!(hub.cars.road_offset(car), 0.);
+        assert_eq!(hub.cars.road_offset(against), 0.);
+    }
+    hub.cars.set_road_bodies(BodySource::Player, &[]);
+    for _ in 0..200 {
+        hub.step();
+    }
+    assert_ne!(hub.cars.current_lane_id[car], lane, "it drives on afterwards");
+}
+
+#[test]
 fn a_car_joins_only_where_no_body_comes() {
     let mut hub = Hub::new(4, false);
     let car = hub.add(0, 2, 80.);

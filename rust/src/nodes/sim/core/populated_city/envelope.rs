@@ -199,7 +199,10 @@ impl MoneyCheck {
 
 /// Reference, occupancy and job consistency. Returns violation counts by rule and a few
 /// examples. Job counts are only rebuilt by the economy, so `jobs` asks for that rule too.
-fn reference_violations(core: &SimCore, jobs: bool) -> (BTreeMap<&'static str, u64>, Vec<String>) {
+pub(in crate::nodes::sim::core) fn reference_violations(
+    core: &SimCore,
+    jobs: bool,
+) -> (BTreeMap<&'static str, u64>, Vec<String>) {
     let mut counts = BTreeMap::new();
     let mut examples = Vec::new();
     let mut fail = |rule: &'static str, detail: String| {
@@ -304,14 +307,15 @@ fn reference_violations(core: &SimCore, jobs: bool) -> (BTreeMap<&'static str, u
         if let Some(count) = homed.get_mut(household.home_building_id) {
             *count += 1;
         }
+        // Bound for a church (`ECON-62`) its grocery may be gone until its next hourly phase.
         if household.replenishment_state == REPLENISHMENT_SHOPPING_TO_STORE
-            && household.reserved_store_building_id >= buildings
+            && household.shopping_goal() >= buildings
         {
             fail(
                 "household_store",
                 format!(
-                    "household {id} reserved at building {}",
-                    household.reserved_store_building_id
+                    "household {id} shops at building {}",
+                    household.shopping_goal()
                 ),
             );
         }
@@ -510,6 +514,11 @@ fn sim02_envelope() {
         "arrivals" => apply_arrival_wave(&mut city),
         _ => {}
     }
+    // `ECON-62`: the food aid counts beside each day, asked for by `METRUM_SIM02_AID`.
+    let food_aid = std::env::var_os("METRUM_SIM02_AID").is_some();
+    if food_aid {
+        super::day_record::watch_food_aid(&mut city.core);
+    }
     let mut bursts = BurstTracker::new(&city.core);
     let mut money = MoneyCheck::new(&city.core);
     let mut day_work = work_snapshot();
@@ -591,6 +600,13 @@ fn sim02_envelope() {
                 "fingerprint":super::day_record::day_fingerprint(&semantic_fingerprint(&city)),
             })
         );
+        if food_aid {
+            let mut counts = super::day_record::food_aid_counts(&city.core);
+            counts["day"] = record.day.into();
+            counts["residents_tier"] = residents.into();
+            eprintln!("SIM02_AID {counts}");
+            city.core.households.take_food_aid_flows();
+        }
         // `TRAFFIC-24` attribution, outside the day record so a control's records compare
         // byte for byte.
         eprintln!(

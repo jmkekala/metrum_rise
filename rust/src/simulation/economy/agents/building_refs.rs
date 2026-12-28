@@ -166,7 +166,8 @@ impl AgentSystem {
         age_group: u8,
     ) {
         self.adopt_household_carrier(agent_idx, household_id, age_group);
-        if self.release_departure(agent_idx) {
+        if self.held_at_border(agent_idx) {
+            self.release_departure(agent_idx);
             // Held at the border it is in no lane bucket, and its trip was never planned.
             self.agents.target_building[agent_idx] = usize::MAX;
             self.agents.planned_target_building[agent_idx] = usize::MAX;
@@ -1174,6 +1175,7 @@ mod tests {
                 route_out: Vec::new(),
                 stand: None,
                 street: None,
+                steps: Vec::new(),
             }],
             site_surfaces: vec![],
             building: Some(BuildingData {

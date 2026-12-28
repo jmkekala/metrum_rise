@@ -6,6 +6,7 @@ pub(crate) mod admission;
 mod aging;
 mod benefits;
 mod building_economy;
+mod closing_cause;
 mod business_services;
 mod candidate_visits;
 mod census;
@@ -14,6 +15,10 @@ mod destinations;
 mod electricity;
 mod employment;
 mod enrolment;
+pub(crate) mod food_aid;
+mod food_aid_card;
+mod food_aid_count;
+pub(crate) mod food_aid_line;
 mod home_level;
 mod job_board;
 mod job_targets;
@@ -37,12 +42,15 @@ mod worker_shopping;
 pub(crate) use employment::WorkplaceCommute;
 pub(crate) use admission::QueuedAdmission;
 pub(crate) use building_economy::{produce_building_hour, refresh_activity_floor};
+pub(crate) use closing_cause::{ClosingCause, closing_cause};
 #[cfg(test)]
 pub(crate) use data::{BirthTotals, CityDayTotals, MoveOutTotals};
 pub(crate) use data::{
     DailyPowerSettlementSummary, HouseholdBuildingUndo, PendingHouseholdArrivals,
 };
 pub use data::{Household, HouseholdSystem};
+#[cfg(test)]
+pub(crate) use food_aid_card::{FoodAidCard, FoodAidState};
 pub(crate) use destinations::{
     DestinationRoll, SavedDestination, SavedDestinationRoll, SavedDestinationSweep,
 };

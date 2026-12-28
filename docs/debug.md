@@ -606,7 +606,16 @@ GDScript debug flags are properties whose getter calls `MetrumDebug.is_enabled`.
 switched in the console therefore takes effect on the next frame or the next action. A summary
 that runs once at load, such as the lighting summary, does not repeat after a switch.
 `PerfDebug` keeps its 0.5 s summaries, logs them on `perf` and exposes the latest one as
-`PerfDebug.last_summary`.
+`PerfDebug.last_summary`. With `perf` enabled, each wall-clock interval over 80 ms between
+`process_frame` signals also logs one line such as `frame 93.4 ms car last=car.join`.
+`METRUM_SLOW_FRAMES=1` writes the same line with the time to Godot's log file
+(`user://logs/godot.log`), with or without `perf`: debug channels reach only the terminal.
+`PerfDebug.step(&"car.join")` marks the last main-thread step in that interval. A dash means
+no step was marked. The duration covers the whole frame, including waits.
+The line goes on with where the time went: `scripts` until the drawing starts, `draw` until it
+ends (the wait for the graphics card included), `after` for the physics steps, the present and the
+frame limit, all in ms; `pipelines` compiled since the last slow frame; `video` memory in use; and
+the `heaviest` renderer that recorded in the frame with its ms.
 
 The main thread's core locks are counted by call site while a caller turns them on
 (`SimulationNode.set_core_lock_stats(true)` from the main thread; `take_core_lock_stats()` returns

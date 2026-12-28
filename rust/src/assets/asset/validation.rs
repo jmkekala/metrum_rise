@@ -538,7 +538,7 @@ fn validate_anchor_common(asset_id: &str, anchor: &Anchor) -> Result<(), Manifes
     if let Some(vehicle_class) = anchor.vehicle_class.as_deref() {
         validate_anchor_vehicle_class(asset_id, anchor, vehicle_class)?;
     }
-    Ok(())
+    super::door_steps::validate(asset_id, anchor)
 }
 
 // A loading bay's drive-through fields (`PARK-21`): only a loading bay carries them (a parking

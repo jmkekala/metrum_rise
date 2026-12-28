@@ -12,7 +12,7 @@ use super::grade::CAP_M;
 use super::pad_walls::WalledSides;
 use super::prune::box_distance;
 use super::seams::{Seam, road_seam};
-use super::sites::{SiteBuffer, SiteSource};
+use super::graded_sites::{SiteBuffer, SiteSource};
 use super::tile::{TILE_M, TileKey, grown};
 use crate::simulation::buildings::allocator::{BuildingAllocator, SiteChange};
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem, TerrainChanges};

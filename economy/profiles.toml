@@ -1185,6 +1185,10 @@ electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 8.0, per_residen
 display_name = "Church and Churchyard"
 kind = "cemetery"
 description = "A church and its churchyard: graves for the dead of the homes around it."
+# The church hands out food aid: each worker serves a household in five minutes.
+food_aid_serves_per_worker_hour = 12
+# The hand-out, from 10:00 to 16:00; people gather in the two hours before it.
+food_aid_hours = { start_minute = 600, end_minute = 960 }
 worker_capacity = 5
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
@@ -1490,6 +1494,8 @@ unemployment_daily_benefit_per_member = 35.0
 unemployment_max_days = 30
 pension_daily_benefit_per_elder = 35.0
 child_support_daily_benefit_per_child = 30.0
+# Days of food a family without money or food gets per visit at a church; 0 closes the service.
+food_aid_days = 3
 
 # A job's level decides its pay: its profile's average wage times its level's factor.
 [runtime_tuning.education]

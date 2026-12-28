@@ -2,9 +2,13 @@
 
 //! Stateless cosmetic window schedules derived from saved placement identity.
 
-use crate::simulation::buildings::allocator::Building;
+use crate::assets::registry::AssetEntry;
+use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::economy::definitions::RuntimeEconomyCatalog;
 use crate::simulation::zoning::ZoneType;
+use godot::prelude::{Vector2, Vector4};
+
+const LAMP_HEIGHT_M: f32 = 2.0;
 
 // No simulation RNG or allocator ordinal: removal, reload and LOD selection cannot change
 // a neighbour's lights. SplitMix's finalizer separates this domain from colour selection.
@@ -68,9 +72,84 @@ pub(in crate::nodes::sim::render) fn parameters(key: u64, use_: WindowUse) -> [f
     ]
 }
 
+// Added to the profile of a home for one household, whose rooms go dark together in a few steps
+// (window_rooms.gdshaderinc) and at once (window_schedule.gdshaderinc).
+const ONE_HOUSEHOLD: f32 = 0.25;
+// Hours between those steps, how many there are, and the first hour from noon one can come at: the
+// shader's numbers.
+const STEP_H: f32 = 0.4;
+const STEPS: usize = 4;
+const EARLIEST_H: f32 = 21.5;
+// The shader lights a room this many degrees of sun later than the home at most, with its fade.
+const LATEST_ROOM_DEG: f32 = 2.5 + 0.35;
+
+/// The schedule `building`'s windows draw with, a model of `entry`. O(1).
+pub(in crate::nodes::sim::render) fn of_building(
+    building: &Building,
+    entry: &AssetEntry,
+    economy: Option<&RuntimeEconomyCatalog>,
+) -> [f32; 4] {
+    if building.is_deserted {
+        return parameters(building.appearance_key(), WindowUse::Dark);
+    }
+    let use_ = WindowUse::of(building, economy);
+    let mut lighting = parameters(building.appearance_key(), use_);
+    let households = entry.manifest.building.as_ref().and_then(|data| data.household_capacity);
+    if use_ == WindowUse::Home && households == Some(1) {
+        lighting[3] += ONE_HOUSEHOLD;
+    }
+    lighting
+}
+
+/// The hours, from noon on, at which rooms go dark in a home for one household with `lighting`, or
+/// none while the sun, `sun_deg` over the horizon, leaves some of them unlit anyway.
+fn dark_hours(lighting: [f32; 4], sun_deg: f32) -> Option<[f32; STEPS]> {
+    (lighting[3].fract() == ONE_HOUSEHOLD && sun_deg < lighting[0] - LATEST_ROOM_DEG)
+        .then(|| std::array::from_fn(|step| (lighting[1] - STEP_H * step as f32).max(EARLIEST_H)))
+}
+
+/// Where and when, in hours from noon on, lamps go out in the homes for one household within `reach`
+/// of `at`: x, y, z and the hour (`SOUND-01`). O(cells + sites near).
+pub(crate) fn lamps_round(
+    allocator: &BuildingAllocator,
+    economy: Option<&RuntimeEconomyCatalog>,
+    at: Vector2,
+    reach: f32,
+    sun_deg: f32,
+) -> Vec<Vector4> {
+    let mut lamps = Vec::new();
+    let rect = [at.x - reach, at.y - reach, at.x + reach, at.y + reach];
+    allocator.site_cells.visit(rect, |idx| {
+        let building = &allocator.buildings[idx];
+        let centre = Vector2::new(building.center_x, building.center_y);
+        if building.is_under_construction() || centre.distance_to(at) >= reach {
+            return;
+        }
+        let Some(entry) = allocator.registry.get(&building.asset_id) else { return };
+        if let Some(hours) = dark_hours(of_building(building, entry, economy), sun_deg) {
+            let y = allocator.building_sites[idx].support_height_m + LAMP_HEIGHT_M;
+            lamps.extend(hours.map(|hour| Vector4::new(centre.x, y, centre.y, hour)));
+        }
+    });
+    lamps
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_household_goes_to_bed_in_steps_that_end_at_its_bedtime() {
+        let mut home = parameters(7, WindowUse::Home);
+        assert_eq!(dark_hours(home, -10.0), None, "a block of flats has no steps");
+        home[3] += ONE_HOUSEHOLD;
+        let hours = dark_hours(home, -10.0).unwrap();
+        assert_eq!(hours[0], home[1]);
+        assert!(hours.windows(2).all(|pair| pair[1] <= pair[0]));
+        assert!(hours.iter().all(|&hour| hour >= EARLIEST_H));
+        assert_eq!(dark_hours(home, home[0]), None, "not every room is lit yet");
+        assert_eq!(dark_hours(parameters(7, WindowUse::Dark), -10.0), None);
+    }
 
     #[test]
     fn schedules_are_bounded_varied_and_independent_of_activity() {

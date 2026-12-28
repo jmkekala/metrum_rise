@@ -3,6 +3,9 @@
 //! Economy and demand Godot API methods.
 
 use super::*;
+use crate::assets::asset::ZoneClass;
+use crate::nodes::sim::render::agent_inspection::building_details;
+use crate::simulation::economy::households::{ClosingCause, closing_cause};
 
 #[godot_api(secondary)]
 impl SimulationNode {
@@ -113,14 +116,17 @@ impl SimulationNode {
     /// Returns the population page's figures: the housed residents by group (`children`,
     /// `adults`, `elders`), their `mean_age` in years, and the last closed day's `born`, `died`,
     /// `arrived`, `departed`, `came_of_age` and `retired`; of the `died`, those with a grave in the
-    /// city (`buried_in_city`) and the others (`buried_outside`). O(residents + cemeteries), for a
-    /// visible page only.
+    /// city (`buried_in_city`) and the others (`buried_outside`); and the housed `households`, with
+    /// those `on_food_aid` (`ECON-62`). O(residents + cemeteries), for a visible page only.
     #[func]
     pub fn get_population_overview(&self) -> VarDictionary {
         let core = self.lock_core();
-        let population =
-            core.households
-                .population_overview(&core.agents, &core.allocator, core.time.day_index);
+        let population = core.households.population_overview(
+            &core.agents,
+            &core.allocator,
+            core.time.day_index,
+            core.fiscal_policy.food_aid_days,
+        );
         let yesterday = &core.households.last_day_totals;
         let in_city = core.households.graveyards.buried_yesterday(core.time.day_index);
         vdict! {
@@ -136,6 +142,8 @@ impl SimulationNode {
             "departed": yesterday.departed as i64,
             "came_of_age": yesterday.came_of_age as i64,
             "retired": yesterday.retired as i64,
+            "households": i64::from(population.households),
+            "on_food_aid": i64::from(population.on_food_aid),
         }
     }
 
@@ -143,7 +151,8 @@ impl SimulationNode {
     /// operating schools and the `school_age` children (7 to 17); `university_places`, `students`
     /// and `university_refused`, yesterday's requests without a place; and by schooling, lowest
     /// first (none, secondary, higher), the `adults` of working age, the `open_jobs` and the
-    /// `jobless` adults, the last two as the hour's demand pass counted them. O(residents +
+    /// `jobless` adults, the last two as the hour's demand pass counted them, and of the open jobs
+    /// the `unfillable_jobs`, whose schooling no jobless adult has. O(residents +
     /// schools), for a visible page only.
     #[func]
     pub fn get_education_overview(&self) -> VarDictionary {
@@ -166,6 +175,7 @@ impl SimulationNode {
             "adults": tiers(page.population.adults_by_schooling),
             "open_jobs": tiers(labour.jobs),
             "jobless": tiers(labour.jobless),
+            "unfillable_jobs": tiers(labour.jobs_nobody_may_hold()),
         }
     }
 
@@ -185,6 +195,73 @@ impl SimulationNode {
     pub fn get_burial_warnings(&self) -> VarDictionary {
         let [no_grave, not_fetched] = self.snapshot.read().unwrap().burial_warnings;
         vdict! { "no_grave": i64::from(no_grave), "not_fetched": i64::from(not_fetched) }
+    }
+
+    /// What somebody in the city would call the mayor about (`UI-25`), or `false` while the
+    /// simulation holds the core. `closing`: `count` of the businesses that close for good unless this
+    /// day ends better, and of the first its `name`, `at` and `cause`, "workers" (with `workers` and
+    /// `jobs`), "inputs", "customers" or "costs". `loss`: what running the city loses a `day` and its
+    /// largest `cost`, when the money lasts less than a month. `shop`: the `good` residents miss a shop
+    /// for and the `density` of one, while no free lot can take it. Each is empty when there is none.
+    /// O(buildings), in parallel.
+    #[func]
+    pub fn get_city_calls(&self) -> Variant {
+        let Some(core) = self.try_lock_core() else {
+            return false.to_variant();
+        };
+        let catalog = core.demand.runtime_catalog();
+        let buildings = &core.allocator.buildings;
+        let causes: Vec<(usize, ClosingCause)> = crate::thread_pools::install(|| {
+            buildings
+                .par_iter()
+                .enumerate()
+                .filter_map(|(index, building)| Some((index, closing_cause(catalog, building)?)))
+                .collect()
+        });
+        let mut closing = VarDictionary::new();
+        if let Some(&(index, cause)) = causes.first() {
+            let details = building_details(&core, index);
+            closing.set("count", causes.len() as i64);
+            for (key, detail) in [("name", "name"), ("at", "position")] {
+                closing.set(key, details.get(detail).unwrap_or_default());
+            }
+            let word = match cause {
+                ClosingCause::Workers { workers, jobs } => {
+                    closing.set("workers", i64::from(workers));
+                    closing.set("jobs", i64::from(jobs));
+                    "workers"
+                }
+                ClosingCause::Inputs => "inputs",
+                ClosingCause::Customers => "customers",
+                ClosingCause::Costs => "costs",
+            };
+            closing.set("cause", word);
+        }
+        let mut loss = VarDictionary::new();
+        if let Some((day, cost)) = core.worrying_loss() {
+            loss.set("day", day);
+            loss.set("cost", cost);
+        }
+        let mut shop = VarDictionary::new();
+        if let Some(wanted) = core.demand.wanted_shop()
+            && let Some(good) = catalog.resource_id_for_runtime_id(wanted.good)
+        {
+            let registry = &core.allocator.registry;
+            // The density of the first building that sells as much of it.
+            let density = ["low", "medium", "high"].into_iter().find(|density| {
+                (registry.buildings_for_zone_density(ZoneClass::Commercial, density).iter())
+                    .filter_map(|id| catalog.profile_for_id(registry.economy_profile(id)?))
+                    .any(|profile| {
+                        profile.outputs.iter().any(|port| {
+                            port.resource_runtime_id == wanted.good
+                                && profile.net_output_units_per_day(port) == wanted.units
+                        })
+                    })
+            });
+            shop.set("good", good);
+            shop.set("density", density.unwrap_or("low"));
+        }
+        vdict! { "closing": closing, "loss": loss, "shop": shop }.to_variant()
     }
 
     /// Applies a live city service funding value. Returns `false` for unknown service ids.
@@ -256,9 +333,10 @@ fn fiscal_policy_controls_array(
 fn fiscal_policy_control_impact(policy_id: &str) -> (&'static str, &'static str, &'static str) {
     use crate::simulation::economy::fiscal::{
         POLICY_BUSINESS_PROFIT_TAX, POLICY_CHILD_SUPPORT, POLICY_COMMERCIAL_PROPERTY_TAX,
-        POLICY_HOUSEHOLD_VAT, POLICY_INCOME_TAX, POLICY_INDUSTRIAL_PROPERTY_TAX, POLICY_PENSION,
-        POLICY_PROPERTY_TAX_LEVEL_MULTIPLIER, POLICY_RESIDENTIAL_PROPERTY_TAX,
-        POLICY_UNEMPLOYMENT_BENEFIT, POLICY_UNEMPLOYMENT_MAX_DAYS,
+        POLICY_FOOD_AID_DAYS, POLICY_HOUSEHOLD_VAT, POLICY_INCOME_TAX,
+        POLICY_INDUSTRIAL_PROPERTY_TAX, POLICY_PENSION, POLICY_PROPERTY_TAX_LEVEL_MULTIPLIER,
+        POLICY_RESIDENTIAL_PROPERTY_TAX, POLICY_UNEMPLOYMENT_BENEFIT,
+        POLICY_UNEMPLOYMENT_MAX_DAYS,
     };
 
     match policy_id {
@@ -267,6 +345,7 @@ fn fiscal_policy_control_impact(policy_id: &str) -> (&'static str, &'static str,
         }
         POLICY_PENSION => ("pensions", "Pensions", "expense"),
         POLICY_CHILD_SUPPORT => ("child_support", "Child Support", "expense"),
+        POLICY_FOOD_AID_DAYS => ("food_aid", "Food Aid", "expense"),
         POLICY_INCOME_TAX => ("income_tax", "Income Tax", "revenue"),
         POLICY_HOUSEHOLD_VAT => ("household_vat", "Household VAT", "revenue"),
         POLICY_BUSINESS_PROFIT_TAX => ("business_profit_tax", "Business Profit Tax", "revenue"),

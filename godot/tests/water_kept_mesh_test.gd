@@ -282,7 +282,7 @@ func _test_books() -> void:
 	_free_books(parts)
 
 # Every patch an edit left dirty is drawn from the edit's payloads, each asked for once, however few
-# payloads a frame brings and in whatever order (`RENDER-140`). A payload held from before the edit
+# payloads a frame brings and in whatever order (`RENDER-148`). A payload held from before the edit
 # does not count as the edit's.
 func _test_dirty_patches_all_drawn() -> void:
 	var water: Node = WaterRenderer.new()

@@ -464,7 +464,39 @@ fn commuter_profile<'a>(
     economy_catalog: &RuntimeEconomyCatalog,
 ) -> Result<&'a WorkTimingProfile, NoCarReturn> {
     let work = agents.work_building[agent];
-    if work == usize::MAX || work == agents.home_building[agent] {
+    if work == agents.home_building[agent] {
+        return Err(NoCarReturn::NoJob);
+    }
+    job_profile(agents, agent, allocator, operational_clock, economy_catalog)
+}
+
+/// Whether `minute` of the day falls between `agent`'s departure for its job and its return, from
+/// saved agent fields and the workplace's profile; false without a job or a schedule. A job at
+/// home counts from its shift. Cost as `car_return_minutes`; pure.
+pub(crate) fn agent_out_for_work(
+    agents: &crate::simulation::economy::agents::AgentSystem,
+    agent: usize,
+    allocator: &BuildingAllocator,
+    operational_clock: &OperationalClockRuntimeTuning,
+    economy_catalog: &RuntimeEconomyCatalog,
+    minute: u16,
+) -> bool {
+    job_profile(agents, agent, allocator, operational_clock, economy_catalog).is_ok_and(|profile| {
+        let commute = agents.cached_commute_minutes[agent];
+        work_return_minutes(profile, agents.schedule_seed[agent], commute, true, minute).is_some()
+    })
+}
+
+// The work profile of `agent`'s job, at home or not, or why it has none.
+fn job_profile<'a>(
+    agents: &crate::simulation::economy::agents::AgentSystem,
+    agent: usize,
+    allocator: &BuildingAllocator,
+    operational_clock: &'a OperationalClockRuntimeTuning,
+    economy_catalog: &RuntimeEconomyCatalog,
+) -> Result<&'a WorkTimingProfile, NoCarReturn> {
+    let work = agents.work_building[agent];
+    if work == usize::MAX {
         return Err(NoCarReturn::NoJob);
     }
     // The scheduler's cached profile when it is this job's; else the same lookup, uncached.

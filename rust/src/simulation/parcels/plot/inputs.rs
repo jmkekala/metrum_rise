@@ -272,6 +272,7 @@ impl HouseInputs {
                 route_out: Vec::new(),
                 stand: None,
                 street: None,
+                steps: Vec::new(),
             },
             paths: DoorPaths::default(),
         }

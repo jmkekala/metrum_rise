@@ -102,6 +102,28 @@ pub(super) fn road_lane_ahead(lane_id: usize, transit_network: &TransitNetwork) 
     }
 }
 
+/// Whether `lane_id` is a junction connector. O(1).
+pub(super) fn is_connector(lane_id: usize, transit_network: &TransitNetwork) -> bool {
+    transit_network
+        .lane_system
+        .lanes
+        .get(lane_id)
+        .is_some_and(|lane| lane.edge_id == usize::MAX)
+}
+
+/// Where a car on lane `lane_id` plans its route from: the end node of the road lane it is on, or
+/// of the one its junction connector leads onto, and that road. A car on a connector has one way
+/// out; from the junction itself a route can leave by any road (`TRAFFIC-30`, `TRAFFIC-57`). O(1).
+pub(super) fn car_route_start(
+    lane_id: usize,
+    transit_network: &TransitNetwork,
+    graph: &RegionGraph,
+) -> Option<(u32, usize)> {
+    let lane = road_lane_ahead(lane_id, transit_network)?;
+    let node = lane_terminal_node(lane, transit_network, graph)?;
+    Some((node, transit_network.lane_system.lanes[lane].edge_id))
+}
+
 pub(super) fn connector_targets_edge(
     conn_lane_id: usize,
     target_edge_id: usize,

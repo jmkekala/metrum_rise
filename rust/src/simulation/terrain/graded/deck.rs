@@ -47,6 +47,7 @@ const HEIGHT_SLACK_M: f64 = 1.0e-3;
 /// choice counts deck seams as it counts road seams). Reused between windows.
 #[derive(Default)]
 pub(super) struct DeckWindow {
+    pub(super) ditches: super::ditch::Ditches,
     seams: Vec<Seam>,
     triangles: Vec<BoxedTriangle>,
     pieces: Vec<PieceId>,
@@ -118,7 +119,7 @@ impl DeckWindow {
 
     /// Whether no deck may cap a base of the window.
     pub(super) fn is_empty(&self) -> bool {
-        self.seams.is_empty() && self.triangles.is_empty()
+        self.seams.is_empty() && self.triangles.is_empty() && self.ditches.is_empty()
     }
 
     /// Whether some deck seam comes within the cap and window pad of the window's rectangle,
@@ -163,7 +164,7 @@ impl DeckWindow {
                 deck = deck.min(height + 0.0);
             }
         }
-        bound(upper, arms, deck)
+        bound(upper, arms, deck).min(self.ditches.bound_at(x, z))
     }
 
     /// [`Self::bound_at`] at every point of the lattice `xs` x `zs` (sorted, row-major by `z`,
@@ -182,6 +183,11 @@ impl DeckWindow {
     ) {
         out.clear();
         if self.is_empty() || xs.is_empty() || zs.is_empty() {
+            return;
+        }
+        if self.seams.is_empty() && self.triangles.is_empty() {
+            out.resize(xs.len() * zs.len(), f64::INFINITY);
+            self.ditches.raster(xs, zs, out, deck);
             return;
         }
         let base_hi = self.base_hi;
@@ -227,6 +233,7 @@ impl DeckWindow {
             (upper.iter().zip(arms.iter()).zip(deck.iter()))
                 .map(|((&upper, &arms), &deck)| bound(upper, arms, deck)),
         );
+        self.ditches.raster(xs, zs, out, deck);
     }
 }
 
@@ -285,7 +292,7 @@ mod tests {
     #[test]
     fn a_low_deck_keeps_the_ground_under_it() {
         use super::super::coverage::covered_height_at;
-        use super::super::sites::NoSites;
+        use super::super::graded_sites::NoSites;
         use super::super::site_tests::structure_mouth;
         use super::super::tests::{assert_exact_pruning, bake_with, compiled, terrain};
         use super::super::tile::{Evaluation, Level, TileKey, lattice};

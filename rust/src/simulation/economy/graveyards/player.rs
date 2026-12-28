@@ -3,8 +3,8 @@
 //! The player's hearse (`docs/vehicles.md` "The hearse"): the player fetches a body the
 //! cemeteries' own hearses would, and it is buried in the grave it took at the death.
 //!
-//! While the player drives a hearse, each cemetery's own leave its latest waiting body of the day
-//! for them until the day ends, as they set out at the death and there would hardly ever be one.
+//! While the player drives a hearse, or is told of the dead on the city's phone, each cemetery's own
+//! hearses leave its latest waiting body of the day for them until the day ends, as they set out at the death and there would hardly ever be one.
 //! The body the player has is off its yard's list, so no hearse sets out for it and it does not run out of
 //! time; it goes back among those waiting when the job is given up. A save has it waiting.
 
@@ -12,8 +12,17 @@ use super::{Fetch, Graveyards, Yard, mark};
 use crate::simulation::buildings::allocator::Building;
 use crate::simulation::core::handles::Handle;
 
+/// Why the cemeteries leave a body for the player.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum LeftBecause {
+    /// They drive a hearse.
+    Drives,
+    /// The city's phone tells them of the dead.
+    IsTold,
+}
+
 impl Yard {
-    // Whether the waiting fetch at `at` is the player's to take, who drives on the day `left_from`.
+    // Whether the waiting fetch at `at` is the player's to take, one left on the day `left_from`.
     pub(super) fn leaves_for_player(&self, at: usize, left_from: Option<u32>) -> bool {
         at + 1 == self.fetches.len() && Some(self.fetches[at].death_day) == left_from
     }
@@ -36,11 +45,13 @@ impl Yard {
 }
 
 impl Graveyards {
-    /// The player drives a hearse from now on, on `day`, today, or no longer. The caller then
+    /// Whether a body is left for the player for this reason from now on, `day` being today; one is
+    /// as long as either holds. Who drives no hearse any longer gives theirs back. The caller then
     /// sends the hearses at home ([`Self::send_hearses`]). O(yards).
-    pub(crate) fn set_player_drives(&mut self, day: Option<u32>) {
-        self.left_from = day;
-        if day.is_none() {
+    pub(crate) fn leave_for_player(&mut self, why: LeftBecause, on: bool, day: u32) {
+        self.left_because[why as usize] = on;
+        self.left_from = self.left_because.contains(&true).then_some(day);
+        if matches!(why, LeftBecause::Drives) && !on {
             self.give_back();
         }
     }

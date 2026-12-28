@@ -1393,3 +1393,16 @@ fn the_preload_lifts_the_request_limit_and_only_while_it_runs() {
         assert_eq!(work.requests, limit, "preload {preload}");
     }
 }
+
+// A map of 4 m cells draws its far patches coarser sooner: a drawn cell spans as many pixels as on
+// the 8 m map. A coarser map's steps stay where they were.
+#[test]
+fn a_finer_grid_changes_step_nearer() {
+    let fine = PatchGrid { cell: 4.0, ..GRID };
+    for (near, step) in [(1000.0, 1), (2500.0, 2), (6000.0, 4)] {
+        assert_eq!(fine.lod_step(near - 1.0), step);
+        assert_eq!(fine.lod_step(near + 1.0), step * 2);
+        assert_eq!(GRID.lod_step(near * 2.0 - 1.0), step);
+        assert_eq!(GRID.lod_step(near * 2.0 + 1.0), step * 2);
+    }
+}

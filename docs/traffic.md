@@ -31,7 +31,10 @@ Implementation lives mainly in:
 `AgentSystem::set_road_bodies` replaces either the player or service fleet. Give each
 vehicle a distinct id (`u32::MAX` belongs to the player), a centre, unit XZ heading,
 half dimensions in metres and speed in m/s. Drive mode publishes yaw to
-`set_player_vehicle` or calls `clear_player_vehicle`. The simulation thread reads the
+`set_player_vehicle` or calls `clear_player_vehicle`, and gives what else stands on the
+road to `set_player_scene`: a landed helicopter or parked car beside the one in use, the medics
+and passengers on foot, and the way between the medics' vehicle and the patient. Nobody passes
+a helicopter while it is flown or its medics work. The simulation thread reads the
 latest value from a separate mailbox before its next frame. Inputs and temporary
 passing reservations are absent on load.
 
@@ -94,7 +97,8 @@ they step with the agents by the simulation's time, read nothing of what is draw
   truck's horn), and after 3 s steers round it at up to 4.5 m/s through the lane beside, when that is free
   for the whole pass (`service_fleet/passing.rs`). Cars keep out of the stretch it needs (`hold_lanes`).
   With less room it first backs off, unless somebody stands behind; then it steers out sharply after
-  9 s. If the player drives on, it falls back and turns in behind. It gives up a stop at bins it is held
+  9 s, and may use the lane up to a metre before the junction. Behind a vehicle within 15 m of the end of
+  its street, which may be giving way, drivers honk 4 s later (`patience_at`). The city's cars do the same. If the player drives on, it falls back and turns in behind. It gives up a stop at bins it is held
   up before. A pass costs O(bodies + log cars), and nothing is read while no player's vehicle is within 45 m.
 - **Garbage.** The traffic leaves 2.5 m more behind a truck in a lane, where the helper tips the
   bins. A truck stops with its rear beside bins on its right that have been full for 8 hours
@@ -429,7 +433,8 @@ rule holds for both vehicles. Code: `agents/cycling.rs`.
   The walks to and from a car are walked. Who gives up a trip on the way goes home as it set out, and
   someone who shops rides too, bag or no bag.
 - **Who.** By their seed 22 % of the residents have an e-scooter as adults and nothing before or after; of
-  the others two adults in three, half of the children and a third of the elders have a bicycle.
+  the others two adults in three, half of the children and a third of the elders have a bicycle. A
+  student at a university, in the child group until 22, counts as an adult here (`rider_group`).
 - **Speed.** 1.5 times the walking speed on a plain sidewalk (6 m/s) and 2 times on a cycling half
   (8 m/s), each resident within 4.5 % of it; walking pace over crossings, round junction corners and
   between the lane and a door. On a plain sidewalk they pass the walkers by the walkers' own rules
@@ -1272,11 +1277,10 @@ crossings).
   finds it no longer stranded. The report, the junctions where stranded walkers wait and how
   many, is rebuilt from the set in the `gridlock check` slot (once a game minute, O(stranded ×
   log)), published in the render snapshot and read by `get_stranded_walkers_report`; the game
-  shows "N pedestrians stranded at M junctions: no way home" under the gridlock notice and rings
-  those junctions (`stranded_display.gd`, the gridlock display's poll and rings). Residents
-  waiting on the road for a home after an eviction are a category of their own (round T19b):
-  "N residents waiting for a home", joined to the first by a semicolon when both show; the
-  display updates the notice whenever its text changes, the rings only when the junctions do. The stranded
+  rings those junctions (`stranded_display.gd`, the gridlock display's poll and rings) and the
+  [city's phone](ui.md) has a row, "N can't get home" (`city_to_do.gd`). Residents
+  waiting on the road for a home after an eviction are a count of their own in it (round T19b):
+  "N need a home". The stranded
   bit, step and time are saved columns already (no new column, save format unchanged at 110;
   the loader now keeps the bit, which it used to clear as unused); loading rebuilds the set and
   the report from them (one O(agents) scan).
@@ -1823,9 +1827,8 @@ the SIM-02 fixed slot `gridlock check`, slot 4 of every game minute
   read from the render snapshot (each frame copies the counts and the live junctions with their
   positions into the snapshot's recycled buffers, O(reported junctions), so the bridge never
   waits for the core). The game's `GridlockDisplay` (`godot/scripts/renderers/gridlock_display.gd`)
-  reads it twice a second and, only when the junctions change, rings each reported junction and
-  shows for 8 s, when a jam begins, the HUD notice "Gridlock: traffic is locked at N junctions with no way out"
-  (`godot/scripts/ui/gridlock_notice.gd`); GDScript decides nothing.
+  reads it twice a second and, only when the junctions change, rings each reported junction; the
+  [city's phone](ui.md) tells of them, "Traffic is stuck" (`city_to_do.gd`); GDScript decides nothing.
 - **Cost.** Per check O(lanes / p) for the head scan (Rayon, 4,096 lanes a task; O(node degree)
   per head at its lane's end; the waiting heads' stamps are updated in the same pass), one
   serial O(lanes) pass over the flat waited-for array to start the walks, O(waiting lanes) for
@@ -3525,7 +3528,8 @@ worker priced it first changes nothing.
 
 Custody reaches agents the other way, through two event lists `ParkingSystem` fills at each custody
 write. A borrower whose reservation ended joins a watch that sets `ready` and `replan_needed` before
-movement, and stays on it while it drives a junction connector, which is no place to replan from.
+movement, and stays on it while it drives a junction connector: its plan stands to the end of it,
+where the bay's kept geometry still names a legal exit.
 A car whose custody changed has `has_car` rewritten for its household's members, or its arrival
 carrier, just before the tick, O(cars changed × household members), O(arrival carriers) for a car
 no household owns yet. That moment matters: the economy reads `has_car` between ticks, so a
@@ -3552,6 +3556,13 @@ parking leg asks for this ordered recovery, so the stuck-agent watchdog does not
 the recovery then does (`TRAFFIC-32`, 2026-11-10: the movement pass records it with a placeholder
 outcome and the same tick's commit fills in replans, a retry, or the cut-off rule's outcome below;
 before, a parking leg's failure wrote no line). A displaced resident with a persistent car and no home left walks.
+
+A trip waiting for its retry shows the same replan time as a departure held at a border. A mover-in
+whose new home went while its drive waited was therefore taken for one that never set out: it was
+put on foot where it stood with its drive still running, and every later retry failed for want of a
+lane. A carrier is held only while its trip has no phase (`held_at_border`, `TRAFFIC-54`,
+2026-12-27). A drive found off the road with no lane, node or attach point ends there: the car goes
+off the map until a bay takes it, and the driver walks on to its target.
 
 Recovery replans from a lane, or, for a car on its drive standing at a node with none, from that
 node (`TRAFFIC-31`). A road edit that clears a car's route while it crosses a junction drops it off
@@ -3628,6 +3639,31 @@ waits off the map for one, and the driver walks on to building B`; one per failu
 saved, and the cost is the rule's above: once per failure and per backoff step, nothing per tick.
 Before, such a car stood in its lane and asked every 30 game minutes, for good at a building with
 no parking left: in a played city two of them held about 150 cars.
+
+**On a junction connector (`TRAFFIC-57`, 2026-12-28).** A car on its drive never stands on a
+connector for a new plan. It has one way out, so its recovery plans from the end of the road that
+connector leads onto, the start the replan gate takes (`car_route_start`, `TRAFFIC-30`), and it
+drives on:
+
+- with another bay booked, or for a drop-off car (`PARK-34`) the kerb stop before the door in place
+  of its lost place, along the route from there;
+- with no route or no free bay, by the rules above from that same start, and where they make it wait
+  it waits at the end of the road ahead;
+- a drop-off car no road takes to its stop drives to the end of the road ahead too and asks again
+  every 30 game minutes. Each time it plans from its lane and then from the lane's end, as a
+  resident's car does; before, only from its lane, which can fail from the lane's very end where a
+  route from the end node exists. One dropped at a junction's node by a road edit leaves the
+  junction the same way.
+
+A drop-off holds no booking, so nothing keeps the geometry of a place that goes: its plan is stale
+at once, wherever it is. A resident's lost bay keeps its geometry for the trip, so its car drives
+off the connector by its old plan and is recovered on the road; only a replan that fails for another
+reason stops it in the junction. Before, recovery found no road lane under such a car and asked
+again every 30 game minutes, for good: in a played city one held a junction, with the cars behind
+it, from the day its place went. A car saved like that frees itself at its next retry. Nothing new
+is saved: a car on its way to wait keeps the backoff step the cut-off rule saves, and a load keeps
+it on a connector too. The cost is the rule's above, at most its route queries once per failure and
+per retry, nothing per tick.
 
 **No walk on from the bay (the user's rule of 2026-11-10).** A driver whose pull-in ends in its bay
 and who finds no walk from there to its destination (`walk_cut_off`, at the pull-in's next leg)

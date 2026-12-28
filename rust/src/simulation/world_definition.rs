@@ -11,6 +11,7 @@ use crate::simulation::biome::{
 };
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::network::graph::MAX_LANES_PER_DIRECTION;
+use crate::simulation::network::road_types::BUILTIN_ROAD_TYPES;
 use crate::simulation::resources::{DepositKind, ResourceDepositSystem};
 use crate::simulation::save::refusal::{RefusalKind, Refused};
 use crate::simulation::save::sqlite::write_sqlite_snapshot;
@@ -24,7 +25,7 @@ use std::path::Path;
 // units of 20 m (`LEGACY_HEIGHT_UNIT_M`) and load converted. Format 7 adds the authored biome
 // layer (`VEG-53`); an older world loads with none. Format 8 adds the starting roads (`TERRAIN-106`);
 // an older world has none. Format 9 adds the starting plants beside them, likewise.
-const WORLD_DEFINITION_FORMAT_VERSION: i64 = 9;
+const WORLD_DEFINITION_FORMAT_VERSION: i64 = 10;
 
 const WORLD_DEFINITION_SCHEMA: &str = r#"
 CREATE TABLE world_definition_meta(
@@ -80,6 +81,7 @@ CREATE TABLE world_starting_roads(
     world_z REAL NOT NULL,
     fwd_lanes INTEGER NOT NULL,
     bkw_lanes INTEGER NOT NULL,
+    road_type TEXT NOT NULL,
     PRIMARY KEY(road, point)
 );
 CREATE TABLE world_starting_plants(
@@ -124,6 +126,9 @@ pub(crate) struct StartingRoad {
     pub fwd_lanes: u8,
     /// Backward lane count.
     pub bkw_lanes: u8,
+    /// The built-in road type it is laid as, by its id; empty for a plain road of its lanes, as in
+    /// worlds before format 10.
+    pub road_type: String,
 }
 
 /// Borrowed view of one authored world ready for persistence.
@@ -379,7 +384,7 @@ fn write_world_definition(
     drop(biome_stmt);
 
     let mut road_stmt = tx.prepare(
-        "INSERT INTO world_starting_roads(road, point, world_x, world_z, fwd_lanes, bkw_lanes) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO world_starting_roads(road, point, world_x, world_z, fwd_lanes, bkw_lanes, road_type) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     )?;
     for (road, stroke) in view.starting_roads.iter().enumerate() {
         for (point, &(world_x, world_z)) in stroke.points.iter().enumerate() {
@@ -389,7 +394,8 @@ fn write_world_definition(
                 world_x,
                 world_z,
                 stroke.fwd_lanes,
-                stroke.bkw_lanes
+                stroke.bkw_lanes,
+                stroke.road_type
             ])?;
         }
     }
@@ -716,9 +722,10 @@ fn load_starting_roads(
     if format_version < 8 {
         return Ok(roads);
     }
-    let mut stmt = conn.prepare(
-        "SELECT road, world_x, world_z, fwd_lanes, bkw_lanes FROM world_starting_roads ORDER BY road, point",
-    )?;
+    let road_type = if format_version < 10 { "''" } else { "road_type" };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT road, world_x, world_z, fwd_lanes, bkw_lanes, {road_type} FROM world_starting_roads ORDER BY road, point",
+    ))?;
     let mut rows = stmt.query([])?;
     let mut current = None;
     while let Some(row) = rows.next()? {
@@ -729,6 +736,7 @@ fn load_starting_roads(
                 points: Vec::new(),
                 fwd_lanes: row.get(3)?,
                 bkw_lanes: row.get(4)?,
+                road_type: row.get(5)?,
             });
         }
         if let Some(stroke) = roads.last_mut() {
@@ -863,6 +871,18 @@ fn validate_starting_roads(
             return Err(WorldDefinitionError::custom(format!(
                 "starting road cannot have {} + {} lanes",
                 road.fwd_lanes, road.bkw_lanes
+            )));
+        }
+        if !road.road_type.is_empty()
+            && !BUILTIN_ROAD_TYPES.iter().any(|builtin| {
+                let section = builtin.cross_section;
+                builtin.id == road.road_type
+                    && (section.fwd_lanes, section.bkw_lanes) == (road.fwd_lanes, road.bkw_lanes)
+            })
+        {
+            return Err(WorldDefinitionError::custom(format!(
+                "no {} starting road has {} + {} lanes",
+                road.road_type, road.fwd_lanes, road.bkw_lanes
             )));
         }
         for &(world_x, world_z) in &road.points {
@@ -1124,11 +1144,13 @@ mod tests {
                 points: vec![(-127.0, 8.5), (-60.0, 10.0), (0.0, 0.0)],
                 fwd_lanes: 1,
                 bkw_lanes: 1,
+                road_type: "builtin:country".into(),
             },
             StartingRoad {
                 points: vec![(0.0, 60.0), (0.0, 0.0)],
                 fwd_lanes: 2,
                 bkw_lanes: 0,
+                road_type: String::new(),
             },
         ];
         let birch = AuthoredPlant {
@@ -1141,9 +1163,22 @@ mod tests {
         };
         let plants = [birch, AuthoredPlant { species: 3, variant: 0, ..birch }];
         save(&roads, &plants).expect("world with roads saves");
-        let loaded = load_world_definition_from_sqlite(&path).expect("format 9 loads");
+        let loaded = load_world_definition_from_sqlite(&path).expect("format 10 loads");
         assert_eq!(loaded.starting_roads, roads);
         assert_eq!(loaded.starting_plants, plants);
+
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "ALTER TABLE world_starting_roads DROP COLUMN road_type; UPDATE world_definition_meta SET format_version = 9;",
+            )
+            .unwrap();
+        let older = load_world_definition_from_sqlite(&path).expect("format 9 loads");
+        let plain = roads.clone().map(|road| StartingRoad {
+            road_type: String::new(),
+            ..road
+        });
+        assert_eq!(older.starting_roads, plain);
 
         Connection::open(&path)
             .unwrap()
@@ -1152,7 +1187,7 @@ mod tests {
             )
             .unwrap();
         let older = load_world_definition_from_sqlite(&path).expect("format 8 loads");
-        assert_eq!(older.starting_roads, roads);
+        assert_eq!(older.starting_roads, plain);
         assert!(older.starting_plants.is_empty());
 
         Connection::open(&path)
@@ -1167,6 +1202,9 @@ mod tests {
         let mut off_world = roads[0].clone();
         off_world.points[0].0 = -129.0;
         assert!(save(&[off_world], &[]).is_err());
+        let mut wrong_type = roads[1].clone();
+        wrong_type.road_type = "builtin:country".into();
+        assert!(save(&[wrong_type], &[]).is_err(), "a country road has 1 + 1 lanes");
         for wrong in [
             AuthoredPlant { x: 500.0, ..birch },
             AuthoredPlant { variant: 60, ..birch },
@@ -1432,7 +1470,7 @@ CREATE TABLE world_terrain_chunks(
                 "format 5, heights converted",
             ),
             (
-                "UPDATE world_definition_meta SET format_version = 10",
+                "UPDATE world_definition_meta SET format_version = 11",
                 Some(RefusalKind::Newer),
                 "newer format",
             ),

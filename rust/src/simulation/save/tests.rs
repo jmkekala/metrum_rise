@@ -23,7 +23,9 @@ use crate::simulation::economy::agents::{
 use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::economy::demand::{DemandSpawnAction, DemandSystem};
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
+use crate::simulation::core::wait_line::WaitLine;
 use crate::simulation::economy::graveyards::{Fetch, Graveyards, Yard};
+use crate::simulation::economy::households::food_aid::HouseholdFoodAid;
 use crate::simulation::economy::households::{
     DestinationRoll, Household, HouseholdSystem, JobBoardRoll, REPLENISHMENT_SHOPPING_TO_STORE,
     SavedDestinationRoll, SavedDestinationSweep, SavedJobBoard, SavedJobBoardSweep,
@@ -667,6 +669,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     });
     households.restore_utility_payments(0, [3.25, 2.5, 1.75]);
     let meter = crate::simulation::economy::electricity::ElectricityUsage {
@@ -780,6 +783,13 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.exits.push_back(first_household);
     households.deaths.push_back(Handle::from_parts(1, 0));
     households.move_outs.extend([Handle::from_parts(1, 0), Handle::from_parts(0, 0)]);
+    // Its shopper stands in the food aid line of the first building (`ECON-62`).
+    households.households[0].food_aid =
+        HouseholdFoodAid { church: 0, last_day: Some(4), in_line: true };
+    let mut line = WaitLine::default();
+    line.join(first_household, 1_234);
+    households.aid_lines.restore(0, line, 1_300, 7, true);
+    households.aid_lines.settle(&mut households.households, &households.handles);
     let ring = std::array::from_fn(|day| 300 + day as u16);
     // One body with the hearse of bay 6 out, one waiting (`ECON-74`).
     let home = Handle::from_parts(0, 0);
@@ -1022,6 +1032,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         unemployment_benefits: 4.0,
         pensions: 5.0,
         child_support: 1.0,
+        food_aid: 2.5,
         city_wages: 20.0,
         fuel_input_purchases: 15.0,
         imports_owa: 5.0,
@@ -1344,6 +1355,9 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.households.move_outs, households.move_outs);
     assert_eq!(loaded.households.graveyards, households.graveyards);
     assert_eq!(loaded.households.graveyards.yards()[0].used(), 7_800);
+    assert_eq!(loaded.households.aid_lines, households.aid_lines);
+    assert_eq!(loaded.households.aid_lines.bound(0), 1);
+    assert_eq!(loaded.households.households[0].food_aid, households.households[0].food_aid);
     assert_eq!(
         (
             loaded.allocator.city_input_day.total,
@@ -1804,6 +1818,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded_budget.unemployment_benefits, 4.0);
     assert_eq!(loaded_budget.pensions, 5.0);
     assert_eq!(loaded_budget.child_support, 1.0);
+    assert_eq!(loaded_budget.food_aid, 2.5);
     assert_eq!(loaded_budget.power_coverage, 0.95);
     assert_eq!(loaded_budget.electricity_net, 10.0);
     assert_eq!(loaded_budget.electricity_consumption_cost, 12.5);
@@ -2954,7 +2969,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 152);
+    assert_eq!(SAVE_VERSION, 153);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

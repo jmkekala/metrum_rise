@@ -10,7 +10,7 @@ use crate::assets::asset::walls::PLANT_WALL_CLEARANCE_M;
 use super::geometry::update_site_plane_ray_hit;
 use super::model::{
     BuildingSiteClient, BuildingSiteSurfaceClient, BuildingSiteTerrainClient,
-    BuildingSiteTerrainSnapshot, SiteChange, SiteRamps, site_surface_bounds,
+    BuildingSiteTerrainSnapshot, SiteChange, SiteRamps, site_surface_bounds, with_lot,
 };
 use super::outline::{OutlineRing, PreviousOutline};
 use crate::simulation::buildings::allocator::BuildingAllocator;
@@ -124,7 +124,7 @@ impl BuildingAllocator {
     /// Bounds of every derived site input, for rebuilding the unsaved graded-query index.
     pub(crate) fn graded_query_input_bounds(&self) -> impl Iterator<Item = [f64; 4]> + '_ {
         self.building_sites.iter().map(|site| {
-            let (min_x, min_z, max_x, max_z) = site.bounds();
+            let (min_x, min_z, max_x, max_z) = site.grading_bounds();
             [min_x, min_z, max_x, max_z].map(f64::from)
         })
     }
@@ -392,7 +392,7 @@ impl SiteRectQuery {
     }
 
     fn holds(&self, site: &BuildingSiteClient) -> bool {
-        self.holds_parts(site_lot_center(site), || site.bounds())
+        self.holds_parts(site_lot_center(site), || site.grading_bounds())
     }
 
     // Whether a site's bounds meet the rectangle, without the reach prefilter.
@@ -406,7 +406,7 @@ impl SiteRectQuery {
 
     // [`Self::holds`] for a site that `SiteCells::visit` of this query's rectangle
     // yielded. The cell entry holds the site's bounds as it was indexed, which the site cells
-    // keep equal to `BuildingSiteClient::bounds` (every mutator unindexes a client as it holds
+    // keep equal to `BuildingSiteClient::grading_bounds` (every mutator unindexes a client as it holds
     // it, the test build's `site_index_drift`), and the visit already tested them against the
     // rectangle with the same closed comparisons. Only the reach is left: the graded queries'
     // per-frame site gather walks no polygon or ruling per candidate (round R1c). O(1).
@@ -414,7 +414,7 @@ impl SiteRectQuery {
         debug_assert!(
             {
                 let [min_x, min_z, max_x, max_z] = self.rect;
-                let (a, b, c, d) = site.bounds();
+                let (a, b, c, d) = site.grading_bounds();
                 a <= max_x && c >= min_x && b <= max_z && d >= min_z
             },
             "a visited site's indexed bounds are not its own"
@@ -501,7 +501,10 @@ impl BuildingSiteTerrainSnapshot {
                         .enumerate()
                         .filter(|(_, site)| {
                             let bounds = |ramps| {
-                                site_surface_bounds(&site.footprint_world, &site.surfaces, ramps)
+                                with_lot(
+                                    site_surface_bounds(&site.footprint_world, &site.surfaces, ramps),
+                                    &site.lot_footprint_world,
+                                )
                             };
                             match overrides.ramps_at(site.lot_center) {
                                 None => query.holds_parts(site.lot_center, || bounds(&site.ramps)),
@@ -520,6 +523,7 @@ impl BuildingSiteTerrainSnapshot {
             candidates.dedup_by(|a, b| order(a, b).is_eq());
             for candidate in candidates.iter() {
                 let site = client(candidate);
+                out.push_built_lot(site.lot_footprint_world);
                 push_site_parts(
                     (&site.footprint_world, site.support_height_m),
                     &site.surfaces,
@@ -582,6 +586,7 @@ impl BuildingSiteTerrainClient {
                     std::cmp::Ordering::Equal
                 }
             })
+            .then_with(|| bits(&self.lot_footprint_world).cmp(bits(&other.lot_footprint_world)))
     }
 }
 
@@ -610,6 +615,7 @@ fn ramp_bits(ramps: &SiteRamps) -> impl Iterator<Item = u32> + '_ {
 
 #[inline]
 fn push_graded_site(site: &BuildingSiteClient, out: &mut SiteBuffer) {
+    out.push_built_lot(site.lot_footprint_world);
     push_site_parts(
         (&site.footprint_world, site.support_height_m),
         &site.surfaces,
@@ -1052,10 +1058,7 @@ impl BuildingAllocator {
 
     /// Ground a site draws on: its lot and any paving run on past the lot line to the road.
     pub(crate) fn site_dirty_bounds(&self, building_idx: usize) -> Option<(f32, f32, f32, f32)> {
-        self.building_sites.get(building_idx).map(|site| {
-            let (a, b) = (site.lot_bounds(), site.bounds());
-            (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
-        })
+        self.building_sites.get(building_idx).map(BuildingSiteClient::grading_bounds)
     }
 
     /// The site's side of a change for the graded terrain ([`SiteChange`]): its

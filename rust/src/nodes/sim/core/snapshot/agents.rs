@@ -45,6 +45,7 @@ use std::collections::HashMap;
 
 use rayon::prelude::*;
 
+use super::wait_lines::{LineInView, NearLine, StreetLines};
 use super::{
     AGENT_SURFACE_CLEARANCE_M, COMBINATION_GATE_HOP_OFFSET_M, COMBINATION_GATE_LANE_OFFSET_M,
     RenderSnapshot, access_phase_direction, default_model_basis, lane_car_gate_pose, model_basis, off_lane_car_drawn, pedestrian_lane_surface_height,
@@ -85,7 +86,7 @@ const POSE_CHUNK_AGENTS: usize = 256;
 const CULL_ROUNDING_MARGIN_M: f32 = 1.0;
 
 // One posed instance before bucketing.
-struct PosedAgent {
+pub(super) struct PosedAgent {
     key: u8,
     car: bool,
     ground_flag: u8,
@@ -99,8 +100,45 @@ struct PosedAgent {
     build: [f32; 2],
 }
 
+impl PosedAgent {
+    // A walker's drawn row: its transform, then its custom data.
+    fn walker_row(&self) -> [f32; 16] {
+        let mut row = [0.0; 16];
+        row[..12].copy_from_slice(&self.transform);
+        row[12..14].copy_from_slice(&[self.walk_phase, self.look]);
+        row[14..16].copy_from_slice(&self.build);
+        row
+    }
+
+    // Where a walker stands on the ground.
+    pub(super) fn ground(&self) -> Vector2 {
+        Vector2::new(self.transform[3], self.transform[11])
+    }
+
+    // The same walker at `at` on the ground.
+    pub(super) fn moved_to(mut self, at: Vector2) -> Self {
+        (self.transform[3], self.transform[11]) = (at.x, at.y);
+        self
+    }
+
+    // Draws a walker posed outside the agents' chunks after those of its bucket.
+    pub(super) fn push_walker(&self, snapshot: &mut RenderSnapshot) {
+        debug_assert!(!self.car);
+        snapshot.pedestrian_transforms.entry(self.key).or_default().extend(self.walker_row());
+    }
+}
+
+// Where and how a walker is drawn.
+pub(super) struct WalkerPose {
+    pub(super) at: Vector3,
+    pub(super) forward: Option<Vector3>,
+    // Its drawn walk phase, with how much it stands in the whole part (`wait_lines.rs`).
+    pub(super) step: f32,
+    pub(super) ride: Option<Ride>,
+}
+
 // Why an agent has no instance in this snapshot.
-enum Cut {
+pub(super) enum Cut {
     Hidden,
     Outside,
     Far,
@@ -114,6 +152,14 @@ pub(crate) struct AgentPoseScratch {
     far: Vec<[u32; 2]>,
     // The last snapshot's off-lane ground solves (`PERF-33`).
     ground: GroundPoseCache,
+    // The waiting lines in view and the agents walking to them or past them (`ECON-62`).
+    lines: Vec<LineInView>,
+    near_lines: Vec<NearLine>,
+    // What those lines have on the street.
+    pub(super) street: StreetLines,
+    // Of the last snapshot: the lines in view, and the people `push_waiting` looked at.
+    #[cfg(test)]
+    line_work: (usize, usize),
 }
 
 // The off-lane cars' ground solves of the last snapshot, by car bucket (`PERF-33`). A solve
@@ -162,6 +208,8 @@ struct PoseChunk {
     // The posed agents by bucket: `bucket_code(car, key) << 8 | slot`, sorted, so each bucket's
     // agents form one run in agent order (a chunk poses at most 256 agents).
     order: Vec<u32>,
+    // The agents drawn with a waiting line instead.
+    near_lines: Vec<NearLine>,
 }
 
 // A bucket's sort code in a chunk's order: walkers' buckets first, each kind by key.
@@ -239,7 +287,7 @@ impl DrawEye {
 
 // What the snapshot cuts agents to: the camera's ground rectangle and the draw distances.
 #[derive(Clone, Copy)]
-struct AgentView {
+pub(super) struct AgentView {
     rect: Option<Camera>,
     eye: Option<DrawEye>,
 }
@@ -250,7 +298,7 @@ impl AgentView {
     }
 
     // The cut of an agent whose pose lies in the widened `bounds`, if certain.
-    fn cut_box(self, bounds: LanePlanarBox, car: bool) -> Option<Cut> {
+    pub(super) fn cut_box(self, bounds: LanePlanarBox, car: bool) -> Option<Cut> {
         if self.rect.is_some_and(|rect| rect.misses_box(bounds)) {
             Some(Cut::Outside)
         } else if self.eye.is_some_and(|eye| eye.misses_box(bounds, car)) {
@@ -261,7 +309,7 @@ impl AgentView {
     }
 
     // The cut of an agent drawn at (x, y, z), `y` as in `DrawEye::excludes`.
-    fn cut_point(self, x: f32, y: Option<f32>, z: f32, car: bool) -> Option<Cut> {
+    pub(super) fn cut_point(self, x: f32, y: Option<f32>, z: f32, car: bool) -> Option<Cut> {
         if self.rect.is_some_and(|rect| rect.excludes(x, z)) {
             Some(Cut::Outside)
         } else if self.eye.is_some_and(|eye| eye.excludes(x, y, z, car)) {
@@ -458,12 +506,12 @@ fn walker_bucket(pedestrian_type: u8, ride: Option<Ride>, eye_distance_sq: Optio
 
 /// What a resident on a cycled trip rides.
 #[derive(Clone, Copy)]
-enum Ride {
+pub(super) enum Ride {
     Bicycle,
     Scooter,
 }
 
-fn ride_of(agents: &AgentSystem, i: usize) -> Option<Ride> {
+pub(super) fn ride_of(agents: &AgentSystem, i: usize) -> Option<Ride> {
     agents.cycling[i].then(|| {
         if rides_scooter(agents.schedule_seed[i]) {
             Ride::Scooter
@@ -514,6 +562,8 @@ impl SimCore {
         self.gyms.refresh(&self.allocator);
         let mut scratch = std::mem::take(&mut self.snapshot_agent_scratch);
         let core = &*self;
+        core.lines_in_view(view, &mut scratch.lines, &mut scratch.street);
+        let (lines, street) = (scratch.lines.as_slice(), &scratch.street);
         let agent_count = core.agents.len();
         let chunks = agent_count.div_ceil(POSE_CHUNK_AGENTS);
         scratch.chunks.resize_with(chunks, PoseChunk::default);
@@ -523,11 +573,21 @@ impl SimCore {
             .par_iter_mut()
             .zip(scratch.far.par_iter_mut())
             .enumerate()
-            .for_each(|(chunk, (PoseChunk { posed, order }, far))| {
+            .for_each(|(chunk, (PoseChunk { posed, order, near_lines }, far))| {
                 posed.clear();
+                near_lines.clear();
                 *far = [0; 2];
                 let start = chunk * POSE_CHUNK_AGENTS;
+                let mut on_street = street.walkers_from(start).peekable();
                 for i in start..(start + POSE_CHUNK_AGENTS).min(agent_count) {
+                    if let Some(walker) = on_street.next_if(|walker| walker.agent as usize == i) {
+                        near_lines.push(core.near_line_on_street(walker, lines));
+                        continue;
+                    }
+                    if let Some(near) = core.near_line(i, lines) {
+                        near_lines.push(near);
+                        continue;
+                    }
                     match core.cull_and_pose_agent(i, view) {
                         Ok(agent) => posed.push(agent),
                         Err(Cut::Far) => {
@@ -551,6 +611,22 @@ impl SimCore {
             .iter()
             .fold([0; 2], |sum, far| [sum[0] + far[0], sum[1] + far[1]]);
         bucket_posed_agents(&scratch.chunks, snapshot);
+        scratch.near_lines.clear();
+        if !scratch.lines.is_empty() {
+            let near = scratch.chunks.iter().flat_map(|chunk| &chunk.near_lines);
+            scratch.near_lines.extend(near);
+        }
+        let _seen = core.push_waiting(
+            view,
+            &scratch.lines,
+            &mut scratch.near_lines,
+            &mut scratch.street,
+            snapshot,
+        );
+        #[cfg(test)]
+        {
+            scratch.line_work = (scratch.lines.len(), _seen);
+        }
         self.push_service_vehicles(view, snapshot);
         self.ground_off_lane_cars_cached(snapshot, &mut scratch.ground);
         self.snapshot_agent_scratch = scratch;
@@ -577,7 +653,7 @@ impl SimCore {
     }
 
     // Whether drive mode draws walker `i` itself. O(riders): none but while the taxi is driven.
-    fn is_taxi_rider(&self, i: usize) -> bool {
+    pub(super) fn is_taxi_rider(&self, i: usize) -> bool {
         !self.taxi_riders.is_empty() && self.taxi_riders.contains(&(self.agents.render_id[i] as i64))
     }
 
@@ -585,11 +661,7 @@ impl SimCore {
     pub(crate) fn walker_row(&self, i: usize) -> Option<(u8, [f32; 16])> {
         let everywhere = AgentView { rect: None, eye: None };
         let agent = self.pose_agent(i, everywhere).ok().filter(|agent| !agent.car)?;
-        let mut row = [0.0; 16];
-        row[..12].copy_from_slice(&agent.transform);
-        row[12..14].copy_from_slice(&[agent.walk_phase, agent.look]);
-        row[14..16].copy_from_slice(&agent.build);
-        Some((agent.key, row))
+        Some((agent.key, agent.walker_row()))
     }
 
     fn cull_and_pose_agent(&self, i: usize, view: AgentView) -> Result<PosedAgent, Cut> {
@@ -654,7 +726,7 @@ impl SimCore {
     }
 
     // Agent `i`'s instance, or why the view cuts it. The pose of the full-pose loop, unchanged.
-    fn pose_agent(&self, i: usize, view: AgentView) -> Result<PosedAgent, Cut> {
+    pub(super) fn pose_agent(&self, i: usize, view: AgentView) -> Result<PosedAgent, Cut> {
         let mut world_x = self.agents.pos_x[i];
         let mut world_z = self.agents.pos_y[i];
         let mut lane_pose = None;
@@ -748,9 +820,9 @@ impl SimCore {
         // Lane geometry owns network height. Both off-lane modes use the same current
         // road/pad/CDT ownership query in ingress and egress, including cut-away terrain.
         if self.agents.transit_mode[i] != MODE_CAR {
-            let world_y = pedestrian_lane_surface_y.unwrap_or_else(|| {
-                self.get_world_surface_height_internal(Vector2::new(world_x, world_z))
-            }) + AGENT_SURFACE_CLEARANCE_M;
+            let world_y = pedestrian_lane_surface_y
+                .unwrap_or_else(|| self.walker_ground_y(i, Vector2::new(world_x, world_z)))
+                + AGENT_SURFACE_CLEARANCE_M;
             if view
                 .eye
                 .is_some_and(|eye| eye.excludes(world_x, Some(world_y), world_z, false))
@@ -760,32 +832,13 @@ impl SimCore {
             let forward = lane_pose
                 .map(|(_, tangent)| tangent)
                 .or_else(|| access_phase_direction(self, i, world_x, world_z));
-            // GLTF export converts Blender -Y (character facing) to +Z, so the
-            // model faces +Z in Godot. basis_z = fwd aligns +Z with travel dir.
-            let basis = forward.map(model_basis).unwrap_or_else(default_model_basis);
-            let seed = self.agents.schedule_seed[i];
-            let basis = basis.map(|axis| axis * walker_size(seed, self.drawn_as_child(i)));
-            Ok(PosedAgent {
-                key: walker_bucket(
-                    self.agents.pedestrian_type[i],
-                    ride_of(&self.agents, i),
-                    view.eye
-                        .map(|eye| eye.distance_sq(world_x, Some(world_y), world_z)),
-                ),
-                car: false,
-                ground_flag: 0,
-                render_id: 0,
-                transform: transform_floats(basis, Vector3::new(world_x, world_y, world_z)),
-                walk_phase: (self.agents.walk_phase[i] + walker_step_beat(seed)).fract(),
-                custom: [0.0; 4],
-                look: walker_look(seed),
-                build: walker_build(
-                    seed,
-                    self.drawn_as_child(i),
-                    self.agents.age_group[i] == AGE_ELDER,
-                    self.gyms.near(&self.allocator, self.agents.home_building[i]),
-                ),
-            })
+            let pose = WalkerPose {
+                at: Vector3::new(world_x, world_y, world_z),
+                forward,
+                step: self.walker_step(i),
+                ride: ride_of(&self.agents, i),
+            };
+            Ok(self.walker_instance(i, pose, view))
         } else {
             // Off-lane footprints are grounded per bucket after bucketing.
             let render_id = self.agents.render_id[i];
@@ -819,6 +872,42 @@ impl SimCore {
                 look: 0.0,
                 build: [0.0; 2],
             })
+        }
+    }
+
+    // Where in its walk cycle walker `i` is drawn, `[0, 1)`. O(1).
+    pub(super) fn walker_step(&self, i: usize) -> f32 {
+        let beat = walker_step_beat(self.agents.schedule_seed[i]);
+        (self.agents.walk_phase[i] + beat).fract()
+    }
+
+    // Agent `i`'s own figure, clothes and body in `pose`. O(gyms).
+    pub(super) fn walker_instance(&self, i: usize, pose: WalkerPose, view: AgentView) -> PosedAgent {
+        let WalkerPose { at, forward, step, ride } = pose;
+        // GLTF export converts Blender -Y (character facing) to +Z, so the
+        // model faces +Z in Godot. basis_z = fwd aligns +Z with travel dir.
+        let basis = forward.map(model_basis).unwrap_or_else(default_model_basis);
+        let seed = self.agents.schedule_seed[i];
+        let basis = basis.map(|axis| axis * walker_size(seed, self.drawn_as_child(i)));
+        PosedAgent {
+            key: walker_bucket(
+                self.agents.pedestrian_type[i],
+                ride,
+                view.eye.map(|eye| eye.distance_sq(at.x, Some(at.y), at.z)),
+            ),
+            car: false,
+            ground_flag: 0,
+            render_id: 0,
+            transform: transform_floats(basis, at),
+            walk_phase: step,
+            custom: [0.0; 4],
+            look: walker_look(seed),
+            build: walker_build(
+                seed,
+                self.drawn_as_child(i),
+                self.agents.age_group[i] == AGE_ELDER,
+                self.gyms.near(&self.allocator, self.agents.home_building[i]),
+            ),
         }
     }
 
@@ -874,6 +963,18 @@ impl SimCore {
                     self.ground_bucket(*key, buffer, &flags[key], &ids[key], bucket, camera)
                 })
         });
+    }
+
+    /// What the snapshots so far have kept of the lines on the street.
+    #[cfg(test)]
+    pub(crate) fn street_lines(&self) -> &StreetLines {
+        &self.snapshot_agent_scratch.street
+    }
+
+    /// The waiting lines the last snapshot had in view, and the people it looked at for them.
+    #[cfg(test)]
+    pub(crate) fn snapshot_line_work(&self) -> (usize, usize) {
+        self.snapshot_agent_scratch.line_work
     }
 
     /// The off-lane cars the last snapshot drew, and how many of them it solved afresh rather
@@ -1008,9 +1109,8 @@ fn bucket_posed_agents(chunks: &[PoseChunk], snapshot: &mut RenderSnapshot) {
     rayon::join(
         || {
             fill_buckets(pedestrian_transforms, chunks, false, |buffer, agent| {
-                buffer.extend_from_slice(&agent.transform);
                 // Walk phase in CUSTOM_DATA0.x (the MultiMesh uses custom data).
-                buffer.extend_from_slice(&[agent.walk_phase, agent.look, agent.build[0], agent.build[1]]);
+                buffer.extend_from_slice(&agent.walker_row());
             })
         },
         || {
@@ -1052,7 +1152,7 @@ fn fill_buckets<T: Send>(
 ) {
     par_for_each_bucket(buckets, |key, bucket| {
         let code = bucket_code(cars, key);
-        for PoseChunk { posed, order } in chunks {
+        for PoseChunk { posed, order, .. } in chunks {
             let start = order.partition_point(|&entry| entry >> 8 < code);
             let run = order[start..]
                 .iter()
@@ -1253,9 +1353,9 @@ impl SimCore {
             if self.agents.transit_mode[i] != MODE_CAR {
                 let seed = self.agents.schedule_seed[i];
                 let walk_cycle = (self.agents.walk_phase[i] + walker_step_beat(seed)).fract();
-                let world_y = pedestrian_lane_surface_y.unwrap_or_else(|| {
-                    self.get_world_surface_height_internal(Vector2::new(world_x, world_z))
-                }) + AGENT_SURFACE_CLEARANCE_M;
+                let world_y = pedestrian_lane_surface_y
+                    .unwrap_or_else(|| self.walker_ground_y(i, Vector2::new(world_x, world_z)))
+                    + AGENT_SURFACE_CLEARANCE_M;
                 if eye.is_some_and(|eye| eye.excludes(world_x, Some(world_y), world_z, false)) {
                     continue;
                 }

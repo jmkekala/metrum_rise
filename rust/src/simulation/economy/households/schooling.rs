@@ -29,11 +29,12 @@ pub(crate) struct LabourBySchooling {
 }
 
 impl LabourBySchooling {
-    // Open jobs that ask for schooling and stay open when every adult without a job takes the
-    // highest it may hold. O(1).
-    fn jobs_nobody_may_hold(mut self) -> u32 {
+    /// Open jobs by level that ask for schooling and stay open when every adult without a job
+    /// takes the highest it may hold; the lowest level asks for none and is 0. O(1).
+    pub(crate) fn jobs_nobody_may_hold(mut self) -> TierCounts {
         fill_jobs(&mut self.jobs, self.jobless);
-        self.jobs[1..].iter().sum()
+        self.jobs[0] = 0;
+        self.jobs
     }
 }
 
@@ -152,7 +153,7 @@ impl HouseholdSystem {
         let warns = children >= FIRST_SCHOOL_CHILDREN
             || self.school_places(allocator, catalog)[0].places > 0;
         self.schooling.warnings =
-            [if warns { children } else { 0 }, labour.jobs_nobody_may_hold()];
+            [if warns { children } else { 0 }, labour.jobs_nobody_may_hold().iter().sum()];
     }
 
     // Places and pupils of the operating schools and of the universities the hour's destination
@@ -191,7 +192,8 @@ impl HouseholdSystem {
         EducationOverview {
             schools,
             universities,
-            population: self.population_overview(agents, allocator, day),
+            // The page shows no food aid.
+            population: self.population_overview(agents, allocator, day, 0),
         }
     }
 }
@@ -221,10 +223,10 @@ mod tests {
     #[test]
     fn jobs_nobody_may_hold_are_the_schooled_ones_left_open() {
         for (jobs, jobless, left) in [
-            ([5, 4, 3], [9, 0, 0], 7),
-            ([0, 4, 3], [0, 5, 1], 2),
-            ([0, 4, 3], [0, 0, 9], 0),
-            ([7, 0, 0], [0, 0, 0], 0),
+            ([5, 4, 3], [9, 0, 0], [0, 4, 3]),
+            ([0, 4, 3], [0, 5, 1], [0, 0, 2]),
+            ([0, 4, 3], [0, 0, 9], [0, 0, 0]),
+            ([7, 0, 0], [0, 0, 0], [0, 0, 0]),
         ] {
             let labour = LabourBySchooling { jobs, jobless };
             assert_eq!(labour.jobs_nobody_may_hold(), left, "{labour:?}");

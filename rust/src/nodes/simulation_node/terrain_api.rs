@@ -977,6 +977,17 @@ impl SimulationNode {
         })
     }
 
+    /// What a foot at `at` comes down on: [`Self::get_drive_ground`]'s answer, with `gravel` for a
+    /// gravel road. One call a step: one more road ray where that is a road.
+    #[func]
+    pub fn get_step_ground(&self, at: Vector3) -> GString {
+        let kind = self.get_drive_ground(at);
+        let gravel = kind == GString::from("road")
+            && (self.frame_queries().surface)
+                .is_some_and(|surface| surface.gravel_at(Vector2::new(at.x, at.z), at.y));
+        if gravel { GString::from("gravel") } else { kind }
+    }
+
     /// Where on the yards' paving `points` lie, for the leaves on it: each one's height and how
     /// near the paving's edge it is, 0 to 1 (the share of the points `beside_m` from it that are
     /// bare ground), or NaN off the paving and on roads. Read from the published surface

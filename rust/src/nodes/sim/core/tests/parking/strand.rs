@@ -154,6 +154,80 @@ fn a_moving_in_driver_whose_home_is_demolished_becomes_an_unhoused_household_and
     );
 }
 
+// The family on the road, its drive waiting for its retry as `queue_parking_retry` leaves it.
+fn family_waiting_on_its_drive() -> (SimCore, crate::simulation::economy::agents::AgentHandle) {
+    let (mut c, carrier) = city_with_a_family_moving_in();
+    let handle = c.agents.agent_handle(carrier);
+    assert!(c.agents.start_parking_move_in(
+        carrier,
+        &mut c.parking,
+        &c.allocator,
+        &c.transit_network,
+        &c.region_graph
+    ));
+    c.time.speed_multiplier = 8.0;
+    for _ in 0..2_000 {
+        c.step_frame(1.0 / 60.0);
+        let i = c.agents.resolve_agent(handle).unwrap();
+        if c.agents.parking_trip[i].phase == ParkingTripPhase::Drive
+            && c.agents.current_lane_id[i] != usize::MAX
+        {
+            let trip = &mut c.agents.agents.parking_trip[i];
+            (trip.ready, trip.replan_needed, trip.retry_pending) = (true, true, true);
+            c.agents.agents.next_replan_time[i] = f32::MAX;
+            c.agents.parking_retries.push((handle, 30));
+            return (c, handle);
+        }
+    }
+    panic!("it never drove in");
+}
+
+// Rehouses the family in the other home and gives it six game minutes to go in.
+fn rehoused_and_home(c: &mut SimCore, handle: crate::simulation::economy::agents::AgentHandle) -> bool {
+    c.households.households[0].budget = 1_000.0;
+    let slot = c.time.absolute_slot();
+    c.households
+        .queue_every_household_for_test(slot, &mut c.agents, &c.allocator);
+    c.households
+        .serve_housing_requests(8, &mut c.agents, &mut c.allocator, &c.fiscal_policy);
+    assert_eq!(c.households.households[0].home_building_id, 0, "rehoused");
+    for _ in 0..3_000 {
+        c.step_frame(1.0 / 60.0);
+    }
+    let i = c.agents.resolve_agent(handle).unwrap();
+    c.agents.transit[i] == TRANSIT_IN_BUILDING && c.agents.current_building[i] == 0
+}
+
+// `TRAFFIC-54`: the bulldozer takes the new home while the drive waits for its retry. The wait
+// shows the replan time of a departure held at the border, and the driver was put on foot where
+// its car stood with its drive still running.
+#[test]
+fn a_moving_in_driver_waiting_for_a_retry_is_not_taken_for_one_held_at_the_border() {
+    let (mut c, handle) = family_waiting_on_its_drive();
+    assert!(c.bulldoze_building(0));
+    let i = c.agents.resolve_agent(handle).unwrap();
+    assert_ne!(c.agents.transit_mode[i], MODE_WALK, "still in its car");
+    assert_ne!(c.agents.current_lane_id[i], usize::MAX, "still on its lane");
+    assert!(rehoused_and_home(&mut c, handle), "it goes in at its next home");
+}
+
+// `TRAFFIC-54`: a driver a save holds in that state, off the road on a drive, ends it and walks on.
+#[test]
+fn a_driver_off_the_road_on_its_drive_goes_on_to_its_home_on_foot() {
+    let (mut c, handle) = family_waiting_on_its_drive();
+    let i = c.agents.resolve_agent(handle).unwrap();
+    let trip = c.agents.parking_trip[i];
+    c.agents.agents.parking_trip[i].phase = ParkingTripPhase::None;
+    assert!(c.bulldoze_building(0));
+    let i = c.agents.resolve_agent(handle).unwrap();
+    c.agents.agents.parking_trip[i] = trip;
+    assert_eq!(c.agents.transit_mode[i], MODE_WALK);
+    assert_eq!(c.agents.current_lane_id[i], usize::MAX);
+    assert!(rehoused_and_home(&mut c, handle), "it goes in at its next home");
+    let i = c.agents.resolve_agent(handle).unwrap();
+    assert_eq!(c.agents.parking_trip[i].phase, ParkingTripPhase::None);
+}
+
 // Rows of the family that a save must keep: each member's place and trip, and the household.
 fn family_rows(c: &SimCore) -> Vec<String> {
     let a = &c.agents;

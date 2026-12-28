@@ -47,6 +47,7 @@ enum ActionId {
 	TOOLS_DRIVE = 31,
 	TOOLS_WALK = 32,
 	TOOLS_FLY = 33,
+	TOOLS_WATER_SCOOTER = 34,
 	HELP_SHORTCUTS = 40,
 	HELP_ABOUT = 41,
 	ASSET_RELOAD_PACKS = 50,
@@ -211,6 +212,7 @@ func _build_gameplay_menus(menu_bar: MenuBar) -> void:
 	tools_popup.add_item("Drive", ActionId.TOOLS_DRIVE)
 	tools_popup.add_item("Walk", ActionId.TOOLS_WALK)
 	tools_popup.add_item("Fly", ActionId.TOOLS_FLY)
+	tools_popup.add_item("Water scooter", ActionId.TOOLS_WATER_SCOOTER)
 	tools_popup.add_item("Open Asset Editor", ActionId.TOOLS_OPEN_ASSET_EDITOR)
 	tools_popup.id_pressed.connect(_on_tools_menu_pressed)
 
@@ -352,7 +354,7 @@ func _on_city_menu_pressed(id: int) -> void:
 				Vector2i(420, 220)
 			))
 		ActionId.CITY_ECONOMY:
-			_open_window(_ensure_economy_overview_window())
+			open_economy()
 		ActionId.CITY_DEMAND:
 			_open_window(_ensure_text_window(
 				"demand_overview",
@@ -382,6 +384,9 @@ func _on_tools_menu_pressed(id: int) -> void:
 		ActionId.TOOLS_FLY:
 			if _scene_root and _scene_root.has_method("menu_fly"):
 				_scene_root.menu_fly()
+		ActionId.TOOLS_WATER_SCOOTER:
+			if _scene_root and _scene_root.has_method("menu_water_scooter"):
+				_scene_root.menu_water_scooter()
 
 func _on_help_menu_pressed(id: int) -> void:
 	match id:
@@ -522,10 +527,13 @@ func _ensure_economy_overview_window() -> Window:
 	var window: Window = EconomyOverviewWindow.new()
 	window.simulation_node = _scene_root.get_node_or_null("SimulationNode")
 	add_child(window)
-	WindowResizeHandles.install(window)
 	window.hide()
 	_windows[key] = window
 	return window
+
+## Opens the economy window.
+func open_economy() -> void:
+	_open_window(_ensure_economy_overview_window())
 
 func _open_window(window: Window) -> void:
 	if not window.has_meta("opened_once"):
@@ -540,6 +548,7 @@ func _build_pause_menu() -> void:
 	add_child(_pause_menu)
 	_pause_menu.build([
 		["Resume", PauseMenu.RESUME, ""],
+		["New Game", ActionId.FILE_NEW_GAME, ""],
 		["Save", ActionId.FILE_SAVE, ""],
 		["Load", ActionId.FILE_LOAD, ""],
 		["Options", ActionId.FILE_OPTIONS, ""],
@@ -573,9 +582,9 @@ func toggle_pause_menu() -> void:
 		input.set_simulation_speed(0.0)
 	_pause_menu.show()
 
-# Save and Options open over the menu; Load replaces the city, so the menu closes first.
+# Save and Options open over the menu; New Game and Load replace the city, so it closes first.
 func _on_pause_action(id: int) -> void:
-	if id == PauseMenu.RESUME or id == ActionId.FILE_LOAD:
+	if id in [PauseMenu.RESUME, ActionId.FILE_NEW_GAME, ActionId.FILE_LOAD]:
 		toggle_pause_menu()
 	if id != PauseMenu.RESUME:
 		_on_file_menu_pressed(id)

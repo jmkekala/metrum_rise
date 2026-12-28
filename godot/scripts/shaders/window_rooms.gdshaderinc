@@ -171,9 +171,12 @@ vec3 window_room(vec3 tint, float strength, out vec3 day, out vec2 tilt) {
 		}
 	} else {
 		hours.x -= 2.5 * pick.y;
-		hours.y = max(hours.y - 1.6 * pick.z * pick.z, 21.5);
+		// One household's rooms go dark in four steps, which window_lighting.rs's `dark_hours` gives the sound.
+		float family = fract(hours.w) > 0.1 ? 0.25 : 0.0;
+		float early = 1.6 * pick.z * pick.z;
+		hours.y = max(hours.y - (family > 0.0 ? min(floor(early / 0.4), 3.0) * 0.4 : early), 21.5);
 		hours.z += 0.9 * pick.w;
-		hours.w = room_schedule.w > 1.5 && pick.x < 0.25 ? 2.0 : min(room_schedule.w, 1.0);
+		hours.w = (room_schedule.w > 1.5 && pick.x < 0.25 ? 2.0 : min(room_schedule.w, 1.0)) + family;
 		used = step(pick.x, 0.88);
 	}
 	float on = used * window_activity(hours, room_clock.x, room_clock.y);

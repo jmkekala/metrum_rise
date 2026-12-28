@@ -722,6 +722,8 @@ Runtime use in v1:
   nearest `service_door`. The editor keeps it but has no tool for it.
 - A `helipad` anchor, stated in the manifest, says where a helicopter touches down
   ([medical flights](vehicles.md#medical-flights)); the editor keeps it but has no tool for it.
+- `entrance/main` may carry `steps`, the height of the steps before the door, which every export
+  measures from the model ([Steps before a door](#steps-before-a-door-render-149)).
 - `driveway`, `parking`, and `loading_bay` anchors do not create asphalt, concrete, paths, pads, yards, parking markings, loading markings, or other
   visuals by themselves.
 - Building yard polygons are authored explicitly through `[[site_surfaces]]`. Live gameplay treats
@@ -945,6 +947,47 @@ commands (Make main entrance, Put on its wall, the fields, Doors from the model'
 recipe's plot on the five sample parcels of `metrum-asset plot`, drawn on the model, through one
 call made once a document edit. An asset that still carries an authored site is offered "Drop the
 authored site", one undoable edit. A new house, shop or factory opens on the page.
+
+### Steps before a door (`RENDER-149`)
+
+The steps before a door are part of the building's model, and the game's ground does not know
+them. The main entrance's anchor states them:
+
+```toml
+steps = [[0, 0.68], [0.85, 0.68], [1.97, 0]]   # [metres from the door, metres above the ground]
+```
+
+It is the height of the walked surface by the straight distance from the door: the first point at
+the door, straight lines between the points, the ground from the last one on (its height is 0). 2 to
+16 points, at growing distances, 0 to 1 m high; only an entrance may carry them. A door without
+steps, and every pack made before, has none. Only the drawing of people reads it (walkers off the
+lanes near the door they leave, enter or wait at, those who carry something, the people of a waiting
+line, the inspector's marker): the simulation's ground stays flat, and nothing of it is saved. The
+anchor's own `position` stays on the ground.
+
+Nobody types the value. **Every export measures it** (`authoring/door_steps.rs`, `measured_tomls`)
+from the parts and the door as they stand and replaces what the file held, so a moved door or part
+is never left with an old one: the editor's Validate & export, the model draft, which publishes
+through it, and every `metrum-asset` edit. `metrum-asset door-steps` shows it, and with `--write`
+writes it into one asset or a whole pack, touching only the files whose steps change. The rule:
+
+- The surface is read every 2 cm to 6 m from the door, along the way the game's walkers take: the
+  generated plot's for a building that has one, else its paved way, else straight to the street. It
+  is the highest surface of the parts' nearest tiers at most 1 m up, in the middle and 15 cm to
+  either side, the middle one of the three; so a canopy, a wall, a hand rail or a post is no step.
+- A flight is one slope through the middles of its treads, from half a tread inside its first riser
+  to half a tread past its last (one riser: 30 cm). Somebody on it is at most half a step off the
+  treads. A landing longer than 60 cm between two flights stays level.
+- A door point inside a wall, in a hollow behind the steps or on a threshold over 25 cm takes the
+  height just before it, at most 60 cm out.
+- A surface under 5 cm is the ground. A rise of more than 25 cm at once is not walkable, and a
+  surface that does not come down within 6 m is no flight: no value, and the export's outcome line
+  and the command say why. So it is with a model that cannot be read; the export itself never fails
+  for the steps. A ramp has no risers and gets no value.
+- Only the main entrance is measured. The game's walkers use no other door: a dwelling's own
+  entrance and a service door only shape the generated plot's paths.
+
+A game made before `RENDER-149` refuses an asset with the key, as it does any key it does not know.
 
 ### Asset command-line tool (`TOOLS-52`)
 
@@ -1381,8 +1424,8 @@ variant), and the stream node draws them through a fourth parked-style layer
   call a frame.
 - Bridge: `lot_fences.gd`, made by `parked_cars.gd` at a pack load (the vehicle catalogue's
   revision moves with every registry replaced) only while a family is registered. It loads every
-  tier through the building meshes' loader (`building_meshes.gd`), mipmaps the maps (a model's
-  textures read from a pack's files come without a mip chain), takes each variant's albedo beside
+  tier with [mipmaps](#imported-building-textures--render-138) through `building_meshes.gd`,
+  takes each variant's albedo beside
   the asset (`<material>_albedo_<variant>.png`), builds every surface through
   `WindowMaterials.create` (the cloud shadow, rain, street lamps) with its tier's band and, on a
   cutout surface, the chain link's facts, registers each mesh by RID
@@ -4759,6 +4802,74 @@ XDG_DATA_HOME="$lod_artifacts/data" XDG_CONFIG_HOME="$lod_artifacts/config" \
 (cd rust && RAYON_NUM_THREADS=4 cargo test --release --lib benchmark_building_lod_locality -- --ignored --nocapture)
 ```
 
+### Pack textures: one a file, read when drawn — RENDER-140
+
+Every tier of a building is a GLB of its own that names the same texture files, and a load reads every tier
+of every asset in the enabled packs, whether the city has one or not. The importer decoded each file for each
+GLB that named it: with the Kuopio pack 13.1 GB of the 17.0 GB of video memory a small city took.
+
+`pack_textures.gd` keeps one texture a file for all models, tiers and schemes. `building_meshes.gd` hands the
+importer the GLB with a one-texel image in the place of each file and then binds the shared textures in those
+slots, so the materials are the importer's. For the building renderer they start as one texel of a neutral
+colour. When a group is first drawn (`_register_look`), its textures' files are asked for: four worker tasks
+read them, and the main thread gives at most 1.5 ms a frame of finished pictures to the same textures. The first
+groups after a load are waited for instead, on every core, behind the loading screen. The other users of
+`building_meshes.gd` (fences, previews) read at once.
+
+### Imported building textures — RENDER-146
+
+Godot 4.8 loads the packs' glTF images without mipmaps at run time. On ribbed walls a distant
+pixel can span several ribs, and sampling only the full-size image produces stripes.
+`pack_textures.gd` `prepared` makes the missing levels of every material map: of a texture file in
+the worker that reads it, of a picture inside a model as `building_meshes.gd` reads the model. It keeps the full-size level, renormalises normals at
+each smaller level and keeps the emission mask's colour channels, including coloured signs
+and grey windows. The material still selects the sampler and the shader still decides what lights up.
+
+Before making the mip chain for an emission map, Rust writes the share of room glass into its
+alpha from the full-size texels. A texel is grey when the span of its linear RGB channels is at
+most 12% of its brightest channel. Its coverage rises to 1 at 0.05 linear light. Coloured texels
+have zero coverage. The mip chain averages coverage across the glass and the bars.
+The shader reads alpha and uses the wall's orientation to keep rooms out of skylights. A material
+without a mask has no room glass.
+
+Tiers, colour schemes and every other reader of a model share one texture a file
+([`RENDER-140`](#pack-textures-one-a-file-read-when-drawn--render-140)). An embedded image shares only within its model, including the three channels
+of a packed ORM map. An image used as both an emission map and another kind of map has a second
+texture to preserve its authored alpha in the other slot. Until an emission file is read its texture
+shows no light and no glass. The editor preview, file picker, comparison ghost, agent meshes and lot
+props use the same scene loader, `load_scene`. The moving car wash takes the standing building's
+materials. The editor's scheme cache and the kiosk's screen pages use the same emission preparation.
+A file changed on disk is another texture, so a comparison ghost that outlives the open document
+keeps its own.
+
+The extra import work is linear in image references, material slots and the texels of new
+maps. Changing tiers adds no work per frame. `building_textures_test` checks all 196 frozen
+Kuopio models and six parking models. It checks sharing across tiers, the renormalised normal
+chain, and glass coverage at level zero and in the first mip. In headless Godot the frozen pack's
+1,120 bindings went from 728 textures (1,923,809,280 bytes) to 191 (645,398,337 bytes) with
+shared mipmaps. Glass coverage brings those same 191 textures to 694,331,872 bytes. Parking's
+12 embedded textures went from 9,437,184 to 12,582,900 bytes and stayed there with coverage.
+These counts sum the images held by distinct textures after loading and exclude temporary
+import buffers and GPU overhead.
+
+A pixel that lies partly on a pane takes the room's light by its coverage. The pane's own grey in
+the mask adds no light there: only a coloured texel, a sign or a lamp, shines by itself. Without
+that rule the bars filled with light at night and dark panes had a warm outline.
+
+The street comparison (2026-12-28, untimed stills) measured how much darker the pharmacy's bars are than the
+panes beside them, against the unfiltered picture before, whose bars break up and flicker:
+
+| View | Before | Mipmaps alone | As built |
+| --- | ---: | ---: | ---: |
+| 60 m, 13:00 | 34.8% | 14.5% | 30.9% |
+| 60 m, 23:00 | 28.3% | 0.2% | 17.5% |
+| 150 m, 13:00 | 32.5% | 6.9% | 14.3% |
+| 150 m, 23:00 | 22.2% | 0.6% | 7.2% |
+
+Three of the four miss the round's tolerance of 25% of the picture before. A bar thinner than a
+pixel cannot be as dark in a filtered picture as where a single sample hits it. Apartment stair
+halls kept their clear glass and the distant walls stayed free of stripes.
+
 ### Gameplay colour scheme selection — RENDER-08
 
 Implemented 2026-09-21. Authored `building.appearance` now reaches the city. The runtime
@@ -4817,7 +4928,9 @@ onto surrounding surfaces, described below.
   every part and tier, independent of allocator ordinals, camera movement and save/load.
 - Residential thresholds span **1–8 degrees above the horizon**, so houses begin lighting
   before sunset. A smooth transition spans 0.7 degrees. Bedtimes span **22:00–02:30**;
-  wake times span **05:00–07:30**, with six-minute fades. Eight percent of residential
+  wake times span **05:00–07:30**, with six-minute fades. In a home for one household
+  (`household_capacity` 1) the rooms go dark in four steps of 24 minutes that end at its bedtime, each at
+  once, for a lamp is heard switched off then (`world.home.lamp_off`). Eight percent of residential
   identities retain an overnight profile. These are deterministic cosmetic schedules,
   not assertions about the household simulation.
 - Shops, clinics, restaurants, factories and utilities retain lights throughout darkness. Their

@@ -16,6 +16,7 @@ mod gridlock;
 mod lane_buckets;
 mod lane_nav;
 mod movement;
+pub(crate) use movement::WALK_PHASE_CYCLES_PER_METER;
 mod movement_pass;
 mod planning;
 mod parking;
@@ -49,7 +50,8 @@ mod schedule;
 #[cfg(test)]
 pub(crate) use schedule::agent_arrival_minute;
 pub(crate) use schedule::{
-    NoCarReturn, agent_shift_end_minutes, agent_shift_end_slot, car_return_minutes,
+    NoCarReturn, agent_out_for_work, agent_shift_end_minutes, agent_shift_end_slot,
+    car_return_minutes,
 };
 mod scrub;
 mod slices;
@@ -57,7 +59,7 @@ mod speed;
 mod stranded;
 mod traffic;
 pub(crate) use traffic::{Junctions, RoadBodies};
-pub(crate) use traffic::road_bodies::OnLane;
+pub(crate) use traffic::road_bodies::{OnLane, patience_at};
 pub use traffic::road_bodies::{BodySource, RoadBody};
 mod trip_failures;
 mod walk_lanes;

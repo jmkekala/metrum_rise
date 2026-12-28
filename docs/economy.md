@@ -1550,10 +1550,12 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
   saved; a load, an asset reload, a placement, an undo and docks published anew mark the yard.
 - **Measured** (`hearses_serve_an_ageing_town_for_a_hundred_days`, the starter town, two cemeteries of
   two bays, 100 days): 120 burials, 120 trips of 2.5 hours in the mean and 3.8 at most, none given up.
-- **The player's hearse** ([drive mode](vehicles.md#the-hearse)): while they drive one, each cemetery
-  leaves its latest waiting body of the day to them, and one they took is no hearse's and does not run
-  out of time before its grave is free (`graveyards/player.rs`). O(yards + open fetches) a call, none a tick;
-  nothing changes while nobody drives one.
+- **The player's hearse** ([drive mode](vehicles.md#the-hearse)): while they drive one, or the
+  [city's phone](ui.md#the-citys-phone) tells them of the dead, each cemetery leaves its latest waiting
+  body of the day to them: the next death there or midnight sends its own hearse, a day before the
+  body is given up. One they took is no hearse's and does not run out of time before its grave is free
+  (`graveyards/player.rs`); who drives no longer gives theirs back. Neither reason is saved. O(yards +
+  open fetches) a call, none a tick; nothing changes while neither holds.
 - **Given up:** a fetch still open when the day after the death ends, at the day close; at once with no
   route there or back; and when the home or the cemetery is removed. The hearse is taken off the
   road, the grave is free again and the death counts as buried outside, not fetched
@@ -1567,13 +1569,10 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
     next close clears; a body given up at that close frees one grave more); "Hearses: 1 of 2 out, 2
     bodies waiting". Staff is the workers tile and the electricity bill the Power tab, as a
     utility's. Its wages are kept for the city only, not by building, so no wage line.
-  - *Population page*: "Deaths yesterday: 125 (in the city 118, outside 7)": in the city are
+  - *Population page*: "Buried in the city" and "Buried outside the city": in the city are
     yesterday's dead who have a grave (O(yards)), outside the others.
-  - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), shown for 8 s when a new day
-    changes them and never while the player drives (`daily_notice.gd`):
-    "No free graves: N of yesterday's dead were buried outside the city. Build a churchyard." and
-    "The hearses cannot keep up: N of the dead were not fetched in time yesterday and were buried
-    outside the city." (`Graveyards::warnings`, in the render snapshot, O(1)). A city without a
+  - *Two warnings*, rows of the [city's phone](ui.md) (`city_to_do.gd`): "No free graves", N buried
+    outside the city, and "Too few hearses", N not fetched in time (`Graveyards::warnings`, in the render snapshot, O(1)). A city without a
     cemetery gets neither, nor the first while no grave was taken before today. The second counts
     every body given up yesterday: a late one died the day before, and those whose home or cemetery
     was removed or has no road are in it.
@@ -1581,6 +1580,166 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
   in order, each hearse out with its bay) and `graveyard_totals` (buried outside for want of a grave and not fetched, today and
   yesterday). A hearse is a saved agent, its check a saved event. A city without a cemetery runs as
   before.
+
+### Food aid (`ECON-62`)
+
+A family out of food and money gets a basket at a church, paid by the city. The people stand in one
+line in front of the church and are served one family after another.
+
+- **Who may come.** One test (`in_need`, `households/food_aid.rs`), shared with the count of
+  families in need: under 1.5 days of food and less cash than one day of the family's food costs
+  with VAT. Homeless families and families of children alone shop as ever.
+- **The slider.** `food_aid_days` (0 to 7, default 3) is among the policies of the economy
+  overview; 0 closes the service. What it costs is the budget line "Food Aid", part of the benefits.
+- **Which church.** A building whose profile states `food_aid_serves_per_worker_hour`, that stands
+  and has a worker. The family takes the nearest one, in a straight line and with ties to the lower
+  building index, where its shopper is served before the hand-out ends: with a line too long at the
+  nearest it goes on to the next.
+- **The hours** are the profile's own (`food_aid_hours`): the baskets are handed out from 10:00 to
+  16:00, whatever hours the workers keep.
+- **The morning** is the usual time (`ChurchService::leaves`, since round AID-2b). A family leaves
+  home so that the estimate brings it to the church between 08:00 and 10:00, spread over the two
+  hours by its handle (`spread_over`) and levelled by a quarter of an hour either way as every
+  shopper's departure. Nobody leaves before 06:00: who lives more than 209 minutes away leaves
+  between 06:00 and 06:30 and joins the line when it comes. The hourly ask decides it afresh and
+  nothing is saved: the ask from which the departure is 16 to 90 minutes away reserves the basket
+  and holds the shopper until then. An ask too late for the family's own minute takes one of those
+  left, and one from which no minute of the window can be reached waits for the next morning.
+- **Who goes later.** A family of whom nobody is free for the morning at any of its asks of a day,
+  but somebody for the hours after it (an early shift), goes then: within the hour after the ask, as
+  for any purchase. So does, once this morning can no longer be reached, a family that has failed
+  its last daily review and would lose its home at the next one
+  (`stay_failure_days + 1 >= stay_failure_days_before_eviction`, `FoodAidService::is_urgent`). Any
+  other can wait: at most one review lies before the next morning's basket, which counts as its food
+  from the reservation on.
+- **Who goes.** The first adult or elder free at home who is off work both when the family asks and
+  when the church serves them: nobody misses a shift for a basket.
+- **Who waits.** A family short of money waits, and does not shop, only while one of its members can
+  be served at one of the family's hourly asks of a day, with the household car where it
+  stands now. Any other family shops as ever with the cash it has, on the way home from work too: one
+  whose adults all work in the church's hours, and one too far from a church.
+- **The line** (`households/food_aid_line.rs` on `WaitLine`, `core/wait_line.rs`). Each church has a
+  list in the order the people came; within one slot, the order of their checks. It serves
+  `food_aid_serves_per_worker_hour` (12) x its workers families an hour, one at a time, with the
+  workers it has at each serving: 5 workers a family a minute, 1 worker one in 5 minutes. What the
+  whole slots leave of the interval is carried on, so every full hour serves exactly its number.
+  Who comes before the hand-out begins waits in line, and the first is served as it begins.
+- **How the line is drawn** (round AID-4, `core/snapshot/wait_lines.rs`). Place `k` stands
+  `k` x 0.8 m (`PLACE_SPACING_M`) from the door along the building's own walked way
+  (`allocator/walk_ways.rs`; the straight line where it has none) up to its kerb point, facing the
+  door: the family's shopper in its own figure and clothes, standing. The way is derived, never
+  saved, and any building with the service has one. For the simulation all of them are in the
+  church. The church of the Kuopio pack has 23 places (18.2 m), its stone church 18 (13.7 m). A
+  line with more people goes on along the street (below).
+  - They stand on the ground, and before a door with steps on the steps, whose height the asset
+    states ([steps before a door](asset_editor.md#steps-before-a-door-render-149), `RENDER-149`), as
+    every walker does who comes to such a door.
+  - After a serving the line walks up one place in 8 slots (half a second at 1x, 1.6 m/s), or in the
+    serving interval when that is shorter. It is read off the clock and the line's last turn, so a
+    paused game stands still in mid step. Whoever leaves the line unserved is not walked up for:
+    those behind it stand one place nearer at once.
+  - Who walks to the church goes no further than the place it will get: the end of the line, one
+    place more for each one ahead of it on the way. Who parked on the church's lot walks over the
+    paving onto the way and along it to that place, in the time the simulated walk to the door
+    takes. The simulated walk itself still ends at the door.
+  - Whoever else walks the way, those served among them, passes the line 0.65 m beside it.
+  - The pose is the walk model's rest mesh, a person standing. The whole part of the drawn walk
+    phase says how much of it a walker takes, in sixteenths (`pedestrian_walk.gdshader`).
+  - The agent inspector marks a person in line at its place. A click finds agents on road and
+    junction lanes only, so nobody in the yard can be picked, as nobody on a driveway can.
+  - Cost a snapshot: one box test a church somebody waits at or is bound for. With such a way in
+    the camera's view, one lookup an agent and `O(way points)` each person drawn on it. No church in
+    view, no work; the buffers are reused.
+- **The line along the street** (round AID-5, `core/snapshot/street_way.rs`). A line that does not
+  fit the yard turns onto the sidewalk at the gate and goes on in one file, 0.8 m a person over the
+  turn and the corners too, each facing along the line towards the church.
+  - It stands 0.35 m inside the sidewalk's edge at the lots, on the church's side, and goes towards
+    the road's lower end. Where that way holds fewer than 10 places it goes the other way, always.
+  - It goes round the corners of the block, and past a side road's end or a crossing where the
+    sidewalk goes on without a carriageway. It ends where only a carriageway leads on, at a dead
+    end, where the road has no sidewalk on that side, back at its own gate, or at 420 places, those
+    in the yard included. Whoever has no place on it is not drawn. A gravel road is a street as any
+    other.
+  - The mouths of driveways, the gates of the neighbours (0.75 m to each side) and footpaths stay
+    free, with 0.3 m more: the line goes on behind them.
+  - Who walks the sidewalk along the line passes it at the road's side, 0.65 m beside it, and moves
+    over within 4 m before it and back after it. A sidewalk of 1.5 m has room for one file beside
+    the line, so two who meet there walk through each other.
+  - Who comes along the line stops at its own place. Who comes to the gate from the other side is
+    drawn walking along the line to its place at its own pace, also when the simulated walk to the
+    door is over. How far it got is remembered from frame to frame and not saved: after a load, or
+    when the camera comes, everybody stands at their place.
+  - The way is derived and never saved. It is traced when a line in view first needs it, and kept.
+    After an edit of roads or buildings the parts it was traced from are compared, and only a change
+    of one of them traces it again; an edit elsewhere leaves it.
+  - Cost: a trace or a comparison is `O(lane points + sites along the way)`. A frame costs three
+    compares a line, `O(1)` a person standing on the street, and one compare an agent to tell the
+    walkers of the lanes along the line from the rest. A line that fits its yard costs none of it.
+  - Not handled: the lines of two churches on one street may stand in each other, and right after a
+    road edit in a paused game walkers are drawn without moving over until the game goes on.
+- **In time.** One test (`ChurchService::served_at`) for who goes, who waits and the paced
+  departure. The turn comes when the shopper is there by the estimate, the hand-out has begun and
+  the families already bound for the church are done, who take one serving interval each from now or
+  from the opening; one interval more for the family itself must end before closing. Families
+  reserved earlier in the same slot count, today's line does not for tomorrow. The ask counts the
+  trip from the latest minute the departure may take: 15 minutes after a morning's, else 75 after
+  the ask (`LATEST_PACED_MINUTES`). A line that is gone when the shopper comes costs nothing; one
+  that stood idle until people came may last longer than the estimate, and then the late are served
+  after closing. The trip is the free-flow estimate, and a drive takes 1.06 to
+  1.33 times as long (median 1.2; 183 drives in the city of 30,000 of round AID-1c): the farthest
+  drivers may come after closing, and are served. A drive's estimate also follows the free bay
+  nearest the church, so a shopper can be turned back at its departure.
+- **The basket** is the slider's days of food for every member, reserved at the family's own
+  grocery as the shopper is sent; a partial shelf gives a partial basket. None is sent while the
+  treasury is empty.
+- **The trip** is the shopping trip with the church as its goal. One that was sent in time and
+  comes after closing is served in its turn: the line is served to its end after closing. A shopper
+  that arrives between midnight and 06:00 was sent the day before and does not wait for the opening.
+  The paced departure tests the time and the church's workers again.
+- **The hand-out.** The treasury pays the basket at the store's price with VAT, in full while it
+  can. If it holds less it pays what it has, the basket is cut to that and the rest goes back to
+  the shelf; it never goes below 0. The store books a sale and the VAT returns to the city.
+  With the treasury empty at a family's turn that family gets nothing and the line goes on.
+- **The end of a line.** The slider at 0, the last worker gone, the church or the family's grocery
+  removed: everybody concerned goes home without a basket, at the next serving or within the hour.
+  A family that is evicted or leaves the city leaves the line, and those behind it move up.
+- **No failure.** A trip that ends without its basket (the slider set to 0, no worker left, the church
+  or the grocery removed, the way home cut, nothing to pay) puts the basket back on its shelf, and
+  the family asks again an hour later. It counts as no failed shopping trip. A road cut after the
+  hand-out loses the basket as it loses any purchase: at the end of the time a way home may take.
+- **Counts.** The day totals hold what was paid, the families and people served, and the asks of
+  families in need that were not served, by cause (an ask an hour, not a family).
+- **What the player reads** (round AID-3; `households/food_aid_card.rs`, read when a window asks).
+  There is no notice and no warning.
+  - *The church's card* (`get_building_info_at`): "In line: 14, on the way: 6", where on the way is
+    every family with a basket reserved and nobody in line yet, one about to leave home included;
+    "Served today: 52 households", the day total, which is kept for the city and not by church, so
+    with several churches it reads "Served today, all churches"; and "Open 10:00 to 16:00, 5 of 5
+    workers", the hours being the profile's. In place of the hours stands the first of these that
+    applies: "Closed by policy" (slider at 0), "Closed: no workers", "Stopped: the city has no
+    money", "The shops have no food" (no grocery of the city has any on its shelf). A building
+    without the service, or one out of use, shows none of it.
+  - *Who is on food aid* (`Household::is_on_food_aid`), one rule for a home and the city: a family
+    bound for a church now, or whose last basket is of today or of the slider's days less one before
+    it, the days the basket is for (3 days: the day it was served and the two after). With the slider
+    at 0 only those still bound count.
+  - *A home's card*: "Food aid: Last on day 41", or "First basket on the way"; a house of several
+    households "Food aid: 3 of 12 households"; nothing when none is.
+  - *Means are called so.* In a house of several households the stock row reads "Supplies, average",
+    and the money "Money per household" with "Poorest household" under it (`household_budget_min`).
+  - *The population page*: "On food aid: 43 households (1.8%)" of the housed households, counted in
+    the page's own pass over the residents.
+
+Cost: nothing runs on a tick. A restock plan opens the service once a batch, O(cemeteries), and a
+family short of money tests the churches nearest first, O(churches x members), with one trip estimate
+and round-trip proof a church and the 24 asks of a day a member, most of them settled by the minute
+of the departure alone. A departure
+adds one trip estimate, a check of a shopper is O(1) and a hand-out adds one route-cost query. A
+line has one pending event (`TripEvent::AidServe`), at the next turn, and none while nobody waits;
+a turn is O(1), leaving the line in the middle O(line). Without a staffed church, or with the slider
+at 0, no family asks and no event is ever armed. A church's card costs O(cemeteries) and the buildings
+up to the first grocery with food, on opening it and once a game hour; a home's nothing beyond the
+pass that finds its households.
 
 ### Schools (`ECON-78`)
 
@@ -1687,9 +1846,10 @@ Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schoo
     a person is an adult from that day, so nobody waits for one); adults of working age, open jobs
     and adults without a job by schooling. The residents are counted in the population page's own
     pass, for the visible page only; the places are summed over the hour's schools; jobs and jobless
-    are the latest planning pass's count (`DemandSystem::labour_by_schooling`).
-  - *A warning* on the HUD's yellow plate (`schooling_notice.gd`, shown as the burial notice is):
-    "N children have no school place. Build a school.", the children who asked yesterday and got none,
+    are the latest planning pass's count (`DemandSystem::labour_by_schooling`), and `unfillable_jobs`
+    of the open ones are those no jobless adult has the schooling for (`jobs_nobody_may_hold`).
+  - *A warning*, a row of the [city's phone](ui.md) and a band on the education page: "Too few schools",
+    N children have no place, the children who asked yesterday and got none,
     only where a school operates or from 100 of them on. `get_schooling_warnings` also counts the open
     jobs above the lowest level left when every adult without a job takes the highest it may hold
     (`fill_jobs`), at the day's last planning pass; no notice shows them. O(1) a request, O(schools)

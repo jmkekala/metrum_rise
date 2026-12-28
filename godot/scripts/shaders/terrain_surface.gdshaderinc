@@ -9,6 +9,9 @@
 // is the limit: a driver of 32 texture units links no more, the engine taking the rest (16 units
 // never link, `TERRAIN-16`). `graded_cells_shader_test` fails on one more. Forward+ has no such
 // limit; a sampler for it alone is compiled out of Compatibility, as in terrain_peat.gdshaderinc.
+#ifdef TERRAIN_GRADED
+varying float ditch_depth;
+#endif
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 // What the shared includes do without there, a sampler each: the forest floor's far detail (its
 // far colour stays), a lot's single stones and the street sweeper's trail on paving. The gust
@@ -315,21 +318,22 @@ vec3 terrain_grass_debug_color(vec3 base_color, vec3 world_pos, float grass_mask
 		return vec3(1.0, 1.0, micro_visibility) * grass_mask;
 	}
 	if (terrain_grass_visual_debug_mode == 6) {
+		vec3 meadow = grass_meadow_variation(world_pos.xz, meadow_mid(world_pos.xz));
 		vec3 debug_color = base_color;
 		float master_strength = grass_mask * clamp(terrain_grass_albedo_strength, 0.0, 1.0);
 		debug_color = mix(
 			debug_color,
-			grass_material_layer(debug_color, macro_grass, world_pos.xz, 0.90, 0.50),
+			grass_material_layer(debug_color, macro_grass, meadow, 0.90, 0.50),
 			master_strength * clamp(terrain_grass_macro_strength, 0.0, 1.0)
 		);
 		debug_color = mix(
 			debug_color,
-			grass_material_layer(debug_color, mid_grass, world_pos.xz, 1.10, 0.58),
+			grass_material_layer(debug_color, mid_grass, meadow, 1.10, 0.58),
 			master_strength * clamp(terrain_grass_mid_strength, 0.0, 1.0)
 		);
 		debug_color = mix(
 			debug_color,
-			grass_material_layer(debug_color, micro_grass, world_pos.xz, 1.35, 0.42),
+			grass_material_layer(debug_color, micro_grass, meadow, 1.35, 0.42),
 			master_strength * clamp(terrain_grass_micro_strength, 0.0, 1.0) * micro_visibility
 		);
 		float detail_debug_mask = grass_mask * micro_visibility;
@@ -347,19 +351,20 @@ vec3 terrain_grass_debug_color(vec3 base_color, vec3 world_pos, float grass_mask
 	}
 	if (terrain_grass_visual_debug_mode == 9 || terrain_grass_visual_debug_mode == 10) {
 		float master_strength = grass_mask * clamp(terrain_grass_albedo_strength, 0.0, 1.0);
+		vec3 meadow = grass_meadow_variation(world_pos.xz, meadow_mid(world_pos.xz));
 		vec3 macro_color = mix(
 			base_color,
-			grass_material_layer(base_color, macro_grass, world_pos.xz, 0.90, 0.50),
+			grass_material_layer(base_color, macro_grass, meadow, 0.90, 0.50),
 			master_strength * clamp(terrain_grass_macro_strength, 0.0, 1.0)
 		);
 		vec3 mid_color = mix(
 			macro_color,
-			grass_material_layer(macro_color, mid_grass, world_pos.xz, 1.10, 0.58),
+			grass_material_layer(macro_color, mid_grass, meadow, 1.10, 0.58),
 			master_strength * clamp(terrain_grass_mid_strength, 0.0, 1.0)
 		);
 		vec3 micro_color = mix(
 			mid_color,
-			grass_material_layer(mid_color, micro_grass, world_pos.xz, 1.35, 0.42),
+			grass_material_layer(mid_color, micro_grass, meadow, 1.35, 0.42),
 			master_strength
 				* clamp(terrain_grass_micro_strength, 0.0, 1.0)
 				* micro_visibility
@@ -469,6 +474,8 @@ const float UNDERSTORY_FAR_AMBIENT = 0.348;
 const vec3 LAKE_BED_COLOR = vec3(0.040, 0.041, 0.029);
 const float GRANITE_DRY_ROUGHNESS = 0.69;
 const float LAKE_BED_DEPTH_M = 0.25;
+// Below this the water lets through no more of its bed than its greatest opacity does.
+const float DEEP_BED_M = 2.0;
 #include "res://scripts/shaders/beach_edge.gdshaderinc"
 #include "res://scripts/shaders/beach_sand.gdshaderinc"
 
@@ -735,6 +742,7 @@ void vertex() {
 #ifdef TERRAIN_GRADED
 	// The vertex's own texel: its delta and its material word with any pad mark.
 	vec4 cell_texel_here = vec4(0.0);
+	ditch_depth = 0.0;
 #endif
 	var_cell = ivec2(-1, -1);
 	var_cell_delta = 0.0;
@@ -786,6 +794,12 @@ void vertex() {
 			? var_height : cell_base_height_m(cell.origin_hm + cell_p, cell_hm);
 #ifdef TERRAIN_GRADED
 		var_cell_delta = cell_texel_here.r;
+		ditch_depth = fract(cell_texel_here.a);
+		// The point between a ditch and its road is no deeper than the bank; a trace of depth there
+		// lets the road's spilled stones reach the road's edge.
+		if (ditch_depth == 0.0 && cell_beside_ditch(cell, cell_p)) {
+			ditch_depth = 0.01;
+		}
 		vec2 away = vec2(cell_p) * 0.5 - var_cell_local_m;
 		cell_delta_gradient_m = (cell_texel_here.a >= 8192.0)
 			? cell_delta_gradient_moved(cell, cell_p, away) : cell_delta_gradient(cell, cell_p);
@@ -1021,14 +1035,25 @@ void fragment() {
 #ifdef TERRAIN_GRADED_BEHIND
 	bool unshaded = !cut;
 	unshaded = !(unshaded || quad_mixed(float(unshaded)) > 0.0);
+	const bool deep_bed = false;
+#elif defined(TERRAIN_BACKDROP)
+	const bool unshaded = false;
+	const bool deep_bed = false;
 #else
-	bool unshaded = false;
+	// The water hides a deep bed, which is all silt but at a painted beach's clearer water: it skips
+	// the ground's layers. A quad on the limit runs them in all four lanes (quad_mixed, above).
+	bool unshaded = terrain_visual_debug_mode == 0 && terrain_grass_visual_debug_mode == 0
+		&& textureLod(watermap, var_water_uv, 0.0).r > DEEP_BED_M
+		&& textureLod(grass_care, (var_world_pos.xz - land_cover_world_bounds.xy)
+			/ max(land_cover_world_bounds.zw, vec2(0.001)), 0.0).a > 0.999;
+	bool deep_bed = unshaded;
+	unshaded = unshaded && !(quad_mixed(float(unshaded)) > 0.0);
 #endif
 	if (unshaded || (WATER_REFLECTION_UNDERSIDE && !FRONT_FACING)) {
-		// A shaded bank's mean colour; light() reads the cloud term, so it is set as well.
+		// A shaded bank's mean colour, or the silt; light() reads the cloud term, so it is set as well.
 		var_cloud_sun = 1.0;
 		paved_surface = 0.0;
-		ALBEDO = vec3(0.10, 0.13, 0.05);
+		ALBEDO = deep_bed ? LAKE_BED_COLOR : vec3(0.10, 0.13, 0.05);
 		ROUGHNESS = 1.0;
 		SPECULAR = 0.0;
 	} else {
@@ -1271,6 +1296,19 @@ void fragment() {
 				vec3 gravel = vec3(0.188, 0.184, 0.176)
 					* (1.0 + 0.14 * wash + 0.55 * grit * (1.0 - smoothstep(0.42, 1.4, span)));
 				color = mix(color, gravel, smoothstep(0.08, 0.44, granite) * (1.0 - smoothstep(1.55, 2.25, cell_mask_here.sdf)));
+			}
+			// Beside a road with a ditch its stones have spilled onto the bank and thin out over 0.8 m,
+			// so the gravel's end is ragged and not the road's own straight edge.
+			if (ditch_depth > 0.0 && cell_mask_here.sdf < 0.9) {
+				vec2 stones = var_world_pos.xz * 23.0;
+				float span = max(length(dFdx(stones)), length(dFdy(stones)));
+				float close = 1.0 - smoothstep(0.42, 1.4, span);
+				float grit = mix(0.5, noise2d(stones), close);
+				float clump = noise2d(var_world_pos.xz * 1.7 + 5.0);
+				float reach = max(cell_mask_here.sdf, 0.0) / 0.8;
+				float spilled = (1.0 - smoothstep(-0.12, 0.12, reach - clump * 0.55 - grit * 0.45))
+					* smoothstep(0.0, 0.006, ditch_depth);
+				color = mix(color, vec3(0.228, 0.213, 0.174) * (1.0 + 0.55 * (grit - 0.5)), spilled);
 			}
 #endif
 #ifndef TERRAIN_BACKDROP
@@ -1528,6 +1566,16 @@ void fragment() {
 				color, ground_roughness);
 			// The strip the waves reach mirrors the sky a little.
 			RADIANCE.a = 1.0 - sand_film;
+#ifdef TERRAIN_GRADED
+			if (ditch_depth > 0.25) {
+				float damp = smoothstep(0.25, 0.53, ditch_depth);
+				float pool = weather_rain.z * smoothstep(0.56 - 0.09 * weather_rain.z, 0.575, ditch_depth);
+				color = mix(color * (1.0 - 0.29 * damp), vec3(0.022, 0.037, 0.039), pool);
+				ground_roughness = mix(ground_roughness, 0.065, pool);
+				RADIANCE.a = (1.0 - sand_film) * (1.0 - pool);
+				NORMAL = normalize(mix(NORMAL, VIEW_MATRIX[1].xyz, pool));
+			}
+#endif
 			ALBEDO = color;
 			// The ambient floor goes in as the engine's ambient, which multiplies it by ALBEDO and by
 			// the contact shadow; emitted, no contact shadow reached the ground.

@@ -12,6 +12,7 @@ use crate::simulation::buildings::allocator::{
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::request_queue::RequestQueue;
 use crate::simulation::core::scheduler::{LEVELER_MINUTES, MinuteLeveler};
+use crate::simulation::core::wait_line::WaitLine;
 use crate::simulation::economy::definitions::{
     HOME_LEVELS, QuantityUnit, load_runtime_economy_catalog,
 };
@@ -505,7 +506,8 @@ pub(super) fn save_world(
         }
     }
     save_graveyards(tx, &households.graveyards)?;
-    let mut household_stmt = tx.prepare("INSERT INTO households(household_id, home_building, budget, stock, member_count, child_count, adult_count, elder_count, consumption_rate, stock_days, replenishment_state, cooldown_hours, replenishment_failure_count, reserved_store_building_id, reserved_amount, reserved_total_cost, shopping_agent_slot, shopping_agent_generation, shopping_timeout_hours_remaining, supply_store, stay_failure_days, unhoused_days_elapsed, replenishment_offset_hours, unemployment_days_elapsed, power_consumption_cost, water_consumption_cost, sewage_consumption_cost, electricity_account, gross_daily_wages, employed_adults, paid_workers_in_window, shopping_has_car) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32)")?;
+    save_food_aid_lines(tx, households, maps)?;
+    let mut household_stmt = tx.prepare("INSERT INTO households(household_id, home_building, budget, stock, member_count, child_count, adult_count, elder_count, consumption_rate, stock_days, replenishment_state, cooldown_hours, replenishment_failure_count, reserved_store_building_id, reserved_amount, reserved_total_cost, shopping_agent_slot, shopping_agent_generation, shopping_timeout_hours_remaining, supply_store, stay_failure_days, unhoused_days_elapsed, replenishment_offset_hours, unemployment_days_elapsed, power_consumption_cost, water_consumption_cost, sewage_consumption_cost, electricity_account, gross_daily_wages, employed_adults, paid_workers_in_window, shopping_has_car, aid_church, last_aid_day) VALUES (?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?1, ?2)")?;
     for (hid, household) in households.households.iter().enumerate() {
         let ledger = households
             .daily_ledgers()
@@ -530,6 +532,8 @@ pub(super) fn save_world(
             ));
         }
         household_stmt.execute(params![
+            optional_building_to_db(household.food_aid.church, maps)?,
+            household.food_aid.last_day.map_or(-1, i64::from),
             usize_to_i64(hid)?,
             optional_building_to_db(household.home_building_id, maps)?,
             household.budget,
@@ -2083,6 +2087,89 @@ pub(super) fn load_graveyards(
     Ok(Graveyards::restore(yards, outside_full, not_fetched))
 }
 
+// The clock of every church that hands out food aid and the families in its line in order
+// (`ECON-62`); those on their way are counted again from the households.
+fn save_food_aid_lines(
+    tx: &Transaction,
+    households: &HouseholdSystem,
+    maps: &SnapshotMaps,
+) -> SaveLoadResult<()> {
+    let mut church_stmt = tx.prepare(
+        "INSERT INTO food_aid_churches(church, free_from, carry, armed) VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    let mut line_stmt = tx.prepare(
+        "INSERT INTO food_aid_lines(church, position, household, joined) VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for line in households.aid_lines.iter() {
+        let church = optional_building_to_db(line.church, maps)?;
+        church_stmt.execute(params![church, u64_to_i64(line.free_from)?, line.carry, line.armed])?;
+        for (position, (family, joined)) in line.line.iter().enumerate() {
+            let household = households
+                .handles
+                .resolve(family)
+                .ok_or_else(|| SaveLoadError::custom("a food aid line holds a removed household"))?;
+            line_stmt.execute(params![
+                church,
+                usize_to_i64(position)?,
+                usize_to_i64(household)?,
+                u64_to_i64(joined)?,
+            ])?;
+        }
+    }
+    Ok(())
+}
+
+/// Loads the lines in front of the churches (`ECON-62`) into `households`, whose handles are
+/// loaded, and counts the families bound for each. A family in a line is refused unless its shopper
+/// is bound for that church and stands in no other line.
+pub(super) fn load_food_aid_lines(
+    conn: &Connection,
+    households: &mut HouseholdSystem,
+    building_count: usize,
+) -> SaveLoadResult<()> {
+    let mut stmt = conn
+        .prepare("SELECT church, free_from, carry, armed FROM food_aid_churches ORDER BY church")?;
+    let mut line_stmt = conn.prepare(
+        "SELECT household, joined FROM food_aid_lines WHERE church = ?1 ORDER BY position",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut in_lines = 0_i64;
+    while let Some(row) = rows.next()? {
+        let church = i64_to_usize(row.get(0)?)?;
+        let mut line = WaitLine::default();
+        let mut family_rows = line_stmt.query([usize_to_i64(church)?])?;
+        while let Some(row) = family_rows.next()? {
+            let hid = i64_to_usize(row.get(0)?)?;
+            let joined = i64_to_u64(row.get(1)?)?;
+            let aid = households.households.get_mut(hid).map(|household| &mut household.food_aid);
+            let Some(aid) = aid.filter(|aid| aid.church == church && !aid.in_line) else {
+                return Err(SaveLoadError::custom("invalid food aid line"));
+            };
+            if line.iter().last().is_some_and(|(_, before)| before > joined) {
+                return Err(SaveLoadError::custom("food aid line out of order"));
+            }
+            aid.in_line = true;
+            line.join(households.handles.handle(hid), joined);
+            in_lines += 1;
+        }
+        let armed: bool = row.get(3)?;
+        if church >= building_count || (line.len() > 0 && !armed) {
+            return Err(SaveLoadError::custom("invalid food aid church"));
+        }
+        households.aid_lines.restore(church, line, i64_to_u64(row.get(1)?)?, row.get(2)?, armed);
+    }
+    let saved: i64 = conn.query_row("SELECT COUNT(*) FROM food_aid_lines", [], |row| row.get(0))?;
+    if saved != in_lines {
+        return Err(SaveLoadError::custom("a food aid line without its church"));
+    }
+    let bound = |household: &Household| household.food_aid.church;
+    if households.households.iter().map(bound).any(|c| c != usize::MAX && c >= building_count) {
+        return Err(SaveLoadError::custom("food aid from no building"));
+    }
+    households.aid_lines.settle(&mut households.households, &households.handles);
+    Ok(())
+}
+
 pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSystem> {
     let mut households = HouseholdSystem::new();
     let (removed, day, last_day, coal): (String, String, String, f64) = conn.query_row(
@@ -2100,7 +2187,7 @@ pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSyst
         ));
     }
     load_city_hour(conn, &mut households)?;
-    let mut stmt = conn.prepare("SELECT household_id, home_building, budget, stock, member_count, child_count, adult_count, elder_count, consumption_rate, stock_days, replenishment_state, cooldown_hours, replenishment_failure_count, reserved_store_building_id, reserved_amount, reserved_total_cost, shopping_agent_slot, shopping_agent_generation, shopping_timeout_hours_remaining, supply_store, stay_failure_days, unhoused_days_elapsed, replenishment_offset_hours, unemployment_days_elapsed, power_consumption_cost, water_consumption_cost, sewage_consumption_cost, electricity_account, gross_daily_wages, employed_adults, paid_workers_in_window, shopping_has_car FROM households ORDER BY household_id")?;
+    let mut stmt = conn.prepare("SELECT household_id, home_building, budget, stock, member_count, child_count, adult_count, elder_count, consumption_rate, stock_days, replenishment_state, cooldown_hours, replenishment_failure_count, reserved_store_building_id, reserved_amount, reserved_total_cost, shopping_agent_slot, shopping_agent_generation, shopping_timeout_hours_remaining, supply_store, stay_failure_days, unhoused_days_elapsed, replenishment_offset_hours, unemployment_days_elapsed, power_consumption_cost, water_consumption_cost, sewage_consumption_cost, electricity_account, gross_daily_wages, employed_adults, paid_workers_in_window, shopping_has_car, aid_church, last_aid_day FROM households ORDER BY household_id")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let hid = i64_to_usize(row.get(0)?)?;
@@ -2121,7 +2208,14 @@ pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSyst
             ));
         }
         let home_building_id = db_to_optional_usize(row.get(1)?)?;
+        let last_aid_day: i64 = row.get(33)?;
         households.households.push(Household {
+            food_aid: crate::simulation::economy::households::food_aid::HouseholdFoodAid {
+                church: db_to_optional_usize(row.get(32)?)?,
+                last_day: (last_aid_day != -1).then(|| i64_to_u32(last_aid_day)).transpose()?,
+                // `load_food_aid_lines`.
+                in_line: false,
+            },
             home_building_id,
             power_arrears: Default::default(),
             budget: row.get(2)?,

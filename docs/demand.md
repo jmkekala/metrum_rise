@@ -1083,6 +1083,9 @@ is planned by them. The figure beside the projects is the lack, rounded up.
 - Jobs: each adult takes the highest job it may hold, as in the snapshot's matching, so an open higher
   job serves no adult without schooling (`WorkforceReservations::jobs_lacking`, O(hours)). Adults of
   unhoused families count for the homes bar only.
+- The shop missed most (`wanted_shop`, `UI-25`): of the goods whose lack fills a store to
+  `STORE_FILL_SHARE`, the one that fills the most stores. The phone alone reads it, while no free lot can
+  take a shop; nothing is planned by it.
 - The open shops are counted in the slot's one pass over the buildings.
 
 **Landing record of the bars (`UI-21`, 2026-12-25/26).** Unprofiled release builds, the same boot,

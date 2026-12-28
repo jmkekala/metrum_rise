@@ -79,6 +79,8 @@ const WATER_ROOT_M := 0.5
 # The baked cover from which a water impostor's texel draws (floor_impostor.gdshaderinc alpha_cut).
 const WATER_ALPHA_CUT := 0.16
 const BED_STEP_M := 1.2
+# About how far a clump reaches from its middle.
+const BED_CLUMP_M := 0.6
 const BED_JITTER := 0.4
 # Per kind of _bed_kind: none, a reed clump (1.6 m across), a lily's pads (1.2 m), a club-rush
 # clump (1.4 m), a sedge tussock (1.4 m).
@@ -1590,8 +1592,7 @@ func _stamp_bed(build: Dictionary, cell: Vector2i, lo: Vector2, size: float) -> 
 # The plant at a lattice point as [model index, transform], or [] for open water. `step` is the
 # ground lattice's. The same at every level: its place, model, turn and size come from the point.
 func _bed_plant(build: Dictionary, point: Vector2i, step: float) -> Array:
-	var shift := Vector2(_bed_hash(point.x, point.y), _bed_hash(point.x + 7919, point.y)) - Vector2(0.5, 0.5)
-	var xz := (Vector2(point) + shift * 2.0 * BED_JITTER) * BED_STEP_M
+	var xz := _bed_place(point)
 	var reed := _bed_at(build, xz, 1)
 	var lily := _bed_at(build, xz, 2)
 	if reed + lily <= 0.0:
@@ -1631,6 +1632,37 @@ static func _bed_hash(x: int, z: int) -> float:
 	h = (h * 0x7feb352d) & 0xffffffff
 	h ^= h >> 15
 	return float(h & 0xffff) / 65535.0
+
+## The shares of a hull's ground at `at`, pointing `along`, `half` its half sizes, that stand in stems (x) and
+## in floating pads (y), 0 to 1, from a `get_water_plant_grid` round it. O(lattice points under it).
+static func beds_under(grid: Dictionary, at: Vector2, along: Vector2, half: Vector2) -> Vector2:
+	if grid.is_empty() or int(grid["width"]) == 0:
+		return Vector2.ZERO
+	var build := {"plants": grid}
+	var across := Vector2(-along.y, along.x)
+	var wide := half + Vector2.ONE * BED_CLUMP_M
+	var reach := ceili(wide.length() / BED_STEP_M)
+	var middle := Vector2i((at / BED_STEP_M).round())
+	var all := 0
+	var found := Vector2.ZERO
+	for j in range(-reach, reach + 1):
+		for i in range(-reach, reach + 1):
+			var point := middle + Vector2i(i, j)
+			var xz := _bed_place(point)
+			var from := xz - at
+			if absf(from.dot(across)) > wide.x or absf(from.dot(along)) > wide.y:
+				continue
+			all += 1
+			var kind := _bed_kind(_bed_at(build, xz, 1), _bed_at(build, xz, 2), xz, _bed_hash(point.x, point.y + 7919))
+			if kind == 2:
+				found.y += 1.0
+			elif kind > 0:
+				found.x += 1.0
+	return found / maxf(all, 1.0)
+
+static func _bed_place(point: Vector2i) -> Vector2:
+	var shift := Vector2(_bed_hash(point.x, point.y), _bed_hash(point.x + 7919, point.y)) - Vector2(0.5, 0.5)
+	return (Vector2(point) + shift * 2.0 * BED_JITTER) * BED_STEP_M
 
 static func _bed_noise(p: Vector2) -> float:
 	var c := Vector2i(p.floor())

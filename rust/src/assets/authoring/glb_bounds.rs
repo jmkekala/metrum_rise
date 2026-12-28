@@ -6,8 +6,8 @@
 //! read from its JSON chunk. Godot generates the glTF scene under a new root node, so every glTF
 //! node's transform applies; each mesh contributes its primitives' `POSITION` bounds (the
 //! accessors' `min`/`max`, which glTF requires) through its node's transform, in `f32` as Godot's
-//! `Transform3D * AABB` lays them. Authoring only: once per model per command, O(nodes +
-//! primitives).
+//! `Transform3D * AABB` lays them. Once per model per command, and per pack load in the game
+//! (`RENDER-96`), O(nodes + primitives).
 
 use super::files::read_gltf;
 use serde_json::Value;

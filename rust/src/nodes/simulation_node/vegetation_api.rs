@@ -4,7 +4,9 @@
 
 use super::*;
 use crate::nodes::sim::core::VegetationEditUndo;
+use crate::nodes::sim::render::building_lod::window_lighting::lamps_round;
 use crate::simulation::biome::beach::{BeachField, REACH_M as BEACH_REACH_M};
+use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::network::roadbed::PieceId;
 use crate::simulation::terrain::graded::{GradedSurface, GroundClass, QueryScratch};
 use crate::simulation::vegetation::edits::{
@@ -40,6 +42,7 @@ const STAND_RADIUS_TEXELS: usize = 2;
 mod painted_land;
 mod placement;
 mod tree_clearance;
+mod water_near;
 mod water_plant_window;
 mod world;
 mod yard_border;
@@ -228,6 +231,52 @@ impl SimulationNode {
         building_hum::sample(&core.allocator, eye)
     }
 
+    /// Where the lived-in homes within `reach` m (at most 200) of `at` stand, for the sounds of their
+    /// yards (`SOUND-01`). Empty while the core or the site clients are busy; never waits for them.
+    #[func]
+    pub fn get_homes_near(&self, at: Vector2, reach: f32) -> PackedVector3Array {
+        if !at.is_finite() || !reach.is_finite() {
+            return PackedVector3Array::new();
+        }
+        match self.try_lock_core() {
+            Some(core) if core.allocator.building_sites.len() == core.allocator.buildings.len() => {
+                building_hum::homes_round(&core.allocator, at, reach.clamp(0.0, 200.0)).into()
+            }
+            _ => PackedVector3Array::new(),
+        }
+    }
+
+    /// Where lamps go out in the evening in the homes for one household within `reach` m (at most 100)
+    /// of `at`, with the sun `sun_deg` over the horizon: x, y, z and the hour counted on past midnight,
+    /// 22 to 26.5 or a little before (`SOUND-01`). Empty while the core is busy; never waits for it.
+    #[func]
+    pub fn get_home_lamps_near(&self, at: Vector2, reach: f32, sun_deg: f32) -> PackedVector4Array {
+        if !at.is_finite() || !reach.is_finite() {
+            return PackedVector4Array::new();
+        }
+        match self.try_lock_core() {
+            Some(core) if core.allocator.building_sites.len() == core.allocator.buildings.len() => {
+                let economy = load_runtime_economy_catalog().ok();
+                lamps_round(&core.allocator, economy.as_deref(), at, reach.clamp(0.0, 100.0), sun_deg).into()
+            }
+            _ => PackedVector4Array::new(),
+        }
+    }
+
+    /// The water nearest to `at` for the sound of the shore (`SOUND-01`): x and y point towards it,
+    /// z is the metres to it (negative with none within `reach`), w the share of the ways around
+    /// that meet it. A bounded number of reads of the published surface, never the core lock.
+    #[func]
+    pub fn get_water_near(&self, at: Vector2, reach: f32) -> Vector4 {
+        let dry = Vector4::new(0.0, 0.0, -1.0, 0.0);
+        if !at.is_finite() || !reach.is_finite() || reach <= 0.0 {
+            return dry;
+        }
+        self.frame_queries().surface.map_or(dry, |surface| {
+            water_near::sample(at, reach, |point| surface.has_water_at(point))
+        })
+    }
+
     /// The wider ground sample around the focus (`SOUND-01`), independent of the nearby hum.
     /// Returns [forest, water, built] for a square of up to 1024 m, or empty while busy.
     /// O(K + A) for forest cover plus O(buildings) for the built share.
@@ -255,7 +304,7 @@ impl SimulationNode {
             for i in 0..64 {
                 let point = origin
                     + Vector2::new((i % 8) as f32 + 0.5, (i / 8) as f32 + 0.5) * (span / 8.0);
-                if !surface.camera_water_surface_at(point).is_nan() {
+                if surface.has_water_at(point) {
                     wet += 1;
                 }
             }
@@ -2275,7 +2324,7 @@ fn check_site(
             // The mask answers the ground; a bridge deck over it is the roadbed's visible surface. A tunnel's deck
             // lies under the hill, which keeps its plants.
             let road = core.roadbed().exposed_height_at(p.x, p.y);
-            if built {
+            if built || surface.ditch_near(px, pz, scratch) {
                 refusal = AddRefusal::BuiltSurface;
                 return None;
             }
@@ -2419,6 +2468,7 @@ fn floor_lattice(world: &SimCore, origin: Vector2, span: f32, step: f32) -> Floo
                         inner: inner.then(|| (j - k) * n + (i - k)),
                         blocked: built
                             || on_road
+                            || surface.ditch_near(px, pz, scratch)
                             || !inside
                             || depth > 0.001
                             || world.work_area_covers(p),

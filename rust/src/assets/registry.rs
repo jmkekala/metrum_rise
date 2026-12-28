@@ -13,7 +13,30 @@
 //!   lot footprint and level, for level changes of buildings outside any family
 
 use crate::assets::asset::{AssetManifest, BuildingData, PlacementMode, ZoneClass};
+use rayon::prelude::*;
 use std::collections::HashMap;
+
+// What a registration works out from the manifest alone, once per asset and never per building.
+struct Solved {
+    // The walk plan (`PARK-40`).
+    ways: crate::simulation::buildings::walk_plan::AssetWays,
+    // The walls (`BUILD-06`).
+    walls: Option<Box<crate::assets::asset::walls::AssetWalls>>,
+}
+
+impl Solved {
+    fn of(manifest: &AssetManifest) -> Self {
+        Self {
+            ways: crate::simulation::buildings::walk_plan::asset_ways(manifest),
+            walls: crate::assets::asset::walls::asset_walls(
+                &manifest.mesh_parts,
+                crate::simulation::parking::validation::ProofClass::ALL
+                    .map(|class| class.proof().clear_height),
+            )
+            .map(Box::new),
+        }
+    }
+}
 
 /// A single registered asset, combining its manifest with its pack origin.
 #[derive(Debug, Clone)]
@@ -29,6 +52,9 @@ pub struct AssetEntry {
     /// (`PARK-40`), asset-local `[x, z]`, the door first and the street end last; `None` where
     /// they keep the straight line. Derived at registration, never saved.
     pub(crate) door_way: Option<Box<[[f32; 2]]>>,
+    /// The main entrance's steps ([`crate::assets::Anchor::steps`]), empty without: what a drawn
+    /// person at the door reads. Copied at registration, never saved.
+    pub(crate) door_steps: Box<[[f32; 2]]>,
     /// The asset's walls (`BUILD-06`), asset-local: the parts' plan boxes and, when a part
     /// declares a passage or a footprint, each vehicle class's walls. `None` without imported
     /// bounds. Derived at registration, never saved; a placed site transforms them.
@@ -166,6 +192,22 @@ impl AssetRegistry {
     /// The manifest must already be validated through [`AssetManifest`] parsing.
     /// `asset_dir` is the native filesystem path to the directory containing `asset.toml`.
     pub fn register(&mut self, pack_id: &str, manifest: AssetManifest, asset_dir: String) {
+        let solved = Solved::of(&manifest);
+        self.insert(pack_id, manifest, asset_dir, solved);
+    }
+
+    /// Registers `(pack_id, manifest, asset_dir)` entries as [`Self::register`] does one by one, in
+    /// their order. What each asset needs from its manifest alone is solved on every core first.
+    pub fn register_all(&mut self, entries: Vec<(String, AssetManifest, String)>) {
+        let solved: Vec<Solved> = crate::thread_pools::install(|| {
+            entries.par_iter().map(|entry| Solved::of(&entry.1)).collect()
+        });
+        for ((pack_id, manifest, asset_dir), solved) in entries.into_iter().zip(solved) {
+            self.insert(&pack_id, manifest, asset_dir, solved);
+        }
+    }
+
+    fn insert(&mut self, pack_id: &str, manifest: AssetManifest, asset_dir: String, solved: Solved) {
         self.revision = self.revision.wrapping_add(1);
         let qid = manifest.qualified_id(pack_id);
 
@@ -295,20 +337,15 @@ impl AssetRegistry {
         // a lot prop's index follows the houses' props
         let reindex = was.1 || now == Some(true) || was.0 != (now == Some(false));
 
-        // The walk plan is solved once per asset here, never per building (`PARK-40`).
-        let ways = crate::simulation::buildings::walk_plan::asset_ways(&manifest);
-        // So are the walls (`BUILD-06`).
-        let walls = crate::assets::asset::walls::asset_walls(
-            &manifest.mesh_parts,
-            crate::simulation::parking::validation::ProofClass::ALL
-                .map(|class| class.proof().clear_height),
-        )
-        .map(Box::new);
+        let Solved { ways, walls } = solved;
+        let door_steps = crate::simulation::buildings::allocator::main_entrance_anchor(&manifest.anchors)
+            .map_or_else(Box::default, |main| main.steps.as_slice().into());
         let mut entry = AssetEntry {
             manifest,
             pack_id: pack_id.to_owned(),
             asset_dir,
             door_way: ways.door,
+            door_steps,
             stop_ways: ways.stops,
             walls,
             plots: None,
@@ -790,6 +827,7 @@ mod tests {
                 route_out: Vec::new(),
                 stand: None,
                 street: None,
+                steps: Vec::new(),
             }],
             site_surfaces: vec![],
             building: Some(BuildingData {
@@ -888,6 +926,32 @@ mod tests {
 
         // Zone with no assets returns empty.
         assert!(reg.buildings_for_zone(ZoneClass::Industrial).is_empty());
+    }
+
+    #[test]
+    fn registering_all_is_registering_one_by_one() {
+        let packs = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/bootstrap/mods");
+        let mut entries: Vec<_> = (1..=4)
+            .map(|level| {
+                let mut house = make_building_manifest("b.res.house", ZoneClass::Residential, 2, 2);
+                house.asset_set = (level % 2 == 0).then(|| "family".to_owned());
+                ("base".to_owned(), house, format!("dir{level}"))
+            })
+            .collect();
+        for pack in crate::assets::scanner::scan_pack_dir(std::path::Path::new(packs)).packs {
+            let id = pack.pack.pack_id;
+            entries.extend(pack.assets.into_iter().map(|(asset, dir)| (id.clone(), asset, dir)));
+        }
+        let (mut one, mut all) = (AssetRegistry::new(), AssetRegistry::new());
+        for (pack, manifest, dir) in entries.clone() {
+            one.register(&pack, manifest, dir);
+        }
+        all.register_all(entries);
+        assert_eq!((one.len(), one.revision()), (all.len(), all.revision()));
+        assert_eq!(one.by_zone, all.by_zone);
+        for (id, entry) in &one.entries {
+            assert_eq!(format!("{entry:?}"), format!("{:?}", all.entries[id]));
+        }
     }
 
     #[test]

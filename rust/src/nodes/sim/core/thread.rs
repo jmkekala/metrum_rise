@@ -22,7 +22,7 @@ use crate::nodes::sim::editing::BulldozeTarget;
 /// Commands sent from the Godot main thread to the sim background thread.
 pub(crate) enum SimCommand {
     /// Shared drive input, installed once when starting the simulation thread.
-    PlayerVehicle(Arc<Mutex<Option<RoadBody>>>),
+    PlayerVehicle(Arc<Mutex<Vec<RoadBody>>>),
     /// Update the simulation speed multiplier.
     SetSpeed(f32),
     /// Move the weather to a chosen scenario over a duration in speed-scaled seconds; the
@@ -537,8 +537,8 @@ pub(crate) fn run_sim_thread(
             // network/terrain dirty flags would put the removed queue delay back on the renderer.
             if tick_due {
                 if let Some(input) = &player_vehicle {
-                    let latest = *input.lock().unwrap_or_else(|e| e.into_inner());
-                    core.agents.set_road_bodies(BodySource::Player, latest.as_slice());
+                    let latest = input.lock().unwrap_or_else(|e| e.into_inner());
+                    core.agents.set_road_bodies(BodySource::Player, &latest);
                 }
                 step = core.step_frame(FRAME_DT_S);
                 adoption_completion = core.transit_network.cch_adoption_completion();

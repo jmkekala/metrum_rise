@@ -26,6 +26,8 @@ use std::collections::HashMap;
 
 mod player;
 
+pub(crate) use player::LeftBecause;
+
 /// Days a grave is taken: one buried on day `d` is free again from the start of day `d` + 25.
 pub(crate) const GRAVE_REST_DAYS: usize = 25;
 
@@ -237,8 +239,9 @@ pub(crate) struct Graveyards {
     // The cemeteries whose graves shown or hearses at home may have changed since the last
     // snapshot; never saved.
     changed: Vec<Handle<Building>>,
-    // Today while the player drives a hearse (`player`); never saved.
+    // Today while a body is left for the player, and why one is (`player`); never saved.
     left_from: Option<u32>,
+    left_because: [bool; 2],
 }
 
 // What waits to be drawn is no state of the city.
@@ -257,7 +260,7 @@ impl Graveyards {
         outside_not_fetched: [u32; 2],
     ) -> Self {
         debug_assert!(yards.is_sorted_by(|a, b| a.building < b.building));
-        Self { yards, outside_full, outside_not_fetched, changed: Vec::new(), left_from: None }
+        Self { yards, outside_full, outside_not_fetched, changed: Vec::new(), left_from: None, left_because: [false; 2] }
     }
 
     /// Notes the building `cemetery` as changed: its grave rows or its docks were made anew.

@@ -26,6 +26,7 @@ pub(in crate::nodes::simulation_node) fn budget_ledger_entry_dict(
     dict.set("unemployment_benefits", entry.unemployment_benefits);
     dict.set("pensions", entry.pensions);
     dict.set("child_support", entry.child_support);
+    dict.set("food_aid", entry.food_aid);
     dict.set("city_wages", entry.city_wages);
     dict.set("fuel_input_purchases", entry.fuel_input_purchases);
     dict.set("imports_owa", entry.imports_owa);

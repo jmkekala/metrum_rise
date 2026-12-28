@@ -68,6 +68,8 @@ pub(crate) const MATERIAL_COUNT: usize = 4;
 const SHADOW_MATERIAL: u32 = 2;
 /// The instance parameter index of `hands_over`.
 pub(crate) const HANDS_OVER: u32 = 0;
+/// Its value on a canopy stand-in ([`stand_canopy_in`]): the reduced level casts at any distance.
+const CASTS_REDUCED: f32 = 2.0;
 /// The near canopy's detail levels (`vegetation.gd`'s `DETAIL_*`).
 pub(crate) const DETAIL_FULL: u8 = 0;
 const DETAIL_REDUCED: u8 = 1;
@@ -286,9 +288,17 @@ pub(crate) struct InstalledBatch {
     pub(crate) caster: bool,
     /// The near mesh level it draws ([`DETAIL_FULL`], or a garden variant's middle or far mesh).
     pub(crate) detail: u8,
-    /// Whether it only casts, for the hedge batch before it: the same rows on a coarser mesh
-    /// ([`stand_in_detail`]; hedge.gdshader draws one level alone in the shadow pass).
+    /// Whether it only casts, the same rows on a coarser mesh: for the hedge batch before it
+    /// ([`stand_in_detail`]; hedge.gdshader draws one level alone in the shadow pass), or for a
+    /// canopy batch ([`stand_canopy_in`]).
     pub(crate) stand_in: bool,
+}
+
+impl InstalledBatch {
+    // Whether it draws branched canopy trees.
+    fn is_canopy(&self) -> bool {
+        self.lod == LOD_NEAR && self.species < BUSH && !self.stand_in
+    }
 }
 
 /// An installed version of a patch.
@@ -310,6 +320,8 @@ pub(crate) struct Installed {
     pub(crate) detail: u8,
     /// Whether its branched canopy casts.
     pub(crate) branched: bool,
+    /// Whether that canopy casts through stand-ins ([`stand_canopy_in`]).
+    pub(crate) apart: bool,
     /// World box of its garden plant origins (`VEG-41`), empty without any: each garden
     /// variant's batch draws its merged tiers while a plant in it can be nearer than the
     /// variant's detail distance, its last tier alone beyond.
@@ -755,6 +767,7 @@ impl VegetationLayer {
                 continue;
             };
             patch.branched = self.branched_wanted(&patch);
+            stand_canopy_in(&mut self.pool, backend, &mut patch);
             self.apply_shadows(backend, key, &patch);
             self.apply_visibility(backend, key, &patch);
             if patch.visible {
@@ -826,6 +839,7 @@ impl VegetationLayer {
     // A shown patch's detail and shadow at the camera, and its next check.
     fn refresh_patch(&mut self, backend: &mut impl RenderBackend, key: PatchKey, patch: &mut Installed) {
         if patch.near_canopy {
+            let branched = patch.branched;
             refresh_one(
                 &mut self.pool,
                 backend,
@@ -834,6 +848,9 @@ impl VegetationLayer {
                 self.cast_shadows,
                 patch,
             );
+            if branched != patch.branched {
+                self.apply_shadows(backend, key, patch);
+            }
         }
         if patch.garden {
             refresh_garden(&mut self.pool, backend, &self.garden, self.camera, patch);
@@ -999,11 +1016,13 @@ impl VegetationLayer {
         let needed = (product.batches.iter().filter(|batch| !batch.proxy && batch.count > 0))
             .map(|batch| 1 + usize::from(self.garden.casts_apart(batch.species, batch.variant, batch.lod)))
             .sum::<usize>();
-        let freed = self
-            .installed
-            .get(&pending.delivery.key)
-            .map_or(0, |patch| patch.batches.len());
-        if needed > self.pool.available() + freed {
+        let key = pending.delivery.key;
+        let freed = |layer: &Self| layer.installed.get(&key).map_or(0, |patch| patch.batches.len());
+        // Trees go before the stand-ins of others' shadows, asked back once a pass.
+        if needed > self.pool.available() + freed(self) && self.status.blocked == 0 {
+            self.return_stand_ins(backend);
+        }
+        if needed > self.pool.available() + freed(self) {
             // Every slot of the limit is live: this patch waits; a later one (a replacement
             // that frees its own slots) may still fit.
             self.status.blocked += 1;
@@ -1011,6 +1030,20 @@ impl VegetationLayer {
         }
         self.install_unit(backend, budget, clock, at, predicted);
         Some(true)
+    }
+
+    // Gives every canopy stand-in's slot back ([`stand_canopy_in`]): the drawn canopy casts itself
+    // until its patch's next change. `O(patches)`, and `O(batches)` a patch that had some.
+    fn return_stand_ins(&mut self, backend: &mut impl RenderBackend) {
+        let keys: Vec<PatchKey> =
+            self.installed.iter().filter(|(_, patch)| patch.apart).map(|(key, _)| *key).collect();
+        for key in keys {
+            if let Some(mut patch) = self.installed.remove(&key) {
+                drop_canopy_stand_ins(&mut self.pool, backend, &mut patch);
+                self.apply_shadows(backend, key, &patch);
+                self.installed.insert(key, patch);
+            }
+        }
     }
 
     // Installs the waiting product at `at` as one unit charged to `budget` at `predicted`, with
@@ -1117,6 +1150,7 @@ impl VegetationLayer {
                 .any(|batch| batch.lod == LOD_NEAR && batch.species < BUSH),
             detail: DETAIL_FULL,
             branched: false,
+            apart: false,
             garden_box: product.garden_box,
             scatter_box: product.scatter_box,
             hedge_box: product.hedge_box,
@@ -1266,6 +1300,10 @@ impl VegetationLayer {
                 });
             }
         }
+        if patch.branched {
+            stand_canopy_in(&mut self.pool, backend, &mut patch);
+            self.apply_shadows(backend, key, &patch);
+        }
         self.bucket_detail(key, &patch);
         self.installed.insert(key, patch);
         self.apply_block(backend, key);
@@ -1301,7 +1339,7 @@ impl VegetationLayer {
             } else if self.garden.casts_apart(batch.species, batch.variant, batch.lod) {
                 Shadow::Off
             } else {
-                main_shadow(&rules, &main, self.cast_shadows, patch.branched)
+                main_shadow(&rules, &main, self.cast_shadows, patch.branched && !patch.apart)
             };
             let seen = shown && !((patch.hidden || batch.stand_in) && shadow == Shadow::Off);
             self.pool
@@ -1407,21 +1445,67 @@ fn refresh_one(
     let detail_changed = detail != patch.detail;
     patch.detail = detail;
     patch.branched = branched;
-    for batch in &patch.batches {
-        if batch.lod != LOD_NEAR || batch.species >= BUSH {
-            continue;
-        }
-        if detail_changed {
+    if detail_changed {
+        for batch in patch.batches.iter().filter(|batch| batch.is_canopy()) {
             let mesh = near_mesh(batch.species, batch.variant, detail);
             pool.swap_mesh(backend, batch.slot, mesh);
         }
-        let shown = pool
-            .slot(batch.slot)
-            .drawn(Role::Main)
-            .is_some_and(|drawn| drawn.visible);
-        let shadow = if branched { Shadow::On } else { Shadow::Off };
-        pool.set_shadow(backend, batch.slot, Role::Main, shadow, shown);
     }
+    stand_canopy_in(pool, backend, patch);
+}
+
+fn drop_canopy_stand_ins(pool: &mut SlotPool, backend: &mut impl RenderBackend, patch: &mut Installed) {
+    patch.batches.retain(|batch| {
+        let leaves = batch.stand_in && batch.species < BUSH;
+        if leaves {
+            pool.release(backend, batch.slot);
+        }
+        !leaves
+    });
+    patch.apart = false;
+}
+
+// Has a patch's branched canopy cast through its trees' reduced level, about a fifth of the
+// triangles, whatever level is drawn (`RENDER-141`): a second batch of the same rows for each of
+// its canopy batches, given back when the camera leaves. Without room in the pool the drawn
+// batches cast. The caller applies the patch's shadows. `O(batches + instances)` on a change.
+fn stand_canopy_in(pool: &mut SlotPool, backend: &mut impl RenderBackend, patch: &mut Installed) {
+    if patch.branched == patch.apart {
+        return;
+    }
+    if !patch.branched {
+        drop_canopy_stand_ins(pool, backend, patch);
+        return;
+    }
+    let drawn = patch.batches.len();
+    if patch.batches.iter().filter(|batch| batch.is_canopy()).count() > pool.available() {
+        return;
+    }
+    for at in 0..drawn {
+        let batch = patch.batches[at];
+        if !batch.is_canopy() {
+            continue;
+        }
+        let kind = SlotKind {
+            mesh: near_mesh(batch.species, batch.variant, DETAIL_REDUCED),
+            parameter: Some((HANDS_OVER, CASTS_REDUCED.to_bits())),
+            ..pool.slot(batch.slot).kind()
+        };
+        let main = pool.slot(batch.slot).drawn(Role::Main).expect("a drawn canopy batch");
+        let slot = pool.acquire(backend, kind).expect("the pool's room was checked");
+        pool.fill_from(backend, slot, batch.slot);
+        let silent = Drawn { shadow: Shadow::ShadowsOnly, visible: false, ..main };
+        pool.draw(backend, slot, Role::Main, silent);
+        patch.batches.push(InstalledBatch {
+            slot,
+            count: 0,
+            caster: false,
+            detail: DETAIL_REDUCED,
+            stand_in: true,
+            ..batch
+        });
+    }
+    patch.apart = true;
 }
 
 // The heights a product's bounds reach (patch-local heights are world heights), or a band
