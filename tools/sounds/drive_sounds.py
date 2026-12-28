@@ -249,9 +249,6 @@ def main():
     for rpm in (950, 2000, 3300, 4900, 6800):
         write(out, f"car_on/{rpm}", engine(rpm, 1.0, 4, seconds=8), {**loop, "volume_db": -9.0}, rms=0.2)
         write(out, f"car_off/{rpm}", engine(rpm, 0.0, 4, seconds=8), {**loop, "volume_db": -13.0}, rms=0.2)
-    for rpm in (600, 1050, 1600, 2300):
-        write(out, f"truck_on/{rpm}", engine(rpm, 1.0, 6, True), {**loop, "volume_db": -8.0}, rms=0.2)
-        write(out, f"truck_off/{rpm}", engine(rpm, 0.0, 6, True), {**loop, "volume_db": -12.0}, rms=0.2)
     write(out, "scrub", bed(6, 9, lambda f: peak_at(f, 380, 1.3, 4) * high(f, 130) * low(f, 1100, 2), 0.13, 14),
           {**loop, "volume_db": -14.0}, rms=0.2)
     write(out, "wind", bed(9, 17, lambda f: high(f, 76) * low(f, 360, 4), 0),

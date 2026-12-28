@@ -208,7 +208,8 @@ Drive mode ([`vehicles.md`](vehicles.md#drive-mode)) has its own sounds under `w
 - **Engine.** Loops at fixed revs, once pulling and once rolling, for a car and for a truck
   (`car_on.3300`, `truck_off.1050`). The two nearest the gearbox's revs play together, bent to
   them, and the accelerator fades between pulling and rolling. The car's loops keep `drive_sounds.py`'s engine below
-  250 Hz and have a generated one above it, so running that script does not make them again. A folder with another number adds
+  250 Hz and have a generated one above it, so running that script does not make them again. The truck's eight are generated whole, cut and set to
+  their revs by hand. A folder with another number adds
   another step. The engine gains follow at 28/s and the
   road beds at 14/s. Overrun pops sit behind the exhaust. No turbo is heard.
 - **Tyres and wind.** `screech` follows a slide sideways and `brake_skid` one straight ahead, `scrub` hard bends, braking and

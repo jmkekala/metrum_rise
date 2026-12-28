@@ -65,14 +65,6 @@ world.drive.small_scrub
 world.drive.sweeper_brush
 world.drive.sweeper_fan
 world.drive.truck_horn
-world.drive.truck_off.1050
-world.drive.truck_off.1600
-world.drive.truck_off.2300
-world.drive.truck_off.600
-world.drive.truck_on.1050
-world.drive.truck_on.1600
-world.drive.truck_on.2300
-world.drive.truck_on.600
 world.drive.wind
 world.road_drag
 world.road_place
@@ -199,3 +191,11 @@ world.home.yard
 world.startled_man
 world.startled_woman
 world.truck
+world.drive.truck_off.1050
+world.drive.truck_off.1600
+world.drive.truck_off.2300
+world.drive.truck_off.600
+world.drive.truck_on.1050
+world.drive.truck_on.1600
+world.drive.truck_on.2300
+world.drive.truck_on.600
