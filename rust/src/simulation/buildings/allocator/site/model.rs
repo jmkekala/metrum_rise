@@ -56,6 +56,9 @@ pub(crate) struct BuildingSiteClient {
     /// from the land, the pad and the ground, never saved; none until resolved, held like the
     /// ramps between a mutator and its publication.
     pub(crate) yard: SiteYard,
+    /// The drawn paving rings (`RENDER-108`), resolved after the yard and never saved.
+    /// None means the drawn and authored polygons coincide.
+    pub(crate) outline: Option<std::sync::Arc<[super::outline::OutlineRing]>>,
     /// Whether the player placed the building, on no land of its own: its lot then reads as
     /// zoned land does to the wild vegetation (`VEG-44`, [`Self::holds_placed_lot`]).
     pub(crate) placed: bool,
@@ -299,6 +302,7 @@ pub(super) struct BuildingSiteTerrainClient {
     pub(super) footprint_world: Vec<Vector2>,
     pub(super) support_height_m: f32,
     pub(super) surfaces: Vec<BuildingSiteSurfaceClient>,
+    pub(super) outline: Option<std::sync::Arc<[super::outline::OutlineRing]>>,
     pub(super) ramps: SiteRamps,
     // What the ramps are resolved from besides the footprint (`TERRAIN-78`): the road tool's
     // preview resolves them against its pose's roadbed.

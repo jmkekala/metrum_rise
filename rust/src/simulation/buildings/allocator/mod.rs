@@ -77,6 +77,7 @@ pub(crate) use site::setback_ramp_cap;
 #[cfg(test)]
 pub(crate) use site::BuildingSiteClient as TestSiteClient;
 pub(crate) use site::edging;
+pub(crate) use site::outline;
 pub(crate) use site_source::{LotRect, Site, SiteSource};
 pub(crate) use site::{SETBACK_SHOULDER_M, SetbackLayout, required_flat_support_footprint_local, setback_layout};
 

@@ -10,9 +10,7 @@ mod grading;
 mod gravel;
 mod model;
 mod neighbours;
-// Read by the ground and the kerbs from `RENDER-108`'s next round on.
-#[cfg_attr(not(test), expect(dead_code))]
-mod outline;
+pub(crate) mod outline;
 pub(crate) mod paving;
 #[cfg(test)]
 mod paving_pack;

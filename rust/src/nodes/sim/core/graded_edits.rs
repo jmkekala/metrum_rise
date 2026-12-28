@@ -53,14 +53,14 @@ pub(crate) struct GradedInstallTiles {
 #[allow(clippy::large_enum_variant)]
 pub(crate) enum GradedEditKind {
     /// A roadbed install (a commit or an undo): its terrain changes, the site changes of the
-    /// ramps it moved (`TERRAIN-78` round R2), the roadbed when the previous install was
+    /// ramps and paving outlines it moved, the roadbed when the previous install was
     /// recorded and after this one, and the sites within the selection's reach (`None` while the
     /// site index is rebuilt: the selection then reads no site).
     Roads {
         before: RoadbedSystem,
         after: RoadbedSystem,
         changes: TerrainChanges,
-        ramps: Vec<SiteChange>,
+        site_changes: Vec<SiteChange>,
         sites: Option<SiteSnapshot>,
     },
     /// Published site changes, the roads, and the sites after the changes within reach.
@@ -148,13 +148,9 @@ impl SimCore {
         journal.latest.store(journal.serial, Ordering::Release);
     }
 
-    /// Records a roadbed install with the terrain changes it took and the site changes of the
-    /// ramps it moved, `ramps` (`TERRAIN-78` round R2: they ride on this record, and the site
-    /// publication records no other for them): `O(1)` roadbed snapshots, the sites within reach
-    /// of the changed pieces and ramps copied. The query index, the parked ground and the lot
-    /// edges follow both. Nothing more while the journal is off.
-    pub(crate) fn record_graded_road_edit(&mut self, changes: &TerrainChanges, ramps: &[SiteChange]) {
-        self.graded_edits.awaiting = None;
+    /// Updates the query index, parked ground and lot edges for a road install and the ramps
+    /// it moved, before the next yard resolve. Work follows the changed pieces and ramps.
+    pub(crate) fn follow_graded_road_edit(&mut self, changes: &TerrainChanges, ramps: &[SiteChange]) {
         let started = std::time::Instant::now();
         // One rebuild for the road change and the ramps it moved (analysis F4).
         self.terrain_query_index.update_roads(
@@ -176,6 +172,11 @@ impl SimCore {
             // The changed sites and those touching them plan their edges again (`RENDER-83`).
             self.mark_lot_edge_sites(&[], ramps.iter().map(|change| change.bounds));
         }
+    }
+
+    /// Records the road's graded edits after the yards and outlines have resolved.
+    pub(super) fn record_graded_road_edit(&mut self, changes: &TerrainChanges, ramps: &[SiteChange]) {
+        self.graded_edits.awaiting = None;
         if !self.graded_edits.enabled {
             return;
         }
@@ -190,8 +191,13 @@ impl SimCore {
         }
         let cell_m = f64::from(self.heightmap.cell_size_m());
         // A changed segment lies in its old or new piece, whose bounds `pieces` holds.
+        let sites_changed: Vec<_> = ramps
+            .iter()
+            .chain(&self.last_road_outline_changes.sites)
+            .copied()
+            .collect();
         let bounds = (changes.pieces.iter().copied())
-            .chain(ramps.iter().map(|change| change.bounds.map(f64::from)));
+            .chain(sites_changed.iter().map(|change| change.bounds.map(f64::from)));
         let sites = self
             .allocator
             .graded_site_snapshot(site_windows(bounds, cell_m));
@@ -199,7 +205,7 @@ impl SimCore {
             before,
             after,
             changes: changes.clone(),
-            ramps: ramps.to_vec(),
+            site_changes: sites_changed,
             sites,
         });
         let journal = &mut self.graded_edits;
@@ -371,21 +377,21 @@ fn readable(sites: &Option<SiteSnapshot>, level: Level) -> Option<&SiteSnapshot>
         .filter(|_| !matches!(level, Level::Gl3 { .. }))
 }
 
-// A road install's dirty tiles at `level`: the road's, and those of the ramps it moved
-// (`TERRAIN-78` round R2), as its commit or undo staged them. Sorted and unique.
+// The union of the road selection and the tiles its ramps and outlines can alter, as its
+// commit or undo staged them. Sorted and unique.
 #[allow(clippy::too_many_arguments)]
-fn road_and_ramp_tiles(
+fn road_and_site_tiles(
     terrain: &TerrainSystem,
     (before, after): (&RoadbedSystem, &RoadbedSystem),
     sites: &impl SiteSource,
     changes: &TerrainChanges,
-    ramps: &[SiteChange],
+    site_changes: &[SiteChange],
     level: Level,
     scratch: &mut SelectScratch,
     tiles: &mut Vec<TileKey>,
 ) {
     dirty_tiles_for_road_changes(terrain, before, after, sites, changes, level, scratch, tiles);
-    if ramps.is_empty() {
+    if site_changes.is_empty() {
         return;
     }
     let mut more = Vec::new();
@@ -394,7 +400,7 @@ fn road_and_ramp_tiles(
         terrain,
         after,
         sites,
-        ramps,
+        site_changes,
         level,
         |tile| road.binary_search(&tile).is_err(),
         scratch,
@@ -427,18 +433,25 @@ impl GradedEdit {
                     before,
                     after,
                     changes,
-                    ramps,
+                    site_changes,
                     sites,
                 } => match readable(sites, level) {
-                    Some(sites) => road_and_ramp_tiles(
-                        terrain, (before, after), sites, changes, ramps, level, scratch, &mut tiles,
+                    Some(sites) => road_and_site_tiles(
+                        terrain,
+                        (before, after),
+                        sites,
+                        changes,
+                        site_changes,
+                        level,
+                        scratch,
+                        &mut tiles,
                     ),
-                    None => road_and_ramp_tiles(
+                    None => road_and_site_tiles(
                         terrain,
                         (before, after),
                         &UnreadSites,
                         changes,
-                        ramps,
+                        site_changes,
                         level,
                         scratch,
                         &mut tiles,
