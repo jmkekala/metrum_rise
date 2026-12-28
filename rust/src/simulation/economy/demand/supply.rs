@@ -35,7 +35,7 @@ use rayon::prelude::*;
 
 mod buyers;
 mod doors;
-mod parcel_owners;
+pub(crate) mod parcel_owners;
 pub(crate) use parcel_owners::SavedParcelOwners;
 mod replacements;
 mod site_rows;

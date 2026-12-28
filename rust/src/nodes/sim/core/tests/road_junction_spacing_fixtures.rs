@@ -4,7 +4,6 @@
 
 use crate::nodes::sim::core::SimCore;
 use godot::prelude::Vector3;
-use std::hash::{Hash, Hasher};
 
 // Every live node and edge record, bit for bit: positions, aliases, ends, both polylines, clips.
 pub(super) fn graph_hash(core: &SimCore) -> u64 {

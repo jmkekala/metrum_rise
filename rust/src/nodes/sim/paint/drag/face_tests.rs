@@ -13,7 +13,9 @@ use super::*;
 use crate::nodes::sim::render::paint_mask::rest::RestCut;
 use crate::nodes::sim::render::paint_mask::{ChunkParcels, OutlineLook, parcels_in_chunk};
 use crate::simulation::parcels::book::block_lines;
-use crate::simulation::parcels::book::fixtures::{block_at as key_at, commit as road, grid_city};
+use crate::nodes::sim::city_tests::parcel_book::fixtures::{
+    block_at as key_at, commit as road, grid_city,
+};
 use crate::nodes::sim::render::paint_mask::open_side_key;
 use crate::simulation::parcels::frontage::{MatchCounters, match_block, match_run};
 use crate::simulation::parcels::land_use::LandUse;

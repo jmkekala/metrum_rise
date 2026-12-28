@@ -17,8 +17,6 @@ use crate::simulation::terrain::graded::tile::{
     Evaluation, Level, TILE_M, TileKey, TilePayload, bake_tiles, bake_tiles_with, lattice,
 };
 use godot::prelude::Vector3;
-use rayon::prelude::*;
-use std::hash::{Hash, Hasher};
 use std::time::Instant;
 
 pub(super) const LEVELS: [Level; 4] = [Level::Gl0, Level::Gl1, Level::Gl2, Level::Gl3 { step: 2 }];

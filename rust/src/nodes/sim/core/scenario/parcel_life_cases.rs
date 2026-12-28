@@ -9,8 +9,9 @@
 
 use super::parcel_fixtures::{hour_hash, run_hours};
 use super::*;
-use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{
-    HOUSE, left_behind, painted_town as grid_town, place_at,
+use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::HOUSE;
+use crate::nodes::sim::city_tests::parcel_slot::fixtures::{
+    left_behind, painted_town as grid_town, place_at,
 };
 use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::core::scheduler::SLOTS_PER_DAY;
@@ -19,7 +20,7 @@ use crate::simulation::economy::demand::{
 };
 use crate::simulation::parcels::geom::polygons_overlap;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::book::fixtures::{fill, rezone_land, zone};
+use crate::nodes::sim::city_tests::parcel_book::fixtures::{fill, rezone_land, zone};
 use crate::simulation::parcels::frontage::LineValue;
 use std::path::PathBuf;
 use super::parcel_life_fixtures::{bits, built_id, changed_pack, index_of, landed};
@@ -284,7 +285,7 @@ fn every_removal_leaves_nothing_behind_on_a_parcel() {
 #[test]
 fn a_level_change_keeps_the_parcel_as_a_lot() {
     use super::balance_fixtures::queue_fitting_level_change_skipping;
-    use crate::simulation::buildings::allocator::placement::parcel_slot::plot_fixtures::check_generated_plot;
+    use crate::nodes::sim::city_tests::parcel_slot::plot_fixtures::check_generated_plot;
     use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
     let mut core = grid_town();
     // `house_1` alone with a twin one level up: the pack's own level 2 has another model, whose
@@ -355,7 +356,8 @@ const LIVING_DAYS: u32 = 21;
 fn living_town() -> (Vec<u64>, String) {
     use super::balance_fixtures::register_home_upgrades;
     use super::parcel_save_fixtures::{continue_alike, saved_and_loaded};
-    use crate::simulation::parcels::book::fixtures::{check, check_cuts};
+    use crate::simulation::parcels::book::fixtures::check_cuts;
+    use crate::nodes::sim::city_tests::parcel_book::fixtures::check;
     let mut town = GrowthScenario::starter_town();
     register_home_upgrades(&mut town.core);
     let mut hashes = Vec::new();
@@ -543,7 +545,7 @@ fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
     // authored sites (no recipe) and the city centre's cut
     fill(&mut core, LineValue::Land(LandUse::CommercialMedium), 0.0, 100.0);
     core.adopt_book_and_seal_take();
-    let block = crate::simulation::parcels::book::fixtures::block_at(&core, 0.0, 100.0);
+    let block = crate::nodes::sim::city_tests::parcel_book::fixtures::block_at(&core, 0.0, 100.0);
     let keys = core.parcels.free_block(block).unwrap().keys.clone();
     // the tool's point names the parcel it lies in: each parcel's vertex mean (they are convex)
     for (parcel, &key) in (core.parcels.free_parcels(block).to_vec().iter()).zip(&keys) {

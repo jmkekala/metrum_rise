@@ -339,7 +339,7 @@ enum Decision {
 
 /// The cache: per zoned block its entry, every free parcel by key, and the zoned-land raster.
 #[derive(Clone, Debug)]
-pub(super) struct FreeParcels {
+pub(crate) struct FreeParcels {
     blocks: BTreeMap<u64, FreeBlock>,
     // every free parcel by its key: (key, block key, place among the block's parcels)
     by_key: BTreeSet<(u64, u64, u32)>,
@@ -395,7 +395,7 @@ impl FreeParcels {
     /// drops its entry; a key given with `true` (reuse) whose block's zoning equals its entry's
     /// keeps it, one given with `false` is cut again. In parallel from `POOL_ENTRIES` keys;
     /// installed in ascending key order.
-    pub(super) fn recount(
+    pub(crate) fn recount(
         &mut self,
         keys: &[(u64, bool)],
         land: Land<'_>,
@@ -600,13 +600,13 @@ impl FreeParcels {
     }
 
     /// The entry of the zoned block `key`. `O(log B)`.
-    pub(super) fn block(&self, key: u64) -> Option<&FreeBlock> {
+    pub(crate) fn block(&self, key: u64) -> Option<&FreeBlock> {
         self.blocks.get(&key)
     }
 
     /// Every entry, by ascending block key.
     #[cfg(test)]
-    pub(super) fn blocks(&self) -> &BTreeMap<u64, FreeBlock> {
+    pub(crate) fn blocks(&self) -> &BTreeMap<u64, FreeBlock> {
         &self.blocks
     }
 
@@ -618,7 +618,7 @@ impl FreeParcels {
     /// [`Self::iter`] with each entry's stamp: the revision ([`Self::revision`]) that last
     /// changed what a reader of the entry finds, the entry itself or whether a free parcel of it
     /// is offered ([`Self::parcel`]). An equal stamp of the same cache means the same answers.
-    pub(super) fn iter_stamped(&self) -> impl Iterator<Item = (u64, &FreeBlock, u64)> + '_ {
+    pub(crate) fn iter_stamped(&self) -> impl Iterator<Item = (u64, &FreeBlock, u64)> + '_ {
         debug_assert_eq!(self.blocks.len(), self.stamps.len(), "one stamp an entry");
         (self.iter().zip(self.stamps.values())).map(|((key, entry), &stamp)| (key, entry, stamp))
     }
@@ -629,13 +629,13 @@ impl FreeParcels {
     }
 
     /// The revision of the cache: it advances with every update that changed an entry.
-    pub(super) fn revision(&self) -> u64 {
+    pub(crate) fn revision(&self) -> u64 {
         self.revision
     }
 
     /// The free parcel with key `key`, when exactly one free parcel holds it (section 19.5: a
     /// key held twice is not offered). `O(log P)` for the `P` free parcels held.
-    pub(super) fn parcel(&self, key: u64) -> Option<FreeParcelRef<'_>> {
+    pub(crate) fn parcel(&self, key: u64) -> Option<FreeParcelRef<'_>> {
         let mut held = (self.by_key.range((key, 0, 0)..)).take_while(|at| at.0 == key);
         let &(_, block, index) = held.next()?;
         if held.next().is_some() {
@@ -712,7 +712,7 @@ impl FreeParcels {
 
     /// Puts the entry `entry` of the block `key` in place as a cut of [`Self::after_built`]
     /// would: a lot's trial that stands is the block's cut (no second cut). `O(k log K + t)`.
-    pub(super) fn install_entry(&mut self, key: u64, entry: FreeBlock) {
+    pub(crate) fn install_entry(&mut self, key: u64, entry: FreeBlock) {
         self.install(vec![(key, Decision::Entry(Box::new(entry)), FreeCounters::default())]);
     }
 }

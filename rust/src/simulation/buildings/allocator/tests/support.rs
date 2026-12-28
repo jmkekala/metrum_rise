@@ -90,7 +90,7 @@ pub(super) fn compiled_flat_test_terrain(
 }
 
 /// Registers a minimal 1×1 building asset for the given zone type so placement tests pass.
-pub(super) fn register_test_asset(
+pub(crate) fn register_test_asset(
     allocator: &mut BuildingAllocator,
     pack_id: &str,
     asset_id: &str,

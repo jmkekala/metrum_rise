@@ -3,17 +3,17 @@
 //! Helpers of `reach` that other test modules use too.
 
 use crate::simulation::parcels::{slab_check, split_block};
-use crate::simulation::parcels::blocks::{
-    BlockLand, RoadBlock, RoadBlocks, WorldFrame, blocks_with_large_land,
-};
+use crate::simulation::parcels::blocks::{BlockLand, RoadBlock, RoadBlocks, lattice};
 use crate::simulation::parcels::blocks::reach::{ReachCounters, roots_of, split_input};
 use crate::simulation::parcels::blocks::tests::closed_blocks;
-use crate::simulation::parcels::blocks::tests::split_fixtures::{BOX_PROFILES, split_layouts};
+use crate::simulation::parcels::blocks::tests::split_fixtures::BOX_PROFILES;
 use crate::simulation::parcels::check::check_parcels;
 use crate::simulation::parcels::fixtures::RECORDED_INDUSTRY;
 use crate::simulation::parcels::geom::{inside_land, is_simple, polygons_overlap, twice_area};
 use crate::simulation::parcels::hash::block_hash;
-use crate::simulation::parcels::types::{Block, EdgeKind, Parcel, Point};
+use crate::simulation::parcels::types::{
+    Block, BlockInput, BuiltParcel, EdgeKind, Parcel, Point, StreetSide,
+};
 use std::borrow::Cow;
 
 // The building depth the reach rule's tests give a thin hole to the root with: industry's, the
@@ -114,7 +114,7 @@ pub(super) fn best_us(mut run: impl FnMut()) -> f64 {
 /// of both checks on every block the split is given, and blocks given whole whose parcels
 /// differ from before; the roots' cost on one thread. Prints one `PARCEL06_REACH` line and
 /// returns the count of faults.
-pub(super) fn record_reach(name: &str, blocks: &RoadBlocks) -> usize {
+pub(crate) fn record_reach(name: &str, blocks: &RoadBlocks) -> usize {
     let closed = closed_blocks(blocks);
     let mut counters = ReachCounters::default();
     let mut vertices = 0;
@@ -204,39 +204,39 @@ pub(super) fn record_reach(name: &str, blocks: &RoadBlocks) -> usize {
     faults
 }
 
-/// The game's blocks the reach records read (and zoning by frontage's sweeps, section 20.12):
-/// the twelve layouts (the town with bends the last), then the benchmark city's when
-/// `PARCEL_CITY_ROADS` names the file of its roads, then the Kuopio reference save's when
-/// `PARCEL_KUOPIO` is set.
-pub(in crate::simulation::parcels) fn game_block_sets() -> Vec<(String, RoadBlocks)> {
-    let mut sets: Vec<(String, RoadBlocks)> = (split_layouts().into_iter())
-        .map(|(name, blocks)| (name.to_string(), blocks))
-        .collect();
-    if let Ok(path) = std::env::var("PARCEL_CITY_ROADS") {
-        let city = super::super::bench::CityRoads::read(std::path::Path::new(&path))
-            .expect("the city's roads");
-        let mut graph = city.graph;
-        super::super::bench::lay_out(&mut graph);
-        let mut roadbed = crate::simulation::network::roadbed::RoadbedSystem::new(512.0);
-        roadbed.compile_dirty(&graph);
-        sets.push((
-            "benchmark city".to_string(),
-            blocks_with_large_land(&graph, &roadbed, &city.world),
-        ));
+// A built parcel as a rectangle of world metres, in the block's frame.
+pub(super) fn built(block: &RoadBlock, x0: f64, z0: f64, x1: f64, z1: f64) -> BuiltParcel {
+    let at = |x: f64, z: f64| [lattice(x) - block.origin[0], lattice(z) - block.origin[1]];
+    BuiltParcel {
+        polygon: vec![at(x0, z0), at(x1, z0), at(x1, z1), at(x0, z1)],
     }
-    if std::env::var("PARCEL_KUOPIO").is_ok() {
-        let mut core = crate::nodes::sim::core::street_scene::scene_core();
-        core.load_game_internal(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../benchmarks/fixtures/kuopio-terrain/kuopio-terrain-map.sqlite"
-        ))
-        .expect("the reference save loads");
-        let world = WorldFrame::of_world(&core.config);
-        let (graph, roadbed) = (&core.region_graph, &core.transit_network.roadbed);
-        sets.push((
-            "Kuopio".to_string(),
-            blocks_with_large_land(graph, roadbed, &world),
-        ));
+}
+
+/// A block of the split as a closed block of the block maker at the origin: the test blocks.
+pub(crate) fn closed_at_origin(block: &Block) -> RoadBlock {
+    RoadBlock {
+        land: BlockLand::Closed,
+        origin: [0, 0],
+        input: input_of(block),
     }
-    sets
+}
+
+/// The input a normalised block was made from, in its normal form.
+fn input_of(block: &Block) -> BlockInput {
+    BlockInput {
+        corners: Vec::new(),
+        key: block.key(),
+        outline: block.outline().to_vec(),
+        edge_kind: block.edge_kinds().to_vec(),
+        edge_side: block.edge_sides().to_vec(),
+        sides: (block.sides().iter())
+            .map(|s| StreetSide {
+                start_key: s.start_key,
+                end_key: s.end_key,
+                dead_end: s.dead_end,
+                rim: s.rim,
+            })
+            .collect(),
+        built: block.built().to_vec(),
+    }
 }

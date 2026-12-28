@@ -12,7 +12,7 @@ use super::open_fixtures::background_town;
 use super::fixtures::{Dragged, assert_preview_is_commit, gesture};
 use super::*;
 use crate::nodes::sim::undo::UndoOutcome;
-use crate::simulation::parcels::book::open_fixtures::open_town;
+use crate::nodes::sim::city_tests::parcel_book::open_fixtures::open_town;
 use crate::simulation::parcels::frontage::FrontageLine;
 use crate::simulation::parcels::land_use::LandUse;
 use super::curb_fixtures::{entries, loaded};

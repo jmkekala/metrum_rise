@@ -203,7 +203,7 @@ fn steepest_paved_step(core: &SimCore, yard: &Yard) -> f64 {
 // zoned land grown full.
 fn grown_street(gradient: Vector2) -> SimCore {
     let mut core = blank_world(|core| plane(core, gradient));
-    crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::install_stock(&mut core);
+    crate::nodes::sim::city_tests::parcel_slot::fixtures::install_stock(&mut core);
     add_street(&mut core, &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)]).expect("the street");
     core.adopt_book_and_seal_take();
     for (land_use, from, to, z) in [

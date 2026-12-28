@@ -59,7 +59,7 @@ pub(super) fn picked(
 ) -> Option<(ParcelSlot, Vec<[i64; 2]>)> {
     let need = (core.allocator.registry.get(asset))
         .and_then(|entry| Some(entry.plots.as_ref()?.as_ref().ok()?.need()))?;
-    let block = crate::simulation::parcels::book::fixtures::block_at(core, at[0], at[1]);
+    let block = crate::nodes::sim::city_tests::parcel_book::fixtures::block_at(core, at[0], at[1]);
     let request = PlotRequest::for_rect(need.width, need.depth, block);
     let book = &core.parcels;
     let plot = book.plot_for(block, &request, land_use)?;
@@ -129,7 +129,7 @@ pub(super) fn street_zoned(lands: &[(LandUse, f32, f32)]) -> SimCore {
     use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
     use crate::simulation::parcels::frontage::LineValue;
     let mut core = blank_world(|core| plane(core, Vector2::ZERO));
-    crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::install_stock(&mut core);
+    crate::nodes::sim::city_tests::parcel_slot::fixtures::install_stock(&mut core);
     add_street(
         &mut core,
         &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)],
@@ -151,7 +151,7 @@ pub(super) fn at_the_seam(
     asset: &str,
     land_use: LandUse,
 ) -> Option<(ParcelSlot, Vec<[i64; 2]>)> {
-    let block = crate::simulation::parcels::book::fixtures::block_at(core, 30.0, 30.0);
+    let block = crate::nodes::sim::city_tests::parcel_book::fixtures::block_at(core, 30.0, 30.0);
     let entry = core.parcels.free_block(block)?;
     let mut keys: Vec<(i64, u64)> = (entry.free_parcels().iter().enumerate())
         .filter(|&(i, _)| entry.cut.land_use[i] == Some(land_use))

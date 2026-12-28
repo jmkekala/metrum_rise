@@ -57,7 +57,9 @@ use rusqlite::{Connection, Transaction, params};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod fixtures;
+#[cfg(test)]
+pub(crate) mod tests;
 
 // A rectangle's bytes: the block's origin, the anchor and the direction (two `i64` each), then
 // `along` and `across`, little-endian; then one byte, the plot choice of a building on a
@@ -75,13 +77,13 @@ const SITE_DIR_LIMIT: u64 = 1 << 31;
 
 /// What a save holds of the parcel system, read and checked row by row, before a load puts it in
 /// the book ([`restore`]).
-pub(super) struct SavedParcels {
-    lines: FrontageLines,
-    built: Vec<SavedBuilt>,
-    next_built_id: u64,
-    releases: BTreeMap<u64, u32>,
+pub(crate) struct SavedParcels {
+    pub(crate) lines: FrontageLines,
+    pub(crate) built: Vec<SavedBuilt>,
+    pub(crate) next_built_id: u64,
+    pub(crate) releases: BTreeMap<u64, u32>,
     /// Supply's owner slots of free land, put back in the loaded demand.
-    pub(super) owners: SavedParcelOwners,
+    pub(crate) owners: SavedParcelOwners,
     /// The plot choice of each built parcel's building on a generated plot (a house's plot form,
     /// a shop's 0), by built id, given to its building by [`attach_buildings`].
     pub(super) drives: BTreeMap<u64, PlotChoice>,
@@ -95,7 +97,7 @@ pub(super) struct SavedParcels {
 /// Each built parcel's rectangle carries its building's plot choice (`allocator`), so a road
 /// edit after the load moves no standing drive, walk or front gap (`docs/parcels.md` section
 /// 21.3, "Saved").
-pub(super) fn save(
+pub(crate) fn save(
     tx: &Transaction<'_>,
     book: &ParcelBook,
     owners: &SavedParcelOwners,
@@ -152,7 +154,7 @@ pub(super) fn save(
 
 /// Reads and checks the parcel tables for the world `world` (module documentation). `O(L (p +
 /// log L) + n v + R log R + S log S)`.
-pub(super) fn load(conn: &Connection, world: &WorldFrame) -> SaveLoadResult<SavedParcels> {
+pub(crate) fn load(conn: &Connection, world: &WorldFrame) -> SaveLoadResult<SavedParcels> {
     let (next_built_id, next_line_id, owner_slots): (i64, i64, i64) = conn.query_row(
         "SELECT next_built_id, next_line_id, owner_slots FROM parcel_state WHERE singleton = 1",
         [],
@@ -355,7 +357,7 @@ pub(super) fn refuse_retired_lot_land(allocator: &BuildingAllocator) -> SaveLoad
 /// after checking them against `allocator`'s buildings (module documentation); a bad one refuses
 /// the load. A built parcel over an earlier one is trimmed to what its building needs, read from
 /// `registry` and the plot choices `drives`. `O(B + n log n)` and the book's [`ParcelBook::restore_saved`].
-pub(super) fn restore(
+pub(crate) fn restore(
     book: &mut ParcelBook,
     saved: SavedParcels,
     allocator: &BuildingAllocator,

@@ -9,8 +9,6 @@ use crate::simulation::parcels::generate::{
     Rng, built_still_inside, edit_block, generated_block, pick_built,
 };
 use crate::simulation::parcels::types::{Block, BuiltParcel, Parcel, Profile};
-use rayon::prelude::*;
-use std::fmt::Write;
 
 /// The three box-split profiles the prototype's results are recorded for.
 pub(crate) const BOX_PROFILES: [TestProfile; 3] =

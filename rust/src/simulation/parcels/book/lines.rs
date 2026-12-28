@@ -35,7 +35,7 @@ use super::super::paint::holds;
 use super::super::types::{Block, EdgeKind, Point};
 use std::cmp::Ordering;
 
-mod fill;
+pub(crate) mod fill;
 
 pub use fill::{BlockFill, RunFill, block_fill, run_fill};
 

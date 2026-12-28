@@ -14,7 +14,9 @@ use super::super::words;
 use super::*;
 use crate::nodes::sim::undo::UndoOutcome;
 use crate::simulation::parcels::book::block_lines;
-use crate::simulation::parcels::book::fixtures::{block_at as key_at, check, grid_city, zone};
+use crate::nodes::sim::city_tests::parcel_book::fixtures::{
+    block_at as key_at, check, grid_city, zone,
+};
 use crate::simulation::parcels::frontage::{FrontageLine, MatchCounters, Zoned, match_block};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::types::Block;

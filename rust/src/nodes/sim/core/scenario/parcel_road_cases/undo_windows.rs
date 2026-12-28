@@ -11,9 +11,9 @@
 //! in the world's far corner (`FAR`): an edit's work must be the same with it and without it.
 
 use super::*;
-use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::painted_town_of;
+use crate::nodes::sim::city_tests::parcel_slot::fixtures::painted_town_of;
 use crate::simulation::parcels::blocks::ZonedCounters;
-use crate::simulation::parcels::book::fixtures::{check, commit as road, zone};
+use crate::nodes::sim::city_tests::parcel_book::fixtures::{check, commit as road, zone};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::types::Point;

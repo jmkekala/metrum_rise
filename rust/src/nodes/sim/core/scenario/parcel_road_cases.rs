@@ -16,9 +16,8 @@ use crate::nodes::sim::core::road_preview::{RoadPreviewRequest, road_tool_snapsh
 use crate::nodes::sim::core::road_tool_context::RoadPreviewContext;
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::buildings::allocator::LandKind;
-use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{
-    HOUSE, left_behind, painted_town, place_at,
-};
+use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::HOUSE;
+use crate::nodes::sim::city_tests::parcel_slot::fixtures::{left_behind, painted_town, place_at};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::SLOTS_PER_DAY;
 use crate::simulation::network::graph::RoadParking;
@@ -361,7 +360,7 @@ fn a_stroke_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back() {
         );
     }
     // The released land, as it stood, lies under the road: undo shows it below.
-    crate::simulation::parcels::book::fixtures::check(&mut core, "after the stroke");
+    crate::nodes::sim::city_tests::parcel_book::fixtures::check(&mut core, "after the stroke");
     check_cuts(&core.parcels);
     assert_eq!(raster_hash(&core), paint, "the stroke wrote no line");
     assert_attached(&mut core, "after the stroke");
@@ -370,7 +369,7 @@ fn a_stroke_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back() {
     assert!(undo(&mut core), "the stroke's undo");
     after_roads = built_under_roads(&core);
     assert!(after_roads.is_empty());
-    crate::simulation::parcels::book::fixtures::check(&mut core, "after the undo");
+    crate::nodes::sim::city_tests::parcel_book::fixtures::check(&mut core, "after the undo");
     check_cuts(&core.parcels);
     assert_same(&city(&mut core), &before, "the stroke's undo");
     assert_eq!(parcel_buildings(&core), built.iter().copied().collect());
@@ -423,7 +422,7 @@ fn a_widening_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back() {
     let (mut core, built) = parcel_town(10);
     let before = city(&mut core);
     let paint = raster_hash(&core);
-    let south = crate::simulation::parcels::book::fixtures::edge_between(
+    let south = crate::nodes::sim::city_tests::parcel_book::fixtures::edge_between(
         &core,
         (-150.0, -150.0),
         (-50.0, -150.0),
@@ -457,13 +456,13 @@ fn a_widening_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back() {
         built_under_roads(&core).is_empty(),
         "no built parcel left under a road"
     );
-    crate::simulation::parcels::book::fixtures::check(&mut core, "after the widening");
+    crate::nodes::sim::city_tests::parcel_book::fixtures::check(&mut core, "after the widening");
     check_cuts(&core.parcels);
     assert_eq!(raster_hash(&core), paint, "the widening wrote no line");
     assert_attached(&mut core, "after the widening");
     assert!(undo(&mut core), "the widening's undo");
     assert_same(&city(&mut core), &before, "the widening's undo");
-    let south = crate::simulation::parcels::book::fixtures::edge_between(
+    let south = crate::nodes::sim::city_tests::parcel_book::fixtures::edge_between(
         &core,
         (-150.0, -150.0),
         (-50.0, -150.0),
@@ -603,7 +602,7 @@ fn buildings_on_parcels_follow_their_road_through_split_merge_and_reversal() {
     assert_attached(&mut core, "after the split");
     assert_eq!(raster_hash(&core), paint);
     // Merge: the side street bulldozed; its junction dissolves into one street again.
-    let stub = crate::simulation::parcels::book::fixtures::edge_between(
+    let stub = crate::nodes::sim::city_tests::parcel_book::fixtures::edge_between(
         &core,
         (-100.0, -200.0),
         (-100.0, -150.0),
@@ -629,7 +628,7 @@ fn buildings_on_parcels_follow_their_road_through_split_merge_and_reversal() {
     assert_eq!(attachments(&core), attached, "the split's undo");
     assert_same(&city(&mut core), &before, "the split's undo");
     // Reversal: the south street bulldozed and drawn again from east to west.
-    let south = crate::simulation::parcels::book::fixtures::edge_between(
+    let south = crate::nodes::sim::city_tests::parcel_book::fixtures::edge_between(
         &core,
         (-150.0, -150.0),
         (-50.0, -150.0),
@@ -677,14 +676,14 @@ fn paint_under_a_road_stays_and_counts_again_when_the_road_goes() {
     let points = stroke(&core, &[(-150.0, -100.0), (-260.0, -100.0)]);
     assert_eq!(commit(&mut core, &points), "");
     assert_eq!(raster_hash(&core), paint, "the stroke wrote no line");
-    crate::simulation::parcels::book::fixtures::check(&mut core, "the road over paint");
+    crate::nodes::sim::city_tests::parcel_book::fixtures::check(&mut core, "the road over paint");
     check_cuts(&core.parcels);
     assert_ne!(
         city(&mut core),
         free_before,
         "the road changed the free parcels"
     );
-    let road = crate::simulation::parcels::book::fixtures::edge_between(
+    let road = crate::nodes::sim::city_tests::parcel_book::fixtures::edge_between(
         &core,
         (-150.0, -100.0),
         (-260.0, -100.0),
@@ -693,17 +692,17 @@ fn paint_under_a_road_stays_and_counts_again_when_the_road_goes() {
     core.finalize_network_render_products();
     core.adopt_book_and_seal_take();
     assert_eq!(raster_hash(&core), paint, "the removal wrote no line");
-    crate::simulation::parcels::book::fixtures::check(&mut core, "the road removed");
+    crate::nodes::sim::city_tests::parcel_book::fixtures::check(&mut core, "the road removed");
     check_cuts(&core.parcels);
     // With the road gone the paint under it counts again: the town's parcels as before. The
     // book's part names no release; the city's parts are compared whole.
     assert_same(&city(&mut core), &free_before, "the road removed");
     assert!(undo(&mut core), "the removal's undo");
     assert_eq!(raster_hash(&core), paint, "an undo writes no line");
-    crate::simulation::parcels::book::fixtures::check(&mut core, "the removal undone");
+    crate::nodes::sim::city_tests::parcel_book::fixtures::check(&mut core, "the removal undone");
     assert!(undo(&mut core), "the stroke's undo");
     assert_eq!(raster_hash(&core), paint, "an undo writes no line");
-    crate::simulation::parcels::book::fixtures::check(&mut core, "the stroke undone");
+    crate::nodes::sim::city_tests::parcel_book::fixtures::check(&mut core, "the stroke undone");
     assert_same(&city(&mut core), &free_before, "the stroke undone");
 }
 
@@ -803,7 +802,7 @@ fn a_strokes_take_reads_the_built_parcels_near_its_pieces() {
 fn the_no_build_flag_takes_no_land_and_its_road_sides_buildings_go_as_a_lots() {
     let (mut core, built) = parcel_town(10);
     let paint = raster_hash(&core);
-    let south = crate::simulation::parcels::book::fixtures::edge_between(
+    let south = crate::nodes::sim::city_tests::parcel_book::fixtures::edge_between(
         &core,
         (-150.0, -150.0),
         (-50.0, -150.0),
@@ -830,7 +829,7 @@ fn the_no_build_flag_takes_no_land_and_its_road_sides_buildings_go_as_a_lots() {
         "the houses on the flagged side go, and only they"
     );
     assert_eq!(raster_hash(&core), paint, "the flag wrote no line");
-    crate::simulation::parcels::book::fixtures::check(&mut core, "the flag");
+    crate::nodes::sim::city_tests::parcel_book::fixtures::check(&mut core, "the flag");
     check_cuts(&core.parcels);
     for id in &gone {
         assert!(

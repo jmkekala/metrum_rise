@@ -43,7 +43,7 @@ pub(crate) struct SavedParcelOwners {
 
 /// The slots of the free parcel keys, with the log of the slots that changed.
 #[derive(Default)]
-pub(in crate::simulation::economy::demand) struct ParcelOwners {
+pub(crate) struct ParcelOwners {
     // each held key's slot
     slots: BTreeMap<u64, usize>,
     // each slot's key and land use; `None` for a slot let go
@@ -65,7 +65,7 @@ pub(in crate::simulation::economy::demand) struct ParcelOwners {
 
 impl ParcelOwners {
     /// The held slots and the slot count, for the save. `O(S)` for the `S` slots.
-    pub(in crate::simulation::economy::demand) fn saved(&self) -> SavedParcelOwners {
+    pub(crate) fn saved(&self) -> SavedParcelOwners {
         SavedParcelOwners {
             len: self.keys.len(),
             held: (self.keys.iter().enumerate())
@@ -77,7 +77,7 @@ impl ParcelOwners {
     /// The slots a save kept, put back in a fresh table: each held slot its key and land use,
     /// the others let go. The caller checked that every slot lies below `len` and every key is
     /// held once. No block is read until the next sync. `O(S log S)`.
-    pub(in crate::simulation::economy::demand) fn restore(saved: &SavedParcelOwners) -> Self {
+    pub(crate) fn restore(saved: &SavedParcelOwners) -> Self {
         let mut owners = ParcelOwners {
             keys: vec![None; saved.len],
             ..ParcelOwners::default()
@@ -95,7 +95,7 @@ impl ParcelOwners {
 
     /// Holds or lets go of the syncs: held during a load's warm preparation (module
     /// documentation). `O(1)`.
-    pub(in crate::simulation::economy::demand) fn hold(&mut self, held: bool) {
+    pub(crate) fn hold(&mut self, held: bool) {
         self.held = held;
     }
 
@@ -103,7 +103,7 @@ impl ParcelOwners {
     /// let their slots go, new keys take slots, ascending by key; every slot whose key or land
     /// use changed is logged under a new revision. Without a book, or while held, the slots stay
     /// as they are.
-    pub(in crate::simulation::economy::demand) fn sync(&mut self, book: Option<&ParcelBook>) {
+    pub(crate) fn sync(&mut self, book: Option<&ParcelBook>) {
         let Some(book) = book.filter(|_| !self.held) else {
             return;
         };
@@ -209,12 +209,12 @@ impl ParcelOwners {
     }
 
     /// The slot of the free parcel key `key`, if it holds one. `O(log P)`.
-    pub(in crate::simulation::economy::demand) fn slot(&self, key: u64) -> Option<usize> {
+    pub(crate) fn slot(&self, key: u64) -> Option<usize> {
         self.slots.get(&key).copied()
     }
 
     /// The key and land use of slot `slot`, `None` for a slot let go.
-    pub(in crate::simulation::economy::demand) fn key(
+    pub(crate) fn key(
         &self,
         slot: usize,
     ) -> Option<(u64, LandUse)> {
@@ -222,18 +222,18 @@ impl ParcelOwners {
     }
 
     /// How many slots there are, those let go included: the size of the owner block.
-    pub(in crate::simulation::economy::demand) fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.keys.len()
     }
 
     /// The revision of the slots: it advances whenever a slot's key or land use changed.
-    pub(in crate::simulation::economy::demand) fn revision(&self) -> u64 {
+    pub(crate) fn revision(&self) -> u64 {
         self.revision
     }
 
     /// The slots changed after revision `since`, ascending, into `out` (cleared first); false
     /// when the log no longer reaches back so far.
-    pub(in crate::simulation::economy::demand) fn changes_since(
+    pub(crate) fn changes_since(
         &self,
         since: u64,
         out: &mut Vec<usize>,
@@ -243,130 +243,14 @@ impl ParcelOwners {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use crate::simulation::parcels::book::fixtures::{fill, grid_city};
-    use crate::simulation::parcels::frontage::LineValue;
+    
+    
 
     // Every held key's slot, by key.
-    fn slots(owners: &ParcelOwners) -> BTreeMap<u64, usize> {
+    pub(crate) fn slots(owners: &ParcelOwners) -> BTreeMap<u64, usize> {
         owners.slots.clone()
     }
 
-    /// Risk 2 of section 19.11: a free parcel's owner does not depend on any storage order, keeps
-    /// its slot while its key stands, a slot let go is taken again least first, and the log
-    /// names exactly the slots whose key or land use changed.
-    #[test]
-    fn free_parcels_keep_their_owners_and_the_log_names_the_changes() {
-        let mut core = grid_city();
-        let mut owners = ParcelOwners::default();
-        let mut changed = Vec::new();
-        owners.sync(None);
-        owners.sync(Some(&core.parcels));
-        assert_eq!((owners.len(), owners.revision()), (0, 0));
-        // one block painted: its keys take slots 0.. in ascending key order
-        fill(
-            &mut core,
-            LineValue::Land(LandUse::ResidentialLow),
-            -100.0,
-            -100.0,
-        );
-        owners.sync(Some(&core.parcels));
-        let first = slots(&owners);
-        let n = first.len();
-        assert!(n > 0);
-        assert_eq!(owners.revision(), 1);
-        assert!(owners.changes_since(0, &mut changed));
-        assert_eq!(changed, (0..n).collect::<Vec<_>>());
-        let mut by_key: Vec<_> = first.iter().map(|(&k, &s)| (k, s)).collect();
-        by_key.sort_unstable();
-        assert!(
-            by_key.windows(2).all(|w| w[0].1 < w[1].1),
-            "ascending keys, ascending slots"
-        );
-        // nothing changed: nothing logged
-        owners.sync(Some(&core.parcels));
-        assert_eq!(owners.revision(), 1);
-        // a second block: the first's slots stand, the new keys follow them
-        fill(&mut core, LineValue::Land(LandUse::ResidentialLow), 0.0, 0.0);
-        owners.sync(Some(&core.parcels));
-        let second = slots(&owners);
-        for (key, slot) in &first {
-            assert_eq!(second.get(key), Some(slot));
-        }
-        assert!(owners.changes_since(1, &mut changed));
-        assert_eq!(changed, (n..second.len()).collect::<Vec<_>>());
-        // the first block unpainted: its slots are let go and logged, the second's stand
-        fill(&mut core, LineValue::Erase, -100.0, -100.0);
-        owners.sync(Some(&core.parcels));
-        assert!(owners.changes_since(2, &mut changed));
-        assert_eq!(changed, (0..n).collect::<Vec<_>>());
-        for (key, slot) in &second {
-            if first.contains_key(key) {
-                assert_eq!(owners.slot(*key), None);
-                assert_eq!(owners.key(*slot), None);
-            } else {
-                assert_eq!(owners.slot(*key), Some(*slot));
-            }
-        }
-        // painted again for shops: the new keys take the slots let go, least first
-        fill(
-            &mut core,
-            LineValue::Land(LandUse::CommercialLow),
-            -100.0,
-            -100.0,
-        );
-        owners.sync(Some(&core.parcels));
-        let shops: Vec<usize> = (slots(&owners).into_iter())
-            .filter(|(key, _)| !second.contains_key(key))
-            .map(|(_, slot)| slot)
-            .collect();
-        let least = (0..shops.len().min(n)).collect::<Vec<_>>();
-        let mut taken = shops.clone();
-        taken.sort_unstable();
-        assert_eq!(&taken[..least.len()], &least[..]);
-        assert!(owners.len() >= second.len());
-        assert!(shops.iter().all(|&s| {
-            owners
-                .key(s)
-                .is_some_and(|(_, u)| u == LandUse::CommercialLow)
-        }));
-    }
-
-    /// Round S1 (`docs/parcels.md` section 19.6): slots saved and put back give, at their next
-    /// sync, the slots the running table gives at its own, whatever came and went between; a
-    /// held table does not sync.
-    #[test]
-    fn saved_slots_put_back_sync_as_the_running_table() {
-        let mut core = grid_city();
-        let mut owners = ParcelOwners::default();
-        let houses = LineValue::Land(LandUse::ResidentialLow);
-        fill(&mut core, houses, -100.0, -100.0);
-        fill(&mut core, houses, 0.0, 0.0);
-        owners.sync(Some(&core.parcels));
-        // the first block erased: its slots are let go and spare
-        fill(&mut core, LineValue::Erase, -100.0, -100.0);
-        owners.sync(Some(&core.parcels));
-        let saved = owners.saved();
-        assert!(saved.held.len() < saved.len);
-        let mut restored = ParcelOwners::restore(&saved);
-        assert_eq!(restored.saved(), saved);
-        // the book changes before either syncs: one block erased, two painted for shops
-        fill(&mut core, LineValue::Erase, 0.0, 0.0);
-        fill(&mut core, LineValue::Land(LandUse::CommercialLow), 100.0, 100.0);
-        fill(&mut core, LineValue::Land(LandUse::CommercialLow), -100.0, 0.0);
-        restored.hold(true);
-        restored.sync(Some(&core.parcels));
-        assert_eq!(restored.saved(), saved, "held: no sync");
-        restored.hold(false);
-        owners.sync(Some(&core.parcels));
-        restored.sync(Some(&core.parcels));
-        assert_eq!(restored.saved(), owners.saved());
-        assert_eq!(slots(&restored), slots(&owners));
-        // and on from there alike
-        fill(&mut core, houses, 100.0, 100.0);
-        owners.sync(Some(&core.parcels));
-        restored.sync(Some(&core.parcels));
-        assert_eq!(restored.saved(), owners.saved());
-    }
 }

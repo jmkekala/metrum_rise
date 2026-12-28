@@ -14,11 +14,11 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// One asset folder and its editor document.
-pub(super) struct Asset {
+pub(crate) struct Asset {
     /// The asset folder (`<pack>/assets/<asset_id>`).
     pub(super) dir: PathBuf,
     /// The editor document: `params`, `sources`, `colour_sources`.
-    pub(super) state: Value,
+    pub(crate) state: Value,
     /// Six floats per mesh part: its first LOD's imported bounds (zeros when unreadable).
     pub(super) part_bounds: Vec<f32>,
     /// Models whose bounds could not be read.
@@ -29,7 +29,7 @@ pub(super) struct Asset {
 
 impl Asset {
     /// Opens the asset folder `dir` (holding `asset.toml`, two levels under its pack).
-    pub(super) fn open(dir: &Path) -> Result<Self, String> {
+    pub(crate) fn open(dir: &Path) -> Result<Self, String> {
         let file = dir.join("asset.toml");
         let text = std::fs::read_to_string(&file)
             .map_err(|e| format!("{}: {e}", file.display()))?;

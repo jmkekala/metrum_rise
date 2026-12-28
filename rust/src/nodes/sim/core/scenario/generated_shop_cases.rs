@@ -12,7 +12,7 @@ use super::parcel_fixtures::{hour_hash, run_hours};
 use super::parcel_save_fixtures::{continue_alike, saved_and_loaded};
 use super::*;
 use crate::nodes::sim::core::frame::EconomyObserver;
-use crate::simulation::buildings::allocator::placement::parcel_slot::plot_fixtures::check_generated_plot;
+use crate::nodes::sim::city_tests::parcel_slot::plot_fixtures::check_generated_plot;
 use crate::simulation::economy::logistics::{Shipment, ShipmentEndpoint};
 use crate::simulation::parcels::land_use::LandUse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -211,7 +211,7 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
 #[test]
 fn the_painted_towns_docked_shops_keep_their_gates_out_of_junction_mouths() {
     let town = GrowthScenario::starter_town();
-    let tally = crate::simulation::buildings::allocator::placement::parcel_slot::shop_fixtures::junction_tally(&town.core);
+    let tally = crate::nodes::sim::city_tests::parcel_slot::shop_fixtures::junction_tally(&town.core);
     eprintln!("P13E2 junction (asset, poses, refused at the junction, placed): town {tally:?}");
     assert!(tally.iter().all(|&(_, poses, _, _)| poses > 0));
 }

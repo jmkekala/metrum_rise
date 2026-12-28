@@ -11,7 +11,6 @@ use crate::simulation::network::roadbed::{
     ArmKey, BandKind, EdgeEnd, MouthFrame, NodeWalkways, RoadVec2, RoadbedSystem,
 };
 use godot::prelude::*;
-use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 

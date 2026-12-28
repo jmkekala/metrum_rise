@@ -229,7 +229,7 @@ fn pose_on_lot(
 /// (its exact early test `O(f n)`; past it one rectangle fit, and per end one clip and three
 /// fits) and one or two poses; no allocation beyond the scratches' growth.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn landing_pose(
+pub(crate) fn landing_pose(
     need: &ParcelNeed<'_>,
     plot: &Plot<'_>,
     ends: Option<&GroupEnds>,

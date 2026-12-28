@@ -43,16 +43,16 @@ mod corner;
 mod curb;
 mod holes;
 mod keys;
-mod large;
-mod loops;
+pub(crate) mod large;
+pub(crate) mod loops;
 mod open_curb;
 pub(crate) mod overlay;
 #[cfg(test)]
 mod overlay_tests;
-mod reach;
+pub(crate) mod reach;
 mod store;
 #[cfg(test)]
-pub(super) mod tests;
+pub(crate) mod tests;
 mod zoned;
 
 use super::types::{BlockError, BlockInput, Point};
@@ -70,7 +70,7 @@ pub(crate) use large::{holes_dropped, read_every_hole};
 pub(super) use large::needles_dropped;
 pub(super) use reach::TAKE_OUT_SEAM_MM;
 #[cfg(test)]
-pub(super) use reach::OVERLAY_SHIFT_BOUND_UM;
+pub(crate) use reach::OVERLAY_SHIFT_BOUND_UM;
 pub use open_curb::{OpenSide, OpenStreet};
 pub use store::{BlockStore, StoreCounters};
 pub use zoned::{

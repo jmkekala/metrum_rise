@@ -5,7 +5,6 @@
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::parcels::blocks::{RoadBlock, blocks_from_roads};
 use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
-use rayon::prelude::*;
 use std::path::Path;
 
 // The benchmark city's blocks (`PARCEL_BLOCKS_CITY`) from nothing, as the block store's

@@ -54,7 +54,7 @@ pub(super) fn street_with_parcel_houses() -> (SimCore, Vec<usize>) {
 // buildings, agents, households, sites, entrances and the book's built parcels, taken land and
 // free parcels), the built parcels' records, the graph's edges and the undo history.
 pub(super) fn parcel_land_state(core: &mut SimCore) -> Vec<String> {
-    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::left_behind;
+    use crate::nodes::sim::city_tests::parcel_slot::fixtures::left_behind;
     let whole = format!("{:?}", left_behind(core));
     let built: Vec<_> = (core.parcels.built().iter())
         .map(|(id, record)| (id, record.clone()))
@@ -121,7 +121,7 @@ pub(super) fn assert_references_consistent_on_parcels(core: &mut SimCore, what: 
             );
         }
     }
-    crate::simulation::parcels::book::fixtures::check(core, what);
+    crate::nodes::sim::city_tests::parcel_book::fixtures::check(core, what);
     assert_homes_consistent(core);
 }
 

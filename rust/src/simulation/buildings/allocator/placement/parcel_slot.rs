@@ -56,51 +56,16 @@ use crate::simulation::parcels::types::ParcelKind;
 use crate::simulation::terrain::TerrainSystem;
 use godot::prelude::Vector2;
 
-#[cfg(test)]
-mod doors_tests;
-mod growth;
+pub(crate) mod growth;
 pub(crate) use growth::KeptBlockScans;
-#[cfg(test)]
-mod growth_fixtures;
-#[cfg(test)]
-mod growth_tests;
-#[cfg(test)]
-mod industry_tests;
-#[cfg(test)]
-mod kept_tests;
-#[cfg(test)]
-mod lot_tests;
-#[cfg(test)]
-mod lot_open_tests;
-#[cfg(test)]
-mod group_lot_tests;
-#[cfg(test)]
-mod joined_lot_tests;
-#[cfg(test)]
-mod least_land_tests;
-#[cfg(test)]
-mod next_plot_tests;
 #[cfg(test)]
 pub(crate) mod plot_fixtures;
 #[cfg(test)]
-pub(crate) mod plot_tests;
-#[cfg(test)]
 pub(crate) mod row_fixtures;
-#[cfg(test)]
-pub(crate) mod row_tests;
 #[cfg(test)]
 pub(crate) mod shop_fixtures;
 #[cfg(test)]
-pub(crate) mod shop_tests;
-#[cfg(test)]
 pub(crate) mod fixtures;
-#[cfg(test)]
-pub(crate) mod tests;
-#[cfg(test)]
-mod turn_fixtures;
-#[cfg(test)]
-mod turn_tests;
-
 pub(crate) use growth::{cut_to_lot, free_land_available, free_land_plot, joined_request, lot_on_node};
 #[cfg(test)]
 pub(crate) use growth::ScanCounts;
@@ -131,11 +96,11 @@ pub(crate) enum ParcelSlotRejection {
 
 /// A resolved placement on a free plot: what [`BuildingAllocator::place_on_parcel`] writes.
 pub(crate) struct ParcelSlot {
-    placement: ResolvedPlacement,
+    pub(crate) placement: ResolvedPlacement,
     // the plot's free key: the applicant seed
-    key: u64,
-    record: BuiltRecord,
-    saved: SavedSite,
+    pub(crate) key: u64,
+    pub(crate) record: BuiltRecord,
+    pub(crate) saved: SavedSite,
 }
 
 impl ParcelSlot {
@@ -211,7 +176,7 @@ impl BuildingAllocator {
     // `resolve_parcel_slot`, with what `force` forces of a house's plot (the tests that prove
     // every side and form of a house, `plot_tests.rs`): its forms' poses on the same rectangle,
     // the attachment unchanged.
-    fn resolve_parcel_slot_on(
+    pub(crate) fn resolve_parcel_slot_on(
         &self,
         asset_id: &str,
         plot: &PlotToBuild,
@@ -501,7 +466,7 @@ impl ParcelNeed<'_> {
     // What makes two needs place alike on one plot (the scan's distinct needs): an authored
     // need, or a generated plot's key (`PlotsKey`: the rectangle, the choice and the pose follow
     // from it alone).
-    pub(super) fn key(&self) -> NeedKey {
+    pub(crate) fn key(&self) -> NeedKey {
         match self {
             ParcelNeed::Authored(need) => NeedKey::Authored(*need),
             ParcelNeed::Generated(plots) => NeedKey::Generated(plots.key()),
@@ -511,7 +476,7 @@ impl ParcelNeed<'_> {
 
 // See `ParcelNeed::key`.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum NeedKey {
+pub(crate) enum NeedKey {
     Authored(PlotNeed),
     Generated(PlotsKey),
 }
@@ -540,13 +505,13 @@ pub(crate) fn parcel_need(entry: &AssetEntry, land_use: LandUse) -> Option<Parce
 // choice with what its ladder climbs from: a house's street's line and its depth's top step
 // (21.18), a shop's or a factory's depth's room (round P13t).
 #[derive(Clone, Copy)]
-pub(super) struct ParcelPose {
+pub(crate) struct ParcelPose {
     pub(super) placed: PlacedSite,
-    pub(super) choice: Option<PlotChoice>,
-    pub(super) center: Vector2,
-    pub(super) facing: Vector2,
-    pub(super) edge_idx: usize,
-    pub(super) side: i8,
+    pub(crate) choice: Option<PlotChoice>,
+    pub(crate) center: Vector2,
+    pub(crate) facing: Vector2,
+    pub(crate) edge_idx: usize,
+    pub(crate) side: i8,
     pub(super) frontage_t: f32,
     line: u8,
     top: u8,
@@ -554,7 +519,7 @@ pub(super) struct ParcelPose {
     // whether the other drive side's first rung (`AssetPlots::other_side` of the first rung) fails
     // the street-end guard on this plot (`street_end_off`, as the first rung's is tested in
     // `parcel_pose`): `climb`'s step 2 reads it, having no plot (`PARCEL-47`)
-    other_off: bool,
+    pub(crate) other_off: bool,
 }
 
 impl ParcelPose {
@@ -582,10 +547,10 @@ impl ParcelPose {
 // ladder (a shop's or a factory's: its walk the gate, round P13t; a row's: its run's step at its
 // end, round P13r2).
 #[derive(Clone, Copy, Default)]
-pub(super) struct Forced {
-    pub(super) side: Option<DriveSide>,
-    pub(super) line: Option<u8>,
-    pub(super) only: Option<(Walk, u8)>,
+pub(crate) struct Forced {
+    pub(crate) side: Option<DriveSide>,
+    pub(crate) line: Option<u8>,
+    pub(crate) only: Option<(Walk, u8)>,
 }
 
 impl Forced {
@@ -739,7 +704,7 @@ fn climb_side<T>(
 }
 
 // A plot to build as `place_site` reads it.
-fn plot_of(plot: &PlotToBuild) -> Plot<'_> {
+pub(crate) fn plot_of(plot: &PlotToBuild) -> Plot<'_> {
     Plot {
         origin: plot.origin,
         polygon: &plot.polygon,
@@ -757,7 +722,7 @@ fn plot_of(plot: &PlotToBuild) -> Plot<'_> {
 // generated plot the street-end guard on its first rung at each place offered (after a refusal
 // only) and, for a house with a front door or a row house, on the other side's (`O(v n)` each for
 // the site's setback vertices and the plot's edges); no allocation beyond `scratch`'s.
-pub(super) fn parcel_pose(
+pub(crate) fn parcel_pose(
     need: &ParcelNeed<'_>,
     plot: &Plot<'_>,
     (key, generation): (u64, u32),
@@ -813,7 +778,7 @@ pub(super) fn parcel_pose(
 // none, `None` when `R` fits nowhere. The fit's searches at most once, `plot_on`'s making and one
 // guard (`O(v n)`) per place offered, a second place only after a refusal, and one more guard for
 // the other side; no allocation beyond `scratch`'s.
-fn generated_on(
+pub(crate) fn generated_on(
     plots: &AssetPlots,
     plot: &Plot<'_>,
     streets: &crate::simulation::parcels::types::BlockInput,

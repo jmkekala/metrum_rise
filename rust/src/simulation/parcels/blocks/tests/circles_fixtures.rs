@@ -5,9 +5,7 @@
 use crate::simulation::network::roadbed::fixtures::finalize;
 use crate::simulation::parcels::blocks::{RoadBlock, lattice};
 use crate::simulation::parcels::blocks::store::BlockStore;
-use crate::simulation::parcels::blocks::tests::{
-    Layout, compiled, world, world_outline,
-};
+use crate::simulation::parcels::blocks::tests::{Layout, compiled, world, world_outline};
 use crate::simulation::parcels::blocks::zoned::ZonedBlocks;
 use crate::simulation::parcels::check::check_parcels;
 use crate::simulation::parcels::frontage::{
@@ -15,7 +13,6 @@ use crate::simulation::parcels::frontage::{
 };
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::types::{Block, EdgeKind, Parcel, ParcelKind, Point, StreetSide};
-use rayon::prelude::*;
 
 /// A circle's diameter in metres, and whether its road is gravel.
 pub(super) const CASES: [(f32, bool); 6] = [

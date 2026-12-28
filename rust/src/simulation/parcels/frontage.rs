@@ -14,12 +14,12 @@
 //! - [`cut_block`]: the cut of a block by its zoning;
 //! - [`unparcelled`]: the land of a zoned block in no parcel, and why (a reader for the tools).
 
-mod cut;
+pub(crate) mod cut;
 mod leftover;
-mod lines;
-mod matching;
+pub(crate) mod lines;
+pub(crate) mod matching;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use cut::{Cut, CutPart, CutRecord, FrontageCut, NoParcels, cut_block};
 pub use leftover::{Fronts, Leftover, Unparcelled, unparcelled};

@@ -3,9 +3,7 @@
 //! Helpers of `ramp_edits` that other test modules use too.
 
 use crate::nodes::sim::core::SimCore;
-use crate::nodes::sim::core::tests::building_site_terrain::ramps_fixtures::{
-    at_s, frame_rulings,
-};
+use crate::nodes::sim::core::tests::building_site_terrain::ramps_fixtures::{at_s, frame_rulings};
 use godot::prelude::Vector2;
 
 const GL0_M: f64 = 0.5;

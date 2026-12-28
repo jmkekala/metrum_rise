@@ -2,8 +2,8 @@
 
 //! Placement-mode discovery and shared roadside building-site preparation and installation.
 
-mod feasibility;
-mod lot_verdicts;
+pub(crate) mod feasibility;
+pub(crate) mod lot_verdicts;
 pub(crate) mod parcel_slot;
 pub(crate) use parcel_slot::{
     KeptBlockScans, ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot,
@@ -1836,7 +1836,7 @@ impl BuildingAllocator {
         )
     }
 
-    fn place_building_instance(
+    pub(crate) fn place_building_instance(
         &mut self,
         placement: ResolvedPlacement,
         applicant_seed: Option<u64>,
@@ -2330,9 +2330,9 @@ struct AssetPlacementParams {
     retired_corner_side: bool,
 }
 
-struct SpawnAssetCandidate {
+pub(crate) struct SpawnAssetCandidate {
     family_key: String,
-    qualified_id: String,
+    pub(crate) qualified_id: String,
     params: AssetPlacementParams,
     // Economy profile runtime id; 0 without one.
     economy_profile: u16,
@@ -2343,7 +2343,7 @@ struct SpawnAssetCandidate {
 
 /// Prepared placement parameters shared by all candidate lots of one zoning profile.
 pub(crate) struct SpawnProfileAssetCandidates {
-    candidates: Vec<SpawnAssetCandidate>,
+    pub(crate) candidates: Vec<SpawnAssetCandidate>,
 }
 
 impl SpawnProfileAssetCandidates {
@@ -2355,7 +2355,7 @@ impl SpawnProfileAssetCandidates {
     }
 }
 
-struct ResolvedPlacement {
+pub(crate) struct ResolvedPlacement {
     replaced_building: Option<usize>,
     // Redevelopment generation of the claimed parcel, carried so the placed building and the
     // asset selection that chose it agree on one value.
@@ -2364,7 +2364,7 @@ struct ResolvedPlacement {
     zone_profile_runtime_id: u16,
     zone_type: ZoneType,
     initial_level: u8,
-    parcel_id: LandId,
+    pub(crate) parcel_id: LandId,
     edge_idx: usize,
     side: i8,
     cell_x: usize,
@@ -2380,7 +2380,7 @@ struct ResolvedPlacement {
     // See `Building::front_gap_m`; measured with the site support, before commit.
     front_gap_m: [f32; 3],
     // See `Building::plot_choice`: a building on a generated plot.
-    plot_choice: Option<crate::simulation::parcels::plot::PlotChoice>,
+    pub(crate) plot_choice: Option<crate::simulation::parcels::plot::PlotChoice>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -2483,7 +2483,7 @@ fn sort_demand_spawn_candidates(
 // commercial priority, the store rank, an ordinary asset after one declaring a retired corner side
 // (`AssetEntry::retired_corner_side`), then the stable hashes of the land, its generation and the
 // asset's family and id. `O(1)`, no allocation.
-fn spawn_selection_key(
+pub(crate) fn spawn_selection_key(
     priority: usize,
     candidate: &SpawnAssetCandidate,
     profile: u16,

@@ -6,7 +6,6 @@ use crate::nodes::sim::core::populated_city::PopulatedCity;
 use crate::nodes::sim::core::populated_city::frame_budget::preemption::RunQueueWaits;
 use crate::nodes::sim::core::populated_city::frame_budget_fixtures::PREEMPTED_WAIT_MS;
 use crate::simulation::pathing::cch::CchGraph;
-use rayon::prelude::*;
 use std::hint::black_box;
 use std::io::Write;
 use std::time::Instant;

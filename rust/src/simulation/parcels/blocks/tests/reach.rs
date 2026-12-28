@@ -10,18 +10,16 @@ use super::super::super::hash::block_hash;
 use super::super::super::slab_check;
 use super::super::super::split_block;
 use super::super::super::types::{
-    BlockInput, BuiltParcel, Parcel, Profile, StreetSide,
+    Parcel, Profile,
 };
 use super::super::lattice;
-use crate::simulation::parcels::fixtures::RECORDED_INDUSTRY;
 use super::super::reach::{ReachCounters, roots_of, split_input, split_road_block};
 use super::holes_fixtures::{FOUR_STREETS_ROADS, assert_order_free, layout_of, square_block};
 use super::split_fixtures::{BOX_PROFILES, split_layouts};
 use super::*;
 use std::borrow::Cow;
-use super::reach_fixtures::{
-    THIN, best_us, check_roots, deepest, depth_of, game_block_sets, record_reach,
-};
+use super::reach_fixtures::{THIN, best_us, check_roots, deepest, depth_of, record_reach};
+use super::reach_fixtures::built;
 
 // The one closed block of a layout.
 fn the_closed_block(blocks: &RoadBlocks) -> RoadBlock {
@@ -362,14 +360,6 @@ fn the_roots_do_not_depend_on_the_order_of_work() {
     }
 }
 
-// A built parcel as a rectangle of world metres, in the block's frame.
-fn built(block: &RoadBlock, x0: f64, z0: f64, x1: f64, z1: f64) -> BuiltParcel {
-    let at = |x: f64, z: f64| [lattice(x) - block.origin[0], lattice(z) - block.origin[1]];
-    BuiltParcel {
-        polygon: vec![at(x0, z0), at(x1, z0), at(x1, z1), at(x0, z1)],
-    }
-}
-
 // Section 9 with the reach rule: a built parcel that reaches past the reach is in its root
 // whole, one in the core with no street is in no root, and one within the reach changes no
 // root's outline.
@@ -516,127 +506,3 @@ fn the_reach_rule_on_the_deep_blocks_timed() {
 // their roots' vertices moved; and every parcel against the block's own outline by the exact
 // inside test.
 // ---------------------------------------------------------------------------------------------
-
-/// A block of the split as a closed block of the block maker at the origin: the test blocks.
-fn closed_at_origin(block: &Block) -> RoadBlock {
-    RoadBlock {
-        land: BlockLand::Closed,
-        origin: [0, 0],
-        input: input_of(block),
-    }
-}
-
-/// The input a normalised block was made from, in its normal form.
-fn input_of(block: &Block) -> BlockInput {
-    BlockInput {
-        corners: Vec::new(),
-        key: block.key(),
-        outline: block.outline().to_vec(),
-        edge_kind: block.edge_kinds().to_vec(),
-        edge_side: block.edge_sides().to_vec(),
-        sides: (block.sides().iter())
-            .map(|s| StreetSide {
-                start_key: s.start_key,
-                end_key: s.end_key,
-                dead_end: s.dead_end,
-                rim: s.rim,
-            })
-            .collect(),
-        built: block.built().to_vec(),
-    }
-}
-
-#[test]
-#[ignore = "a record: PARCEL_REACH_RECORD names the file written, PARCEL_REACH_BEFORE one to compare"]
-fn the_reach_rules_products_recorded() {
-    use std::fmt::Write as _;
-    let mut sets: Vec<(String, Vec<RoadBlock>)> = vec![(
-        "test blocks".to_string(),
-        (crate::simulation::parcels::fixtures::test_blocks().iter())
-            .filter_map(|tb| tb.block().ok())
-            .map(|b| closed_at_origin(&b))
-            .collect(),
-    )];
-    sets.extend(game_block_sets().into_iter().map(|(n, b)| (n, b.blocks)));
-    let mut text = String::new();
-    for (set, blocks) in &sets {
-        let (mut parcels, mut outside) = ([0usize; 3], [0usize; 3]);
-        for (index, block) in blocks.iter().enumerate() {
-            let land = block.input.outline.clone();
-            let roots = match split_input(block, &RECORDED_INDUSTRY) {
-                Cow::Owned(roots) => roots,
-                Cow::Borrowed(_) => Vec::new(),
-            };
-            let mut vertices = String::new();
-            for root in &roots {
-                for p in &root.input.outline {
-                    let _ = write!(vertices, "{},{};", p[0], p[1]);
-                }
-                vertices.push('|');
-            }
-            for (k, (name, profile)) in BOX_PROFILES.iter().enumerate() {
-                let cut = split_road_block(block, profile);
-                parcels[k] += cut.len();
-                for p in cut.iter().filter(|p| !inside_land(&land, &p.polygon)) {
-                    outside[k] += 1;
-                    eprintln!(
-                        "F1_REACH_OUTSIDE {set} block {index} {name}: {:.1} mm2 outside, parcel {:?}, roots {vertices}, land {land:?}",
-                        slab_check::area_outside(&land, &p.polygon),
-                        p.polygon
-                    );
-                }
-                let _ = writeln!(
-                    text,
-                    "{set}\t{index}\t{name}\t{:016x}\t{:016x}\t{}\t{vertices}",
-                    block.input.key,
-                    block_hash(&cut),
-                    cut.len()
-                );
-            }
-        }
-        eprintln!("F1_REACH {set}: parcels {parcels:?}, outside the block's land {outside:?}");
-    }
-    if let Ok(path) = std::env::var("PARCEL_REACH_RECORD") {
-        std::fs::write(&path, &text).expect("the record written");
-    }
-    let Ok(path) = std::env::var("PARCEL_REACH_BEFORE") else {
-        return;
-    };
-    let before = std::fs::read_to_string(&path).expect("the record before");
-    let (mut same, mut moved) = (0, 0);
-    for (old, new) in before.lines().zip(text.lines()) {
-        let (o, n): (Vec<&str>, Vec<&str>) = (old.split('\t').collect(), new.split('\t').collect());
-        assert_eq!(o[..4], n[..4], "the same blocks in the same order");
-        if o[4] == n[4] {
-            same += 1;
-            continue;
-        }
-        moved += 1;
-        let points = |s: &str| -> Vec<Vec<Point>> {
-            (s.split('|').filter(|r| !r.is_empty()))
-                .map(|r| {
-                    (r.split(';').filter(|p| !p.is_empty()))
-                        .map(|p| {
-                            let (x, y) = p.split_once(',').unwrap();
-                            [x.parse().unwrap(), y.parse().unwrap()]
-                        })
-                        .collect()
-                })
-                .collect()
-        };
-        let (a, b) = (points(o[6]), points(n[6]));
-        let shift = if a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| x.len() == y.len()) {
-            let d = (a.iter().flatten().zip(b.iter().flatten()))
-                .map(|(p, q)| (((p[0] - q[0]).pow(2) + (p[1] - q[1]).pow(2)) as f64).sqrt())
-                .fold(0.0f64, f64::max);
-            format!("greatest root vertex shift {d:.2} mm")
-        } else {
-            "the roots' vertex counts differ".to_string()
-        };
-        eprintln!(
-            "F1_REACH_MOVED {} block {} {} key {}: parcels {} -> {}, {shift}",
-            n[0], n[1], n[2], n[3], o[5], n[5]
-        );
-    }
-    eprintln!("F1_REACH_COMPARED same {same}, moved {moved}");
-}

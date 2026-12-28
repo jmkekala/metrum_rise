@@ -15,8 +15,8 @@ use super::*;
 use crate::simulation::economy::city_books::CityTreasury;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::parcels::book::BuiltRecord;
-use crate::simulation::parcels::book::open_fixtures::open_town;
-use crate::simulation::parcels::book::fixtures::{check, commit, zone};
+use crate::nodes::sim::city_tests::parcel_book::open_fixtures::open_town;
+use crate::nodes::sim::city_tests::parcel_book::fixtures::{check, commit, zone};
 use crate::simulation::parcels::land_use::LandUse;
 use super::open_fixtures::{HOUSES, background_town};
 
@@ -333,7 +333,7 @@ fn closed_beside_open(n: usize) -> SimCore {
         commit(&mut core, (2000.0, z), (2200.0, z));
         assert!(zone(&mut core, HOUSES, (2020.0, z + 8.0), (2180.0, z + 8.0)), "{k}");
     }
-    crate::simulation::parcels::book::open_fixtures::zone_over_the_bound(&mut core, HOUSES);
+    crate::nodes::sim::city_tests::parcel_book::open_fixtures::zone_over_the_bound(&mut core, HOUSES);
     assert!(zone(&mut core, SHOPS, (-180.0, NORTH as f32), (-20.0, NORTH as f32)));
     core.adopt_book_and_seal_take();
     core

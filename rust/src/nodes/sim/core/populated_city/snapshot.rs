@@ -6,7 +6,6 @@
 use super::stock::city_stock;
 use crate::simulation::save::schema::SAVE_VERSION;
 use rusqlite::Connection;
-use sha2::Digest;
 use std::fs;
 use std::path::Path;
 use super::snapshot_fixtures::{

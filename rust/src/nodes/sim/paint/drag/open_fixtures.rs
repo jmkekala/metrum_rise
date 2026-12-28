@@ -2,10 +2,10 @@
 
 //! Helpers of `open_tests` that other test modules use too.
 
+use crate::nodes::sim::city_tests::parcel_book::fixtures::{commit, zone};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::economy::city_books::CityTreasury;
-use crate::simulation::parcels::book::fixtures::{commit, zone};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
 

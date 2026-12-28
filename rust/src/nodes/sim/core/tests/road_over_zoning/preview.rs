@@ -161,9 +161,8 @@ fn the_preview_refuses_plotted_land_as_the_commit_does() {
 #[ignore = "writes the Godot road demolition test's fixture"]
 fn record_road_demolition_fixture() {
     use crate::nodes::sim::core::tests::parking_fixtures::register_lot;
-    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{
-        HOUSE, painted_town, place_at,
-    };
+    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::HOUSE;
+    use crate::nodes::sim::city_tests::parcel_slot::fixtures::{painted_town, place_at};
     let path = std::env::var("METRUM_ROAD_DEMOLITION_FIXTURE")
         .expect("METRUM_ROAD_DEMOLITION_FIXTURE: path of the fixture save to write");
     let mut core = painted_town();

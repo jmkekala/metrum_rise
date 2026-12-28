@@ -120,7 +120,7 @@ fn a_drag_goes_round_a_road_end_on_large_land() {
 /// edges takes (`round_from`'s start), hashed over every run's edges and places.
 #[test]
 fn a_ring_with_no_road_end_keeps_its_run_from_every_edge() {
-    let core = crate::simulation::parcels::book::fixtures::grid_city();
+    let core = crate::nodes::sim::city_tests::parcel_book::fixtures::grid_city();
     let world = *core.parcels.world();
     let store = core.parcels.store();
     let reach = crate::simulation::parcels::blocks::APRON_DEPTH_MM;
@@ -295,7 +295,7 @@ fn a_drag_along_one_side_of_a_lone_street_zones_that_side() {
 /// middles of the three other sides (round the corners): 180 presses, 3,060 stretches.
 #[test]
 fn a_town_with_no_road_end_keeps_its_runs_stretches_and_block_lines() {
-    let mut core = crate::simulation::parcels::book::fixtures::grid_city();
+    let mut core = crate::nodes::sim::city_tests::parcel_book::fixtures::grid_city();
     let world = *core.parcels.world();
     // FNV-1a over the values
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;

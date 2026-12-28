@@ -14,7 +14,7 @@ fn passes(core: &SimCore) -> u64 {
 }
 
 fn south_street(core: &SimCore) -> usize {
-    crate::simulation::parcels::book::fixtures::edge_between(core, (-150.0, -150.0), (-50.0, -150.0))
+    crate::nodes::sim::city_tests::parcel_book::fixtures::edge_between(core, (-150.0, -150.0), (-50.0, -150.0))
 }
 
 fn node_near(core: &SimCore, (x, z): (f32, f32)) -> u32 {
@@ -181,7 +181,7 @@ fn road_edits_repair_entrances_on_candidates_without_a_whole_pass() {
     });
 
     let east = |core: &SimCore| {
-        crate::simulation::parcels::book::fixtures::edge_between(core, (-50.0, -150.0), (-50.0, -50.0))
+        crate::nodes::sim::city_tests::parcel_book::fixtures::edge_between(core, (-50.0, -150.0), (-50.0, -50.0))
     };
     kind(core, "lane connection set", |core| {
         let (node, south, east) = (
@@ -216,7 +216,7 @@ fn road_edits_repair_entrances_on_candidates_without_a_whole_pass() {
         commit(core, &side).is_empty()
     });
     kind(core, "road bulldoze", |core| {
-        let side = crate::simulation::parcels::book::fixtures::edge_between(
+        let side = crate::nodes::sim::city_tests::parcel_book::fixtures::edge_between(
             core,
             (-100.0, -200.0),
             (-100.0, -150.0),
@@ -226,7 +226,7 @@ fn road_edits_repair_entrances_on_candidates_without_a_whole_pass() {
     // a bridge on the side street, which no building fronts (a bridge over houses would leave
     // them on a road that takes none, whatever the repair), its junction laid out again
     kind(core, "class change", |core| {
-        let side = crate::simulation::parcels::book::fixtures::edge_between(
+        let side = crate::nodes::sim::city_tests::parcel_book::fixtures::edge_between(
             core,
             (-100.0, -200.0),
             (-100.0, -150.0),

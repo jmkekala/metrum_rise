@@ -57,7 +57,7 @@ mod service_fleet;
 pub(crate) mod gridlock;
 mod handles;
 pub mod network;
-mod parcels;
+pub(crate) mod parcels;
 pub(crate) mod refusal;
 mod scheduler;
 pub mod schema;

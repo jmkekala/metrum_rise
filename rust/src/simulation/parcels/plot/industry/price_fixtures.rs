@@ -4,7 +4,6 @@
 
 use crate::assets::asset::PlotNeed;
 use crate::simulation::parcels::plot::industry::{IndustryInputs, IndustryLayout};
-use rayon::prelude::*;
 
 /// A factory of the pack as the record reads it.
 pub(super) struct PackFactory {

@@ -3,9 +3,7 @@
 //! Helpers of `drive_through` that other test modules use too.
 
 use crate::simulation::buildings::allocator::{BuildingAllocator, FreightGate};
-use crate::simulation::economy::agents::tests::freight_yards::{
-    GATE_OFFSET, Yard,
-};
+use crate::simulation::economy::agents::tests::freight_yards::{GATE_OFFSET, Yard};
 use crate::simulation::parking::{Bay, DockRoute, DockWay};
 use godot::prelude::Vector2;
 

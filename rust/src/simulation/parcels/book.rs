@@ -51,15 +51,13 @@
 //! spawning and adopting move the contents, `O(1)`. With no edit nothing is called: an idle
 //! frame costs the book nothing.
 
-mod built;
+pub(crate) mod built;
 pub mod free;
-mod lines;
+pub(crate) mod lines;
 pub mod open;
 mod trim;
 #[cfg(test)]
 pub(crate) mod open_fixtures;
-#[cfg(test)]
-pub(crate) mod open_tests;
 #[cfg(test)]
 mod kept_land_tests;
 #[cfg(test)]
@@ -169,13 +167,13 @@ pub struct BookAdoption {
 
 // What the book owns and a road commit's job takes while it runs.
 #[cfg_attr(test, derive(Clone))]
-struct Contents {
-    store: BlockStore,
-    lines: FrontageLines,
-    built: BuiltParcels,
-    free: FreeParcels,
+pub(crate) struct Contents {
+    pub(crate) store: BlockStore,
+    pub(crate) lines: FrontageLines,
+    pub(crate) built: BuiltParcels,
+    pub(crate) free: FreeParcels,
     // the zoned blocks of open land (section 20.32), kept by the window rule round every edit
-    open: OpenBlocks,
+    pub(crate) open: OpenBlocks,
     // Whether the open blocks wait to be made from nothing: from the book's making or a load's
     // lines until the first edit that is not taken land (or `cut_loaded`, or the telling of
     // every building's land). Taken land told before then is read by that one window, so a
@@ -190,7 +188,7 @@ struct Contents {
 
 impl Contents {
     // The land the book cuts: the store's closed blocks and the open blocks.
-    fn land(&self) -> Land<'_> {
+    pub(crate) fn land(&self) -> Land<'_> {
         Land::new(&self.store, &self.open)
     }
 
@@ -1561,7 +1559,7 @@ impl ParcelBook {
         }
     }
 
-    fn contents(&self) -> &Contents {
+    pub(crate) fn contents(&self) -> &Contents {
         self.contents
             .as_ref()
             .expect("the book is read after its job is adopted (adopt_book_and_seal_take)")
@@ -1583,7 +1581,7 @@ fn step_boxes(step: &LineStep) -> Vec<[i64; 4]> {
 }
 
 // A polygon's bounding box, `[least x, least y, greatest x, greatest y]`. `O(v)`.
-fn polygon_box(polygon: &[Point]) -> [i64; 4] {
+pub(crate) fn polygon_box(polygon: &[Point]) -> [i64; 4] {
     let mut b = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
     for p in polygon {
         b = [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])];

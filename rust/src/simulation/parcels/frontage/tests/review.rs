@@ -10,7 +10,7 @@
 
 use super::*;
 use crate::simulation::parcels::blocks::overlay::difference;
-use crate::simulation::parcels::blocks::{APRON_DEPTH_MM, claim_shapes};
+use crate::simulation::parcels::blocks::APRON_DEPTH_MM;
 use crate::simulation::parcels::book::free_parcel_key;
 use crate::simulation::parcels::check::frontage_flags;
 use crate::simulation::parcels::geom::{cross, dot, len2, round_len, sub, twice_area};
@@ -18,6 +18,7 @@ use crate::simulation::parcels::types::SplitMethod;
 use super::review_fixtures::{
     Measures, TownBlock, has_spike, measure, slanted_side_edge, town, town_cut, twice_area_behind,
 };
+use super::review_fixtures::{at, leaf_of, m};
 
 /// The fixture cut again gives the save's free parcels, key for key: the reproduction every
 /// oddity below stands on.
@@ -49,15 +50,6 @@ pub(super) fn numbered(n: usize) -> (TownBlock, FrontageCut, usize) {
         first += count;
     }
     panic!("no parcel {n}")
-}
-
-// World metres of a block point, for the probes' lines.
-fn m(block: &RoadBlock, p: Point) -> String {
-    format!(
-        "({:.1}, {:.1})",
-        (p[0] + block.origin[0]) as f64 / 1000.0,
-        (p[1] + block.origin[1]) as f64 / 1000.0
-    )
 }
 
 fn ms(block: &RoadBlock, ps: &[Point]) -> String {
@@ -295,20 +287,6 @@ pub(super) enum Replay {
     LongestEdge,
 }
 
-/// The box split's leaf that became free parcel `index` of `cut`: its part, the node's key.
-pub(super) fn leaf_of(cut: &FrontageCut, index: usize) -> (&CutPart, u64) {
-    let part = cut
-        .parts
-        .iter()
-        .rev()
-        .find(|p| p.first as usize <= index)
-        .unwrap();
-    let tree = part.tree.as_ref().unwrap();
-    let local = (index - part.first as usize) as u32;
-    let node = tree.tree.iter().find(|n| n.parcel == Some(local)).unwrap();
-    (part, node.key)
-}
-
 /// Rows 4, 5, 6, 9 and 10 of the review: why the box split cut the named industrial parcels
 /// no further (parcels 1, 7, 15, 20, 52, 55, 58 of the player's drawing), each candidate cut
 /// replayed; and the tree's path to each.
@@ -391,249 +369,6 @@ fn why_the_box_split_stopped() {
     }
 }
 
-// Twice the area of `polygon` farther than `depth` from every street edge and curb return of
-// the outline `outline` with the kinds `kinds` (the shapes of section 3.5, step 2, as the claim
-// lays them): land no street of that outline reaches.
-fn twice_area_beyond(polygon: &[Point], outline: &[Point], kinds: &[EdgeKind], depth: i64) -> i128 {
-    let n = outline.len();
-    let input = BlockInput {
-        corners: Vec::new(),
-        key: 0,
-        outline: outline.to_vec(),
-        edge_kind: kinds.to_vec(),
-        edge_side: (0..n)
-            .map(|i| {
-                if kinds[i] == EdgeKind::Land {
-                    NO_SIDE
-                } else {
-                    0
-                }
-            })
-            .collect(),
-        sides: vec![StreetSide {
-            start_key: 0,
-            end_key: 0,
-            dead_end: false,
-            rim: None,
-        }],
-        built: Vec::new(),
-    };
-    let mut reach = Vec::new();
-    claim_shapes(&input, &[], depth, &mut reach);
-    let out = difference(polygon[0], &[polygon.to_vec()], &reach).unwrap();
-    out.iter()
-        .map(|s| twice_area(&s.outer) + s.holes.iter().map(|h| twice_area(h)).sum::<i128>())
-        .sum()
-}
-
-/// Why a box-split parcel lies behind its reach (round S3, the measure by cause), in the order
-/// the probe tells them apart: its land beyond its own frontage's reach and 5 m (the sweep's
-/// *behind*) is, for more than 5 % of the parcel's area,
-/// - `beyond`: beyond every street of its cut's copy (land out of every street's reach that the
-///   root holds: fix E's thin holes);
-/// - `other_cut`: within the reach of a street of the block that its cut's copy does not hold
-///   (an earlier cut's, such as the strips': their leftover given to this parcel);
-/// - `corner`: within its copy's streets' reach and the parcel fronts round a corner (two of its
-///   frontage edges of 1 m or more more than 45 degrees apart);
-/// - `arm`: within the reach of another street of its copy, the parcel fronting one way: a cut
-///   whose line left the piece an arm past its neighbour's rear.
-///
-/// `oversized` counts those over twice the grain (held whole: no cut of theirs passed).
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Causes {
-    pub(super) beyond: u64,
-    pub(super) other_cut: u64,
-    pub(super) corner: u64,
-    pub(super) arm: u64,
-    pub(super) oversized: u64,
-}
-
-impl Causes {
-    fn add(&mut self, o: &Causes) {
-        self.beyond += o.beyond;
-        self.other_cut += o.other_cut;
-        self.corner += o.corner;
-        self.arm += o.arm;
-        self.oversized += o.oversized;
-    }
-
-    fn line(&self) -> String {
-        format!(
-            "behind {} | beyond every street {} | another cut's leftover {} | corner {} | arm {} | of them oversized {}",
-            self.beyond + self.other_cut + self.corner + self.arm,
-            self.beyond,
-            self.other_cut,
-            self.corner,
-            self.arm,
-            self.oversized
-        )
-    }
-}
-
-// Whether two frontage edges of `p` (flags `front`) of 1 m or more lie more than 45 degrees
-// apart: the parcel fronts round a corner.
-fn fronts_round_a_corner(p: &[Point], front: &[bool]) -> bool {
-    let n = p.len();
-    let edges: Vec<Point> = (0..n)
-        .filter(|&i| front[i])
-        .map(|i| sub(p[(i + 1) % n], p[i]))
-        .filter(|&e| len2(e) >= 1_000_000)
-        .collect();
-    edges.iter().enumerate().any(|(i, &a)| {
-        edges[i + 1..].iter().any(|&b| {
-            let (c, d) = (cross(a, b), dot(a, b));
-            d <= 0 || c * c > d * d
-        })
-    })
-}
-
-/// The causes of the box-split parcels of `cut` that lie behind their reach (see [`Causes`]),
-/// with a line for each through `each` (its index in the cut, the cause, its share behind in
-/// percent, its area in m2).
-pub(super) fn causes(
-    block: &RoadBlock,
-    cut: &FrontageCut,
-    mut each: impl FnMut(usize, &str, i128, i128),
-) -> Causes {
-    let mut out = Causes::default();
-    let mut flags = Vec::new();
-    let reach = APRON_DEPTH_MM + 5_000;
-    for (index, parcel) in cut.parcels[..cut.free as usize].iter().enumerate() {
-        let c = cut.cut_of(index).unwrap();
-        let profile = c.profile();
-        if profile.method != SplitMethod::BoxSplit {
-            continue;
-        }
-        let copy = &cut.cuts.iter().find(|r| r.cut == c).unwrap().copy;
-        let p = &parcel.polygon;
-        frontage_flags(copy, p, &mut flags);
-        let area = twice_area(p);
-        let behind = twice_area_behind(p, &flags, reach).unwrap();
-        if behind * 20 <= area {
-            continue;
-        }
-        let far_copy = twice_area_beyond(p, copy.outline(), copy.edge_kinds(), reach);
-        let far_block = twice_area_beyond(p, &block.input.outline, &block.input.edge_kind, reach);
-        let why = if far_block * 20 > area {
-            out.beyond += 1;
-            "beyond every street"
-        } else if far_copy * 20 > area {
-            out.other_cut += 1;
-            "another cut's leftover"
-        } else if fronts_round_a_corner(p, &flags) {
-            out.corner += 1;
-            "corner"
-        } else {
-            out.arm += 1;
-            "arm"
-        };
-        if area > 4 * profile.greatest_area as i128 {
-            out.oversized += 1;
-        }
-        each(index, why, behind * 100 / area, area / 2_000_000);
-    }
-    out
-}
-
-/// Round S3's measure by cause: each box-split parcel of the town that lies behind its reach
-/// (the sweep's *behind*) with its drawing's number and the rule that put it there, and the
-/// counts by cause on the town, the town with bends and the benchmark city (when
-/// `PARCEL_CITY_ROADS` names its roads) under city, shops and industry cut whole.
-#[test]
-#[ignore = "the review's probe (round S3); PARCEL_CITY_ROADS names the benchmark city's roads"]
-fn the_causes_of_behind() {
-    use super::sweeps_fixtures::{game_blocks, zoning_by};
-    use rayon::prelude::*;
-    let mut first = 0;
-    let mut all = Causes::default();
-    for t in town() {
-        let cut = cut_block(&t.block, &t.zoning).unwrap();
-        let c = causes(&t.block, &cut, |i, why, share, m2| {
-            let key = free_parcel_key(t.block.input.key, &cut.parcels[i].polygon);
-            let number = (t.keys.iter().position(|&k| k == key))
-                .map_or("new".to_string(), |x| (first + x).to_string());
-            // the leaf's depth in its tree: 0 for a root (the block, a region or a piece of a
-            // hole cut), which no test of a cut's pieces judged
-            let (part, key) = leaf_of(&cut, i);
-            let tree = &part.tree.as_ref().unwrap().tree;
-            let mut at = tree.iter().position(|x| x.key == key).unwrap();
-            let mut depth = 0;
-            while let Some(p) = tree[at].parent {
-                depth += 1;
-                at = p as usize;
-            }
-            eprintln!(
-                "S3_CAUSE town block {} parcel {number} ({m2} m2, at {}, depth {depth}): {why}, {share} % behind",
-                t.block.input.key,
-                m(&t.block, cut.parcels[i].polygon[0])
-            );
-        });
-        all.add(&c);
-        first += t.keys.len();
-    }
-    eprintln!("S3_CAUSE the town: {}", all.line());
-    let whole: [(&str, crate::simulation::parcels::frontage::tests::sweeps_fixtures::Pattern); 3] = [
-        ("city whole", |_, l| vec![(0, l, 1)]),
-        ("shops whole", |_, l| vec![(0, l, 2)]),
-        ("industry whole", |_, l| vec![(0, l, 3)]),
-    ];
-    for (set, blocks) in game_blocks() {
-        for &(label, pattern) in &whole {
-            let parts: Vec<(Causes, [u32; 4], [u32; 11])> = crate::thread_pools::install(|| {
-                (blocks.blocks.par_iter())
-                    .filter_map(|b| {
-                        let z = zoning_by(b, pattern);
-                        let cut = cut_block(b, &z)?;
-                        // the box split's counters: cuts, test 7's overlays, cuts taken
-                        // although test 7 refused them, candidates made and tested; and the
-                        // pieces by the candidates they tried (round B3)
-                        let mut counts = [0; 4];
-                        let mut tried = [0; 11];
-                        for s in cut.parts.iter().filter_map(|p| p.tree.as_ref()) {
-                            counts[0] += s.stats.cuts;
-                            counts[1] += s.stats.behind_overlays;
-                            counts[2] += s.stats.behind_taken;
-                            counts[3] += s.stats.tested;
-                            (0..11).for_each(|k| tried[k] += s.stats.tried[k]);
-                        }
-                        Some((causes(b, &cut, |_, _, _, _| {}), counts, tried))
-                    })
-                    .collect()
-            });
-            let mut all = Causes::default();
-            let mut counts = [0; 4];
-            let mut tried = [0u32; 11];
-            for (c, n, t) in &parts {
-                all.add(c);
-                (0..4).for_each(|k| counts[k] += n[k]);
-                (0..11).for_each(|k| tried[k] += t[k]);
-            }
-            // the median, the 95th percentile and the greatest of the candidates a piece tried
-            let pieces: u32 = tried.iter().sum();
-            let at = |share: u32| {
-                let mut seen = 0;
-                (0..11)
-                    .find(|&k| {
-                        seen += tried[k];
-                        seen * 100 >= share * pieces
-                    })
-                    .unwrap_or(0)
-            };
-            let most = (0..11).rev().find(|&k| tried[k] > 0).unwrap_or(0);
-            eprintln!(
-                "S3_CAUSE {set}, {label}: {} | cuts {}, test 7's overlays {}, taken refused {} | tested {}, pieces {pieces}, tried median {} 95th {} most {most}, by count {tried:?}",
-                all.line(),
-                counts[0],
-                counts[1],
-                counts[2],
-                counts[3],
-                at(50),
-                at(95)
-            );
-        }
-    }
-}
-
 /// The sweep of the review on the player's town: the measures of its ten blocks, block by
 /// block, and the pieces in no parcel listed.
 #[test]
@@ -647,44 +382,6 @@ fn the_sweep_on_the_town() {
         all.add(&ms);
     }
     eprintln!("Q1_SWEEP the town: {}", all.line());
-}
-
-/// The sweep of the review on the block maker's sets (the layouts, the town with bends, and the
-/// benchmark city when `PARCEL_CITY_ROADS` names its roads): every block zoned whole with each
-/// cut's least land use, then alternate sides houses and shops (the patterns of 20.12).
-#[test]
-#[ignore = "the review's probe (round Q1); PARCEL_CITY_ROADS names the benchmark city's roads"]
-fn the_sweep_on_the_game_sets() {
-    use super::sweeps_fixtures::{PATTERNS, game_blocks, zoning_by};
-    use rayon::prelude::*;
-    let whole: [(&str, crate::simulation::parcels::frontage::tests::sweeps_fixtures::Pattern); 4] = [
-        ("houses whole", |_, l| vec![(0, l, 0)]),
-        ("city whole", |_, l| vec![(0, l, 1)]),
-        ("shops whole", |_, l| vec![(0, l, 2)]),
-        ("industry whole", |_, l| vec![(0, l, 3)]),
-    ];
-    let patterns: Vec<(&str, crate::simulation::parcels::frontage::tests::sweeps_fixtures::Pattern)> =
-        whole.into_iter().chain([PATTERNS[3]]).collect();
-    for (set, blocks) in game_blocks() {
-        for &(label, pattern) in &patterns {
-            let parts: Vec<Measures> = crate::thread_pools::install(|| {
-                (blocks.blocks.par_iter())
-                    .filter_map(|b| {
-                        let z = zoning_by(b, pattern);
-                        let cut = cut_block(b, &z)?;
-                        Some(measure(b, &z, &cut))
-                    })
-                    .collect()
-            });
-            let mut all = Measures::default();
-            parts.iter().for_each(|x| all.add(x));
-            eprintln!(
-                "Q1_SWEEP {set} ({} blocks), {label}: {}",
-                blocks.blocks.len(),
-                all.line()
-            );
-        }
-    }
 }
 
 // The frontage, in millimetres, of `polygon` on the street edges of `copy`.
@@ -1031,14 +728,6 @@ fn row_5_with_the_middle_place_tried() {
             );
         }
     }
-}
-
-// The block point of the world point (`x`, `z`) in metres.
-fn at(block: &RoadBlock, x: f64, z: f64) -> Point {
-    [
-        (x * 1000.0).round() as i64 - block.origin[0],
-        (z * 1000.0).round() as i64 - block.origin[1],
-    ]
 }
 
 // Whether the world point (`x`, `z`) lies strictly inside a free parcel of `cut`.

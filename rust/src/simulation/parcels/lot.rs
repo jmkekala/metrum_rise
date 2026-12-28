@@ -151,7 +151,7 @@ pub fn lot_reach(profile: &Profile, need_width: i64, ends: Option<&GroupEnds>) -
 // [`landing_lot`] past its early test: rules 2 to 4 from the cut rectangle's fit on. The tests
 // compare it with [`landing_lot`] on every parcel of the record sets (the early test is exact).
 #[cfg(test)]
-pub(in crate::simulation::parcels) fn landing_lot_by_fit(
+pub(crate) fn landing_lot_by_fit(
     whole: &Block,
     polygon: &[Point],
     front: &[bool],

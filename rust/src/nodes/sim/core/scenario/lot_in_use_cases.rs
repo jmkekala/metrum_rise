@@ -9,9 +9,8 @@ use super::balance_fixtures::queue_fitting_level_change_skipping;
 use super::parcel_life_fixtures::{changed_pack, index_of, landed};
 use super::*;
 use crate::simulation::buildings::allocator::BuildingAllocator;
-use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{
-    HOUSE, HOUSE_LEFT, painted_town,
-};
+use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{HOUSE, HOUSE_LEFT};
+use crate::nodes::sim::city_tests::parcel_slot::fixtures::painted_town;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::economy::agents::{
     ACCESS_PLAN_VALID, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS,

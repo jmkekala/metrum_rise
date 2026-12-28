@@ -40,7 +40,7 @@ fn products(core: &mut SimCore) -> u64 {
 // (twice the buildings) with them. (A factory on the industry block at (0, 0) would not do: its
 // entrance is within the reach of the stroke's split edges, so the commit derives it again.)
 fn background(core: &mut SimCore) -> usize {
-    use crate::simulation::parcels::book::fixtures::fill;
+    use crate::nodes::sim::city_tests::parcel_book::fixtures::fill;
     use crate::simulation::parcels::frontage::LineValue;
     use crate::simulation::parcels::land_use::LandUse;
     fill(core, LineValue::Land(LandUse::CommercialLow), 100.0, 100.0);
@@ -256,7 +256,7 @@ fn the_take_leaves_the_city_as_recorded() {
     }
     {
         let (mut core, _) = parcel_town(10);
-        let south = crate::simulation::parcels::book::fixtures::edge_between(
+        let south = crate::nodes::sim::city_tests::parcel_book::fixtures::edge_between(
             &core,
             (-150.0, -150.0),
             (-50.0, -150.0),
@@ -668,7 +668,7 @@ fn parcel_take_record_on_the_benchmark_city() {
         );
     }
     // Houses along the trunk: a line step along its south side (round F2).
-    assert!(crate::simulation::parcels::book::fixtures::zone(
+    assert!(crate::nodes::sim::city_tests::parcel_book::fixtures::zone(
         &mut core,
         LineValue::Land(LandUse::ResidentialLow),
         (east - 30.0, trunk_z - 12.0),

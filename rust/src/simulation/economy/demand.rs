@@ -14,7 +14,7 @@ mod queued;
 mod setup;
 mod snapshot;
 mod spawn_need;
-mod supply;
+pub(crate) mod supply;
 mod system;
 #[cfg(test)]
 pub(crate) mod fixtures;

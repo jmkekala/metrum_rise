@@ -2,10 +2,10 @@
 
 //! Helpers of `drag::tests` that other test modules use too.
 
+use crate::nodes::sim::city_tests::parcel_book::fixtures::check;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::paint::drag::{Committed, DragControl, ZoningDrag};
 use crate::nodes::sim::render::paint_mask::rest::RestCut;
-use crate::simulation::parcels::book::fixtures::check;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::types::Point;
 

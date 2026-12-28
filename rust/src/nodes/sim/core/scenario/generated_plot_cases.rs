@@ -14,7 +14,7 @@ use super::border_fixtures::{assert_hedges_equal, check_borders};
 use super::parcel_save_fixtures::{continue_alike, saved_and_loaded};
 use super::*;
 use crate::simulation::buildings::allocator::LandKind;
-use crate::simulation::buildings::allocator::placement::parcel_slot::plot_fixtures::{
+use crate::nodes::sim::city_tests::parcel_slot::plot_fixtures::{
     check_generated_plot, street_line_of,
 };
 use crate::simulation::parcels::plot::Walk;
@@ -364,9 +364,8 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
 #[test]
 fn a_junction_beside_a_standing_house_refuses_its_places_and_flips_nothing() {
     use crate::nodes::sim::core::street_scene::{add_street, place_on_free_parcel};
-    use crate::simulation::buildings::allocator::placement::parcel_slot::plot_fixtures::{
-        T_STEM, driveways_of, junction_scene,
-    };
+    use crate::simulation::buildings::allocator::placement::parcel_slot::plot_fixtures::T_STEM;
+    use crate::nodes::sim::city_tests::parcel_slot::plot_fixtures::{driveways_of, junction_scene};
     use crate::simulation::parcels::land_use::LandUse;
     use crate::simulation::parking::KERB_CUT_IN_JUNCTION;
     let (mut core, key) = junction_scene(&[], (3.0, 23.0, 13.0), LandUse::ResidentialLow, &[]);

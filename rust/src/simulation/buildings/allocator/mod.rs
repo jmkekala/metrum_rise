@@ -8,9 +8,9 @@
 //! Household admission and building growth execute separately from demand-owned hourly plans.
 
 mod admission_order;
-mod entrance;
+pub(crate) mod entrance;
 mod geometry;
-mod index;
+pub(crate) mod index;
 mod lifecycle;
 mod log_piles;
 mod parcel_land;
@@ -24,7 +24,7 @@ pub(crate) mod walk_ways;
 pub(crate) mod yard;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 pub(crate) use tests::support::indexed_test_building;
 
@@ -816,7 +816,7 @@ pub struct BuildingAllocator {
     // Geometry-only feasibility, independent of demand and dropped on allocator snapshots.
     site_feasibility: placement::SiteFeasibilityCache,
     // Growth's block scans kept between hours (`PERF-46`): derived, never saved.
-    kept_scans: placement::KeptBlockScans,
+    pub(crate) kept_scans: placement::KeptBlockScans,
     // Admission's border arrival sweeps, kept per routing revision; derived, never saved.
     border_arrival: lifecycle::BorderArrivalCosts,
     // The zone-index rebuild's reused storage.

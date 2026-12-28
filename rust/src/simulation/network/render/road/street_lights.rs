@@ -62,7 +62,7 @@ const PATH_VERGE_OFFSET_M: f32 = 0.5;
 // Older streets keep wooden poles: the share of cosmetic age above this uses them.
 const WOODEN_POLE_MIN_AGE: f32 = 0.65;
 
-struct Rule {
+pub(crate) struct Rule {
     kind: StreetLightKind,
     family: Family,
     // Upper bound: lights are spread evenly along a street at this spacing or less.

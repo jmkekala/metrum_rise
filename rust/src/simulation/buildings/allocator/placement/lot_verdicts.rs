@@ -9,7 +9,7 @@
 //! [`cause`] says why with numbers (round NP1): each free-land row's plot and the step of the
 //! fit that refused it, read on the same walk, and every joined plot a block holds.
 
-mod cause;
+pub(crate) mod cause;
 
 use crate::simulation::zoning::ZoningProfileRegistry;
 use super::*;

@@ -5,8 +5,6 @@
 use crate::nodes::sim::render::street_lights::{
     Candidate, KINDS, LampBook, POOL_RADIUS_M, candidate_order,
 };
-use godot::prelude::*;
-use sha2::Digest;
 
 pub(super) const GOLDEN: &str = include_str!("golden.txt");
 

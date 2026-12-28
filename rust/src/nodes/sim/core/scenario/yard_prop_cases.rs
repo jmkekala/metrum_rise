@@ -288,7 +288,7 @@ fn hillside(slope: Vector2) -> (usize, YardCounts, f32) {
     use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::HOUSE;
     use crate::simulation::parcels::frontage::LineValue;
     let mut core = blank_world(|c| plane(c, slope));
-    crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::install_stock(&mut core);
+    crate::nodes::sim::city_tests::parcel_slot::fixtures::install_stock(&mut core);
     let corners = [
         (-110.0, -70.0),
         (110.0, -70.0),
@@ -300,7 +300,7 @@ fn hillside(slope: Vector2) -> (usize, YardCounts, f32) {
         add_street(&mut core, &[Vector2::new(a.0, a.1), Vector2::new(b.0, b.1)]).expect("a street");
     }
     core.adopt_book_and_seal_take();
-    crate::simulation::parcels::book::fixtures::fill(
+    crate::nodes::sim::city_tests::parcel_book::fixtures::fill(
         &mut core,
         LineValue::Land(LandUse::ResidentialLow),
         0.0,

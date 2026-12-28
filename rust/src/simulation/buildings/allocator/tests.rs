@@ -15,7 +15,8 @@ use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::zoning::ZoneType;
 use godot::prelude::{Vector2, Vector3};
 
-mod curved_yards;
+pub(crate) mod curved_yards_fixtures;
+pub(crate) mod curved_yards;
 mod demand_actions;
 mod demand_selection;
 mod entrances;
@@ -23,6 +24,5 @@ mod indexing;
 mod lifecycle;
 mod placement;
 mod ramps;
-mod render_lod;
 mod runtime;
-pub(super) mod support;
+pub(crate) mod support;

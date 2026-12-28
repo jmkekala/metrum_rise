@@ -5,7 +5,6 @@
 use crate::simulation::parcels::strips::mesh::{Mesh, NONE};
 use crate::simulation::parcels::strips::skeleton::skeleton;
 use crate::simulation::parcels::types::{Block, EdgeKind, Parcel, Profile};
-use rayon::prelude::*;
 
 /// The walls of the strips' first growth on `block` under `profile`, for the review of
 /// 2026-12-09 (`docs/parcels.md` 20.24, round Q1): each wall once, its two ends in the block's

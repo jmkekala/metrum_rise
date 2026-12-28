@@ -60,7 +60,7 @@ fn verdict_town(across: f32) -> SimCore {
     core.replace_asset_registry(town_entries_with_kiosk().unwrap_or_else(|e| panic!("{e}")));
     add_street(&mut core, &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)]).unwrap();
     core.adopt_book_and_seal_take();
-    crate::simulation::parcels::book::fixtures::fill(
+    crate::nodes::sim::city_tests::parcel_book::fixtures::fill(
         &mut core,
         LineValue::Land(LandUse::ResidentialLow),
         40.0,
@@ -70,7 +70,7 @@ fn verdict_town(across: f32) -> SimCore {
     // (`PARCEL-13` round P13c), while a row house leaves parcels too small for it alone. Round
     // UN2 (`PARCEL-42`): this was industry, whose parcels hold a factory alone since the grain
     // is sized for the largest factory
-    crate::simulation::parcels::book::fixtures::fill(
+    crate::nodes::sim::city_tests::parcel_book::fixtures::fill(
         &mut core,
         LineValue::Land(LandUse::ResidentialMedium),
         40.0,
@@ -87,13 +87,13 @@ fn sidewalk_town(sides: crate::simulation::network::graph::SidewalkSides) -> Sim
     use crate::simulation::network::road_types::RoadAttributes;
     let mut core = town();
     core.replace_asset_registry(town_entries_with_kiosk().unwrap_or_else(|e| panic!("{e}")));
-    crate::simulation::parcels::book::fixtures::fill(
+    crate::nodes::sim::city_tests::parcel_book::fixtures::fill(
         &mut core,
         LineValue::Land(LandUse::ResidentialLow),
         -60.0,
         -50.0,
     );
-    let edge = crate::simulation::parcels::book::fixtures::edge_between(
+    let edge = crate::nodes::sim::city_tests::parcel_book::fixtures::edge_between(
         &core,
         (-120.0, -100.0),
         (0.0, -100.0),

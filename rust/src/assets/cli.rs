@@ -8,7 +8,7 @@
 //! nothing here runs in the game.
 
 mod check;
-mod document;
+pub(crate) mod document;
 mod door_steps;
 mod explain;
 mod foot_ways;
@@ -22,7 +22,9 @@ pub(crate) mod plot;
 mod plot_needs;
 pub(crate) mod raster;
 #[cfg(test)]
-mod tests;
+pub(crate) mod fixtures;
+#[cfg(test)]
+pub(crate) mod tests;
 
 use document::Asset;
 use ops::{AnchorFields, PassageOp, RouteOp};
@@ -158,7 +160,7 @@ pub fn main(args: &[String]) -> i32 {
 
 /// Parsed arguments: positionals, flags with their values in order, and switches.
 #[derive(Debug, Default)]
-struct Args {
+pub(crate) struct Args {
     positional: Vec<String>,
     values: Vec<(String, String)>,
     switches: Vec<String>,
@@ -565,7 +567,7 @@ fn split_words(line: &str) -> Result<Vec<String>, String> {
 }
 
 // The edit commands, applied to the document in memory.
-fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Result<String, String> {
+pub(crate) fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Result<String, String> {
     let anchor_fields = |args: &Args| -> Result<AnchorFields, String> {
         Ok(AnchorFields {
             name: args.value("--name").map(str::to_owned),

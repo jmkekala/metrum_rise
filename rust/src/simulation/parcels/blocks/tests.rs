@@ -6,8 +6,7 @@ use super::super::geom::{is_simple, polygons_overlap, twice_area};
 use super::super::types::{Block, EdgeKind, NO_SIDE, Point};
 use super::keys::{Role, node_key};
 use super::{
-    APRON_DEPTH_MM, BlockLand, DefectCause, RoadBlock, RoadBlocks, WORLD_CELL_MM, WorldFrame,
-    blocks_from_roads, blocks_with_large_land,
+    APRON_DEPTH_MM, BlockLand, DefectCause, RoadBlock, RoadBlocks, WORLD_CELL_MM, WorldFrame, blocks_with_large_land,
 };
 use crate::simulation::network::graph::{Edge, RegionGraph, SidewalkSides};
 use crate::simulation::network::roadbed::RoadbedSystem;
@@ -16,26 +15,26 @@ use crate::simulation::network::types::NodeType;
 
 mod circles_fixtures;
 mod circles;
-mod city;
 mod closed_fixtures;
-mod closed;
+pub(crate) mod closed;
 mod holes_fixtures;
 mod holes;
 mod large;
 mod paths_fixtures;
 mod paths;
-pub(in crate::simulation::parcels) mod reach_fixtures;
-pub(in crate::simulation::parcels) mod reach;
-mod split_fixtures;
-mod split;
-mod store;
+pub(crate) mod reach_fixtures;
+pub(crate) mod reach;
+pub(crate) mod split_fixtures;
+pub(crate) mod split;
+pub(crate) mod store_fixtures;
+pub(crate) mod store;
 mod thin;
 mod wedges;
 mod zoned;
 mod zoned_window;
 
 // A world of 4,096 m about the origin: cell lines at multiples of 512 m.
-pub(super) fn world() -> WorldFrame {
+pub(crate) fn world() -> WorldFrame {
     WorldFrame::new((-2048.0, -2048.0), (4096.0, 4096.0))
 }
 
@@ -111,7 +110,7 @@ pub(super) fn without_sidewalk(side: i8) -> impl FnOnce(&mut Edge) {
 }
 
 /// A block's outline on the world lattice.
-pub(super) fn world_outline(block: &RoadBlock) -> Vec<Point> {
+pub(crate) fn world_outline(block: &RoadBlock) -> Vec<Point> {
     block
         .input
         .outline
@@ -267,7 +266,7 @@ pub(super) fn record_products(blocks: &RoadBlocks) {
         .expect("the record written");
 }
 
-pub(super) fn closed_blocks(blocks: &RoadBlocks) -> Vec<&RoadBlock> {
+pub(crate) fn closed_blocks(blocks: &RoadBlocks) -> Vec<&RoadBlock> {
     blocks
         .blocks
         .iter()

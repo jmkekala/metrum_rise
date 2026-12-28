@@ -7,7 +7,8 @@
 
 use super::*;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
-use crate::simulation::parcels::book::fixtures::{check, check_cuts};
+use crate::simulation::parcels::book::fixtures::check_cuts;
+use crate::nodes::sim::city_tests::parcel_book::fixtures::check;
 use crate::simulation::parcels::geom::polygons_overlap;
 use crate::simulation::parcels::land_use::LandUse;
 use std::collections::BTreeMap;

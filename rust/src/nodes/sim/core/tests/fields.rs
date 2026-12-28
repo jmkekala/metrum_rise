@@ -12,7 +12,7 @@ use super::fields_fixtures::{add_farm_household, farm_fixture, rectangle};
 // sites, entrances and the book's built parcels, taken land and free parcels), after the
 // publication that brings the book up to the fixture's road.
 fn parcel_land(core: &mut SimCore) -> String {
-    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::left_behind;
+    use crate::nodes::sim::city_tests::parcel_slot::fixtures::left_behind;
     core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
     format!("{:?}", left_behind(core))

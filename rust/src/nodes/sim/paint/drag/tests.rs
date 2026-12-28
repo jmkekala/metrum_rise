@@ -8,7 +8,9 @@
 use super::super::run::{Run, RunEdge, snap};
 use super::*;
 use crate::simulation::parcels::book::block_lines;
-use crate::simulation::parcels::book::fixtures::{block_at, check, commit as road, grid_city};
+use crate::nodes::sim::city_tests::parcel_book::fixtures::{
+    block_at, check, commit as road, grid_city,
+};
 use crate::simulation::parcels::land_use::LandUse;
 use super::fixtures::{assert_preview_is_commit, gesture, mm};
 

@@ -6,6 +6,8 @@
 pub mod benchmark;
 pub mod bridge;
 pub mod city_roads;
+#[cfg(test)]
+pub(crate) mod city_tests;
 pub mod core;
 mod cross_section;
 pub mod editing;

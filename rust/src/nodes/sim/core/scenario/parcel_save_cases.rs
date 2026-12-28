@@ -10,7 +10,7 @@ use super::parcel_fixtures::run_hours;
 use super::save_fixtures::save;
 use super::*;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
-use crate::simulation::parcels::book::fixtures::fill;
+use crate::nodes::sim::city_tests::parcel_book::fixtures::fill;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
 use std::path::Path;
@@ -70,7 +70,7 @@ fn a_painted_town_saved_at_any_moment_continues_as_the_running_game() {
     assert!(!order.is_empty(), "the town grew on parcels");
     // bar F2-1: the town zoned by lines (houses, city, shops and industry on their streets, two
     // cuts in the large land north-west) is cut as `cut_block` cuts it from nothing, and grows
-    crate::simulation::parcels::book::fixtures::check(&mut town.core, "grown half a day");
+    crate::nodes::sim::city_tests::parcel_book::fixtures::check(&mut town.core, "grown half a day");
     let book = &town.core.parcels;
     let cuts: std::collections::BTreeSet<LandUse> = (book.painted_blocks())
         .flat_map(|(_, e)| e.cut.cuts.iter().map(|c| c.cut.least()))

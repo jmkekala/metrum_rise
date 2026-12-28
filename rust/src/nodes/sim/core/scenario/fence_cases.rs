@@ -391,13 +391,13 @@ fn block_world(slope: Vector2, corners: &[(f32, f32)], inside: (f32, f32)) -> Si
     use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
     use crate::simulation::parcels::frontage::LineValue;
     let mut core = blank_world(|c| plane(c, slope));
-    crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::install_stock(&mut core);
+    crate::nodes::sim::city_tests::parcel_slot::fixtures::install_stock(&mut core);
     for k in 0..corners.len() {
         let (a, b) = (corners[k], corners[(k + 1) % corners.len()]);
         add_street(&mut core, &[Vector2::new(a.0, a.1), Vector2::new(b.0, b.1)]).expect("a street");
     }
     core.adopt_book_and_seal_take();
-    crate::simulation::parcels::book::fixtures::fill(
+    crate::nodes::sim::city_tests::parcel_book::fixtures::fill(
         &mut core,
         LineValue::Land(LandUse::IndustrialLow),
         inside.0,

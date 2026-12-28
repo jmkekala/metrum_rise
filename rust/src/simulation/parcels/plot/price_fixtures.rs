@@ -7,7 +7,6 @@ use crate::assets::asset::PlotNeed;
 use crate::assets::authoring::glb_bounds::glb_bounds;
 use crate::assets::scanner::scan_pack;
 use crate::simulation::parcels::plot::HouseInputs;
-use rayon::prelude::*;
 use std::path::Path;
 
 /// A house of the pack as the record reads it.

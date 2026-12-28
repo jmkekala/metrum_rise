@@ -9,9 +9,7 @@ use crate::nodes::sim::core::road_preview::{RoadPreview, RoadPreviewRequest};
 use crate::nodes::sim::core::road_tool_context::RoadPreviewContext;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::terrain::TerrainSystem;
-use crate::simulation::terrain::graded::{
-    Level, SiteSource, TilePayload, TileStage, bake_tiles,
-};
+use crate::simulation::terrain::graded::{Level, SiteSource, TilePayload, TileStage, bake_tiles};
 use godot::prelude::Vector3;
 use std::sync::Arc;
 

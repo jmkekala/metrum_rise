@@ -83,7 +83,7 @@ impl Lone {
     pub(super) fn world(self) -> SimCore {
         use crate::nodes::sim::core::street_scene::{add_street, blank_world};
         let mut core = blank_world(|_| {});
-        crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::install_stock(&mut core);
+        crate::nodes::sim::city_tests::parcel_slot::fixtures::install_stock(&mut core);
         let n = (self.len() / 15.0).ceil() as usize;
         let points: Vec<godot::prelude::Vector2> = (0..=n)
             .map(|i| {

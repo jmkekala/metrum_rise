@@ -9,150 +9,17 @@
 //! kinds, sides, keys and defects.
 
 use super::super::super::geom::{Place, point_in_polygon};
-use super::super::bench::{CityStreet, city_variant, commit_roads, split, wide_world};
-use super::super::store::{BlockStore, StoreCounters};
+use super::super::bench::split;
+use super::super::store::StoreCounters;
 use super::holes_fixtures::{grid_town, layout_of, positive_world};
 use super::split_fixtures::{bends_town, town_point};
 use super::*;
-use crate::simulation::network::roadbed::{PieceId, RoadbedRestore};
+use crate::simulation::network::roadbed::PieceId;
 use crate::simulation::network::roundabouts::{
     RoundaboutLayout, RoundaboutRequest, RoundaboutSite, default_diameter_m,
 };
 use crate::simulation::network::types::EdgeClass;
-
-// A road graph with its roadbed and its store, edited as the game edits roads.
-struct Town {
-    l: Layout,
-    roadbed: RoadbedSystem,
-    world: WorldFrame,
-    store: BlockStore,
-    // what each edit replaced, for undo
-    undone: Vec<(RegionGraph, RoadbedRestore)>,
-    // whether the store adopts and is checked after every edit, or only when asked
-    one_by_one: bool,
-    // how many edits the store was told of
-    edits: usize,
-    // whether the chains must link after every edit, so that the store follows by its parts
-    regular: bool,
-}
-
-impl Town {
-    fn of(mut l: Layout, world: WorldFrame, one_by_one: bool) -> Town {
-        finalize(&mut l.graph);
-        let mut roadbed = RoadbedSystem::new(512.0);
-        roadbed.compile_dirty(&l.graph);
-        let mut town = Town {
-            l,
-            roadbed,
-            world,
-            store: BlockStore::new(world),
-            undone: Vec::new(),
-            one_by_one,
-            edits: 0,
-            regular: true,
-        };
-        let rebuilt = town.roadbed.take_rebuilt_owners();
-        town.store.note_rebuilt(&town.l.graph, &rebuilt);
-        town.check();
-        town
-    }
-
-    // One road edit: `change` edits the graph's records; the graph is laid out, every edge
-    // whose record changed and its end nodes are marked, and the roadbed compiles and installs
-    // their pieces as a commit does (`bench::commit_roads`, which the benchmark shares). The
-    // store is told what the roadbed rebuilt.
-    fn edit(&mut self, change: impl FnOnce(&mut Layout)) {
-        let before = self.l.graph.clone();
-        change(&mut self.l);
-        finalize(&mut self.l.graph);
-        let restore = commit_roads(&before, &self.l.graph, &mut self.roadbed);
-        self.undone.push((before, restore));
-        self.tell();
-    }
-
-    // Undoes the last edit as the game does: the graph's records go back and the roadbed swaps
-    // the replaced pieces back.
-    fn undo(&mut self) {
-        let (graph, restore) = self.undone.pop().expect("an edit to undo");
-        assert!(self.roadbed.can_restore(&restore));
-        self.roadbed.restore(&restore);
-        self.l.graph = graph;
-        self.tell();
-    }
-
-    // Sets or clears the no-build flag of `edge`: no piece is rebuilt.
-    fn flag(&mut self, edge: usize, closed: bool) {
-        self.l.graph.edge_mut(edge).no_building_spawn = closed;
-        self.store.note_edge(&self.l.graph, edge);
-        self.edits += 1;
-        if self.one_by_one {
-            self.check();
-        }
-    }
-
-    fn tell(&mut self) {
-        let rebuilt = self.roadbed.take_rebuilt_owners();
-        assert!(!rebuilt.all, "an edit rebuilds its own pieces only");
-        self.store.note_rebuilt(&self.l.graph, &rebuilt);
-        self.edits += 1;
-        if self.one_by_one {
-            self.check();
-        }
-    }
-
-    // Brings the store up to date and compares it with blocks from nothing, whole. Returns
-    // what the update did.
-    fn check(&mut self) -> StoreCounters {
-        let did = self.store.update(&self.l.graph, &self.roadbed);
-        // the store's chains are the roadbed's: it was told of every piece that changed
-        if self.store.irregular().is_none() {
-            let stale = self.store.stale_pieces(&self.l.graph, &self.roadbed);
-            assert_eq!(stale, [], "after edit {}", self.edits);
-        }
-        let from_nothing = blocks_from_roads(&self.l.graph, &self.roadbed, &self.world);
-        let stored = self.store.road_blocks();
-        assert_eq!(
-            (stored.blocks.len(), stored.defects.len()),
-            (from_nothing.blocks.len(), from_nothing.defects.len()),
-            "after edit {}",
-            self.edits
-        );
-        for (index, (got, want)) in stored.blocks.iter().zip(&from_nothing.blocks).enumerate() {
-            assert_eq!(got, want, "block {index} after edit {}", self.edits);
-        }
-        assert_eq!(stored.defects, from_nothing.defects);
-        if self.regular {
-            // the chains link, so the store followed the edit by its parts
-            assert_eq!(
-                (self.store.irregular(), &from_nothing.defects[..]),
-                (None, &[][..]),
-                "after edit {}",
-                self.edits
-            );
-            assert_eq!(self.store.counters().full_rebuilds, 1);
-        }
-        // the roadbed the edits left is the roadbed of the graph
-        let mut fresh = RoadbedSystem::new(512.0);
-        fresh.compile_dirty(&self.l.graph);
-        let again = blocks_from_roads(&self.l.graph, &fresh, &self.world);
-        assert!(again == from_nothing, "after edit {}", self.edits);
-        did
-    }
-
-    fn edge(&self, a: u32, b: u32) -> usize {
-        edge_between(&self.l, a, b)
-    }
-
-    fn closed(&self) -> usize {
-        closed_blocks(&self.store.road_blocks()).len()
-    }
-}
-
-fn edge_between(l: &Layout, a: u32, b: u32) -> usize {
-    (l.graph.get_edge_between_nodes(a, b))
-        .or_else(|| l.graph.get_edge_between_nodes(b, a))
-        .expect("a road between the nodes")
-}
+use super::store_fixtures::{Town, edge_between, street_counts};
 
 fn new_node(l: &mut Layout, x: f64, z: f64) -> u32 {
     (l.graph).add_node(point(x as f32, z as f32, false), NodeType::Junction)
@@ -742,38 +609,6 @@ fn an_edit_on_a_towns_edge_costs_the_same_in_a_longer_town() {
     assert_eq!(counts(32), want);
 }
 
-// The store's counts for one street drawn from `edge` across a block of `city`, in the graph
-// with its far half removed (`scale` 0), as it is (1) or doubled (2), with the count of blocks
-// before the edit. `None` where the edge is gone, the street cannot be drawn, or the block does
-// not lie inside the town: no closed block is added, or a cell of large land is made.
-fn street_counts(
-    city: &RegionGraph,
-    world: WorldFrame,
-    edge: usize,
-    scale: u32,
-    shift: f32,
-) -> Option<(StoreCounters, usize)> {
-    let graph = city_variant(city, scale, shift);
-    if graph.get_edge(edge).is_none_or(|e| e.deleted) {
-        return None;
-    }
-    let mut town = Town::of(Layout { graph }, world, false);
-    let (blocks, closed) = (town.store.road_blocks().blocks.len(), town.closed());
-    let mut drawn = None;
-    town.edit(|l| drawn = CityStreet::Through.draw(&mut l.graph, edge));
-    drawn?;
-    let did = town.check();
-    let inside = town.closed() == closed + 1 && did.cells_marked == 0;
-    if !inside {
-        // a record's candidate that is not inside the town: said, and the next one is tried
-        let now = town.closed();
-        eprintln!(
-            "PARCEL06_STORE_LOCAL_SKIP edge {edge} scale {scale}: {closed} -> {now}, {did:?}"
-        );
-    }
-    inside.then_some((did, blocks))
-}
-
 // Round B4b: the curb beside a world cell line. A grid town 800 m long lies across the line
 // `x = 512`. A street through a block of its south edge 12 m from the line, a street out of
 // the town that crosses the line askew, that street lengthened, and the first street
@@ -854,28 +689,6 @@ fn t_edge(town: &Town, from: u32) -> usize {
         .expect("the street through the block")
 }
 
-// The store's counts for a street drawn out of `city` from `edge` on its west edge, in the
-// graph with its far half removed (`scale` 0), as it is (1) or doubled (2). `None` where the
-// street cannot be drawn or makes no cell of large land again (it is not on the edge).
-fn edge_counts(
-    city: &RegionGraph,
-    world: WorldFrame,
-    edge: usize,
-    scale: u32,
-    shift: f32,
-) -> Option<StoreCounters> {
-    let graph = city_variant(city, scale, shift);
-    if graph.get_edge(edge).is_none_or(|e| e.deleted) {
-        return None;
-    }
-    let mut town = Town::of(Layout { graph }, world, false);
-    let mut drawn = None;
-    town.edit(|l| drawn = CityStreet::Out.draw(&mut l.graph, edge));
-    drawn?;
-    let did = town.check();
-    (did.cells_marked > 0 && did.full_rebuilds == 0).then_some(did)
-}
-
 // B4-4 with the helpers of the city's record, on a grid of 8 by 5 blocks: the same street
 // costs the same counts with the far half of the grid removed and with the grid doubled.
 #[test]
@@ -895,58 +708,6 @@ fn a_street_through_a_block_costs_the_same_in_half_and_in_twice_the_town() {
     );
     assert_eq!(counts(0).map(|c| c.0), Some(whole));
     assert_eq!(counts(2), Some((whole, 2 * blocks)));
-}
-
-// B4-4 on the benchmark city: one street through one block, with the city's far half removed,
-// as it is, and doubled.
-#[test]
-#[ignore = "builds the 30k benchmark city; run once in release under the run lock"]
-fn a_street_through_a_block_of_the_benchmark_city_is_local() {
-    let roads = crate::nodes::sim::city_roads::build_city_roads(30_000);
-    let city = &roads.graph;
-    // a world wide enough for the copy, on the same cell lines
-    let (world, shift) = wide_world(roads.world);
-    // The roads nearest the middle of the half of the city that every size keeps, nearest
-    // first: the first whose street lies inside the city in every size.
-    let nearest = CityStreet::Through.candidates(city);
-    let found = nearest.into_iter().take(24).find_map(|edge| {
-        let whole = street_counts(city, world, edge, 1, shift)?;
-        let half = street_counts(city, world, edge, 0, shift)?;
-        let double = street_counts(city, world, edge, 2, shift)?;
-        Some((edge, half, whole, double))
-    });
-    let (edge, half, whole, double) = found.expect("a block inside the city");
-    for (name, (did, blocks)) in [("half", half), ("whole", whole), ("double", double)] {
-        eprintln!("PARCEL06_STORE_LOCAL {name}: edge {edge}, {blocks} blocks before, {did:?}");
-    }
-    assert_eq!(half.0, whole.0);
-    assert_eq!(double.0, whole.0);
-}
-
-// B4b-4 on the benchmark city: one street out of the city's west edge into open land, with the
-// city's far half removed, as it is, and doubled.
-#[test]
-#[ignore = "builds the 30k benchmark city; run once in release under the run lock"]
-fn a_street_out_of_the_benchmark_citys_edge_is_local() {
-    let roads = crate::nodes::sim::city_roads::build_city_roads(30_000);
-    let city = &roads.graph;
-    // a world wide enough for the copy, on the same cell lines
-    let (world, shift) = wide_world(roads.world);
-    // the city's roads from the west, the westmost first: the first that runs north and
-    // south on the city's edge
-    let edges = CityStreet::Out.candidates(city);
-    let found = edges.into_iter().take(48).find_map(|edge| {
-        let whole = edge_counts(city, world, edge, 1, shift)?;
-        let half = edge_counts(city, world, edge, 0, shift)?;
-        let double = edge_counts(city, world, edge, 2, shift)?;
-        Some((edge, half, whole, double))
-    });
-    let (edge, half, whole, double) = found.expect("a road on the city's west edge");
-    for (name, did) in [("half", half), ("whole", whole), ("double", double)] {
-        eprintln!("PARCEL06_STORE_EDGE {name}: edge {edge}, {did:?}");
-    }
-    assert_eq!(half, whole);
-    assert_eq!(double, whole);
 }
 
 // Round CL2 (`PARCEL-37`): a junction drawn and bulldozed 61 m from a cell line, west of the line

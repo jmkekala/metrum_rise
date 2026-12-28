@@ -9,7 +9,6 @@ use crate::simulation::parcels::plot::{STREET_END_REACH_MM, street_end_gap};
 use crate::simulation::parcels::plot::recipe::AssetPlots;
 use crate::simulation::parcels::rect::{FoundRect, RectScratch};
 use crate::simulation::parcels::types::Point;
-use rayon::prelude::*;
 
 // The point `[a, b]` of R's layout frame (millimetres) in the block's frame, millimetres: `a`
 // runs against the frame's direction from R's high end, `b` into the land (section 18.1).

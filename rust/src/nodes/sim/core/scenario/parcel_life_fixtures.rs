@@ -47,7 +47,7 @@ pub(super) fn landed(core: &mut SimCore) -> Vec<(u64, bool)> {
     use crate::simulation::economy::demand::DemandSpawnAction;
     use crate::simulation::parcels::geom::twice_area;
     core.adopt_book_and_seal_take();
-    let block = crate::simulation::parcels::book::fixtures::block_at(core, -100.0, -100.0);
+    let block = crate::nodes::sim::city_tests::parcel_book::fixtures::block_at(core, -100.0, -100.0);
     let entry = core.parcels.free_block(block).unwrap();
     let parcels: Vec<_> = (entry.keys.iter().zip(entry.free_parcels()))
         .map(|(&key, parcel)| (key, twice_area(&parcel.polygon)))

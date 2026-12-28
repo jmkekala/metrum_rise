@@ -8,9 +8,8 @@
 
 use super::save_fixtures::save_and_load;
 use super::*;
-use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{
-    HOUSE, painted_town,
-};
+use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::HOUSE;
+use crate::nodes::sim::city_tests::parcel_slot::fixtures::painted_town;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::parcels::plot::border::frontage_of;
 use crate::simulation::parcels::types::Point;
@@ -35,7 +34,7 @@ fn row_of<const N: usize>(
     at: [f32; 2],
     assets: [&str; N],
 ) -> Option<[[f64; 2]; N]> {
-    let block = crate::simulation::parcels::book::fixtures::block_at(core, at[0], at[1]);
+    let block = crate::nodes::sim::city_tests::parcel_book::fixtures::block_at(core, at[0], at[1]);
     let entry = core.parcels.free_block(block).unwrap();
     let o = entry.origin;
     let world: Vec<Vec<Point>> = (entry.free_parcels().iter())
@@ -378,7 +377,7 @@ fn a_side_street_removed_moves_the_corner_houses_row_onto_its_line() {
             )
         })
         .collect();
-    let east = crate::simulation::parcels::book::fixtures::edge_between(
+    let east = crate::nodes::sim::city_tests::parcel_book::fixtures::edge_between(
         &core,
         (-50.0, -150.0),
         (-50.0, -50.0),
@@ -611,7 +610,7 @@ fn an_authored_neighbours_hedge_gone_lets_the_border_close_its_gap() {
 // A triangle of streets on the flat grid world, its corner at (-60, -40) of 60 degrees, the
 // block painted with houses.
 fn triangle_town() -> SimCore {
-    use crate::simulation::parcels::book::fixtures::{commit, fill};
+    use crate::nodes::sim::city_tests::parcel_book::fixtures::{commit, fill};
     use crate::simulation::parcels::frontage::LineValue;
     use crate::simulation::parcels::land_use::LandUse;
     let mut core = SimCore {
@@ -627,7 +626,7 @@ fn triangle_town() -> SimCore {
         commit(&mut core, corners[k], corners[(k + 1) % 3]);
     }
     core.adopt_book_and_seal_take();
-    crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::install_stock(&mut core);
+    crate::nodes::sim::city_tests::parcel_slot::fixtures::install_stock(&mut core);
     fill(
         &mut core,
         LineValue::Land(LandUse::ResidentialLow),
@@ -738,7 +737,7 @@ fn a_corner_house_closes_its_hedge_round_the_curb_return() {
 /// a load, every border whole and every corner closed at every step (`check_borders`).
 #[test]
 fn a_house_at_an_acute_junction_closes_its_hedge_when_its_neighbour_goes() {
-    use crate::simulation::parcels::book::fixtures::commit;
+    use crate::nodes::sim::city_tests::parcel_book::fixtures::commit;
     for (s, order) in [[0usize, 1], [1, 0]].into_iter().enumerate() {
         let mut core = triangle_town();
         commit(&mut core, (-60.0, -40.0), (-160.0, -40.0));

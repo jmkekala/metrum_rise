@@ -449,7 +449,7 @@ pub(super) fn assert_hedges_equal(a: &SimCore, b: &SimCore, name: &str) {
 // The free parcel of the painted town's house block holding the world point `at` (metres): its
 // key.
 fn free_parcel_at(core: &SimCore, at: [f64; 2]) -> Option<u64> {
-    let block = crate::simulation::parcels::book::fixtures::block_at(core, at[0] as f32, at[1] as f32);
+    let block = crate::nodes::sim::city_tests::parcel_book::fixtures::block_at(core, at[0] as f32, at[1] as f32);
     let entry = core.parcels.free_block(block)?;
     let o = entry.origin;
     let local = [
@@ -540,7 +540,7 @@ pub(super) fn mixed_street() -> SimCore {
     use crate::simulation::parcels::frontage::LineValue;
     use crate::simulation::parcels::land_use::LandUse;
     let mut core = blank_world(|core| plane(core, Vector2::ZERO));
-    crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::install_stock(&mut core);
+    crate::nodes::sim::city_tests::parcel_slot::fixtures::install_stock(&mut core);
     add_street(
         &mut core,
         &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)],
@@ -564,7 +564,7 @@ pub(super) fn mixed_street() -> SimCore {
 pub(super) fn across_the_seam(core: &SimCore) -> [[f64; 2]; 2] {
     use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::KIOSK;
     use crate::simulation::parcels::land_use::LandUse;
-    let block = crate::simulation::parcels::book::fixtures::block_at(core, 0.0, 30.0);
+    let block = crate::nodes::sim::city_tests::parcel_book::fixtures::block_at(core, 0.0, 30.0);
     let entry = core.parcels.free_block(block).unwrap();
     let o = entry.origin;
     let mut best: [Option<(i64, [f64; 2])>; 2] = [None, None];

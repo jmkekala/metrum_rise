@@ -6,7 +6,6 @@ use crate::nodes::sim::core::{RoadCommitRequest, SimCore};
 use crate::simulation::buildings::allocator::yard::YardEvent;
 use crate::simulation::vegetation::VegetationConfig;
 use godot::prelude::*;
-use rayon::prelude::*;
 use std::time::Instant;
 
 pub(super) fn core() -> SimCore {

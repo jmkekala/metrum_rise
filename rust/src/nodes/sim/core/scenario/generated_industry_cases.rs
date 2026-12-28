@@ -16,7 +16,7 @@ use super::parcel_save_fixtures::{continue_alike, saved_and_loaded};
 use super::*;
 use crate::nodes::sim::core::frame::EconomyObserver;
 use crate::simulation::buildings::allocator::ParcelSlot;
-use crate::simulation::buildings::allocator::placement::parcel_slot::plot_fixtures::check_generated_plot;
+use crate::nodes::sim::city_tests::parcel_slot::plot_fixtures::check_generated_plot;
 use crate::simulation::economy::logistics::{Shipment, ShipmentEndpoint};
 use crate::simulation::parcels::land_use::LandUse;
 use std::collections::{BTreeMap, BTreeSet};

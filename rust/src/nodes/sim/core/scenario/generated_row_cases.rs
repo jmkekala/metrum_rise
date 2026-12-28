@@ -21,9 +21,8 @@ use super::*;
 use crate::simulation::buildings::allocator::placement::parcel_slot::row_fixtures::{
     DOORS_ROW, ROWS, ROW_2,
 };
-use crate::simulation::buildings::allocator::placement::parcel_slot::row_fixtures::{
-    check_row, row_entries,
-};
+use crate::simulation::buildings::allocator::placement::parcel_slot::row_fixtures::row_entries;
+use crate::nodes::sim::city_tests::parcel_slot::row_fixtures::check_row;
 use crate::simulation::parcels::land_use::LandUse;
 
 // What one run gives: the hour hashes, the row houses on generated plots at the end (asset,
@@ -179,7 +178,7 @@ fn beside(
         core.allocator.registry.get(asset)?,
         LandUse::ResidentialMedium,
     )?;
-    let block = crate::simulation::parcels::book::fixtures::block_at(core, 0.0, 30.0);
+    let block = crate::nodes::sim::city_tests::parcel_book::fixtures::block_at(core, 0.0, 30.0);
     let keys = core.parcels.free_block(block)?.keys.clone();
     let mut scratch = Default::default();
     keys.into_iter().find_map(|key| {

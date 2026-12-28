@@ -486,7 +486,7 @@ fn crossing_towards_land(a: Point, b: Point, c: Point, d: Point) -> Option<Point
 }
 
 /// `[min x, min y, max x, max y]` of `points`.
-pub(super) fn bounds_of(points: &[Point]) -> [i64; 4] {
+pub(crate) fn bounds_of(points: &[Point]) -> [i64; 4] {
     let mut b = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
     for p in points {
         b[0] = b[0].min(p[0]);

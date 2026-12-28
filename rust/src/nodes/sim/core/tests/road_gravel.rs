@@ -13,7 +13,7 @@ use super::*;
 use crate::nodes::sim::core::street_scene::{place_explicit, register_entries};
 use crate::assets::test_pack::town_entries;
 use crate::simulation::buildings::allocator::edging::{self, mouths::MouthKind};
-use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::left_behind;
+use crate::nodes::sim::city_tests::parcel_slot::fixtures::left_behind;
 use crate::simulation::network::graph::{MedianStyle, RoadMedian, RoadParking, SidewalkSides};
 use crate::simulation::network::pockets::PocketRequest;
 use crate::simulation::network::road_types::RoadAttributes;

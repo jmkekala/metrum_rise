@@ -14,40 +14,11 @@ use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::parcels::blocks::bench::CityRoads;
 use crate::simulation::parcels::blocks::{RoadBlocks, WorldFrame, blocks_with_large_land};
 use crate::simulation::parcels::geom::{Place, point_in_polygon, twice_area};
+use super::turns_fixtures::{at, parse_lines};
 
 /// The town's frontage lines under their saved ids, on `world`.
 fn town_lines(world: WorldFrame) -> FrontageLines {
     parse_lines(include_str!("review/town_2026_12_09.lines"), world)
-}
-
-// Frontage lines written as `metrum-rise frontage lines 1`, then a row `l id value count x z
-// ...` (world millimetres) a line, under their ids, on `world`.
-fn parse_lines(text: &str, world: WorldFrame) -> FrontageLines {
-    let mut rows = text.lines();
-    assert_eq!(rows.next(), Some("metrum-rise frontage lines 1"));
-    let rows: Vec<Vec<i64>> = rows
-        .map(|row| {
-            (row.split_whitespace().skip(1))
-                .map(|t| t.parse().unwrap())
-                .collect()
-        })
-        .collect();
-    let next = rows.iter().map(|r| r[0] as u64 + 1).max().unwrap_or(1);
-    let mut lines = FrontageLines::with_counter(world, next);
-    for r in rows {
-        let points = (0..r[2] as usize)
-            .map(|i| [r[3 + 2 * i], r[4 + 2 * i]])
-            .collect();
-        let value = LineValue::from_code(r[1] as u8).unwrap();
-        (lines.restore(FrontageLine {
-            id: r[0] as u64,
-            value,
-            points,
-            depth: None,
-        }))
-        .unwrap();
-    }
-    lines
 }
 
 /// The town made from its roads: every block of the block maker with large land (the tests'
@@ -84,13 +55,6 @@ fn block_at(
         .find(|(b, _)| point_in_polygon(&b.input.outline, at(b, x, z)) == Place::Inside)
         .unwrap_or_else(|| panic!("no zoned block at ({x}, {z})"));
     (block, zoning, cut_block(block, zoning).unwrap())
-}
-
-fn at(block: &RoadBlock, x: f64, z: f64) -> Point {
-    [
-        (x * 1000.0).round() as i64 - block.origin[0],
-        (z * 1000.0).round() as i64 - block.origin[1],
-    ]
 }
 
 // The free parcel of `cut` that holds the world point (`x`, `z`), as its index.
@@ -289,92 +253,4 @@ fn the_town_from_its_roads_does_not_depend_on_workers() {
     let want = run(1);
     assert!(run(1) == want);
     assert!(run(8) == want);
-}
-
-/// The sweep's "alternate sides, houses and shops" like for like (round B): the pattern zones
-/// a side by its index, and a side parted in two shifts the indices after it, so the same
-/// pattern is other zoning on the two block makers. Here the zoning is frontage lines, as a
-/// player paints it: with `PARCEL_ALT_LINES_WRITE` set, each set's blocks are zoned by the
-/// pattern and a line drawn along each zoned side's street edges, written to
-/// `PARCEL_ALT_LINES/<set>.lines`; without it, those lines are read. Either way every block is
-/// zoned by the lines (20.2), cut and measured; with `PARCEL_ALT_BLOCKS` set, each block with
-/// land in no parcel beside a zoned street is printed by its least vertex. `PARCEL_CITY_ROADS`
-/// adds the benchmark city.
-#[test]
-#[ignore = "the review's probe (round B); PARCEL_ALT_LINES names a folder"]
-fn the_alternate_sides_by_lines() {
-    use super::sweeps_fixtures::{PATTERNS, game_blocks, zoning_by};
-    use rayon::prelude::*;
-    let dir = std::path::PathBuf::from(std::env::var("PARCEL_ALT_LINES").unwrap());
-    let write = std::env::var("PARCEL_ALT_LINES_WRITE").is_ok();
-    let blocks_too = std::env::var("PARCEL_ALT_BLOCKS").is_ok();
-    let world = WorldFrame::new((-60_000.0, -60_000.0), (120_000.0, 120_000.0));
-    let pattern = PATTERNS[3].1;
-    for (i, (set, blocks)) in game_blocks().into_iter().enumerate() {
-        let path = dir.join(format!("{i}.lines"));
-        let text = if write {
-            let mut text = String::from("metrum-rise frontage lines 1\n");
-            let mut id = 0;
-            for b in &blocks.blocks {
-                let z = zoning_by(b, pattern);
-                let n = b.input.outline.len();
-                for (s, pieces) in z.sides.iter().enumerate() {
-                    let Some(piece) = pieces.first() else {
-                        continue;
-                    };
-                    // the side's street edges are one run of the outline: from the edge whose
-                    // predecessor is not on the side, round to the last on it
-                    let on = |e: usize| {
-                        b.input.edge_kind[e] == EdgeKind::Street
-                            && b.input.edge_side[e] as usize == s
-                    };
-                    let first = (0..n).find(|&e| on(e) && !on((e + n - 1) % n)).unwrap_or(0);
-                    let count = (0..n).take_while(|&k| on((first + k) % n)).count();
-                    let o = b.origin;
-                    let points: Vec<Point> = (0..=count)
-                        .map(|k| b.input.outline[(first + k) % n])
-                        .map(|p| [p[0] + o[0], p[1] + o[1]])
-                        .collect();
-                    id += 1;
-                    let xs: Vec<String> = points.iter().flatten().map(|v| v.to_string()).collect();
-                    let code = piece.value.code();
-                    let row = format!("l {id} {code} {} {}\n", points.len(), xs.join(" "));
-                    text.push_str(&row);
-                }
-            }
-            std::fs::write(&path, &text).unwrap();
-            text
-        } else {
-            std::fs::read_to_string(&path).unwrap()
-        };
-        let lines = parse_lines(&text, world);
-        let parts: Vec<Measures> = crate::thread_pools::install(|| {
-            (blocks.blocks.par_iter())
-                .filter_map(|b| {
-                    let normal = Block::new(&b.input).ok()?;
-                    let z = match_block(b, &normal, &lines, &mut MatchCounters::default());
-                    let cut = cut_block(b, &z)?;
-                    let ms = measure(b, &z, &cut);
-                    if blocks_too && ms.beside_zoned.0 > 0 {
-                        let o = b.input.outline[0];
-                        let at = [b.origin[0] + o[0], b.origin[1] + o[1]];
-                        eprintln!(
-                            "B_ALT_BLOCK {i} at {at:?} sides {}: {}",
-                            b.input.sides.len(),
-                            ms.line()
-                        );
-                    }
-                    Some(ms)
-                })
-                .collect()
-        });
-        let mut all = Measures::default();
-        parts.iter().for_each(|x| all.add(x));
-        eprintln!(
-            "B_ALT {set} ({} blocks, {} lines), alternate sides by lines: {}",
-            blocks.blocks.len(),
-            lines.len(),
-            all.line()
-        );
-    }
 }
