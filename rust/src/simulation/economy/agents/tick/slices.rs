@@ -109,6 +109,8 @@ pub(crate) struct MovementSlices<'a> {
     #[cfg(test)]
     pub(super) pupils_stay_home: bool,
     pub(super) age_group: RawSlice<u8>,
+    // Read only, for a student's bicycle (`cycling::rider_group`).
+    pub(super) education: RawSlice<u8>,
     // Read only, for a walker's drawn stride (`walker_gait::walker_is_child`).
     pub(super) household_id: RawSlice<usize>,
     pub(super) birth_day: RawSlice<i32>,
@@ -189,6 +191,7 @@ impl<'a> MovementSlices<'a> {
             #[cfg(test)]
             pupils_stay_home: false,
             age_group: RawSlice::new(&mut agents.age_group),
+            education: RawSlice::new(&mut agents.education),
             household_id: RawSlice::new(&mut agents.household_id),
             birth_day: RawSlice::new(&mut agents.birth_day),
             pos_x: RawSlice::new(&mut agents.pos_x),

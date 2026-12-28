@@ -7,12 +7,12 @@ use super::*;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::economy::agents::cycling::{
     FOOT_SPEED_MAX_MS, FootWay, OWN_KIND_MAX, foot_speed, foot_way, has_cycle_half, own_kind,
-    rides_scooter, split_shift_m, takes_bicycle,
+    rider_group, rides_scooter, split_shift_m, takes_bicycle,
 };
 use crate::simulation::economy::agents::tick::agent_arrival_minute;
 use crate::simulation::economy::agents::walker_gait::walker_speed;
 use crate::simulation::economy::definitions::{
-    load_runtime_economy_catalog, load_runtime_economy_tuning,
+    EducationTier, load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 use crate::simulation::parking::ParkingSystem;
 use crate::simulation::network::graph::{SidewalkSides, SidewalkWidths};
@@ -93,6 +93,17 @@ fn the_same_residents_ride_every_time_and_the_others_never() {
 }
 
 #[test]
+fn a_student_rides_as_an_adult_and_a_pupil_as_a_child() {
+    let [none, secondary] = [EducationTier::None, EducationTier::Secondary].map(|tier| tier as u8);
+    assert_eq!(rider_group(AGE_CHILD, none), AGE_CHILD);
+    assert_eq!(rider_group(AGE_CHILD, secondary), AGE_ADULT);
+    for education in [none, secondary] {
+        assert_eq!(rider_group(AGE_ADULT, education), AGE_ADULT);
+        assert_eq!(rider_group(AGE_ELDER, education), AGE_ELDER);
+    }
+}
+
+#[test]
 fn both_ride_at_one_and_a_half_or_twice_the_walking_speed() {
     let (mut sums, n) = ([[0.0_f32; 2]; 2], 4_000);
     let mut kinds = [0.0_f32; 2];
@@ -152,9 +163,9 @@ fn cyclists_and_walkers_keep_to_their_own_halves() {
     }
 }
 
-// A worker and a pupil who ride and two who walk leave a home by the schedule for a place 1,100 m
-// down a plain road. All set off as for the walk: nobody is late, and who rides is there earlier
-// than who walks.
+// A worker, a pupil and a student (on a scooter, which only adults have) who ride and three who
+// walk leave a home by the schedule for a place 1,100 m down a plain road. All set off as for the
+// walk: nobody is late, and who rides is there earlier than who walks.
 #[test]
 fn riders_set_off_as_walkers_and_are_never_later() {
     let (mut network, mut graph) = (TransitNetwork::new(), RegionGraph::new());
@@ -186,14 +197,27 @@ fn riders_set_off_as_walkers_and_are_never_later() {
     let mut parking = ParkingSystem::default();
     parking.rebuild_candidates(&[0, 1], &allocator, &network, &graph, None);
     let mut agents = AgentSystem::new();
-    let commuters: Vec<_> = [(AGE_ADULT, true), (AGE_ADULT, false), (AGE_CHILD, true), (AGE_CHILD, false)]
+    let commuters: Vec<_> = [
+        (AGE_ADULT, EducationTier::None, true),
+        (AGE_ADULT, EducationTier::None, false),
+        (AGE_CHILD, EducationTier::None, true),
+        (AGE_CHILD, EducationTier::None, false),
+        (AGE_CHILD, EducationTier::Secondary, true),
+        (AGE_CHILD, EducationTier::Secondary, false),
+    ]
         .into_iter()
-        .map(|(age, rides)| {
+        .map(|(age, education, rides)| {
+            let education = education as u8;
+            let student = age == AGE_CHILD && education != EducationTier::None as u8;
             let seed = (0..)
-                .find(|&seed| takes_bicycle(seed, age, walk_s(1_100.0)) == rides)
+                .find(|&seed| {
+                    takes_bicycle(seed, rider_group(age, education), walk_s(1_100.0)) == rides
+                        && (!student || !rides || rides_scooter(seed))
+                })
                 .unwrap();
             let i = agents.spawn_housed_agent(0, 50.0, -12.0);
             agents.age_group[i] = age;
+            agents.education[i] = education;
             agents.schedule_seed[i] = seed;
             if age == AGE_ADULT {
                 agents.work_building[i] = 1;
@@ -205,7 +229,7 @@ fn riders_set_off_as_walkers_and_are_never_later() {
         .collect();
     let tuning = load_runtime_economy_tuning().unwrap();
     let catalog = load_runtime_economy_catalog().unwrap();
-    let mut arrived = [None; 4];
+    let mut arrived = [None; 6];
     // Half a second a tick, a half minute of the day.
     for tick in 0..2 * 24 * 60_u32 {
         let clock = test_clock(1, (tick / 2) as u16);
