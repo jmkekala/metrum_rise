@@ -2,8 +2,9 @@
 
 //! SQLite save/load infrastructure for simulation snapshots.
 
-use crate::nodes::sim::core::{
-    CityServicePolicy, CityTreasury, DailyBudgetLedgerEntry, PendingDemandSpawnAction,
+use crate::simulation::economy::city_books::PendingDemandSpawnAction;
+use crate::simulation::economy::city_books::{
+    CityServicePolicy, CityTreasury, DailyBudgetLedgerEntry,
 };
 use crate::simulation::agriculture::AgricultureSystem;
 use crate::simulation::buildings::allocator::{BuildingAllocator, SavedVacancyOrder};

@@ -6,10 +6,8 @@
 use super::*;
 use crate::assets::AssetManifest;
 use crate::assets::authoring::document::Document;
-use crate::nodes::sim::asset_export::manifest_document;
-use crate::nodes::sim::core::street_scene::{
-    DOORS_PACK, TEST_PACK, doors_entries, test_pack_manifest,
-};
+use crate::assets::asset_export::manifest_document;
+use crate::assets::test_pack::{DOORS_PACK, TEST_PACK, doors_entries, test_pack_manifest};
 use std::path::PathBuf;
 
 fn mods() -> PathBuf {

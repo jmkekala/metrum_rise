@@ -519,7 +519,7 @@ fn factory_at_door((door, forward): ([f32; 2], [f32; 2])) -> crate::assets::Asse
 #[test]
 fn every_zoned_shop_factory_and_row_house_stands_a_clear_yard_lamp() {
     let mut registry = registry();
-    for (pack, manifest, dir) in crate::nodes::sim::core::street_scene::town_entries_with_kiosk().unwrap() {
+    for (pack, manifest, dir) in crate::assets::test_pack::town_entries_with_kiosk().unwrap() {
         registry.register(&pack, manifest, dir);
     }
     for door in [([15.0, 0.0], [-1.0, 0.0]), ([-15.0, 0.0], [1.0, 0.0]), ([-10.0, 10.0], [0.0, -1.0])] {
@@ -567,7 +567,7 @@ fn the_dock_side_and_the_rows_lines_by_coordinates() {
     let (rect, dock) = room(([-10.0, 10.0], [0.0, -1.0]));
     assert_eq!(rect, [dock.lane[0] - 1_975, dock.bay[1] - 1_975, dock.lane[0], dock.bay[1]]);
 
-    let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk().unwrap();
+    let entries = crate::assets::test_pack::town_entries_with_kiosk().unwrap();
     let mut registry = AssetRegistry::default();
     for (pack, manifest, dir) in entries {
         registry.register(&pack, manifest, dir);

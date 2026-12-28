@@ -6,7 +6,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
-use super::budget::{CityServicePolicy, CityTreasury, DailyBudgetLedgerEntry, RoadUpkeepRoll};
+use crate::simulation::economy::city_books::PendingDemandSpawnAction;
+#[cfg(test)]
+use crate::simulation::economy::demand::DemandSpawnAction;
+use super::budget::RoadUpkeepRoll;
+use crate::simulation::economy::city_books::{
+    CityServicePolicy, CityTreasury, DailyBudgetLedgerEntry,
+};
 use super::frame::EconomyObserver;
 use super::schedule::{SimEvent, SimSystem, event_slot, simulation_schedule};
 use super::snapshot::SimulationSnapshot;
@@ -26,7 +32,7 @@ use crate::simulation::core::timing_wheel::{TimedEvent, TimingWheel};
 use crate::simulation::core::weather::WeatherState;
 use crate::simulation::economy::agents::AgentSystem;
 use crate::simulation::economy::demand::{
-    DemandBuildingActionPlan, DemandSpawnAction, DemandSpawnCandidatesByUse, DemandSystem,
+    DemandBuildingActionPlan, DemandSpawnCandidatesByUse, DemandSystem,
     PlanningPreparation, PlanningSlot, SpawnPermit, StartRefusal,
 };
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
@@ -58,31 +64,6 @@ use godot::prelude::{Vector2, Vector3};
 
 const MINUTES_PER_DAY_U64: u64 = 24 * 60;
 const DEMAND_SPAWN_ACTIONS_PER_MINUTE: usize = 1;
-
-/// Demand-planned private building spawn delayed to a later authored minute.
-#[derive(Clone, Debug)]
-pub(crate) struct PendingDemandSpawnAction {
-    /// Stable id named by the spawn's construction-start event.
-    pub(crate) id: u64,
-    /// Absolute authored minute when this spawn may be released.
-    pub(crate) due_minute: u64,
-    /// Demand bucket that selected this spawn.
-    pub(crate) zone_type: ZoneType,
-    /// Final parcel and asset placement request.
-    pub(crate) action: DemandSpawnAction,
-    /// Operational day when demand originally planned the spawn.
-    pub(crate) planned_day_index: u32,
-    /// Minute of day when demand originally planned the spawn.
-    pub(crate) planned_minute_of_day: u16,
-    /// A commercial or industrial spawn's permit from the latest planning slot's construction
-    /// epoch (`SIM-02-I`): it starts only with a granted one and waits on a voided one. Saved.
-    pub(crate) permit: SpawnPermit,
-    /// Whether the latest planning slot counted this home's applicants (its queued project was
-    /// active, not a later duplicate of a parcel or on a parcel no longer available): a counted
-    /// home that fails to place voids the granted business permits (`SIM-02-I`). Saved, so a
-    /// loaded game decides as the planning slot did.
-    pub(crate) counted: bool,
-}
 
 // Construction starts of `pending`, in queue order, at their due minute and at most one per
 // minute after `current_minute`, each at its minute's first slot or, when that slot is

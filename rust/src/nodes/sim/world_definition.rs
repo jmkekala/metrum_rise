@@ -4,9 +4,10 @@
 
 use crate::debug_log;
 use crate::nodes::sim::core::{
-    AuthoredWaterPatchFillDebug, CityTreasury, RoadCommitRequest, SimCore, WorldLakeFillPreview,
+    AuthoredWaterPatchFillDebug, RoadCommitRequest, SimCore, WorldLakeFillPreview,
     WorldLakeFillPreviewStatus, WorldWaterFillKind,
 };
+use crate::simulation::economy::city_books::CityTreasury;
 use crate::simulation::biome::derive::resolve_biome_map;
 use crate::simulation::biome::{AuthoredBiomes, BiomeMap};
 use crate::simulation::buildings::allocator::BuildingAllocator;
@@ -1028,9 +1029,8 @@ fn nearest_open_water_fill_index(
 mod tests {
     use super::evaluate_world_water_fill_preview;
     use super::water_fill::{FillFlood, LakeFillApplication};
-    use crate::nodes::sim::core::{
-        CityTreasury, SimCore, WorldLakeFillPreviewStatus, WorldWaterFillKind,
-    };
+    use crate::nodes::sim::core::{SimCore, WorldLakeFillPreviewStatus, WorldWaterFillKind};
+    use crate::simulation::economy::city_books::CityTreasury;
 
     use crate::simulation::core::config::WorldConfig;
 

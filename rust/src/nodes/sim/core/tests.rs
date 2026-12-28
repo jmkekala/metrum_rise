@@ -50,10 +50,11 @@ mod terrain_edit_bounds;
 mod routing_adoption;
 
 use super::{
-    CityTreasury, DailyBudgetLedgerEntry, RenderSnapshot, RoadPreviewRequest, SimCore,
-    absolute_operational_minute, demand_plan_has_non_spawn_actions, demand_plan_without_spawns,
-    pedestrian_lane_surface_height, road_tool_snapshot_from_core,
+    RenderSnapshot, RoadPreviewRequest, SimCore, absolute_operational_minute,
+    demand_plan_has_non_spawn_actions, demand_plan_without_spawns, pedestrian_lane_surface_height,
+    road_tool_snapshot_from_core,
 };
+use crate::simulation::economy::city_books::{CityTreasury, DailyBudgetLedgerEntry};
 use crate::assets::AssetManifest;
 use crate::assets::asset::{Anchor, AnchorType, BuildingData, MeshPart, PlacementMode, ZoneClass};
 use crate::simulation::agriculture::AgricultureSystem;
@@ -1996,7 +1997,7 @@ fn queued_customers_count_queued_homes_and_reserve_labour_once() {
     let queue = |core: &mut SimCore, spawns: &[(u64, ZoneType, &DemandSpawnAction)]| {
         for &(due_minute, zone_type, action) in spawns {
             core.pending_demand_spawns
-                .push_back(super::state::PendingDemandSpawnAction {
+                .push_back(crate::simulation::economy::city_books::PendingDemandSpawnAction {
                     id: 0,
                     due_minute,
                     zone_type,
@@ -2050,7 +2051,7 @@ fn queued_customer_permits_survive_a_load_before_their_start() {
         execute_test_construction(&mut core, &homes[1], ZoneType::Residential, 2);
         for (index, action) in factories.iter().take(2).enumerate() {
             core.pending_demand_spawns
-                .push_back(super::state::PendingDemandSpawnAction {
+                .push_back(crate::simulation::economy::city_books::PendingDemandSpawnAction {
                     id: 0,
                     due_minute: 3 + index as u64,
                     zone_type: ZoneType::Industrial,
@@ -2152,7 +2153,7 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
             let staffed = ((adults / crew) as usize).min(3);
             for (index, action) in factories.iter().take(3).enumerate() {
                 core.pending_demand_spawns
-                    .push_back(super::state::PendingDemandSpawnAction {
+                    .push_back(crate::simulation::economy::city_books::PendingDemandSpawnAction {
                         id: 0,
                         due_minute: 5 + index as u64,
                         zone_type: ZoneType::Industrial,
@@ -2418,7 +2419,7 @@ fn queue_test_spawn(
     let id = core.next_spawn_id;
     core.next_spawn_id += 1;
     core.pending_demand_spawns
-        .push_back(super::state::PendingDemandSpawnAction {
+        .push_back(crate::simulation::economy::city_books::PendingDemandSpawnAction {
             id,
             due_minute,
             zone_type,
@@ -3035,7 +3036,7 @@ fn construction_execution_revalidates_after_a_supporting_home_is_bulldozed() {
     execute_test_construction(&mut core, &homes[0], ZoneType::Residential, 1);
     execute_test_construction(&mut core, &homes[1], ZoneType::Residential, 2);
     core.pending_demand_spawns
-        .push_back(super::state::PendingDemandSpawnAction {
+        .push_back(crate::simulation::economy::city_books::PendingDemandSpawnAction {
             id: 0,
             due_minute: 3,
             zone_type: ZoneType::Industrial,
@@ -3474,7 +3475,7 @@ fn queued_buyers_and_supplier_replacement_survive_reload_at_every_step() {
         core.allocator.rebuild_zone_index();
         for (index, action) in shops.iter().enumerate() {
             core.pending_demand_spawns
-                .push_back(super::state::PendingDemandSpawnAction {
+                .push_back(crate::simulation::economy::city_books::PendingDemandSpawnAction {
                     id: 0,
                     due_minute: 8 + index as u64,
                     zone_type: ZoneType::Commercial,

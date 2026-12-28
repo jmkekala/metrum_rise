@@ -47,8 +47,6 @@ mod turnstile;
 mod water_preview;
 mod yard_paving;
 
-pub(crate) use budget::CityServicePolicy;
-pub use budget::CityTreasury;
 pub use lot_fences::grave_row_build;
 pub use populated_city::{EconomyHourTimes, PopulatedCity, PopulatedCityBuildTimes};
 pub(crate) use frame::FRAME_DT_S;
@@ -66,8 +64,6 @@ pub(crate) use scenario::{install_bootstrap_assets, install_town_assets};
 pub use scenario::{
     GrowthBusinessCashFlow, GrowthBusinessOutcome, GrowthDayRecord, GrowthReport, GrowthScenario,
 };
-#[cfg(test)]
-pub(crate) use scenario::city_pack_folders;
 pub(crate) use populated_city::stock::stock_entries;
 pub(crate) use scenario::{fixture_entries, use_fixture_repository};
 pub(crate) use schedule::SimEvent;
@@ -76,8 +72,7 @@ pub use state::SimCore;
 pub(crate) use thread::SimCommand;
 
 pub(crate) use budget::{
-    DailyBudgetLedgerEntry, RoadUpkeepRoll, SERVICE_BUILD_COST_PER_LOT_CELL,
-    SERVICE_POLICY_ELECTRICITY,
+    RoadUpkeepRoll, SERVICE_BUILD_COST_PER_LOT_CELL, SERVICE_POLICY_ELECTRICITY,
 };
 pub(crate) use road_preview::{
     GroundKey, RoadCorridorClearance, RoadPreviewRequest, RoadPreviewTimes, RoadToolQuerySnapshot,
@@ -91,7 +86,6 @@ pub(crate) use snapshot::{
     BuildingRemovalUndo, DoorsNear, FrameQueries, SimulationRuntimeSnapshot, SimulationSnapshot, SurfaceView, VegetationEditUndo,
     WaterRuntimeSnapshot, access_phase_target,
 };
-pub(crate) use state::PendingDemandSpawnAction;
 pub(crate) use thread::run_sim_thread;
 pub(crate) use turnstile::CoreTurnstile;
 pub(crate) use water_preview::{

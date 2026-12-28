@@ -125,9 +125,10 @@ use godot::prelude::*;
 
 use crate::config;
 use crate::nodes::sim::core::{
-    CoreTurnstile, DailyBudgetLedgerEntry, RenderSnapshot, RoadPreviewRequest, RoadToolShared,
-    SERVICE_POLICY_ELECTRICITY, SimCommand, SimCore, run_sim_thread,
+    CoreTurnstile, RenderSnapshot, RoadPreviewRequest, RoadToolShared, SERVICE_POLICY_ELECTRICITY,
+    SimCommand, SimCore, run_sim_thread,
 };
+use crate::simulation::economy::city_books::DailyBudgetLedgerEntry;
 #[cfg(test)]
 use crate::nodes::sim::core::road_tool_snapshot_from_core;
 use crate::nodes::sim::core::{

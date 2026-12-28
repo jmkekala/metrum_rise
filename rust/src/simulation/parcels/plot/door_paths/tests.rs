@@ -11,7 +11,7 @@ use super::super::tests::PACK;
 use super::super::{DoorFace, DriveSide, HouseInputs, PlotForm, PlotLayout};
 use super::*;
 use crate::assets::{AnchorType, AssetEntry, AssetRegistry};
-use crate::nodes::sim::core::street_scene::doors_entries;
+use crate::assets::test_pack::doors_entries;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 
 /// The service door of each Kuopio house (`PACK`'s order), as the pack copy of round P13m states
@@ -410,7 +410,7 @@ fn a_row_houses_back_doors_in_their_fenced_gardens_get_no_path() {
     let (_, mut manifest, _) = (doors_entries().unwrap().into_iter())
         .find(|(_, m, _)| m.asset_id == "building.residential.rowhouse_1")
         .expect("the doors pack's row house");
-    let frozen = (crate::nodes::sim::core::street_scene::frozen_entries()
+    let frozen = (crate::assets::test_pack::frozen_entries()
         .unwrap()
         .into_iter())
     .find(|(_, m, _)| m.asset_id == "building.residential.rowhouse_1")

@@ -754,7 +754,7 @@ fn coal_power_balance_matrix() {
                 "kuopio-test:building.power.power_plant_1"
             );
             let history = &scenario.core.budget_history;
-            let sum = |f: fn(&super::super::budget::DailyBudgetLedgerEntry) -> f64| {
+            let sum = |f: fn(&crate::simulation::economy::city_books::DailyBudgetLedgerEntry) -> f64| {
                 history.iter().rev().take(90).map(f).sum::<f64>()
             };
             let name = format!(

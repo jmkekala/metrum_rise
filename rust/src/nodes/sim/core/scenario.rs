@@ -108,6 +108,7 @@ use super::frame::FRAME_DT_S;
 use super::road_commit::RoadCommitRequest;
 use super::state::SimCore;
 use crate::assets::ZoneClass;
+use crate::assets::test_pack::city_pack_folders;
 use crate::assets::asset::AssetManifest;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
@@ -555,21 +556,8 @@ forward = [0, 0, 1]
 /// part given its LOD0 bounds (`street_scene::town_entries`). The test-only frozen pack; a
 /// release ships none of it.
 pub(crate) fn install_town_assets(core: &mut SimCore) {
-    let entries = super::street_scene::town_entries().unwrap_or_else(|error| panic!("{error}"));
+    let entries = crate::assets::test_pack::town_entries().unwrap_or_else(|error| panic!("{error}"));
     core.replace_asset_registry(entries);
-}
-
-/// The pack folders test and benchmark cities register, relative to the repository root, named
-/// one by one (`godot/tests/city_packs.txt`, `TOOLS-57`): never every pack under a folder, so a
-/// pack added beside them for a test (the frozen test pack) leaves the cities as they are. The
-/// registry takes them in pack id order, the order one shared folder gave, so registry indices
-/// are unchanged.
-pub(crate) fn city_pack_folders() -> impl Iterator<Item = String> {
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/tests/city_packs.txt"))
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(|folder| format!("godot/{folder}"))
 }
 
 /// Replaces the registry with the city packs ([`city_pack_folders`]). The building stock is
@@ -683,4 +671,3 @@ pub(super) fn commit_road(core: &mut SimCore, (x0, z0): (f32, f32), (x1, z1): (f
         outcome.rejection
     );
 }
-

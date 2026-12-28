@@ -4,7 +4,7 @@
 //! (`TOOLS-57`) 10 m setback designs `rowhouse_1` (4 x 3 cells), `machinery_factory_1` (5 x 4,
 //! its yard redesigned in round L2) and `food_processing_factory_1` (6 x 4, its car places
 //! behind the hall, round L3), and round L1's 3 m and 5 m test versions (test-only manifests
-//! beside this file, `setback_versions.json`), each with its walk or drive across the lawn
+//! `assets/test_pack/setback_versions.json`), each with its walk or drive across the lawn
 //! marked `setback`, on streets climbing up to 25 %, level and 10 %
 //! across, on both sides. A built site's drive or walk lies on one eased ramp whose steepest
 //! grade is within the cap, sampled every 0.5 m along its centreline and both edges from the
@@ -16,7 +16,8 @@ use super::hillside_kinds::{
 };
 use super::*;
 use crate::simulation::buildings::allocator::{SETBACK_RAMP_CAP_OVERRIDE, setback_ramp_cap};
-use crate::nodes::sim::core::street_scene::{hillside_setback_entries, register_entries};
+use crate::nodes::sim::core::street_scene::register_entries;
+use crate::assets::test_pack::hillside_setback_entries;
 use crate::simulation::terrain::graded::{TileKey, eased_steepest_grade};
 use std::sync::atomic::Ordering;
 

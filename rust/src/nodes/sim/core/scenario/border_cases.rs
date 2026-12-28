@@ -1189,7 +1189,7 @@ fn triangle_town() -> SimCore {
     use crate::simulation::parcels::frontage::LineValue;
     use crate::simulation::parcels::land_use::LandUse;
     let mut core = SimCore {
-        treasury: crate::nodes::sim::core::CityTreasury::new(1.0e9),
+        treasury: crate::simulation::economy::city_books::CityTreasury::new(1.0e9),
         ..SimCore::new(crate::simulation::core::config::WorldConfig::new(
             1024.0, 1024.0, 40.0, 10.0,
         ))

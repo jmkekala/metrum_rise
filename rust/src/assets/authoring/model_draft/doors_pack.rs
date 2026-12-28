@@ -15,7 +15,7 @@ use super::rules::{PackIdentity, colour_path, params};
 use super::sidecar::{Facts, Role};
 use crate::assets::PackManifest;
 use crate::assets::authoring::colours;
-use crate::nodes::sim::asset_export::{ExportParams, validated_tomls};
+use crate::assets::asset_export::{ExportParams, validated_tomls};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 

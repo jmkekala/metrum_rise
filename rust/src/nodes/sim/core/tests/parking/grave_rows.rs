@@ -7,7 +7,7 @@ use super::*;
 use crate::assets::asset::grave_row::tests::row_toml;
 use crate::assets::asset::shown_rows;
 use crate::assets::authoring::graves::document_graves;
-use crate::nodes::sim::asset_export::manifest_document;
+use crate::assets::asset_export::manifest_document;
 use crate::nodes::sim::core::lot_fences::{FENCE_STRIDE, grave_rows};
 use crate::nodes::simulation_node::vegetation_api::{publish_yards, yard_preview};
 use crate::simulation::buildings::allocator::yard::YardKey;

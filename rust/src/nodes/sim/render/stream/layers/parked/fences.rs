@@ -672,7 +672,7 @@ pub(crate) mod tests {
         use crate::simulation::parcels::plot::yard_props::YardPlan;
         use crate::simulation::parcels::types::BlockInput;
         let mut registry = AssetRegistry::default();
-        for (pack, manifest, dir) in crate::nodes::sim::core::street_scene::town_entries_with_kiosk().unwrap() {
+        for (pack, manifest, dir) in crate::assets::test_pack::town_entries_with_kiosk().unwrap() {
             registry.register(&pack, manifest, dir);
         }
         for pack in ["yard-props", "lot-props", "verkkoaita-fence"] {

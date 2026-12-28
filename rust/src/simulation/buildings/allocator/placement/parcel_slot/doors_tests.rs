@@ -9,7 +9,7 @@
 
 use super::plot_tests::{check_generated_plot, place_generated};
 use crate::nodes::sim::core::SimCore;
-use crate::nodes::sim::core::street_scene::{DOORS_PACK, doors_entries, town_entries_with_kiosk};
+use crate::assets::test_pack::{DOORS_PACK, doors_entries, town_entries_with_kiosk};
 use crate::simulation::parcels::book::tests::fill;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;

@@ -15,6 +15,7 @@
 
 pub(crate) mod accessibility;
 pub mod agents;
+pub(crate) mod city_books;
 pub(crate) mod customers;
 pub mod definitions;
 pub mod demand;

@@ -915,7 +915,7 @@ pub(crate) fn editor_payload(params: &Value, part_bounds: &[f32]) -> Value {
 #[cfg(test)]
 pub(crate) fn editor_params(manifest: &crate::assets::AssetManifest) -> Option<Value> {
     manifest.building.as_ref()?;
-    Some(document_lot(&crate::nodes::sim::asset_export::manifest_document("", manifest)))
+    Some(document_lot(&crate::assets::asset_export::manifest_document("", manifest)))
 }
 
 /// The car rejections with the side-edge notes of an ordinary asset's freight Driveways

@@ -18,7 +18,8 @@
 
 use super::modes::DrawMode;
 use super::session::{Pointer, PointerButton, RoadToolEvent, RoadToolOption, RoadToolSession};
-use crate::nodes::sim::core::{CityTreasury, RoadToolQuerySnapshot, SimCore};
+use crate::nodes::sim::core::{RoadToolQuerySnapshot, SimCore};
+use crate::simulation::economy::city_books::CityTreasury;
 use crate::simulation::core::config::WorldConfig;
 use godot::prelude::Vector3;
 

@@ -343,7 +343,7 @@ fn a_small_town_with_kiosks_still_gets_its_first_grocery() {
     // Row houses on one side of the street, and on 50 m of the other.
     strokes[3].3 = strokes[3].2 + 50.0;
     let mut scenario = GrowthScenario::starter_town_with_west_strokes(WORLD_SIZE_M, &strokes);
-    let stock = crate::nodes::sim::core::street_scene::town_entries_with_kiosk().unwrap();
+    let stock = crate::assets::test_pack::town_entries_with_kiosk().unwrap();
     scenario.core.replace_asset_registry(stock);
     let report = scenario.run_diagnosed_days(4);
     let residents = report.days.last().unwrap().residents;

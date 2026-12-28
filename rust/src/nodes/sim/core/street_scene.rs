@@ -5,20 +5,13 @@
 //! asset on the free parcel a Street stroke of its land use gives there, `PARCEL-12` round
 //! p12-F3). The builders
 //! of the `TERRAIN-82` hillside fixture, shared by its tests and the `metrum-game` tool so the
-//! two cannot drift, and the fixture's assets: the frozen test pack, embedded ([`test_pack`],
+//! two cannot drift, and the fixture's assets: the frozen test pack, embedded (`assets::test_pack`,
 //! `TOOLS-57`). The walkers set on its buildings live in [`walkers`], the trucks dispatched
 //! between them in [`vehicles`]. Nothing in the game calls this module.
 
-mod test_pack;
 mod vehicles;
 mod walkers;
 
-pub(crate) use test_pack::{hillside_entries, hillside_setback_entries, town_entries};
-#[cfg(test)]
-pub(crate) use test_pack::{
-    DOORS_PACK, TEST_PACK, doors_entries, frozen_entries, kuopio_rowhouse_2, test_pack_entries,
-    test_pack_manifest, town_entries_with_kiosk,
-};
 
 #[cfg(test)]
 pub(crate) use vehicles::dispatch_truck;
@@ -28,55 +21,14 @@ pub(crate) use walkers::{
 };
 use super::SimCore;
 use super::road_commit::RoadCommitRequest;
+#[cfg(test)]
 use crate::assets::AssetManifest;
 use crate::simulation::buildings::allocator::{BuildingAllocator, Site};
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::parcels::land_use::LandUse;
 use godot::prelude::{Vector2, Vector3};
-use std::collections::HashMap;
 
-#[derive(serde::Deserialize)]
-struct Kinds {
-    assets: Vec<Kind>,
-}
-
-#[derive(serde::Deserialize)]
-struct Kind {
-    pack: String,
-    manifest: String,
-    bounds: HashMap<String, [[f32; 3]; 2]>,
-}
-
-/// The entries of a manifest mirror (`kinds`: `{"assets": [{"pack", "manifest", "bounds"}]}`, the
-/// setback test versions' form and `metrum-game`'s mirror files) in its order: pack id, manifest
-/// with its parts' imported bounds from the mirror, and no folder. `validate` checks each
-/// manifest first.
-pub(crate) fn mirrored_entries(
-    kinds: &str,
-    validate: bool,
-) -> Result<Vec<(String, AssetManifest, String)>, String> {
-    let kinds: Kinds = serde_json::from_str(kinds).map_err(|e| format!("kinds: {e}"))?;
-    let mut entries = Vec::with_capacity(kinds.assets.len());
-    for kind in kinds.assets {
-        let mut manifest: AssetManifest =
-            toml::from_str(&kind.manifest).map_err(|e| format!("kinds: {e}"))?;
-        if validate {
-            manifest
-                .validate()
-                .map_err(|e| format!("{}: {e:?}", manifest.asset_id))?;
-        }
-        for part in &mut manifest.mesh_parts {
-            let bounds = kind.bounds.get(&part.name).ok_or_else(|| {
-                format!("{}: no bounds for part {}", manifest.asset_id, part.name)
-            })?;
-            part.imported_bounds = Some(*bounds);
-        }
-        entries.push((kind.pack, manifest, String::new()));
-    }
-    Ok(entries)
-}
-
-/// Registers `entries` ([`hillside_entries`], [`hillside_setback_entries`]) in their order;
+/// Registers `entries` (`assets::test_pack`'s lists) in their order;
 /// returns their qualified ids. The hillside tests' registration.
 #[cfg(test)]
 pub(crate) fn register_entries(
@@ -99,7 +51,7 @@ pub(crate) fn register_entries(
 pub(crate) fn scene_core() -> SimCore {
     let config = WorldConfig::default();
     SimCore {
-        treasury: super::CityTreasury::new(0.0),
+        treasury: crate::simulation::economy::city_books::CityTreasury::new(0.0),
         terrain_dirty: false,
         water_dirty: false,
         benchmark_mode: true,
@@ -781,7 +733,7 @@ mod tests {
     fn a_need_wider_than_one_parcel_builds_on_the_joined_plot() {
         let mut core = blank_world(|c| plane(c, Vector2::new(0.08, 0.0)));
         add_street(&mut core, &[Vector2::new(-100.0, 0.0), Vector2::new(100.0, 0.0)]).unwrap();
-        let ids = register_entries(&mut core, hillside_setback_entries());
+        let ids = register_entries(&mut core, crate::assets::test_pack::hillside_setback_entries());
         let row_house = ids.iter().find(|id| id.ends_with("residential.rowhouse_1")).unwrap();
         let (key, placed) = place_station(&mut core, row_house, 0, 0.0, -1.0, None);
         assert!(key.is_some(), "a free parcel holds the station");

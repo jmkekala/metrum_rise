@@ -536,9 +536,8 @@ pub(crate) fn junction_scene_on(
     land_use: LandUse,
     assets: &[&str],
 ) -> (SimCore, u64) {
-    use crate::nodes::sim::core::street_scene::{
-        add_street, blank_world, free_parcel_at, test_pack_entries,
-    };
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world, free_parcel_at};
+    use crate::assets::test_pack::test_pack_entries;
     use crate::simulation::parcels::frontage::LineValue;
     let v = Vector2::new;
     let mut core = blank_world(|_| {});

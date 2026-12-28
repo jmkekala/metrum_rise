@@ -6,8 +6,9 @@
 use godot::prelude::Vector2;
 
 use super::super::street_scene::{
-    add_street, blank_world_of, frozen_entries, place_explicit, place_kind_at, plane, station_width,
+    add_street, blank_world_of, place_explicit, place_kind_at, plane, station_width,
 };
+use crate::assets::test_pack::frozen_entries;
 use super::SimCore;
 use super::service_fleet::{DEPOT, STATION, put, town};
 use crate::assets::{AssetManifest, MeshPart};

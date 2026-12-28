@@ -150,7 +150,7 @@ fn segment_distance(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
 mod tests {
     use super::*;
     use crate::assets::{AssetEntry, AssetRegistry};
-    use crate::nodes::sim::core::street_scene::{
+    use crate::assets::test_pack::{
         DOORS_PACK, TEST_PACK, doors_entries, frozen_entries, test_pack_manifest,
     };
     use crate::simulation::buildings::allocator::{BuildingAllocator, main_entrance_anchor};

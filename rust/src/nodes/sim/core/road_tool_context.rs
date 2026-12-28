@@ -516,7 +516,8 @@ fn assert_replica_matches(replica: &RegionGraph, published: &RegionGraph) {
 
 #[cfg(test)]
 mod tests {
-    use crate::nodes::sim::core::{CityTreasury, SimCore};
+    use crate::nodes::sim::core::SimCore;
+    use crate::simulation::economy::city_books::CityTreasury;
     use crate::simulation::core::config::WorldConfig;
 
     // `ROAD-115`: a replaced world may hold a heightmap at the same source generation as the old

@@ -22,7 +22,6 @@
 //! Nothing in the running game calls this module.
 
 use super::WorldFrame;
-use crate::nodes::sim::core::PopulatedCity;
 use crate::simulation::network::graph::SidewalkWidths;
 use crate::simulation::network::graph::{
     Edge, MedianStyle, RegionGraph, RoadMedian, RoadParking, RoadPocket, RoundaboutRing,
@@ -78,17 +77,6 @@ pub struct CityRoads {
 }
 
 impl CityRoads {
-    /// Builds the populated benchmark city of `residents` residents and keeps its road graph
-    /// and world: about a minute and several gigabytes for 30,000, so a caller that builds it
-    /// holds the run lock and keeps the build out of any timed part.
-    pub fn build(residents: u32) -> CityRoads {
-        let (core, _) = PopulatedCity::build(residents).into_core();
-        CityRoads {
-            world: WorldFrame::of_world(&core.config),
-            graph: core.region_graph,
-        }
-    }
-
     /// Writes the roads to the file `path`: every node and edge record with the node's turn
     /// rules and crossing overrides, each number whole and each coordinate by its bits, so
     /// that [`Self::read`] gives the same records.

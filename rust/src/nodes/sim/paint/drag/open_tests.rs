@@ -12,7 +12,7 @@
 
 use super::tests::{Dragged, assert_preview_is_commit, gesture};
 use super::*;
-use crate::nodes::sim::core::CityTreasury;
+use crate::simulation::economy::city_books::CityTreasury;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::parcels::book::BuiltRecord;
 use crate::simulation::parcels::book::open_tests::open_town;

@@ -11,7 +11,8 @@
 use crate::simulation::parcels::rect::RectRule;
 use super::free::FreeBlock;
 use super::*;
-use crate::nodes::sim::core::{CityTreasury, RoadCommitRequest, SimCore};
+use crate::nodes::sim::core::{RoadCommitRequest, SimCore};
+use crate::simulation::economy::city_books::CityTreasury;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::network::graph::{RegionGraph, RoadParking};
 use crate::simulation::network::road_edit::RoadProfile;

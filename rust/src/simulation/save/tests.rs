@@ -8,9 +8,8 @@ use super::*;
 use crate::assets::AssetManifest;
 use crate::assets::asset::{BuildingData, MeshPart, PlacementMode, ZoneClass};
 use crate::config::DEFAULT_URBAN_ROAD_SPEED_MS;
-use crate::nodes::sim::core::{
-    CityServicePolicy, DailyBudgetLedgerEntry, PendingDemandSpawnAction,
-};
+use crate::simulation::economy::city_books::PendingDemandSpawnAction;
+use crate::simulation::economy::city_books::{CityServicePolicy, DailyBudgetLedgerEntry};
 use crate::simulation::agriculture::{AgricultureSystem, FieldSite};
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::config::WorldConfig;

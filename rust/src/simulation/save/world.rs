@@ -3,7 +3,7 @@
 //! Serialization for terrain, water, buildings, and zoning systems.
 
 use crate::assets::asset::grave_row::GRAVES_MAX;
-use crate::nodes::sim::core::PendingDemandSpawnAction;
+use crate::simulation::economy::city_books::PendingDemandSpawnAction;
 use crate::simulation::agriculture::{AgricultureSystem, FieldSite, validate_field_polygon_world};
 use crate::simulation::buildings::allocator::{
     Building, BuildingAllocator, LandId, SavedVacancyOrder, placed_building_asset,

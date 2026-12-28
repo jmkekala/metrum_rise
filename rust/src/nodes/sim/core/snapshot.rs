@@ -18,7 +18,8 @@ pub(crate) use door_steps::DoorsNear;
 pub(crate) use frame_queries::{FrameQueries, FrameQueriesPublisher, SurfaceView};
 pub(crate) use gyms::Gyms;
 
-use super::state::{PendingDemandSpawnAction, SimCore};
+use super::state::SimCore;
+use crate::simulation::economy::city_books::PendingDemandSpawnAction;
 use crate::nodes::sim::render::mist::MistSlot;
 #[cfg(test)]
 use crate::nodes::sim::render::vehicle_ground::ground_vehicle_basis;

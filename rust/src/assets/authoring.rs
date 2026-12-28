@@ -184,7 +184,7 @@ pub(crate) fn inspect(source: &str, catalog: Option<&RuntimeEconomyCatalog>) -> 
         Ok(data) if data.is_object() => {
             let descriptor = describe(&data, catalog);
             let mut issues = issues(&data, catalog, &descriptor);
-            let error = crate::nodes::sim::asset_export::validate_asset_params_internal(source);
+            let error = crate::assets::asset_export::validate_asset_params_internal(source);
             if !error.is_empty() {
                 issues.push(json!({"section": "validate", "field": "", "severity": "error", "message": error}));
             }

@@ -154,7 +154,7 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
     use crate::simulation::parcels::plot::Walk;
     let mut town = GrowthScenario::starter_town();
     // the frozen pack's stock with its kiosk (`ZONE-28`), as the parcel tests register it
-    let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk()
+    let entries = crate::assets::test_pack::town_entries_with_kiosk()
         .unwrap_or_else(|error| panic!("{error}"));
     town.core.replace_asset_registry(entries);
     // the food factory first: on generated plots growth's draw gives the town's industry to the
@@ -354,7 +354,7 @@ fn a_painted_town_keeps_its_shops_on_generated_plots_and_supplies_them() {
 fn the_border_closes_its_corners_at_a_short_back_edge() {
     use crate::simulation::parcels::plot::Walk;
     let mut town = GrowthScenario::starter_town();
-    let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk()
+    let entries = crate::assets::test_pack::town_entries_with_kiosk()
         .unwrap_or_else(|error| panic!("{error}"));
     town.core.replace_asset_registry(entries);
     let core = &mut town.core;

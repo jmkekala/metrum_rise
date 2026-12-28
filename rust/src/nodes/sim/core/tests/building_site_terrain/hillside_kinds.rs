@@ -17,9 +17,8 @@ use crate::simulation::network::road_types::RoadAttributes;
 use super::*;
 // The fixture's builders, shared with the `metrum-game` tool (`TOOLS-54`).
 pub(super) use crate::nodes::sim::core::street_scene::{place_kind_at, plane};
-use crate::nodes::sim::core::street_scene::{
-    frozen_entries, hillside_entries, register_entries, town_entries,
-};
+use crate::nodes::sim::core::street_scene::register_entries;
+use crate::assets::test_pack::{frozen_entries, hillside_entries, town_entries};
 use crate::assets::{SiteSurfaceEdge, SiteSurfaceMaterial};
 use crate::simulation::buildings::allocator::{BuildingSiteSurfaceClient, edging, resolve_ramps_unruled};
 use crate::simulation::parking::PlaceSource;

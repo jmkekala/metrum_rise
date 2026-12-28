@@ -11,9 +11,9 @@
 //! tests; the growth scenario's starter town registers named frozen assets with the bundled
 //! parking lots and vehicles ([`town_entries`], TP2).
 
-use super::mirrored_entries;
 use crate::assets::AssetManifest;
 use std::collections::HashMap;
+
 
 /// The frozen test pack's id: its own, so a save made on it never loads the live pack's
 /// manifests.
@@ -151,7 +151,7 @@ const BOUNDS: &str = include_str!(concat!(
 // The setback test versions (`_setback3`, `_setback5` of the machinery factory and rowhouse 1,
 // round L1's 3 m and 5 m setbacks, `BUILD-05`) in the mirror form, with their parts' bounds:
 // test-only manifests, kept beside their tests.
-const SETBACK_VERSIONS: &str = include_str!("../tests/building_site_terrain/setback_versions.json");
+const SETBACK_VERSIONS: &str = include_str!("test_pack/setback_versions.json");
 
 /// The hillside fixture's kinds (`TERRAIN-82`), one asset of every shipped kind, in its order.
 pub(crate) const HILLSIDE_KINDS: [&str; 9] = [
@@ -326,7 +326,7 @@ pub(crate) fn doors_entries() -> Result<Vec<Entry>, String> {
 #[cfg(test)]
 pub(crate) fn kuopio_rowhouse_2() -> Entry {
     let mut manifest: AssetManifest =
-        toml::from_str(include_str!("rowhouse_2.toml")).expect("the row house's manifest");
+        toml::from_str(include_str!("test_pack/rowhouse_2.toml")).expect("the row house's manifest");
     manifest.validate().expect("a valid manifest");
     // `rivitalo_brick_gable_lod0.glb`'s accessor bounds (one node, no transform)
     manifest.mesh_parts[0].imported_bounds = Some([[-15.69, 0.0, -7.72], [15.69, 8.8475, 7.72]]);
@@ -338,6 +338,60 @@ pub(crate) fn kuopio_rowhouse_2() -> Entry {
 pub(crate) fn test_pack_manifest(asset: &str) -> AssetManifest {
     let id = format!("{TEST_PACK}:{asset}");
     test_pack_entries(&[id.as_str()], false).unwrap().remove(0).1
+}
+
+#[derive(serde::Deserialize)]
+struct Kinds {
+    assets: Vec<Kind>,
+}
+
+#[derive(serde::Deserialize)]
+struct Kind {
+    pack: String,
+    manifest: String,
+    bounds: HashMap<String, [[f32; 3]; 2]>,
+}
+
+/// The entries of a manifest mirror (`kinds`: `{"assets": [{"pack", "manifest", "bounds"}]}`, the
+/// setback test versions' form and `metrum-game`'s mirror files) in its order: pack id, manifest
+/// with its parts' imported bounds from the mirror, and no folder. `validate` checks each
+/// manifest first.
+pub(crate) fn mirrored_entries(
+    kinds: &str,
+    validate: bool,
+) -> Result<Vec<(String, AssetManifest, String)>, String> {
+    let kinds: Kinds = serde_json::from_str(kinds).map_err(|e| format!("kinds: {e}"))?;
+    let mut entries = Vec::with_capacity(kinds.assets.len());
+    for kind in kinds.assets {
+        let mut manifest: AssetManifest =
+            toml::from_str(&kind.manifest).map_err(|e| format!("kinds: {e}"))?;
+        if validate {
+            manifest
+                .validate()
+                .map_err(|e| format!("{}: {e:?}", manifest.asset_id))?;
+        }
+        for part in &mut manifest.mesh_parts {
+            let bounds = kind.bounds.get(&part.name).ok_or_else(|| {
+                format!("{}: no bounds for part {}", manifest.asset_id, part.name)
+            })?;
+            part.imported_bounds = Some(*bounds);
+        }
+        entries.push((kind.pack, manifest, String::new()));
+    }
+    Ok(entries)
+}
+
+/// The pack folders test and benchmark cities register, relative to the repository root, named
+/// one by one (`godot/tests/city_packs.txt`, `TOOLS-57`): never every pack under a folder, so a
+/// pack added beside them for a test (the frozen test pack) leaves the cities as they are. The
+/// registry takes them in pack id order, the order one shared folder gave, so registry indices
+/// are unchanged.
+pub(crate) fn city_pack_folders() -> impl Iterator<Item = String> {
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/tests/city_packs.txt"))
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|folder| format!("godot/{folder}"))
 }
 
 #[cfg(test)]

@@ -62,7 +62,7 @@ use std::time::{Duration, Instant};
 
 use godot::prelude::Vector3;
 
-use super::budget::CityTreasury;
+use crate::simulation::economy::city_books::CityTreasury;
 use super::frame::FRAME_DT_S;
 use super::scenario::GrowthDayRecord;
 use super::state::SimCore;

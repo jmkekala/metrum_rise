@@ -595,8 +595,8 @@ mod tests {
     /// plot once its recipe has landed, else its words.
     #[test]
     fn the_editors_preview_is_the_games() {
-        use crate::nodes::sim::asset_export::manifest_document;
-        use crate::nodes::sim::core::street_scene::{DOORS_PACK, doors_entries};
+        use crate::assets::asset_export::manifest_document;
+        use crate::assets::test_pack::{DOORS_PACK, doors_entries};
         for (pack, manifest, _) in doors_entries().unwrap() {
             let id = manifest.asset_id.clone();
             let bounds: Vec<f32> = (manifest.mesh_parts.iter())

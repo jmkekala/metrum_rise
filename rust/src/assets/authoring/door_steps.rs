@@ -21,7 +21,7 @@ use super::glb_bounds::{glb_bounds, glb_triangles};
 use crate::assets::asset::door_steps::{MAX_STEPS_HEIGHT_M, STEPS_REACH_M};
 use crate::assets::registry::AssetEntry;
 use crate::assets::{AssetManifest, AssetRegistry};
-use crate::nodes::sim::asset_export::{ExportParams, validated_tomls};
+use crate::assets::asset_export::{ExportParams, validated_tomls};
 use crate::simulation::buildings::allocator::main_entrance_anchor;
 use crate::simulation::parcels::plot::PlotChoice;
 use std::path::PathBuf;

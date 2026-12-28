@@ -12,9 +12,8 @@ use super::output::answer;
 use super::{Args, Failure, Outcome};
 use crate::assets::AssetManifest;
 use crate::assets::authoring::glb_bounds::glb_bounds;
-use crate::nodes::sim::core::street_scene::{
-    hillside_entries, hillside_setback_entries, mirrored_entries,
-};
+use crate::assets::test_pack::mirrored_entries;
+use crate::assets::test_pack::{hillside_entries, hillside_setback_entries};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

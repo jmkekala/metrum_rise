@@ -9,7 +9,7 @@
 //! kinds, sides, keys and defects.
 
 use super::super::super::geom::{Place, point_in_polygon};
-use super::super::bench::{CityRoads, CityStreet, city_variant, commit_roads, split, wide_world};
+use super::super::bench::{CityStreet, city_variant, commit_roads, split, wide_world};
 use super::super::store::{BlockStore, StoreCounters};
 use super::holes::{grid_town, layout_of, positive_world};
 use super::split::{bends_town, town_point};
@@ -902,7 +902,7 @@ fn a_street_through_a_block_costs_the_same_in_half_and_in_twice_the_town() {
 #[test]
 #[ignore = "builds the 30k benchmark city; run once in release under the run lock"]
 fn a_street_through_a_block_of_the_benchmark_city_is_local() {
-    let roads = CityRoads::build(30_000);
+    let roads = crate::nodes::sim::city_roads::build_city_roads(30_000);
     let city = &roads.graph;
     // a world wide enough for the copy, on the same cell lines
     let (world, shift) = wide_world(roads.world);
@@ -928,7 +928,7 @@ fn a_street_through_a_block_of_the_benchmark_city_is_local() {
 #[test]
 #[ignore = "builds the 30k benchmark city; run once in release under the run lock"]
 fn a_street_out_of_the_benchmark_citys_edge_is_local() {
-    let roads = CityRoads::build(30_000);
+    let roads = crate::nodes::sim::city_roads::build_city_roads(30_000);
     let city = &roads.graph;
     // a world wide enough for the copy, on the same cell lines
     let (world, shift) = wide_world(roads.world);

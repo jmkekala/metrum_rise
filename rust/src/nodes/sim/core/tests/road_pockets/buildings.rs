@@ -42,7 +42,7 @@ pub(in crate::nodes::sim::core::tests) fn register_houses(core: &mut SimCore) {
 pub(in crate::nodes::sim::core::tests) fn register_frozen_houses(core: &mut SimCore) -> String {
     let ids = crate::nodes::sim::core::street_scene::register_entries(
         core,
-        crate::nodes::sim::core::street_scene::test_pack_entries(
+        crate::assets::test_pack::test_pack_entries(
             &[
                 "kuopio-test:building.residential.house_1_left",
                 "kuopio-test:building.residential.house_1_right",

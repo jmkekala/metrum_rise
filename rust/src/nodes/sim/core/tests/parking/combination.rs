@@ -7,9 +7,9 @@ use super::*;
 use crate::nodes::sim::core::frame::FRAME_DT_S;
 use crate::nodes::sim::core::scenario::save_cases::save_and_load;
 use crate::nodes::sim::core::street_scene::{
-    add_street, blank_world, dispatch_load, dispatch_truck, hillside_setback_entries, place_kind_at,
-    register_entries,
+    add_street, blank_world, dispatch_load, dispatch_truck, place_kind_at, register_entries,
 };
+use crate::assets::test_pack::hillside_setback_entries;
 use crate::simulation::economy::agents::{
     TRANSIT_INTERSECTION, VEHICLE_FREIGHT_BULK_COMBINATION, VEHICLE_FREIGHT_COMBINATION,
 };

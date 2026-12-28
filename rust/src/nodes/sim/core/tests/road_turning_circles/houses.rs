@@ -11,9 +11,8 @@ use super::placing::{block_with_a_side_street_of, place, publish};
 use super::*;
 use crate::nodes::sim::core::frame::FRAME_DT_S;
 use crate::nodes::sim::core::scenario::save_cases::save_and_load;
-use crate::nodes::sim::core::street_scene::{
-    grow_full, place_on_free_parcel, register_entries, test_pack_entries,
-};
+use crate::nodes::sim::core::street_scene::{grow_full, place_on_free_parcel, register_entries};
+use crate::assets::test_pack::test_pack_entries;
 use crate::nodes::sim::core::tests::building_site_terrain::setback_ramps::polygon_distance;
 use crate::nodes::sim::core::tests::road_over_zoning::assert_references_consistent_on_parcels;
 use crate::nodes::simulation_node::vegetation_api::border_rows;

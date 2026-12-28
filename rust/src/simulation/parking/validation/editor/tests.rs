@@ -344,7 +344,7 @@ fn the_editor_routes_along_the_drive_lines() {
 // The fixture packs the editor tests read, by folder under the repository: the city packs and the
 // frozen test pack (`TOOLS-57` TP2), each once.
 fn fixture_pack_folders() -> std::collections::BTreeSet<String> {
-    crate::nodes::sim::core::city_pack_folders()
+    crate::assets::test_pack::city_pack_folders()
         .chain(["godot/tests/mods/kuopio-test".to_owned()])
         .collect()
 }
@@ -540,7 +540,7 @@ fn the_kuopio_machinery_factorys_truck_gate_is_warned_of() {
 // behind the yard and the dock reads as rejected: the bug was the test helper's, not the editor's.
 #[test]
 fn the_factorys_dock_is_proven_along_its_own_way_in() {
-    let manifest = crate::nodes::sim::core::street_scene::test_pack_manifest(
+    let manifest = crate::assets::test_pack::test_pack_manifest(
         "building.industrial.machinery_factory_1",
     );
     let bounds: Vec<f32> = manifest
@@ -601,7 +601,7 @@ fn a_footprint_opens_the_lawn_its_box_covered_and_its_issues_are_reported() {
 // proposal is accepted by the lot check, every bend under 30°, the same twice.
 #[test]
 fn a_proposed_route_solves_l2s_bay_1() {
-    let manifest = crate::nodes::sim::core::street_scene::test_pack_manifest(
+    let manifest = crate::assets::test_pack::test_pack_manifest(
         "building.industrial.machinery_factory_1",
     );
     let bounds: Vec<f32> = manifest

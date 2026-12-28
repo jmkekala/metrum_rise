@@ -11,7 +11,8 @@ use super::road_crosswalks::{
 use super::road_in_place::{edit, house_fronting};
 use super::*;
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
-use crate::nodes::sim::core::street_scene::{place_explicit, register_entries, town_entries};
+use crate::nodes::sim::core::street_scene::{place_explicit, register_entries};
+use crate::assets::test_pack::town_entries;
 use crate::nodes::sim::road_tool::intent::type_spec;
 use crate::simulation::buildings::allocator::edging::{self, mouths::MouthKind};
 use crate::simulation::buildings::allocator::parcel_slot_tests::left_behind;

@@ -42,7 +42,7 @@ fn with_lot_props(core: &mut SimCore) {
 // houses' props and, when `lot`, the lot props; each hour's city.
 fn town(hours: u32, lot: bool) -> (GrowthScenario, Vec<u64>) {
     let mut town = GrowthScenario::starter_town();
-    let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk()
+    let entries = crate::assets::test_pack::town_entries_with_kiosk()
         .unwrap_or_else(|error| panic!("{error}"));
     town.core.replace_asset_registry(entries);
     with_yard_props(&mut town.core);

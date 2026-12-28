@@ -30,6 +30,12 @@ pub enum BinKind {
 }
 
 impl BinKind {
+    /// Whether a push this strong knocks the bin over.
+    pub(crate) fn tips(self, push: Vector2) -> bool {
+        let threshold = if self.is_big() { 8.0 } else { 4.0 };
+        self != Self::Shed && push.is_finite() && push.length_squared() >= threshold * threshold
+    }
+
     /// Whether it is one of the big bins, which hold as much as four small ones.
     pub fn is_big(self) -> bool {
         self == BinKind::BigGreen

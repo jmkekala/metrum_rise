@@ -20,7 +20,7 @@ use super::super::{DOOR_RECESS_MM, DriveSide};
 use super::*;
 use crate::assets::asset::validation::SETBACK_MIN_RUN_M;
 use crate::assets::{AnchorType, AssetEntry, AssetManifest, AssetRegistry};
-use crate::nodes::sim::core::street_scene::{DOORS_PACK, TEST_PACK, doors_entries, frozen_entries};
+use crate::assets::test_pack::{DOORS_PACK, TEST_PACK, doors_entries, frozen_entries};
 use crate::simulation::parcels::place::tests::check_site;
 use crate::simulation::parcels::types::Point;
 use crate::simulation::parking::validation::ProofClass;

@@ -918,7 +918,7 @@ fn paved_form(
 /// doors pack with the paths to its service doors (round P13m).
 pub(in crate::simulation::parcels::plot) fn paved_forms(out: &mut Vec<super::super::paved::Paved>) {
     use crate::assets::AssetRegistry;
-    use crate::nodes::sim::core::street_scene::doors_entries;
+    use crate::assets::test_pack::doors_entries;
     use crate::simulation::buildings::allocator::BuildingAllocator;
     use crate::simulation::parcels::plot::PlotForm;
     use crate::simulation::parcels::plot::door_paths::DoorPaths;

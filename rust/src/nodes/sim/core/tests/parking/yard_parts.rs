@@ -128,7 +128,7 @@ fn a_marked_part_leaves_the_pad_and_the_ground_and_stands_on_it() {
 #[test]
 fn a_marked_part_leaves_the_plot() {
     let mut core = core();
-    let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk().unwrap();
+    let entries = crate::assets::test_pack::town_entries_with_kiosk().unwrap();
     let mut seen = 0;
     for (pack, manifest, dir) in entries {
         if manifest.building.is_none() || manifest.mesh_parts.is_empty() {

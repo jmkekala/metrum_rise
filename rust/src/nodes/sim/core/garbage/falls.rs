@@ -22,13 +22,6 @@ fn size(kind: BinKind) -> Vector2 {
     if kind.is_big() { Vector2::new(1.38, 1.18) } else { Vector2::new(0.60, 1.08) }
 }
 
-impl BinKind {
-    pub(crate) fn tips(self, push: Vector2) -> bool {
-        let threshold = if self.is_big() { 8.0 } else { 4.0 };
-        self != Self::Shed && push.is_finite() && push.length_squared() >= threshold * threshold
-    }
-}
-
 struct Ground<'a> {
     core: &'a SimCore,
     walls: Vec<&'a [Vector2]>,

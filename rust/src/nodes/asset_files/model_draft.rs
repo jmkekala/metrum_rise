@@ -8,7 +8,7 @@
 use super::publish_state;
 use crate::assets::AssetManifest;
 use crate::assets::authoring::model_draft::{self as draft, acceptance, sidecar, vehicle};
-use crate::nodes::sim::asset_export::{ExportParams, validated_tomls};
+use crate::assets::asset_export::{ExportParams, validated_tomls};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};

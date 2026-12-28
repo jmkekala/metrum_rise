@@ -54,7 +54,8 @@ fn inside(polygon: &[Point]) -> Option<Point> {
 // ground rising `across` behind the street, the frozen pack with its kiosk, the large land north
 // of the street filled with houses, the land south of it with industry.
 fn verdict_town(across: f32) -> SimCore {
-    use crate::nodes::sim::core::street_scene::{plane, town_entries_with_kiosk};
+    use crate::nodes::sim::core::street_scene::plane;
+    use crate::assets::test_pack::town_entries_with_kiosk;
     let mut core: SimCore = blank_world(|core| plane(core, Vector2::new(0.0, across)));
     core.replace_asset_registry(town_entries_with_kiosk().unwrap_or_else(|e| panic!("{e}")));
     add_street(&mut core, &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)]).unwrap();
@@ -82,7 +83,7 @@ fn verdict_town(across: f32) -> SimCore {
 // The town of four closed blocks with the frozen pack, the south-west block filled with houses,
 // then its south street's sidewalks set to `sides`: one side loses its sidewalk.
 fn sidewalk_town(sides: crate::simulation::network::graph::SidewalkSides) -> SimCore {
-    use crate::nodes::sim::core::street_scene::town_entries_with_kiosk;
+    use crate::assets::test_pack::town_entries_with_kiosk;
     use crate::simulation::network::road_types::RoadAttributes;
     let mut core = town();
     core.replace_asset_registry(town_entries_with_kiosk().unwrap_or_else(|e| panic!("{e}")));

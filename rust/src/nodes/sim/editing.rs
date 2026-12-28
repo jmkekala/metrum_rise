@@ -3654,7 +3654,7 @@ impl<L> RoadEditSite<'_, L> {
 mod tests {
     use crate::simulation::buildings::allocator::LandId;
     use super::{BulldozeTargetKind, SimCore, TerrainBrushMode};
-    use crate::nodes::sim::core::PendingDemandSpawnAction;
+    use crate::simulation::economy::city_books::PendingDemandSpawnAction;
 
     use crate::simulation::buildings::allocator::Building;
     use crate::simulation::core::config::WorldConfig;
@@ -3675,7 +3675,7 @@ mod tests {
     use std::collections::HashSet;
 
     fn test_core() -> SimCore {
-        use crate::nodes::sim::core::CityTreasury;
+        use crate::simulation::economy::city_books::CityTreasury;
         let config = WorldConfig::default();
         SimCore {
             treasury: CityTreasury::new(0.0),

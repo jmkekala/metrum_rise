@@ -8,7 +8,7 @@ use super::async_terrain::{
     WaterPatchPayloadKey, WaterPatchPayloadRequestState,
 };
 use super::*;
-use crate::nodes::sim::core::CityTreasury;
+use crate::simulation::economy::city_books::CityTreasury;
 use crate::simulation::terrain::{TerrainPatchSnapshot, TerrainSystem};
 use crate::simulation::water::WaterSystem;
 

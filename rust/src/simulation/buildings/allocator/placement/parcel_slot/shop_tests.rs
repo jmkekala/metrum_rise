@@ -166,9 +166,8 @@ fn every_shop_stands_on_a_generated_plot_flat() {
 // The slope street (`tests.rs` `slope_street`) on the plane of `gradient` with the two gas stations
 // of `forecourt_tests.rs` registered beside the frozen stock.
 fn station_street(gradient: Vector2) -> SimCore {
-    use crate::nodes::sim::core::street_scene::{
-        add_street, blank_world, plane, town_entries_with_kiosk,
-    };
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
+    use crate::assets::test_pack::town_entries_with_kiosk;
     use crate::simulation::parcels::book::tests::fill;
     use crate::simulation::parcels::frontage::LineValue;
     let mut core = blank_world(|core| plane(core, gradient));
@@ -521,9 +520,8 @@ fn a_docked_shop_takes_no_land_whose_gate_falls_in_a_junction_mouth() {
 /// doors pack's grocery's, 40 each, half of them 8.6 km out along both axes.
 #[test]
 fn a_shops_recessed_front_dock_is_proven_at_every_pose() {
-    use crate::nodes::sim::core::street_scene::{
-        add_street, blank_world_of, doors_entries, place_kind_at,
-    };
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world_of, place_kind_at};
+    use crate::assets::test_pack::doors_entries;
     use crate::simulation::parcels::plot::industry::tests::{RECESSED, recessed_manifest};
     let mut manifest = recessed_manifest(vec![RECESSED.to_vec()]);
     let building = manifest.building.as_mut().expect("a building");

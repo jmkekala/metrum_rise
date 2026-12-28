@@ -93,7 +93,7 @@ fn benchmark_successful_project_placement() {
             // One planning slot proves every queued factory's permit; each start then places.
             for (index, action) in factories.iter().enumerate() {
                 core.pending_demand_spawns.push_back(
-                    super::super::state::PendingDemandSpawnAction {
+                    crate::simulation::economy::city_books::PendingDemandSpawnAction {
                         id: 0,
                         due_minute: 2 + index as u64,
                         zone_type: ZoneType::Industrial,

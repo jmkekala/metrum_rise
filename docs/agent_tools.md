@@ -608,10 +608,10 @@ in place of the Kenney pack; the starter town and the tests moved off Kenney in 
 | The city stock | `godot/tests/city_stock.txt` | the packs and named assets the benchmark cities register (TP3: `PopulatedCity`, the `SIM-02` envelope, the timing tiers, K22, the economy contract): a pack folder a line with its asset ids indented under it (twenty-six of the twenty-seven frozen assets: the kiosk left with `TOOLS-74`), the bundled `parking` and `vehicles` whole, the manifests without their parts' bounds (meshless sites, as the Kenney fixture's; the bounds file's are held for `SAVE-19`); an asset frozen later for a unit test enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes this file and the named assets' manifests only (`stock.rs`) |
 
 **Who reads it.** The library embeds the manifests and the bounds file
-(`nodes/sim/core/street_scene/test_pack.rs`): the hillside tests register `test_pack_entries`,
+(`assets/test_pack.rs`): the hillside tests register `test_pack_entries`,
 `metrum-game`'s `test` is the hillside kinds (the nine of the old mirror, `kuopio-test:` ids, the
 small lot `parking:`) and `test:setback` the setback test versions (`_setback3`, `_setback5`,
-test-only manifests in `core/tests/building_site_terrain/setback_versions.json`) followed by the
+test-only manifests in `assets/test_pack/setback_versions.json`) followed by the
 machinery factory, `rowhouse_1` and the food factory; `rowhouse_2` is not frozen (it matched
 `rowhouse_1`). Tests read a frozen manifest with `test_pack_manifest(id)`. The pack folder is an
 ordinary pack for the game, the editor, `metrum-asset` and `metrum-game` (`--packs

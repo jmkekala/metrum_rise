@@ -14,9 +14,8 @@
 use super::super::placement::YARD_SHARE_M;
 use super::*;
 use crate::assets::asset::{YardPlantKind, YardPlanting};
-use crate::nodes::sim::core::street_scene::{
-    add_street, blank_world, plane, town_entries_with_kiosk,
-};
+use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
+use crate::assets::test_pack::town_entries_with_kiosk;
 use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::parcels::book::tests::{block_at, fill, grid_city};
 use crate::simulation::parcels::frontage::LineValue;

@@ -92,7 +92,7 @@ pub(crate) fn place_at(
 
 /// Replaces the registry with the frozen test pack's stock and its kiosk (`ZONE-28`).
 pub(crate) fn install_stock(core: &mut SimCore) {
-    let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk()
+    let entries = crate::assets::test_pack::town_entries_with_kiosk()
         .unwrap_or_else(|error| panic!("{error}"));
     core.replace_asset_registry(entries);
 }

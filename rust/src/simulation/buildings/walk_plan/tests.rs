@@ -431,11 +431,11 @@ fn a_way_of_more_than_twenty_four_points_is_no_way() {
 // game loads it (its parts' LOD0 bounds from the bounds file, which are the models'), the document
 // with its lot's half extents, and the parts' bounds as the editor reads them.
 fn test_pack() -> Vec<(crate::assets::AssetManifest, Value, Vec<f32>)> {
-    let entries = crate::nodes::sim::core::street_scene::frozen_entries().unwrap();
+    let entries = crate::assets::test_pack::frozen_entries().unwrap();
     entries
         .into_iter()
         .map(|(pack, manifest, _)| {
-            let params = crate::nodes::sim::asset_export::manifest_document(&pack, &manifest);
+            let params = crate::assets::asset_export::manifest_document(&pack, &manifest);
             let bounds = manifest
                 .mesh_parts
                 .iter()
@@ -532,7 +532,7 @@ fn the_games_door_way_is_the_editors_way() {
 // wall, as the site's structure footprints have none either.
 #[test]
 fn a_manifest_without_bounds_has_no_walls() {
-    let mut manifest = crate::nodes::sim::core::street_scene::test_pack_manifest(
+    let mut manifest = crate::assets::test_pack::test_pack_manifest(
         "building.agricultural.grain_farm_1",
     );
     for part in &mut manifest.mesh_parts {

@@ -2,7 +2,8 @@
 
 //! Terrain and water undo records: what a restore puts back, bit for bit.
 
-use crate::nodes::sim::core::{CityTreasury, SimCore};
+use crate::nodes::sim::core::SimCore;
+use crate::simulation::economy::city_books::CityTreasury;
 use crate::simulation::core::config::WorldConfig;
 use godot::prelude::Vector2;
 

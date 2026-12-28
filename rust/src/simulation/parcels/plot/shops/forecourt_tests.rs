@@ -15,9 +15,7 @@ use super::tests::{PACK, assert_proof_geometry, corridor, covered, overlaps, squ
 use super::*;
 use crate::assets::asset::Passage;
 use crate::assets::{Anchor, AnchorType, AssetEntry, AssetManifest, AssetRegistry};
-use crate::nodes::sim::core::street_scene::{
-    DOORS_PACK, doors_entries, frozen_entries, test_pack_manifest,
-};
+use crate::assets::test_pack::{DOORS_PACK, doors_entries, frozen_entries, test_pack_manifest};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::parking::validation::ProofClass;
 

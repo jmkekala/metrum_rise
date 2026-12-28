@@ -355,9 +355,9 @@ fn on_a_curved_lane_the_lane_half_meets_both_neighbours() {
 #[test]
 fn trucks_and_cars_turn_out_left_and_right_continuously() {
     use crate::nodes::sim::core::street_scene::{
-        add_street, blank_world, dispatch_truck, hillside_entries, hillside_setback_entries,
-        place_kind_at, register_entries,
+        add_street, blank_world, dispatch_truck, place_kind_at, register_entries,
     };
+    use crate::assets::test_pack::{hillside_entries, hillside_setback_entries};
     use crate::simulation::economy::agents::TRANSIT_ACCESS_EGRESS;
     use crate::simulation::economy::logistics::CarrierClass;
     use crate::simulation::parking::turns::FREIGHT_GATE_RADIUS_M;

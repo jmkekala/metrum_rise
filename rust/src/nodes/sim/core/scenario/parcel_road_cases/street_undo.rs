@@ -181,7 +181,7 @@ fn a_streets_removal_and_its_undo_give_back_the_house_on_a_parcel_of_that_street
 
 fn one_street() -> Vec<String> {
     let mut core = SimCore {
-        treasury: crate::nodes::sim::core::CityTreasury::new(1.0e9),
+        treasury: crate::simulation::economy::city_books::CityTreasury::new(1.0e9),
         ..SimCore::new(crate::simulation::core::config::WorldConfig::new(
             1024.0, 1024.0, 40.0, 10.0,
         ))

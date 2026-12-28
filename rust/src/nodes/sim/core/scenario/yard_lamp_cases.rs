@@ -47,7 +47,7 @@ fn post(m: &crate::assets::AssetManifest, lit: bool) -> MeshPart {
 // and in every hour the heads that stand in the lenses drawn.
 fn town(hours: u32, lit: bool) -> (GrowthScenario, Vec<u64>) {
     let mut town = GrowthScenario::starter_town();
-    let mut entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk().unwrap();
+    let mut entries = crate::assets::test_pack::town_entries_with_kiosk().unwrap();
     for (_, manifest, _) in &mut entries {
         if manifest.building.as_ref().is_some_and(|b| b.zone_type == Some(crate::assets::ZoneClass::Residential)) {
             let part = post(manifest, lit);

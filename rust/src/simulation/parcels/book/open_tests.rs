@@ -10,7 +10,8 @@
 use super::free::FreeBlock;
 use super::tests::{check, commit, try_commit};
 use super::*;
-use crate::nodes::sim::core::{CityTreasury, SimCore};
+use crate::nodes::sim::core::SimCore;
+use crate::simulation::economy::city_books::CityTreasury;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::parcels::blocks::ZonedBlocks;
 use crate::simulation::parcels::frontage::LineValue;

@@ -108,7 +108,7 @@ fn factories(core: &SimCore) -> Vec<usize> {
 fn run(observed: u32, after: u32) -> Run {
     let mut town = GrowthScenario::starter_town();
     // the frozen pack's stock with its kiosk (`ZONE-28`), as the parcel tests register it
-    let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk()
+    let entries = crate::assets::test_pack::town_entries_with_kiosk()
         .unwrap_or_else(|error| panic!("{error}"));
     town.core.replace_asset_registry(entries);
     // the food factory set first (the authored run alike)

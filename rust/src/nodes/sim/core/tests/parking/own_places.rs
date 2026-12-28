@@ -271,7 +271,8 @@ fn a_worker_with_only_a_neighbours_places_free_walks() {
 // work with the kerb's places all taken when `full`. Where each car stands once all are inside:
 // the building hosting it, `None` at the kerb, and the factory's index.
 fn a_shift_drives_to_a_factory_of_four_places(full: bool) -> (Vec<Option<usize>>, usize) {
-    use crate::nodes::sim::core::street_scene::{place_kind_at, test_pack_manifest};
+    use crate::nodes::sim::core::street_scene::place_kind_at;
+    use crate::assets::test_pack::test_pack_manifest;
     // the neighbour stands before the factory: its door lists the kerb the factory's site is in
     // reach of, which the audit of a site's edit reads
     let mut c = street(BOTH, 600.0, &[("home", true, true, -450.0), ("house", true, true, 340.0)]);

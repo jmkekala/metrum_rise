@@ -8,7 +8,8 @@
 //! and the record's rows of the lock and the work.
 
 use super::*;
-use crate::nodes::sim::core::{CityTreasury, FrameQueries, RoadCommitRequest, SimCore};
+use crate::nodes::sim::core::{FrameQueries, RoadCommitRequest, SimCore};
+use crate::simulation::economy::city_books::CityTreasury;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::road_edit::RoadProfile;

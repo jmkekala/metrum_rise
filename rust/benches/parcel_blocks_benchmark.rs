@@ -89,7 +89,7 @@ fn city_roads() -> CityRoads {
         Some(path) => CityRoads::read(&path).expect("the file PARCEL_BLOCKS_CITY names"),
         None => {
             eprintln!("parcel_blocks: PARCEL_BLOCKS_CITY is not set; building the 30k city");
-            CityRoads::build(30_000)
+            metrum_rise::nodes::sim::city_roads::build_city_roads(30_000)
         }
     }
 }
@@ -783,7 +783,7 @@ fn main() {
     if let Some(rest) = after("--prepare") {
         let residents = rest.first().and_then(|n| n.parse().ok()).unwrap_or(30_000);
         let path = city_file().expect("PARCEL_BLOCKS_CITY names the file to write");
-        let city = CityRoads::build(residents);
+        let city = metrum_rise::nodes::sim::city_roads::build_city_roads(residents);
         city.write(&path).expect("the file of city roads written");
         let read = CityRoads::read(&path).expect("the file of city roads read");
         assert!(

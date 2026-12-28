@@ -3,9 +3,9 @@
 //! Simulation node submodules for modular Godot-Rust bridge organization.
 
 // pub mod api; (Moved to simulation_node.rs for macro sanity)
-pub mod asset_export;
 pub mod benchmark;
 pub mod bridge;
+pub mod city_roads;
 pub mod core;
 mod cross_section;
 pub mod editing;

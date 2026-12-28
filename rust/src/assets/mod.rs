@@ -14,6 +14,8 @@
 
 pub(crate) mod archive;
 pub mod asset;
+pub mod asset_export;
+pub(crate) mod test_pack;
 pub(crate) mod authoring;
 pub(crate) mod browser;
 pub(crate) mod bundled;

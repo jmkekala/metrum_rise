@@ -10,7 +10,7 @@ use crate::assets::bundled::{self, Action, Operation};
 use crate::assets::pack::{PackSettings, bump_version, compare_versions};
 use crate::assets::vegetation_pack::{self, VegetationPack};
 use crate::assets::authoring::door_steps::measured_tomls;
-use crate::nodes::sim::asset_export::ExportParams;
+use crate::assets::asset_export::ExportParams;
 use godot::builtin::vdict;
 use godot::classes::{Image, Json, ProjectSettings};
 use godot::prelude::*;

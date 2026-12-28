@@ -9,7 +9,7 @@
 use crate::assets::authoring::door_steps::{DoorSteps, measured_tomls};
 use crate::assets::authoring::{colours, glb_bounds};
 use crate::assets::{AssetManifest, PackManifest};
-use crate::nodes::sim::asset_export::{ExportParams, manifest_document};
+use crate::assets::asset_export::{ExportParams, manifest_document};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 

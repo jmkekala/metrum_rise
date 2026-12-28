@@ -661,8 +661,9 @@ mod drawn {
 #[test]
 fn hu3_hue_lies_above_a_neighbours_cut_and_fill() {
     use crate::nodes::sim::core::{
-        CityTreasury, RoadCommitRequest, RoadPreviewContext, RoadPreviewRequest, SimCore,
+        RoadCommitRequest, RoadPreviewContext, RoadPreviewRequest, SimCore,
     };
+    use crate::simulation::economy::city_books::CityTreasury;
     use crate::simulation::core::config::WorldConfig;
     use crate::simulation::network::TransitNetwork;
     use crate::simulation::network::graph::RoadParking;

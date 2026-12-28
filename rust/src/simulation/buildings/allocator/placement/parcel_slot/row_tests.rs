@@ -13,9 +13,8 @@ use super::plot_tests::{check_generated_plot, in_lot, place_generated};
 use super::tests::ROW;
 use super::{Forced, ParcelNeed};
 use crate::nodes::sim::core::SimCore;
-use crate::nodes::sim::core::street_scene::{
-    add_street, blank_world, doors_entries, kuopio_rowhouse_2, plane, town_entries_with_kiosk,
-};
+use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
+use crate::assets::test_pack::{doors_entries, kuopio_rowhouse_2, town_entries_with_kiosk};
 use crate::simulation::parcels::book::tests::fill;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;

@@ -611,7 +611,7 @@ def command_packs(args, machine):
 
 
 # The frozen test pack (`TOOLS-57`): its id and folder under godot/, the live Kuopio assets it
-# holds, and the files beside it. The library's embedded list (`street_scene/test_pack.rs`) names
+# holds, and the files beside it. The library's embedded list (`assets/test_pack.rs`) names
 # the same assets; a library test checks the folder against it and against the digests.
 FROZEN_PACK = "kuopio-test"
 FROZEN_FOLDER = "tests/mods/" + FROZEN_PACK
@@ -2262,7 +2262,7 @@ packs freeze --from PACK_COPY --tag T [--add ID[,ID]] [--to GODOT_DIR] [--round 
   --add ID[,ID] leaves the folder and puts only the named assets of the copy into it, by the
   same rules: the version raised, the ids and an [[added]] table in freeze.toml, their bounds
   and the digests written; an id already frozen, or missing from the copy, is refused. Name
-  the ids in FROZEN_ASSETS here and in the library's list (street_scene/test_pack.rs) too.
+  the ids in FROZEN_ASSETS here and in the library's list (assets/test_pack.rs) too.
 Example:
   tools/game.py packs copy kuopio --round $R
   tools/game.py packs freeze --from $R/mods/kuopio --tag br --round $R""",

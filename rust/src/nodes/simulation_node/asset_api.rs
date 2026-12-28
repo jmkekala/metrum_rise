@@ -778,7 +778,7 @@ impl SimulationNode {
     /// GDScript uses this to repopulate the importer form when re-editing an existing asset.
     #[func]
     pub fn get_asset_manifest_json(&self, qualified_id: GString) -> GString {
-        use crate::nodes::sim::asset_export::get_asset_manifest_json_internal;
+        use crate::assets::asset_export::get_asset_manifest_json_internal;
         let core = self.lock_core();
         let result =
             get_asset_manifest_json_internal(&core.allocator.registry, &qualified_id.to_string());
@@ -792,7 +792,7 @@ impl SimulationNode {
     /// (i.e. `ProjectSettings.globalize_path("user://mods/<pack_id>/")` ).
     #[func]
     pub fn get_pack_manifest_json(&self, output_dir: GString) -> GString {
-        use crate::nodes::sim::asset_export::get_pack_manifest_json_internal;
+        use crate::assets::asset_export::get_pack_manifest_json_internal;
         GString::from(get_pack_manifest_json_internal(&output_dir.to_string()).as_str())
     }
 }

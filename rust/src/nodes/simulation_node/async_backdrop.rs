@@ -293,7 +293,7 @@ pub(crate) fn note_cover(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nodes::sim::core::CityTreasury;
+    use crate::simulation::economy::city_books::CityTreasury;
     use crate::nodes::sim::render::stream::layers::backdrop::Product;
     use crate::simulation::core::config::WorldConfig;
 
