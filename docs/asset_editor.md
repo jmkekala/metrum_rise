@@ -1152,8 +1152,8 @@ vertices = [...]
   a convex right angle, one width past a reflex one); a corner sharper than about 28° ends square.
   Any other end is free, and a free kerb end tapers to the ground over 0.5 m, or over half the
   stretch when that is shorter.
-- Rounded corners (`RENDER-108`, `site/outline.rs`; built as geometry 2026-12-26, **not yet
-  drawn**: the ground and the kerbs still take the authored polygons). A corner is rounded where two
+- Rounded corners (`RENDER-108`, `site/outline.rs`). Graded ground uses the drawn rings.
+  Raised kerbs and flush rows still follow the authored sides until R4. A corner is rounded where two
   runs that rules 1 to 3 leave bare, each 0.3 m or longer, end within 2 cm of each other and turn by
   20° to 150°, on surfaces with a kerb or a flush row; at a wall, a road or other paving it stays
   sharp, and so does all paving without an edge (gravel yards), until `RENDER-106`'s yard half.
@@ -1161,11 +1161,10 @@ vertices = [...]
     (a drive against a car park) is filled by a small ring of its own, with the material and edge of
     the earlier surface. An outward corner two surfaces share stays sharp.
   - The radius is 1 m, or else at most 0.5 m and at least 0.3 m: the arc's tangent points take at most
-    a third of the shorter run and leave 0.3 m of it straight, and the arc stays nearer the corner
-    than the nearest parking place or loading bay.
-  - The ground gets the fewest straight cuts that lie under the kerb: at a right angle one, two on an
-    outward arc of 1 m. Each cut carries its arc's radius, from which the kerb's finer pieces follow.
-  - `O(S x (N + W + R) + S^2)` a site for its `S` sides and the paving, wall and road sides in reach.
+    a third of the shorter run and leave 0.3 m of it straight. The arc stays nearer the corner
+    than the nearest wall. Outward cuts also keep clear of parking places and loading bays.
+  - At a right angle the ground takes one straight cut, or two on an outward arc of 1 m.
+    Each cut carries its arc's radius for the kerb's finer pieces in R4.
 - On the ground: a stretch whose centre line lies at least 0.75 m inside its building's pad (one
   diagonal of the 0.5 m `GL0` lattice, so every ground triangle under it has its corners on the
   pad) stands at the pad's support height and reads no surface; the others stand on the visible

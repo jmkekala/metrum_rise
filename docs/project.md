@@ -2127,6 +2127,7 @@ reopening requires a current reproduction, not an assumption that the old geomet
 
 ## Recent Structural Changes
 
+- Graded ground follows the rounded paving rings (`RENDER-108`, R3, for review). The site resolves them after its yard, and point queries keep reading the authored paving. The kerb follow-up is R4. [Paving edges](asset_editor.md#paving-edges-render-83)
 - The lamps of apartment yards and fuel stations light the ground `PARCEL-101` (landed 2026-12-26; [as built](parcels.md#2141-as-built-a-buildings-own-lamps-light-the-ground-parcel-101)): a lamp among a building's own model parts shines at night with the street lamps, as a shop's lot lamp does. Drawing only, no save step.
 - Offices, schools and churches go dark after closing time, room by room (`RENDER-137`, 2026-12-27; [the rule](asset_editor.md#gameplay-window-emission--render-09)): a few windows stay lit for the cleaners, and factories, shops and utilities stay lit all night. Drawing only, no save step.
 - Five new workplaces as data `ECON-84` (2026-12-27; [shipped catalog](economy.md#shipped-catalog)): a print shop, a house element factory, a small machine shop, a joinery and a bakery, with the export goods printed goods and wall elements. No asset binds them yet, so no city builds one. No save step.

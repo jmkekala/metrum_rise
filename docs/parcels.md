@@ -26427,6 +26427,14 @@ undo that gives a building back resolves the yards beside it before laying its b
 neighbour's paving has left the line before the hedge is planned. The paving moves no ground, so a
 resolve never asks for another, and the result equals a load of the same state in any order.
 
+**The drawn outline (`RENDER-108`).** After ramps and yards resolve, the site client holds the
+rounded rings for the graded tile bake and residency. The client keeps the authored polygons
+for point queries, including parking and vegetation. A site with no rounded corner exports its
+authored polygon words directly. A load rebuilds every outline. A site edit resolves the site
+and its neighbours at the old and new bounds through the existing 64 m site cells. A road edit
+resolves the sites its changed pieces meet. The outline rides on the site or road publication
+when it changes, and the road undo can stage the previous rings.
+
 **The test, smooth enough.** Over a side's readings, no slope over `SLOPE_PERMILLE` = 120 between
 neighbouring lattice points along the world's axes (0.5 m: at most 60 mm) and no bend over
 `BEND_MM` = 50 (a point off the line between its neighbours 1 m either side): the setback ramp's
