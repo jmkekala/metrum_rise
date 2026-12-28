@@ -72,7 +72,7 @@ fn profile_fingerprint(cch: &CchGraph) -> u64 {
         for arc in 0..metric.costs.len() {
             let witness = metric.witnesses[arc];
             add(u64::from(metric.costs[arc].to_bits()));
-            add(u64::from(metric.distances[arc].to_bits()));
+            add(u64::from(metric.metres[arc].road_m.to_bits()));
             add(witness.left as u64);
             add(witness.right as u64);
             add(witness.edge as u64);
@@ -166,7 +166,7 @@ fn zero_delay_congestion_is_free_flow_bit_for_bit() {
     assert!((0..free_car.costs.len()).all(|arc| {
         let (a, b) = (free_car.witnesses[arc], congested.witnesses[arc]);
         free_car.costs[arc].to_bits() == congested.costs[arc].to_bits()
-            && free_car.distances[arc].to_bits() == congested.distances[arc].to_bits()
+            && free_car.metres[arc] == congested.metres[arc]
             && (a.left, a.right, a.edge) == (b.left, b.right, b.edge)
     }));
     assert_eq!(

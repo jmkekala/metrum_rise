@@ -6,8 +6,10 @@ use super::super::super::{ACCESS_PLAN_VALID, ACCESS_ZERO_HOP_NODE_PATH, MODE_CAR
 use super::candidate::{
     PlannedTripCandidate, RouteStart, SharedNetworkQuotes, TripQueryScratch, parking_candidate, walk_is_over,
 };
+use super::trip::{ChosenTrip, OverBudget};
 use super::types::BuiltTripPlan;
 use crate::simulation::buildings::allocator::BuildingEntrance;
+use crate::simulation::economy::agents::cycling::FootTrip;
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use std::sync::atomic::AtomicU32;
 
@@ -77,6 +79,10 @@ impl ParkingLegQuote {
             planned_detach_lane_id: u32::MAX as usize,
             planned_attach_lane_d: 0.0,
             planned_detach_lane_d: 0.0,
+            on_foot: FootTrip {
+                sidewalk_m: 0.0,
+                paced_m: metres,
+            },
             #[cfg(test)]
             network_path: None,
         })
@@ -476,6 +482,7 @@ fn quote_between_places_within(
 
 /// Estimates the same complete itinerary offered at departure, without claiming supply.
 /// O(k + Q), with walking winning a mode-cost tie; physical seconds exclude preference overhead.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn estimate_parking_trip_seconds(
     origin: usize,
@@ -525,12 +532,33 @@ pub(crate) fn estimate_parking_trip_seconds_within(
     budget_s: f32,
     shared: Option<&SharedNetworkQuotes>,
 ) -> super::trip::TripEstimate {
+    estimate_of(choose_parking_trip(
+        origin, destination, car, eligible, parking, allocator, network, graph, count, budget_s,
+        shared,
+    ))
+}
+
+/// The trip [`estimate_parking_trip_seconds_within`] prices, with what its way on foot is made of.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn choose_parking_trip(
+    origin: usize,
+    destination: usize,
+    car: crate::simulation::core::handles::Handle<crate::simulation::parking::Vehicle>,
+    eligible: bool,
+    parking: &crate::simulation::parking::ParkingSystem,
+    allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+    count: &AtomicU32,
+    budget_s: f32,
+    shared: Option<&SharedNetworkQuotes>,
+) -> Result<Option<ChosenTrip>, OverBudget> {
     let borrower = || {
         parking
             .borrowed_by(car)
             .unwrap_or(crate::simulation::core::handles::Handle::NONE)
     };
-    estimate_with(origin, destination, allocator, network, graph, count, budget_s, shared, |limit_s| {
+    choose_with(origin, destination, allocator, network, graph, count, budget_s, shared, |limit_s| {
         let (source, target) =
             parking_trip_bays(car, borrower(), eligible, destination, parking, allocator)?;
         quote_between_places_within(
@@ -540,9 +568,17 @@ pub(crate) fn estimate_parking_trip_seconds_within(
     })
 }
 
-// The walk against `car`'s quote, walking on a mode-cost tie; physical seconds within `budget_s`.
-// `car` gets the seconds past which its quote no longer matters and may then be `None`: the
-// budget once the walk is over it, for the trip is over it whichever mode it takes.
+// A chosen trip's price as an estimate gives it, in whole seconds.
+fn estimate_of(chosen: Result<Option<ChosenTrip>, OverBudget>) -> super::trip::TripEstimate {
+    match chosen {
+        Ok(chosen) => {
+            super::trip::TripEstimate::Seconds(chosen.map(|trip| whole_seconds(trip.seconds)))
+        }
+        Err(OverBudget) => super::trip::TripEstimate::OverBudget,
+    }
+}
+
+// `choose_with`'s trip, as an estimate.
 #[allow(clippy::too_many_arguments)]
 fn estimate_with(
     origin: usize,
@@ -555,12 +591,31 @@ fn estimate_with(
     shared: Option<&SharedNetworkQuotes>,
     car: impl Fn(f32) -> Option<ParkingQuote>,
 ) -> super::trip::TripEstimate {
-    use super::trip::TripEstimate;
-    let Some(from) = allocator.entrances.get(origin) else {
-        return TripEstimate::Seconds(None);
-    };
-    let Some(to) = allocator.entrances.get(destination) else {
-        return TripEstimate::Seconds(None);
+    estimate_of(choose_with(
+        origin, destination, allocator, network, graph, count, budget_s, shared, car,
+    ))
+}
+
+// The walk against `car`'s quote, walking on a mode-cost tie; physical seconds within `budget_s`.
+// `car` gets the seconds past which its quote no longer matters and may then be `None`: the
+// budget once the walk is over it, for the trip is over it whichever mode it takes.
+#[allow(clippy::too_many_arguments)]
+fn choose_with(
+    origin: usize,
+    destination: usize,
+    allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+    count: &AtomicU32,
+    budget_s: f32,
+    shared: Option<&SharedNetworkQuotes>,
+    car: impl Fn(f32) -> Option<ParkingQuote>,
+) -> Result<Option<ChosenTrip>, OverBudget> {
+    let (Some(from), Some(to)) = (
+        allocator.entrances.get(origin),
+        allocator.entrances.get(destination),
+    ) else {
+        return Ok(None);
     };
     let mut within = None;
     if let Some(shared) = shared
@@ -577,7 +632,7 @@ fn estimate_with(
         );
         within = car(budget_s).filter(|car| car.seconds <= budget_s);
         if within.is_none() {
-            return TripEstimate::OverBudget;
+            return Err(OverBudget);
         }
     }
     let walk = quote_parking_leg(
@@ -594,16 +649,23 @@ fn estimate_with(
         Some(walk) if walk.seconds() > budget_s => budget_s,
         _ => f32::INFINITY,
     };
-    let seconds = match (walk, within.or_else(|| car(limit_s))) {
-        (Some(walk), Some(car)) if walk.seconds() > car.mode_choice_seconds => car.seconds,
-        (Some(walk), _) => walk.seconds(),
-        (None, Some(car)) => car.seconds,
-        _ => return TripEstimate::Seconds(None),
+    let driven = |car: ParkingQuote| ChosenTrip {
+        seconds: car.seconds,
+        on_foot: None,
     };
-    if seconds > budget_s {
-        return TripEstimate::OverBudget;
+    let chosen = match (walk, within.or_else(|| car(limit_s))) {
+        (Some(walk), Some(car)) if walk.seconds() > car.mode_choice_seconds => driven(car),
+        (Some(walk), _) => ChosenTrip {
+            seconds: walk.seconds(),
+            on_foot: Some(walk.0.on_foot),
+        },
+        (None, Some(car)) => driven(car),
+        _ => return Ok(None),
+    };
+    if chosen.seconds > budget_s {
+        return Err(OverBudget);
     }
-    TripEstimate::Seconds(Some(whole_seconds(seconds)))
+    Ok(Some(chosen))
 }
 
 // A trip estimate's seconds rounded up and saturated.

@@ -205,6 +205,8 @@ pub struct RegionGraph {
     // Bumped by `set_node_type`, which changes a node's role without a topology edit (and so
     // without a CCH rebuild); caches of node roles key on it.
     node_role_revision: u64,
+    // By edge, what the lane build measured of it; `None` for a road without walking lanes.
+    pub(super) foot_metres: Vec<Option<super::FootMetres>>,
 }
 
 impl RegionGraph {
@@ -223,6 +225,7 @@ impl RegionGraph {
             adjacency,
             spatial_node_grid,
             node_role_revision,
+            foot_metres,
         } = self;
         let ((nodes, edges), ((spatial_edge_rt, adjacency), (node_aliases, spatial_node_grid))) =
             rayon::join(
@@ -252,6 +255,7 @@ impl RegionGraph {
             adjacency,
             spatial_node_grid,
             node_role_revision: *node_role_revision,
+            foot_metres: foot_metres.clone(),
         }
     }
 }
@@ -400,6 +404,7 @@ impl RegionGraph {
             adjacency: Vec::new(),
             spatial_node_grid: HashMap::new(),
             node_role_revision: 0,
+            foot_metres: Vec::new(),
         }
     }
 

@@ -357,6 +357,7 @@ fn foot_trip_counters() {
     let tuning = load_runtime_economy_tuning().unwrap();
     let catalog = load_runtime_economy_catalog().unwrap();
     let day = core.time.day_index;
+    let searches = core.agents.pathfind_count.load(Ordering::Relaxed);
     let frame_s = FRAME_DT_S as f32 * core.time.speed_multiplier;
     let on_foot = |core: &SimCore, i: usize| {
         let a = &core.agents;
@@ -441,6 +442,10 @@ fn foot_trip_counters() {
         core.agents.len(),
         walked + ridden,
         100.0 * ridden as f64 / (walked + ridden).max(1) as f64,
+    );
+    eprintln!(
+        "FOOT_TRIPS route searches of the day {}",
+        core.agents.pathfind_count.load(Ordering::Relaxed) - searches
     );
     print_spread("walked, m", std::mem::take(&mut lengths[0]));
     print_spread("ridden, m", std::mem::take(&mut lengths[1]));

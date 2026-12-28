@@ -113,9 +113,73 @@ impl LaneSystem {
             self.append_edge_lanes(&mut lane_map, graph, &walkways, edge_idx, edge);
         }
 
+        for edge_idx in 0..graph.edge_count() {
+            self.measure_road_on_foot(graph, edge_idx);
+        }
+
         // Build node connections after all physical lanes exist.
         for node_id in 0..graph.node_count() {
             self.append_node_connections(&lane_map, graph, &walkways, node_id);
+        }
+    }
+
+    // Records the walking lanes' length of road `edge_idx`, as built from the graph alone: the
+    // lanes are lifted onto the road's surface later (`ROAD-154`). O(the road's lanes).
+    fn measure_road_on_foot(&self, graph: &mut RegionGraph, edge_idx: usize) {
+        let (mut sum_m, mut count) = (0.0, 0_u32);
+        for &lane in self.edge_lanes.get(&edge_idx).into_iter().flatten() {
+            if self.lanes[lane].lane_type == LaneType::Foot {
+                sum_m += self.lanes[lane].length;
+                count += 1;
+            }
+        }
+        graph.set_foot_lane_m(edge_idx, (count > 0).then(|| sum_m / count as f32));
+    }
+
+    // Records, for each road at `node_id`, the metres its walkers go over the junction to
+    // another road there (`FootMetres::junction_m`): the shortest connectors, measured flat, for
+    // the built lanes' heights change with the road's surface. O(arriving lanes x their
+    // connectors x roads at the node).
+    fn measure_junction_on_foot(&self, graph: &mut RegionGraph, node_id: usize) {
+        if node_id >= graph.node_adjacency_count() {
+            return;
+        }
+        let roads = graph.node_adjacency(node_id as u32).to_vec();
+        let mut ways: Vec<(usize, f32)> = Vec::new();
+        for road in roads {
+            let ends = [graph.edge(road).start_node, graph.edge(road).end_node];
+            for end in [0, 1].into_iter().filter(|&end| ends[end] as usize == node_id) {
+                let (mut sum_m, mut count) = (0.0, 0_u32);
+                for &lane in self.edge_lanes.get(&road).into_iter().flatten() {
+                    let lane = &self.lanes[lane];
+                    if lane.lane_type != LaneType::Foot || lane.is_fwd != (end == 1) {
+                        continue;
+                    }
+                    ways.clear();
+                    for &connector in lane.next_lanes.iter() {
+                        let connector = &self.lanes[connector];
+                        let Some(&onto) = connector.next_lanes.first() else {
+                            continue;
+                        };
+                        let onto = self.lanes[onto].edge_id;
+                        if onto == road || connector.edge_id != usize::MAX {
+                            continue;
+                        }
+                        let metres = connector
+                            .geometry
+                            .windows(2)
+                            .map(|pair| (pair[1].x - pair[0].x).hypot(pair[1].z - pair[0].z))
+                            .sum::<f32>();
+                        match ways.iter_mut().find(|(other, _)| *other == onto) {
+                            Some((_, shortest)) => *shortest = shortest.min(metres),
+                            None => ways.push((onto, metres)),
+                        }
+                    }
+                    sum_m += ways.iter().map(|&(_, metres)| metres).sum::<f32>();
+                    count += ways.len() as u32;
+                }
+                graph.set_foot_junction_m(road, end, sum_m / count.max(1) as f32);
+            }
         }
     }
 
@@ -152,6 +216,7 @@ impl LaneSystem {
             &mut self.crosswalks,
             layout.and_then(|layout| layout.walkways.as_ref()),
         );
+        self.measure_junction_on_foot(graph, node_id);
         // Connectors are pushed one at a time; keep only the ids.
         if let Some(ids) = self.node_lanes.get_mut(&node_id) {
             for &id in ids.iter() {
@@ -482,6 +547,7 @@ impl LaneSystem {
         for &edge_idx in &rebuild_edges {
             if let Some(edge) = graph.edges().get(edge_idx) {
                 self.append_edge_lanes(&mut lane_map, graph, &walkways, edge_idx, edge);
+                self.measure_road_on_foot(graph, edge_idx);
             }
         }
 

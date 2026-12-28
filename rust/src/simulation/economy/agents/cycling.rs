@@ -9,8 +9,9 @@
 //! A cyclist rides at [`PLAIN_RIDE`] times the walking speed on a plain sidewalk, past the
 //! walkers, and at [`SPLIT_RIDE`] times on a cycling half, where it minds only other cyclists and
 //! is drawn on that half, while the walkers there keep to the other. Over crossings and round
-//! junction corners it keeps walking pace ([`foot_speed`], [`split_shift_m`]). No plan knows of the
-//! ride: whoever rides sets off as for the walk and is there earlier.
+//! junction corners it keeps walking pace ([`foot_speed`], [`split_shift_m`]). Every choice prices
+//! the trip as a walk at the mean speed; only the minute a commuter leaves home counts what the way
+//! takes itself, crossings and ride included ([`FootTrip`], `ROAD-154`).
 
 use super::determinism::stable_unit_f32;
 use super::walker_gait::walker_speed;
@@ -83,6 +84,24 @@ pub(crate) fn rider_group(age_group: u8, education: u8) -> u8 {
 /// `walk_s` seconds at the mean walking speed, door to door, rides it (module docs). O(1), pure.
 pub(crate) fn takes_bicycle(schedule_seed: u32, group: u8, walk_s: f32) -> bool {
     walk_s * AGENT_WALK_SPEED_MS >= RIDE_FROM_M && cycles(schedule_seed, group)
+}
+
+/// What a trip on foot is made of, metres, by how fast it goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct FootTrip {
+    /// Along sidewalks and paths, where a cyclist rides.
+    pub(crate) sidewalk_m: f32,
+    /// Over crossings, round junction corners and to and from the doors, at walking pace.
+    pub(crate) paced_m: f32,
+}
+
+impl FootTrip {
+    /// The seconds the trip takes this resident at its own speeds, ridden (`cycling`) or walked. A
+    /// ride counts every sidewalk as a plain one, so it is there earlier over cycling halves. O(1).
+    pub(crate) fn seconds(self, schedule_seed: u32, cycling: bool) -> f32 {
+        self.sidewalk_m / foot_speed(schedule_seed, cycling, FootWay::Plain)
+            + self.paced_m / walker_speed(schedule_seed)
+    }
 }
 
 /// What a cyclist rides on.
