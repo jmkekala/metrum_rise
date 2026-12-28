@@ -51,6 +51,11 @@ const FROM := {
 	"dead": "Undertaker", "jam": "Police", "stranded": "Police", "closing": "Owner", "loss": "Treasurer", "bins": "Residents",
 	"graves": "Cemetery", "hearses": "Cemetery", "school": "Parents", "jobs": "Employers", "lots": "Residents", "shops": "Residents",
 }
+# What a mute of it is said to be of.
+const MUTES := {
+	"dead": "Deaths", "jam": "Traffic jams", "stranded": "Stranded people", "closing": "Closures", "loss": "City money", "bins": "Garbage",
+	"graves": "Full cemetery", "hearses": "Late hearses", "school": "School places", "jobs": "Open jobs", "lots": "New homes", "shops": "New shops",
+}
 # The zones on the City screen: Rust's key (`get_growth_overview`), the name, the icon, the colour
 # (the menu's), and the two figures its row tells.
 const ZONES := [
@@ -71,10 +76,13 @@ signal economy_pressed
 signal deed_chosen(row: Dictionary)
 
 const TABS_H := 54.0
-const MONEY_H := 90.0
+const MONEY_H := 108.0
 const ZONE_H := 82.0
 const BACK := Rect2(BEZEL + 6.0, 44.0, 40.0, 40.0)
 const DEED_H := 50.0
+const MUTE_W := 78.0
+# How long the head tells what a press muted.
+const TOLD_S := 3.0
 # What it asks the player about as it rings, and for how long; the rest it only tells.
 const ASKS: Array[String] = ["dead"]
 const ASK_S := 10.0
@@ -102,16 +110,21 @@ var asks_hearse := true:
 		asks_hearse = value
 		to_do.tells = bell_on and asks_hearse
 
-## The kinds that never ring, by the bell on their row; the dead have `asks_hearse`.
+## The kinds that never ring and stand last, dimmed, by the button under their row; the dead have `asks_hearse`.
 var muted: Array = []
 
 var _chosen := ""
 # The first row up when there are more than fit.
 var _first := 0
 var _ring := Ring.new()
+# The kinds with news since the list was last looked at.
+var _unseen := {}
 # What it peeks up for, and how long it has rung.
 var _peeked := ""
 var _rung_s := INF
+# What a press muted or not, and what that does, in the title's place.
+var _told := PackedStringArray()
+var _told_s := 0.0
 var _growth := Growth.new()
 var _scroll := ScrollContainer.new()
 # Rust's growth by zone, and the zone whose page is open, one of ZONES.
@@ -155,9 +168,11 @@ func open(what := View.TO_DO) -> void:
 	is_open = true
 	_peek_s = 0.0
 	view = what
+	_told_s = 0.0
 	_chosen = ""
 	_first = 0
 	to_do.is_watched = true
+	_see()
 	set_process(true)
 
 
@@ -172,6 +187,7 @@ func close() -> void:
 func forget_city() -> void:
 	close()
 	to_do.forget_city()
+	_unseen.clear()
 	_ring.settle(_now_s())
 
 
@@ -182,18 +198,37 @@ func _now_s() -> float:
 func _listen() -> void:
 	if is_loading.call():
 		_ring.settle(_now_s())
+		_unseen.clear()
 		return
 	# Out of sight the player drives.
 	var rows := to_do.rows.filter(func(row: Dictionary) -> bool: return not is_muted(row["kind"]))
 	var kind := _ring.hear(rows, bell_on and not is_open and is_visible_in_tree() and may_ring.call(), _now_s())
+	for fresh in _ring.fresh:
+		_unseen[fresh] = true
+	for unseen: String in _unseen.keys():
+		if not rows.any(func(row: Dictionary) -> bool: return row["kind"] == unseen):
+			_unseen.erase(unseen)
+	_see()
 	if not kind.is_empty():
 		ring(kind)
+
+
+# The list is up: whoever has the phone open on it has seen what is new.
+func _see() -> void:
+	if is_open and view == View.TO_DO:
+		_unseen.clear()
+
+
+## Whether the phone, down again after it rang, holds news nobody has looked at.
+func has_news() -> bool:
+	return not is_open and _peek_s <= 0.0 and not _unseen.is_empty()
 
 
 ## Rings once and peeks up with the row `kind`.
 func ring(kind: String) -> void:
 	view = View.TO_DO
 	_chosen = ""
+	_told_s = 0.0
 	_peeked = kind
 	_peek_s = ASK_S if kind in ASKS else PEEK_S
 	_peek_up = PEEK + (DEED_H + 6.0) * 2.0 + 4.0 if kind in ASKS else PEEK
@@ -227,6 +262,7 @@ func _process(delta: float) -> void:
 		if is_open and not fits():
 			close()
 	_rung_s += delta
+	_told_s -= delta
 	# Not from under the pointer.
 	if _hover >= 0 and _peek_s > 0.0:
 		_peek_s = maxf(_peek_s, 1.0)
@@ -265,15 +301,14 @@ func _targets() -> Array[Array]:
 	var found: Array[Array] = [[_tab_box(0), "tab", View.TO_DO], [_tab_box(1), "tab", View.CITY], [BELL, "bell", null]]
 	if view == View.TO_DO:
 		var y := LIST_TOP
-		for i in to_do.rows.size():
-			var row := to_do.rows[i]
+		var rows := _rows()
+		for i in rows.size():
+			var row: Dictionary = rows[i]
 			# Peeking, only the row it rang for is up.
 			if i < _first if is_open else row["kind"] != _peeked:
 				continue
 			if y + ROW > _tab_box(0).position.y:
 				break
-			if is_open and row["kind"] == _chosen:
-				found.append([Rect2(BEZEL + 8.0 + _wide() - 46.0, y + 16.0, 42.0, ROW - 38.0), "mute", row])
 			found.append([Rect2(BEZEL + 8.0, y, _wide(), ROW - 6.0), "row", row])
 			y += ROW
 			if not is_open and row["kind"] in ASKS:
@@ -282,8 +317,12 @@ func _targets() -> Array[Array]:
 				y += DEED_H + 4.0
 				found.append([Rect2(BEZEL + 8.0, y, half, DEED_H), "not_now", null])
 				found.append([Rect2(BEZEL + 14.0 + half, y, half, DEED_H), "never", null])
-			elif row["kind"] == _chosen and not row.get("deed", {}).is_empty():
-				found.append([Rect2(BEZEL + 8.0, y - 2.0, _wide(), DEED_H), "deed", row])
+			elif is_open and row["kind"] == _chosen:
+				var mute := Rect2(BEZEL + 8.0, y - 2.0, _wide(), DEED_H)
+				if not row.get("deed", {}).is_empty():
+					found.append([mute.grow_side(SIDE_RIGHT, -MUTE_W - 6.0), "deed", row])
+					mute = mute.grow_side(SIDE_LEFT, MUTE_W - _wide())
+				found.append([mute, "mute", row])
 				y += DEED_H + 6.0
 	elif view == View.CITY:
 		found.append([Rect2(BEZEL + 8.0, LIST_TOP, _wide(), MONEY_H), "economy", null])
@@ -292,6 +331,12 @@ func _targets() -> Array[Array]:
 	else:
 		found.append([BACK, "back", null])
 	return found
+
+
+# What there is to do as it is listed: the muted kinds last.
+func _rows() -> Array:
+	var is_loud := func(row: Dictionary) -> bool: return not is_muted(row["kind"])
+	return to_do.rows.filter(is_loud) + to_do.rows.filter(func(row: Dictionary) -> bool: return not is_loud.call(row))
 
 
 # The furthest it scrolls: the last rows are up then, with room for a button among them.
@@ -328,6 +373,7 @@ func _gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 		return
 	if not is_open and (on < 0 or targets[on][1] not in ["deed", "not_now", "never"]):
+		SoundEvents.pressed()
 		open()
 	elif on >= 0:
 		_press(targets[on][1], targets[on][2])
@@ -340,8 +386,11 @@ func _point_at(target: int) -> void:
 
 
 func _press(what: String, which: Variant) -> void:
+	SoundEvents.pressed()
 	match what:
-		"tab": view = which
+		"tab":
+			view = which
+			_see()
 		"zone":
 			view = View.ZONE
 			_zone = which
@@ -355,9 +404,15 @@ func _press(what: String, which: Variant) -> void:
 			GameSettings.set_value("phone", "bell", bell_on)
 			if bell_on:
 				_ask_for_hearse(true)
-		"mute": _mute(which["kind"], not is_muted(which["kind"]))
-		"not_now": _peek_s = 0.0
+			_tell("Phone unmuted" if bell_on else "Phone muted", "Messages ring again" if bell_on else "Messages won't ring")
+		"mute":
+			_mute(which["kind"], not is_muted(which["kind"]))
+			_chosen = ""
+		"not_now":
+			_unseen.erase(_peeked)
+			_peek_s = 0.0
 		"never":
+			_unseen.erase(_peeked)
 			_peek_s = 0.0
 			_ask_for_hearse(false)
 		"row":
@@ -368,7 +423,16 @@ func _press(what: String, which: Variant) -> void:
 	queue_redraw()
 
 
+func _tell(what: String, then: String) -> void:
+	_told = [what, then]
+	_told_s = TOLD_S
+
+
 func _mute(kind: String, on: bool) -> void:
+	# A wish never rings, and nothing does with the bell off: then only its place changes.
+	var rings := bell_on and kind not in Ring.SILENT
+	_tell(MUTES[kind] + (" muted" if on else " unmuted"),
+		("Won't ring" if on else "Will ring again") if rings else ("Moved to the bottom" if on else "Moved back up"))
 	if kind == "dead":
 		_ask_for_hearse(not on)
 		return
@@ -387,8 +451,13 @@ func _ask_for_hearse(on: bool) -> void:
 func _draw() -> void:
 	if _up <= 0.0:
 		return
-	_draw_case(["To do", "City", ""][view])
-	if view == View.ZONE:
+	var tells := _told_s > 0.0
+	_draw_case("" if tells else ["To do", "City", ""][view])
+	if tells:
+		var left := BACK.end.x + 4.0 if view == View.ZONE else BEZEL + 20.0
+		_text(Vector2(left, 59.0), _told[0], 19, UIStyle.TEXT_PRIMARY, BELL.position.x - 6.0 - left)
+		_text(Vector2(left, 79.0), _told[1], 15, UIStyle.TEXT_DIM, BELL.position.x - 6.0 - left)
+	elif view == View.ZONE:
 		_text(Vector2(BACK.end.x + 4.0, 72.0), _zone[1], 26, UIStyle.TEXT_PRIMARY)
 	_first = mini(_first, _last_first())
 	var targets := _targets()
@@ -400,10 +469,11 @@ func _draw() -> void:
 				_draw_tab(box, targets[i][2], is_here, i == _hover)
 			"row":
 				_draw_row(box, targets[i][2], i == _hover)
-			"mute":
-				if i == _hover:
-					_panel(box, LIT, 14)
-			"deed": _draw_button(box, targets[i][2]["deed"]["text"], Color(UIStyle.HUD_ACCENT, 0.85) if i == _hover else UIStyle.HUD_ACCENT, BODY)
+			"mute": _draw_button(box, "Unmute" if is_muted(targets[i][2]["kind"]) else "Mute", Color(LIT, 0.16) if i == _hover else LIT, UIStyle.TEXT_PRIMARY, 16)
+			"deed":
+				var deed: String = targets[i][2]["deed"]["text"]
+				_draw_button(box, deed, Color(UIStyle.HUD_ACCENT, 0.85) if i == _hover else UIStyle.HUD_ACCENT, BODY,
+					18 if _width(deed, 18) <= box.size.x - 16.0 else 16)
 			"not_now": _draw_button(box, "Not now", Color(LIT, 0.16) if i == _hover else LIT, UIStyle.TEXT_PRIMARY, 16)
 			"never": _draw_button(box, "Don't ask again", Color(LIT, 0.16) if i == _hover else LIT, UIStyle.TEXT_PRIMARY, 16)
 			"bell":
@@ -435,20 +505,19 @@ func _draw_tab(box: Rect2, which: View, is_here: bool, is_hovered: bool) -> void
 	var left := box.get_center().x - (_width(text, 18) + 32.0) * 0.5
 	draw_texture_rect(ICONS["to_do" if which == View.TO_DO else "city"], Rect2(left, box.get_center().y - 11.0, 22.0, 22.0), false, ink)
 	_text(Vector2(left + 32.0, box.get_center().y + 6.0), text, 18, ink)
+	if which == View.TO_DO and not _unseen.is_empty():
+		draw_circle(Vector2(left + 22.0, box.get_center().y - 10.0), 4.0, UIStyle.HUD_ACCENT, true, -1.0, true)
 
 
 func _draw_row(box: Rect2, row: Dictionary, is_hovered: bool) -> void:
 	if row["kind"] == _chosen or is_hovered:
 		_panel(box, LIT if row["kind"] == _chosen else Color(LIT, LIT.a * 0.5), 16)
-	_badge(box, TINTS[row["kind"]], ICONS[row["kind"]])
-	var left := box.position.x + 68.0
 	var is_quiet := is_muted(row["kind"])
-	var has_bell: bool = is_open and (is_quiet or row["kind"] == _chosen)
-	if has_bell:
-		draw_texture_rect(ICONS["bell_off" if is_quiet else "bell"], Rect2(box.end.x - 36.0, box.get_center().y - 11.0, 22.0, 22.0), false, UIStyle.TEXT_DIM)
-	var room := box.end.x - (46.0 if has_bell else 12.0) - left
+	_badge(box, UIStyle.TEXT_DIM.darkened(0.4) if is_quiet else TINTS[row["kind"]], ICONS[row["kind"]])
+	var left := box.position.x + 68.0
+	var room := box.end.x - 12.0 - left
 	_text(Vector2(left, box.get_center().y - 19.0), FROM[row["kind"]], 13, UIStyle.TEXT_DIM, room)
-	_text(Vector2(left, box.get_center().y + 2.0), row["title"], 19, UIStyle.TEXT_PRIMARY, room)
+	_text(Vector2(left, box.get_center().y + 2.0), row["title"], 19, UIStyle.TEXT_DIM if is_quiet else UIStyle.TEXT_PRIMARY, room)
 	_text(Vector2(left, box.get_center().y + 22.0), row["detail"], 15, UIStyle.TEXT_DIM, room)
 
 
@@ -459,12 +528,14 @@ func _draw_button(box: Rect2, text: String, fill: Color, ink: Color, letters := 
 
 func _draw_money(box: Rect2, is_hovered: bool) -> void:
 	_panel(box, LIT if is_hovered else Growth.CARD, 16)
-	var left := box.position.x + 14.0
-	draw_texture_rect(Coin, Rect2(left, box.position.y + 14.0, 30.0, 30.0), false)
-	_text(Vector2(left + 42.0, box.position.y + 40.0), CityStatusPanel.format_currency(_money), 28, UIStyle.TEXT_PRIMARY,
-		box.end.x - 34.0 - left - 42.0)
-	draw_texture_rect(People, Rect2(left + 4.0, box.position.y + 55.0, 22.0, 22.0), false, UIStyle.TEXT_DIM)
-	_text(Vector2(left + 42.0, box.position.y + 72.0), CityStatusPanel.format_count(_people) + (" person" if _people == 1 else " people"), 17, UIStyle.TEXT_DIM)
+	# The coin stands where the rows below have their badges.
+	draw_texture_rect(Coin, Rect2(box.position.x + 11.0, box.get_center().y - 23.0, 46.0, 46.0), false)
+	var left := box.position.x + 68.0
+	_text(Vector2(left, box.position.y + 27.0), "Economy", 19, UIStyle.TEXT_PRIMARY)
+	_text(Vector2(left, box.position.y + 60.0), CityStatusPanel.format_currency(_money), 28, UIStyle.TEXT_PRIMARY,
+		box.end.x - 34.0 - left)
+	draw_texture_rect(People, Rect2(left, box.position.y + 74.0, 20.0, 20.0), false, UIStyle.TEXT_DIM)
+	_text(Vector2(left + 27.0, box.position.y + 90.0), CityStatusPanel.format_count(_people) + (" person" if _people == 1 else " people"), 17, UIStyle.TEXT_DIM)
 	_chevron(Vector2(box.end.x - 18.0, box.get_center().y), 1.0, UIStyle.TEXT_DIM)
 
 

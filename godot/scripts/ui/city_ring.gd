@@ -12,6 +12,9 @@ const AGAIN_S := 600.0
 ## After a city is loaded.
 const SETTLE_S := 10.0
 
+## The kinds with something new when it last heard, rung for or not; no wishes.
+var fresh: Array[String] = []
+
 # What the player was told of or could have seen: the kind, and who of it.
 var _known := {}
 var _rang := {}
@@ -22,6 +25,7 @@ var _quiet_until_s := 0.0
 ## A city was loaded: what it has to do already does not ring.
 func settle(now_s: float) -> void:
 	_known.clear()
+	fresh.clear()
 	_quiet_until_s = now_s + SETTLE_S
 
 
@@ -30,12 +34,15 @@ func settle(now_s: float) -> void:
 func hear(rows: Array[Dictionary], may_ring: bool, now_s: float) -> String:
 	var ringing := ""
 	var known := {}
+	fresh.clear()
 	for row in rows:
 		var kind: String = row["kind"]
 		var who: Array = row.get("who", [])
 		var had: Variant = _known.get(kind)
 		var is_new := had == null or who.any(func(one: Variant) -> bool: return one not in had)
 		known[kind] = who
+		if is_new and kind not in SILENT and now_s >= _quiet_until_s:
+			fresh.append(kind)
 		if not is_new or kind in SILENT or not may_ring or now_s < _quiet_until_s \
 				or now_s - _rang.get(kind, -INF) < AGAIN_S:
 			continue

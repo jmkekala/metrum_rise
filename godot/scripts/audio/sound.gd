@@ -218,6 +218,10 @@ func tool_selected() -> void:
 	_ui_action_frame = Engine.get_process_frames()
 	play("ui.tool_select")
 
+## Something drawn, no button, is pressed: sounds as a button does.
+func pressed() -> void:
+	_on_button_pressed.call_deferred()
+
 ## A looping stream of the ambience event `id` (its first variant), for `Ambience`.
 func loop_stream(id: String) -> AudioStream:
 	var event: Dictionary = bank.events.get(id, {})

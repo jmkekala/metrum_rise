@@ -116,9 +116,12 @@ func _test_ring() -> void:
 	_expect(ring.hear(_rows(["dead", "bins", "graves"], [2, 3]), true, 865.0) == "graves", "the second waits for it to pass")
 	ring = Ring.new()
 	_expect(ring.hear(_rows(["dead", "bins"], [1]), true, 100.0) == "dead", "two at once ring once")
+	_expect(ring.fresh == (["dead", "bins"] as Array[String]), "and both are news: %s" % [ring.fresh])
 	_expect(ring.hear(_rows(["dead", "bins"], [1]), true, 200.0) == "", "for both")
 	_expect(ring.hear(_rows(["lots", "shops"]), true, 2000.0) == "", "wishes never ring")
+	_expect(ring.fresh.is_empty(), "nor are they news")
 	_expect(ring.hear(_rows(["dead"], [5]), false, 3000.0) == "", "not when it may not")
+	_expect(ring.fresh == (["dead"] as Array[String]), "which is news all the same")
 	_expect(ring.hear(_rows(["dead"], [5]), true, 3004.0) == "", "and it is not made up for")
 
 
@@ -199,10 +202,21 @@ func _test_bell(city: City) -> void:
 	city.no_grave = 1
 	phone.to_do.ask()
 	_expect(phone._peeked == "graves", "and the rest still rings")
+	_expect(not phone.has_news(), "no light while it is up")
+	phone._peek_s = 0.0
+	_expect(phone.has_news(), "a light once it is down unread")
+	phone.open(CityPhone.View.CITY)
+	phone.close()
+	_expect(phone.has_news(), "the City screen does not tell it")
+	phone.open()
+	phone.close()
+	_expect(not phone.has_news(), "read")
 	city.streets = [{"at": Vector3.ZERO, "buildings": 9, "days": 3}]
 	phone.open()
 	_click(phone, "bell")
+	_expect(phone._told_s > 0.0 and phone._told[0] == "Phone muted", "the bell says what it did")
 	_click(phone, "bell")
+	_expect(phone._told[0] == "Phone unmuted", "and back")
 	_expect(phone.asks_hearse, "the bell turned on again brings it back")
 	city.figures = {"housing_needed": 1, "free_lots": 0}
 	phone.to_do.ask()
@@ -245,7 +259,7 @@ func _test_warnings(phone: CityPhone, city: City) -> void:
 	_expect(ToDo.closing_row({"count": 1, "name": "Machinery Factory", "at": Vector3.ZERO, "cause": "workers", "workers": 0, "jobs": 16})["title"] == "A business may close", "a long name is left out")
 	_expect(ToDo.jobs_row({"jobs": 4}).is_empty(), "a few jobs are no reason to call")
 	for kind in ToDo.KINDS:
-		_expect(CityPhone.FROM.has(kind) and CityPhone.ICONS.has(kind) and CityPhone.TINTS.has(kind), "%s has a sender, an icon and a colour" % kind)
+		_expect(CityPhone.FROM.has(kind) and CityPhone.ICONS.has(kind) and CityPhone.TINTS.has(kind) and CityPhone.MUTES.has(kind), "%s has a sender, an icon, a colour and a name to mute" % kind)
 	phone.view = CityPhone.View.TO_DO
 	phone._first = 0
 	var shown := func() -> Array:
@@ -263,6 +277,11 @@ func _test_warnings(phone: CityPhone, city: City) -> void:
 	_click(phone, "row", row_of.call("school"))
 	_click(phone, "mute")
 	_expect(phone.is_muted("school") and not phone.is_muted("jam"), "one kind is muted alone")
+	_expect(phone._rows().back()["kind"] == "school" and phone._rows().size() == phone.to_do.rows.size() and phone._chosen == "", "it closes and stands last")
+	_expect(phone._told == PackedStringArray(["School places muted", "Won't ring"]), "and the phone says so: %s" % [phone._told])
+	phone._mute("lots", true)
+	_expect(phone._told[1] == "Moved to the bottom", "a wish never rang")
+	phone._mute("lots", false)
 	phone._ring = Ring.new()
 	phone.close()
 	phone._peeked = ""
@@ -279,7 +298,7 @@ func _test_warnings(phone: CityPhone, city: City) -> void:
 	phone.open()
 	_click(phone, "row", phone.to_do.rows[0])
 	_click(phone, "mute")
-	_expect(not phone.is_muted("school"), "and back")
+	_expect(not phone.is_muted("school") and phone._rows() == phone.to_do.rows, "and back")
 	city.children = 0
 	city.calls = {"closing": {}, "loss": {}, "shop": {}}
 	phone.to_do.ask()

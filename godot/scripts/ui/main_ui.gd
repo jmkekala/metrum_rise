@@ -95,6 +95,8 @@ func _build_ui():
 	city_status_panel = _top_status.city_status_panel
 	demand_meter = _top_status.demand_meter
 	demand_meter.pressed.connect(toggle_city_phone.bind(CityPhone.View.CITY))
+	_top_status.phone_button.pressed.connect(func() -> void: toggle_city_phone())
+	_top_status.phone_light.is_on = city_phone.has_news
 
 func _build_auxiliary_windows() -> void:
 	road_properties_panel = RoadPropertiesWindow.new()

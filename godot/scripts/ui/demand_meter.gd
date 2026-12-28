@@ -25,6 +25,13 @@ const MEANING := ("What the city lacks, less what is being built. A full bar is 
 	+ "Commercial: shops for what residents want to buy and no shop sells.\n"
 	+ "Industrial: jobs for adults without work.")
 
+# The hover card's rows: the bar, its name and what a tall one means.
+const CARD_ROWS := [
+	["residential", "Homes", "for families and workers"],
+	["commercial", "Shops", "for what people want to buy"],
+	["industrial", "Industry", "for people without a job"],
+]
+
 var _chart: Control
 var _baseline: ColorRect
 var _bars: Dictionary = {}
@@ -73,9 +80,8 @@ func _ready() -> void:
 		_tracks.append(track)
 		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# The hover says what the bars mean; the reasons (tooltip_text) are on the Tab phone.
-	Tooltip.new().attach(self, "City growth")
-	set_meta(Tooltip.BODY_META, MEANING)
-	set_meta(Tooltip.SHORTCUT_META, "Tab")
+	Tooltip.new().attach(self)
+	set_meta(Tooltip.CARD_META, _card)
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	_baseline = ColorRect.new()
@@ -94,6 +100,32 @@ func _ready() -> void:
 
 	_layout_chart()
 	_update_tooltip()
+
+# The hover card: each bar's colour, named as on the phone, with what it stands for.
+func _card() -> Control:
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_theme_constant_override("separation", int(UIStyle.scaled_px(5)))
+	column.custom_minimum_size.x = UIStyle.scaled_px(270)
+	column.add_child(Tooltip.heading("What the city needs", "Tab"))
+	for bar: Array in CARD_ROWS:
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", int(UIStyle.scaled_px(8)))
+		column.add_child(row)
+		var swatch := ColorRect.new()
+		swatch.color = Color(_meter_bar_color(bar[0]), 1.0)
+		swatch.custom_minimum_size = Vector2.ONE * UIStyle.scaled_px(11)
+		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(swatch)
+		var kind := Tooltip.text(row, bar[1], 14, Tooltip.Look.DARK_INK)
+		kind.autowrap_mode = TextServer.AUTOWRAP_OFF
+		kind.custom_minimum_size.x = UIStyle.scaled_px(62)
+		var need := Tooltip.text(row, bar[2], 14, Tooltip.DIM)
+		need.add_theme_font_override("font", Tooltip.Look.FontRegular)
+		need.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return column
 
 func _gui_input(event: InputEvent) -> void:
 	var click := event as InputEventMouseButton
