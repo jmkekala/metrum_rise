@@ -12762,7 +12762,7 @@ and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mou
   bridge deck and a tunnel floor draw paved. `O(1)` a triangle at mesh time, `O(degree)` a node.
 - **The outer edge** is full gravel to 1.3 m outside the lanes and thins raggedly into grass over
   the last `FR_GRAVEL_THIN_M`, 0.7 m. The terrain ends at the road's edge, so this grass is the road
-  shader's own colour, near the bank's and without its blades.
+  shader's own colour and light. Its mismatch with the bank is tracked by `RENDER-139`.
 - **Mouths** (round G4, `allocator/site/edging/mouths.rs`). Where a lot's paving lies just outside
   the road's edge the gravel is full up to it, and thins out to the fringe within 0.6 m past each
   side. A strip of the road's own gravel, 0.85 m deep, lies over the fringe there, as rows of the
