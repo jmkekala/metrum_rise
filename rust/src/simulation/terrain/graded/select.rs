@@ -148,7 +148,7 @@ pub fn dirty_tiles_for_road_changes_where(
             .map(|&tile| {
                 CANDIDATE.with_borrow_mut(|candidate| {
                     reached(
-                        terrain, after, sites, changed, tile, level, &grid, candidate,
+                        terrain, &[before, after], sites, changed, tile, level, &grid, candidate,
                     ) || covering_triangles_changed(before, after, pieces, candidate)
                         || portals_changed(before, after, portals, band, candidate)
                 })
@@ -244,7 +244,7 @@ pub fn dirty_tiles_for_site_changes_where(
                         band + level.edge_reach_m() + PIECE_PAD_M,
                     );
                     changed.iter().any(|seam| meets(seam.box_xz(), rect))
-                        || reached(terrain, roadbed, sites, changed, tile, level, &grid, candidate)
+                        || reached(terrain, &[roadbed], sites, changed, tile, level, &grid, candidate)
                 })
             })
             .collect_into_vec(&mut scratch.dirty);
@@ -537,7 +537,7 @@ pub fn site_change_extent(changes: &[SiteChange], level: Level, cell_m: f64) -> 
 
 // Whether a changed seam may change a value of the tile's lattice: the bake's pass 1 lists it
 // in a bin of the tile, or its lower bound may rise above the tile's floor, the lowest
-// `h_lo + k D` over the window's seams before and after the change (`roadbed`'s and the sites'
+// `h_lo + k D` over the window's seams before and after the change (the last roadbed's and the sites'
 // pad seams, which hold one side of the change, and the changed ones): at a sample whose
 // first-pass ground lies below the base that ground is at least the upper bound `U >= h + k d`
 // of some seam there, so pass 2 lists no seam whose lower bound stays below the floor. A site
@@ -546,7 +546,7 @@ pub fn site_change_extent(changes: &[SiteChange], level: Level, cell_m: f64) -> 
 #[allow(clippy::too_many_arguments)]
 fn reached(
     terrain: &TerrainSystem,
-    roadbed: &RoadbedSystem,
+    roadbeds: &[&RoadbedSystem],
     sites: &impl SiteSource,
     changed: &[Seam],
     tile: TileKey,
@@ -573,9 +573,17 @@ fn reached(
     if !changed.iter().any(|seam| in_window(&seam)) {
         return false;
     }
-    if changed.iter().any(|s| box_distance(s.box_xz(), rect) <= super::ditch::EDIT_REACH) {
+    // A ditch near the tile, before or after the change, may start, end or taper elsewhere.
+    if changed.iter().any(|s| box_distance(s.box_xz(), rect) <= super::ditch::EDIT_REACH)
+        && roadbeds.iter().any(|roadbed| {
+            let near = grown(rect, super::ditch::EDIT_REACH);
+            roadbed.grounded_pieces_in_bounds(near, &mut scratch.pieces);
+            super::ditch::possible(roadbed, &scratch.pieces)
+        })
+    {
         return true;
     }
+    let roadbed = roadbeds[roadbeds.len() - 1];
     let lowest =
         |seam: &Seam| seam.height_range().0 + TIE_IN_SLOPE * box_distance(seam.box_xz(), rect);
     let lifts = |seam: &Seam, floor: f64| {
