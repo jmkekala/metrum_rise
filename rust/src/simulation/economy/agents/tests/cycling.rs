@@ -274,7 +274,6 @@ fn the_way_to_work_is_planned_as_it_is_walked_or_ridden() {
             let (planned, taken_s, rode) = planned_and_taken_s(seed, work_x, side_roads);
             assert_eq!(rode, seed == rider && work_x > 550.0, "{work_x} m, seed {seed}");
             let error_s = f32::from(planned) - taken_s;
-            eprintln!("COMMUTE {work_x} m, {side_roads} crossings, ridden {rode}: {planned} s planned, {taken_s:.1} s taken");
             assert!(
                 error_s.abs() <= 3.0,
                 "to {work_x} m over {side_roads} crossings, ridden {rode}: {planned} s planned, \

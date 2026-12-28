@@ -317,6 +317,8 @@ struct FootTrip {
     // Metres over crossings and junction corners, and seconds behind a slower walker.
     crossed: f32,
     held: f32,
+    // The seconds its metres take at its own speeds.
+    own_s: f32,
     at: (f32, f32),
 }
 
@@ -357,7 +359,9 @@ fn foot_trip_counters() {
     let tuning = load_runtime_economy_tuning().unwrap();
     let catalog = load_runtime_economy_catalog().unwrap();
     let day = core.time.day_index;
-    let searches = core.agents.pathfind_count.load(Ordering::Relaxed);
+    // The counter starts again at each midnight.
+    let at_midnight = core.agents.pathfind_count.load(Ordering::Relaxed);
+    let mut searches = at_midnight;
     let frame_s = FRAME_DT_S as f32 * core.time.speed_multiplier;
     let on_foot = |core: &SimCore, i: usize| {
         let a = &core.agents;
@@ -373,12 +377,13 @@ fn foot_trip_counters() {
         .map(|i| core.agents.handles.handle(i).to_bits())
         .collect();
     let (mut lengths, mut times) = ([Vec::new(), Vec::new()], [Vec::new(), Vec::new()]);
-    let mut late = [const { [const { Vec::new() }; 5] }; 8];
+    let mut late = [const { [const { Vec::new() }; 6] }; 8];
     loop {
         core.step_frame(FRAME_DT_S);
         if core.time.day_index != day {
             break;
         }
+        searches = core.agents.pathfind_count.load(Ordering::Relaxed);
         let a = &core.agents;
         for i in 0..a.len() {
             let handle = a.handles.handle(i).to_bits();
@@ -403,13 +408,16 @@ fn foot_trip_counters() {
                         seconds: 0.0,
                         crossed: 0.0,
                         held: 0.0,
+                        own_s: 0.0,
                         at,
                     }
                 });
                 let moved = (at.0 - trip.at.0).hypot(at.1 - trip.at.1);
-                if let Some(lane) = core.transit_network.lane_system.lanes.get(a.current_lane_id[i]) {
-                    let way = foot_way(lane, &core.region_graph);
-                    let own = foot_speed(a.schedule_seed[i], trip.rides, way);
+                let lane = core.transit_network.lane_system.lanes.get(a.current_lane_id[i]);
+                let way = lane.map_or(FootWay::Crossing, |lane| foot_way(lane, &core.region_graph));
+                let own = foot_speed(a.schedule_seed[i], trip.rides, way);
+                trip.own_s += moved / own;
+                if lane.is_some() {
                     trip.crossed += if way == FootWay::Crossing { moved } else { 0.0 };
                     trip.held += if a.speed[i] < 0.99 * own { frame_s } else { 0.0 };
                 }
@@ -432,6 +440,7 @@ fn foot_trip_counters() {
                     row[2].push(trip.metres);
                     row[3].push(trip.crossed);
                     row[4].push(trip.held);
+                    row[5].push(trip.own_s - planned);
                 }
             }
         }
@@ -445,7 +454,7 @@ fn foot_trip_counters() {
     );
     eprintln!(
         "FOOT_TRIPS route searches of the day {}",
-        core.agents.pathfind_count.load(Ordering::Relaxed) - searches
+        searches - at_midnight
     );
     print_spread("walked, m", std::mem::take(&mut lengths[0]));
     print_spread("ridden, m", std::mem::take(&mut lengths[1]));
@@ -457,6 +466,7 @@ fn foot_trip_counters() {
         "metres",
         "metres over crossings",
         "seconds behind a slower walker",
+        "seconds its metres take at its own speed, beyond the plan",
     ];
     for (row, spreads) in late.into_iter().enumerate() {
         let who = ["workers", "pupils"][row / 4];
