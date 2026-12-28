@@ -134,6 +134,10 @@ func _test_home() -> void:
 	_expect(not _texts().has("Homes") and not _texts().has("Workers"), "A single home has no homes count and no workers")
 	_fill(home({"household_stock_days_avg": 5.1, "household_replenishment_state": "Stable", "household_power_arrears": 12.0}))
 	_expect(_toned(Card.Tone.WARN) == PackedStringArray(["Unpaid power bills"]) and _value("Unpaid power bills") == "$12", "Only the unpaid bill is marked")
+	_fill(home({"household_stock_days_avg": 5.1, "household_replenishment_state": "Stable", "household_power_arrears": 0.4}))
+	_expect(not _texts().has("Unpaid power bills"), "A debt that prints as $0 is not named")
+	_fill(home({"household_stock_days_avg": 5.1, "household_replenishment_state": "Stable", "household_power_arrears": 0.6}))
+	_expect(_value("Unpaid power bills") == "$1", "One that prints as $1 is")
 
 func _test_garbage() -> void:
 	_fill(home())
@@ -153,7 +157,7 @@ func _test_flats() -> void:
 		"household_replenishment_state": "Mixed", "household_replenishment_active": 3}))
 	_expect(_marks() == [7], "No crowd of figures above twelve: %s" % [_marks()])
 	_expect(_value("Residents") == "60" and _value("Adults") == "38" and _value("Homes") == "28 of 72", "Many residents are numbers: %s" % _texts())
-	_expect(_texts().has("Lowest home 1.1 days\n3 homes restocking") and _texts().has("1.5 t"), "The worst off home is named")
+	_expect(_texts().has("Lowest household 1.1 days\n3 homes restocking") and _texts().has("1.5 t"), "The worst off household is named")
 	_expect(_value("Money per household") == "$340" and "$9,520" in _tooltip("Money per household"), "Several homes show their average")
 	_expect(_value("Poorest household") == "$12" and _value("Supplies, average") == "4.2 days", "Means are called so, beside the poorest: %s" % _texts())
 	_expect(not _texts().has("Money") and not _texts().has("Groceries"), "And nothing reads as one home's")

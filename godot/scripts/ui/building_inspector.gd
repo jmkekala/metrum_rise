@@ -476,7 +476,7 @@ func _add_home_food_aid(card: Card, info: Dictionary) -> void:
 func _shopping_note(info: Dictionary) -> String:
 	var parts: PackedStringArray = []
 	if int(info.get("household_count", 0)) > 1:
-		parts.append("Lowest home %s" % _days(float(info.get("household_stock_days_min", 0.0))).to_lower())
+		parts.append("Lowest household %s" % _days(float(info.get("household_stock_days_min", 0.0))).to_lower())
 	match str(info.get("household_replenishment_state", "")):
 		"Needs restock": parts.append("Needs a shopping trip")
 		"Waiting for shopper": parts.append("Waiting for shopper")
@@ -551,7 +551,8 @@ func _add_facts(card: Card, info: Dictionary) -> void:
 	var home := _is_home(info)
 	var households := int(info.get("household_count", 0))
 	var arrears := float(info.get("household_power_arrears", 0.0))
-	if arrears > 0.0:
+	# Only what is a dollar as printed.
+	if roundi(arrears) > 0:
 		card.line("Unpaid power bills", _money(arrears), Card.Tone.WARN)
 	# Of several households the mean, and the poorest, which the mean hides.
 	if households > 1:

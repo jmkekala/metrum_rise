@@ -25,6 +25,10 @@ class Ground extends Node:
 	# Rock on both sides of a tunnel this wide along z; none while infinite.
 	var bore := INF
 	func get_world_surface_height(at: Vector2) -> float: return top.call(at)
+	# The steps before a door at a place, metres over the ground.
+	var steps := func(_at: Vector2) -> float: return 0.0
+	func get_walked_surface(at: Vector2, from_y: float) -> Vector2:
+		return Vector2(get_surface_below(at, from_y) + steps.call(at), steps.call(at))
 	func get_surface_below(at: Vector2, from_y: float) -> float:
 		if top.call(at) <= from_y: return top.call(at)
 		return 0.0 if absf(at.x) < bore * 0.5 else NAN
@@ -218,6 +222,39 @@ func _run() -> void:
 	_walk(mode, 6.0, Vector2(0.0, 1.0))
 	expect(body.at.z < -5.0 and absf(body.at.y - 0.1) < 0.02, "the helipad is walked on %s" % body.at)
 	obstacles._parts.clear()
+
+	# Up the steps before a door, the landing's side higher than a bumper, to the wall, and down again.
+	ground.steps = func(at: Vector2) -> float: return clampf((2.3 - at.distance_to(Vector2(0.0, -10.0))) / 1.15, 0.0, 1.0) * 0.68
+	for jog in [false, true]:
+		body = _begin(mode)
+		for block: AABB in [AABB(Vector3(-1.5, 0.0, -10.3), Vector3(3.0, 0.68, 1.45)), AABB(Vector3(-4.0, 0.0, -14.3), Vector3(8.0, 6.0, 4.0))]:
+			var solid := DriveMode.DriveObstacles.Part.new()
+			var shape := BoxMesh.new()
+			shape.size = block.size
+			solid.mesh = ArrayMesh.new()
+			solid.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, shape.get_mesh_arrays())
+			solid.pose = Transform3D(Basis.IDENTITY, block.get_center())
+			solid.into = solid.pose.affine_inverse()
+			var lines := obstacles._outline(solid.mesh, 0.6 - solid.pose.origin.y)
+			for i in range(0, lines.size(), 2):
+				obstacles._add_wall(solid.pose * lines[i], solid.pose * lines[i + 1], 0.0, false)
+			for x in range(-1, 1):
+				for z in range(-1, 1):
+					obstacles._parts.get_or_add(Vector2i(x, z), []).append(solid)
+		var most := 0.0
+		for ahead: float in [1.0, 0.0, -1.0]:
+			for i in 480:
+				var y := body.at.y
+				mode._foot.view_yaw = 0.0
+				mode._foot.advance(STEP, Vector2(0.0, ahead), jog)
+				most = maxf(most, absf(body.at.y - y))
+			if ahead >= 0.0:
+				expect(absf(body.at.y - 0.68) < 0.01 and body.at.z < -9.8 and body.at.z > -10.3, "on the landing, at the door %s" % body.at)
+		expect(body.at.z > 0.0 and absf(body.at.y) < 0.01, "and down again %s" % body.at)
+		expect(most < (0.08 if jog else 0.03), "without a jump (%.3f)" % most)
+	ground.steps = func(_at: Vector2) -> float: return 0.0
+	obstacles._parts.clear()
+	obstacles._walls.clear()
 
 	# A fence stops them at any speed.
 	body = _begin(mode)

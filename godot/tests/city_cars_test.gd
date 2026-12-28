@@ -28,7 +28,7 @@ class City extends Node:
 
 
 class Open extends DriveObstacles:
-	func hit(_at: Vector2, _radius: float, _y: float, _signs := true) -> Dictionary: return {}
+	func hit(_at: Vector2, _radius: float, _y: float, _signs := true, _on_steps := false) -> Dictionary: return {}
 
 
 class Parked extends Node:
