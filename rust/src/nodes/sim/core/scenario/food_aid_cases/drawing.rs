@@ -56,7 +56,7 @@ struct Drawn {
 fn walkers(snapshot: &RenderSnapshot) -> Vec<Drawn> {
     let mut keys: Vec<_> = snapshot.pedestrian_transforms.keys().copied().collect();
     keys.sort_unstable();
-    let rows = keys.iter().flat_map(|key| snapshot.pedestrian_transforms[key].chunks_exact(16));
+    let rows = keys.iter().flat_map(|key| snapshot.pedestrian_transforms[key].as_chunks::<16>().0);
     rows.map(|row| Drawn {
         at: Vector3::new(row[3], row[7], row[11]),
         faces: Vector2::new(row[2], row[10]).normalized(),

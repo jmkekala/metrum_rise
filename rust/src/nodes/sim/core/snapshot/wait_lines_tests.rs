@@ -25,6 +25,16 @@ fn places_stand_a_spacing_apart_along_the_way_and_end_with_it() {
     }
 }
 
+// The two churches of the Kuopio pack, whose doors face the street: their straight ways' lengths,
+// read from a town's save.
+#[test]
+fn the_churches_ways_hold_23_and_18() {
+    for (metres, places) in [(18.165, 23), (13.71, 18)] {
+        let line = line(LineWay::from_points(&[Vector2::ZERO, Vector2::new(0.0, metres)]), 40, 0.0);
+        assert_eq!((0..40).filter(|&k| line.way.holds(line.place_m(k))).count(), places);
+    }
+}
+
 #[test]
 fn a_step_forward_joins_the_poses_of_two_places() {
     let way = bent();
