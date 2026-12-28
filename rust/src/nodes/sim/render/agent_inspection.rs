@@ -143,8 +143,8 @@ pub(crate) fn inspection_details(core: &SimCore, idx: usize) -> VarDictionary {
     }
 }
 
-/// Where agent `idx` is: on its lane, at the door of the building it is in, or at its
-/// off-road position on a driveway.
+/// Where agent `idx` is: on its lane, at its place of a waiting line, at the door of the building
+/// it is in, or at its off-road position on a driveway.
 pub(crate) fn agent_position(core: &SimCore, idx: usize) -> Vector3 {
     let agents = &core.agents;
     if matches!(agents.transit[idx], TRANSIT_NETWORK | TRANSIT_INTERSECTION)
@@ -157,7 +157,9 @@ pub(crate) fn agent_position(core: &SimCore, idx: usize) -> Vector3 {
     {
         return at;
     }
-    let ground = if agents.transit[idx] == TRANSIT_IN_BUILDING
+    let ground = if let Some(spot) = core.waiting_spot(idx) {
+        spot
+    } else if agents.transit[idx] == TRANSIT_IN_BUILDING
         && let Some(entrance) = core.allocator.entrances.get(agents.current_building[idx])
     {
         entrance.door_pos

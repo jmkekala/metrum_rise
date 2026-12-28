@@ -17,6 +17,8 @@ uniform int       debug_mode  = 0;
 // The walkers' draw distance fade band from the camera, metres (agents.gd sets it from Rust).
 uniform vec2      draw_fade_m = vec2(1.0e9, 2.0e9);
 
+const float STAND_PARTS = 16.0;
+
 varying float vat_id_debug;
 varying float vat_offset_debug;
 varying flat float draw_fade;
@@ -68,12 +70,14 @@ vec3 walk_offset(float vat_u, float phase) {
 }
 
 void vertex() {
-	// walk_phase [0..1] passed from Rust via INSTANCE_CUSTOM.x
-	float phase = INSTANCE_CUSTOM.x;
+	// walk_phase [0..1) passed from Rust via INSTANCE_CUSTOM.x; its whole part, 0 to STAND_PARTS,
+	// is how much the walker stands (wait_lines.rs): the rest mesh is one standing.
+	float phase = fract(INSTANCE_CUSTOM.x);
+	float stands = floor(INSTANCE_CUSTOM.x) / STAND_PARTS;
 
 	// UV2.x is the vertex's index over their count (tools/people/export_crowd.py).
 	float vat_u = UV2.x;
-	vec3 offset = walk_offset(vat_u, phase);
+	vec3 offset = walk_offset(vat_u, phase) * (1.0 - stands);
 	float held = on_foot ? umbrella_open(INSTANCE_CUSTOM.y) : 0.0;
 	if (held > 0.0) {
 		offset = mix(offset, clip_offset(umbrella_texture, vat_u, phase), smoothstep(0.0, 0.6, held));

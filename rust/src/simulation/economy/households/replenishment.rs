@@ -1812,6 +1812,40 @@ impl HouseholdSystem {
             && household.food_aid.church != usize::MAX
     }
 
+    /// The shopper of `family` where it stands in a church's line: for the drawing. O(1).
+    pub(crate) fn shopper_in_line(
+        &self,
+        family: Handle<Household>,
+        agents: &AgentSystem,
+    ) -> Option<usize> {
+        let hid = self.handles.resolve(family)?;
+        shopping_carrier(&self.households[hid], hid, agents)
+            .filter(|_| self.shopping_leg_arrived(hid, agents))
+    }
+
+    /// Whether agent `agent_idx` is the shopper of a family on its way to the line of `church`,
+    /// or there and not in it yet: for the drawing. O(1).
+    pub(crate) fn joins_line_of(&self, church: usize, agent_idx: usize, agents: &AgentSystem) -> bool {
+        let hid = agents.household_id[agent_idx];
+        self.households.get(hid).is_some_and(|household| {
+            household.food_aid.church == church
+                && !household.food_aid.in_line
+                && self.food_aid_under_way(hid)
+                && shopping_carrier(household, hid, agents) == Some(agent_idx)
+                && (agents.transit[agent_idx] != TRANSIT_IN_BUILDING
+                    || self.shopping_leg_arrived(hid, agents))
+        })
+    }
+
+    /// The slot at which the line of `church` last moved up as its head was served, and the slots
+    /// until it may again; `None` while nobody serves it. O(log churches).
+    pub(crate) fn last_aid_turn(&self, church: usize, allocator: &BuildingAllocator) -> Option<(u64, u64)> {
+        let catalog = load_runtime_economy_catalog().ok()?;
+        let building = allocator.buildings.get(church)?;
+        let an_hour = staffed_food_aid(building, &catalog)?.serves_per_hour(building.worker_count);
+        Some(self.aid_lines.get(church)?.last_turn(an_hour))
+    }
+
     /// Ends household `hid`'s way to a church, if it is on one, on the way or in line. O(log
     /// churches), and O(line) for one in line.
     pub(super) fn leave_church(&mut self, hid: usize) {

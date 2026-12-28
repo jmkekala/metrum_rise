@@ -1625,6 +1625,28 @@ line in front of the church and are served one family after another.
   workers it has at each serving: 5 workers a family a minute, 1 worker one in 5 minutes. What the
   whole slots leave of the interval is carried on, so every full hour serves exactly its number.
   Who comes before the hand-out begins waits in line, and the first is served as it begins.
+- **How the line is drawn** (round AID-4, `core/snapshot/wait_lines.rs`). Place `k` stands
+  `k` x 0.8 m (`PLACE_SPACING_M`) from the door along the building's own walked way
+  (`allocator/walk_ways.rs`; the straight line where it has none) up to its kerb point, facing the
+  door: the family's shopper in its own figure and clothes, standing. The way is derived, never
+  saved, and any building with the service has one. Whoever has no place on it is not drawn. For
+  the simulation all of them are in the church.
+  - After a serving the line walks up one place in 8 slots (half a second at 1x, 1.6 m/s), or in the
+    serving interval when that is shorter. It is read off the clock and the line's last turn, so a
+    paused game stands still in mid step. Whoever leaves the line unserved is not walked up for:
+    those behind it stand one place nearer at once.
+  - Who walks to the church goes no further than the place it will get: the end of the line, one
+    place more for each one ahead of it on the way. Who parked on the church's lot walks over the
+    paving onto the way and along it to that place, in the time the simulated walk to the door
+    takes. The simulated walk itself still ends at the door.
+  - Whoever else walks the way, those served among them, passes the line 0.65 m beside it.
+  - The pose is the walk model's rest mesh, a person standing. The whole part of the drawn walk
+    phase says how much of it a walker takes, in sixteenths (`pedestrian_walk.gdshader`).
+  - The agent inspector marks a person in line at its place. A click finds agents on road and
+    junction lanes only, so nobody in the yard can be picked, as nobody on a driveway can.
+  - Cost a snapshot: one box test a church somebody waits at or is bound for. With such a way in
+    the camera's view, one lookup an agent and `O(way points)` each person drawn on it. No church in
+    view, no work; the buffers are reused.
 - **In time.** One test (`ChurchService::served_at`) for who goes, who waits and the paced
   departure. The turn comes when the shopper is there by the estimate, the hand-out has begun and
   the families already bound for the church are done, who take one serving interval each from now or

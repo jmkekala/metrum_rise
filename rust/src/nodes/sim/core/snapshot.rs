@@ -9,6 +9,7 @@ mod agents;
 mod clear_poles;
 mod frame_queries;
 mod gyms;
+mod wait_lines;
 
 pub(crate) use agents::AgentPoseScratch;
 pub(crate) use frame_queries::{FrameQueries, FrameQueriesPublisher, SurfaceView};

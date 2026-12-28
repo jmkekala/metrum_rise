@@ -64,6 +64,14 @@ impl AidLine {
         self.free_from = turn + u64::from(parts / an_hour);
         self.carry = parts % an_hour;
     }
+
+    /// The slot of the last turn taken and the slots until the next may come, at a church that
+    /// served `an_hour` families an hour then: [`Self::take_turn`] read backwards. O(1).
+    pub(super) fn last_turn(&self, an_hour: u32) -> (u64, u64) {
+        let parts = (SLOTS_PER_HOUR as u32).saturating_sub(self.carry);
+        let interval = u64::from(parts.div_ceil(an_hour));
+        (self.free_from.saturating_sub(interval), interval)
+    }
 }
 
 /// Every church's line. A church has one from the first family sent to it until it is removed.
@@ -91,6 +99,12 @@ impl AidLines {
             at
         });
         &mut self.lines[at]
+    }
+
+    /// The churches with somebody in line or on the way there, in building index order.
+    /// O(churches).
+    pub(crate) fn sought(&self) -> impl Iterator<Item = &AidLine> {
+        self.lines.iter().filter(|line| line.bound > 0)
     }
 
     /// Families in line at `church` and on their way there. O(log churches).
@@ -223,7 +237,9 @@ mod tests {
             .map(|_| {
                 let turn = line.next_turn(&AID).expect("somebody waits");
                 line.line.serve();
-                line.take_turn(turn, AID.serves_per_hour(workers(turn)));
+                let an_hour = AID.serves_per_hour(workers(turn));
+                line.take_turn(turn, an_hour);
+                assert_eq!(line.last_turn(an_hour), (turn, line.free_from - turn));
                 turn
             })
             .collect()

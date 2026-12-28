@@ -31,9 +31,15 @@ use crate::simulation::economy::households::{
 };
 use std::collections::{BTreeMap, HashMap};
 
+mod drawing;
+
 // Registers a churchyard that hands out food aid.
 fn register_church(core: &mut SimCore) {
-    let mut yard = churchyard(true);
+    register_yard(core, churchyard(true));
+}
+
+// Registers `yard` as the churchyard that hands out food aid.
+fn register_yard(core: &mut SimCore, mut yard: AssetManifest) {
     yard.building.as_mut().unwrap().economy_profile = Some("churchyard_basic".to_owned());
     let registry = &mut core.allocator.registry;
     registry.register("graves", row_toml(1).parse().unwrap(), String::new());

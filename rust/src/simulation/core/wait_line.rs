@@ -5,6 +5,10 @@
 
 use std::collections::VecDeque;
 
+/// The distance between two neighbours of a line on the ground, metres: place `k` is `k` times it
+/// from the head.
+pub(crate) const PLACE_SPACING_M: f32 = 0.8;
+
 /// Members in order of arrival, each with the slot it joined at. A member stands in it once.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WaitLine<T> {

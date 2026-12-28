@@ -73,6 +73,7 @@ enum Op {
     Gesture(parcels::Gesture),
     WorkArea { target: Target, polygon: Vec<[f32; 2]>, roads: bool },
     Bury { target: Target, graves: u32 },
+    OutOfFood { families: usize },
     Place { asset: String, at: [f32; 2] },
 }
 
@@ -253,6 +254,11 @@ fn parse(op: &Value) -> Outcome<Op> {
                 .ok_or("op bury: `graves` is how many graves are taken")?;
             Ok(Op::Bury { target: target(op)?, graves })
         }
+        "out_of_food" => {
+            known(op, &["families"])?;
+            let families = op.get("families").map(|n| n.as_u64().ok_or("op out_of_food: `families` is a count"));
+            Ok(Op::OutOfFood { families: families.transpose()?.map_or(usize::MAX, |n| n as usize) })
+        }
         "place" => {
             known(op, &["asset", "at"])?;
             let asset = op.get("asset").and_then(Value::as_str).ok_or("op place names its `asset`")?;
@@ -269,7 +275,7 @@ fn parse(op: &Value) -> Outcome<Op> {
         }
         other => Err(format!(
             "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, street, \
-             roundabout, zone, place_parcel, work_area, place, bury, drag, hover, undo, redo, free_lots, grow_full, grow_scan, \
+             roundabout, zone, place_parcel, work_area, place, bury, out_of_food, drag, hover, undo, redo, free_lots, grow_full, grow_scan, \
              fill_parking, bulldoze:I)"
         )
         .into()),
@@ -450,6 +456,9 @@ impl Stage<'_> {
                 Op::Gesture(gesture) => {
                     let row = parcels::gesture(self.core, &gesture);
                     self.report.push(row);
+                }
+                Op::OutOfFood { families } => {
+                    self.report.push(services::out_of_food(self.core, families));
                 }
                 Op::Bury { target, graves } => {
                     let row = match self.building(target)? {

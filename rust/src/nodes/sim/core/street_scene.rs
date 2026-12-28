@@ -552,6 +552,30 @@ pub(crate) fn move_in(core: &mut SimCore) -> usize {
     families
 }
 
+/// Leaves the first `families` households without food and money and gives every grocery
+/// `shelf` units to sell (`ECON-62`'s scenes of a line for food aid). O(households + buildings).
+pub(crate) fn run_out_of_food(core: &mut SimCore, families: usize, shelf: f32) -> usize {
+    use crate::simulation::economy::definitions::HOUSEHOLD_SUPPLY_RESOURCE_ID;
+    let catalog = core.demand.runtime_catalog();
+    if let Some(supplies) = catalog.resource_runtime_id_for_id(HOUSEHOLD_SUPPLY_RESOURCE_ID) {
+        for store in &mut core.allocator.buildings {
+            let sells = catalog
+                .profile_by_runtime_id(store.economy_profile_runtime_id)
+                .is_some_and(|profile| profile.output_port(supplies).is_some());
+            if sells {
+                store.add_inventory_units(supplies, shelf);
+            }
+        }
+    }
+    let poor = core.households.households.iter_mut().take(families);
+    poor.map(|household| {
+        household.budget = 0.0;
+        household.stock = 0.0;
+        household.stock_days = 0.0;
+    })
+    .count()
+}
+
 /// Fills the zoned free land with buildings through growth's own execution (`PARCEL-42`,
 /// `docs/parcels.md` 20.33; the agent tools' `grow_full`): pass after pass, each zoned free
 /// parcel takes one of the assets whose placement stands on it now (the lot query's verdicts,
