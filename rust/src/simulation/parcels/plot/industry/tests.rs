@@ -722,6 +722,66 @@ fn a_factory_without_a_loading_door_has_no_dock() {
     placed(&rectangle(60_000, 60_000), &street_first(4), &f);
 }
 
+/// `PARCEL-105`: a factory whose own yard has one to four car places gets that many on its
+/// generated plot, at most one shift's crew; with none, or five and more, a place a worker of the
+/// shift. A truck's place and a loading bay are no car places, and a shop's asset keeps its crew's
+/// places. The registered plot, its site's anchors (the places the workers park on) and
+/// `staff_places_of` agree.
+#[test]
+fn a_factory_with_few_places_of_its_own_gets_them_in_one_row() {
+    use crate::simulation::buildings::allocator::BuildingAllocator;
+    use crate::simulation::economy::definitions::load_runtime_economy_catalog;
+    use crate::simulation::parcels::plot::AssetPlots;
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let place = |k: usize, class: &str| {
+        format!(
+            "\n[[anchors]]\ntype = \"parking\"\nname = \"place {k}\"\nposition = [{}, 0, 14]\n\
+             forward = [0, 0, -1]\nwidth_m = 2.5\nlength_m = 5\n{class}",
+            k as f32 * 2.5 - 12.0
+        )
+    };
+    let car = "vehicle_class = \"car\"\n";
+    // the factory registered with `own` car places, two trucks' places and a loading bay
+    let entry = |own: usize, profile: &str| {
+        let mut text: String = (0..own).map(|k| place(k, if k == 0 { "" } else { car })).collect();
+        text += &place(7, "vehicle_class = \"freight\"\n");
+        text += &place(8, "vehicle_class = \"service\"\n");
+        text += "\n[[anchors]]\ntype = \"loading_bay\"\nname = \"dock\"\nposition = [23, 0, 0]\n\
+                 forward = [-1, 0, 0]\nwidth_m = 3.5\nlength_m = 8\nvehicle_class = \"freight\"\n";
+        let mut manifest = factory_manifest(&text);
+        manifest.building.as_mut().unwrap().economy_profile = Some(profile.to_owned());
+        registered(manifest)
+    };
+    // the machinery factory's shift has 6 workers, the bakery's 3
+    let (six, three) = ("machinery_factory_basic", "bakery_small");
+    for (own, profile, want, court) in [
+        (0, six, 6, (2, 3)),
+        (1, six, 1, (1, 1)),
+        (4, six, 4, (1, 4)),
+        (5, six, 6, (2, 3)),
+        (0, three, 3, (1, 3)),
+        (2, three, 2, (1, 2)),
+        (4, three, 3, (1, 3)),
+        (5, three, 3, (1, 3)),
+    ] {
+        let entry = entry(own, profile);
+        assert_eq!(entry.manifest.car_places(), own as u32);
+        assert_eq!(BuildingAllocator::staff_places_of(Some(&entry), &catalog), Some(want));
+        let Some(Ok(AssetPlots::Industry(plot))) = entry.plots.as_ref().map(|p| p.as_deref()) else {
+            panic!("{own} places, {profile}: a factory's plot")
+        };
+        let parked = (plot.site().anchors.iter())
+            .filter(|a| a.anchor_type == AnchorType::Parking)
+            .count();
+        assert_eq!((plot.layout().places(), parked), (want as u8, want as usize));
+        assert_eq!(plot.layout().court_size(), court, "{own} places, {profile}");
+    }
+    // a shop's asset with four places keeps a place a worker
+    let mut shop = entry(4, six);
+    shop.manifest.building.as_mut().unwrap().zone_type = Some(crate::assets::ZoneClass::Commercial);
+    assert_eq!(BuildingAllocator::staff_places_of(Some(&shop), &catalog), Some(6));
+}
+
 #[test]
 fn loading_doors_the_recipe_does_not_serve_are_refused() {
     let m = factory("machinery_factory_1").main;

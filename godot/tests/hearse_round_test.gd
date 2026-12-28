@@ -24,6 +24,7 @@ class City extends Node:
 	var has_cemetery := true
 	func get_taxi_route(from: Vector3, to: Vector3) -> Variant:
 		return {"length_m": from.distance_to(to), "points": PackedVector3Array([from, Vector3(to.x, 0, 2)]), "to_kerb_m": 3.0}
+	func get_walked_surface(at: Vector2, from_y: float) -> Vector2: return Vector2(get_surface_below(at, from_y), 0.0)
 	func get_surface_below(_at: Vector2, _from_y: float) -> float:
 		return 0.0
 	func get_world_surface_height(_at: Vector2) -> float:

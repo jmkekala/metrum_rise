@@ -5,8 +5,9 @@
 //! service doors (round P13m: the other walked doors of the ground storey) and the loading
 //! doors a generated plot's recipe serves. The two forms of a loading door are read here
 //! and nowhere else: `loading_door` anchors when the asset states any, else the far end of each
-//! `loading_bay` a truck stops at, as the recipes read today's manifests. Read once per asset (a
-//! recipe's inputs, the asset tool's check); nothing here runs in a tick.
+//! `loading_bay` a truck stops at, as the recipes read today's manifests. The car places of the
+//! asset's own yard are counted here too (`PARCEL-105`). Read once per asset (a recipe's inputs,
+//! the asset tool's check); nothing here runs in a tick.
 
 use super::walls::asset_walls;
 use crate::simulation::parking::validation::is_dock_class;
@@ -42,6 +43,15 @@ fn freight(anchor: &Anchor) -> bool {
 }
 
 impl AssetManifest {
+    /// The car places of the asset's own yard: its `parking` anchors of class `car` or none (a
+    /// place for a truck or a service vehicle is not one). O(anchors).
+    pub fn car_places(&self) -> u32 {
+        (self.anchors.iter())
+            .filter(|a| a.anchor_type == AnchorType::Parking)
+            .filter(|a| a.vehicle_class.as_deref().is_none_or(|class| class.trim() == "car"))
+            .count() as u32
+    }
+
     /// The loading doors a recipe serves, in manifest order: each `loading_door` anchor of class
     /// `freight` or none when the asset states any `loading_door`; else each such `loading_bay`
     /// read as a door at its far end, `default_bay_length_m` for a bay that states no length (the

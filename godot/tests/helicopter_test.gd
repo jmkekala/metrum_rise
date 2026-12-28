@@ -28,6 +28,7 @@ class Ground extends Node:
 		none.fill(Vector2(NAN, 0.0))
 		return none
 	func get_world_surface_height(at: Vector2) -> float: return top.call(at)
+	func get_walked_surface(at: Vector2, from_y: float) -> Vector2: return Vector2(get_surface_below(at, from_y), 0.0)
 	func get_surface_below(at: Vector2, from_y: float) -> float:
 		return top.call(at) if top.call(at) <= from_y else NAN
 	func get_camera_water_surface_at(at: Vector2) -> float: return water.call(at)

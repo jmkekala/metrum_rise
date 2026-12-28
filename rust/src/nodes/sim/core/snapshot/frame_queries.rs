@@ -30,6 +30,7 @@ use godot::prelude::{Vector2, Vector2i, Vector3};
 use super::super::graded_stage::PreviewSites;
 use super::super::road_terrain_inputs::RoadTerrainInputs;
 use super::super::state::SimCore;
+use super::door_steps::DoorsKey;
 use crate::nodes::sim::render::building_sites::SiteRows;
 use crate::simulation::economy::demand::{GrowthDisplay, GrowthDisplayKey};
 use crate::simulation::network::roadbed::RoadbedSystem;
@@ -266,6 +267,8 @@ pub(crate) struct FrameQueries {
     pub(crate) surface: Option<Arc<SurfaceView>>,
     /// The construction sites' rows (`RENDER-30`).
     pub(crate) site_rows: Arc<SiteRows>,
+    /// What the doors and the steps before them are current for (`RENDER-149`).
+    pub(crate) doors: DoorsKey,
 }
 
 impl FrameQueries {
@@ -359,6 +362,7 @@ struct PublishedKey {
     // stamp every water edit bumps tells the replacements apart.
     surface_generation: u64,
     site_rows_generation: u64,
+    doors: DoorsKey,
 }
 
 /// The latest publication and what it was built from; derived, never saved.
@@ -387,6 +391,7 @@ impl SimCore {
             water_generation: self.watermap.render_generation(),
             surface_generation: self.road_tool_surface_generation,
             site_rows_generation: self.site_rows.published().generation,
+            doors: self.doors_key(),
         }
     }
 
@@ -500,6 +505,7 @@ impl SimCore {
         queries.coal_pit_overlay_revision = key.coal_pit_overlay_revision;
         queries.world_epoch = key.world_epoch;
         queries.site_rows = Arc::clone(self.site_rows.published());
+        queries.doors = key.doors;
         if surface {
             queries.surface = Some(Arc::new(SurfaceView {
                 terrain: self.shared_terrain_copy(),

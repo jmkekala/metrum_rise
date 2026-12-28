@@ -1986,8 +1986,10 @@ woman and a police officer after the cars, so the player can change to either at
 - **Ground** (`drive_ground.gd`, shared with the car). They step up what the ground does within a
   step, slide along walls and rock, fall off an edge, wade to 0.75 m and swim where it is deeper
   (1.2 m/s, 2 m/s when jogging; `WalkerFigure.swim`): a breast stroke on the way, upright when they stop.
+  Before a door they stand on its steps (`get_walked_surface`,
+  [steps before a door](asset_editor.md#steps-before-a-door-render-149)).
 - **Solid things** are the car's (`drive_obstacles.gd`): buildings, fences, hedges, rocks, trunks,
-  lamp posts and cars. The view shortens in front of a building or a tunnel's rock.
+  lamp posts and cars. On the steps before a door the side of their landing is none. The view shortens in front of a building or a tunnel's rock.
 
 ### E-scooter
 

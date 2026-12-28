@@ -175,6 +175,7 @@ func advance(delta: float, way: Vector2, pace: float) -> void:
 # Along `step` in short moves, past what is in the way.
 func _move(step: Vector2) -> void:
 	var moves := maxi(ceili(step.length() / MOVE_M), 1)
+	var on_steps := DriveGround.walked(simulation_node, _flat(at), at.y).y > 0.0
 	for i in moves:
 		var from := _flat(at)
 		var depth := _water_depth(from)
@@ -186,7 +187,7 @@ func _move(step: Vector2) -> void:
 		var next := from + part
 		# Pushed out of what they walk into; a corner takes more than one push.
 		for push in 4:
-			var contact := obstacles.hit(next, RADIUS_M, at.y)
+			var contact := obstacles.hit(next, RADIUS_M, at.y, true, on_steps)
 			if contact.is_empty():
 				break
 			# Traffic passes someone who only stands there; it does not carry them off.
@@ -204,7 +205,7 @@ func _is_free(from: Vector2, way: Vector2, depth: float) -> bool:
 	if DriveGround.leaves_map(simulation_node, from + way, way):
 		return false
 	var ahead := from + way.normalized() * AHEAD_M
-	var y: float = simulation_node.get_surface_below(ahead, at.y + DriveGround.STEP_UP_M)
+	var y: float = simulation_node.get_walked_surface(ahead, at.y + DriveGround.STEP_UP_M).x
 	if not is_finite(y):
 		# In the rock already, as a tunnel's lining may stand a little inside: any way out will do.
 		return is_nan(simulation_node.get_surface_below(from, at.y + DriveGround.STEP_UP_M))
@@ -284,11 +285,13 @@ func _draw(delta: float) -> void:
 		_figure.ease_from_held(smoothstep(0.0, 1.0, afloat))
 
 
-# The ground, or the roof they were put on: near the ground a building's floor is its yard's.
+# The ground or the steps before a door, or the roof they were put on: near the ground a building's
+# floor is its yard's.
 func _ground(point: Vector2, from_y: float) -> float:
-	var ground := DriveGround.height(simulation_node, point, from_y)
+	var walked := DriveGround.walked(simulation_node, point, from_y)
+	var ground := walked.x
 	var top := obstacles.roof_below(Vector3(point.x, from_y + DriveGround.STEP_UP_M, point.y))
-	if from_y < ground + ON_ROOF_M and top > ground + LOW_DECK_M:
+	if from_y < ground + ON_ROOF_M and (walked.y > 0.0 or top > ground + LOW_DECK_M):
 		return ground
 	return maxf(ground, top)
 

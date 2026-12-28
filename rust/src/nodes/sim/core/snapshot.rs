@@ -14,6 +14,7 @@ mod street_way;
 mod wait_lines;
 
 pub(crate) use agents::AgentPoseScratch;
+pub(crate) use door_steps::DoorsNear;
 pub(crate) use frame_queries::{FrameQueries, FrameQueriesPublisher, SurfaceView};
 pub(crate) use gyms::Gyms;
 

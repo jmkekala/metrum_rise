@@ -962,8 +962,14 @@ the door, straight lines between the points, the ground from the last one on (it
 16 points, at growing distances, 0 to 1 m high; only an entrance may carry them. A door without
 steps, and every pack made before, has none. Only the drawing of people reads it (walkers off the
 lanes near the door they leave, enter or wait at, those who carry something, the people of a waiting
-line, the inspector's marker): the simulation's ground stays flat, and nothing of it is saved. The
-anchor's own `position` stays on the ground.
+line, the inspector's marker) and drive mode: the simulation's ground stays flat, and nothing of it is
+saved. The anchor's own `position` stays on the ground.
+
+In drive mode the player on foot, a taxi's rider and the taker of a parcel are bound to no building:
+`get_walked_surface` gives them the ground with the steps of the nearest door within 6 m, whether it
+has any or not. The doors within 48 m are kept and read again, through the 64 m site cells, after 32 m
+or a changed building; the call never waits for the simulation. Cars and scooters stay on the ground,
+and so does somebody of the city whom the player pushed aside.
 
 Nobody types the value. **Every export measures it** (`authoring/door_steps.rs`, `measured_tomls`)
 from the parts and the door as they stand and replaces what the file held, so a moved door or part

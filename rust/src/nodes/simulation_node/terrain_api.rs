@@ -958,6 +958,29 @@ impl SimulationNode {
         below.map_or(f32::NAN, |y| self.on_bedrock(pos, y))
     }
 
+    /// What someone on foot whom the simulation does not move stands on at a position: `x` the
+    /// height, [`Self::get_surface_below`]'s and on it the steps before the nearest door, and `y`
+    /// the steps' part of it, 0 off them. Several calls a frame for the player on foot, one for each
+    /// person of the player's jobs. Beside the surface query O(doors within 48 m); the core is
+    /// taken, never waited for, only after 32 m or a changed building, and until it is free the
+    /// doors last read answer.
+    #[func]
+    pub fn get_walked_surface(&self, pos: Vector2, from_y: f32) -> Vector2 {
+        let y = self.get_surface_below(pos, from_y);
+        if y.is_nan() {
+            return Vector2::new(y, 0.0);
+        }
+        let mut doors = self.doors_near.borrow_mut();
+        if doors.wants_look(pos, self.snapshot.read().unwrap().queries.doors) {
+            let look = (self.try_lock_core()).and_then(|mut core| core.look_for_doors(pos));
+            if let Some(look) = look {
+                doors.keep(look);
+            }
+        }
+        let steps = doors.steps_m(pos, y, from_y);
+        Vector2::new(y + steps, steps)
+    }
+
     /// What the driven car at `at` rolls on: `road` (paving too), `verge` (a road's graded side),
     /// `yard` (its unpaved part), or the open ground's biome name. Read from the published surface
     /// (`CODE-26`), never the core lock; `road` before the first publication.

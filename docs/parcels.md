@@ -20913,7 +20913,9 @@ their mirrors).
 2. *The main door*: the shop recipe's input 2 (on the front face, else `SideDoor`; the walk test,
    `NoWalk`).
 3. *The places* `m` = one shift's crew, the shop recipe's input 3 (three shifts: machinery 6 of
-   16 workers, food processing 8 of 24; *for review*); 1 to 255, else `Workers`.
+   16 workers, food processing 8 of 24; *for review*); 1 to 255, else `Workers`. **A factory whose
+   own yard has one to four car places gets that many** (`parking` anchors of class `car` or none),
+   at most the crew (`PARCEL-105`, below); with none, or five and more, the crew's.
 4. *The loading doors*: each `loading_bay` anchor a truck may stop at is a door at its far end,
    facing back along it (the shop recipe's input 4), at most 3,500 wide. Its face by its outward
    direction `(fa, fb)`: front when `-fb >= |fa|`, back when `fb >= |fa|` (the 45 degree ties go
@@ -21061,6 +21063,24 @@ industry profile's grain is sized by, are as before. The limits with the ladder
 now holds; 12 at 7.75 m before).
 A factory in a save made before stands from its saved street line by the new layout, 2.5 m nearer
 the street.
+
+*A factory's own few places (`PARCEL-105`, 2026-12-28; the user: three or four places in one row
+beside the truck's lane, who does not fit parks on the street or in a car park).* The rule is input
+3's, in `BuildingAllocator::staff_places_of` alone (`AssetManifest::car_places` counts the asset's
+own): the plot, its site's `parking` anchors and so the workers' places all follow it. Shops keep a
+place a worker. Of the user's pack two factories change, both with six workers and four places of
+their own; every other factory of that pack and of the two test packs keeps its plot to the
+millimetre:
+
+| Factory | Places before, after | Court `c x r` | `R` before, after |
+| --- | --- | --- | --- |
+| `machine_shop_1` | 6, 4 | 2 x 3, 1 x 4 | 27.838 x 33.432, 23.788 x 33.432 |
+| `joinery_1` | 6, 4 | 2 x 3, 1 x 4 | 27.751 x 33.431, 23.602 x 33.431 |
+| `bakery_1` (three workers a shift, four places) | 3, 3 | 1 x 3 | 24.150 x 30.956 |
+
+A machine shop or a joinery in a save made before keeps its built parcel and its saved street
+corner and stands by the new layout: the building about 2 m along the street, the freed 4 m of the
+parcel grass; cars parked on the old places are put back at home by the load.
 
 **Industry's yard, generated or authored.** Decided by the user on 2026-12-08: generated, the last
 stage, with no intermediate stage that places an authored yard by recipe; with it no spawned asset

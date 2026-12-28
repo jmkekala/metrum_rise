@@ -16,6 +16,7 @@ var failures := 0
 
 
 class City extends Node:
+	func get_walked_surface(at: Vector2, from_y: float) -> Vector2: return Vector2(get_surface_below(at, from_y), 0.0)
 	func get_surface_below(_at: Vector2, _from_y: float) -> float: return 0.0
 	func get_delivery_places(_near: Vector3, _radius: float, _most: int) -> Variant: return []
 	func set_taxi_riders(_ids: PackedInt64Array) -> Variant: return PackedInt64Array()
