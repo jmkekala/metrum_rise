@@ -26,6 +26,10 @@ pub(crate) struct PopulationOverview {
     pub(crate) school_age: u32,
     /// [`Self::adults`] by schooling, lowest first.
     pub(crate) adults_by_schooling: TierCounts,
+    /// Housed households.
+    pub(crate) households: u32,
+    /// Those of [`Self::households`] on food aid (`ECON-62`, `Household::is_on_food_aid`).
+    pub(crate) on_food_aid: u32,
     // Sum of the ages of the `aged` residents, those with a birth day.
     age_sum: i64,
     aged: u32,
@@ -58,6 +62,13 @@ impl PopulationOverview {
         self
     }
 
+    // Its household, counted at its first member.
+    fn with_household(mut self, on_food_aid: bool) -> Self {
+        self.households += 1;
+        self.on_food_aid += u32::from(on_food_aid);
+        self
+    }
+
     fn plus(self, other: Self) -> Self {
         Self {
             children: self.children + other.children,
@@ -67,6 +78,8 @@ impl PopulationOverview {
             adults_by_schooling: std::array::from_fn(|tier| {
                 self.adults_by_schooling[tier] + other.adults_by_schooling[tier]
             }),
+            households: self.households + other.households,
+            on_food_aid: self.on_food_aid + other.on_food_aid,
             age_sum: self.age_sum + other.age_sum,
             aged: self.aged + other.aged,
         }
@@ -75,13 +88,15 @@ impl PopulationOverview {
 
 impl HouseholdSystem {
     /// Counts the members of housed households by the age group they are in on `day`; a change of
-    /// group comes at the resident's own daily phase. One parallel pass, O(agents), no
+    /// group comes at the resident's own daily phase; and those households, with the ones on food
+    /// aid while the policy gives `food_aid_days` days. One parallel pass, O(agents), no
     /// allocation: integer sums, so the split among workers does not show.
     pub(crate) fn population_overview(
         &self,
         agents: &AgentSystem,
         allocator: &BuildingAllocator,
         day: u32,
+        food_aid_days: u32,
     ) -> PopulationOverview {
         let (household_id, age_group, birth_day, education) =
             (&agents.household_id, &agents.age_group, &agents.birth_day, &agents.education);
@@ -93,13 +108,19 @@ impl HouseholdSystem {
                 education.par_iter(),
             )
                 .into_par_iter()
-                .filter(|&(&household, _, _, _)| {
-                    self.households
-                        .get(household)
-                        .is_some_and(|household| household_is_housed(household, allocator))
+                .enumerate()
+                .filter_map(|(agent, (&id, &group, &birth_day, &education))| {
+                    let household = self.households.get(id)?;
+                    household_is_housed(household, allocator).then(|| {
+                        let first = agents.first_household_member(id) == agent;
+                        let on_food_aid =
+                            first.then(|| household.is_on_food_aid(day, food_aid_days));
+                        (on_food_aid, group, age_on(birth_day, day), education)
+                    })
                 })
-                .fold(PopulationOverview::default, |sum, (_, &group, &birth_day, &education)| {
-                    sum.with(group, age_on(birth_day, day), education)
+                .fold(PopulationOverview::default, |sum, (on_food_aid, group, age, education)| {
+                    let sum = sum.with(group, age, education);
+                    on_food_aid.map_or(sum, |on_food_aid| sum.with_household(on_food_aid))
                 })
                 .reduce(PopulationOverview::default, PopulationOverview::plus)
         })
@@ -135,7 +156,7 @@ mod tests {
         ));
         let mut agents = AgentSystem::new();
         let mut households = HouseholdSystem::new();
-        let nobody = households.population_overview(&agents, &allocator, 0);
+        let nobody = households.population_overview(&agents, &allocator, 0, 3);
         assert_eq!((nobody, nobody.mean_age()), (PopulationOverview::default(), 0.0));
 
         let day = 100;
@@ -158,7 +179,7 @@ mod tests {
             agents.birth_day[member] = birth_day;
         }
 
-        let page = households.population_overview(&agents, &allocator, day);
+        let page = households.population_overview(&agents, &allocator, day, 3);
         assert_eq!((page.children, page.adults, page.elders), (1, 2, 1));
         assert_eq!(page.mean_age(), 40.0);
         assert_eq!(household_ages(0, &agents, day), [70, 40, 10]);

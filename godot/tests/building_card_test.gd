@@ -50,6 +50,7 @@ func _run() -> void:
 	_test_home()
 	_test_garbage()
 	_test_flats()
+	_test_food_aid()
 	_test_business()
 	_test_states()
 	_test_sites()
@@ -127,6 +128,7 @@ func _test_home() -> void:
 	_expect((_entry["title_label"] as Label).text == "House 1" and _entry["parts"]["subtitle"].text == "Level 1", "The card names the building and its level")
 	_expect(_value("Residents") == "2" and _value("Groceries") == "1.4 days" and _value("Money") == "$340", "A home shows its people, food and money: %s" % _texts())
 	_expect(_texts().has("2.7 kg") and _value("Power") == "9.6 kWh" and _value("Parking") == "1", "A home shows its small facts")
+	_expect(not _texts().has("Poorest household") and not _texts().has("Money per household"), "One household has no mean")
 	_expect(_marks() == [2, 7], "A figure each and a week's shelf: %s" % [_marks()])
 	_expect(_toned(Card.Tone.WARN) == PackedStringArray(["Groceries"]) and _texts().has("Waiting for shopper"), "Low food is marked with its reason")
 	_expect(not _texts().has("Homes") and not _texts().has("Workers"), "A single home has no homes count and no workers")
@@ -147,11 +149,40 @@ func _test_garbage() -> void:
 func _test_flats() -> void:
 	_fill(home({"adult_count": 38, "child_count": 16, "elder_count": 6, "household_count": 28, "household_capacity": 72,
 		"household_stock_days_avg": 4.2, "household_stock_days_min": 1.1, "household_stock_total": 1492.0,
+		"household_budget_total": 9520.0, "household_budget_min": 12.0,
 		"household_replenishment_state": "Mixed", "household_replenishment_active": 3}))
 	_expect(_marks() == [7], "No crowd of figures above twelve: %s" % [_marks()])
 	_expect(_value("Residents") == "60" and _value("Adults") == "38" and _value("Homes") == "28 of 72", "Many residents are numbers: %s" % _texts())
 	_expect(_texts().has("Lowest home 1.1 days\n3 homes restocking") and _texts().has("1.5 t"), "The worst off home is named")
-	_expect(_value("Money per home") == "$340", "Several homes show their average")
+	_expect(_value("Money per household") == "$340" and "$9,520" in _tooltip("Money per household"), "Several homes show their average")
+	_expect(_value("Poorest household") == "$12" and _value("Supplies, average") == "4.2 days", "Means are called so, beside the poorest: %s" % _texts())
+	_expect(not _texts().has("Money") and not _texts().has("Groceries"), "And nothing reads as one home's")
+
+# A church's food aid with its hours and crew or the state in their place; a home's and a house of
+# flats' own line; nothing where there is none.
+func _test_food_aid() -> void:
+	var church := {"zone_type": "utility", "worker_count": 5, "worker_capacity": 5, "graves": 390,
+		"food_aid_state": "open", "food_aid_in_line": 14, "food_aid_on_way": 6, "food_aid_served_today": 52,
+		"food_aid_churches": 1, "food_aid_open_minute": 600, "food_aid_close_minute": 975}
+	_fill(church)
+	_expect(_value("Food aid") == "In line: 14, on the way: 6", "A church shows its line: %s" % _texts())
+	_expect(_texts().has("Served today: 52 households\nOpen 10:00 to 16:15, 5 of 5 workers"), "Its day, hours and crew: %s" % _texts())
+	_fill(church.merged({"food_aid_churches": 2, "food_aid_served_today": 1}, true))
+	_expect(_texts().has("Served today, all churches: 1 household\nOpen 10:00 to 16:15, 5 of 5 workers"), "Several churches share the day's count: %s" % _texts())
+	for state: Array in [["closed_by_policy", "Closed by policy"], ["no_workers", "Closed: no workers"],
+			["no_money", "Stopped: the city has no money"], ["no_food", "The shops have no food"]]:
+		_fill(church.merged({"food_aid_state": state[0]}, true))
+		_expect(_texts().has("Served today: 52 households\n%s" % state[1]) and _toned(Card.Tone.WARN).is_empty(), "%s replaces the hours: %s" % [state[1], _texts()])
+	_fill({"zone_type": "utility", "worker_count": 5, "worker_capacity": 5, "graves": 390})
+	_expect(not _texts().has("Food aid"), "A cemetery without the service says nothing of it")
+	_fill(home({"households_on_food_aid": 1, "food_aid_last_day": 41}))
+	_expect(_value("Food aid") == "Last on day 41", "A home shows its last basket: %s" % _texts())
+	_fill(home({"households_on_food_aid": 1, "food_aid_last_day": -1}))
+	_expect(_value("Food aid") == "First basket on the way", "Or that the first is coming: %s" % _texts())
+	_fill(home({"household_count": 12, "household_capacity": 12, "households_on_food_aid": 3, "food_aid_last_day": 41}))
+	_expect(_value("Food aid") == "3 of 12 households", "Flats show how many: %s" % _texts())
+	_fill(home({"households_on_food_aid": 0, "food_aid_last_day": -1}))
+	_expect(not _texts().has("Food aid"), "A home without it says nothing")
 
 func _test_business() -> void:
 	_fill(factory())

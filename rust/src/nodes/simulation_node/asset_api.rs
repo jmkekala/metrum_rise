@@ -375,7 +375,10 @@ impl SimulationNode {
         let mut elder_agents = 0i32;
         let mut household_count = 0i32;
         let mut household_budget_total = 0.0f32;
+        let mut household_budget_min = f32::INFINITY;
         let mut household_power_arrears = 0.0f32;
+        let mut households_on_food_aid = 0i32;
+        let mut food_aid_last_day = None;
         let mut household_stock_total = 0.0f32;
         let mut household_stock_days_total = 0.0f32;
         let mut household_stock_days_min = f32::INFINITY;
@@ -399,7 +402,12 @@ impl SimulationNode {
                     adult_agents += h.adult_count as i32;
                     elder_agents += h.elder_count as i32;
                     household_budget_total += h.budget;
+                    household_budget_min = household_budget_min.min(h.budget);
                     household_power_arrears += h.power_arrears.total();
+                    if h.is_on_food_aid(core.time.day_index, core.fiscal_policy.food_aid_days) {
+                        households_on_food_aid += 1;
+                        food_aid_last_day = food_aid_last_day.max(h.food_aid.last_day);
+                    }
                     household_stock_total += h.stock;
                     household_stock_days_total += h.stock_days;
                     household_stock_days_min = household_stock_days_min.min(h.stock_days);
@@ -452,9 +460,18 @@ impl SimulationNode {
             dict.set("household_ages", ages_by_household);
             dict.set("household_budget_total", household_budget_total as f64);
             dict.set("household_power_arrears", household_power_arrears as f64);
+            // Food aid (`ECON-62`): how many are on it, and the day of their last basket, -1 before
+            // the first.
+            dict.set("households_on_food_aid", households_on_food_aid);
+            dict.set("food_aid_last_day", food_aid_last_day.map_or(-1, i64::from));
             dict.set(
                 "household_budget_avg",
                 (household_budget_total / household_divisor) as f64,
+            );
+            // The poorest household's money.
+            dict.set(
+                "household_budget_min",
+                if household_budget_min.is_finite() { f64::from(household_budget_min) } else { 0.0 },
             );
             dict.set("household_stock_total", household_stock_total as f64);
             dict.set(
@@ -489,6 +506,22 @@ impl SimulationNode {
             dict.set("hearses", core.parking.building_docks(handle).count() as i64);
             dict.set("hearses_out", out as i64);
             dict.set("bodies_waiting", (yard.open_fetches() - out) as i64);
+        }
+        // A church's food aid (`ECON-62`), none for a building without the service.
+        if let Some(aid) = core.households.food_aid_card(
+            best_idx,
+            &core.allocator,
+            catalog,
+            core.fiscal_policy.food_aid_days,
+            core.treasury.balance,
+        ) {
+            dict.set("food_aid_state", GString::from(aid.state.id()));
+            dict.set("food_aid_in_line", i64::from(aid.in_line));
+            dict.set("food_aid_on_way", i64::from(aid.on_way));
+            dict.set("food_aid_served_today", i64::from(aid.served_today));
+            dict.set("food_aid_churches", i64::from(aid.churches));
+            dict.set("food_aid_open_minute", i64::from(aid.open_minute));
+            dict.set("food_aid_close_minute", i64::from(aid.close_minute));
         }
         // A school's pupils, staff rule and the daily wages of its present workers (`ECON-78`).
         let school_staffed = school_has_staff(catalog, b);

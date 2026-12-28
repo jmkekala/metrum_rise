@@ -47,7 +47,7 @@ pub(super) fn residents_by_group(core: &SimCore) -> [u32; 3] {
 // housed households, and with the unhoused ones make every resident. Returns the unhoused.
 pub(super) fn assert_population_page_matches_recount(core: &SimCore) -> u32 {
     let day = core.time.day_index;
-    let page = core.households.population_overview(&core.agents, &core.allocator, day);
+    let page = core.households.population_overview(&core.agents, &core.allocator, day, 3);
     let (mut groups, mut ages, mut unhoused) = ([0_u32; 3], 0_i64, 0);
     for (h, household) in core.households.households.iter().enumerate() {
         for member in core.agents.household_members(h) {
