@@ -22,7 +22,7 @@ class Clear extends DriveObstacles:
 	var wall_from_z := INF
 	func read_round(_at: Vector2, _reach: float) -> bool: return true
 	func roof_below(_from: Vector3) -> float: return -INF
-	func hit(at: Vector2, _radius: float, _y: float) -> Dictionary:
+	func hit(at: Vector2, _radius: float, _y: float, _signs := true) -> Dictionary:
 		if at.y < wall_from_z:
 			return {}
 		return {"shape": {"is_car": false}, "normal": Vector2.UP, "depth": 0.1}

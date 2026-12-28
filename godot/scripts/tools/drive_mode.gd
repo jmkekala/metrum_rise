@@ -48,6 +48,7 @@ const TaxiHud := preload("res://scripts/ui/taxi_hud.gd")
 const DriveObstacles := preload("res://scripts/tools/drive_obstacles.gd")
 const DriveGround := preload("res://scripts/tools/drive_ground.gd")
 const GrassTracks := preload("res://scripts/tools/grass_tracks.gd")
+const UnderstoryFloor := preload("res://scripts/renderers/understory_floor.gd")
 const StickLook := preload("res://scripts/tools/stick_look.gd")
 const Flying := preload("res://scripts/tools/flying.gd")
 const HelicopterBody := preload("res://scripts/tools/helicopter_body.gd")
@@ -252,6 +253,8 @@ const HELI_CLEAR_M := 3.5
 # Half the room a person takes on the road, and how far the medics' way is kept free at most.
 const PERSON_M := 0.6
 const MEDICS_WAY_M := 45.0
+# Seconds between looks at the water plants under the water scooter.
+const BEDS_EVERY_S := 0.1
 # Half the width and length the scooter and its rider part the grass over, and the track they leave.
 const SCOOTER_IN_GRASS_M := Vector2(0.25, 0.6)
 const SCOOTER_TRACK_M := 0.3
@@ -387,7 +390,11 @@ var slide := 0.0
 var car_position := Vector3.ZERO
 
 var _resources := VehicleResources.new()
+# Moved by its instance's transform and not the node's. The engine forgets where a moved node stood in
+# the last frame when anything drawn is freed in this one, and a temporal upscaler then smears it.
 var _car: MultiMeshInstance3D
+# Where the car is, with its lamps.
+var _car_place: Node3D
 var _light: SpotLight3D
 # The left and right tail lights, and the halo round their lenses.
 var _tails: Array[SpotLight3D] = []
@@ -425,6 +432,8 @@ var _track := 1.5
 var _wheel_radius := 0.31
 var _look := 0
 var _built_revision := -1
+# The look `_car` holds; `_look` may be picked before it is shown.
+var _shown_look := -1
 var _paint := 0
 var _person := 0
 var _indicators := 0
@@ -480,6 +489,12 @@ var _marks: TyreMarks
 var _grooves: TyreMarks
 var _gravel_tracks: TyreMarks
 var _grass := GrassTracks.new()
+# The water plants under the water scooter and the bottom there, read every BEDS_EVERY_S.
+var _beds := Vector2.ZERO
+var _bottom := "sand"
+var _beds_s := 0.0
+# Where the player stood when they chose the water scooter in the menu that is open; infinite otherwise.
+var _left_land := Vector3.INF
 # What stands in the traffic's way beside the vehicle driven, as set_player_scene takes it.
 var _scene := PackedFloat32Array()
 var _told_scene := PackedFloat32Array()
@@ -808,6 +823,8 @@ func _open_menu(cars: bool) -> void:
 	if not cars and by == By.FOOT:
 		return
 	if cars:
+		_left_land = Vector3.INF
+		_offer_by_place()
 		PerfDebug.step(&"drive.menu_open")
 		_cars.clear()
 		for i in range(_resources.looks.size() - 1, -1, -1):
@@ -1221,7 +1238,7 @@ func _face_door(flies: bool) -> void:
 	if flies:
 		_driver.use(DriverSeat.HELICOPTER, _air.body.global_transform, HelicopterModel.CABIN_M)
 	else:
-		_driver.use(_car_door(), _car.global_transform * _on_springs(_springs()), Vector2(_size.y, _size.x))
+		_driver.use(_car_door(), _car_place.global_transform * _on_springs(_springs()), Vector2(_size.y, _size.x))
 
 
 func _car_door() -> Dictionary:
@@ -1603,9 +1620,22 @@ func _sail(delta: float, pedal: float, turn: float, look: Vector2, leaning: floa
 	_water_scooter.advance(delta, pedal, turn, leaning, handbrake)
 	_small_crossings.lift()
 	_sounds.sail(delta, _water_scooter.speed, _water_scooter.jet, not _water_scooter.is_airborne())
+	var here := Vector2(_water_scooter.at.x, _water_scooter.at.z)
+	var along := Vector2(-sin(_water_scooter.heading), -cos(_water_scooter.heading))
+	var afloat := not _water_scooter.is_airborne()
+	_beds_s -= delta
+	if _beds_s <= 0.0:
+		_beds_s = BEDS_EVERY_S
+		var plants: Dictionary = simulation_node.get_water_plant_grid(Rect2(here - Vector2.ONE * 8.0, Vector2.ONE * 16.0))
+		_beds = UnderstoryFloor.beds_under(plants, here, along, _water_scooter.SIZE_M * 0.5)
+		_bottom = _sounds.GROUND_BEDS.get(simulation_node.get_biome_at(here.x, here.y).get("primary_name", ""), "sand") \
+			if _water_scooter.rubs > 0.0 else "sand"
+	_sounds.brush(delta, _beds if afloat else Vector2.ZERO, _water_scooter.rubs, _bottom, _water_scooter.travels_at())
+	_grass.run_over(delta, here, along, _water_scooter.SIZE_M * 0.5, _water_scooter.keel_y(), afloat)
 	var body := _foot.body
 	body.at = _water_scooter.at
 	body.heading = _water_scooter.heading
+	body.lifted = _water_scooter.water.swell(here)
 	body.velocity = Vector2.ZERO
 	body.dress(true)
 	_water_scooter.seat(body.figure())
@@ -1757,13 +1787,22 @@ func _choose(look: int, paint: int) -> void:
 		return
 	if _rides and (riding or sailing) and _afloat() == sailing:
 		return
+	var deep := _in_deep_water()
+	if deep and (look < cars or flying or riding) and not _left_land.is_finite():
+		_say("Go ashore first")
+		_show_in_menu()
+		return
 	var lake := _water_near(_here()) if sailing else Vector3.INF
 	if sailing and not lake.is_finite():
 		_say("No open water near here")
 		_show_in_menu()
 		return
+	if sailing and not deep:
+		_left_land = _here()
 	if _rides or ((riding or sailing) and _scooter_waits):
 		_drop_scooter()
+	if deep and (look < cars or flying or riding):
+		_foot.body.at = _left_land
 	if flying:
 		_air.body.wear(paint)
 		if by != By.AIR:
@@ -2019,6 +2058,12 @@ func _step_on_foot(delta: float, stick: Vector2, jog: bool, look := Vector2.ZERO
 	elif _driver.is_busy():
 		_foot.lead(delta, _driver.way(_foot.body.at), jog, look)
 	else:
+		var body: WalkerBody = _foot.body
+		body.lifted = 0.0
+		if body.afloat > 0.0:
+			var here := Vector2(body.at.x, body.at.z)
+			_water_scooter.water.advance(delta, here)
+			body.lifted = _water_scooter.water.swell(here)
 		_foot.advance(delta, stick, jog, look)
 
 
@@ -2177,7 +2222,7 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 	_sway_hedge(delta)
 	_drift.advance(delta, slip_angle(), speed)
 	_taxi.top_speed_mps = _top_speed
-	_taxi.van = _car.global_transform
+	_taxi.van = _car_place.global_transform
 	_taxi.advance(delta, car_position, speed)
 	if _said_s > 0.0:
 		_said_s -= delta
@@ -2187,7 +2232,7 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 	if _wash.working:
 		_sounds.wash(_wash.turning)
 	if _has_brushes:
-		_sweeper.advance(delta, _car.global_transform)
+		_sweeper.advance(delta, _car_place.global_transform)
 		_sounds.sweep(absf(speed), _sweeper.turning, _sweeper.is_sweeping())
 		VehicleResources.spin_brushes(_car.multimesh.mesh, _sweeper.brush_angle, _sweeper.lift_m)
 	else:
@@ -2381,7 +2426,7 @@ func _groove(tracks: TyreMarks, on_it: bool, straight_width: float, pressed: flo
 
 
 func _wheel_mark(side: int, axle: float) -> Vector3:
-	var at := _car.global_transform * Vector3((side - 0.5) * _track, 0.0, axle)
+	var at := _car_place.global_transform * Vector3((side - 0.5) * _track, 0.0, axle)
 	at.y = _ground(Vector2(at.x, at.z), car_position.y)
 	return at
 
@@ -2722,7 +2767,8 @@ static func _on_springs(body: Vector3) -> Transform3D:
 
 func _draw_car() -> void:
 	var frame := Basis(Vector3.UP, heading) * Basis(Vector3.RIGHT, _pitch) * Basis(Vector3.BACK, -_lean)
-	_car.global_transform = _tip.tip(Transform3D(frame, car_position), _size, _track)
+	_car_place.global_transform = _tip.tip(Transform3D(frame, car_position), _size, _track)
+	_car.multimesh.set_instance_transform(0, _car_place.global_transform)
 	if _has_beacon:
 		VehicleResources.open_rear(_car.multimesh.mesh, _taxi.rear_open, _taxi.bay_is_empty)
 		_sounds.door("rear", "door_rear", _taxi.rear_open)
@@ -2739,9 +2785,9 @@ func _draw_car() -> void:
 		VehicleResources.open_back(_car.multimesh.mesh, _taxi.seat.open)
 		_sounds.door("left", "door_car", _taxi.seat.open.x)
 		_sounds.door("right", "door_car", _taxi.seat.open.y)
-		_taxi.seat.draw(_car.global_transform * _on_springs(body))
+		_taxi.seat.draw(_car_place.global_transform * _on_springs(body))
 	if _is_hearse:
-		_draw_hearse(_car.global_transform * _on_springs(body))
+		_draw_hearse(_car_place.global_transform * _on_springs(body))
 	var lamps := DRIVEN | _indicators | (0 if _car_waits else LIGHTS_ON)
 	var flashing := _has_beacon and _taxi.on_job()
 	if flashing or (_has_brushes and _sweeper.is_down and not _car_waits):
@@ -2924,7 +2970,10 @@ func _build_marks() -> void:
 	_car = MultiMeshInstance3D.new()
 	_car.name = "DrivenCar"
 	_car.visible = false
+	_car.top_level = true
 	add_child(_car)
+	_car_place = Node3D.new()
+	_car.add_child(_car_place)
 	_marks = TyreMarks.new()
 	add_child(_marks)
 	_grooves = TyreMarks.new(TyreMarks.SAND, 4, 8192, 120.0)
@@ -2973,6 +3022,8 @@ func _build_foot() -> void:
 	_mount = _scooter
 	_water_scooter = WaterScooter.new(simulation_node, _obstacles)
 	_water_scooter.landed.connect(_sounds.slap)
+	_water_scooter.landed.connect(_foot.landed)
+	_water_scooter.grounded.connect(_sounds.ground_hull)
 	_water_scooter.fell_in.connect(func(_at: Vector3) -> void: _sounds.plunge())
 	_water_scooter.struck.connect(_shake)
 	_water_scooter.struck.connect(_sounds.hit)
@@ -3002,6 +3053,7 @@ func _build_air() -> void:
 	_air.visible = false
 	_air.body.bumped.connect(_shake)
 	_air.body.bumped.connect(_sounds.hit)
+	_air.body.sign_felled.connect(_sounds.sign_hit)
 	_air.body.tree_cut.connect(_shake)
 	_air.body.tree_cut.connect(_sounds.cut_tree)
 	add_child(_air)
@@ -3019,7 +3071,7 @@ func _build_lights() -> void:
 	_pad_mark = SkyMark.new()
 	add_child(_pad_mark)
 	_light = VehicleHeadlights.make_lamp(true)
-	_car.add_child(_light)
+	_car_place.add_child(_light)
 	for i in 2:
 		var tail := SpotLight3D.new()
 		tail.shadow_enabled = false
@@ -3031,7 +3083,7 @@ func _build_lights() -> void:
 		tail.spot_angle = TAIL_ANGLE_DEG
 		tail.spot_angle_attenuation = TAIL_ANGLE_ATTENUATION
 		tail.rotation = Vector3(-deg_to_rad(TAIL_DIP_DEG), PI, 0.0)
-		_car.add_child(tail)
+		_car_place.add_child(tail)
 		_tails.append(tail)
 		var beacon := OmniLight3D.new()
 		beacon.shadow_enabled = false
@@ -3040,7 +3092,7 @@ func _build_lights() -> void:
 		beacon.light_specular = 0.4
 		beacon.omni_range = BEACON_RANGE_M
 		beacon.omni_attenuation = TAIL_DECAY
-		_car.add_child(beacon)
+		_car_place.add_child(beacon)
 		_beacons.append(beacon)
 
 
@@ -3082,16 +3134,39 @@ func _fill_menu() -> void:
 	others.append({"name": "E-scooter", "palette": PackedColorArray()})
 	others.append({"name": "Water scooter", "palette": PackedColorArray()})
 	_menu.fill(_resources.looks, _look, _paint, others)
+	_offer_by_place()
+
+
+# In deep water the menu holds only the people, who swim, and the water scooter. Whoever came there from land by the
+# open menu's own choice can still choose the rest, and is put back where they stood.
+func _offer_by_place() -> void:
+	var cars: int = _resources.looks.size()
+	if _menu_revision != _resources.revision:
+		return
+	var out := _in_deep_water() and not _left_land.is_finite()
+	_menu.withhold(0, cars - 1, out)
+	_menu.withhold(cars + WalkerBody.PEOPLE.size(), cars + WalkerBody.PEOPLE.size() + 1, out)
+
+
+# Whether they swim, or ride the water scooter, where wheels would stand under water.
+func _in_deep_water() -> bool:
+	if by != By.FOOT:
+		return false
+	var here := _here()
+	var place := Vector2(here.x, here.z)
+	var level: float = simulation_node.get_camera_water_surface_at(place)
+	return is_finite(level) and level - _ground(place, here.y) > Scooter.WADE_M
 
 
 # Draws look `look` in paint `paint` and drives like it.
 func _show_car(look: int, paint: int) -> void:
-	var same := look == _look and _car.multimesh != null and _built_revision == _resources.revision
+	var same := look == _shown_look and _car.multimesh != null and _built_revision == _resources.revision
 	_look = look
 	_paint = paint
 	if same:
 		return
 	_sounds.forget_doors()
+	_shown_look = look
 	_built_revision = _resources.revision
 	PerfDebug.step(&"car.mesh")
 	var mesh := _resources.driven_mesh(look)
@@ -3101,7 +3176,7 @@ func _show_car(look: int, paint: int) -> void:
 	multimesh.use_custom_data = true
 	multimesh.mesh = mesh
 	multimesh.instance_count = 1
-	multimesh.set_instance_transform(0, Transform3D.IDENTITY)
+	multimesh.set_instance_transform(0, _car_place.global_transform)
 	_car.multimesh = multimesh
 	_taxi.has_shutter = mesh.get_meta(VehicleResources.HAS_SHUTTER, false)
 	PerfDebug.step(&"car.seat")

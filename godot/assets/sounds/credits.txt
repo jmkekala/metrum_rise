@@ -32,18 +32,7 @@ world.building_place
 world.bulldoze
 world.drive.air_horn
 world.drive.bell
-world.drive.blow_off
 world.drive.car_horn
-world.drive.car_off.2000
-world.drive.car_off.3300
-world.drive.car_off.4900
-world.drive.car_off.6800
-world.drive.car_off.950
-world.drive.car_on.2000
-world.drive.car_on.3300
-world.drive.car_on.4900
-world.drive.car_on.6800
-world.drive.car_on.950
 world.drive.door_car_close
 world.drive.door_car_open
 world.drive.door_heli_close
@@ -64,7 +53,6 @@ world.drive.paint
 world.drive.puddle_car
 world.drive.puddle_scooter
 world.drive.regen
-world.drive.roll
 world.drive.scrape
 world.drive.scrub
 world.drive.shift
@@ -85,7 +73,6 @@ world.drive.truck_on.1050
 world.drive.truck_on.1600
 world.drive.truck_on.2300
 world.drive.truck_on.600
-world.drive.turbo
 world.drive.wind
 world.road_drag
 world.road_place
@@ -97,6 +84,19 @@ world.zone_paint
 
 Synthesized from scratch with a script of our own, no recording in it:
 ui.phone
+
+The low end synthesized with the scripts in tools/sounds, the rest AI-generated with OpenAI's Sound model
+from written descriptions, mixed by us; as far as any rights exist in them, under CC BY 4.0:
+world.drive.car_off.2000
+world.drive.car_off.3300
+world.drive.car_off.4900
+world.drive.car_off.6800
+world.drive.car_off.950
+world.drive.car_on.2000
+world.drive.car_on.3300
+world.drive.car_on.4900
+world.drive.car_on.6800
+world.drive.car_on.950
 
 AI-generated with OpenAI's Sound model from written descriptions, then cut and levelled; as far as
 any rights exist in them, under CC BY 4.0:
@@ -137,6 +137,17 @@ world.drive.body_scrape_soft
 world.drive.body_spring_firm
 world.drive.body_spring_soft
 world.drive.body_stones
+world.drive.hull_ground
+world.drive.hull_scrape_rock
+world.drive.hull_scrape_sand
+world.drive.lily_brush
+world.drive.reeds_brush
+world.drive.tyres_fast
+world.drive.tyres_mid
+world.drive.tyres_slow
+world.drive.trees_pass
+world.drive.wind_rush
+world.drive.reeds_enter
 world.drive.brake_skid
 world.drive.dirt
 world.drive.ditch

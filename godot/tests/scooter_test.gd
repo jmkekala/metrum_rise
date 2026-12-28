@@ -44,7 +44,7 @@ class Open:
 	var sign_post: Shape
 	var knocked := 0
 
-	func hit(at: Vector2, radius: float, _y: float) -> Dictionary:
+	func hit(at: Vector2, radius: float, _y: float, _signs := true) -> Dictionary:
 		if sign_post == null or at.distance_to(sign_post.centre) > radius:
 			return {}
 		return {"shape": sign_post, "normal": (at - sign_post.centre).normalized(), "depth": radius - at.distance_to(sign_post.centre)}

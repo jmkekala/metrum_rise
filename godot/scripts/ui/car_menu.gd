@@ -74,6 +74,13 @@ static func offered(entry: Dictionary) -> bool:
 	return bool(entry["is_truck"]) or not (entry.get("closeup", {}) as Dictionary).is_empty()
 
 
+## Leaves out the rows from `first` to `last`, or shows them again.
+func withhold(first: int, last: int, out: bool) -> void:
+	for i in range(first, mini(last, _rows.size() - 1) + 1):
+		_rows[i].visible = not out and (i >= _looks.size() or offered(_looks[i]))
+	reset_size()
+
+
 ## Steps the chosen car by `by` rows, wrapping round and past what is not offered.
 func move(by: int) -> void:
 	for step in range(1, _rows.size() + 1):

@@ -97,7 +97,7 @@ Hooked so far:
 
 | Event | Plays when |
 |---|---|
-| `ui.click` | Any button is pressed, unless the press played a tool or speed cue or the button has the meta `no_click_sound`. |
+| `ui.click` | Any button, or anything on the city's phone, is pressed, unless the press played a tool or speed cue or the button has the meta `no_click_sound`. |
 | `ui.tool_select` | A tool is picked. |
 | `ui.hover` | The pointer enters a button that is not disabled. |
 | `ui.hover_tree`, `ui.hover_shrub`, `ui.hover_rock` | The same, for the plants, rocks and kinds of land of the Terrain menu. A button names its own hover event in the meta `hover_sound`. |
@@ -140,7 +140,7 @@ water, and the shore goes as it comes. `shore` follows the closest water itself:
 `SimulationNode.get_water_near` asks where water stands (`has_water_at`, no graded ground) in 24 ways around the focus about seven times a
 second. The level falls with the square of the distance to nothing at 35 m plus 0.6 of the camera
 distance, is lower for a pond or a brook that few ways meet, and eases over 0.55 s. The loops are
-stereo, so the shore has a bus of its own (`AmbienceShore`) that leans to the water's side. A `birds` layer falls silent as the sun sets and in the rain. The sky
+stereo, so the shore has a bus of its own (`AmbienceShore`) that leans to the water's side. A `birds` layer falls silent as the sun sets, in the rain and for whoever drives faster than a slow ride. The sky
 layer and the forest's own air have no sounds yet and stay silent. The console's
 `trees` is heard already from a few trees and makes way for `forest`; `open` is the ground that is
 neither forest, water nor town, and `city` the faraway traffic of a built-up place.
@@ -207,15 +207,16 @@ Drive mode ([`vehicles.md`](vehicles.md#drive-mode)) has its own sounds under `w
 
 - **Engine.** Loops at fixed revs, once pulling and once rolling, for a car and for a truck
   (`car_on.3300`, `truck_off.1050`). The two nearest the gearbox's revs play together, bent to
-  them, and the accelerator fades between pulling and rolling. A folder with another number adds
-  another step. Car loops hold about eight seconds and close on pairs of engine cycles so both
-  banks keep the same firing rate across the blend. The engine gains follow at 28/s and the
-  road beds at 14/s. Overrun pops and the narrow tone in the turbo sit behind the exhaust.
+  them, and the accelerator fades between pulling and rolling. The car's loops keep `drive_sounds.py`'s engine below
+  250 Hz and have a generated one above it, so running that script does not make them again. A folder with another number adds
+  another step. The engine gains follow at 28/s and the
+  road beds at 14/s. Overrun pops sit behind the exhaust. No turbo is heard.
 - **Tyres and wind.** `screech` follows a slide sideways and `brake_skid` one straight ahead, `scrub` hard bends, braking and
-  setting off, `roll` the road, `scrape` a wall alongside, `wind` the speed. Wind and road are heard
+  setting off, `scrape` a wall alongside, `wind` the speed. `wind_rush` and `trees_pass`
+  (by the forest round it) are the soft upper end of a fast drive, far under the engine. Wind and road are heard
   for minutes on end. The wind has no imposed gust envelope and rolls off above 360 Hz.
-  The road rolls off above 405 Hz with little slow variation. At 100 km/h the wind alone is
-  about −63.5 dBFS RMS and the road about −36 dBFS before camera and room effects.
+  On a paved road `tyres_slow`, `tyres_mid` and `tyres_fast` (made at 36, 79 and 151 km/h) blend into one another
+  by the pace. They lie at 500 to 1500 Hz, some 5 dB under the pulling engine, and fill what the engine leaves empty.
   Neither scrub nor screech runs at steady straight cruise.
 - **Ground.** Off the road the biome under the car picks the loop: `grass` in a meadow, `forest` on
   a forest floor, `rock` in a rocky forest, `sand` on a beach, `mire` on a mire, `dirt` elsewhere.
@@ -233,9 +234,10 @@ Drive mode ([`vehicles.md`](vehicles.md#drive-mode)) has its own sounds under `w
   crest is `body_scrape_soft` on soil and `body_scrape_hard` on paving and rock, by how deep and how
   fast. Off the asphalt `body_rattle` runs quietly with the pace, and stones tick under the floor on
   gravel (`body_stones`). A level road is silent. Constant work per step.
-- **Turbo.** `turbo` is heard while the boost builds up under power and dies away in 1.2 s once it
-  holds, so a steady cruise has no whistle. `blow_off` lets it out:
-  loudest when the driver lifts, quietly at a change up.
+- **The water scooter's hull on plants and the bottom.** `reeds_brush` runs with the share of the hull that stands in
+  reeds, club-rush or sedge and the pace, `reeds_enter` is running into a stand, and `lily_brush` a pad going under
+  every 2 m of them. Running aground is `hull_ground`, by the pace, and the slide after it `hull_scrape_sand`, or
+  `hull_scrape_rock` on bare rock.
 - **Horns and siren.** `car_horn`, `truck_horn` and the ambulance's `air_horn` sound while the button
   is held. `siren` runs while the ambulance is on its way to a call or to the hospital, unless the
   player has switched it off. Under the air horn it steps back and turns to `siren_fast`, for

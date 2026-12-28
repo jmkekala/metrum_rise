@@ -481,6 +481,15 @@ func _test_preparation(manager: Manager, ground: Ground) -> void:
 			expect(ready != null and mode._car.multimesh.mesh == ready, "menu uses prepared look %d" % i)
 			var body := mode._car.multimesh.mesh.surface_get_material(0) as ShaderMaterial
 			expect(body.get_shader_parameter("paint_enabled") == look.paint, "livery keeps its own paint setting")
+	# The phone's jobs pick the vehicle before it is shown.
+	for i in mode._resources.looks.size():
+		if DriveMode.CarMenu.offered(mode._resources.looks[i]) and i != mode._look:
+			mode.stop()
+			mode._look = i
+			mode.start(Vector3.ZERO, 0.0)
+			expect(mode._car.multimesh.mesh == mode._resources.prepared(i), "a vehicle picked for a job is the one driven: %d" % i)
+	# The instance carries the place, so the upscaler never sees a node jump (RENDER-139).
+	expect(mode._car.transform == Transform3D.IDENTITY and mode._car.top_level, "the car's node stands still")
 	var previous := mode._car.multimesh.mesh
 	mode.stop()
 	ground.catalogue.revision += 1
@@ -871,6 +880,23 @@ func _run() -> void:
 	mode.set_process(false)
 	_drive(mode, 3.0, 1.0)
 	expect(mode.car_position.z < 1999.5, "the edge stops the way out")
+
+	# In deep water the menu holds no wheels and no helicopter: they would stand on the bed.
+	mode.start_on_foot(Vector3(0.0, 0.0, 0.0), 0.0)
+	mode.set_process(false)
+	mode._fill_menu()
+	var first: int = mode._resources.looks.size() + mode.WalkerBody.PEOPLE.size()
+	mode._open_menu(true)
+	expect(mode._menu._rows[first].visible and mode._menu._rows[first + 1].visible, "on land everything can be chosen")
+	mode._open_menu(true)
+	ground.water = func(_at: Vector2) -> float: return 3.0
+	mode._open_menu(true)
+	expect(not mode._menu._rows[first].visible and not mode._menu._rows[first + 1].visible and mode._menu._rows[first + 2].visible,
+		"in the lake only what floats or swims")
+	mode._choose(first + 1, 0)
+	expect(not mode._rides, "the e-scooter stays ashore")
+	mode._menu.visible = false
+	ground.water = func(_at: Vector2) -> float: return NAN
 
 	# The menu on the top button: down moves to the next car, left and right through its paints,
 	# and the press that closes it does not accelerate.

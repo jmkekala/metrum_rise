@@ -41,6 +41,7 @@ const TRUNK_HALVES_M: Array[Vector2] = [Vector2(4.7, 0.14), Vector2(3.5, 0.15), 
 const PIN_MASK := 0x7F
 const LAMP_RADIUS_M := 0.12
 const SIGN_RADIUS_M := 0.1
+const SIGN_M := 2.6
 const HEDGE_HALF_WIDTH_M := 0.45
 # A thing lower than this is driven over.
 const LOWEST_M := 0.35
@@ -75,6 +76,8 @@ class Shape:
 	var tall := 0.0
 	# A road sign: its chunk, kind and place among the chunk's signs of that kind.
 	var sign_at: Array = []
+	# How high that sign or marker post stands.
+	var sign_m := 0.0
 	var bin_home := Vector3.INF
 	var bin_pose := Vector4.INF
 	var bin_turn := Vector2.ZERO
@@ -287,7 +290,8 @@ func read_round(at: Vector2, reach: float) -> bool:
 
 
 ## The first shape a circle at `at` (height `y`) overlaps: `{shape, normal, depth}`, or empty.
-func hit(at: Vector2, radius: float, y: float) -> Dictionary:
+## Without `signs` it sees past road signs and marker posts.
+func hit(at: Vector2, radius: float, y: float, signs := true) -> Dictionary:
 	var walls: PackedVector3Array = _walls.get(Vector2i((at / WALL_CELL_M).floor()), PackedVector3Array())
 	var beside := Vector2.ZERO
 	var least := radius
@@ -303,6 +307,8 @@ func hit(at: Vector2, radius: float, y: float) -> Dictionary:
 		_wall_shape.made = "wall"
 		return {"shape": _wall_shape, "normal": (at - beside) / least, "depth": radius - least}
 	for shape: Shape in _cells.get(_key(at), []):
+		if not signs and not shape.sign_at.is_empty():
+			continue
 		var contact := _touch(shape, at, radius, y)
 		if not contact.is_empty():
 			return contact
@@ -552,6 +558,15 @@ func trees_near(at: Vector2) -> float:
 ## Whether trees stand on the ground round `at`.
 func in_stand(at: Vector2) -> bool:
 	return _trees.get(_key(at), 0) >= STAND_TREES
+
+
+## The signs and marker posts a circle at `at` touches that stand higher than `y`.
+func signs_under(at: Vector2, radius: float, y: float) -> Array[Shape]:
+	var found: Array[Shape] = []
+	for shape: Shape in _cells.get(_key(at), []):
+		if not shape.sign_at.is_empty() and y < shape.base_y + shape.sign_m and not _touch(shape, at, radius, y).is_empty():
+			found.append(shape)
+	return found
 
 
 ## Knocks sign `shape` over, away from `push`.
@@ -831,6 +846,7 @@ func _read_poses(key: Vector2i, origin: Vector2, renderer: Node, radius: float) 
 			shape.made = "pole"
 			if renderer == _signs:
 				shape.sign_at = [chunk, kind, nth]
+				shape.sign_m = RoadSigns.POST_SIZE_M.y if RoadSigns.MODELS[kind] == RoadSigns.MARKER_POST else SIGN_M
 			_add(shape, key)
 
 

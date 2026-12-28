@@ -1876,7 +1876,8 @@ Esc or the gamepad's Start puts it away and gives the camera and the interface b
   paved yards and the ground under a canopy are open. Buildings, trees, large rocks, hedges,
   fences, yard props and lamp posts stop the car or scrape along it. A hard knock can tip a
   [garbage bin](#garbage-collection). Road signs and marker posts
-  fall over and stand again when their road chunk is next built. A hedge
+  fall over and stand again when their road chunk is next built; the helicopter fells them too and
+  flies on unmoved. A hedge
   takes the speed softly and its leaves shake round the knock (`hedge_knock` in `hedge.gdshader`).
   Stumps and fallen trunks stop the car too. Bushes are driven through. Deep
   water and the map's edge stop the car. The forest floor's loose stones are solid from 0.4 m up
@@ -2029,7 +2030,9 @@ The rider is the person on foot, so the view, the menu and the jobs treat them a
 
 Tools > Water scooter puts the player on it where the click meets a lake deep enough to float it. The car
 menu's last entry puts a water scooter in the nearest water deep enough to float it, within 120 m
-of the player, facing out; with none there the player is told so. The right button or F stops it and steps
+of the player, facing out; with none there the player is told so. Out in deep
+water the menu holds only the people, who swim, and the water scooter; whoever just came there from land by the same
+open menu can still choose the rest and is back where they stood. The right button or F stops it and steps
 off onto the shore within reach, or into the water, and it floats there until they step on again. It is
 `water_scooter.gd`, driven by `drive_mode.gd` through the same calls as the e-scooter.
 
@@ -2038,14 +2041,29 @@ off onto the shore within reach, or into the water, and it floats there until th
 - **Steering is the jet's.** With the throttle open the nozzle turns it hard and it slides wide, leaning
   into the turn; with it closed it hardly steers. Pulling back drops the bucket over the jet, which brakes
   it and then backs it.
-- **Waves.** The drawn surface is flat and its waves are only slopes, so `water_surface.gd` sums the same
+- **Waves.** In fair wind the drawn surface is flat and its waves are only slopes, so `water_surface.gd` sums the same
   waves the water shader draws (`WaterWaves.drawn_waves`) into a height under the bow, the stern and both
-  sides, larger than drawn so that they are felt, and lower in the lee of a shore. It pitches and rolls on them,
+  sides, larger than drawn so that they are felt, and lower in the lee of a shore. A storm's
+  [swell](terrain.md#lake-waves-render-94) lifts the drawn water itself: the hull, a swimmer and the view ride
+  it as high as it stands, and head-on at speed the scooter leaps from crest to crest. It pitches and rolls on them,
   leaves the water off a crest at speed and lands on its springs.
+- **Fast water is hard water.** The faster it runs, the stiffer the water under it: it drops into a trough at once,
+  stops sharply as it lands and loses up to 9 % of its way for it. Over 2 m/s of fall the view dips with it, 14 cm at
+  most. A short chop, a few centimetres high and higher in the wind, drums on the hull once it planes; it moves the
+  drawn hull only. The hull also bites quicker into a bend at speed; how tightly it turns is the same.
 - **Shallows.** It runs aground where the bed is close under the hull, where the pump draws nothing, and
-  comes off backwards.
+  comes off backwards. Its hull is heard running onto the bottom and rubbing on it, `rubs` by the least water
+  under bow, middle and stern: on rock where the ground there is bare rock, else on sand.
+- **Water plants give way** (`grass_tracks.gd` `run_over`, `driven_press.gdshaderinc` `driven_reed`, `driven_pad`).
+  Reeds, club-rush and sedge lean away beside the hull and before its bow, lie down under it, and swing back
+  past upright behind it; one to three in ten of their lean stays for 12 to 32 seconds, so a lane shows where it went.
+  Lily pads slip under it, come up again within 4 seconds, and rock on its wake. A car in the shallows
+  bends them too. It shares the [pressed plants'](#drive-mode) map; per point four reads of it within 30 m of
+  the hull and one of the wake, for the beds' plants only. What the hull runs through is heard by
+  `UnderstoryFloor.beds_under`, some ten lattice points ten times a second.
 - **Falling.** Hitting something solid at 6 m/s, or running aground at 9.6 m/s, throws the rider into the
-  water, unharmed. They come up beside it and the player swims them: back to it, where the right button or F climbs
+  water, unharmed: over the bars and clear of the hull, the way it was going or as near to that as there is
+  deep, open water, and backwards over the stern when that is all there is. They come up beside it and the player swims them: back to it, where the right button or F climbs
   aboard, or anywhere else. The same button on open water lets them down into it.
 - **Wake** (`water_wake.gd`, `water_wake_waves.glsl`). The hull's waves are simulated on a grid of half-metre
   cells round the scooter, in the engine's compute shader: long waves outrun short ones, as on deep water, so a V opens

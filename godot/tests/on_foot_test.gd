@@ -28,6 +28,7 @@ class Ground extends Node:
 	func get_surface_below(at: Vector2, from_y: float) -> float:
 		if top.call(at) <= from_y: return top.call(at)
 		return 0.0 if absf(at.x) < bore * 0.5 else NAN
+	func get_water_plant_grid(_area: Rect2) -> Dictionary: return {}
 	func get_camera_water_surface_at(at: Vector2) -> float: return water.call(at)
 	func get_terrain_world_size() -> Vector2: return Vector2(400.0, 400.0)
 	# No map of the lakes.

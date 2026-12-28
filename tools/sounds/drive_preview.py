@@ -24,27 +24,22 @@ t = np.arange(n) / F
 gas = ((t > 1.5) & (t < 7.5) | (t > 8.5) & (t < 11.5)).astype(float)
 brake = (t > 12).astype(float)
 skid = np.clip(np.minimum((t - 9.5) / .3, (11.7 - t) / .3), 0, 1)
-v, gear, shift, rpm, thr, boost = 0., 1, 0., IDLE, 0., 0.
-R, L, V, B, shots = [], [], [], [], []
-was = 0
+v, gear, shift, rpm, thr = 0., 1, 0., IDLE, 0.
+R, L, V, shots = [], [], [], []
 for i in range(n):
     shift = max(shift - 1 / F, 0)
     if gear < 6 and v > TOPS[gear - 1] * (.97 if gas[i] or skid[i] > .5 else .55) and not shift and (gas[i] or skid[i] < .5):
         gear += 1; shift = .17; shots.append(("shift/shift_1", i, 1))
-        if boost > .55: shots.append(("blow_off/blow_off_1", i, boost * .45))
     elif gear > 1 and v < TOPS[gear - 2] * (.78 if gas[i] else .42) and not shift:
         gear -= 1; shift = .17
-    if was and not gas[i] and boost > .4: shots.append(("blow_off/blow_off_1", i, boost))
-    was = gas[i]
     want = v / TOPS[gear - 1] * RED * (1 + .22 * skid[i] * gas[i])
     if gear == 1: want = max(want, IDLE + (RED - IDLE) * .42 * gas[i])
     rpm += (np.clip(want, IDLE, RED) - rpm) * (1 - np.exp(-16 / F))
     thr += np.clip((0 if shift else gas[i]) - thr, -7 / F, 7 / F)
-    boost += np.clip(thr * np.clip((rpm / RED - .3) / .4, 0, 1) - boost, -5 / F, 1.4 / F)
     v = max(v + (0 if shift else 8 * thr * (1.2 - .06 * gear) * (1 - (v / 50) ** 1.5) - 1.1 * (gas[i] == 0) - 18 * brake[i]) / F, 0)
-    R.append(rpm); L.append(thr); V.append(v); B.append(boost)
+    R.append(rpm); L.append(thr); V.append(v)
 up = lambda x: np.interp(np.arange(14 * SR) / SR, t, x)
-R, L, V, B, skid, brake = map(up, (R, L, V, B, skid, brake))
+R, L, V, skid, brake = map(up, (R, L, V, skid, brake))
 mix = np.zeros(14 * SR)
 
 def loop(event, level, rate):
@@ -61,9 +56,8 @@ for kind, share in (("car_on", np.sin(L * np.pi / 2)), ("car_off", np.cos(L * np
 S = lambda a, b, x: np.clip((x - a) / (b - a), 0, 1)
 loop("screech", skid, .86 + .2 * np.clip(V / 30, 0, 1))
 loop("scrub", brake * .8 * S(3, 14, V), .85 + V / 90)
-loop("roll", S(1, 35, V), .75 + V / 60)
+loop("tyres_mid", S(1, 35, V), .8 + V / 100)
 loop("wind", np.clip(V / 50, 0, 1) ** 1.6, .7 + V / 80)
-loop("turbo", B * B, .45 + .65 * R / RED)
 for name, i, g in shots:
     x = load(name.split("/")[0]) * g
     a = i * SR // F; mix[a:a + len(x)] += x[:len(mix) - a]

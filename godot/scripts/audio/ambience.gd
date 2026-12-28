@@ -85,6 +85,7 @@ var _sun_deg := 90.0
 var _raining := 0.0
 var _height := 0.0
 var _birds := 1.0
+var _birds_hushed := 0.0
 var _shore := 0.0
 var _shore_side := 0.0
 var _shore_elapsed := SHORE_INTERVAL_S
@@ -106,6 +107,14 @@ func setup(sound: Node) -> void:
 ## A sound by the listener hides this share of the ambience, 0 to 1. Told every frame it lasts.
 func drown(share: float) -> void:
 	_drown_target = maxf(_drown_target, clampf(share, 0.0, 1.0))
+
+## The share of the ground round the view that is forest, 0 to 1.
+func woods() -> float:
+	return clampf(_sample[0], 0.0, 1.0)
+
+## Whoever drives past the birds loses this share of their song, 0 to 1. Told every frame it lasts.
+func hush_birds(share: float) -> void:
+	_birds_hushed = clampf(share, 0.0, 1.0)
 
 ## Ground cover and nearby building gains, zoom in [0, 1] (0 near, 1 far) and each
 ## layer's current gain in dB, for the console and the playground.
@@ -205,6 +214,8 @@ func _mix(delta: float) -> void:
 	var hum_blend := 1.0 - exp(-delta * 3.0 / HUM_EASE_S)
 	_drowned = lerpf(_drowned, _drown_target, hum_blend)
 	_drown_target = 0.0
+	var birds := _birds * (1.0 - _birds_hushed)
+	_birds_hushed = 0.0
 	for id: String in _players:
 		var index: int = PLACE_SAMPLE.get(id.get_slice(".", 1), -1)
 		var local := index >= 3
@@ -222,7 +233,7 @@ func _mix(delta: float) -> void:
 				cover = cover_level(place, 1.0 - _sample[0] - _sample[1] - _sample[2])
 			elif place == "shore":
 				cover = _shore * (1.0 - cover_level("water", _sample[index]))
-			target = cover * (far if layer == "far" else near) * (_birds if layer == "birds" else 1.0)
+			target = cover * (far if layer == "far" else near) * (birds if layer == "birds" else 1.0)
 		_targets[id] = target
 		var gain := lerpf(_gains.get(id, 0.0), target, hum_blend if local or id.begins_with("ambience.shore.") else blend)
 		_gains[id] = gain

@@ -21,6 +21,11 @@ const PITCHES := Vector2(-1.25, StickLook.MOST_UP)
 const VIEW_DEG := 62.0
 const CAMERA_CLEARANCE_M := 0.35
 const CAMERA_RISE_RATE := 10.0
+# A landing harder than x, m/s, dips the view, y metres a second for each m/s above it; a spring brings it back.
+const DIPS := Vector2(2.0, 0.55)
+const DIP_SPRING := 190.0
+const DIP_DAMPING := 24.0
+const DIP_MOST_M := 0.14
 # How fast a held right stick turns the view in the end, rad/s.
 const LOOK_RATE := Vector2(2.9, 1.8)
 # Left alone this long, the view comes round behind a walker who turns, at most this fast, rad/s.
@@ -40,6 +45,9 @@ var distance := START_DISTANCE_M
 var _look_ease := StickLook.new()
 var _rest_s := 0.0
 var _view_y := 0.0
+# How far a hard landing has the view down now, metres, and how fast that moves.
+var _dip := 0.0
+var _dip_mps := 0.0
 var _view_room := START_DISTANCE_M
 
 
@@ -58,6 +66,8 @@ func begin(where: Vector3, yaw: float, who: int) -> void:
 	_look_ease.reset()
 	_rest_s = 0.0
 	_view_y = body.at.y
+	_dip = 0.0
+	_dip_mps = 0.0
 	_view_room = distance
 	visible = true
 
@@ -108,6 +118,11 @@ func carry(delta: float, turned: float, out: float, look := Vector2.ZERO) -> voi
 	distance = near
 
 
+## What they ride came down at `mps`: a hard landing dips the view for a moment.
+func landed(mps: float) -> void:
+	_dip_mps += maxf(mps - DIPS.x, 0.0) * DIPS.y
+
+
 ## The view alone, while something else moves them.
 func watch(delta: float, look := Vector2.ZERO) -> void:
 	_turn_view(delta, look)
@@ -131,7 +146,9 @@ func _hold_camera(delta: float, way: Vector2) -> void:
 		# Walking towards the camera leaves it be.
 		view_yaw = wrapf(view_yaw + sin(angle_difference(view_yaw, body.heading)) * FOLLOW_RATE * delta, -PI, PI)
 	_view_y = at.y if delta <= 0.0 else lerpf(_view_y, at.y, 1.0 - exp(-CAMERA_RISE_RATE * delta))
-	var pivot := Vector3(at.x, _view_y + EYE_M, at.z)
+	_dip_mps -= (_dip * DIP_SPRING + _dip_mps * DIP_DAMPING) * minf(delta, 0.03)
+	_dip = clampf(_dip + _dip_mps * minf(delta, 0.03), 0.0, DIP_MOST_M)
+	var pivot := Vector3(at.x, _view_y + EYE_M - _dip, at.z)
 	var pitch := view_pitch
 	var back := Vector2(sin(view_yaw), cos(view_yaw))
 	var level := distance * cos(pitch)
@@ -159,7 +176,7 @@ func _hold_camera(delta: float, way: Vector2) -> void:
 func _ground(point: Vector2, from_y: float) -> float:
 	var ground := DriveGround.height(simulation_node, point, from_y)
 	var water: float = simulation_node.get_camera_water_surface_at(point)
-	return maxf(ground, water) if is_finite(water) else ground
+	return maxf(ground, water + body.lifted) if is_finite(water) else ground
 
 
 static func _flat(point: Vector3) -> Vector2:

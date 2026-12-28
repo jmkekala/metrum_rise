@@ -226,26 +226,6 @@ def hit(rng, seconds, tones, crunch, dull, thump):
     return np.tanh(y * 1.3) * ramp
 
 
-def blow_off(rng):
-    n = int(0.72*SR)
-    t = np.arange(n)/SR
-    f = freqs(n)
-    scale = rng.uniform(0.88,1.12)
-    def band(hz,q):
-        x = circle(noise(rng,n),high(f,hz*0.55)*low(f,hz*1.65,3)*peak_at(f,hz*scale,q,5))
-        return x/x.std()
-    y = 0.62*band(3650,1.4)*np.exp(-t/0.115) + 0.52*band(1750,2)*np.exp(-t/0.17)
-    at = rng.uniform(0.054,0.074)
-    for i in range(4):
-        u = np.maximum(t-at,0)
-        env = (1-np.exp(-u/0.006))*np.exp(-u/0.026)
-        hz = scale*(1380-155*i)
-        chirp = np.sin(2*np.pi*hz*(u+0.012*(1-np.exp(-u/0.022))))
-        y += 2.65*0.79**i*env*(band(hz,4)+0.58*chirp)
-        at += scale*(0.078+0.017*i)
-    return y*np.minimum(1,t/0.016)*np.minimum(1,(0.72-t)/0.06)
-
-
 def gust(rng, seconds, start_hz, end_hz, width, flutter):
     """Air let out: a band of noise falling from `start_hz` to `end_hz`."""
     n = int(seconds * SR)
@@ -274,21 +254,10 @@ def main():
         write(out, f"truck_off/{rpm}", engine(rpm, 0.0, 6, True), {**loop, "volume_db": -12.0}, rms=0.2)
     write(out, "scrub", bed(6, 9, lambda f: peak_at(f, 380, 1.3, 4) * high(f, 130) * low(f, 1100, 2), 0.13, 14),
           {**loop, "volume_db": -14.0}, rms=0.2)
-    write(out, "roll", bed(8, 13, lambda f: peak_at(f, 150, 1, 1.65) * high(f, 55) * low(f, 405, 3), 0.025, 2),
-          {**loop, "volume_db": -18.0}, rms=0.2)
     write(out, "wind", bed(9, 17, lambda f: high(f, 76) * low(f, 360, 4), 0),
           {**loop, "volume_db": -14.0}, rms=0.2)
     write(out, "scrape", bed(10, 4, lambda f: peak_at(f, 870, 5, 5) * peak_at(f, 1630, 7, 4) * high(f, 250) * low(f, 3000, 2), 0.5, 18),
           {**loop, "volume_db": -12.0}, rms=0.2)
-    n = 11 * SR
-    t = np.arange(n) / SR
-    rng_air = np.random.default_rng(11)
-    phase = 2*np.pi*1450*t + 1.7*slow(rng_air,n,12)
-    whistle = np.sin(phase)*(0.85+0.15*slow(rng_air,n,6))
-    f = freqs(n)
-    air = circle(noise(rng_air,n), high(f,860)*low(f,2450,3)
-                 *peak_at(f,1450,3,2)*peak_at(f,2700,2,1.7))
-    write(out, "turbo", 0.22*whistle + air/air.std(), {**loop, "volume_db": -32.0}, rms=0.2)
     once = {"pitch_semitones": 0.8, "max_voices": 2}
     for v in range(1, 5):
         rng = np.random.default_rng(100 + v)
@@ -299,8 +268,6 @@ def main():
             hit(rng, *old)
         write(out, "shift", hit(rng, 0.16, [(190, .5, .025), (720, .15, .012)], 0.02, 1500, 0.5),
               {**once, "volume_db": -15.0}, peak=0.7, name=f"shift_{v}")
-        write(out, "blow_off", blow_off(rng),
-              {**once, "volume_db": -14.0, "cooldown_ms": 250}, peak=0.7, name=f"blow_off_{v}")
 
 
 if __name__ == "__main__":

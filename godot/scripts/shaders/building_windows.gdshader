@@ -63,6 +63,7 @@ varying flat float draw_fade;
 #include "res://scripts/shaders/terrain_brush.gdshaderinc"
 #include "res://scripts/shaders/vegetation_brush.gdshaderinc"
 #include "res://scripts/shaders/vegetation_wind.gdshaderinc"
+#include "res://scripts/shaders/driven_press.gdshaderinc"
 // An upright floor plant's height in its model's metres, set per draw (understory_floor.gd
 // _finish): above 0 it bends in the wind as the grass does (floor_wind_bend); rocks, mats and
 // the floating lilies keep 0 and hold still.
@@ -146,10 +147,25 @@ void vertex() {
 		float scale = length(MODEL_MATRIX[1].xyz);
 		vec3 bend = floor_wind_bend(MODEL_MATRIX[3].xyz, VERTEX.y * scale, floor_sway_height_m * scale,
 			distance(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz), VIEWPORT_SIZE);
+		if (floor_open_sky) {
+			// Reeds and their like give way to whoever is driven through them.
+			float still;
+			vec3 pushed = driven_reed((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, VERTEX.y * scale,
+				floor_sway_height_m * scale, still);
+			bend = bend * still + pushed;
+		}
 		VERTEX += transpose(mat3(MODEL_MATRIX)) * bend / (scale * scale);
-	} else if (floor_open_sky && rotor_wind.w > 0.0) {
+	} else if (floor_open_sky) {
 		// The floating lilies.
-		VERTEX += inverse(mat3(MODEL_MATRIX)) * rotor_wind_float((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
+		vec3 pad = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		vec3 moved = vec3(0.0);
+		if (rotor_wind.w > 0.0) {
+			moved = rotor_wind_float(pad);
+		}
+		if (driven_reach.y > 0.0 || water_wake_bounds.z > 0.0) {
+			moved += driven_pad(pad, MODEL_MATRIX[3].xz);
+		}
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * moved;
 	}
 	// The floor stands on the ground as terrain strokes leave it (`TERRAIN-105`): a sheet left at
 	// its built height hangs over lowered ground and hides the plants that went down with it. Water

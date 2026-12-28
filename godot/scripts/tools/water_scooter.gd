@@ -59,12 +59,27 @@ const FLOAT_DAMPING := 9.0
 const GRAVITY := 9.81
 const TURN_SPRING := 45.0
 const TURN_DAMPING := 9.0
+# At full speed the water is this much harder under the hull, and gives this much less way.
+const HARDER := Vector2(2.1, 1.5)
+# Coming down out of the air the hull is stopped this much harder for a moment, and loses this share of its way
+# for each m/s, at most the second.
+const SLAM := 2.6
+const SLAM_S := 0.16
+const SLAM_COSTS := Vector2(0.018, 0.09)
+# The hull bites quicker into a bend at speed.
+const BITES := 1.45
 const CLEAR_M := 0.14
+# How far the short chop shakes the hull at full speed, metres a metre of it, and how far it nods.
+const CHOP_LIFT := 0.55
+const CHOP_NOD := 0.35
 const SPLASH_MPS := 0.9
 # Water it needs, and where it sits on the bottom.
 const DRAFT_M := 0.42
 const AGROUND_M := 0.22
 const AGROUND_HOLD := 5.0
+# Its hull begins to rub on the bottom in this much water.
+const RUBS_M := 0.36
+const KEEL_M := 0.22
 const HALF_M := 1.35
 const RADIUS_M := 0.55
 const MOVE_M := 0.3
@@ -72,9 +87,19 @@ const MOVE_M := 0.3
 const THROWN_MPS := 6.0
 # Falling in: how far they are thrown, how long that and coming up again takes, and how long climbing back on does.
 const FLUNG_M := Vector2(1.6, 4.5)
-const FLUNG_S := 0.7
+const FLUNG_S := 0.8
+# How high they fly over the bars on the way, and the hull's half width and half length with the room a body
+# lying in the water needs beside it.
+const FLUNG_UP_M := 1.15
+const HULL_M := Vector2(0.6, 1.6)
+const BODY_M := 1.15
+# Which ways are tried for water to fall into, as turns from the way they were going.
+const FLUNG_TURNS: Array[float] = [0.0, 0.6, -0.6, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, PI]
+const FLUNG_DEEP_M := 0.8
 const UNDER_S := 0.9
 const CLIMB_S := 0.9
+# How high over the saddle they cross.
+const CLIMB_OVER_M := 0.45
 # The safety cord: where it is clipped by the bars, its coils, and further than this it has come off.
 const CORD_AT := Vector3(0.10, 0.0, -0.05)
 const CORD_TURNS := 11
@@ -87,6 +112,8 @@ const BOARD_M := 1.5
 signal landed(mps: float)
 ## Something solid was hit at this many m/s.
 signal struck(mps: float)
+## Its hull runs onto the bottom at `mps`.
+signal grounded(mps: float)
 ## The rider went into the water.
 signal fell_in(at: Vector3)
 
@@ -109,6 +136,8 @@ var jet := 0.0
 var is_ridden := false
 ## 1 on the plane, 0 lying in the water.
 var planing := 0.0
+## How hard its hull rubs on the bottom, 0 to 1.
+var rubs := 0.0
 
 var _velocity := Vector2.ZERO
 var _yaw := 0.0
@@ -124,7 +153,13 @@ var _bucket_down := 0.0
 var _up := 0.0
 var _wet := 1.0
 # Falling in: seconds since, or below zero on board.
+var _slam_s := 0.0
+# What the short waves do to the hull now: up, and the nose.
+var _chop := Vector2.ZERO
 var _fallen_s := -1.0
+# The way they face as they fall, and how far they turn in the water to face the scooter.
+var _falls_facing := 0.0
+var _turns_back := 0.0
 var _climb_s := -1.0
 var _climb_from := Transform3D.IDENTITY
 var _flung := Vector2.ZERO
@@ -191,6 +226,11 @@ func is_down() -> bool:
 	return _fallen_s >= 0.0 or _climb_s >= 0.0
 
 
+## How fast it moves over the water, whichever way it points, m/s.
+func travels_at() -> float:
+	return _velocity.length()
+
+
 ## Whether the hull is clear of the water.
 func is_airborne() -> bool:
 	return _airborne
@@ -245,6 +285,7 @@ func advance(delta: float, pedal: float, turn: float, leaning := 0.0, handbrake 
 	_push(delta, pedal, handbrake)
 	_go(delta)
 	_ride_water(delta, leaning)
+	_touch_bottom()
 	_draw()
 	var tail := stern()
 	wake.lay(Vector2(at.x, at.z), _ahead(), Vector2(tail.x, tail.z), _velocity.length(), maxf(jet, 0.4 * planing),
@@ -260,26 +301,31 @@ func seat(figure: WalkerFigure) -> void:
 		_sit(figure)
 		return
 	if _climb_s >= 0.0:
-		var climb := smoothstep(0.0, CLIMB_S, _climb_s)
+		# Up beside the hull, across above the saddle, then down onto it.
+		var climb := clampf(_climb_s / CLIMB_S, 0.0, 1.0)
+		var across := smoothstep(0.2, 0.72, climb)
 		_hold(figure, 2)
 		_sit(figure)
-		figure.ease_from_held(climb)
-		var over := _climb_from.interpolate_with(figure.global_transform, climb)
-		over.origin.y += sin(climb * PI) * 0.35
+		figure.ease_from_held(across)
+		var seat_y := figure.global_position.y
+		var over := _climb_from.interpolate_with(figure.global_transform, across)
+		over.origin.y = lerpf(_climb_from.origin.y, seat_y + CLIMB_OVER_M, smoothstep(0.0, 0.4, climb)) \
+			- CLIMB_OVER_M * smoothstep(0.68, 1.0, climb)
 		figure.global_transform = over
 		return
-	var thrown := smoothstep(0.0, FLUNG_S, _fallen_s)
+	var thrown := clampf(_fallen_s / FLUNG_S, 0.0, 1.0)
 	var place := Vector2(at.x, at.z) + _flung * thrown
 	# Under, and up again turned to the scooter.
 	var under := smoothstep(FLUNG_S * 0.8, FLUNG_S + 0.2, _fallen_s) * (1.0 - smoothstep(FLUNG_S + 0.3, FLUNG_S + UNDER_S, _fallen_s))
-	var facing := atan2(_flung.x, _flung.y) + PI * smoothstep(FLUNG_S, FLUNG_S + UNDER_S, _fallen_s)
-	var afloat := Transform3D(Basis(Vector3.UP, facing), Vector3(place.x, _level - WalkerFigure.AFLOAT_M - 0.45 * under, place.y))
+	var facing := _falls_facing + _turns_back * smoothstep(FLUNG_S, FLUNG_S + UNDER_S, _fallen_s)
+	var afloat := Transform3D(Basis(Vector3.UP, facing), Vector3(place.x, _level + water.swell(Vector2(place.x, place.y)) - WalkerFigure.AFLOAT_M - 0.45 * under, place.y))
 	if _fallen_s < FLUNG_S:
 		_hold(figure, 1)
 		figure.tumble(_fallen_s)
 		figure.ease_from_held(smoothstep(0.0, 0.25, _fallen_s))
 		var over := _root.global_transform.interpolate_with(afloat, thrown)
-		over.origin.y += sin(thrown * PI) * 0.6
+		# Up and over first, and down once clear of the hull.
+		over.origin.y = lerpf(_root.global_position.y, afloat.origin.y, thrown * thrown * thrown) + sin(thrown * PI) * FLUNG_UP_M
 		figure.global_transform = over
 		return
 	if _held < 3:
@@ -297,7 +343,8 @@ func has_swimmer() -> bool:
 
 ## Where they swim then, and the way they face.
 func swimmer() -> Vector3:
-	return Vector3(at.x + _flung.x, _level, at.z + _flung.y)
+	var place := Vector2(at.x + _flung.x, at.z + _flung.y)
+	return Vector3(place.x, _level + water.swell(place), place.y)
 
 
 func swimmer_yaw() -> float:
@@ -319,13 +366,38 @@ func throw_off(mps: float, way: Vector2) -> void:
 	_held = 0
 	if _cord != null:
 		_cord.visible = false
-	_flung = way.normalized() * clampf(mps * 0.35, FLUNG_M.x, FLUNG_M.y)
-	# Never onto land: back over the stern then.
-	if _depth(simulation_node, Vector2(at.x, at.z) + _flung) < 0.8:
-		_flung = -_ahead() * FLUNG_M.x
+	_flung = _way_clear(clampf(mps * 0.35, FLUNG_M.x, FLUNG_M.y), way.normalized())
+	var astern := _flung.normalized().dot(_ahead()) < -0.8
+	# Over the stern they fall backwards.
+	_falls_facing = heading + PI if astern else atan2(_flung.x, _flung.y)
+	_turns_back = 0.0 if astern else PI
 	spray.burst(Vector3(at.x + _flung.x, _level, at.z + _flung.y), Vector2.ZERO, 0.8)
 	wake.splash(Vector2(at.x, at.z) + _flung, 0.7)
 	fell_in.emit(at + Vector3(_flung.x, 0.0, _flung.y))
+
+
+# Where the rider lands from the middle of the scooter: `far` along `way`, or as near to that way as the water
+# is deep and open, always clear of the hull; the deepest place when none is.
+func _way_clear(far: float, way: Vector2) -> Vector2:
+	var here := Vector2(at.x, at.z)
+	var best := Vector2.ZERO
+	var deepest := -INF
+	for turn in FLUNG_TURNS:
+		var going := way.rotated(turn)
+		var flung := going * maxf(far if turn == 0.0 else 0.0, hull_reach(going, heading) + BODY_M)
+		var depth := _depth(simulation_node, here + flung)
+		if depth >= FLUNG_DEEP_M and obstacles.hit(here + flung, 0.4, _level).is_empty():
+			return flung
+		if depth > deepest:
+			deepest = depth
+			best = flung
+	return best
+
+
+## How far the hull reaches from its middle along `way` when it points along `yaw`.
+static func hull_reach(way: Vector2, yaw: float) -> float:
+	var ahead := Vector2(-sin(yaw), -cos(yaw))
+	return minf(HULL_M.x / maxf(absf(way.dot(ahead.orthogonal())), 0.001), HULL_M.y / maxf(absf(way.dot(ahead)), 0.001))
 
 
 ## Somebody or something was run into at `mps`.
@@ -404,6 +476,8 @@ func _still() -> void:
 	_bucket_down = 0.0
 	_up = 0.0
 	_wet = 1.0
+	_slam_s = 0.0
+	_chop = Vector2.ZERO
 	_fallen_s = -1.0
 	_climb_s = -1.0
 
@@ -428,7 +502,7 @@ func _push(delta: float, pedal: float, handbrake: bool) -> void:
 	# Going back it steers like a car would.
 	if on < -0.3:
 		wanted = -wanted
-	_yaw = lerpf(_yaw, wanted, 1.0 - exp(-YAW_RATE * delta * _wet))
+	_yaw = lerpf(_yaw, wanted, 1.0 - exp(-YAW_RATE * lerpf(1.0, BITES, fast) * delta * _wet))
 	heading = wrapf(heading + _yaw * delta, -PI, PI)
 	# Only a pump in the water pushes.
 	# Nor one with its intake on the bottom.
@@ -444,7 +518,7 @@ func _push(delta: float, pedal: float, handbrake: bool) -> void:
 			on *= exp(-AGROUND_HOLD * stuck * delta)
 		off *= exp(-AGROUND_HOLD * stuck * delta)
 	var grip := (LOOSE if handbrake else 1.0) * _wet
-	var held := clampf(off * KEEL, -KEEL_MOST, KEEL_MOST) * grip * delta
+	var held := clampf(off * KEEL * lerpf(1.0, BITES, fast), -KEEL_MOST, KEEL_MOST) * grip * delta
 	off -= held
 	on += absf(held) * KEPT * signf(on) * minf(absf(on) / 5.0, 1.0)
 	_velocity = ahead * on + side * off
@@ -512,7 +586,10 @@ func _ride_water(delta: float, leaning: float) -> void:
 	var right := water.wave(here - side * 0.5)
 	var bed := _level - _depth(simulation_node, here)
 	var floats := maxf(_level + (bow + tail + left + right) * 0.25 + RISE_M * planing, bed + 0.12)
-	var pressed := FLOAT_SPRING * (floats - at.y) - FLOAT_DAMPING * _rise
+	var pace := clampf(absf(speed) / TOP_MPS, 0.0, 1.0)
+	_slam_s = maxf(_slam_s - delta, 0.0)
+	var pressed := FLOAT_SPRING * lerpf(1.0, HARDER.x, pace) * (floats - at.y) \
+		- FLOAT_DAMPING * lerpf(1.0, HARDER.y, pace) * (SLAM if _slam_s > 0.0 and _rise < 0.0 else 1.0) * _rise
 	_rise += maxf(pressed, -GRAVITY) * delta
 	at.y += _rise * delta
 	var over := at.y - floats
@@ -521,6 +598,8 @@ func _ride_water(delta: float, leaning: float) -> void:
 	elif _airborne and over < 0.03:
 		_airborne = false
 		if _rise < -SPLASH_MPS:
+			_slam_s = SLAM_S
+			_velocity *= 1.0 - minf(-_rise * SLAM_COSTS.x, SLAM_COSTS.y)
 			landed.emit(-_rise)
 			spray.burst(Vector3(at.x, _level, at.z), _velocity, clampf(-_rise / 4.0, 0.0, 1.0))
 			wake.splash(here, clampf(-_rise / 4.0, 0.0, 1.0))
@@ -531,13 +610,33 @@ func _ride_water(delta: float, leaning: float) -> void:
 	roll += atan2(left - right, 1.0) * lerpf(0.9, 0.35, planing)
 	if _airborne:
 		pitch = _pitch - 0.25 * _rise / GRAVITY - 0.1
-	var weak := 0.25 if _airborne else 1.0
-	_pitch_speed += ((pitch - _pitch) * TURN_SPRING * weak - _pitch_speed * TURN_DAMPING) * delta
-	_roll_speed += ((roll - _roll) * TURN_SPRING * weak - _roll_speed * TURN_DAMPING) * delta
+	var weak := 0.25 if _airborne else lerpf(1.0, HARDER.x, pace)
+	var firm := 1.0 if _airborne else lerpf(1.0, HARDER.y, pace)
+	_pitch_speed += ((pitch - _pitch) * TURN_SPRING * weak - _pitch_speed * TURN_DAMPING * firm) * delta
+	_roll_speed += ((roll - _roll) * TURN_SPRING * weak - _roll_speed * TURN_DAMPING * firm) * delta
 	_pitch = clampf(_pitch + _pitch_speed * delta, -0.5, 0.6)
 	_roll = clampf(_roll + _roll_speed * delta, -0.7, 0.7)
+	var chop := water.chop(here + ahead * HALF_M)
+	var shaken := planing * pace * (0.0 if _airborne else 1.0)
+	_chop = _chop.lerp(Vector2(chop * CHOP_LIFT, chop * CHOP_NOD) * shaken, 1.0 - exp(-30.0 * delta))
 	_up = lerpf(_up, clampf(planing * 0.35 + absf(_rise) * 0.25 + (0.5 if _airborne else 0.0), 0.0, 1.0),
 		1.0 - exp(-5.0 * delta))
+
+
+# The bow, the middle or the stern on the bed, whichever lies shallowest.
+func _touch_bottom() -> void:
+	var here := Vector2(at.x, at.z)
+	var ahead := _ahead() * HALF_M * 0.8
+	var least := minf(_depth(simulation_node, here), minf(_depth(simulation_node, here + ahead), _depth(simulation_node, here - ahead)))
+	var was := rubs
+	rubs = 0.0 if _airborne else 1.0 - smoothstep(AGROUND_M, RUBS_M, least)
+	if was < 0.1 and rubs >= 0.1 and _velocity.length() > 1.0:
+		grounded.emit(_velocity.length())
+
+
+## Under this nothing stands up through its hull, a height in the world.
+func keel_y() -> float:
+	return at.y - KEEL_M
 
 
 func _level_at(place: Vector2) -> float:
@@ -553,8 +652,8 @@ static func _depth(simulation: Node, place: Vector2) -> float:
 
 func _draw() -> void:
 	# The model faces +Z.
-	_root.transform = Transform3D(Basis(Vector3.UP, heading + PI) * Basis(Vector3.RIGHT, -_pitch)
-		* Basis(Vector3.BACK, _roll), at + Vector3.DOWN * lerpf(SITS_M.x, SITS_M.y, planing))
+	_root.transform = Transform3D(Basis(Vector3.UP, heading + PI) * Basis(Vector3.RIGHT, -_pitch - _chop.y)
+		* Basis(Vector3.BACK, _roll), at + Vector3.UP * (_chop.x - lerpf(SITS_M.x, SITS_M.y, planing)))
 	if _steer == null:
 		return
 	_steer.transform = _steer_rest * Transform3D(Basis(Vector3.UP, _turn * deg_to_rad(25.0)), Vector3.ZERO)

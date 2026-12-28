@@ -82,6 +82,8 @@ var arm := 0.0
 var person := 0
 ## The share of swimming in the poses, and of that how far they lie forward.
 var afloat := 0.0
+## How far a storm's swell lifts the water where they are, metres.
+var lifted := 0.0
 var lying := 0.0
 var stroke := 0.0
 
@@ -295,7 +297,7 @@ func _ground(point: Vector2, from_y: float) -> float:
 func _floor(point: Vector2, from_y: float) -> float:
 	var ground := _ground(point, from_y)
 	var water: float = simulation_node.get_camera_water_surface_at(point)
-	return maxf(ground, minf(water - FLOAT_M, from_y + DriveGround.STEP_UP_M)) if is_finite(water) else ground
+	return maxf(ground, minf(water + lifted - FLOAT_M, from_y + DriveGround.STEP_UP_M)) if is_finite(water) else ground
 
 
 # How much of them the water carries at this depth.
