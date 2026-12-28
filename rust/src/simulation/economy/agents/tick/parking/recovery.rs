@@ -4,7 +4,9 @@
 
 use super::*;
 use crate::simulation::core::handles::Handle;
-use crate::simulation::economy::agents::tick::lane_nav::{lane_origin_node, lane_terminal_node};
+use crate::simulation::economy::agents::tick::lane_nav::{
+    car_route_start, is_connector, lane_origin_node, road_lane_ahead,
+};
 use crate::simulation::economy::agents::tick::movement::retry_after_s;
 use crate::simulation::economy::agents::tick::planning::{
     BuiltNetworkReplan, ReplanFailure, plan_network_replan, quote_parking_leg_from_lane,
@@ -282,7 +284,7 @@ impl AgentSystem {
                 return;
             };
             if !parking.reserve(trip.vehicle, candidate.place) {
-                self.queue_parking_retry(i, 30);
+                self.retry_clear_of_junction(i, network, graph);
                 return;
             }
             if trip.phase == ParkingTripPhase::PullIn {
@@ -299,7 +301,7 @@ impl AgentSystem {
             parking.trip_entrance(trip, false, allocator, network, graph)
         };
         let Some(destination) = destination else {
-            self.queue_parking_retry(i, 30);
+            self.retry_clear_of_junction(i, network, graph);
             return;
         };
         if trip.phase == ParkingTripPhase::WalkToCar
@@ -367,14 +369,15 @@ impl AgentSystem {
             self.apply_parking_leg(i, plan, &origin);
             self.agents.pos_x[i] = position.0;
             self.agents.pos_y[i] = position.1;
-        } else if self.stands_at_a_node_on_its_drive(i, trip) {
-            let start = (self.agents.current_node[i], self.agents.current_edge[i]);
+        } else if self.is_in_a_junction_on_its_drive(i, trip, network)
+            && let Some(start) = self.drive_start(i, trip, network, graph)
+        {
             let planned =
                 self.plan_drive_from(i, start, target, destination, allocator, network, graph);
             if planned.is_err() && trip.drop_off {
                 // A drop-off cut off from its stop waits and plans again (`PARK-34`): it has no
                 // bay to park in nearby and no home to turn to.
-                self.queue_parking_retry(i, 30);
+                self.retry_clear_of_junction(i, network, graph);
                 return;
             }
             if let Err(failure) = planned
@@ -440,7 +443,7 @@ impl AgentSystem {
                 graph,
                 &self.pathfind_count,
             ) else {
-                if trip.phase != ParkingTripPhase::Drive || mode != MODE_CAR || trip.drop_off {
+                if trip.phase != ParkingTripPhase::Drive || mode != MODE_CAR {
                     self.queue_parking_retry(i, 30);
                     return;
                 }
@@ -493,7 +496,7 @@ impl AgentSystem {
 
     // `PARK-59`: car `i`'s booked bay is gone and no bay of where it goes is free. A car standing
     // in the road does not wait there for one: on its drive the driver gives the trip up by the
-    // cut-off rule (`drive_cut_off`), from its lane's end or the node it stands at; one caught on
+    // cut-off rule (`drive_cut_off`), from its road's end or the node it stands at; one caught on
     // its way across a lane into or out of a bay (`PARK-32`) leaves the road where it stands. A car
     // off the road, on its way between its lane and a bay, waits there and asks again every 30
     // game minutes. O(1) plus the cut-off's queries.
@@ -509,19 +512,7 @@ impl AgentSystem {
         let trip = self.agents.parking_trip[i];
         let cause = FailureCause::NoFreeBay { building: target };
         if trip.phase == ParkingTripPhase::Drive {
-            let a = &self.agents;
-            let start = if self.stands_at_a_node_on_its_drive(i, trip) {
-                Some((a.current_node[i], a.current_edge[i]))
-            } else {
-                let lane = if a.access_flags[i] & ACCESS_LANE_ATTACH_PENDING != 0 {
-                    a.planned_attach_lane_id[i] as usize
-                } else {
-                    a.current_lane_id[i]
-                };
-                lane_terminal_node(lane, network, graph)
-                    .map(|node| (node, network.lane_system.lanes[lane].edge_id))
-            };
-            if let Some(start) = start {
+            if let Some(start) = self.drive_start(i, trip, network, graph) {
                 if self.drive_cut_off(
                     i, target, start, cause, parking, allocator, network, graph,
                 ) {
@@ -608,10 +599,62 @@ impl AgentSystem {
             && a.current_node[i] != u32::MAX
     }
 
+    // Whether car `i` on its drive is in a junction with no road lane of its own to plan from: at
+    // its node, or on a connector (`TRAFFIC-57`). O(1).
+    fn is_in_a_junction_on_its_drive(
+        &self,
+        i: usize,
+        trip: ParkingTrip,
+        network: &TransitNetwork,
+    ) -> bool {
+        self.stands_at_a_node_on_its_drive(i, trip)
+            || (trip.phase == ParkingTripPhase::Drive
+                && is_connector(self.agents.current_lane_id[i], network))
+    }
+
+    // Where car `i` on its drive plans from, as the replan gate chooses it (`replan_start`): the
+    // node it stands at, else the end of its road lane, of the lane it is held for, or of the road
+    // its junction connector leads onto (`car_route_start`). `None` with no lane and no node. O(1).
+    fn drive_start(
+        &self,
+        i: usize,
+        trip: ParkingTrip,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) -> Option<(u32, usize)> {
+        let a = &self.agents;
+        let here = (a.current_node[i], a.current_edge[i]);
+        if self.stands_at_a_node_on_its_drive(i, trip) {
+            return Some(here);
+        }
+        let lane = if a.access_flags[i] & ACCESS_LANE_ATTACH_PENDING != 0 {
+            a.planned_attach_lane_id[i] as usize
+        } else {
+            a.current_lane_id[i]
+        };
+        car_route_start(lane, network, graph)
+            .or_else(|| (is_connector(lane, network) && here.0 != u32::MAX).then_some(here))
+    }
+
+    // Car `i`'s leg cannot be planned now: it asks again in 30 game minutes. On its drive in a
+    // junction it does not stand there meanwhile (`TRAFFIC-57`): it drives to the end of the road
+    // ahead, as a cut-off car does (`wait_at_lane_end`), under the same mark, a backoff step, which
+    // keeps the replan gates off it (`waits_out_cut_off`) and which a load keeps. O(1) on a
+    // connector, O(roads at the node × lanes) at a node.
+    fn retry_clear_of_junction(&mut self, i: usize, network: &TransitNetwork, graph: &RegionGraph) {
+        if self.is_in_a_junction_on_its_drive(i, self.agents.parking_trip[i], network) {
+            self.wait_at_lane_end(i, network, graph);
+            let step = &mut self.agents.network_replan_failures[i];
+            *step = (*step).max(1);
+        }
+        self.queue_parking_retry(i, 30);
+    }
+
     // Plans car `i`'s drive from `start` (a node and the road it came in by) to its bay, as the
     // movement pass's replan gate plans a car there (`replan_start`), and installs the route as
     // that gate does. From the node a car stands at (`TRAFFIC-31`) the movement pass then enters
-    // the route's first road lane; from a road lane's end node the car drives on along its lane.
+    // the route's first road lane; from a road lane's end node the car drives on along its lane,
+    // or over its connector and along that lane (`TRAFFIC-57`).
     // The car keeps its place and stands, speed 0, until it moves. O(Q), one route query; the
     // planner's rejection, with nothing changed, when no route reaches the bay.
     #[allow(clippy::too_many_arguments)]
@@ -662,8 +705,8 @@ impl AgentSystem {
 
     // Car `i` on its drive found no route to its bay from where it stands on road lane `lane`:
     // it plans again from the lane's end node, as the replan gate plans a car on a lane, and with
-    // no route from there either the cut-off rule decides (`drive_cut_off`). Returns whether the
-    // car has a route. O(Q) plus the cut-off's queries.
+    // no route from there either the cut-off rule decides (`drive_cut_off`), or a drop-off waits
+    // for its retry. Returns whether the car has a route. O(Q) plus the cut-off's queries.
     #[allow(clippy::too_many_arguments)]
     fn drive_on_from_lane_end(
         &mut self,
@@ -676,13 +719,17 @@ impl AgentSystem {
         network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> bool {
-        let Some(node) = lane_terminal_node(lane, network, graph) else {
+        let Some(start) = car_route_start(lane, network, graph) else {
             self.queue_parking_retry(i, 30);
             return false;
         };
-        let start = (node, network.lane_system.lanes[lane].edge_id);
         match self.plan_drive_from(i, start, target, destination, allocator, network, graph) {
             Ok(()) => true,
+            // A drop-off has no bay nearby and no home to turn to (`PARK-34`).
+            Err(_) if self.agents.parking_trip[i].drop_off => {
+                self.queue_parking_retry(i, 30);
+                false
+            }
             Err(failure) => self.drive_cut_off(
                 i,
                 target,
@@ -971,8 +1018,9 @@ impl AgentSystem {
     }
 
     // (c) of `drive_cut_off`: car `i` drops its route and drives to the end of a road lane, where
-    // it stands for its retry: the lane it is on or held for, or, at a node, the road lane out of
-    // it whose start is nearest the car (ties by lane id), which it enters as a held car enters
+    // it stands for its retry: the lane it is on or held for, the one its junction connector leads
+    // onto (`TRAFFIC-57`), or, at a node, the road lane out of it whose start is nearest the car
+    // (ties by lane id), which it enters as a held car enters
     // its attach lane (`hold_for_lane_attach`), so it leaves the junction without being moved.
     // The lane's end freezes it (`car_trip_taken`); one already there, or at a node with no road
     // out, is frozen now. Returns the lane, `usize::MAX` for none. O(roads at the node × lanes).
@@ -992,7 +1040,9 @@ impl AgentSystem {
         a.access_flags[i] &= ACCESS_LANE_ATTACH_PENDING;
         a.speed[i] = 0.0;
         let current = a.current_lane_id[i];
-        let (lane, there) = if let Some(value) = network.lane_system.lanes.get(current) {
+        let (lane, there) = if is_connector(current, network) {
+            (road_lane_ahead(current, network).unwrap_or(usize::MAX), false)
+        } else if let Some(value) = network.lane_system.lanes.get(current) {
             (current, a.lane_distance[i] >= value.length)
         } else if a.access_flags[i] & ACCESS_LANE_ATTACH_PENDING != 0 {
             (a.planned_attach_lane_id[i] as usize, false)

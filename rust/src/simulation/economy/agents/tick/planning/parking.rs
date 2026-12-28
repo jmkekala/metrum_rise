@@ -204,7 +204,8 @@ impl ParkingLegQuote {
 }
 
 /// Quotes recovery from the actual road/foot-lane position. O(Q), four endpoint pairs;
-/// no relocation and no allocation. Connector recovery waits for the existing road-lane exit.
+/// no relocation and no allocation. A car on a junction connector is planned from the end of the
+/// road that connector leads onto instead (`car_route_start`, `TRAFFIC-57`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn quote_parking_leg_from_lane(
     mode: u8,

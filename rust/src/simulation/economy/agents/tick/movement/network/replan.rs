@@ -9,7 +9,7 @@ use super::super::super::super::{
 };
 use super::super::super::access::planned_detach_is_legal;
 use super::super::super::lane_nav::{
-    lane_hosts_turn_preparation, lane_terminal_node, road_lane_ahead,
+    car_route_start, lane_hosts_turn_preparation, lane_terminal_node, road_lane_ahead,
 };
 use super::super::super::planning::{
     BuiltNetworkReplan, BuiltTripPlan, plan_border_arrival, plan_border_network_replan,
@@ -568,19 +568,15 @@ unsafe fn replan_start(
         let current_lane_id = *s_lane_id.get(i);
         let current_node = *s_cur_n.get(i);
         let current_edge = *s_cur_e.get(i);
-        // A car on a connector has one way out, so its route starts past the road that connector
-        // leads onto. From the junction itself a route can leave by any road (`TRAFFIC-30`).
-        let road_lane = if *slices.tmode.get(i) == MODE_CAR {
-            road_lane_ahead(current_lane_id, transit_network)
+        // A walker on a connector plans from its node.
+        let start = if *slices.tmode.get(i) == MODE_CAR {
+            car_route_start(current_lane_id, transit_network, graph)
         } else {
-            Some(current_lane_id)
+            lane_terminal_node(current_lane_id, transit_network, graph).map(|node| {
+                (node, transit_network.lane_system.lanes[current_lane_id].edge_id)
+            })
         };
-        if let Some(lane) = road_lane
-            && let Some(start_node) = lane_terminal_node(lane, transit_network, graph)
-        {
-            return Some((start_node, transit_network.lane_system.lanes[lane].edge_id));
-        }
-        (current_node != u32::MAX).then_some((current_node, current_edge))
+        start.or_else(|| (current_node != u32::MAX).then_some((current_node, current_edge)))
     }
 }
 
