@@ -133,7 +133,8 @@ static func _parse(path: String, model: Model) -> Error:
 	model.document = FBXDocument.new() if type == "fbx" else GLTFDocument.new()
 	model.state = FBXState.new() if type == "fbx" else GLTFState.new()
 	var bytes := _with_texels(path, model.files) if type != "fbx" else PackedByteArray()
-	var error := model.document.append_from_buffer(bytes, path.get_base_dir(), model.state) if not model.files.is_empty() \
+	# The slash: the importer takes the folder of what it is given, for the .bin beside a text glTF.
+	var error := model.document.append_from_buffer(bytes, path.get_base_dir() + "/", model.state) if not model.files.is_empty() \
 		else model.document.append_from_file(path, model.state)
 	if error == OK:
 		_prepare_own_pictures(model)
