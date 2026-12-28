@@ -399,8 +399,13 @@ func check_schemes(frame: Dictionary) -> void:
 				continue
 			expect(painted.get_shader_parameter("texture_emission") != null, "an overridden albedo retains the authored emission")
 			expect(is_equal_approx(painted.get_shader_parameter("window_strength"), 2.25), "asset brightness reaches every LOD and colour scheme")
-			lods.PackTextures.read_texture(painted.get_shader_parameter("texture_albedo"))
-			var color: Color = painted.get_shader_parameter("texture_albedo").get_image().get_pixel(0, 0)
+			var albedo: Texture2D = painted.get_shader_parameter("texture_albedo")
+			expect(lods.PackTextures.read_texture(albedo), "tier %d scheme %d must read its albedo's file" % [lod, scheme])
+			# The dummy renderer keeps the picture a texture was made with, here the stand-in: headless the
+			# reader's own picture of the bound file is looked at.
+			var picture: Image = albedo.get_image() if DisplayServer.get_name() != "headless" \
+				else lods.PackTextures.prepared(Image.load_from_file(albedo.path), albedo.role)
+			var color := picture.get_pixel(0, 0)
 			expect(color.is_equal_approx(expected[scheme]),
 				"tier %d scheme %d must bind its own albedo, got %s" % [lod, scheme, color])
 	# The drawn groups must come from that same cache rather than a second construction.
