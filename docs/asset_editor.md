@@ -954,7 +954,7 @@ The steps before a door are part of the building's model, and the game's ground 
 them. The main entrance's anchor states them:
 
 ```toml
-steps = [[0, 0.68], [0.82, 0.68], [1.98, 0]]   # [metres from the door, metres above the ground]
+steps = [[0, 0.68], [0.85, 0.68], [1.97, 0]]   # [metres from the door, metres above the ground]
 ```
 
 It is the height of the walked surface by the straight distance from the door: the first point at
@@ -969,7 +969,7 @@ Nobody types the value. **Every export measures it** (`authoring/door_steps.rs`,
 from the parts and the door as they stand and replaces what the file held, so a moved door or part
 is never left with an old one: the editor's Validate & export, the model draft, which publishes
 through it, and every `metrum-asset` edit. `metrum-asset door-steps` shows it, and with `--write`
-writes it into one asset or a whole pack. The rule:
+writes it into one asset or a whole pack, touching only the files whose steps change. The rule:
 
 - The surface is read every 2 cm to 6 m from the door, along the way the game's walkers take: the
   generated plot's for a building that has one, else its paved way, else straight to the street. It

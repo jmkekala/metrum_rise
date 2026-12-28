@@ -19,17 +19,18 @@ pub(super) struct Door {
     took_ms: f64,
 }
 
-/// Measures the building `asset` and, with `write`, writes its export where that changes a line.
+/// Measures the building `asset` and, with `write`, writes its export where the steps in the
+/// file are not those found.
 pub(super) fn of_asset(asset: &Asset, write: bool) -> Result<Door, String> {
     let started = std::time::Instant::now();
     let (text, found) = asset.export()?;
     let took_ms = started.elapsed().as_secs_f64() * 1000.0;
-    let other = |text: &str| -> Vec<String> {
-        text.lines().filter(|line| !line.starts_with("steps = ")).map(str::to_owned).collect()
+    let split = |text: &str| -> (Vec<String>, Vec<String>) {
+        text.lines().map(str::to_owned).partition(|line| line.starts_with("steps = "))
     };
-    let (before, after) = (other(&asset.text), other(&text));
+    let ((old_steps, before), (new_steps, after)) = (split(&asset.text), split(&text));
     let same = before.iter().zip(&after).filter(|(a, b)| a == b).count();
-    let written = write && text != asset.text;
+    let written = write && old_steps != new_steps;
     if written {
         asset.write()?;
     }
