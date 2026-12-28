@@ -2967,6 +2967,18 @@ The pictures of both builds differ by 0.1 to 0.5 of 255 on average.
 A flat colour for the mirror's ground gained nothing, nor did the rock slabs, the map's border or the forest
 floor when hidden. The road view has little room left; its time is spread over ground, water and plants.
 
+### Near trees cast their middle model (2026-12-28, `RENDER-141`)
+
+A near tree is 3,500 to 4,000 triangles and was drawn whole into the shadow maps. Each patch close enough for
+the near model now holds a second batch of the same trees with the middle model (620 to 1,080 triangles) that
+only casts, and the drawn batch casts nothing. The second batch is given back when the camera leaves, and before
+anything else when a new patch finds no free slot; a patch that gets none casts with its drawn trees as before.
+`O(near patches)`, on the change only.
+
+At one spot of the ridge road with forest on both sides (M2 Pro, 3456x2168 at render scale 0.5), shadow triangles
+fell from 5.25 to 1.60 million, and the frame from 34.6 to 33.2 ms in clear weather and 35.7 to 34.4 ms in a
+storm. Tree shadows still take 4.0 ms there, so most of their cost is not the triangles. The pictures look alike.
+
 ### A moving frame's waste (2026-12-27, `RENDER-135`)
 
 After the vegetation, water and weather merge a frame of the stream benchmark's 1 s turn (half a circle of

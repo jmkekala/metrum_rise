@@ -307,7 +307,9 @@ fn a_scripted_sequence_draws_one_version_and_its_command_digest_is_pinned() {
 // `VEG-61` re-pinned it: a patch's impostors begin nearer, for its small trees.
 // The dead trees (`VEG-63`) took the broadleaf buckets to 21 and the rocks to 12 with the stumps
 // and fallen trunks, so the later meshes register later (it was `0x27961db512a462d7`).
-const GOLDEN_DIGEST: u64 = 0x09c3bb4b2852f2bb;
+// `RENDER-141` re-pinned it: the near canopy casts through stand-ins, which the last patches ask back
+// when the slots run out (it was `0x09c3bb4b2852f2bb`).
+const GOLDEN_DIGEST: u64 = 0x10bf41066e7de5a0;
 
 #[test]
 fn installs_take_class_then_distance_then_key_order_within_the_budget() {
@@ -668,9 +670,34 @@ fn the_camera_moves_the_near_level_and_the_branched_shadow() {
         patch
             .batches
             .iter()
-            .filter(|batch| batch.lod == LOD_NEAR && batch.species < BUSH)
+            .filter(|batch| batch.is_canopy())
             .map(|batch| batch.slot)
             .collect()
+    };
+    // The canopy's stand-ins: the drawn batches' rows on the reduced level.
+    let check_casters = |layer: &VegetationLayer, backend: &Recorder, casts: bool| {
+        let patch = layer.installed([0, 0, 4]).unwrap();
+        let casters: Vec<SlotId> = (patch.batches.iter())
+            .filter(|batch| batch.stand_in && batch.species < BUSH)
+            .map(|batch| batch.slot)
+            .collect();
+        let drawn = near_canopy(layer);
+        assert_eq!(casters.len(), if casts { drawn.len() } else { 0 });
+        for (caster, drawn) in casters.iter().zip(&drawn) {
+            let (caster, drawn) = (layer.pool.slot(*caster), layer.pool.slot(*drawn));
+            assert_eq!(caster.kind().mesh % NEAR_LEVELS, u32::from(DETAIL_REDUCED));
+            assert_eq!(caster.kind().mesh / NEAR_LEVELS, drawn.kind().mesh / NEAR_LEVELS);
+            assert_eq!(
+                backend.multimeshes[&caster.multimesh].rows,
+                backend.multimeshes[&drawn.multimesh].rows
+            );
+            let shown = &backend.instances[&caster.instance(Role::Main).unwrap()];
+            assert_eq!((shown.shadow, shown.visible), (Shadow::ShadowsOnly, true));
+        }
+        for slot in drawn {
+            let main = layer.pool.slot(slot).instance(Role::Main).unwrap();
+            assert_eq!(backend.instances[&main].shadow, Shadow::Off);
+        }
     };
     let patch = layer.installed([0, 0, 4]).unwrap();
     assert!(patch.near_canopy && patch.has_caster);
@@ -696,24 +723,27 @@ fn the_camera_moves_the_near_level_and_the_branched_shadow() {
     frame(&mut layer, &mut backend, &clock, &nowhere);
     let patch = layer.installed([0, 0, 4]).unwrap();
     assert_eq!((patch.detail, patch.branched), (DETAIL_BLEND, true));
-    for slot in near_canopy(&layer) {
-        let main = layer.pool.slot(slot).instance(Role::Main).unwrap();
-        assert_eq!(backend.instances[&main].shadow, Shadow::On);
-    }
+    check_casters(&layer, &backend, true);
     // The toggle silences the branched canopy and the casters, which hide.
     layer.set_cast_shadows(&mut backend, false);
     assert!(
         backend
             .instances
             .values()
-            .all(|instance| instance.shadow == Shadow::Off)
+            .all(|instance| instance.shadow == Shadow::Off || !instance.visible)
     );
     check_one_version(&layer, &backend);
+    check_casters(&layer, &backend, false);
     layer.set_cast_shadows(&mut backend, true);
-    for slot in near_canopy(&layer) {
-        let main = layer.pool.slot(slot).instance(Role::Main).unwrap();
-        assert_eq!(backend.instances[&main].shadow, Shadow::On);
-    }
+    check_casters(&layer, &backend, true);
+    // Leaving gives them back.
+    let live = layer.pool.live();
+    layer.set_camera(Some(far));
+    frame(&mut layer, &mut backend, &clock, &nowhere);
+    check_casters(&layer, &backend, false);
+    assert_eq!(layer.pool.live() + near_canopy(&layer).len(), live);
+    layer.set_camera(Some(trees.center()));
+    frame(&mut layer, &mut backend, &clock, &nowhere);
     // A still camera visits nothing.
     assert_eq!(layer.refresh(&mut backend), 0);
 }
@@ -728,7 +758,7 @@ fn a_patch_draws_what_its_product_names() {
     layer.deliver(delivery([2, 1, 4], 7, product));
     frame(&mut layer, &mut backend, &clock, &nowhere);
     let patch = layer.installed([2, 1, 4]).unwrap();
-    let mut batches = patch.batches.iter();
+    let mut batches = patch.batches.iter().filter(|batch| !batch.stand_in);
     for batch in &expected.batches {
         if batch.proxy {
             continue;
