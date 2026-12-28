@@ -796,9 +796,9 @@ impl SimCore {
         // Lane geometry owns network height. Both off-lane modes use the same current
         // road/pad/CDT ownership query in ingress and egress, including cut-away terrain.
         if self.agents.transit_mode[i] != MODE_CAR {
-            let world_y = pedestrian_lane_surface_y.unwrap_or_else(|| {
-                self.get_world_surface_height_internal(Vector2::new(world_x, world_z))
-            }) + AGENT_SURFACE_CLEARANCE_M;
+            let world_y = pedestrian_lane_surface_y
+                .unwrap_or_else(|| self.walker_ground_y(i, Vector2::new(world_x, world_z)))
+                + AGENT_SURFACE_CLEARANCE_M;
             if view
                 .eye
                 .is_some_and(|eye| eye.excludes(world_x, Some(world_y), world_z, false))
@@ -1323,9 +1323,9 @@ impl SimCore {
             if self.agents.transit_mode[i] != MODE_CAR {
                 let seed = self.agents.schedule_seed[i];
                 let walk_cycle = (self.agents.walk_phase[i] + walker_step_beat(seed)).fract();
-                let world_y = pedestrian_lane_surface_y.unwrap_or_else(|| {
-                    self.get_world_surface_height_internal(Vector2::new(world_x, world_z))
-                }) + AGENT_SURFACE_CLEARANCE_M;
+                let world_y = pedestrian_lane_surface_y
+                    .unwrap_or_else(|| self.walker_ground_y(i, Vector2::new(world_x, world_z)))
+                    + AGENT_SURFACE_CLEARANCE_M;
                 if eye.is_some_and(|eye| eye.excludes(world_x, Some(world_y), world_z, false)) {
                     continue;
                 }

@@ -577,6 +577,7 @@ fn required_support_footprint_keeps_driveway_clear_of_road_boundary() {
                 route_out: Vec::new(),
                 stand: None,
                 street: None,
+                steps: Vec::new(),
             },
             Anchor {
                 anchor_type: AnchorType::Driveway,
@@ -591,6 +592,7 @@ fn required_support_footprint_keeps_driveway_clear_of_road_boundary() {
                 route_out: Vec::new(),
                 stand: None,
                 street: None,
+                steps: Vec::new(),
             },
         ],
         site_surfaces: Vec::new(),

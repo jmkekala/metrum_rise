@@ -88,6 +88,7 @@ impl PlotLayout {
             route_out: Vec::new(),
             stand: None,
             street: None,
+            steps: Vec::new(),
         });
         for k in 0..self.places() {
             let [a0, b0, a1, _] = self.place(k);
@@ -104,6 +105,7 @@ impl PlotLayout {
                 route_out: Vec::new(),
                 stand: None,
                 street: None,
+                steps: Vec::new(),
             });
         }
         let mut rects = Vec::new();

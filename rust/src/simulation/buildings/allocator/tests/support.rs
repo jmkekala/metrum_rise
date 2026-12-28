@@ -144,6 +144,7 @@ pub(super) fn register_test_asset_with_family_level(
             route_out: Vec::new(),
             stand: None,
             street: None,
+            steps: Vec::new(),
         }],
         site_surfaces: vec![],
         building: Some(BuildingData {
@@ -219,6 +220,7 @@ pub(super) fn register_test_power_service_asset(
             route_out: Vec::new(),
             stand: None,
             street: None,
+            steps: Vec::new(),
         }],
         site_surfaces: vec![],
         building: Some(BuildingData {

@@ -263,6 +263,7 @@ fn register_building_fixture(
                 route_out: Vec::new(),
                 stand: None,
                 street: None,
+                steps: Vec::new(),
             }],
             site_surfaces: vec![],
             building: Some(building),

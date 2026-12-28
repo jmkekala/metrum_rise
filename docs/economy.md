@@ -1633,9 +1633,9 @@ line in front of the church and are served one family after another.
   the simulation all of them are in the church. The church of the Kuopio pack has 23 places
   (18.2 m), its stone church 18 (13.7 m); the last one of each stands on the edge of the sidewalk,
   where the kerb point lies.
-  - They stand on the ground the game knows. The steps before a door are part of the building's
-    model, so the two or three first in line stand in them up to the shins, as every walker does
-    who comes to such a door.
+  - They stand on the ground, and before a door with steps on the steps, whose height the asset
+    states ([steps before a door](asset_editor.md#steps-before-a-door-render-141), `RENDER-141`), as
+    every walker does who comes to such a door.
   - After a serving the line walks up one place in 8 slots (half a second at 1x, 1.6 m/s), or in the
     serving interval when that is shorter. It is read off the clock and the line's last turn, so a
     paused game stands still in mid step. Whoever leaves the line unserved is not walked up for:

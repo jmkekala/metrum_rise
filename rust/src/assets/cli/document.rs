@@ -3,12 +3,13 @@
 //! An asset folder opened as the editor opens it (`load_manifest`): the document's `params`
 //! from the manifest (`manifest_document`), with the pack's name and author, its LOD source
 //! paths and colour sources, and the parts' imported bounds read from their models; written back
-//! through the editor's export (`validated_tomls`), so the file is the one Validate & export
+//! through the editor's export (`measured_tomls`), so the file is the one Validate & export
 //! would write.
 
+use crate::assets::authoring::door_steps::{DoorSteps, measured_tomls};
 use crate::assets::authoring::{colours, glb_bounds};
 use crate::assets::{AssetManifest, PackManifest};
-use crate::nodes::sim::asset_export::{ExportParams, manifest_document, validated_tomls};
+use crate::nodes::sim::asset_export::{ExportParams, manifest_document};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -104,16 +105,27 @@ impl Asset {
 
     /// The manifest text the editor's export writes for the document: its colour texture names
     /// made canonical (refused if that would rename a texture, which only publication copies),
-    /// then `validated_tomls`.
+    /// then `measured_tomls`.
+    ///
+    /// The steps before the main entrance are measured from the models as they stand
+    /// (`door_steps`), as the editor's export does.
     pub(super) fn export_text(&self) -> Result<String, String> {
+        Ok(self.export()?.0)
+    }
+
+    /// The export and what its measuring found before the main entrance.
+    pub(super) fn export(&self) -> Result<(String, DoorSteps), String> {
         let mut state = self.state.clone();
         colours::canonical_names(&mut state)?;
         if state["params"]["appearance"] != self.state["params"]["appearance"] {
             return Err("Its colour textures would be renamed: publish it from the editor".into());
         }
-        let params: ExportParams =
+        let mut params: ExportParams =
             serde_json::from_value(state["params"].clone()).map_err(|e| e.to_string())?;
-        validated_tomls(&params).map(|(asset, _)| asset)
+        let models: Vec<PathBuf> = (params.mesh_parts.iter())
+            .map(|part| part.lods.first().map(|lod| self.dir.join(&lod.file)).unwrap_or_default())
+            .collect();
+        measured_tomls(&mut params, &models).map(|((asset, _), found)| (asset, found))
     }
 
     /// Writes the export over `asset.toml` (through a temporary file in the same folder).

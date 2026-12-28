@@ -418,7 +418,7 @@ impl SimCore {
         ride: Option<Ride>,
         snapshot: &mut RenderSnapshot,
     ) {
-        let y = self.get_world_surface_height_internal(at) + AGENT_SURFACE_CLEARANCE_M;
+        let y = self.walker_ground_y(i, at) + AGENT_SURFACE_CLEARANCE_M;
         if view.cut_point(at.x, Some(y), at.y, false).is_some() {
             return;
         }

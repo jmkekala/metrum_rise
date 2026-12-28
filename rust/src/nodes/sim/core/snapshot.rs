@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 mod agents;
 mod clear_poles;
+mod door_steps;
 mod frame_queries;
 mod gyms;
 mod wait_lines;

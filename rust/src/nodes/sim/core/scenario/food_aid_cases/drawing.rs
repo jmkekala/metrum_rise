@@ -29,8 +29,12 @@ fn paved_yard() -> AssetManifest {
 
 // A town of two such churches, every family without food or money, run to `minute`.
 fn town_at(minute: u16) -> GrowthScenario {
+    town_with(paved_yard(), minute)
+}
+
+fn town_with(yard: AssetManifest, minute: u16) -> GrowthScenario {
     let mut land = GrowthScenario::starter_town();
-    register_yard(&mut land.core, paved_yard());
+    register_yard(&mut land.core, yard);
     let mut town = with_yards(land, CHURCHYARD);
     town.run_days(10);
     for household in &mut town.core.households.households {
@@ -278,4 +282,64 @@ fn nobody_jumps_on_the_way_to_the_line_in_it_or_from_it() {
     // Twice a walker's fastest pace over a frame: some have a longer way to draw.
     assert!(furthest.0 < 0.2, "{furthest:?} in a frame");
     assert!(closest > 0.5, "{closest} m between two who stand");
+}
+
+// The churchyard with steps before its door (`RENDER-141`): 0.6 m high for a metre, then a flight
+// to the ground 2.4 m out.
+const STEPS: [[f32; 2]; 3] = [[0.0, 0.6], [1.0, 0.6], [2.4, 0.0]];
+
+// How high somebody drawn `far` metres from the door stands above the ground.
+fn step_m(far: f32) -> f32 {
+    if far < 1.0 { 0.6 } else { (0.6 * (2.4 - far) / 1.4).max(0.0) }
+}
+
+// Two towns, one's churches with steps before the door. The people in line and those walking to
+// and from the church stand on the steps by their distance from the door, on the ground past them;
+// everybody else stands as in the town without, and the city and its save are the same.
+#[test]
+fn people_at_a_door_with_steps_stand_on_them_and_the_city_is_the_same() {
+    let mut stepped = paved_yard();
+    let main = stepped.anchors.iter_mut().find(|a| a.name == "main").unwrap();
+    main.steps = STEPS.to_vec();
+    let mut plain = town_at(9 * 60 + 40);
+    let mut town = town_with(stepped, 9 * 60 + 40);
+    let doors: Vec<_> = lines(&town.core)
+        .into_iter()
+        .map(|(church, _)| town.core.allocator.entrances[church].door_pos)
+        .collect();
+    let (mut on_landing, mut on_flight, mut walking, mut past) = (0, 0, 0, 0);
+    while town.core.time.minute_of_day < 10 * 60 + 10 {
+        town.core.step_frame(FRAME_DT_S);
+        plain.core.step_frame(FRAME_DT_S);
+        let drawn = walkers(&town.core.build_snapshot());
+        let flat = walkers(&plain.core.build_snapshot());
+        assert_eq!(drawn.len(), flat.len());
+        for (d, f) in drawn.iter().zip(&flat) {
+            assert_eq!((ground(d.at), d.faces, d.look), (ground(f.at), f.faces, f.look));
+            let far = doors.iter().map(|door| door.distance_to(ground(d.at))).fold(f32::INFINITY, f32::min);
+            let up = d.at.y - f.at.y;
+            assert!((up - step_m(far)).abs() < 1e-3, "{up} m up, {far} m from the door");
+            on_landing += usize::from(far < 1.0);
+            on_flight += usize::from((1.0..2.4).contains(&far));
+            walking += usize::from(far < 2.4 && d.stands == 0.0);
+            past += usize::from((2.4..6.0).contains(&far));
+        }
+    }
+    eprintln!("STEPS_DRAWN landing={on_landing} flight={on_flight} walking={walking} past={past}");
+    assert!(on_landing > 0 && on_flight > 0 && walking > 0 && past > 0);
+    // The inspector's marker of the first in line stands where it is drawn.
+    let (church, line) = lines(&town.core).into_iter().max_by_key(|(_, line)| line.len()).unwrap();
+    assert!(!line.is_empty());
+    let first = shoppers(&town.core, church)[0];
+    let marker = [&town.core, &plain.core].map(|core| agent_position(core, first).y);
+    assert!((marker[0] - marker[1] - 0.6).abs() < 1e-3, "{marker:?}");
+
+    let saved = |town: &mut GrowthScenario, tag: &str| {
+        let path = std::env::temp_dir().join(format!("metrum-steps-{tag}-{}.sqlite", std::process::id()));
+        town.core.save_game_internal(path.to_str().unwrap(), None).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        bytes
+    };
+    assert!(saved(&mut town, "with") == saved(&mut plain, "without"), "the saves differ");
 }

@@ -9,6 +9,7 @@
 mod appearance;
 pub(crate) mod building;
 mod character;
+pub(crate) mod door_steps;
 mod doors;
 pub(crate) mod line;
 pub(crate) mod geometry;

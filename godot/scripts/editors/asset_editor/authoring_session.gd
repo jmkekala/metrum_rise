@@ -646,6 +646,7 @@ func publish(move_original: bool = false) -> void:
 		_show_result(_editor._view.export_result, "Export failed: " + error, false)
 		message("Export failed: " + error)
 		return
+	var note := AssetAuthoringFiles.door_steps_note(JSON.stringify(state))
 	var origin: Dictionary = state.get("origin", {})
 	var asset_directory := output.path_join("assets").path_join(str(params["asset_id"]))
 	state["colour_sources"] = JSON.parse_string(AssetAuthoringPolicy.colour_sources_json(JSON.stringify(params), asset_directory)).get("sources", {})
@@ -663,8 +664,8 @@ func publish(move_original: bool = false) -> void:
 	_editor._refresh_asset_browser()
 	_editor._view.status.text = "Runtime asset exported. No unsaved changes."
 	_editor._log("Runtime asset exported: " + str(params["asset_id"]))
-	_show_result(_editor._view.export_result, "Exported to %s:%s at %s." % [
-		params["pack_id"], params["asset_id"], Time.get_time_string_from_system()], true)
+	_show_result(_editor._view.export_result, ("Exported to %s:%s at %s. %s" % [
+		params["pack_id"], params["asset_id"], Time.get_time_string_from_system(), note]).strip_edges(), true)
 
 # A button's outcome line. Publishing re-renders the document before export reports, so the
 # line survives until the next edit clears it.

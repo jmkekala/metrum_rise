@@ -166,7 +166,7 @@ pub(crate) fn agent_position(core: &SimCore, idx: usize) -> Vector3 {
     } else {
         Vector2::new(agents.pos_x[idx], agents.pos_y[idx])
     };
-    on_ground(core, ground, 0.0)
+    Vector3::new(ground.x, core.walker_ground_y(idx, ground), ground.y)
 }
 
 /// The inspected agent's route as a line list, with its length and how it ends.
