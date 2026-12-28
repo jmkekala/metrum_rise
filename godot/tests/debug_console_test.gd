@@ -104,7 +104,8 @@ func _check_slow_frame() -> void:
 	PerfDebug._frame_boundary()
 	PerfDebug._frame_boundary()
 	var lines := _messages_since(start, "perf")
-	_expect(lines.size() == 1 and lines[0].ends_with("ms city last=car.join"), "one slow frame names its last step")
+	_expect(lines.size() == 1 and lines[0].contains(" ms city last=car.join scripts=") and " heaviest=" in lines[0],
+		"one slow frame names its last step and where its time went: %s" % [lines])
 	MetrumDebug.set_enabled("perf", enabled)
 
 
