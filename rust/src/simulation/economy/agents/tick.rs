@@ -16,6 +16,7 @@ mod gridlock;
 mod lane_buckets;
 mod lane_nav;
 mod movement;
+pub(crate) use movement::WALK_PHASE_CYCLES_PER_METER;
 mod movement_pass;
 mod planning;
 mod parking;

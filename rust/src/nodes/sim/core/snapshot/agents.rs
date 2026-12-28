@@ -45,7 +45,7 @@ use std::collections::HashMap;
 
 use rayon::prelude::*;
 
-use super::wait_lines::{LineInView, NearLine};
+use super::wait_lines::{LineInView, NearLine, StreetLines};
 use super::{
     AGENT_SURFACE_CLEARANCE_M, COMBINATION_GATE_HOP_OFFSET_M, COMBINATION_GATE_LANE_OFFSET_M,
     RenderSnapshot, access_phase_direction, default_model_basis, lane_car_gate_pose, model_basis, off_lane_car_drawn, pedestrian_lane_surface_height,
@@ -110,6 +110,17 @@ impl PosedAgent {
         row
     }
 
+    // Where a walker stands on the ground.
+    pub(super) fn ground(&self) -> Vector2 {
+        Vector2::new(self.transform[3], self.transform[11])
+    }
+
+    // The same walker at `at` on the ground.
+    pub(super) fn moved_to(mut self, at: Vector2) -> Self {
+        (self.transform[3], self.transform[11]) = (at.x, at.y);
+        self
+    }
+
     // Draws a walker posed outside the agents' chunks after those of its bucket.
     pub(super) fn push_walker(&self, snapshot: &mut RenderSnapshot) {
         debug_assert!(!self.car);
@@ -144,6 +155,8 @@ pub(crate) struct AgentPoseScratch {
     // The waiting lines in view and the agents walking to them or past them (`ECON-62`).
     lines: Vec<LineInView>,
     near_lines: Vec<NearLine>,
+    // What those lines have on the street.
+    pub(super) street: StreetLines,
     // Of the last snapshot: the lines in view, and the people `push_waiting` looked at.
     #[cfg(test)]
     line_work: (usize, usize),
@@ -549,8 +562,8 @@ impl SimCore {
         self.gyms.refresh(&self.allocator);
         let mut scratch = std::mem::take(&mut self.snapshot_agent_scratch);
         let core = &*self;
-        core.lines_in_view(view, &mut scratch.lines);
-        let lines = scratch.lines.as_slice();
+        core.lines_in_view(view, &mut scratch.lines, &mut scratch.street);
+        let (lines, street) = (scratch.lines.as_slice(), &scratch.street);
         let agent_count = core.agents.len();
         let chunks = agent_count.div_ceil(POSE_CHUNK_AGENTS);
         scratch.chunks.resize_with(chunks, PoseChunk::default);
@@ -565,7 +578,12 @@ impl SimCore {
                 near_lines.clear();
                 *far = [0; 2];
                 let start = chunk * POSE_CHUNK_AGENTS;
+                let mut on_street = street.walkers_from(start).peekable();
                 for i in start..(start + POSE_CHUNK_AGENTS).min(agent_count) {
+                    if let Some(walker) = on_street.next_if(|walker| walker.agent as usize == i) {
+                        near_lines.push(core.near_line_on_street(walker, lines));
+                        continue;
+                    }
                     if let Some(near) = core.near_line(i, lines) {
                         near_lines.push(near);
                         continue;
@@ -598,7 +616,13 @@ impl SimCore {
             let near = scratch.chunks.iter().flat_map(|chunk| &chunk.near_lines);
             scratch.near_lines.extend(near);
         }
-        let _seen = self.push_waiting(view, &scratch.lines, &mut scratch.near_lines, snapshot);
+        let _seen = core.push_waiting(
+            view,
+            &scratch.lines,
+            &mut scratch.near_lines,
+            &mut scratch.street,
+            snapshot,
+        );
         #[cfg(test)]
         {
             scratch.line_work = (scratch.lines.len(), _seen);
@@ -939,6 +963,12 @@ impl SimCore {
                     self.ground_bucket(*key, buffer, &flags[key], &ids[key], bucket, camera)
                 })
         });
+    }
+
+    /// What the snapshots so far have kept of the lines on the street.
+    #[cfg(test)]
+    pub(crate) fn street_lines(&self) -> &StreetLines {
+        &self.snapshot_agent_scratch.street
     }
 
     /// The waiting lines the last snapshot had in view, and the people it looked at for them.
