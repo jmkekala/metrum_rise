@@ -129,6 +129,10 @@ world.drive.body_scrape_soft
 world.drive.body_spring_firm
 world.drive.body_spring_soft
 world.drive.body_stones
+world.drive.hull_slap
+world.drive.jet_engine
+world.drive.jet_water
+world.drive.water_plunge
 world.drive.hull_ground
 world.drive.hull_scrape_rock
 world.drive.hull_scrape_sand

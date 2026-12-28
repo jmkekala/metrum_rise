@@ -235,6 +235,9 @@ Drive mode ([`vehicles.md`](vehicles.md#drive-mode)) has its own sounds under `w
   crest is `body_scrape_soft` on soil and `body_scrape_hard` on paving and rock, by how deep and how
   fast. Off the asphalt `body_rattle` runs quietly with the pace, and stones tick under the floor on
   gravel (`body_stones`). A level road is silent. Constant work per step.
+- **The water scooter.** `jet_engine` follows the throttle and races while the pump is out of the water;
+  `jet_water` is the water along the hull, by the pace, and still in the air. `hull_slap` is the hull
+  coming down, by how fast it falls, and `water_plunge` somebody falling in.
 - **The water scooter's hull on plants and the bottom.** `reeds_brush` runs with the share of the hull that stands in
   reeds, club-rush or sedge and the pace, `reeds_enter` is running into a stand, and `lily_brush` a pad going under
   every 2 m of them. Running aground is `hull_ground`, by the pace, and the slide after it `hull_scrape_sand`, or
