@@ -703,6 +703,7 @@ func _sync_environment() -> void:
 		_environment.ssil_enabled = false
 		_environment.ssr_enabled = false
 		_environment.glow_enabled = false
+		_environment.volumetric_fog_enabled = false
 		_environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 		_environment.tonemap_exposure = 1.0
 		_environment.tonemap_white = 1.0

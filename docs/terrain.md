@@ -26882,6 +26882,12 @@ Weather, clouds and the night sky (`RENDER-16`, `RENDER-17`, `RENDER-20`, `RENDE
     22.02 ms`, storm lake `13.59 -> 13.59 ms`; fair town `21.68 -> 21.74 ms` and fair lake
     `13.28 -> 13.29 ms` unchanged. With the gust noise hashed per vertex the storm town had cost
     `0.8 ms`.
+- **Haze in a low sun** (`RENDER-143`, 2026-12-28). Between sunrise or sunset and 14 degrees of sun a thin haze lights up
+  where the sun reaches between the trees and stays dark in their shadows: Godot's volumetric fog with only the
+  sun in it (`_apply_sun_haze`), whole from 2 to 6 degrees. It takes no part of the sky's blue (`sky_affect` 0.15), fades
+  under a deck, in rain and for a camera 30 to 120 m over the ground, and is off otherwise, when it
+  costs nothing. The mirror leaves it out. 0.3-0.4 ms on an M2 Pro. Rays drawn from the picture around the sun were tried
+  and left out: they showed only as streaks in the sky.
 - **Lake mist** (`RENDER-19`). On 40% of mornings in expectation, the weather seed
   and day select lake mist independently of the automatic schedule (`RENDER-92`).
   An O(1) hash needs no extra save state. The high cloud vector carries strength

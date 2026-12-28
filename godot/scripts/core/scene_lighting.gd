@@ -120,6 +120,12 @@ const SHADOW_BLUR := 1.0
 # at noon, took 3-5 ms. An even blur of this many texels looks much the same there (RENDER-121).
 const LOW_SUN_DEG := 12.0
 const LOW_SUN_SHADOW_BLUR := 4.0
+# The haze in a low sun: the sun's height at which it is whole, begins to thin and is gone, the camera's
+# height over the ground at which it thins and is gone, its density, and how strongly the sun lights it.
+const HAZE_DEG := Vector3(2.0, 6.0, 14.0)
+const HAZE_HEIGHT_M := Vector2(30.0, 120.0)
+const HAZE_DENSITY := 0.0006
+const HAZE_SUN := 3.0
 # Moonlight fainter than this, and the last of the sun (RENDER-121), casts no shadow, and brighter moonlight casts one without the
 # variable penumbra. In a road cut under the midsummer night's moon (energy 0.027 of a full 0.26)
 # the shadows cost 10.3 ms of a 34.6 ms frame and dropping them moved 0.13 % of the pixels by more
@@ -409,6 +415,7 @@ func _apply_day_cycle() -> void:
 	_apply_environment_palette(_day_sample)
 	_apply_shader_globals(_day_sample)
 	_apply_weather_globals(_day_sample, air, clouds, deck, wind)
+	_apply_sun_haze(_day_sample, (1.0 - deck) * (1.0 - air.x))
 	_apply_sky_palette(_day_sample, clouds.z, air.x, deck)
 
 # A continuous roof screens distant air independently of the light on the ground.
@@ -542,6 +549,23 @@ func _apply_environment_palette(sample: DayCycleConfig.Sample) -> void:
 	var spill := 1.0 - smoothstep(WINDOW_SPILL_DEG.x, WINDOW_SPILL_DEG.y, sample.sun_elevation_deg)
 	_distance_fade_environment.ssil_enabled = ssil_allowed and window_spill and spill > 0.0
 	_distance_fade_environment.ssil_intensity = spill
+
+# Thin haze that the low sun lights between the trees (RENDER-143): none by day, at night, under a deck,
+# in rain or for a camera high over the ground. The engine draws nothing for it while it is off.
+func _apply_sun_haze(sample: DayCycleConfig.Sample, clear: float) -> void:
+	if _distance_fade_environment == null:
+		return
+	var height := sample.sun_elevation_deg
+	var share := clear * smoothstep(0.0, HAZE_DEG.x, height) * (1.0 - smoothstep(HAZE_DEG.y, HAZE_DEG.z, height))
+	if sample.is_moonlit:
+		share = 0.0
+	var camera := get_viewport().get_camera_3d() if share > 0.0 else null
+	if camera != null and _simulation != null and _simulation.has_method("get_world_surface_height"):
+		var at := camera.global_position
+		share *= 1.0 - smoothstep(HAZE_HEIGHT_M.x, HAZE_HEIGHT_M.y,
+			at.y - _simulation.get_world_surface_height(Vector2(at.x, at.z)))
+	_distance_fade_environment.volumetric_fog_enabled = share > 0.01
+	_distance_fade_environment.volumetric_fog_density = HAZE_DENSITY * share
 
 func _apply_shader_globals(sample: DayCycleConfig.Sample) -> void:
 	current_sun_elevation_deg = sample.sun_elevation_deg
@@ -835,6 +859,12 @@ func _configure_environment(scene_root: Node) -> void:
 	environment.fog_light_energy = 1.0
 	environment.fog_aerial_perspective = 0.0
 	environment.fog_sky_affect = 0.0
+	environment.volumetric_fog_albedo = Color.WHITE
+	environment.volumetric_fog_anisotropy = 0.75
+	environment.volumetric_fog_length = 140.0
+	environment.volumetric_fog_detail_spread = 1.6
+	environment.volumetric_fog_ambient_inject = 0.0
+	environment.volumetric_fog_sky_affect = 0.15
 	_distance_fade_environment = environment
 	get_window().output_max_linear_value_changed.connect(_apply_hdr)
 	_request_hdr.call_deferred()
@@ -947,6 +977,7 @@ func _configure_sun(scene_root: Node) -> void:
 	if sun == null:
 		return
 	_sun = sun
+	_sun.light_volumetric_fog_energy = HAZE_SUN
 	# The sky shader places its own sun and moon disks so their brightness can differ from the
 	# key light's energy. Letting the engine draw a third disk from this light would double it.
 	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
