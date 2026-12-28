@@ -33,7 +33,8 @@ use std::sync::atomic::AtomicU32;
 const BUILDING_REPLAN_DELAY_S: f32 = 30.0;
 const NETWORK_REPLAN_DELAY_S: f32 = 5.0;
 // A cycle of the crowd's figures covers 1.5 m (tools/people/crowd.py `STRIDE`).
-const WALK_PHASE_CYCLES_PER_METER: f32 = 1.0 / 1.5;
+/// Walk cycles a metre of a walker of the mean size.
+pub(crate) const WALK_PHASE_CYCLES_PER_METER: f32 = 1.0 / 1.5;
 // The cap keeps fast-forwarded legs from flailing: cycles a tick of a walker of the model's size,
 // over its drawn size for others, so a child's quicker steps keep their rate. At 1x a 60 Hz tick
 // moves the fastest walker (AGENT_WALK_SPEED_MS at the top pace, 4.72 m/s) 0.079 m, 0.052

@@ -10,7 +10,7 @@ fn bent() -> LineWay {
 }
 
 fn line(way: LineWay, waiting: usize, behind: f32) -> LineInView {
-    LineInView { building: 0, way, waiting, behind }
+    LineInView { building: 0, way, street: None, waiting, behind }
 }
 
 #[test]

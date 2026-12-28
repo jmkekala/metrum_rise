@@ -187,6 +187,19 @@ pub(crate) fn kerb_blockers(
     graph: &RegionGraph,
     lot_bays: &[(u32, Bay)],
 ) -> Vec<KerbBlocker> {
+    let entries = lot_bays.iter().map(|(_, bay)| (bay.path[0], bay.width));
+    openings(allocator, index, graph, entries, true)
+}
+
+// The stretches of [`kerb_blockers`], from the street end and the width of each lot bay; the one
+// at the main entrance of a building without driveways only for `entrance`.
+fn openings(
+    allocator: &BuildingAllocator,
+    index: usize,
+    graph: &RegionGraph,
+    lot_bays: impl Iterator<Item = ([f32; 2], f32)>,
+    entrance: bool,
+) -> Vec<KerbBlocker> {
     let Some(building) = allocator.buildings.get(index) else {
         return Vec::new();
     };
@@ -218,14 +231,12 @@ pub(crate) fn kerb_blockers(
         .filter(|a| a.anchor_type == AnchorType::Driveway)
         .filter_map(|a| blocker(at(a), 0.5 * a.width_m.unwrap_or(DRIVEWAY_WIDTH_M)))
         .collect();
-    if out.is_empty() {
+    if entrance && out.is_empty() {
         out.extend(main_entrance_anchor(anchors).and_then(|a| {
             blocker(at(a), 0.5 * DRIVEWAY_WIDTH_M)
         }));
     }
-    out.extend(lot_bays.iter().filter_map(|(_, bay)| {
-        blocker(Vector2::new(bay.path[0][0], bay.path[0][1]), 0.5 * bay.width)
-    }));
+    out.extend(lot_bays.filter_map(|([x, z], width)| blocker(Vector2::new(x, z), 0.5 * width)));
     out
 }
 
@@ -264,6 +275,23 @@ impl super::ParkingSystem {
         if !blockers.is_empty() {
             self.kerb_blockers.insert(building, blockers);
         }
+    }
+
+    /// Where vehicles cross the sidewalk before building `index`: its driveways and the lot bays
+    /// it offers that are entered from the street. O(anchors + bays), for a rare edit.
+    pub(crate) fn driveway_mouths(
+        &self,
+        allocator: &BuildingAllocator,
+        index: usize,
+        graph: &RegionGraph,
+    ) -> Vec<KerbBlocker> {
+        let building = allocator.building_handles.handle(index).to_bits();
+        let bays = (self.building_sources.get(&building).into_iter().flatten())
+            .filter(|source| matches!(source, super::PlaceSource::Building { .. }))
+            .flat_map(|source| self.sources.get(source).into_iter().flatten())
+            .filter_map(|&place| self.place_handles.resolve(place))
+            .map(|place| (self.places.path[place][0], self.places.width[place]));
+        openings(allocator, index, graph, bays, false)
     }
 
     /// Every blocker on one edge, in building-handle order. O(blockers on the edge).

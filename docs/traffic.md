@@ -433,7 +433,8 @@ rule holds for both vehicles. Code: `agents/cycling.rs`.
   The walks to and from a car are walked. Who gives up a trip on the way goes home as it set out, and
   someone who shops rides too, bag or no bag.
 - **Who.** By their seed 22 % of the residents have an e-scooter as adults and nothing before or after; of
-  the others two adults in three, half of the children and a third of the elders have a bicycle.
+  the others two adults in three, half of the children and a third of the elders have a bicycle. A
+  student at a university, in the child group until 22, counts as an adult here (`rider_group`).
 - **Speed.** 1.5 times the walking speed on a plain sidewalk (6 m/s) and 2 times on a cycling half
   (8 m/s), each resident within 4.5 % of it; walking pace over crossings, round junction corners and
   between the lane and a door. On a plain sidewalk they pass the walkers by the walkers' own rules

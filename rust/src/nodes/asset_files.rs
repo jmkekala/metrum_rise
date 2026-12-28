@@ -9,7 +9,8 @@ use crate::assets::authoring::{colours, files};
 use crate::assets::bundled::{self, Action, Operation};
 use crate::assets::pack::{PackSettings, bump_version, compare_versions};
 use crate::assets::vegetation_pack::{self, VegetationPack};
-use crate::nodes::sim::asset_export::{ExportParams, validated_tomls};
+use crate::assets::authoring::door_steps::measured_tomls;
+use crate::nodes::sim::asset_export::ExportParams;
 use godot::builtin::vdict;
 use godot::classes::{Image, Json, ProjectSettings};
 use godot::prelude::*;
@@ -517,6 +518,19 @@ impl AssetAuthoringFiles {
             .into()
     }
 
+    /// The note an export of `document` leaves on the steps before its main entrance
+    /// (`RENDER-149`): why they were not measured or cannot be walked, empty when there is nothing
+    /// to say. Measures as the export does.
+    #[func]
+    pub fn door_steps_note(document: GString) -> GString {
+        serde_json::from_str(&document.to_string())
+            .ok()
+            .and_then(|state| steps_note(&state))
+            .unwrap_or_default()
+            .as_str()
+            .into()
+    }
+
     /// Draft a building from a `metrum_models` facts sidecar (`TOOLS-33`): derive the editor
     /// document, publish it through `publish_document`'s path unless the asset exists (then
     /// report stale geometry instead), write the ledger and run the acceptance check. Native
@@ -652,17 +666,17 @@ fn write_thumbnail(preview: &Path, output: &Path) -> Result<(), String> {
 
 // The editor's publication: validate the document, plan its complete dependency set and
 // stage-swap `assets/<asset_id>/` in `output`. `decodes` checks colour scheme textures.
-fn publish_state(
+pub(crate) fn publish_state(
     mut state: Value,
     output: &Path,
     decodes: &dyn Fn(&Path) -> bool,
 ) -> Result<(), String> {
     colours::canonical_names(&mut state)?;
-    let params: ExportParams =
+    let mut params: ExportParams =
         serde_json::from_value(state["params"].clone()).map_err(|e| e.to_string())?;
-    let (asset, pack) = validated_tomls(&params)?;
     let sources: Vec<Vec<String>> =
         serde_json::from_value(state["sources"].clone()).map_err(|e| e.to_string())?;
+    let ((asset, pack), _) = measured_tomls(&mut params, &nearest_tiers(&sources))?;
     if sources.len() != params.mesh_parts.len() {
         return Err("Mesh source count does not match the document".into());
     }
@@ -701,6 +715,19 @@ fn publish_state(
     extras.extend(colours::checked_dependencies(&state, decodes)?);
     let plan = files::plan(&models, &extras)?;
     files::publish(output, &params.asset_id, &plan, &asset, &pack)
+}
+
+// The nearest tier's file of each mesh part, what the steps before a door are measured from.
+fn nearest_tiers(sources: &[Vec<String>]) -> Vec<PathBuf> {
+    sources.iter().map(|tiers| tiers.first().map(PathBuf::from).unwrap_or_default()).collect()
+}
+
+// What an export of `state` says of the steps before its main entrance: why they have no value.
+fn steps_note(state: &Value) -> Option<String> {
+    let mut params: ExportParams = serde_json::from_value(state["params"].clone()).ok()?;
+    let sources: Vec<Vec<String>> = serde_json::from_value(state["sources"].clone()).ok()?;
+    let (_, found) = measured_tomls(&mut params, &nearest_tiers(&sources)).ok()?;
+    found.note.map(|note| format!("Note: the steps before the main entrance have no height, so people are drawn in them: {note}."))
 }
 
 fn pack_dictionary(manifest: &PackManifest) -> VarDictionary {

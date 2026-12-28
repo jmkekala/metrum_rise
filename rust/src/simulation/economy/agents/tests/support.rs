@@ -39,6 +39,7 @@ pub(super) fn register_test_asset(
             route_out: Vec::new(),
             stand: None,
             street: None,
+            steps: Vec::new(),
         }],
         site_surfaces: vec![],
         building: Some(BuildingData {

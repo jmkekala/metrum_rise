@@ -2,7 +2,7 @@
 
 //! In-building movement state handling for scheduled trip activation.
 
-use super::super::super::cycling::takes_bicycle;
+use super::super::super::cycling::{rider_group, takes_bicycle};
 use super::super::super::{MODE_CAR, TRANSIT_ACCESS_EGRESS};
 use super::super::super::lifecycle::DEPARTURE_HOLD;
 use super::super::access::local_access_side_label;
@@ -200,7 +200,7 @@ pub(super) unsafe fn handle_in_building(
             *slices.cycling.get_mut(i) = plan.mode != MODE_CAR
                 && takes_bicycle(
                     *s_schedule_seed.get(i),
-                    *s_age_group.get(i),
+                    rider_group(*s_age_group.get(i), *slices.education.get(i)),
                     plan.seconds,
                 );
             *s_path.get_mut(i) = plan.current_path;

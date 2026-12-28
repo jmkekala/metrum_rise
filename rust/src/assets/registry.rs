@@ -52,6 +52,9 @@ pub struct AssetEntry {
     /// (`PARK-40`), asset-local `[x, z]`, the door first and the street end last; `None` where
     /// they keep the straight line. Derived at registration, never saved.
     pub(crate) door_way: Option<Box<[[f32; 2]]>>,
+    /// The main entrance's steps ([`crate::assets::Anchor::steps`]), empty without: what a drawn
+    /// person at the door reads. Copied at registration, never saved.
+    pub(crate) door_steps: Box<[[f32; 2]]>,
     /// The asset's walls (`BUILD-06`), asset-local: the parts' plan boxes and, when a part
     /// declares a passage or a footprint, each vehicle class's walls. `None` without imported
     /// bounds. Derived at registration, never saved; a placed site transforms them.
@@ -335,11 +338,14 @@ impl AssetRegistry {
         let reindex = was.1 || now == Some(true) || was.0 != (now == Some(false));
 
         let Solved { ways, walls } = solved;
+        let door_steps = crate::simulation::buildings::allocator::main_entrance_anchor(&manifest.anchors)
+            .map_or_else(Box::default, |main| main.steps.as_slice().into());
         let mut entry = AssetEntry {
             manifest,
             pack_id: pack_id.to_owned(),
             asset_dir,
             door_way: ways.door,
+            door_steps,
             stop_ways: ways.stops,
             walls,
             plots: None,
@@ -821,6 +827,7 @@ mod tests {
                 route_out: Vec::new(),
                 stand: None,
                 street: None,
+                steps: Vec::new(),
             }],
             site_surfaces: vec![],
             building: Some(BuildingData {

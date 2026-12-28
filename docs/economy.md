@@ -1628,13 +1628,12 @@ line in front of the church and are served one family after another.
   `k` x 0.8 m (`PLACE_SPACING_M`) from the door along the building's own walked way
   (`allocator/walk_ways.rs`; the straight line where it has none) up to its kerb point, facing the
   door: the family's shopper in its own figure and clothes, standing. The way is derived, never
-  saved, and any building with the service has one. Whoever has no place on it is not drawn. For
-  the simulation all of them are in the church. The church of the Kuopio pack has 23 places
-  (18.2 m), its stone church 18 (13.7 m); the last one of each stands on the edge of the sidewalk,
-  where the kerb point lies.
-  - They stand on the ground the game knows. The steps before a door are part of the building's
-    model, so the two or three first in line stand in them up to the shins, as every walker does
-    who comes to such a door.
+  saved, and any building with the service has one. For the simulation all of them are in the
+  church. The church of the Kuopio pack has 23 places (18.2 m), its stone church 18 (13.7 m). A
+  line with more people goes on along the street (below).
+  - They stand on the ground, and before a door with steps on the steps, whose height the asset
+    states ([steps before a door](asset_editor.md#steps-before-a-door-render-149), `RENDER-149`), as
+    every walker does who comes to such a door.
   - After a serving the line walks up one place in 8 slots (half a second at 1x, 1.6 m/s), or in the
     serving interval when that is shorter. It is read off the clock and the line's last turn, so a
     paused game stands still in mid step. Whoever leaves the line unserved is not walked up for:
@@ -1651,6 +1650,33 @@ line in front of the church and are served one family after another.
   - Cost a snapshot: one box test a church somebody waits at or is bound for. With such a way in
     the camera's view, one lookup an agent and `O(way points)` each person drawn on it. No church in
     view, no work; the buffers are reused.
+- **The line along the street** (round AID-5, `core/snapshot/street_way.rs`). A line that does not
+  fit the yard turns onto the sidewalk at the gate and goes on in one file, 0.8 m a person over the
+  turn and the corners too, each facing along the line towards the church.
+  - It stands 0.35 m inside the sidewalk's edge at the lots, on the church's side, and goes towards
+    the road's lower end. Where that way holds fewer than 10 places it goes the other way, always.
+  - It goes round the corners of the block, and past a side road's end or a crossing where the
+    sidewalk goes on without a carriageway. It ends where only a carriageway leads on, at a dead
+    end, where the road has no sidewalk on that side, back at its own gate, or at 420 places, those
+    in the yard included. Whoever has no place on it is not drawn. A gravel road is a street as any
+    other.
+  - The mouths of driveways, the gates of the neighbours (0.75 m to each side) and footpaths stay
+    free, with 0.3 m more: the line goes on behind them.
+  - Who walks the sidewalk along the line passes it at the road's side, 0.65 m beside it, and moves
+    over within 4 m before it and back after it. A sidewalk of 1.5 m has room for one file beside
+    the line, so two who meet there walk through each other.
+  - Who comes along the line stops at its own place. Who comes to the gate from the other side is
+    drawn walking along the line to its place at its own pace, also when the simulated walk to the
+    door is over. How far it got is remembered from frame to frame and not saved: after a load, or
+    when the camera comes, everybody stands at their place.
+  - The way is derived and never saved. It is traced when a line in view first needs it, and kept.
+    After an edit of roads or buildings the parts it was traced from are compared, and only a change
+    of one of them traces it again; an edit elsewhere leaves it.
+  - Cost: a trace or a comparison is `O(lane points + sites along the way)`. A frame costs three
+    compares a line, `O(1)` a person standing on the street, and one compare an agent to tell the
+    walkers of the lanes along the line from the rest. A line that fits its yard costs none of it.
+  - Not handled: the lines of two churches on one street may stand in each other, and right after a
+    road edit in a paused game walkers are drawn without moving over until the game goes on.
 - **In time.** One test (`ChurchService::served_at`) for who goes, who waits and the paced
   departure. The turn comes when the shopper is there by the estimate, the hand-out has begun and
   the families already bound for the church are done, who take one serving interval each from now or

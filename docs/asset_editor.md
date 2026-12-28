@@ -722,6 +722,8 @@ Runtime use in v1:
   nearest `service_door`. The editor keeps it but has no tool for it.
 - A `helipad` anchor, stated in the manifest, says where a helicopter touches down
   ([medical flights](vehicles.md#medical-flights)); the editor keeps it but has no tool for it.
+- `entrance/main` may carry `steps`, the height of the steps before the door, which every export
+  measures from the model ([Steps before a door](#steps-before-a-door-render-149)).
 - `driveway`, `parking`, and `loading_bay` anchors do not create asphalt, concrete, paths, pads, yards, parking markings, loading markings, or other
   visuals by themselves.
 - Building yard polygons are authored explicitly through `[[site_surfaces]]`. Live gameplay treats
@@ -945,6 +947,47 @@ commands (Make main entrance, Put on its wall, the fields, Doors from the model'
 recipe's plot on the five sample parcels of `metrum-asset plot`, drawn on the model, through one
 call made once a document edit. An asset that still carries an authored site is offered "Drop the
 authored site", one undoable edit. A new house, shop or factory opens on the page.
+
+### Steps before a door (`RENDER-149`)
+
+The steps before a door are part of the building's model, and the game's ground does not know
+them. The main entrance's anchor states them:
+
+```toml
+steps = [[0, 0.68], [0.85, 0.68], [1.97, 0]]   # [metres from the door, metres above the ground]
+```
+
+It is the height of the walked surface by the straight distance from the door: the first point at
+the door, straight lines between the points, the ground from the last one on (its height is 0). 2 to
+16 points, at growing distances, 0 to 1 m high; only an entrance may carry them. A door without
+steps, and every pack made before, has none. Only the drawing of people reads it (walkers off the
+lanes near the door they leave, enter or wait at, those who carry something, the people of a waiting
+line, the inspector's marker): the simulation's ground stays flat, and nothing of it is saved. The
+anchor's own `position` stays on the ground.
+
+Nobody types the value. **Every export measures it** (`authoring/door_steps.rs`, `measured_tomls`)
+from the parts and the door as they stand and replaces what the file held, so a moved door or part
+is never left with an old one: the editor's Validate & export, the model draft, which publishes
+through it, and every `metrum-asset` edit. `metrum-asset door-steps` shows it, and with `--write`
+writes it into one asset or a whole pack, touching only the files whose steps change. The rule:
+
+- The surface is read every 2 cm to 6 m from the door, along the way the game's walkers take: the
+  generated plot's for a building that has one, else its paved way, else straight to the street. It
+  is the highest surface of the parts' nearest tiers at most 1 m up, in the middle and 15 cm to
+  either side, the middle one of the three; so a canopy, a wall, a hand rail or a post is no step.
+- A flight is one slope through the middles of its treads, from half a tread inside its first riser
+  to half a tread past its last (one riser: 30 cm). Somebody on it is at most half a step off the
+  treads. A landing longer than 60 cm between two flights stays level.
+- A door point inside a wall, in a hollow behind the steps or on a threshold over 25 cm takes the
+  height just before it, at most 60 cm out.
+- A surface under 5 cm is the ground. A rise of more than 25 cm at once is not walkable, and a
+  surface that does not come down within 6 m is no flight: no value, and the export's outcome line
+  and the command say why. So it is with a model that cannot be read; the export itself never fails
+  for the steps. A ramp has no risers and gets no value.
+- Only the main entrance is measured. The game's walkers use no other door: a dwelling's own
+  entrance and a service door only shape the generated plot's paths.
+
+A game made before `RENDER-149` refuses an asset with the key, as it does any key it does not know.
 
 ### Asset command-line tool (`TOOLS-52`)
 

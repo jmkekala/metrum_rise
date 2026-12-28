@@ -123,6 +123,14 @@ impl ParkingSystem {
         })
     }
 
+    /// The handle bits of the building whose lot `place` lies on; `None` for a place elsewhere. O(1).
+    pub(crate) fn place_building(&self, place: Handle<Place>) -> Option<u64> {
+        match self.places.source[self.place_handles.resolve(place)?] {
+            PlaceSource::Building { building, .. } => Some(building),
+            _ => None,
+        }
+    }
+
     /// The yard walk of `place`: from the place to its building's door (`to_door`), or back,
     /// copied onto the stack; `None` without a yard way. O(its points), no allocation.
     pub(crate) fn yard_path(

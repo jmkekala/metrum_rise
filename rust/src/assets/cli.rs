@@ -9,6 +9,7 @@
 
 mod check;
 mod document;
+mod door_steps;
 mod explain;
 mod foot_ways;
 mod footprint;
@@ -97,8 +98,13 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
                                           the model; the facts from FILE (a sidecar or ledger
                                           entry), from the <model>.model.json under FOLDER named
                                           by a part's LOD0 file, else the pack's ledger
+  door-steps [--write]                    the steps before the main entrance, measured from the
+                                          model along the way walkers take; every edit and export
+                                          writes them; --write: write them alone
   batch FILE|-                            edit commands one per line (' # ' comments), written once
 
+metrum-asset door-steps <pack folder> [--write] [--json]
+                                          the same for every building of the pack
 metrum-asset pack-version <pack folder> [VERSION|major|minor|patch] [--dry-run] [--json]
                                           pack.toml's version shown, set, or one part bumped
 metrum-asset pack-export <pack folder> <destination folder> [--json]
@@ -158,7 +164,7 @@ struct Args {
     switches: Vec<String>,
 }
 
-const SWITCHES: [&str; 7] = ["--json", "--dry-run", "--check", "--setback", "--help", "--solids", "--front"];
+const SWITCHES: [&str; 8] = ["--json", "--write", "--dry-run", "--check", "--setback", "--help", "--solids", "--front"];
 
 impl Args {
     fn parse(args: &[String]) -> Result<Self, String> {
@@ -347,6 +353,12 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
         };
         return Ok((text, status));
     }
+    if command == "door-steps"
+        && let Some(pack) = args.positional.get(1).filter(|p| std::path::Path::new(p).join("pack.toml").is_file())
+    {
+        args.known(&[])?;
+        return door_steps::of_pack(std::path::Path::new(pack), args.switch("--write"), args.switch("--json"));
+    }
     if command == "plot-needs" {
         args.known(&[])?;
         let [_, path] = args.positional.as_slice() else {
@@ -471,6 +483,12 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
                 format!("{}: the editor's export differs:\n{text}", asset.qualified_id())
             };
             return Ok((text, i32::from(!same)));
+        }
+        "door-steps" => {
+            args.known(&[])?;
+            Rest(rest, "door-steps <asset> [--write]").exactly(0)?;
+            let found = door_steps::of_asset(&asset, args.switch("--write"))?;
+            return Ok((door_steps::text(&[found], json)?, 0));
         }
         "copy-asset" => {
             args.known(&["--name"])?;

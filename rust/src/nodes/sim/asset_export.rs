@@ -68,13 +68,18 @@ pub struct AnchorParams {
     pub route_in: Vec<[f32; 2]>,
     /// A loading bay's waypoints `[x, z]` between the stop and its exit gate.
     #[serde(default)]
-    pub route_out: Vec<[f32; 2]>,    /// How a truck stands in a loading bay, `"nose_in"` or `"tail_in"` (`PARK-23`); the
+    pub route_out: Vec<[f32; 2]>,
+    /// How a truck stands in a loading bay, `"nose_in"` or `"tail_in"` (`PARK-23`); the
     /// manifest's validation refuses any other value.
     #[serde(default)]
     pub stand: Option<String>,
     /// Retired (`PARCEL-12`): accepted when a document still holds it, never written.
     #[serde(default)]
     pub street: Option<serde_json::Value>,
+    /// The steps before an entrance (`RENDER-149`): what the document held is replaced by the
+    /// measurement at every export (`assets::authoring::door_steps`).
+    #[serde(default)]
+    pub steps: Vec<[f32; 2]>,
 }
 
 /// Visual yard surface entry sent from the building importer form.
@@ -573,6 +578,9 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
             && !stand.trim().is_empty()
         {
             out.push_str(&format!("stand = {}\n", toml_string(stand.trim())));
+        }
+        if !anchor.steps.is_empty() {
+            out.push_str(&format!("steps = {}\n", toml_polygon(&anchor.steps)));
         }
     }
 
@@ -1149,6 +1157,9 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
             // A bay a truck backs into says so (`PARK-23`); the default stand is left out.
             if a.backs_in() {
                 entry["stand"] = serde_json::json!("tail_in");
+            }
+            if !a.steps.is_empty() {
+                entry["steps"] = serde_json::json!(a.steps);
             }
             entry
         }).collect::<Vec<_>>(),

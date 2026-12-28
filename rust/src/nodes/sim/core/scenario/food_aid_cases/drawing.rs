@@ -11,7 +11,7 @@ use crate::simulation::economy::agents::walker_gait::walker_look;
 use godot::prelude::{Vector2, Vector3};
 
 // The churchyard with its door joined to the street by a paved walk with two bends.
-fn paved_yard() -> AssetManifest {
+pub(super) fn paved_yard() -> AssetManifest {
     let mut yard = churchyard(true);
     for vertices in [
         [[-1.0, 7.1], [1.0, 7.1], [1.0, 11.0], [-1.0, 11.0]],
@@ -28,9 +28,13 @@ fn paved_yard() -> AssetManifest {
 }
 
 // A town of two such churches, every family without food or money, run to `minute`.
-fn town_at(minute: u16) -> GrowthScenario {
+pub(super) fn town_at(minute: u16) -> GrowthScenario {
+    town_with(paved_yard(), minute)
+}
+
+fn town_with(yard: AssetManifest, minute: u16) -> GrowthScenario {
     let mut land = GrowthScenario::starter_town();
-    register_yard(&mut land.core, paved_yard());
+    register_yard(&mut land.core, yard);
     let mut town = with_yards(land, CHURCHYARD);
     town.run_days(10);
     for household in &mut town.core.households.households {
@@ -46,14 +50,14 @@ fn town_at(minute: u16) -> GrowthScenario {
 
 // A drawn walker: where, which way it faces, its walk phase and how much it stands, its clothes.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Drawn {
-    at: Vector3,
-    faces: Vector2,
-    stands: f32,
-    look: f32,
+pub(super) struct Drawn {
+    pub(super) at: Vector3,
+    pub(super) faces: Vector2,
+    pub(super) stands: f32,
+    pub(super) look: f32,
 }
 
-fn walkers(snapshot: &RenderSnapshot) -> Vec<Drawn> {
+pub(super) fn walkers(snapshot: &RenderSnapshot) -> Vec<Drawn> {
     let mut keys: Vec<_> = snapshot.pedestrian_transforms.keys().copied().collect();
     keys.sort_unstable();
     let rows = keys.iter().flat_map(|key| snapshot.pedestrian_transforms[key].as_chunks::<16>().0);
@@ -66,11 +70,11 @@ fn walkers(snapshot: &RenderSnapshot) -> Vec<Drawn> {
     .collect()
 }
 
-fn ground(at: Vector3) -> Vector2 {
+pub(super) fn ground(at: Vector3) -> Vector2 {
     Vector2::new(at.x, at.z)
 }
 
-fn way_of(core: &SimCore, church: usize) -> Vec<Vector2> {
+pub(super) fn way_of(core: &SimCore, church: usize) -> Vec<Vector2> {
     let way = core.allocator.walk_ways.way(church).to_vec();
     assert!(way.len() > 3, "the way has bends: {way:?}");
     way
@@ -88,7 +92,7 @@ fn along(way: &[Vector2], mut d: f32) -> Option<Vector2> {
     None
 }
 
-fn shoppers(core: &SimCore, church: usize) -> Vec<usize> {
+pub(super) fn shoppers(core: &SimCore, church: usize) -> Vec<usize> {
     let line = core.households.aid_lines.get(church).map_or(Vec::new(), |line| line.line.iter().collect());
     line.iter()
         .map(|&(family, _)| {
@@ -98,14 +102,34 @@ fn shoppers(core: &SimCore, church: usize) -> Vec<usize> {
         .collect()
 }
 
+// The places of the line at `church` and the way each faces: along its way in the yard and, for a
+// line longer than that, from the gate on along the street.
+pub(super) fn places_of(core: &SimCore, church: usize) -> Vec<(Vector2, Option<Vector2>)> {
+    let way = way_of(core, church);
+    let in_yard = |k: usize| {
+        let place = along(&way, k as f32 * PLACE_SPACING_M)?;
+        let next = along(&way, k as f32 * PLACE_SPACING_M - 0.05).filter(|_| k > 0);
+        Some((place, next.map(|next| (next - place).normalized())))
+    };
+    let waiting = core.households.aid_lines.bound(church) as usize;
+    let whole: Vec<_> = (0..).map_while(in_yard).collect();
+    if waiting < whole.len() - 1 {
+        return whole;
+    }
+    let (yard, street, _) = core.traced_street(church);
+    assert!(yard + 2 >= whole.len() && yard <= whole.len(), "the yard keeps its places to the gate");
+    let on_street = street.into_iter().map(|(at, faces)| (at, Some(faces)));
+    whole[..yard].iter().copied().chain(on_street).collect()
+}
+
 // Checks that everybody in line at `church` with a place on its way stands there once, in order,
 // facing the door, in its own clothes. Returns how many.
-fn assert_stands(core: &SimCore, drawn: &[Drawn], church: usize) -> usize {
-    let way = way_of(core, church);
+pub(super) fn assert_stands(core: &SimCore, drawn: &[Drawn], church: usize) -> usize {
+    let places = places_of(core, church);
     let mut standing = 0;
     for (k, agent) in shoppers(core, church).into_iter().enumerate() {
         let look = walker_look(core.agents.schedule_seed[agent]);
-        let place = along(&way, k as f32 * PLACE_SPACING_M);
+        let place = places.get(k).map(|place| place.0);
         let mine: Vec<_> = drawn
             .iter()
             .filter(|d| d.look == look && place.is_some_and(|p| p.distance_to(ground(d.at)) < 0.01))
@@ -114,9 +138,8 @@ fn assert_stands(core: &SimCore, drawn: &[Drawn], church: usize) -> usize {
         let Some(place) = place else { continue };
         standing += 1;
         assert_eq!(mine[0].stands, 1.0);
-        let next = along(&way, k as f32 * PLACE_SPACING_M - 0.05).filter(|_| k > 0);
-        if let Some(next) = next {
-            assert!(mine[0].faces.dot((next - place).normalized()) > 0.7, "place {k} faces the door");
+        if let Some(faces) = places[k].1 {
+            assert!(mine[0].faces.dot(faces) > 0.7, "place {k} faces the door");
         }
         let marked = ground(agent_position(core, agent));
         assert!(marked.distance_to(place) < 0.01, "the inspector's marker is at its place");
@@ -278,4 +301,64 @@ fn nobody_jumps_on_the_way_to_the_line_in_it_or_from_it() {
     // Twice a walker's fastest pace over a frame: some have a longer way to draw.
     assert!(furthest.0 < 0.2, "{furthest:?} in a frame");
     assert!(closest > 0.5, "{closest} m between two who stand");
+}
+
+// The churchyard with steps before its door (`RENDER-149`): 0.6 m high for a metre, then a flight
+// to the ground 2.4 m out.
+const STEPS: [[f32; 2]; 3] = [[0.0, 0.6], [1.0, 0.6], [2.4, 0.0]];
+
+// How high somebody drawn `far` metres from the door stands above the ground.
+fn step_m(far: f32) -> f32 {
+    if far < 1.0 { 0.6 } else { (0.6 * (2.4 - far) / 1.4).max(0.0) }
+}
+
+// Two towns, one's churches with steps before the door. The people in line and those walking to
+// and from the church stand on the steps by their distance from the door, on the ground past them;
+// everybody else stands as in the town without, and the city and its save are the same.
+#[test]
+fn people_at_a_door_with_steps_stand_on_them_and_the_city_is_the_same() {
+    let mut stepped = paved_yard();
+    let main = stepped.anchors.iter_mut().find(|a| a.name == "main").unwrap();
+    main.steps = STEPS.to_vec();
+    let mut plain = town_at(9 * 60 + 40);
+    let mut town = town_with(stepped, 9 * 60 + 40);
+    let doors: Vec<_> = lines(&town.core)
+        .into_iter()
+        .map(|(church, _)| town.core.allocator.entrances[church].door_pos)
+        .collect();
+    let (mut on_landing, mut on_flight, mut walking, mut past) = (0, 0, 0, 0);
+    while town.core.time.minute_of_day < 10 * 60 + 10 {
+        town.core.step_frame(FRAME_DT_S);
+        plain.core.step_frame(FRAME_DT_S);
+        let drawn = walkers(&town.core.build_snapshot());
+        let flat = walkers(&plain.core.build_snapshot());
+        assert_eq!(drawn.len(), flat.len());
+        for (d, f) in drawn.iter().zip(&flat) {
+            assert_eq!((ground(d.at), d.faces, d.look), (ground(f.at), f.faces, f.look));
+            let far = doors.iter().map(|door| door.distance_to(ground(d.at))).fold(f32::INFINITY, f32::min);
+            let up = d.at.y - f.at.y;
+            assert!((up - step_m(far)).abs() < 1e-3, "{up} m up, {far} m from the door");
+            on_landing += usize::from(far < 1.0);
+            on_flight += usize::from((1.0..2.4).contains(&far));
+            walking += usize::from(far < 2.4 && d.stands == 0.0);
+            past += usize::from((2.4..6.0).contains(&far));
+        }
+    }
+    eprintln!("STEPS_DRAWN landing={on_landing} flight={on_flight} walking={walking} past={past}");
+    assert!(on_landing > 0 && on_flight > 0 && walking > 0 && past > 0);
+    // The inspector's marker of the first in line stands where it is drawn.
+    let (church, line) = lines(&town.core).into_iter().max_by_key(|(_, line)| line.len()).unwrap();
+    assert!(!line.is_empty());
+    let first = shoppers(&town.core, church)[0];
+    let marker = [&town.core, &plain.core].map(|core| agent_position(core, first).y);
+    assert!((marker[0] - marker[1] - 0.6).abs() < 1e-3, "{marker:?}");
+
+    let saved = |town: &mut GrowthScenario, tag: &str| {
+        let path = std::env::temp_dir().join(format!("metrum-steps-{tag}-{}.sqlite", std::process::id()));
+        town.core.save_game_internal(path.to_str().unwrap(), None).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        bytes
+    };
+    assert!(saved(&mut town, "with") == saved(&mut plain, "without"), "the saves differ");
 }
