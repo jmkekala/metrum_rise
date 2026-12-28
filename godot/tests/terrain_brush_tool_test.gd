@@ -199,8 +199,10 @@ func _street_follow(scene: Node, manager: Node, camera: CameraNode, sim: Simulat
 	tool._notice = ""
 	manager._unhandled_input(_mouse(MOUSE_BUTTON_LEFT, true, cursor))
 	_expect(tool.stroke_button == MOUSE_BUTTON_LEFT, "The press on the street should start a Lower")
-	var until := Time.get_ticks_msec() + 500
-	while Time.get_ticks_msec() < until:
+	# Half a second of digging in frames of 1/60 s, whatever the frames really take: a stroke digs by their
+	# length, and long ones (pipelines still compiling) dug deeper than the houses follow.
+	for frame in 30:
+		tool._last_sample_us = Time.get_ticks_usec() - 16667
 		tool._stroke_frame(cursor)
 		await process_frame
 	manager._input(_mouse(MOUSE_BUTTON_LEFT, false, cursor))
