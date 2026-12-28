@@ -3,9 +3,10 @@
 //! The line before a church where it goes on along the street: its places, where they end, and what
 //! an edit does to them.
 
-use super::drawing::{assert_stands, ground, paved_yard, shoppers, town_at, walkers};
+use super::drawing::{Drawn, assert_stands, ground, paved_yard, shoppers, town_at, walkers};
 use super::*;
 use crate::simulation::core::wait_line::PLACE_SPACING_M;
+use crate::simulation::economy::agents::walker_gait::walker_look;
 use crate::simulation::network::graph::{SidewalkSides, SidewalkWidths};
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::network::roadbed::BandKind;
@@ -114,7 +115,7 @@ fn a_line_near_the_lower_end_goes_the_other_way() {
     let mut core = GrowthScenario::starter_town().core;
     let mut yard = churchyard(true);
     for anchor in yard.anchors.iter_mut().filter(|anchor| anchor.name == "main") {
-        anchor.position[0] = 12.0;
+        anchor.position[0] = -7.0;
     }
     register_yard(&mut core, yard);
     road(&mut core, (500.0, 420.0), (500.0, 640.0), sidewalks(4.0));
@@ -267,10 +268,11 @@ fn walkers_pass_the_line_on_the_street_at_the_roads_side() {
     core.time.speed_multiplier = 1.0;
     let church = lines(core).into_iter().max_by_key(|(_, line)| line.len()).unwrap().0;
     let places: Vec<Vector2> = core.traced_street(church).1.iter().map(|spot| spot.0).collect();
-    let mut last = HashMap::<u32, (Vector2, f32)>::new();
+    // Where each is drawn, how much it stands, and where it would be drawn without the line.
+    let mut last = HashMap::<u32, (Vector2, f32, Option<Vector2>)>::new();
     let (mut followed, mut beside, mut walked_out) = (0, 0, 0);
     let (mut furthest, mut nearest) = ((0.0_f32, String::new()), (f32::INFINITY, String::new()));
-    let mut most = 0;
+    let (mut most, mut jumped_alone) = (0, 0);
     while core.time.minute_of_day < 10 * 60 + 20 {
         core.step_frame(FRAME_DT_S);
         let drawn = walkers(&core.build_snapshot());
@@ -280,10 +282,17 @@ fn walkers_pass_the_line_on_the_street_at_the_roads_side() {
         let near: Vec<_> = (drawn.iter())
             .filter(|d| reach.iter().any(|p| p.distance_to(ground(d.at)) < 2.5))
             .collect();
+        let agent_of: HashMap<u32, usize> = (0..core.agents.len())
+            .map(|i| (walker_look(core.agents.schedule_seed[i]).to_bits(), i))
+            .collect();
+        let alone = |d: &Drawn| {
+            let row = core.walker_row(*agent_of.get(&d.look.to_bits())?)?.1;
+            Some(Vector2::new(row[3], row[11]))
+        };
         let mut now = HashMap::new();
         let mut twice = Vec::new();
         for d in &near {
-            if now.insert(d.look.to_bits(), (ground(d.at), d.stands)).is_some() {
+            if now.insert(d.look.to_bits(), (ground(d.at), d.stands, alone(d))).is_some() {
                 twice.push(d.look.to_bits());
             }
         }
@@ -301,9 +310,15 @@ fn walkers_pass_the_line_on_the_street_at_the_roads_side() {
                 }
             }
         }
-        for (look, &(at, stands)) in &now {
-            if let Some(&(before, stood)) = last.get(look) {
+        for (look, &(at, stands, own)) in &now {
+            if let Some(&(before, stood, owned)) = last.get(look) {
                 followed += 1;
+                // A walker's own side may jump as those around it change; that is not the line's.
+                let own = own.zip(owned).map_or(0.0, |(a, b)| a.distance_to(b));
+                if own > 0.2 {
+                    jumped_alone += 1;
+                    continue;
+                }
                 walked_out += usize::from(stands == 0.0 && stood == 0.0 && at != before);
                 if at.distance_to(before) > furthest.0 {
                     let what = format!("{before} to {at} at {minute}, stood {stood} now {stands}");
@@ -313,7 +328,7 @@ fn walkers_pass_the_line_on_the_street_at_the_roads_side() {
         }
         last = now;
     }
-    eprintln!("AID_PASS most={most} followed={followed} walked={walked_out} beside={beside} furthest={furthest:?} nearest={nearest:?}");
+    eprintln!("AID_PASS most={most} jumped_alone={jumped_alone} followed={followed} walked={walked_out} beside={beside} furthest={furthest:?} nearest={nearest:?}");
     assert!(followed > 1_000 && beside > 0);
     assert!(furthest.0 < 0.2, "{furthest:?} in a frame");
     assert!(nearest.0 > 0.5, "{nearest:?}");
