@@ -9,6 +9,7 @@ mod agents;
 mod clear_poles;
 mod frame_queries;
 mod gyms;
+mod street_way;
 mod wait_lines;
 
 pub(crate) use agents::AgentPoseScratch;

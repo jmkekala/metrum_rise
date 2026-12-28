@@ -32,6 +32,7 @@ use crate::simulation::economy::households::{
 use std::collections::{BTreeMap, HashMap};
 
 mod drawing;
+mod street;
 
 // Registers a churchyard that hands out food aid.
 fn register_church(core: &mut SimCore) {
