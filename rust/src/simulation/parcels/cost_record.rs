@@ -18,7 +18,7 @@
 //!   timed, for `heaptrack --record-only` (two runs with different `n` give the allocations of
 //!   one pass by their difference, the making of the blocks apart) and for `perf record`.
 
-use super::box_split::tests::generated_case;
+use crate::simulation::parcels::box_split::fixtures::generated_case;
 use super::fixtures::{RawBlock, TestProfile, generated_key};
 use super::split_block;
 use super::types::{Block, BuiltParcel, Profile, SplitMethod};

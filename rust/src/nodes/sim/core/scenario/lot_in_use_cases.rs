@@ -5,11 +5,11 @@
 //! walker whose door moves under it walks on without a jump. Houses of the painted town with a
 //! wider form, or a true twin, one level up.
 
-use super::balance_cases::queue_fitting_level_change_skipping;
-use super::parcel_life_cases::{changed_pack, index_of, landed};
+use super::balance_fixtures::queue_fitting_level_change_skipping;
+use super::parcel_life_fixtures::{changed_pack, index_of, landed};
 use super::*;
 use crate::simulation::buildings::allocator::BuildingAllocator;
-use crate::simulation::buildings::allocator::parcel_slot_tests::{
+use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{
     HOUSE, HOUSE_LEFT, painted_town,
 };
 use crate::simulation::core::handles::Handle;

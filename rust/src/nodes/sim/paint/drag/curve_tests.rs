@@ -6,7 +6,7 @@
 //! curb return's cut edge and two aprons' walls run in one line; it is the overlay's rounding,
 //! not a hole, so the side is one block with its parcels. Round P74's sweep pinned the counts.
 
-use super::curb_tests::{entries, loaded};
+use super::curb_fixtures::{entries, loaded};
 use super::*;
 use crate::nodes::sim::core::street_scene::{add_street, blank_world};
 use crate::nodes::sim::render::paint_mask::{ChunkParcels, parcels_in_chunk};
@@ -49,7 +49,7 @@ impl Curve {
     // The curve between two cross streets through its ends, on a blank world with the stock.
     fn world(&self) -> SimCore {
         let mut core = blank_world(|_| {});
-        crate::simulation::buildings::allocator::parcel_slot_tests::install_stock(&mut core);
+        crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::install_stock(&mut core);
         for s in [0.0, self.len] {
             let (p, n) = self.at(s);
             let at = |d: f64| Vector2::new((p[0] + n[0] * d) as f32, (p[1] + n[1] * d) as f32);

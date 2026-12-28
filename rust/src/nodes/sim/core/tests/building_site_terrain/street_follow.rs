@@ -5,16 +5,17 @@
 //! is re-seated by the placement height rule on the new road and ground, house and paved yard
 //! as one level piece; undo restores the old heights bit for bit and redo repeats them.
 
-use super::yards::{hedge_modules, pad_centre, register_lawn_yard};
+use super::yards_fixtures::{hedge_modules, pad_centre, register_lawn_yard};
 use super::*;
 use crate::nodes::sim::editing::TerrainBrushMode;
 use crate::nodes::simulation_node::vegetation_api::publish_yards;
 use crate::simulation::buildings::allocator::{BuildingSiteEnvironment, site_footprint_contains};
 use crate::simulation::parking::{Bay, PlaceSource};
+use super::street_follow_fixtures::hold;
 
 // One station of a lawn-yard house on parcels, as an edge parameter: its stroke's 31 m
 // (`street_scene::station_width`).
-const STATION_T: f32 = 31.0 / (2.0 * road_edit_order::ARM_M);
+const STATION_T: f32 = 31.0 / (2.0 * crate::nodes::sim::core::tests::road_edit_order_fixtures::ARM_M);
 
 // The reference street (one edge along x through the origin) on ground shaped by `shape`, with
 // lawn-yard houses (`register_lawn_yard`, or `asset` when given) on the `(side, t)` slots and
@@ -24,8 +25,8 @@ fn street(
     slots: &[(f32, f32)],
     asset: Option<fn(&mut SimCore) -> String>,
 ) -> (SimCore, Vec<usize>) {
-    let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
-    let mut core = road_edit_order::committed_with(512.0, &strokes, &[0], shape);
+    let (_, strokes, _) = crate::nodes::sim::core::tests::road_reference_probe_fixtures::reference_fixtures().swap_remove(0);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed_with(512.0, &strokes, &[0], shape);
     let asset = asset.unwrap_or(register_lawn_yard)(&mut core);
     let houses = slots
         .iter()
@@ -103,22 +104,6 @@ fn front_walk(core: &SimCore, building: usize) -> Vector2 {
     let lot = &core.allocator.building_sites[building].lot_footprint_world;
     let centre = lot.iter().copied().sum::<Vector2>() * 0.25;
     centre - Vector2::new(0.0, centre.y.signum()) * 12.0
-}
-
-// Holds a stroke at `at` for `seconds` in 60 Hz frames and releases it.
-pub(super) fn hold(
-    core: &mut SimCore,
-    mode: TerrainBrushMode,
-    at: Vector2,
-    radius: f32,
-    strength: f32,
-    seconds: f64,
-) -> bool {
-    core.begin_game_terrain_stroke(mode, at, radius, strength, Vector3::ZERO, Vector3::ZERO);
-    for _ in 0..(seconds * 60.0).round() as usize {
-        core.game_terrain_stroke_step(at, 1.0 / 60.0);
-    }
-    core.finish_game_terrain_stroke()
 }
 
 // The street's profile, bit for bit.
@@ -476,7 +461,7 @@ fn a_reseated_street_round_trips_through_a_save() {
 #[test]
 #[ignore = "fixture generator for the rendered terrain brush test; requires METRUM_TERRAIN_BRUSH_FIXTURE"]
 fn record_terrain_brush_street_fixture() {
-    use crate::nodes::sim::core::tests::road_pockets::buildings::register_frozen_houses;
+    use crate::nodes::sim::core::tests::road_pockets::buildings_fixtures::register_frozen_houses;
     let path = std::env::var("METRUM_TERRAIN_BRUSH_FIXTURE")
         .expect("METRUM_TERRAIN_BRUSH_FIXTURE: path of the fixture save to write");
     let (mut core, houses) =

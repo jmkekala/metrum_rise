@@ -5,25 +5,23 @@
 //! and nothing else, Road Properties turns a street to gravel and back beside a house, and what
 //! the plain-only rule and the Zebra tool refuse.
 
-use super::road_crosswalks::{
+use super::road_crosswalks_fixtures::{
     arm_towards, fully_emitted_chunks, live_arms, products, published_chunks,
 };
-use super::road_in_place::{edit, house_fronting};
+use super::road_in_place_fixtures::{edit, house_fronting};
 use super::*;
-use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::nodes::sim::core::street_scene::{place_explicit, register_entries};
 use crate::assets::test_pack::town_entries;
-use crate::nodes::sim::road_tool::intent::type_spec;
 use crate::simulation::buildings::allocator::edging::{self, mouths::MouthKind};
-use crate::simulation::buildings::allocator::parcel_slot_tests::left_behind;
+use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::left_behind;
 use crate::simulation::network::graph::{MedianStyle, RoadMedian, RoadParking, SidewalkSides};
 use crate::simulation::network::pockets::PocketRequest;
-use crate::simulation::network::road_edit::RoadProfile;
-use crate::simulation::network::road_types::{BUILTIN_ROAD_TYPES, RoadAttributes, RoadType};
+use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::network::roadbed::{EdgeEnd, PieceId, ground_seat_m};
 use crate::simulation::network::types::TransitFlags;
 use crate::simulation::terrain::graded::GroundClass;
 use godot::prelude::Vector2;
+use super::road_gravel_fixtures::{attributes_of, draw, gravel, plain};
 
 const MEDIAN: RoadMedian = RoadMedian {
     style: MedianStyle::Painted,
@@ -33,55 +31,6 @@ const PARKED: RoadParking = RoadParking {
     left: false,
     right: true,
 };
-
-// What a stroke of the built-in type `id` sets.
-pub(super) fn attributes_of(id: &str) -> RoadAttributes {
-    let ty = (BUILTIN_ROAD_TYPES.iter())
-        .find(|ty| ty.id == id)
-        .expect("a built-in type");
-    type_spec(&RoadType::from_builtin(ty))
-        .expect("usable")
-        .attributes
-}
-
-pub(super) fn gravel() -> RoadAttributes {
-    attributes_of("builtin:gravel")
-}
-
-// One 1 + 1 stroke through `points` (x, z) as the road tool commits it: `""`, or the refusal.
-pub(super) fn draw(
-    core: &mut SimCore,
-    points: &[(f32, f32)],
-    (median, parking): (Option<RoadMedian>, RoadParking),
-    attributes: RoadAttributes,
-) -> String {
-    core.precompute_road_mesh_data();
-    let outcome = core.commit_road(
-        RoadCommitRequest {
-            points: (points.iter())
-                .map(|&(x, z)| Vector3::new(x, core.heightmap.sample_height_world(x, z), z))
-                .collect(),
-            fwd_lanes: 1,
-            bkw_lanes: 1,
-            snap_to_existing_roads: true,
-            profile: RoadProfile::FollowGround,
-            median,
-            parking,
-            attributes,
-            preview: None,
-        },
-        std::time::Instant::now(),
-        Default::default(),
-    );
-    outcome.rejection_reason
-}
-
-pub(super) fn plain(core: &mut SimCore, points: &[(f32, f32)], attributes: RoadAttributes) {
-    assert_eq!(
-        draw(core, points, (None, RoadParking::NONE), attributes),
-        ""
-    );
-}
 
 // A T of `attributes` (a through road split by its side road) that runs on east as a 2-Lane Road.
 // Returns the core, the T and its side and west arms.

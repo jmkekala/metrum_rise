@@ -797,4 +797,6 @@ pub(crate) fn ledger_role(role: &VehicleRole) -> Value {
 }
 
 #[cfg(test)]
+pub(crate) mod fixtures;
+#[cfg(test)]
 pub(crate) mod tests;

@@ -15,7 +15,7 @@ use crate::nodes::sim::road_tool::measure::RoadTypeSpec;
 use crate::nodes::sim::road_tool::session::{
     Pointer, PointerButton, RoadToolAction, RoadToolEvent, RoadToolSession,
 };
-use crate::nodes::sim::road_tool::tool_tests::view as tool_tests_view;
+use crate::nodes::sim::road_tool::tool_fixtures::view as tool_tests_view;
 use crate::simulation::network::road_edit::DraftGround;
 
 fn flat(_: f32, _: f32) -> f32 {

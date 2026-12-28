@@ -6,7 +6,8 @@
 //! draft segments on the frame (`update_draft`) with its runs, and the HUD's heights and slopes.
 //! The neighbourhood's ground is flat.
 
-use super::{ack, click, ground_at, move_to, ray, session, view};
+use super::{ack, click, ground_at, move_to, ray, session};
+use crate::nodes::sim::road_tool::tool_fixtures::view;
 use crate::nodes::sim::road_tool::frame::GizmoHandleKind;
 use crate::nodes::sim::road_tool::height::handles::{HANDLE_STEM_M, HEIGHT_STEP_M};
 use crate::nodes::sim::road_tool::session::{

@@ -11,15 +11,16 @@
 //! sidewalk into the yard: no step steeper than the cap, no grade change between neighbouring
 //! steps above 8 points, no wall face at its sides.
 
-use super::hillside_kinds::{
+use super::hillside_kinds_fixtures::{
     hillside_street, measure_site, own_walls, place_kind, tiles_about, walls,
 };
 use super::*;
 use crate::simulation::buildings::allocator::{SETBACK_RAMP_CAP_OVERRIDE, setback_ramp_cap};
-use crate::nodes::sim::core::street_scene::register_entries;
-use crate::assets::test_pack::hillside_setback_entries;
 use crate::simulation::terrain::graded::{TileKey, eased_steepest_grade};
 use std::sync::atomic::Ordering;
+use super::setback_ramps_fixtures::{
+    polygon_distance, register_explicit_setback_kinds, register_setback_kinds,
+};
 
 // The sampling step along the drive, metres.
 const STEP_M: f32 = 0.5;
@@ -27,28 +28,6 @@ const STEP_M: f32 = 0.5;
 const GRADE_CHANGE: f32 = 0.08;
 // How far outside its edges the ground beside the drive is read, metres.
 const BESIDE_M: f32 = 0.1;
-
-// Registers the setback versions; returns their qualified ids.
-pub(super) fn register_setback_kinds(core: &mut SimCore) -> Vec<String> {
-    register_entries(core, hillside_setback_entries())
-}
-
-// [`register_setback_kinds`] with each version made an explicit asset (`make_explicit`,
-// `PARCEL-12` round EX): a building on a parcel takes a generated plot, so the tests of a
-// version's own authored setback, drive, walk and yard place it through the explicit tool,
-// which keeps its site.
-pub(super) fn register_explicit_setback_kinds(core: &mut SimCore) -> Vec<String> {
-    let entries = hillside_setback_entries().map(|entries| {
-        entries
-            .into_iter()
-            .map(|(pack, mut manifest, dir)| {
-                crate::nodes::sim::core::street_scene::make_explicit(&mut manifest);
-                (pack, manifest, dir)
-            })
-            .collect()
-    });
-    register_entries(core, entries)
-}
 
 // What a built site's setback drive or walk measures, sampled every `STEP_M` from 0.5 m out on
 // the sidewalk to 2.5 m into the yard along its centreline and both edges (5 cm inside).
@@ -90,23 +69,6 @@ struct Profile {
     // (`PlaceSource::Building`).
     docks: usize,
     bays: usize,
-}
-
-// A point's distance from a polygon: 0 inside. O(corners).
-pub(in crate::nodes::sim::core::tests) fn polygon_distance(p: Vector2, polygon: &[Vector2]) -> f32 {
-    let n = polygon.len();
-    let mut inside = false;
-    let mut nearest = f32::INFINITY;
-    for i in 0..n {
-        let (a, b) = (polygon[i], polygon[(i + 1) % n]);
-        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
-            inside = !inside;
-        }
-        let ab = b - a;
-        let t = ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0);
-        nearest = nearest.min(p.distance_to(a + ab * t));
-    }
-    if inside { 0.0 } else { nearest }
 }
 
 // Each setback ramp of site `idx` measured on the drawn ground, in the order of its setback
@@ -482,4 +444,3 @@ fn setback_cap_matrix() {
     }
     SETBACK_RAMP_CAP_OVERRIDE.store(0, Ordering::Relaxed);
 }
-

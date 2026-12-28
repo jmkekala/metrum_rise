@@ -9,40 +9,63 @@ mod stream_pond_fixture;
 mod building_site_terrain;
 mod commute_bounds;
 mod construction_throughput;
+mod graded_edits_fixtures;
 mod graded_edits;
 mod gridlock_fixture;
 mod graded_queries;
+mod grid_alignment_fixtures;
 mod grid_alignment;
 mod junction_connector_sweep;
+pub(super) mod fields_fixtures;
 pub(super) mod fields;
+mod forest_areas_fixtures;
 mod forest_areas;
 mod forest_roads;
+pub(super) mod graded_stage_fixtures;
 pub(super) mod graded_stage;
+pub(in crate::nodes::sim::core) mod parking_fixtures;
 pub(in crate::nodes::sim::core) mod parking;
+mod road_edit_order_fixtures;
 mod road_edit_order;
 mod road_families;
 mod road_grade_separation;
+mod road_gravel_fixtures;
 mod road_gravel;
+mod road_gravel_level_fixtures;
 mod road_gravel_level;
+mod road_mesh_seams_fixtures;
 mod road_mesh_seams;
+mod road_crosswalks_fixtures;
 mod road_crosswalks;
+mod road_in_place_fixtures;
 mod road_in_place;
+mod road_junction_spacing_fixtures;
 mod road_junction_spacing;
+mod road_stroke_crossings_fixtures;
 mod road_stroke_crossings;
+mod road_reference_probe_fixtures;
 mod road_reference_probe;
 mod road_plan_scaling;
 mod road_pockets;
+mod road_roundabouts_fixtures;
 mod road_roundabouts;
+mod road_preview_fixtures;
 mod road_preview;
 mod road_profiles;
+mod road_terrain_plan_fixtures;
 mod road_terrain_plan;
+mod road_over_tunnels_fixtures;
 mod road_over_tunnels;
+mod road_over_zoning_fixtures;
 mod road_over_zoning;
 mod surface_over_tunnels;
+mod road_tunnels_fixtures;
 mod road_tunnels;
 mod garbage;
+mod service_fleet_fixtures;
 mod service_fleet;
 mod road_turning_circles;
+mod strand_dump_fixtures;
 mod strand_dump;
 mod stranded_fixture;
 mod starting_roads;
@@ -103,7 +126,7 @@ fn saved_and_loaded(core: &mut SimCore, name: &str) -> SimCore {
     let mut loaded = test_core();
     loaded.load_game_internal(path.to_str().unwrap()).unwrap();
     let _ = std::fs::remove_file(&path);
-    super::scenario::save_cases::assert_same_network(core, &loaded, name);
+    crate::nodes::sim::core::scenario::save_fixtures::assert_same_network(core, &loaded, name);
     loaded
 }
 
@@ -206,7 +229,7 @@ fn a_bulldozed_road_end_stays_saved_and_snapped_to() {
         let graph = &game.region_graph;
         assert!(graph.node_has_live_incident_edge(ends[0]), "{label}: the stroke took the end");
     }
-    super::scenario::save_cases::assert_same_network(&core, &loaded, "after the stroke");
+    crate::nodes::sim::core::scenario::save_fixtures::assert_same_network(&core, &loaded, "after the stroke");
 }
 
 // The first slot of the hour after the clock's.
@@ -2221,7 +2244,7 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
                 };
                 let before = door(&core);
                 assert!(before.is_some());
-                road_terrain_plan::commit_ready(
+                crate::nodes::sim::core::tests::road_terrain_plan_fixtures::commit_ready(
                     &mut core,
                     vec![
                         Vector3::new(100.0, 0.0, 0.0),

@@ -4,7 +4,7 @@
 //! asset editor plans them, published only as many as are shown; and what may be placed as one.
 
 use super::*;
-use crate::assets::asset::grave_row::tests::row_toml;
+use crate::assets::asset::grave_row::fixtures::row_toml;
 use crate::assets::asset::shown_rows;
 use crate::assets::authoring::graves::document_graves;
 use crate::assets::asset_export::manifest_document;

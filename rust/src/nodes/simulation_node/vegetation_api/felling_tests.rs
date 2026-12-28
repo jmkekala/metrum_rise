@@ -4,7 +4,7 @@
 //! bare compartment, every other plant bit for bit as without the area, the live query and the
 //! background job's snapshot alike, the brush's plants untouched, and what a candidate costs.
 
-use super::tests::core;
+use super::fixtures::core;
 use super::world::VegetationPatchInputs;
 use super::*;
 use crate::simulation::agriculture::felling::counts::{HASHES, LOOKUPS};

@@ -15,7 +15,7 @@
 use super::*;
 use crate::nodes::sim::undo::UndoOutcome;
 use crate::simulation::parcels::book::BuiltRecord;
-use crate::simulation::parcels::book::tests::{
+use crate::simulation::parcels::book::fixtures::{
     block_at, check, commit as road, edge_between, grid_city,
 };
 use crate::simulation::parcels::frontage::FrontageLine;

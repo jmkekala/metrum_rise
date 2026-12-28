@@ -121,7 +121,7 @@ impl BuildingData {
 
 #[cfg(test)]
 mod tests {
-    use super::super::pile_bed::tests::pile;
+    use super::super::pile_bed::fixtures::pile;
     use super::*;
 
     /// The strip's own faults, on a lot 70 by 20 m fronting +Z, and turned to front -X.

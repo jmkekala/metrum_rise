@@ -278,8 +278,8 @@ fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
 #[test]
 #[ignore = "PARK-30 bay paint cost on a prepared city; run alone, release"]
 fn lot_paint_cost_on_a_prepared_city() {
-    let residents = super::contract::residents();
-    let mut city = super::snapshot::load_snapshot(residents, &super::contract::cache_dir());
+    let residents = crate::nodes::sim::core::populated_city::contract_fixtures::residents();
+    let mut city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents, &crate::nodes::sim::core::populated_city::contract_fixtures::cache_dir());
     let core = &mut city.core;
     core.prepare_site_queries();
     // The merged lines before they are laid on the ground.
@@ -374,8 +374,8 @@ impl SimCore {
 #[test]
 #[ignore = "manual ZONE-19 count on a cached populated city"]
 fn count_junction_kerb_cuts_on_the_cached_city() {
-    let residents = super::contract::residents();
-    let city = super::snapshot::load_snapshot(residents, &super::contract::cache_dir());
+    let residents = crate::nodes::sim::core::populated_city::contract_fixtures::residents();
+    let city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents, &crate::nodes::sim::core::populated_city::contract_fixtures::cache_dir());
     let [driveways, in_junction, buildings] = city.core.junction_kerb_cuts();
     println!(
         "JUNCTION_KERB_CUTS buildings={} lots={} driveways={driveways} in_junction={in_junction} buildings_with_one={buildings}",

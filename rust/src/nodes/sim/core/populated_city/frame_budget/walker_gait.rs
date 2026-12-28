@@ -11,7 +11,7 @@
 //! simulation.
 
 use super::super::super::frame::FRAME_DT_S;
-use super::super::contract::{cache_dir, residents, timing_mode};
+use super::super::contract_fixtures::{cache_dir, residents, timing_mode};
 use crate::simulation::economy::agents::walker_gait::{walker_is_child, walker_size};
 use crate::simulation::economy::agents::{
     MODE_CAR, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_IN_BUILDING,
@@ -45,7 +45,7 @@ fn walker_gait_on_a_prepared_city() {
     };
     let frames = number("METRUM_GAIT_FRAMES", 1_800.0) as usize;
     let speed = number("METRUM_GAIT_SPEED", 1.0);
-    let mut city = super::super::snapshot::load_snapshot(residents(), &cache_dir());
+    let mut city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir());
     let core = &mut city.core;
     core.time.speed_multiplier = 32.0;
     while core.time.minute_of_day != 450 {

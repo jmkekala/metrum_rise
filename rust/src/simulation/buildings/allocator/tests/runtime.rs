@@ -116,7 +116,7 @@ fn test_tick_does_not_auto_spawn_private_buildings_from_zones() {
     );
     // The street's both sides zoned on parcels (`PARCEL-12`, round p12-P1-4): the book holds
     // the land; the allocator's tick reads none of it.
-    let mut book = crate::simulation::economy::demand::tests::parcel_book(&graph);
+    let mut book = crate::simulation::economy::demand::fixtures::parcel_book(&graph);
     zone_both_sides(&mut book, 0.0, 100.0, ZoneType::Residential);
     assert!(book.painted_block_count() > 0);
 
@@ -399,7 +399,7 @@ fn test_allocator_tick_does_not_place_founding_buildings() {
     graph.set_node_type(0, crate::simulation::network::types::NodeType::Border);
     // Houses and shops on parcels (`PARCEL-12`, round p12-P1-4): the book holds the land; the
     // allocator's tick reads none of it.
-    let mut book = crate::simulation::economy::demand::tests::parcel_book(&graph);
+    let mut book = crate::simulation::economy::demand::fixtures::parcel_book(&graph);
     zone_both_sides(&mut book, 0.0, 45.0, ZoneType::Residential);
     zone_both_sides(&mut book, 55.0, 100.0, ZoneType::Commercial);
     assert!(book.painted_block_count() > 0);

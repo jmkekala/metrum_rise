@@ -6,44 +6,15 @@
 //! roadbed's swap path journals the commit's tiles back.
 
 use super::SimCore;
-use super::road_edit_order::{Stroke, committed};
-use super::road_reference_probe::reference_fixtures;
+use super::road_edit_order_fixtures::committed;
+use super::road_reference_probe_fixtures::reference_fixtures;
 use crate::nodes::sim::core::graded_edits::{EDIT_LEVELS, GradedEditKind};
-use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::simulation::network::roadbed::{PieceId, PieceMesh, RoadbedSystem};
 use crate::simulation::terrain::graded::{
     Level, SelectScratch, TileKey, bake_tiles, dirty_tiles_for_road_changes,
 };
-use godot::prelude::Vector3;
 use std::collections::BTreeMap;
-
-pub(super) fn commit_stroke(core: &mut SimCore, (ends, lanes): Stroke) {
-    let points = ends
-        .map(|point| {
-            Vector3::new(
-                point.x,
-                core.get_world_surface_height_internal(point),
-                point.y,
-            )
-        })
-        .to_vec();
-    let outcome = core.commit_road(
-        RoadCommitRequest {
-            points,
-            fwd_lanes: lanes,
-            bkw_lanes: lanes,
-            snap_to_existing_roads: true,
-            profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
-            median: None,
-            parking: crate::simulation::network::graph::RoadParking::NONE,
-            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
-            preview: None,
-        },
-        std::time::Instant::now(),
-        Default::default(),
-    );
-    assert!(outcome.committed, "{}", outcome.rejection);
-}
+use super::graded_edits_fixtures::commit_stroke;
 
 // The journal holds one road edit whose selection at every level equals the live selection
 // from `before` to the core's roadbed (`GL3`: contains it). Returns the edit's selection.
@@ -178,8 +149,8 @@ fn an_undo_on_the_swap_path_journals_the_commits_tiles_back() {
 // change's site chunks, 1.7 s on the 30k city); a placement's site edit stays local.
 #[test]
 fn an_asset_reload_journals_a_reset() {
-    let mut core = super::parking::core();
-    let id = super::parking::register_lot(&mut core);
+    let mut core = crate::nodes::sim::core::tests::parking_fixtures::core();
+    let id = crate::nodes::sim::core::tests::parking_fixtures::register_lot(&mut core);
     core.take_graded_edits();
     core.place_service_building_internal(&id, 0.0, -30.0).unwrap();
     core.publish_pending_building_site_changes();

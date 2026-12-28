@@ -4,27 +4,17 @@
 
 mod feasibility;
 mod lot_verdicts;
-mod parcel_slot;
+pub(crate) mod parcel_slot;
 pub(crate) use parcel_slot::{
     KeptBlockScans, ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot,
     generated_plot_stands, parcel_need,
 };
 // Round G1b's painted grid town and placement, for the lifecycle tests of the core (round G3).
-#[cfg(test)]
-pub(crate) use parcel_slot::tests as parcel_slot_tests;
 // The checks of a building on a generated plot (rounds P13c and P13e2) and the docked shops'
 // junction tally (round P13e2), for the core's scenarios.
 #[cfg(test)]
-pub(crate) use parcel_slot::plot_tests::{
-    T_STEM, check_generated_plot, driveways_of, junction_scene, street_line_of,
-};
-#[cfg(test)]
-pub(crate) use parcel_slot::shop_tests::junction_tally;
-#[cfg(test)]
 pub(crate) use parcel_slot::ScanCounts;
 // The row houses' registry and checks (round P13r2), for the core's scenarios.
-#[cfg(test)]
-pub(crate) use parcel_slot::row_tests::{DOORS_ROW, ROW_2, ROWS, check_row, row_entries};
 pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
 // What a plot offers a wanted rectangle, for the game tool's lot query (round NP1).
 pub(crate) use lot_verdicts::FitNumbers;

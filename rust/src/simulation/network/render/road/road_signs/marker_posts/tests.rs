@@ -2,7 +2,7 @@
 
 //! Marker post placement: which roads take them, their rhythm and what they keep clear of.
 
-use super::super::tests::{Fixture, assert_chunk_output, fixture, generate, junction};
+use super::super::fixtures::{Fixture, assert_chunk_output, fixture, generate, junction};
 use super::*;
 
 // Every edge an 80 km/h road without sidewalks or street lights, after `change`.

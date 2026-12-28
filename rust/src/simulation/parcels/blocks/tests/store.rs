@@ -11,8 +11,8 @@
 use super::super::super::geom::{Place, point_in_polygon};
 use super::super::bench::{CityStreet, city_variant, commit_roads, split, wide_world};
 use super::super::store::{BlockStore, StoreCounters};
-use super::holes::{grid_town, layout_of, positive_world};
-use super::split::{bends_town, town_point};
+use super::holes_fixtures::{grid_town, layout_of, positive_world};
+use super::split_fixtures::{bends_town, town_point};
 use super::*;
 use crate::simulation::network::roadbed::{PieceId, RoadbedRestore};
 use crate::simulation::network::roundabouts::{
@@ -371,7 +371,7 @@ fn towns() -> [(&'static str, Layout, WorldFrame, Edits); 3] {
     [
         (
             "four streets",
-            super::closed::four_streets(),
+            crate::simulation::parcels::blocks::tests::closed_fixtures::four_streets(),
             world(),
             four_streets_edits,
         ),

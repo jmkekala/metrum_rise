@@ -14,7 +14,7 @@ mod index;
 mod lifecycle;
 mod log_piles;
 mod parcel_land;
-mod placement;
+pub(crate) mod placement;
 mod production_changes;
 mod reseat;
 mod rim;
@@ -44,17 +44,9 @@ pub(crate) use placement::{
     ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot, generated_plot_stands,
     parcel_need,
 };
-#[cfg(test)]
-pub(crate) use placement::parcel_slot_tests;
-#[cfg(test)]
-pub(crate) use placement::{
-    T_STEM, check_generated_plot, driveways_of, junction_scene, junction_tally, street_line_of,
-};
 // Growth's scan counts, for round UN2's record on the user's towns (`PARCEL-42`).
 #[cfg(test)]
 pub(crate) use placement::ScanCounts;
-#[cfg(test)]
-pub(crate) use placement::{DOORS_ROW, ROW_2, ROWS, check_row, row_entries};
 pub(crate) use lifecycle::{
     BuildingRemovalKind, BuildingRemovalRequest, DissolveRow, FrontageRow,
 };

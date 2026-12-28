@@ -501,7 +501,7 @@ fn capacity(draft: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::assets::authoring::model_draft::tests::{ASSET, Fixture, PACK};
+    use crate::assets::authoring::model_draft::fixtures::{ASSET, Fixture, PACK};
     use std::fs;
 
     // The engine without Godot: the preview copied as the thumbnail, the sidecar's bounds as
@@ -963,7 +963,7 @@ mod tests {
     // a changed tier marks it stale.
     #[test]
     fn a_vehicle_draft_publishes_its_tiers_maps_and_ledger() {
-        use crate::assets::authoring::model_draft::vehicle::tests::{ASSET, PACK, VehicleFixture};
+        use crate::assets::authoring::model_draft::vehicle::fixtures::{ASSET, PACK, VehicleFixture};
         let fixture = VehicleFixture::new();
         let engine = Engine {
             thumbnail: &|preview, output| {

@@ -12,7 +12,7 @@ use super::super::super::land_use::LandUse;
 use super::super::super::rect::{RectScratch, rect_fit_rim, rect_fit_room};
 use super::super::super::types::{BuiltParcel, Parcel, ParcelKind, Profile, SplitMethod};
 use super::super::super::{check::frontage_flags, split_block};
-use super::circles::{
+use super::circles_fixtures::{
     CASES, Parts, checked, fillets, in_a_block, on_open_land_at, rim_side, side_points,
     zoned_in_parts, zoned_whole,
 };

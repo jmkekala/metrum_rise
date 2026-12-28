@@ -8,7 +8,7 @@
 //! kiosk cuts the rest at its high end, each released lot gives its land back, and every order
 //! of release gives the free cut back byte for byte.
 
-use super::review::town_cut;
+use super::review_fixtures::town_cut;
 use super::*;
 use crate::simulation::parcels::blocks::TAKE_OUT_SEAM_MM;
 use crate::simulation::parcels::book::free_parcel_key;
@@ -152,7 +152,7 @@ fn the_wide_shop_parcel_is_cut_twice_and_given_back_in_any_order() {
 }
 
 // The land use of the free parcel at `at` in the town block's cut.
-fn zoning_of(t: &super::review::TownBlock, at: usize) -> Option<LandUse> {
+fn zoning_of(t: &crate::simulation::parcels::frontage::tests::review_fixtures::TownBlock, at: usize) -> Option<LandUse> {
     cut_block(&t.block, &t.zoning).and_then(|c| c.land_use[at])
 }
 
@@ -163,7 +163,7 @@ fn zoning_of(t: &super::review::TownBlock, at: usize) -> Option<LandUse> {
 #[test]
 fn a_kiosk_on_every_shop_parcel_of_the_town_with_bends() {
     use crate::simulation::parcels::lot::LotRefusal;
-    let sets = super::sweeps::game_blocks();
+    let sets = crate::simulation::parcels::frontage::tests::sweeps_fixtures::game_blocks();
     let (_, blocks) = (sets.iter())
         .find(|(name, _)| name.contains("bends"))
         .unwrap();
@@ -171,7 +171,7 @@ fn a_kiosk_on_every_shop_parcel_of_the_town_with_bends() {
     let (mut s, mut front) = (LotScratch::default(), Vec::new());
     let mut count = std::collections::BTreeMap::new();
     for b in &blocks.blocks {
-        let zoning = super::sweeps::zoning_by(b, |_, l| vec![(0, l, 2)]);
+        let zoning = crate::simulation::parcels::frontage::tests::sweeps_fixtures::zoning_by(b, |_, l| vec![(0, l, 2)]);
         let (Some(cut), Ok(whole)) = (cut_block(b, &zoning), Block::new(&b.input)) else {
             continue;
         };
@@ -213,14 +213,14 @@ fn a_kiosk_on_every_shop_parcel_of_the_town_with_bends() {
 /// the first's results.
 #[test]
 fn the_lot_function_allocates_nothing_once_its_scratch_has_grown() {
-    let sets = super::sweeps::game_blocks();
+    let sets = crate::simulation::parcels::frontage::tests::sweeps_fixtures::game_blocks();
     let (_, blocks) = (sets.iter())
         .find(|(name, _)| name.contains("bends"))
         .unwrap();
     let profile = LandUse::CommercialLow.profile_in_force();
     let mut parcels = Vec::new();
     for b in &blocks.blocks {
-        let zoning = super::sweeps::zoning_by(b, |_, l| vec![(0, l, 2)]);
+        let zoning = crate::simulation::parcels::frontage::tests::sweeps_fixtures::zoning_by(b, |_, l| vec![(0, l, 2)]);
         let (Some(cut), Ok(whole)) = (cut_block(b, &zoning), Block::new(&b.input)) else {
             continue;
         };
@@ -257,27 +257,27 @@ fn the_lot_function_allocates_nothing_once_its_scratch_has_grown() {
 #[test]
 fn the_early_test_refuses_only_what_the_fit_refuses() {
     use crate::simulation::parcels::lot::{landing_lot_by_fit, lot_out_of_reach};
-    use crate::simulation::parcels::plot::{industry, shops};
-    let mut needs: Vec<(i64, i64)> = (shops::tests::pack_needs().into_iter())
-        .chain(industry::tests::pack_needs())
+    
+    let mut needs: Vec<(i64, i64)> = (crate::simulation::parcels::plot::shops::fixtures::pack_needs().into_iter())
+        .chain(crate::simulation::parcels::plot::industry::fixtures::pack_needs())
         .map(|(_, w, d)| (w, d))
         .collect();
     needs.extend([(17_700, 21_440), (35_400, 27_400), (40_800, 29_600), (20_000, 30_000)]);
-    let sets = super::sweeps::game_blocks();
+    let sets = crate::simulation::parcels::frontage::tests::sweeps_fixtures::game_blocks();
     let (_, bends) = (sets.iter())
         .find(|(name, _)| name.contains("bends"))
         .unwrap();
-    let mut blocks: Vec<(RoadBlock, BlockZoning)> = (super::review::town().into_iter())
+    let mut blocks: Vec<(RoadBlock, BlockZoning)> = (crate::simulation::parcels::frontage::tests::review_fixtures::town().into_iter())
         .map(|t| (t.block, t.zoning))
         .collect();
-    let patterns: [super::sweeps::Pattern; 3] = [
+    let patterns: [crate::simulation::parcels::frontage::tests::sweeps_fixtures::Pattern; 3] = [
         |_, l| vec![(0, l, 0)],
         |_, l| vec![(0, l, 2)],
         |_, l| vec![(0, l, 3)],
     ];
     for pattern in patterns {
         for b in &bends.blocks {
-            blocks.push((b.clone(), super::sweeps::zoning_by(b, pattern)));
+            blocks.push((b.clone(), crate::simulation::parcels::frontage::tests::sweeps_fixtures::zoning_by(b, pattern)));
         }
     }
     let (mut a, mut b, mut front) = (LotScratch::default(), LotScratch::default(), Vec::new());
@@ -325,15 +325,15 @@ fn the_early_test_refuses_only_what_the_fit_refuses() {
 fn every_class_on_a_lot_of_a_house_parcel_gives_it_back_in_any_order() {
     use crate::simulation::parcels::check::road_edge_flags;
     use crate::simulation::parcels::lot::corner_is_high;
-    let sets = super::sweeps::game_blocks();
+    let sets = crate::simulation::parcels::frontage::tests::sweeps_fixtures::game_blocks();
     let (_, bends) = (sets.iter())
         .find(|(name, _)| name.contains("bends"))
         .unwrap();
-    let mut blocks: Vec<(RoadBlock, BlockZoning)> = (super::review::town().into_iter())
+    let mut blocks: Vec<(RoadBlock, BlockZoning)> = (crate::simulation::parcels::frontage::tests::review_fixtures::town().into_iter())
         .map(|t| (t.block, t.zoning))
         .collect();
     for b in &bends.blocks {
-        blocks.push((b.clone(), super::sweeps::zoning_by(b, |_, l| vec![(0, l, 0)])));
+        blocks.push((b.clone(), crate::simulation::parcels::frontage::tests::sweeps_fixtures::zoning_by(b, |_, l| vec![(0, l, 0)])));
     }
     let profile = Cut::of(LandUse::ResidentialLow).profile();
     let needs = [(17_700, 21_440), (35_400, 27_400), (40_800, 29_600), (20_000, 30_000)];
@@ -425,7 +425,7 @@ fn every_class_on_a_lot_of_a_house_parcel_gives_it_back_in_any_order() {
 /// for byte (rule P28-1's wording).
 #[test]
 fn a_factory_lot_beside_an_earlier_cut_stands_less_the_seam() {
-    use super::sweeps::zoning_by;
+    use super::sweeps_fixtures::zoning_by;
     let block = super::closed_at(&super::rounded_block(160_000, 100_000), [0, 0]);
     let zoning = zoning_by(&block, |s, l| match s {
         0 => vec![(0, l, 2)],

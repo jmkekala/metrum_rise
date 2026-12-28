@@ -217,7 +217,7 @@ mod tests {
     // `VEG-58`: litter lies on a beach alone, the same however it is asked for, on drawn ground.
     #[test]
     fn a_beach_has_litter_and_the_meadow_beside_it_none() {
-        let core = super::super::super::tests::vegetation_test_core(Default::default());
+        let core = crate::nodes::simulation_node::fixtures::vegetation_test_core(Default::default());
         let mut map = BiomeMap::from_world_config(&core.config);
         let ask = |map: &BiomeMap, x: f32, span: f32| {
             let origin = Vector2::new(x, 0.0);

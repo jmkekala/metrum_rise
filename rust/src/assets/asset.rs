@@ -64,4 +64,6 @@ pub(crate) use yard_prop::id_ok;
 pub use yard_prop::{LotSlot, LotUse, PropYard, YARD_LAMP_MAX_M, YardKind, YardLamp, YardUse};
 
 #[cfg(test)]
+mod fixtures;
+#[cfg(test)]
 mod tests;

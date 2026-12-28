@@ -4,7 +4,7 @@
 //! it, round junctions of gravel, of gravel and pavement, and beside structures, flat and on
 //! slopes; and a street turned to gravel and back in place keeps the walkers on it.
 
-use super::road_gravel::{attributes_of, gravel, plain};
+use super::road_gravel_fixtures::{attributes_of, gravel, plain};
 use super::*;
 use crate::nodes::sim::core::street_scene::plane;
 use crate::nodes::sim::render::lane_pose::sample_lane_pose;
@@ -15,6 +15,7 @@ use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::network::roadbed::{NodeKind, PieceId};
 use crate::simulation::network::types::EdgeClass;
 use godot::prelude::Vector2;
+use super::road_gravel_level_fixtures::walker_off_surface_mm;
 
 // A plane of `gradient` with, west to east along x, a crossroads of gravel, one
 // where the side roads are gravel on a paved street, and one where the through road is gravel and
@@ -35,42 +36,6 @@ fn crossroads(gradient: Vector2) -> SimCore {
     core.precompute_road_mesh_data();
     assert!(core.transit_network.roadbed.failed_nodes().is_empty());
     core
-}
-
-// The worst difference between where a walker on lane `id` is drawn and the surface of the lane's
-// own piece under it (under the end of a road's lane, the node's piece), every 5 cm, millimetres.
-// Without the steps over a kerb: between the end of a crossing on the carriageway and the pavement
-// beside it, where the walker's line is a ramp, and the 2 cm across a raised corner's face.
-pub(super) fn walker_off_surface_mm(core: &SimCore, id: usize) -> f32 {
-    let lane = &core.transit_network.lane_system.lanes[id];
-    let roadbed = &core.transit_network.roadbed;
-    let query = roadbed.lane_query(lane.edge_id, lane.node_id, false);
-    let mut kerb_ends = Vec::new();
-    if lane.edge_id == usize::MAX {
-        roadbed.for_each_crossing(&core.region_graph, lane.node_id as u32, |_, kerbs| {
-            kerb_ends.extend(kerbs.map(|kerb| (kerb.x.to_bits(), kerb.z.to_bits())));
-        });
-    }
-    let at_kerb = |point: Vector3| kerb_ends.contains(&(point.x.to_bits(), point.z.to_bits()));
-    let mut worst = 0.0_f32;
-    let steps = (lane.length / 0.05) as usize;
-    for step in 1..steps {
-        let at = step as f32 * 0.05;
-        let next = lane.cum_dist.partition_point(|&d| d < at).max(1);
-        let (from, to) = (lane.geometry[next - 1], lane.geometry[next]);
-        let steps = at_kerb(from) != at_kerb(to)
-            || Vector2::new(from.x - to.x, from.z - to.z).length() < 0.03;
-        if steps && (from.y - to.y).abs() > 0.05 {
-            continue;
-        }
-        let (pos, _) = sample_lane_pose(lane, at).expect("a pose");
-        let drawn = pedestrian_lane_surface_height(lane, pos.y);
-        let surface = (query.height_at(pos.x, pos.z)).or_else(|| roadbed.height_at(pos.x, pos.z));
-        if let Some(surface) = surface {
-            worst = worst.max((drawn - surface).abs() * 1000.0);
-        }
-    }
-    worst
 }
 
 /// Every walking lane of the three crossroads, flat and on slopes: the walker is drawn within 1 mm
@@ -105,7 +70,7 @@ fn walkers_stand_on_the_gravel_and_on_the_pavement_beside_it() {
             }
         }
         for (&node, ids) in &lanes.node_lanes {
-            let arms = super::road_crosswalks::live_arms(&core, node as u32);
+            let arms = crate::nodes::sim::core::tests::road_crosswalks_fixtures::live_arms(&core, node as u32);
             let gravel = arms.iter().filter(|&&edge| graph.edge(edge).gravel).count();
             let kind = match gravel {
                 0 => 4,
@@ -278,7 +243,7 @@ fn walkers_stay_on_a_street_turned_to_gravel_and_back() {
             !edge.deleted && edge.geometry.iter().any(|p| p.z > 100.0)
         })
         .expect("the side road");
-    let (house, _) = super::road_in_place::house_fronting(&mut core, side, (12.0, 60.0));
+    let (house, _) = crate::nodes::sim::core::tests::road_in_place_fixtures::house_fronting(&mut core, side, (12.0, 60.0));
     let foot = |core: &SimCore| -> Vec<usize> {
         let lanes = &core.transit_network.lane_system;
         (lanes.edge_lanes[&side].iter().copied())
@@ -335,7 +300,7 @@ fn walkers_stay_on_a_street_turned_to_gravel_and_back() {
     check(&core, "street", 0);
     for (to, stage, edits) in [(gravel(), "gravel", 1), (paved, "paved again", 2)] {
         assert_eq!(
-            super::road_in_place::edit(&mut core, side, (1, 1, None), to),
+            crate::nodes::sim::core::tests::road_in_place_fixtures::edit(&mut core, side, (1, 1, None), to),
             ""
         );
         core.finalize_network_render_products();

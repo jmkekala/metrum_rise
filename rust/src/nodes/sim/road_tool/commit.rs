@@ -139,7 +139,7 @@ impl CommitSequence {
 mod tests {
     use super::super::outcome::COMMIT_REJECTED_REASON;
     use super::super::session::{Pointer, PointerButton};
-    use super::super::tool_tests::view;
+    use super::super::tool_fixtures::view;
     use super::*;
 
     // A vertical camera ray onto `(x, z)`.

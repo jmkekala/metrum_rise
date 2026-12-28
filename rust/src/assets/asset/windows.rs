@@ -78,7 +78,7 @@ mod tests {
     fn building(windows: &str) -> String {
         format!(
             "{}\n{windows}\n",
-            crate::assets::asset::tests::BUILDING_TOML
+            crate::assets::asset::fixtures::BUILDING_TOML
         )
     }
 
@@ -105,7 +105,7 @@ mod tests {
                 .to_string();
             assert!(error.contains(reason), "{error}");
         }
-        let prop = format!("{}\n[windows]\n", crate::assets::asset::tests::PROP_TOML);
+        let prop = format!("{}\n[windows]\n", crate::assets::asset::fixtures::PROP_TOML);
         let error = AssetManifest::from_str(&prop).unwrap_err().to_string();
         assert!(error.contains("only a building"), "{error}");
     }

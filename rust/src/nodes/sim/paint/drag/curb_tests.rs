@@ -8,15 +8,14 @@
 //! same lines and book on one worker and on eight, and after a save and its load.
 
 use super::super::hover::Hover;
-use super::open_tests::background_town;
-use super::tests::{Dragged, assert_preview_is_commit, gesture};
+use super::open_fixtures::background_town;
+use super::fixtures::{Dragged, assert_preview_is_commit, gesture};
 use super::*;
 use crate::nodes::sim::undo::UndoOutcome;
-use crate::simulation::parcels::blocks::ZonedBlocks;
-use crate::simulation::parcels::book::open_tests::open_town;
-use crate::simulation::parcels::book::{FreeBlock, ParcelBook, SavedBuilt};
+use crate::simulation::parcels::book::open_fixtures::open_town;
 use crate::simulation::parcels::frontage::FrontageLine;
 use crate::simulation::parcels::land_use::LandUse;
+use super::curb_fixtures::{entries, loaded};
 
 const HOUSES: LineValue = LineValue::Land(LandUse::ResidentialLow);
 const SHOPS: LineValue = LineValue::Land(LandUse::CommercialLow);
@@ -198,42 +197,6 @@ fn the_curb_read_follows_the_pointer_and_the_side_not_the_background() {
     assert_eq!(seen[0], seen[2], "1x and 16x background");
 }
 
-// The book as a save keeps it and loads it again: the lines, the built parcels and their
-// release counts, cut on load.
-pub(super) fn loaded(core: &SimCore) -> (ZonedBlocks, std::collections::BTreeMap<u64, FreeBlock>) {
-    let book = &core.parcels;
-    let built = (book.built().iter())
-        .map(|(id, record)| SavedBuilt {
-            id,
-            record: record.clone(),
-            site: book.built().site(id).cloned(),
-        })
-        .collect();
-    let releases = book.built().release_counts().collect();
-    let mut again = ParcelBook::from_roads(
-        *book.world(),
-        &core.region_graph,
-        &core.transit_network.roadbed,
-    );
-    let left_out = again.restore_saved(
-        book.lines().clone(),
-        built,
-        book.built().next_id(),
-        releases,
-        &|_| None,
-    );
-    assert!(left_out.is_empty());
-    again.cut_loaded();
-    (again.open_blocks().zoned(), entries(&again))
-}
-
-// The book's entries, closed and open, by key.
-pub(super) fn entries(book: &ParcelBook) -> std::collections::BTreeMap<u64, FreeBlock> {
-    book.painted_blocks()
-        .map(|(key, entry)| (key, entry.clone()))
-        .collect()
-}
-
 /// U3-4, determinism: the same gestures (a drag across a cell line, a Block click on open land,
 /// an erase drag) on one worker and on eight give the same lines and the same book bit for bit,
 /// and the book saved and loaded is the book.
@@ -279,7 +242,7 @@ fn the_tools_gestures_on_open_land_give_one_book_on_any_workers_and_after_a_load
 /// side it is (the walk's seed, where the ring begins, parts nothing), and no piece is a ring.
 #[test]
 fn a_piece_of_a_lone_streets_ring_is_the_side_from_any_edge() {
-    use super::road_end_tests::{Lone, side_at};
+    use super::road_end_fixtures::{Lone, side_at};
     let mut rings = 0;
     for street in Lone::ALL {
         let core = street.world();

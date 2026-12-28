@@ -9,14 +9,14 @@
 //! the free cut back; a save and load keeps them; the hour is the same on one and eight workers.
 
 use super::growth::landing_plot;
-use super::growth_tests::{execute, scan};
-use super::tests::{FOOD, MACHINERY, install_stock};
+use super::growth_fixtures::{execute, scan};
+use super::fixtures::{FOOD, MACHINERY, install_stock};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::economy::demand::DemandSpawnAction;
 use crate::simulation::parcels::book::PlotToBuild;
-use crate::simulation::parcels::book::open_tests::open_town;
-use crate::simulation::parcels::book::tests::{check, zone};
+use crate::simulation::parcels::book::open_fixtures::open_town;
+use crate::simulation::parcels::book::fixtures::{check, zone};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::land_use::LandUse;

@@ -77,7 +77,7 @@ fn report(name: &str, samples: &[[f64; 3]], hash: u64, plants: usize) {
 fn vegetation_patch_record_on_the_benchmark_city() {
     use crate::nodes::sim::core::PopulatedCity;
     use crate::simulation::parcels::book::ParcelBook;
-    use crate::simulation::parcels::book::tests::{fill, inside_point};
+    use crate::simulation::parcels::book::fixtures::{fill, inside_point};
     use crate::simulation::parcels::land_use::LandUse;
     use crate::simulation::parcels::frontage::LineValue;
     let samples: usize = std::env::var("VEG_RECORD_SAMPLES")

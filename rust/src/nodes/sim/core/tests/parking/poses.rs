@@ -4,7 +4,7 @@
 //! every way the ground under a bay moves. Most fixtures use a place no reconcile refreshes, so
 //! only the cache's own invalidation can keep it true; the kerb and lot cases are real supply.
 
-use super::super::road_tunnels::{THROUGH_HILL, cone_hill_core};
+use super::super::road_tunnels_fixtures::{THROUGH_HILL, cone_hill_core};
 use super::*;
 use crate::nodes::sim::render::vehicle_ground::VehicleGroundSupport;
 use crate::simulation::network::graph::RoadParking;

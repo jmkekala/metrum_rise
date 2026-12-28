@@ -7,13 +7,14 @@
 //! snapshot `efd58129` (`nodes/sim/roundabouts.rs`), adapted to the constructive roadbed and the
 //! pocket's transaction.
 
-use super::road_crosswalks::{live_arms, products};
-use super::road_in_place::house_fronting;
-use crate::nodes::sim::core::scenario::save_cases::assert_same_network;
+use super::road_crosswalks_fixtures::{live_arms, products};
+use super::road_in_place_fixtures::house_fronting;
+use crate::nodes::sim::core::scenario::save_fixtures::assert_same_network;
 use super::*;
 use crate::simulation::economy::agents::MODE_WALK;
 use crate::simulation::network::lanes::LaneType;
 use crate::simulation::network::roundabouts::{RoundaboutRequest, RoundaboutSite, ring_at};
+use super::road_roundabouts_fixtures::graph_state;
 
 mod joins;
 
@@ -92,37 +93,6 @@ fn ring_edges(core: &SimCore) -> Vec<usize> {
         .filter(|(_, edge)| !edge.deleted && edge.roundabout.is_some())
         .map(|(id, _)| id)
         .collect()
-}
-
-// Every live road's record the edit may change, in ids, for bitwise comparison.
-pub(super) fn graph_state(core: &SimCore) -> String {
-    let graph = &core.region_graph;
-    let mut out = String::new();
-    for (id, node) in graph.nodes().iter().enumerate() {
-        let id = id as u32;
-        let mut overrides: Vec<_> = node.crosswalk_overrides.iter().collect();
-        overrides.sort();
-        // Undo restores adjacency ascending, as a load builds it.
-        let mut arms = graph.node_adjacency(id).to_vec();
-        arms.sort_unstable();
-        out += &format!(
-            "{id} {:?} {:?} {:?} {overrides:?} {arms:?}\n",
-            node.pos, node.node_type, node.turning_circle
-        );
-    }
-    for (id, edge) in graph.edges().iter().enumerate() {
-        out += &format!(
-            "{id} {} {} {} {} {} {:?} {:?}\n",
-            edge.deleted,
-            edge.start_node,
-            edge.end_node,
-            edge.start_clip.to_bits(),
-            edge.end_clip.to_bits(),
-            edge.geometry,
-            edge.physical_geometry
-        );
-    }
-    out
 }
 
 // A ring on empty ground: three ring edges of three pass-through nodes, one undo, its build cost

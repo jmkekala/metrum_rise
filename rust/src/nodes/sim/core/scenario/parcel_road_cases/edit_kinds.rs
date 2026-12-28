@@ -86,7 +86,7 @@ fn a_batchs_undo_gives_back_what_its_strokes_took() {
     let taken = gone(&core, &built);
     assert_eq!(taken.len(), takes.iter().sum::<usize>());
     assert!(built_under_roads(&core).is_empty(), "nothing under a road");
-    crate::simulation::parcels::book::tests::check(&mut core, "after the batch");
+    crate::simulation::parcels::book::fixtures::check(&mut core, "after the batch");
     check_cuts(&core.parcels);
     assert_eq!(raster_hash(&core), paint, "the batch wrote no line");
     assert_attached(&mut core, "after the batch");
@@ -166,7 +166,7 @@ fn check_kind(
         built_under_roads(core).is_empty(),
         "{name}: no built parcel under a road"
     );
-    crate::simulation::parcels::book::tests::check(core, name);
+    crate::simulation::parcels::book::fixtures::check(core, name);
     check_cuts(&core.parcels);
     assert_eq!(raster_hash(core), paint, "{name}: no line written");
     assert_attached(core, name);
@@ -184,7 +184,7 @@ fn check_kind(
 }
 
 fn south_street(core: &SimCore) -> usize {
-    crate::simulation::parcels::book::tests::edge_between(core, (-150.0, -150.0), (-50.0, -150.0))
+    crate::simulation::parcels::book::fixtures::edge_between(core, (-150.0, -150.0), (-50.0, -150.0))
 }
 
 fn node_near(core: &SimCore, (x, z): (f32, f32)) -> u32 {
@@ -428,7 +428,7 @@ fn a_bulldoze_takes_only_what_its_re_laid_ends_cover() {
     let before = parcel_buildings(&core);
     let built: Vec<u64> = built.into_iter().filter(|id| before.contains(id)).collect();
     check_kind("bulldoze", &mut core, &built, None, |core| {
-        let side = crate::simulation::parcels::book::tests::edge_between(
+        let side = crate::simulation::parcels::book::fixtures::edge_between(
             core,
             (-100.0, -200.0),
             (-100.0, -150.0),
@@ -527,6 +527,6 @@ fn a_placement_over_houses_on_parcels_takes_them_and_releases_their_parcels() {
     for id in &shown {
         assert!(core.parcels.built().get(*id).is_none(), "{id} released");
     }
-    crate::simulation::parcels::book::tests::check(&mut core, "the placement");
+    crate::simulation::parcels::book::fixtures::check(&mut core, "the placement");
     check_cuts(&core.parcels);
 }

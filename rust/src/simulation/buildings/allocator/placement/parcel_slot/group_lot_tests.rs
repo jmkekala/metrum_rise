@@ -7,16 +7,16 @@
 //! release leaves land in no parcel.
 
 use super::growth::landing_plot;
-use super::growth_tests::execute;
+use super::growth_fixtures::execute;
 use super::parcel_need;
-use super::turn_tests::{LAND, apartment, free, grow, slabs, town};
+use super::turn_fixtures::{LAND, apartment, free, grow, slabs, town};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::economy::city_books::CityTreasury;
 use crate::simulation::buildings::allocator::LandId;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::economy::demand::DemandSpawnAction;
 use crate::simulation::parcels::book::PlotToBuild;
-use crate::simulation::parcels::book::tests::{check, commit, fill};
+use crate::simulation::parcels::book::fixtures::{check, commit, fill};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::lot::LotScratch;

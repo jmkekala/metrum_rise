@@ -6,7 +6,8 @@
 //! tangent-continuous on the guide paths. Continuous off sends and shows what `dev` `8855c25f`
 //! did (a frame digest recorded there).
 
-use super::{ack, click, ground_at, move_to, ray, session, view};
+use super::{ack, click, ground_at, move_to, ray, session};
+use crate::nodes::sim::road_tool::tool_fixtures::view;
 use crate::nodes::sim::road_tool::frame::{GizmoHandleKind, Phase, RoadToolFrame};
 use crate::nodes::sim::road_tool::labels::{HintStep, LabelKind};
 use crate::nodes::sim::road_tool::session::{

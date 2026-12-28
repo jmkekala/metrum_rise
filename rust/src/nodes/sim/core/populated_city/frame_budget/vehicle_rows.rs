@@ -11,12 +11,12 @@ use std::collections::HashMap;
 use super::super::super::frame::FRAME_DT_S;
 use super::super::super::snapshot::RenderSnapshot;
 use super::super::super::state::SimCore;
-use super::super::contract::{cache_dir, residents, timing_mode};
-use crate::assets::{AssetRegistry, scan_pack_dir};
+use super::super::contract_fixtures::{cache_dir, residents, timing_mode};
 use crate::nodes::sim::render::agent_frame::{AgentFrame, CAR_ROW, FrameView};
 use crate::nodes::sim::render::car_visual::CarVisualSmoother;
 use crate::nodes::sim::render::vehicle_catalogue::VehicleCatalogue;
 use godot::prelude::{Vector2, Vector3};
+use super::vehicle_rows_fixtures::install_bundled_catalogue;
 
 #[derive(Default)]
 struct Counts {
@@ -109,21 +109,6 @@ fn draw(frame: &mut AgentFrame, snapshot: &RenderSnapshot, core: &SimCore) -> (u
     (frame.smoother.changed().len(), rows)
 }
 
-// Installs the bundled vehicles pack's catalogue on `core`, as the game's pack load does.
-pub(super) fn install_bundled_catalogue(core: &mut SimCore) {
-    let mods = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/bootstrap/mods");
-    let mut registry = AssetRegistry::new();
-    for pack in scan_pack_dir(&mods).packs {
-        for (manifest, directory) in pack.assets {
-            registry.register(&pack.pack.pack_id, manifest, directory);
-        }
-    }
-    core.vehicle_catalogue = VehicleCatalogue::from_registry(&registry);
-    core.vehicle_catalogue.revision = 1;
-    core.vehicle_ground_support = core.vehicle_catalogue.ground_supports();
-    core.vehicle_ground_generation += 1;
-}
-
 fn frames_from_env(default: usize) -> usize {
     std::env::var("METRUM_ROWS_FRAMES")
         .map(|value| {
@@ -196,7 +181,7 @@ fn drawn_products_hash(snapshot: &RenderSnapshot, parked_seen: &mut u64) -> (u64
 fn vehicle_products_on_a_prepared_city() {
     timing_mode();
     let frames = frames_from_env(300);
-    let mut city = super::super::snapshot::load_snapshot(residents(), &cache_dir());
+    let mut city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir());
     let core = &mut city.core;
     core.time.speed_multiplier = 32.0;
     let views: [(&str, f32, Option<Vector3>); 4] = [
@@ -255,7 +240,7 @@ fn vehicle_products_on_a_prepared_city() {
 fn vehicle_rows_uploaded_on_a_prepared_city() {
     timing_mode();
     let frames = frames_from_env(1_200);
-    let mut city = super::super::snapshot::load_snapshot(residents(), &cache_dir());
+    let mut city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir());
     let core = &mut city.core;
     install_bundled_catalogue(core);
     core.time.speed_multiplier = 1.0;

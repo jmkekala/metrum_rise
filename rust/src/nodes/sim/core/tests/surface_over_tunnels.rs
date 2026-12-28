@@ -4,7 +4,7 @@
 //! if no tunnel ran under it. Explicit buildings, their pads and fields stand over a bore, and a
 //! tunnel is drawn under a field.
 
-use super::fields::{farm_fixture, farm_fixture_with};
+use super::fields_fixtures::{farm_fixture, farm_fixture_with};
 use super::*;
 use crate::nodes::sim::core::road_commit::{RoadCommitOutcome, RoadCommitRequest};
 
@@ -73,7 +73,7 @@ fn a_tunnel_is_drawn_under_a_field() {
 // road from x = -125 on the flat ends where the tunnel stroke starts, so it continues the
 // approach.
 fn trench_core(west_road: bool) -> SimCore {
-    use super::road_tunnels::{THROUGH_HILL, cone_hill_core};
+    use super::road_tunnels_fixtures::{THROUGH_HILL, cone_hill_core};
     let mut core = cone_hill_core(100.0, 0.25);
     let commit = |core: &mut SimCore, points: Vec<Vector3>, tunnel: bool| {
         core.precompute_road_mesh_data();

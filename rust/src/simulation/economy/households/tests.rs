@@ -39,6 +39,7 @@ mod housing;
 mod job_levels;
 mod machinery;
 mod moving_out;
+mod replenishment_fixtures;
 mod replenishment;
 mod business_services;
 mod service_sales;

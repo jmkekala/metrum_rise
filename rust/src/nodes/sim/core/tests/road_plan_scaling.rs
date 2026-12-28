@@ -300,13 +300,13 @@ fn measure_populated_road_plan_scaling(
         }
         core.refresh_road_terrain_inputs();
     }
-    road_terrain_plan::commit_ready(
+    crate::nodes::sim::core::tests::road_terrain_plan_fixtures::commit_ready(
         &mut core,
         vec![Vector3::new(-96.0, 0.0, 0.0), Vector3::new(96.0, 0.0, 0.0)],
     );
     if measured == Measured::Dissolve {
         // The street runs on east of its end: an empty joint at x 96.
-        road_terrain_plan::commit_ready(
+        crate::nodes::sim::core::tests::road_terrain_plan_fixtures::commit_ready(
             &mut core,
             vec![Vector3::new(96.0, 0.0, 0.0), Vector3::new(150.0, 0.0, 0.0)],
         );
@@ -314,7 +314,7 @@ fn measure_populated_road_plan_scaling(
     }
     if measured == Measured::EndJoin {
         // A T at x 60, its side street north.
-        road_terrain_plan::commit_ready(
+        crate::nodes::sim::core::tests::road_terrain_plan_fixtures::commit_ready(
             &mut core,
             vec![Vector3::new(60.0, 0.0, 0.0), Vector3::new(60.0, 0.0, 60.0)],
         );
@@ -337,9 +337,9 @@ fn measure_populated_road_plan_scaling(
     if in_place {
         let points = vec![Vector3::new(0.0, 0.0, -80.0), Vector3::new(0.0, 0.0, 0.0)];
         if measured == Measured::FootpathWidthEdit {
-            road_terrain_plan::commit_ready_with_lanes(&mut core, points, 0, 0);
+            crate::nodes::sim::core::tests::road_terrain_plan_fixtures::commit_ready_with_lanes(&mut core, points, 0, 0);
         } else {
-            road_terrain_plan::commit_ready(&mut core, points);
+            crate::nodes::sim::core::tests::road_terrain_plan_fixtures::commit_ready(&mut core, points);
         }
         core.precompute_road_mesh_data();
     }
@@ -591,7 +591,7 @@ fn measure_populated_road_plan_scaling(
                     Vector3::new(102.0, 0.0, 60.0),
                 ]
             }
-            Measured::SelfCrossing => super::road_stroke_crossings::SELF_CROSSING
+            Measured::SelfCrossing => crate::nodes::sim::core::tests::road_stroke_crossings_fixtures::SELF_CROSSING
                 .map(|p| Vector3::new(p.x, 0.0, p.y - 180.0))
                 .to_vec(),
             Measured::Tunnel => vec![
@@ -1450,7 +1450,7 @@ fn built_parcels(core: &mut SimCore) -> usize {
 fn populated_sites_stand_on_built_parcels_of_the_book() {
     use crate::simulation::buildings::allocator::LandKind;
     let mut core = test_core();
-    road_terrain_plan::commit_ready(
+    crate::nodes::sim::core::tests::road_terrain_plan_fixtures::commit_ready(
         &mut core,
         vec![Vector3::new(-96.0, 0.0, 0.0), Vector3::new(96.0, 0.0, 0.0)],
     );
@@ -1503,7 +1503,7 @@ fn measure_gameplay_terrain_stroke_scaling(follow: bool) {
     use crate::nodes::sim::editing::TerrainBrushMode;
 
     let mut core = test_core();
-    road_terrain_plan::commit_ready(
+    crate::nodes::sim::core::tests::road_terrain_plan_fixtures::commit_ready(
         &mut core,
         vec![Vector3::new(-96.0, 0.0, 0.0), Vector3::new(96.0, 0.0, 0.0)],
     );

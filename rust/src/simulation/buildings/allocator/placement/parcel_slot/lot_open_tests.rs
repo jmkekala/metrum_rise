@@ -9,15 +9,15 @@
 //! after each step.
 
 use super::growth::landing_plot;
-use super::growth_tests::execute;
-use super::tests::{FOOD, HOUSE, KIOSK, MACHINERY, ROW, install_stock, painted_town};
+use super::growth_fixtures::execute;
+use super::fixtures::{FOOD, HOUSE, KIOSK, MACHINERY, ROW, install_stock, painted_town};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::economy::demand::DemandSpawnAction;
 use crate::simulation::parcels::book::PlotToBuild;
 use crate::simulation::parcels::geom::twice_area;
-use crate::simulation::parcels::book::open_tests::{open_town, zone_over_the_bound};
-use crate::simulation::parcels::book::tests::{check, try_commit, zone};
+use crate::simulation::parcels::book::open_fixtures::{open_town, zone_over_the_bound};
+use crate::simulation::parcels::book::fixtures::{check, try_commit, zone};
 use crate::simulation::parcels::book::BuiltRecord;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;

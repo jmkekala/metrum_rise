@@ -3,7 +3,7 @@
 //! The line before a church where it goes on along the street: its places, where they end, and what
 //! an edit does to them.
 
-use super::drawing::{Drawn, assert_stands, ground, paved_yard, shoppers, town_at, walkers};
+use super::drawing_fixtures::{Drawn, assert_stands, ground, paved_yard, shoppers, town_at, walkers};
 use super::*;
 use crate::simulation::core::wait_line::PLACE_SPACING_M;
 use crate::simulation::economy::agents::walker_gait::walker_look;

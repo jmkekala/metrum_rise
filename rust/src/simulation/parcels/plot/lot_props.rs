@@ -503,4 +503,6 @@ pub fn lot_yard(
 }
 
 #[cfg(test)]
+pub(crate) mod fixtures;
+#[cfg(test)]
 pub(crate) mod tests;

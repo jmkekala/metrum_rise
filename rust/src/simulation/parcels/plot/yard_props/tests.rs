@@ -5,72 +5,14 @@
 //! every plot form on plain parcels (a checker of its own over every prop), twenty equal parcels
 //! side by side, the slope rule, the frame and the scratch.
 
-use super::super::tests::{PACK, house};
+use super::super::fixtures::{PACK, house};
 use super::super::{HousePlot, PlotForm, plot_on};
 use super::*;
 use crate::simulation::parcels::geom::{Place, point_in_polygon};
 use crate::simulation::parcels::place::Plot;
 use crate::simulation::parcels::rect::RectScratch;
 use crate::simulation::parcels::types::BlockInput;
-
-/// The four yard props of the models (their facts' footprints' boxes, two colours each): the
-/// grill shelter and the playhouse with a front, the swing and the trampoline without.
-pub(crate) const KINDS: [YardKind; 4] = [
-    YardKind {
-        box_mm: [-1_345, -1_145, 1_345, 945],
-        front: true,
-        variants: 2,
-    },
-    YardKind {
-        box_mm: [-900, -1_350, 900, 1_500],
-        front: true,
-        variants: 2,
-    },
-    YardKind {
-        box_mm: [-1_300, -850, 1_300, 850],
-        front: false,
-        variants: 2,
-    },
-    YardKind {
-        box_mm: [-1_741, -1_741, 1_741, 1_741],
-        front: false,
-        variants: 2,
-    },
-];
-
-const ORIGIN: Point = [1_000_000, 2_000_000];
-
-// The house `name` on the plain parcel `w` by `d` (street edge first), in `form`, with the
-// block's key `key`: its plots, the world polygon and the saved rectangle.
-pub(crate) fn land(
-    name: &str,
-    w: i64,
-    d: i64,
-    key: u64,
-) -> Option<(HousePlot, Vec<Point>, super::super::super::place::SavedSite)> {
-    let polygon = vec![[0, 0], [w, 0], [w, d], [0, d]];
-    let front = vec![true, false, false, false];
-    let plot = Plot {
-        origin: ORIGIN,
-        polygon: &polygon,
-        front: &front,
-    };
-    let inputs = house(name);
-    let on = plot_on(
-        &plot,
-        &BlockInput::default(),
-        key,
-        3,
-        &inputs,
-        &mut RectScratch::default(),
-    )
-    .ok()?;
-    let world = polygon
-        .iter()
-        .map(|p| [p[0] + ORIGIN[0], p[1] + ORIGIN[1]])
-        .collect();
-    Some((HousePlot::of_inputs(inputs), world, on.placed.saved))
-}
+use super::fixtures::{KINDS, ORIGIN, land};
 
 // An independent check of a standing prop, by points in `f64` (the corners, the edges' middles,
 // the centre): behind the front face, inside the parcel at least 2 m from its edges, off every

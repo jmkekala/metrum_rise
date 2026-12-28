@@ -535,13 +535,13 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         road_surface.compile_dirty(&graph);
         ParcelBook::from_roads(WorldFrame::of_world(&config), &graph, &road_surface)
     };
-    crate::simulation::economy::demand::tests::zone_stretch_in(
+    crate::simulation::economy::demand::fixtures::zone_stretch_in(
         &mut parcels,
         [-20_000, 10_000],
         [20_000, 10_000],
         ZoneType::Residential,
     );
-    let land = crate::simulation::economy::demand::tests::free_land(&parcels, ZoneType::Residential);
+    let land = crate::simulation::economy::demand::fixtures::free_land(&parcels, ZoneType::Residential);
     let free_key = |land: LandId| match land.kind() {
         crate::simulation::buildings::allocator::LandKind::Free(key) => key,
         other => panic!("free land: {other:?}"),
@@ -564,7 +564,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         parcels.add_built_site(record, site)
     };
     let spawn_land =
-        crate::simulation::economy::demand::tests::free_land(&parcels, ZoneType::Residential)[0];
+        crate::simulation::economy::demand::fixtures::free_land(&parcels, ZoneType::Residential)[0];
     let mut pollution = PollutionSystem::new(&config);
     pollution.grid.data[0] = 3.0;
     pollution.back.data[1] = 4.0;

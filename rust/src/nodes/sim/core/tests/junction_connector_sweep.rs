@@ -10,7 +10,7 @@
 use super::super::scenario::install_bootstrap_assets;
 use super::test_core;
 use crate::simulation::network::lanes::LaneType;
-use crate::simulation::network::lanes::trajectory_tests::measure_connectors;
+use crate::simulation::network::lanes::trajectory_fixtures::measure_connectors;
 use godot::prelude::Vector2;
 
 #[test]

@@ -70,7 +70,7 @@ impl AgentSystem {
             })
         });
         #[cfg(test)]
-        super::contract::add(super::contract::Phase::FrontageAgents, self.agents.len());
+        crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::FrontageAgents, self.agents.len());
 
         let notes = &self.frontage_lanes;
         let speeds = &self.agents.speed;
@@ -142,6 +142,6 @@ impl AgentSystem {
                 });
         });
         #[cfg(test)]
-        super::contract::add(super::contract::Phase::FrontageLanes, lane_count);
+        crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::FrontageLanes, lane_count);
     }
 }

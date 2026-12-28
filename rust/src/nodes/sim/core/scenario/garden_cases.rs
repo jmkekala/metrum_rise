@@ -8,46 +8,16 @@
 //! set, no other house's garden changed; a player's cut kept over a save and a load; one worker
 //! and eight alike; a town without houses saved as before.
 
-use super::border_cases::{ModuleKey, reload};
-use super::generated_plot_cases::in_pool;
-use super::save_cases::{save, save_and_load};
-use super::yard_prop_cases::{houses, town};
+use super::border_fixtures::{ModuleKey, reload};
+use super::generated_plot_fixtures::in_pool;
+use super::save_fixtures::{save, save_and_load};
+use super::yard_prop_fixtures::{houses, town};
 use super::*;
-use crate::simulation::vegetation::edits::{AuthoredPlant, VegetationCell};
 use crate::nodes::simulation_node::vegetation_api::{
     garden_plan, is_hedge, plants_on_props, wild_in_gardens, wild_trees_in, with_gardens_off,
     yard_plan_of,
 };
-
-/// Every yard planting record (the gardens' and authored yards' areas) and every authored plant
-/// standing that is not a hedge module, sorted.
-pub(super) type Gardens = (Vec<((u64, u32), Vec<ModuleKey>)>, Vec<ModuleKey>);
-
-fn plant_key(cell: VegetationCell, p: &AuthoredPlant) -> ModuleKey {
-    (
-        [cell.layer as i32, cell.x, cell.z],
-        [p.x, p.z, p.yaw, p.scale].map(|v| (v + 0.0).to_bits()),
-        p.species,
-        p.variant,
-    )
-}
-
-/// The town's gardens as a save keeps them: the records and the authored plants standing.
-pub(super) fn gardens(core: &SimCore) -> Gardens {
-    let records = (core.vegetation_edits.yard_planting())
-        .map(|(&key, laid)| (key, laid.iter().map(|(c, p)| plant_key(*c, p)).collect()))
-        .collect();
-    let mut standing = Vec::new();
-    for cell in core.vegetation_edits.sorted_cells() {
-        for plant in core.vegetation_edits.cell(cell).1 {
-            if !is_hedge(plant) {
-                standing.push(plant_key(cell, plant));
-            }
-        }
-    }
-    standing.sort_unstable();
-    (records, standing)
-}
+use super::garden_fixtures::{Gardens, gardens};
 
 // `g` without the record of `key` and the plants it holds.
 fn without(g: &Gardens, key: (u64, u32)) -> Gardens {

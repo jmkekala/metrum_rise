@@ -7,37 +7,9 @@
 
 use super::*;
 use crate::nodes::sim::editing::TerrainBrushMode;
-use crate::nodes::simulation_node::vegetation_api::{CANOPY_SALT, publish_yards, scatter_layer};
+use crate::nodes::simulation_node::vegetation_api::publish_yards;
 use crate::simulation::parking::{Bay, PlaceSource};
-
-// House 1's 20 x 30 m lot: the fixture's house and entrance, a front walk to the street, a lawn
-// round the rest, hedged on every side.
-pub(super) fn register_lawn_yard(core: &mut SimCore) -> String {
-    let mut manifest: AssetManifest = toml::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../benchmarks/fixtures/kuopio-terrain/building-site.toml"
-    )))
-    .unwrap();
-    manifest.asset_id = "building.residential.lawn_yard".to_owned();
-    manifest.mesh_parts[0].imported_bounds = Some([[-0.75, 0.0, -0.75], [0.75, 1.0, 0.75]]);
-    manifest.site_surfaces[0].vertices =
-        vec![[-1.5, -15.0], [1.5, -15.0], [1.5, -3.5], [-1.5, -3.5]];
-    let building = manifest.building.as_mut().unwrap();
-    building.lot_depth_cells = 3;
-    building.yard_hedge = Some(crate::assets::asset::YardHedge {
-        hedge: crate::assets::asset::YardHedgeKind::Clipped,
-        edges: crate::assets::asset::LotEdge::ALL.to_vec(),
-    });
-    let id = format!("test:{}", manifest.asset_id);
-    core.allocator
-        .registry
-        .register("test", manifest, String::new());
-    id
-}
-
-pub(super) fn pad_centre(site: &crate::simulation::buildings::allocator::BuildingSiteClient) -> Vector2 {
-    site.footprint_world.iter().copied().sum::<Vector2>() / site.footprint_world.len() as f32
-}
+use super::yards_fixtures::{hedge_modules, pad_centre, register_lawn_yard};
 
 struct Yards {
     core: SimCore,
@@ -50,8 +22,8 @@ struct Yards {
 
 // The houses stand at their stations on parcels.
 fn yards() -> Yards {
-    let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
-    let mut core = road_edit_order::committed(&strokes, &[0], true);
+    let (_, strokes, _) = crate::nodes::sim::core::tests::road_reference_probe_fixtures::reference_fixtures().swap_remove(0);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&strokes, &[0], true);
     let asset = register_lawn_yard(&mut core);
     let place = |core: &mut SimCore, side| place_yard(core, 0, side, &asset);
     let touched = place(&mut core, 1.0).expect("touched lawn yard");
@@ -73,36 +45,6 @@ fn yards() -> Yards {
         untouched,
         lawn,
     }
-}
-
-// The hedge modules of `building`'s lot, in export order: position and drawn height.
-pub(super) fn hedge_modules(core: &SimCore, building: usize) -> Vec<(Vector2, f32)> {
-    let site = &core.allocator.building_sites[building];
-    let (min_x, min_z, max_x, max_z) = site.lot_bounds();
-    let origin = Vector2::new(min_x, min_z).floor() - Vector2::splat(2.0);
-    let span = (max_x - min_x).max(max_z - min_z).ceil() + 4.0;
-    let packed = scatter_layer(
-        core,
-        origin,
-        span,
-        core.vegetation.canopy_cell_m,
-        CANOPY_SALT,
-        true,
-    );
-    packed
-        .as_chunks::<6>()
-        .0
-        .iter()
-        // The three hedge modules' pins (13 to 15, `brush::is_hedge`), not the flowers and
-        // garden plants after them (`PARCEL-54`): a garden's apple tree roots 0.25 m deep as a
-        // tree does (`plant_sink`) and is no module of the hedge.
-        .filter(|plant| plant[5] as u32 & 3 == 2 && (13..=15).contains(&(plant[5] as u32 >> 2)))
-        .map(|plant| (Vector2::new(plant[0], plant[2]), plant[1]))
-        .filter(|&(pos, _)| {
-            (min_x - 1.0..=max_x + 1.0).contains(&pos.x)
-                && (min_z - 1.0..=max_z + 1.0).contains(&pos.y)
-        })
-        .collect()
 }
 
 // Every module stands 0.05 m into the lawn under it, and the car on the visible ground, as a
@@ -542,9 +484,9 @@ fn a_reshaped_yard_round_trips_through_a_save() {
 fn write_the_yard_still_save() {
     let var = |name| std::env::var(name).unwrap_or_else(|_| panic!("{name} is required"));
     let (house, out) = (var("METRUM_TB3_HOUSE"), var("METRUM_TB3_OUT"));
-    let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
+    let (_, strokes, _) = crate::nodes::sim::core::tests::road_reference_probe_fixtures::reference_fixtures().swap_remove(0);
     let mut core = if std::env::var("METRUM_TB3_ACROSS").is_ok_and(|v| v == "1") {
-        road_edit_order::committed_with(512.0, &strokes, &[0], |core| {
+        crate::nodes::sim::core::tests::road_edit_order_fixtures::committed_with(512.0, &strokes, &[0], |core| {
             core.slope_terrain_internal(
                 Vector2::ZERO,
                 256.0,
@@ -556,7 +498,7 @@ fn write_the_yard_still_save() {
             )
         })
     } else {
-        road_edit_order::committed(&strokes, &[0], true)
+        crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&strokes, &[0], true)
     };
     core.treasury.balance = 10_000_000.0;
     let dir = std::path::Path::new(&house);

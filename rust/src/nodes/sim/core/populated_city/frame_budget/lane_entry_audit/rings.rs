@@ -6,7 +6,7 @@
 //! metric costs on a prepared snapshot (option (g) of the round R14A brief).
 
 use super::super::{FRAME_DT_S, absolute_minute};
-use super::super::{cache_dir, residents, snapshot, timing_mode};
+use crate::nodes::sim::core::populated_city::contract_fixtures::{cache_dir, residents, timing_mode};
 use super::{detach_plans, in_play};
 use super::waits::wait_cycles;
 use crate::nodes::sim::core::populated_city::{
@@ -373,7 +373,7 @@ fn traffic14_customize_cost() {
         .map(|value| value.parse::<u64>().expect("METRUM_RING_HOURS must be an integer") * 60)
         .unwrap_or(60);
     for customize in [false, true, false, true] {
-        let mut city = snapshot::load_snapshot(residents(), &cache_dir());
+        let mut city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir());
         let core = &mut city.core;
         let mut customize_ms = Vec::new();
         let mut flow_ms = None;
@@ -456,7 +456,7 @@ fn traffic14_gridlock_check_cost() {
     let repeats: usize = std::env::var("METRUM_GRIDLOCK_REPEATS")
         .map(|value| value.parse().expect("METRUM_GRIDLOCK_REPEATS must be an integer"))
         .unwrap_or(64);
-    let mut city = snapshot::load_snapshot(residents(), &cache_dir());
+    let mut city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir());
     let core = &mut city.core;
     let start = absolute_minute(core);
     while absolute_minute(core) < start + minutes {

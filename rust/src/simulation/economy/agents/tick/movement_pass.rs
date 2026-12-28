@@ -169,7 +169,7 @@ impl AgentSystem {
             }
         });
         #[cfg(test)]
-        super::contract::add(super::contract::Phase::MovementAgents, n);
+        crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::MovementAgents, n);
         self.trip_failures.buffer = slices.failures.into_inner();
     }
 }

@@ -7,23 +7,13 @@
 //! the share and the rank's fallback; the slope; the twelve a plot; the scratch.
 
 use super::super::shops::{ShopInputs, ShopPlot};
-use super::super::shops::tests::{PACK, on, overlaps, pack_shop, rectangle, street_first};
+use super::super::shops::fixtures::{PACK, on, overlaps, pack_shop, rectangle, street_first};
 use super::super::yard_props::TURNS;
 use super::super::{PlotForm, Recipe};
 use super::*;
 use crate::assets::{AssetRegistry, SiteSurfaceMaterial};
 use crate::simulation::parcels::place::SavedSite;
-
-/// The lot props' test pack registered alone: prop indices from 0.
-fn registry() -> AssetRegistry {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/tests/mods/lot-props/assets");
-    let mut registry = AssetRegistry::default();
-    for folder in std::fs::read_dir(dir).unwrap() {
-        let text = std::fs::read_to_string(folder.unwrap().path().join("asset.toml")).unwrap();
-        registry.register("lot-props", text.parse().unwrap(), String::new());
-    }
-    registry
-}
+use super::fixtures::{registry, with_yard_lamps};
 
 fn wants<'a>(registry: &'a AssetRegistry, own: &str, level: u8) -> LotWants<'a> {
     LotWants { rows: [registry.lot_uses("shop"), registry.lot_uses(own)], level }
@@ -395,37 +385,6 @@ fn the_lot_plan_allocates_nothing_once_its_scratch_has_grown() {
     assert!(first.iter().any(|plan| plan.count > 0));
 }
 
-/// The yard lamps of factories and row houses as a pack states them (`PARCEL-94`), beside the test
-/// pack's lamps of the shops: a single car park lamp and the 12 m mast by its docks in the `industry`
-/// set, the low lamp in the `row` set.
-pub(crate) fn with_yard_lamps(registry: &mut AssetRegistry) {
-    let prop = |name: &str, bounds: [f32; 3], half: f32, lamp: &str, uses: &[(&str, &str, u8, u8)]| {
-        let rows: String = (uses.iter())
-            .map(|(set, slot, count, rank)| {
-                format!("[[prop.yard.use]]\nset = \"{set}\"\nslot = \"{slot}\"\ncount = {count}\nrank = {rank}\n")
-            })
-            .collect();
-        format!(
-            "asset_id = \"prop.yard.{name}\"\ndisplay_name = \"{name}\"\ntags = [\"yard\"]\n\
-             [[lods]]\nfile = \"{name}_0.glb\"\ndistance_min_m = 0.0\n\
-             [[lods]]\nfile = \"{name}_1.glb\"\ndistance_min_m = 30.0\n\
-             [[lods]]\nfile = \"{name}_2.glb\"\ndistance_min_m = 100.0\n[prop]\ncategory = \"yard\"\n\
-             bounding_size_m = {bounds:?}\nsnap_mode = \"free\"\n\
-             terrain_behavior = \"conform_to_surface\"\n[prop.yard]\n\
-             footprint = [[-{half}, -{half}], [{half}, -{half}], [{half}, {half}], [-{half}, {half}]]\n\
-             front = true\nvariants = [\"grey\"]\nlamp = {lamp}\n{rows}"
-        )
-    };
-    let arm = "{ height_m = 6.0, offset_m = 0.75 }";
-    for text in [
-        prop("pysakointivalaisin_yksivartinen", [0.35, 6.11, 1.15], 0.175, arm, &[("industry", "island", 1, 0)]),
-        prop("pihavalaisin_hattu", [0.58, 3.5, 0.58], 0.054, "{ height_m = 3.3 }", &[("row", "island", 1, 0)]),
-        prop("pihavalomasto_kolme_valoa", [2.82, 12.15, 1.04], 0.3, "{ height_m = 12.0 }", &[("industry", "dock_side", 2, 0)]),
-    ] {
-        registry.register("lamps", text.parse().unwrap(), String::new());
-    }
-}
-
 // The checker over every shop, factory and row house of `registry` in every form it takes, on its
 // smallest parcel for that form, a larger one and one with a cut back corner, with the lot props of
 // its own sets: the plots, those with a lamp, the lamps by slot, the faults, by recipe.
@@ -455,7 +414,7 @@ fn lamp_sweep(registry: &AssetRegistry) -> Sweep {
             let cut = vec![[0, 0], [w + 9_000, 0], [w + 9_000, d + 9_000], [6_000, d + 9_000], [0, d]];
             for polygon in [rectangle(w, d), rectangle(w + 16_000, d + 4_000), cut] {
                 let front = street_first(polygon.len());
-                let plot = super::super::shops::tests::plot(&polygon, &front);
+                let plot = crate::simulation::parcels::plot::shops::fixtures::plot(&polygon, &front);
                 let on = plots.plot_on(&plot, &Default::default(), 7, 1, &mut Default::default());
                 let saved = on.unwrap_or_else(|| panic!("{id} {form:?}")).placed.saved;
                 let world: Vec<Point> = polygon.iter().map(|p| [p[0] + 1_000_000, p[1] + 2_000_000]).collect();
@@ -508,7 +467,7 @@ fn lamp_sweep(registry: &AssetRegistry) -> Sweep {
 fn factory_at_door((door, forward): ([f32; 2], [f32; 2])) -> crate::assets::AssetEntry {
     let length = BAY_LENGTH_MM as f32 / 1000.0;
     let entry = std::array::from_fn(|i| door[i] - length * forward[i]);
-    let factory = super::super::industry::tests::factory_entry(&[(entry, forward)]);
+    let factory = crate::simulation::parcels::plot::industry::fixtures::factory_entry(&[(entry, forward)]);
     assert_eq!(factory.manifest.loading_doors(length).next().unwrap().point, door);
     factory
 }
@@ -589,7 +548,7 @@ fn the_dock_side_and_the_rows_lines_by_coordinates() {
 #[test]
 #[ignore = "PARCEL-94 yard lamps of the zoned buildings of the pack at PLOT_PACK"]
 fn yard_lamps_of_a_pack() {
-    let registry = super::super::shops::price::pack_registry();
+    let registry = crate::simulation::parcels::plot::shops::price_fixtures::pack_registry();
     for (set, (plots, lit, by_slot, all)) in lamp_sweep(&registry) {
         eprintln!(
             "PARCEL-94 {set}: {plots} plots, {lit} with a lamp, lamps by slot (island, drive mouth, \

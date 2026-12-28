@@ -6,7 +6,8 @@
 //! guide lines' 4 m reach, the faint guides near the cursor, and the Guides option hiding both.
 //! Round UI2: the right-angle square in place of the arc where the chip reads 90 degrees.
 
-use super::{ack, click, d, edge_snap, ground_at, input, move_to, node_snap, ray, session, view};
+use super::{ack, click, d, edge_snap, ground_at, input, move_to, node_snap, ray, session};
+use crate::nodes::sim::road_tool::tool_fixtures::view;
 use crate::nodes::sim::road_tool::frame::{GizmoLineClass, Gizmos, RoadToolFrame};
 use crate::nodes::sim::road_tool::guides::{Corner, SQUARE_SIDE_FRACTION};
 use crate::nodes::sim::road_tool::labels::{LabelKind, LabelTone, ToolLabel};

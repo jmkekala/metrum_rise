@@ -28,6 +28,8 @@
 
 pub mod border;
 #[cfg(test)]
+pub(crate) mod corner_fixtures;
+#[cfg(test)]
 pub(crate) mod corner_tests;
 mod court;
 pub mod fence;
@@ -41,7 +43,11 @@ pub mod industry;
 mod inputs;
 mod layout;
 #[cfg(test)]
+mod paved_fixtures;
+#[cfg(test)]
 mod paved;
+#[cfg(test)]
+mod price_fixtures;
 #[cfg(test)]
 mod price;
 #[cfg(test)]
@@ -50,6 +56,8 @@ mod recipe;
 pub mod rows;
 mod site;
 pub mod shops;
+#[cfg(test)]
+mod fixtures;
 #[cfg(test)]
 mod tests;
 

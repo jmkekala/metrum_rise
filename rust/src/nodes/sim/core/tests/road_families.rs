@@ -10,8 +10,8 @@
 //! terrain side of structures (abutments and portals) is `TERRAIN-07`'s, so the terrain is not
 //! checked here.
 
-use super::road_edit_order::{ARM_M, Stroke, committed};
-use super::road_mesh_seams::open_road_edges_where;
+use super::road_edit_order_fixtures::{ARM_M, Stroke, committed};
+use super::road_mesh_seams_fixtures::open_road_edges_where;
 use super::*;
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::simulation::network::graph::SidewalkSides;

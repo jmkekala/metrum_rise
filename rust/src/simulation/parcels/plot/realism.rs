@@ -14,12 +14,12 @@ use super::super::geom::twice_area;
 use super::super::hash::{mix, point_key};
 use super::super::land_use::ProfileName;
 use super::super::place::Plot;
-use super::super::price_list::city_blocks;
+use super::super::price_list_fixtures::city_blocks;
 use super::super::rect::RectScratch;
 use super::super::split_block;
 use super::super::types::{Block, ParcelKind, Point};
 use super::border::{BorderScratch, Neighbour, STREET_INSET_MM, border_stretches};
-use super::price::{PackHouse, pack_houses};
+use super::price_fixtures::{PackHouse, pack_houses};
 use super::{PlotLayout, plot_on};
 use rayon::prelude::*;
 
@@ -110,7 +110,7 @@ fn inside(p: P, ring: &[P]) -> bool {
 fn place_block(block: &Block, houses: &[&PackHouse]) -> Vec<Placed> {
     let profile = ProfileName::Houses.in_force();
     let mut scratch = RectScratch::default();
-    let streets = super::tests::streets_of(block);
+    let streets = crate::simulation::parcels::plot::fixtures::streets_of(block);
     let mut out = Vec::new();
     for p in split_block(block, &profile) {
         if p.kind == ParcelKind::Built {

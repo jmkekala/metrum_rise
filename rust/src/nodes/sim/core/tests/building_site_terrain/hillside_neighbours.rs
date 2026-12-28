@@ -10,9 +10,12 @@
 //! placement code (each outline walked in 1 cm steps against the other's sides). Each row's
 //! verdicts are printed, a refusal with the step it would have stood at.
 
-use super::hillside_kinds::{CLIMBS, place_kind_at, plane, register_kinds};
+use crate::nodes::sim::core::street_scene::{place_kind_at, plane};
+use crate::nodes::sim::core::tests::building_site_terrain::hillside_kinds_fixtures::{
+    CLIMBS, register_kinds,
+};
 use crate::nodes::sim::core::street_scene::station_width;
-use super::ramps::street_on;
+use super::ramps_fixtures::street_on;
 use super::*;
 
 // The rule's wall limit, metres, and the tolerance of the measured distance (a 1 cm walk is at
@@ -95,7 +98,7 @@ fn assert_pairs(core: &SimCore, label: &str) -> Vec<String> {
 // those since `BUILD-07`.
 fn register_every_kind(core: &mut SimCore) -> Vec<String> {
     let mut ids = register_kinds(core);
-    ids.extend(super::setback_ramps::register_setback_kinds(core));
+    ids.extend(crate::nodes::sim::core::tests::building_site_terrain::setback_ramps_fixtures::register_setback_kinds(core));
     ids
 }
 
@@ -329,7 +332,7 @@ fn built_block(
         .iter()
         .map(|&p| Vector3::new(p.x, core.get_world_surface_height_internal(p), p.y))
         .collect();
-    crate::nodes::sim::core::tests::graded_stage::commit(&mut core, &points, None);
+    crate::nodes::sim::core::tests::graded_stage_fixtures::commit(&mut core, &points, None);
     let edge_b = (0..core.region_graph.edges().len())
         .find(|&e| {
             !core.region_graph.edges()[e].deleted
@@ -399,7 +402,7 @@ fn factory_block(across: f32) -> (SimCore, String, [(usize, f32, f32); 3]) {
         .iter()
         .map(|&p| Vector3::new(p.x, core.get_world_surface_height_internal(p), p.y))
         .collect();
-    crate::nodes::sim::core::tests::graded_stage::commit(&mut core, &points, None);
+    crate::nodes::sim::core::tests::graded_stage_fixtures::commit(&mut core, &points, None);
     let at = |core: &SimCore, z: f32| {
         (0..core.region_graph.edges().len())
             .find(|&e| {
@@ -546,7 +549,7 @@ fn a_moved_band_re_solves_its_lot_as_a_fresh_solve() {
 #[test]
 fn hillside_walls_draw_an_exact_edge() {
     use crate::simulation::buildings::allocator::SiteRamp;
-    use crate::simulation::terrain::graded::pad_wall_tests::{
+    use crate::simulation::terrain::graded::pad_wall_fixtures::{
         WallReport, check_walls, ramp_side_limit_m, true_tops,
     };
     use crate::simulation::terrain::graded::{GradedSurface, Level, QueryScratch, TileKey, bake_tiles};

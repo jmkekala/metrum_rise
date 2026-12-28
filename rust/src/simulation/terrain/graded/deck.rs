@@ -293,8 +293,8 @@ mod tests {
     fn a_low_deck_keeps_the_ground_under_it() {
         use super::super::coverage::covered_height_at;
         use super::super::graded_sites::NoSites;
-        use super::super::site_tests::structure_mouth;
-        use super::super::tests::{assert_exact_pruning, bake_with, compiled, terrain};
+        use super::super::site_fixtures::structure_mouth;
+        use super::super::fixtures::{assert_exact_pruning, bake_with, compiled, terrain};
         use super::super::tile::{Evaluation, Level, TileKey, lattice};
         use super::super::{GradedSurface, QueryScratch};
         use crate::simulation::network::types::EdgeClass;
@@ -377,8 +377,8 @@ mod tests {
     #[test]
     fn a_high_bridge_leaves_the_ground_as_it_was() {
         use super::super::sample::BaseWindow;
-        use super::super::site_tests::structure_mouth;
-        use super::super::tests::{compiled, window_tiles};
+        use super::super::site_fixtures::structure_mouth;
+        use super::super::fixtures::{compiled, window_tiles};
         use super::super::tile::{Level, lattice};
         use crate::simulation::network::types::EdgeClass;
         let (graph, terrain) = structure_mouth(EdgeClass::Bridge, -0.5);

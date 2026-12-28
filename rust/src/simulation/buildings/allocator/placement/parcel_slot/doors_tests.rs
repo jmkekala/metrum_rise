@@ -7,10 +7,10 @@
 //! P13e2 and P13g2 prove theirs (`check_generated_plot`); since round P13r2 every grown asset's
 //! land use has one (the row house's: the row-house recipe).
 
-use super::plot_tests::{check_generated_plot, place_generated};
+use super::plot_fixtures::{check_generated_plot, place_generated};
 use crate::nodes::sim::core::SimCore;
 use crate::assets::test_pack::{DOORS_PACK, doors_entries, town_entries_with_kiosk};
-use crate::simulation::parcels::book::tests::fill;
+use crate::simulation::parcels::book::fixtures::fill;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
 use godot::prelude::Vector2;

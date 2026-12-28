@@ -288,7 +288,7 @@ pub fn run_fill(zoning: &[Zoned], length: i64, ring: bool, value: LineValue, pla
 mod tests {
     use super::*;
     use crate::nodes::sim::core::SimCore;
-    use crate::simulation::parcels::book::tests::{block_at, grid_city, zone};
+    use crate::simulation::parcels::book::fixtures::{block_at, grid_city, zone};
     use crate::simulation::parcels::land_use::LandUse;
 
     const HOUSES: LineValue = LineValue::Land(LandUse::ResidentialLow);

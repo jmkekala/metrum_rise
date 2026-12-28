@@ -1076,6 +1076,8 @@ fn paint_place(bay: &AnchorBay, dock: bool) -> PaintPlace {
 }
 
 #[cfg(test)]
+pub(crate) mod hall_fixtures;
+#[cfg(test)]
 pub(crate) mod hall;
 #[cfg(test)]
 mod tests;

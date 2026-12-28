@@ -7,10 +7,10 @@
 //! Round JS2: an empty joint beside a junction that does not fit dissolves, its two roads joined
 //! into one (the dump's attempts 1 to 4 and the start of 5); an occupied joint keeps its place.
 
-use super::road_edit_order::{Stroke, committed_on};
-use super::road_preview::{assert_preview_composes_committed, context, preview};
+use super::road_edit_order_fixtures::{Stroke, committed_on};
+use super::road_preview_fixtures::{assert_preview_composes_committed, context, preview};
 use super::*;
-use crate::nodes::sim::core::scenario::save_cases::assert_same_network;
+use crate::nodes::sim::core::scenario::save_fixtures::assert_same_network;
 use crate::nodes::sim::core::road_commit::{RoadCommitOutcome, RoadCommitRequest};
 use crate::nodes::sim::core::road_preview::RoadPreview;
 use crate::nodes::sim::core::road_rejection::RoadRejection;
@@ -19,6 +19,7 @@ use crate::simulation::network::road_edit::RoadPreviewValidation;
 use crate::simulation::network::roadbed::{NodeArms, NodeRole};
 use godot::prelude::Vector2;
 use std::sync::Arc;
+use super::road_junction_spacing_fixtures::graph_hash;
 
 // The dump's node positions (XZ, rounded to the millimetre) and its edges, in edge order.
 const NODES: [(f32, f32); 15] = [
@@ -118,32 +119,6 @@ fn commit(
         std::time::Instant::now(),
         Default::default(),
     )
-}
-
-// Every live node and edge record, bit for bit: positions, aliases, ends, both polylines, clips.
-pub(super) fn graph_hash(core: &SimCore) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let graph = &core.region_graph;
-    let mut hasher = std::hash::DefaultHasher::new();
-    let bits = |point: &Vector3| point.to_array().map(f32::to_bits);
-    for id in 0..graph.node_count() as u32 {
-        (graph.get_valid_node(id), bits(&graph.node(id).pos)).hash(&mut hasher);
-    }
-    for edge in graph.edges().iter().filter(|edge| !edge.deleted) {
-        (edge.start_node, edge.end_node).hash(&mut hasher);
-        edge.geometry
-            .iter()
-            .map(bits)
-            .for_each(|point| point.hash(&mut hasher));
-        edge.physical_geometry
-            .iter()
-            .map(bits)
-            .for_each(|point| point.hash(&mut hasher));
-        [edge.start_clip, edge.end_clip]
-            .map(f32::to_bits)
-            .hash(&mut hasher);
-    }
-    hasher.finish()
 }
 
 // The node at `point`, and its smallest corner radius.
@@ -288,12 +263,16 @@ fn a_t_10_m_from_a_road_end_builds_and_the_road_end_then_keeps_its_place() {
     assert!(!node_stands_at(&core, near), "the dead end merged into the bend");
 }
 
+mod alongside_fixtures;
 mod alongside;
 mod arm_limit;
+mod contacts_fixtures;
 mod contacts;
 mod corners;
+mod lead_ins_fixtures;
 mod lead_ins;
 mod outlines;
+mod stubs_and_joins_fixtures;
 mod stubs_and_joins;
 
 fn facts(validation: &RoadPreviewValidation) -> ReasonFacts {

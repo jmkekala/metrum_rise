@@ -7,74 +7,16 @@
 
 use super::super::run::{Run, RunEdge, snap};
 use super::*;
-use crate::nodes::sim::render::paint_mask::rest::RestCut;
 use crate::simulation::parcels::book::block_lines;
-use crate::simulation::parcels::book::tests::{block_at, check, commit as road, grid_city};
+use crate::simulation::parcels::book::fixtures::{block_at, check, commit as road, grid_city};
 use crate::simulation::parcels::land_use::LandUse;
-
-fn mm(x: f64, z: f64) -> Point {
-    [(x * 1000.0).round() as i64, (z * 1000.0).round() as i64]
-}
+use super::fixtures::{assert_preview_is_commit, gesture, mm};
 
 const HOUSES: LineValue = LineValue::Land(LandUse::ResidentialLow);
 const ROWS: LineValue = LineValue::Land(LandUse::ResidentialMedium);
 const SHOPS: LineValue = LineValue::Land(LandUse::CommercialLow);
 const CITY: LineValue = LineValue::Land(LandUse::CommercialMedium);
 const INDUSTRY: LineValue = LineValue::Land(LandUse::IndustrialLow);
-
-// A gesture driven as the bridge drives it: the press at the first point, a move to each point
-// after it, the preview of the last move cut from the press's copies, then the release at the
-// last point.
-pub(super) struct Dragged {
-    pub(super) preview: RestCut,
-    pub(super) lines: Vec<(LineValue, Vec<Point>)>,
-    length: i64,
-    pub(super) committed: Committed,
-}
-
-pub(super) fn gesture(
-    core: &mut SimCore,
-    control: DragControl,
-    value: LineValue,
-    points: &[(f64, f64)],
-) -> Dragged {
-    let mut drag = ZoningDrag::default();
-    let press = ZoningDrag::press(core, control, value, mm(points[0].0, points[0].1))
-        .expect("the press takes a run or a block");
-    drag.begin(press);
-    for &(x, z) in &points[1..] {
-        drag.move_to(mm(x, z));
-    }
-    let preview = drag.plan().expect("a plan").cut(drag.lines());
-    let lines = drag.lines().to_vec();
-    let length = drag.length();
-    let last = points[points.len() - 1];
-    let committed = drag.commit(core, mm(last.0, last.1));
-    Dragged {
-        preview,
-        lines,
-        length,
-        committed,
-    }
-}
-
-// F3-1: the previewed entries of the touched blocks are the cache's after the release, polygons,
-// land uses, keys and zoning; the cache equals cuts from nothing.
-pub(super) fn assert_preview_is_commit(core: &mut SimCore, dragged: &Dragged, name: &str) {
-    core.adopt_book_and_seal_take();
-    assert!(
-        !dragged.preview.entries.is_empty(),
-        "{name}: blocks touched"
-    );
-    for (key, entry) in &dragged.preview.entries {
-        assert_eq!(
-            entry.as_ref(),
-            core.parcels.free_block(*key),
-            "{name}: block {key:#x} previewed as committed"
-        );
-    }
-    check(core, name);
-}
 
 fn lines_hash(core: &SimCore) -> u64 {
     core.parcels.lines().hash()
@@ -784,7 +726,7 @@ fn drag_record_on_the_benchmark_city() {
     use crate::simulation::network::roadbed::RoadbedSystem;
     use crate::simulation::parcels::blocks::RoadBlock;
     use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
-    use crate::simulation::parcels::book::tests::inside_point;
+    use crate::simulation::parcels::book::fixtures::inside_point;
     use std::time::Instant;
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
     let path = std::env::var("PARCEL_CITY_ROADS").expect("PARCEL_CITY_ROADS");

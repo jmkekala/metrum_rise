@@ -3,8 +3,8 @@
 //! `TERRAIN-79` acceptance: the drawn `GL0` terrain against the road top along every seam of a
 //! straight street on ground at its kerb line, at angles off the lattice, level and climbing.
 
-use super::edge_census::gaps_in;
-use super::tests::{compiled, terrain, window_tiles};
+use super::edge_census_fixtures::gaps_in;
+use super::fixtures::{compiled, terrain, window_tiles};
 use super::tile::lattice;
 use super::*;
 use crate::simulation::network::graph::RegionGraph;

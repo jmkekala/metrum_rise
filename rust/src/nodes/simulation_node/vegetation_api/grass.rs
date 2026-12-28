@@ -118,7 +118,7 @@ pub(super) fn bake(world: &VegetationPatchInputs, origin: Vector2, span: f32) ->
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{commit_vegetation_test_road, core};
+    use super::super::fixtures::{commit_vegetation_test_road, core};
     use super::*;
     use godot::prelude::Vector3;
 

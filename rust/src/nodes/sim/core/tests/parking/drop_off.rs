@@ -4,7 +4,7 @@
 //! is driven in, steps out at the stopped car's doors and walks in, and the car drives back to
 //! a border and leaves the map; one with a car and no free home place parks farther away.
 
-use super::family::{
+use super::family_fixtures::{
     COMPOSITION, FRAME_S, SIZE, SPEED, continues_after_load, road_and_home, step_until,
 };
 use super::*;

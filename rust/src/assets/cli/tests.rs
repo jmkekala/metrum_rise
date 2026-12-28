@@ -4,7 +4,7 @@
 //! shared functions, on a small pack written to a temporary folder.
 
 use super::*;
-use crate::assets::authoring::model_draft::tests::glb;
+use crate::assets::authoring::model_draft::fixtures::glb;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -517,7 +517,7 @@ fn passages_follow_the_panels_command_and_open_the_walls() {
 #[test]
 fn the_footprint_command_copies_the_models_ring_and_box_removes_it() {
     let fixture = Fixture::new("footprint");
-    let draft = crate::assets::authoring::model_draft::tests::Fixture::new();
+    let draft = crate::assets::authoring::model_draft::fixtures::Fixture::new();
     let mut sidecar = draft.sidecar.clone();
     sidecar["footprint"] = json!([[-10, -5], [10, -5], [10, 0], [0, 0], [0, 5], [-10, 5]]);
     let file = fixture.root.join("model.json");
@@ -743,7 +743,7 @@ fn check_counts_and_refuses_lamps_of_the_lot() {
 /// takes the beds along; `check` of the row prop itself reads its block and its model.
 #[test]
 fn check_counts_and_refuses_grave_beds() {
-    use crate::assets::asset::grave_row::tests::row_toml;
+    use crate::assets::asset::grave_row::fixtures::row_toml;
     let fixture = Fixture::new("graves");
     let file = fixture.dir().join("asset.toml");
     let assets = fixture.dir().parent().unwrap().to_path_buf();
@@ -848,7 +848,7 @@ fn a_building_becomes_placed_industry_and_back() {
 /// another profile; `move-site` takes it along and the export writes it back.
 #[test]
 fn check_counts_and_refuses_a_pile_bed() {
-    use crate::assets::asset::pile_bed::tests::stack_toml;
+    use crate::assets::asset::pile_bed::fixtures::stack_toml;
     let fixture = Fixture::new("pile");
     let file = fixture.dir().join("asset.toml");
     let assets = fixture.dir().parent().unwrap().to_path_buf();

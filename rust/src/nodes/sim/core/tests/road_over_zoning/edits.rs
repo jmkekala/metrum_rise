@@ -11,7 +11,7 @@
 //! RZ10b), and the other graph edits take land by the same rule (a bridge brought to the ground).
 
 use super::*;
-use crate::nodes::sim::core::tests::road_crosswalks::arm_towards;
+use crate::nodes::sim::core::tests::road_crosswalks_fixtures::arm_towards;
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::pockets::PocketRequest;
 use crate::simulation::network::road_types::RoadAttributes;

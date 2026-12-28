@@ -23,7 +23,7 @@ fn town(points: &[(f32, f32)], roads: &[(u32, u32)]) -> (RegionGraph, TransitNet
             physical_length: length,
             geometry: vec![from, to],
             physical_geometry: vec![from, to],
-            ..super::tests::test_edge(a, b, 0.0, 1.0)
+            ..crate::simulation::economy::agents::tick::planning::candidate::fixtures::test_edge(a, b, 0.0, 1.0)
         });
     }
     graph.rebuild_adjacency_list();

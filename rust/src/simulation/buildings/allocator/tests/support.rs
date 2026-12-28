@@ -331,7 +331,7 @@ pub(super) fn zone_both_sides(
     x1: f32,
     zone: ZoneType,
 ) {
-    use crate::simulation::economy::demand::tests::zone_stretch_in;
+    use crate::simulation::economy::demand::fixtures::zone_stretch_in;
     let mm = |m: f32| (m * 1000.0).round() as i64;
     for z in [-20_000, 20_000] {
         zone_stretch_in(book, [mm(x0), z], [mm(x1), z], zone);

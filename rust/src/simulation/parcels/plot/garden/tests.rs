@@ -6,7 +6,7 @@
 //! twenty equal parcels side by side, a refusal of the planting taking the next try, and the
 //! scratch. The sweep's lands and props are the props' tests' own (`yard_props/tests.rs`).
 
-use super::super::yard_props::tests::{KINDS, land};
+use super::super::yard_props::fixtures::{KINDS, land};
 use super::super::yard_props::{YardPlan, YardScratch, house_yard};
 use super::super::{HousePlot, PlotForm};
 use super::*;
@@ -198,7 +198,7 @@ fn every_garden_plant_stands_behind_the_house_inside_its_inset_and_clear() {
     let (mut houses, mut wished, mut placed) = (0usize, [[0usize; 5]; 3], [[0usize; 5]; 3]);
     let (mut tries, mut refused, mut tried) = ([[0usize; 3]; 4], [0usize; 6], Vec::new());
     let (mut bare_wished, mut bare) = (0usize, 0usize);
-    for row in super::super::tests::PACK {
+    for row in crate::simulation::parcels::plot::fixtures::PACK {
         for (w, d) in [
             (24_000, 40_000),
             (28_000, 50_000),
@@ -310,7 +310,7 @@ fn twenty_equal_parcels_side_by_side_do_not_repeat_their_neighbours_garden() {
             polygon: &polygon,
             front: &front,
         };
-        let inputs = super::super::tests::house("house_1");
+        let inputs = crate::simulation::parcels::plot::fixtures::house("house_1");
         let on = super::super::plot_on(
             &plot,
             &BlockInput::default(),
@@ -391,7 +391,7 @@ fn a_place_the_planting_refuses_takes_the_next_try() {
 /// plant at most `POSES`.
 #[test]
 fn the_garden_plan_allocates_nothing_once_its_scratch_has_grown() {
-    let lands: Vec<_> = (super::super::tests::PACK.iter())
+    let lands: Vec<_> = (crate::simulation::parcels::plot::fixtures::PACK.iter())
         .flat_map(|row| [land(row.0, 28_000, 50_000, 7), land(row.0, 35_000, 60_000, 9)])
         .flatten()
         .collect();
@@ -423,7 +423,7 @@ fn the_garden_plans_are_those_of_the_branch_point() {
     use super::super::yard_props::fingerprint;
     let mut scratch = YardScratch::default();
     let mut plans = Vec::new();
-    for row in super::super::tests::PACK {
+    for row in crate::simulation::parcels::plot::fixtures::PACK {
         for (w, d) in [
             (24_000, 40_000),
             (28_000, 50_000),
@@ -490,7 +490,7 @@ fn a_row_off_a_street_edge_keeps_clear_of_its_hedge() {
     let (mut houses, mut moved, mut faulted) = ([0usize; 2], [0usize; 2], Vec::new());
     let (mut overlaps, mut overlaps_before) = ([0usize; 2], [0usize; 2]);
     for (set, front) in [[true, false, false, false], [true, true, false, false]].iter().enumerate() {
-        for row in super::super::tests::PACK {
+        for row in crate::simulation::parcels::plot::fixtures::PACK {
             for (w, d) in [
                 (24_000, 40_000),
                 (28_000, 50_000),
@@ -501,7 +501,7 @@ fn a_row_off_a_street_edge_keeps_clear_of_its_hedge() {
                     let polygon = vec![[0, 0], [w, 0], [w, d], [0, d]];
                     let origin = [3_000_000, 4_000_000];
                     let plot = Plot { origin, polygon: &polygon, front };
-                    let inputs = super::super::tests::house(row.0);
+                    let inputs = crate::simulation::parcels::plot::fixtures::house(row.0);
                     let Ok(on) = super::super::plot_on(
                         &plot,
                         &BlockInput::default(),
@@ -575,7 +575,7 @@ fn the_apple_trees_real_crown_against_the_plans_distances() {
     // greatest mm
     let mut found = [[[(0usize, 0f64); 4]; 2]; 4];
     let (mut houses_with_apples, mut apples_by_member, mut rows_by_member) = (0, [0usize; 3], [0usize; 2]);
-    for row in super::super::tests::PACK {
+    for row in crate::simulation::parcels::plot::fixtures::PACK {
         for (w, d) in [
             (24_000, 40_000),
             (28_000, 50_000),

@@ -4,8 +4,8 @@
 //! circles, clips and pieces; walkers stand on the pavement all round the rim; and an edit beside a
 //! circle leaves its piece alone, or is refused where it would take the circle's room.
 
-use super::road_gravel::{attributes_of, draw, gravel, plain};
-use super::road_gravel_level::walker_off_surface_mm;
+use super::road_gravel_fixtures::{attributes_of, draw, gravel, plain};
+use super::road_gravel_level_fixtures::walker_off_surface_mm;
 use super::*;
 use crate::nodes::sim::core::street_scene::plane;
 use crate::nodes::sim::render::lane_pose::sample_lane_pose;
@@ -15,6 +15,7 @@ use crate::simulation::network::roadbed::NodeKind;
 use godot::prelude::Vector2;
 
 mod houses;
+mod placing_fixtures;
 mod placing;
 
 // Where the circles stand and their radii: a street's 18 m, a side street's 30 m and a gravel

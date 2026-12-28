@@ -8,14 +8,14 @@
 //! P13x's, with their test pack registered: their plans and their drawn rows; round P13y's
 //! gardens: every planting record and authored plant standing).
 
-use super::super::border_cases::{Hedges, build, hedges};
-use super::super::generated_plot_cases::in_pool;
-use super::super::save_cases::save_and_load;
-use super::super::garden_cases::{Gardens, gardens};
-use super::super::yard_prop_cases::{prop_rows, props, with_yard_props};
+use super::super::border_fixtures::{Hedges, build, hedges};
+use super::super::generated_plot_fixtures::in_pool;
+use super::super::save_fixtures::save_and_load;
+use super::super::garden_fixtures::{Gardens, gardens};
+use super::super::yard_prop_fixtures::{prop_rows, props, with_yard_props};
 use crate::simulation::parcels::plot::yard_props::YardPlan;
 use super::*;
-use crate::simulation::parcels::book::tests::{commit as commit_road_between, edge_between, fill};
+use crate::simulation::parcels::book::fixtures::{commit as commit_road_between, edge_between, fill};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
 
@@ -80,7 +80,7 @@ fn holdings(core: &SimCore, _handle: u64, built: u64, key: (u64, u32)) -> [bool;
 // lies nearest it: a point inside a parcel of the box split's rectangles.
 fn free_parcel_near(core: &mut SimCore, near: [f64; 2]) -> [f64; 2] {
     core.adopt_book_and_seal_take();
-    let block = crate::simulation::parcels::book::tests::block_at(core, near[0] as f32, near[1] as f32);
+    let block = crate::simulation::parcels::book::fixtures::block_at(core, near[0] as f32, near[1] as f32);
     let entry = core.parcels.free_block(block).expect("a cut block");
     let o = entry.origin;
     let means = (entry.free_parcels().iter()).map(|p| {
@@ -152,7 +152,7 @@ fn remove_and_undo(
         assert_attached(core, &format!("{name}: after the removal"));
     }
     assert!(undo(core), "{name}: the removal's undo");
-    crate::simulation::parcels::book::tests::check(core, &format!("{name}: after the undo"));
+    crate::simulation::parcels::book::fixtures::check(core, &format!("{name}: after the undo"));
     let after = whole(core);
     // A removal's undo builds the street's lanes again under new lane ids (today's road undo):
     // the entrances' lanes are compared by their other fields.
@@ -190,7 +190,7 @@ fn one_street() -> Vec<String> {
     core.precompute_road_mesh_data();
     commit_road_between(&mut core, (-100.0, 0.0), (100.0, 0.0));
     core.adopt_book_and_seal_take();
-    crate::simulation::buildings::allocator::parcel_slot_tests::install_stock(&mut core);
+    crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::install_stock(&mut core);
     fill(&mut core, LineValue::Land(LandUse::ResidentialLow), 0.0, -20.0);
     core.adopt_book_and_seal_take();
     let at = free_parcel_near(&mut core, [0.0, -20.0]);
@@ -248,7 +248,7 @@ fn stroke_and_undo() -> Vec<String> {
         "the stub takes the house"
     );
     assert!(undo(&mut core), "the stub's undo");
-    crate::simulation::parcels::book::tests::check(&mut core, "after the stub's undo");
+    crate::simulation::parcels::book::fixtures::check(&mut core, "after the stub's undo");
     let after = whole(&mut core);
     eprintln!(
         "PARCEL31 stroke: yard after the undo {:?} modules, before {}",

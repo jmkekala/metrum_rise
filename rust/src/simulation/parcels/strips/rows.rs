@@ -1866,15 +1866,10 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[UnzonedCurb], st: &mut StripsStats) 
 }
 
 #[cfg(test)]
+pub(super) mod fixtures;
+#[cfg(test)]
 pub(super) mod tests {
     use super::*;
-
-    // The bend and narrow-piece rules on the boundaries of a whole side, for the tests of the
-    // preparation.
-    pub(in crate::simulation::parcels::strips) fn tidy_for_tests(v: &Prep, c: &mut Vec<i64>) {
-        let (x, y) = (c[0], c[c.len() - 1]);
-        tidy(v, 0, c, x, y);
-    }
 
     #[test]
     fn the_width_at_the_building_line_is_measured_in_the_chords_frame() {

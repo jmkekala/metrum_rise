@@ -6,11 +6,11 @@
 //! and follow the houses through a reload, a save and a load, a removal and its undo, a level
 //! change, an edit of the ground and a desertion; the lamps change no city and no save.
 
-use super::balance_cases::queue_fitting_level_change_skipping;
-use super::border_cases::reload;
-use super::generated_plot_cases::in_pool;
-use super::parcel_cases::{hour_hash, run_hours};
-use super::save_cases::{save, save_and_load};
+use super::balance_fixtures::queue_fitting_level_change_skipping;
+use super::border_fixtures::reload;
+use super::generated_plot_fixtures::in_pool;
+use super::parcel_fixtures::{hour_hash, run_hours};
+use super::save_fixtures::{save, save_and_load};
 use super::*;
 use crate::assets::MeshPart;
 use crate::assets::asset::YardLamp;

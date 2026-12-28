@@ -97,7 +97,7 @@ mod tests {
     /// in words; one side door is served, and its plot is the registered asset's.
     #[test]
     fn a_factory_with_a_loading_door_on_each_side_face_is_refused_in_words() {
-        let entry = |bays: &[([f32; 2], [f32; 2])]| super::super::tests::factory_entry(bays);
+        let entry = |bays: &[([f32; 2], [f32; 2])]| crate::simulation::parcels::plot::industry::fixtures::factory_entry(bays);
         let both = entry(&[([23.0, 0.0], [-1.0, 0.0]), ([-23.0, 0.0], [1.0, 0.0])]);
         assert_eq!(
             IndustryInputs::read(&both, 4).expect("the recipe").docks(),

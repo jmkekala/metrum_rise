@@ -9,13 +9,13 @@
 //! the painted town's factories stand on one parcel, so the walk is shown with the row house,
 //! which still takes joined plots of the houses' parcels (the rule is the same for every need).
 
-use super::growth_tests::{execute, scan};
-use super::tests::{ROW, install_stock, painted_town};
+use super::growth_fixtures::{execute, scan};
+use super::fixtures::{ROW, install_stock, painted_town};
 use super::{joined_request, parcel_need, parcel_pose, plot_of};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{BuildingSiteEnvironment, LandId, LandKind};
 use crate::simulation::economy::demand::DemandSpawnAction;
-use crate::simulation::parcels::book::tests::{block_at, fill, grid_city};
+use crate::simulation::parcels::book::fixtures::{block_at, fill, grid_city};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::rect::RectScratch;

@@ -114,7 +114,7 @@ pub(super) fn place(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::tests::{generate, junction};
+    use super::super::fixtures::{generate, junction};
 
     #[test]
     fn culvert_pair_faces_out_along_the_interrupted_side_of_a_gravel_t() {

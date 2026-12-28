@@ -3,10 +3,10 @@
 //! A town whose workplaces have jobs of several schooling levels (`ECON-35`).
 
 use super::GrowthScenario;
-use super::balance_cases::assert_growth_continues_after_reload_into;
-use super::census_cases::busy_town;
+use super::balance_fixtures::assert_growth_continues_after_reload_into;
+use super::census_fixtures::busy_town;
 use crate::debug::work::Work;
-use crate::nodes::sim::core::populated_city::envelope::MoneyCheck;
+use crate::nodes::sim::core::populated_city::envelope_fixtures::MoneyCheck;
 use crate::simulation::economy::definitions::{
     EducationTier, TestEconomy, load_runtime_economy_catalog, stand_on_test_economy,
 };

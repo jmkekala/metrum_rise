@@ -4,12 +4,12 @@
 //! each kind of edit. That a kept block equals its scan made now is asserted by every scan of a
 //! test build (`city_checks`), so each step here is also that comparison.
 
-use super::growth_tests::{execute, scan};
-use super::tests::{HOUSE, install_stock, painted_town, place_at};
+use super::growth_fixtures::{execute, scan};
+use super::fixtures::{HOUSE, install_stock, painted_town, place_at};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
 use crate::simulation::economy::definitions::ResourceRuntimeId;
-use crate::simulation::parcels::book::tests::{block_at, commit, fill};
+use crate::simulation::parcels::book::fixtures::{block_at, commit, fill};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::zoning::ZoneType;
@@ -242,7 +242,7 @@ fn a_load_leaves_the_zone_slots_scans_kept() {
     place_at(&mut core, HOUSE, (-100.0, -100.0), 1).expect("a house");
     let path = std::env::temp_dir().join(format!("kept_scans_{}.sav", std::process::id()));
     core.save_game_settled(path.to_str().unwrap(), None).unwrap();
-    let mut loaded = crate::simulation::parcels::book::tests::grid_city();
+    let mut loaded = crate::simulation::parcels::book::fixtures::grid_city();
     loaded.allocator.registry = core.allocator.registry.clone();
     loaded.load_game_internal(path.to_str().unwrap()).unwrap();
     std::fs::remove_file(path).unwrap();

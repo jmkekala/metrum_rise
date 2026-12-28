@@ -204,7 +204,7 @@ impl AgentSystem {
 
     fn refresh_has_car(&mut self, i: usize, parking: &ParkingSystem) {
         #[cfg(test)]
-        super::super::contract::add(super::super::contract::Phase::ParkingEligibilityAgents, 1);
+        crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::ParkingEligibilityAgents, 1);
         self.agents.has_car[i] = self.agents.age_group[i] != AGE_CHILD
             && parking.available_to(self.agents.parking_trip[i].vehicle, self.handles.handle(i));
     }
@@ -228,8 +228,8 @@ impl AgentSystem {
         self.keep_exit_lines(parking, network);
         self.parking_work.watch.append(&mut parking.lost_reservations);
         #[cfg(test)]
-        super::super::contract::add(
-            super::super::contract::Phase::ParkingEligibilityAgents,
+        crate::simulation::economy::agents::tick::contract_fixtures::add(
+            crate::simulation::economy::agents::tick::contract_fixtures::Phase::ParkingEligibilityAgents,
             self.parking_work.watch.len(),
         );
         let (handles, agents) = (&self.handles, &mut self.agents);
@@ -315,8 +315,8 @@ impl AgentSystem {
         #[cfg(test)]
         {
             self.parking_work.last_candidates = merged.len();
-            super::super::contract::add(
-                super::super::contract::Phase::ParkingTransitionAgents,
+            crate::simulation::economy::agents::tick::contract_fixtures::add(
+                crate::simulation::economy::agents::tick::contract_fixtures::Phase::ParkingTransitionAgents,
                 merged.len(),
             );
         }

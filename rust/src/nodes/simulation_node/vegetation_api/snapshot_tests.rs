@@ -8,7 +8,7 @@
 
 use super::jobs::{PatchRequest, VegetationJobs, prepare_patch};
 use super::land_cover::Coverage;
-use super::tests::{commit_vegetation_test_road, core, square_yard, vegetation_test_path};
+use super::fixtures::{commit_vegetation_test_road, core, square_yard, vegetation_test_path};
 use super::world::VegetationPatchInputs;
 use super::*;
 use crate::nodes::sim::render::vegetation_product::{
@@ -544,7 +544,7 @@ fn vegetation_snapshot_on_a_saved_city() {
             core
         }
         Err(_) => {
-            let mut core = super::super::tests::vegetation_test_core(Default::default());
+            let mut core = crate::nodes::simulation_node::fixtures::vegetation_test_core(Default::default());
             core.create_blank_world_internal(2048.0, 2048.0, 8.0, 400.0)
                 .unwrap();
             core

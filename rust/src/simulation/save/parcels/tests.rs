@@ -6,7 +6,7 @@
 //! top, and refusals of bad rows (format 136, round F2).
 
 use super::*;
-use crate::simulation::parcels::book::tests::{block_at, fill, grid_city};
+use crate::simulation::parcels::book::fixtures::{block_at, fill, grid_city};
 use crate::simulation::save::schema::SCHEMA;
 
 // The tables of `book` and `owners`, written and read again on the world `world`.
@@ -282,7 +282,7 @@ fn bad_parcel_rows_are_refused() {
 fn parcel_save_record_on_the_benchmark_city() {
     use crate::nodes::sim::core::{PopulatedCity, SimCore};
     use crate::simulation::core::config::WorldConfig;
-    use crate::simulation::parcels::book::tests::inside_point;
+    use crate::simulation::parcels::book::fixtures::inside_point;
     use std::time::Instant;
     let samples: usize = std::env::var("PARCEL_SAVE_SAMPLES")
         .ok()

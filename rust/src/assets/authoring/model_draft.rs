@@ -16,6 +16,8 @@ pub(crate) mod vehicle;
 #[cfg(test)]
 pub(crate) mod doors_pack;
 #[cfg(test)]
+pub(crate) mod fixtures;
+#[cfg(test)]
 pub(crate) mod tests;
 
 use crate::assets::PackManifest;

@@ -61,6 +61,8 @@ mod doors_tests;
 mod growth;
 pub(crate) use growth::KeptBlockScans;
 #[cfg(test)]
+mod growth_fixtures;
+#[cfg(test)]
 mod growth_tests;
 #[cfg(test)]
 mod industry_tests;
@@ -79,13 +81,23 @@ mod least_land_tests;
 #[cfg(test)]
 mod next_plot_tests;
 #[cfg(test)]
+pub(crate) mod plot_fixtures;
+#[cfg(test)]
 pub(crate) mod plot_tests;
+#[cfg(test)]
+pub(crate) mod row_fixtures;
 #[cfg(test)]
 pub(crate) mod row_tests;
 #[cfg(test)]
+pub(crate) mod shop_fixtures;
+#[cfg(test)]
 pub(crate) mod shop_tests;
 #[cfg(test)]
+pub(crate) mod fixtures;
+#[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod turn_fixtures;
 #[cfg(test)]
 mod turn_tests;
 

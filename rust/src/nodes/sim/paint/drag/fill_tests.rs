@@ -14,7 +14,7 @@ use super::super::words;
 use super::*;
 use crate::nodes::sim::undo::UndoOutcome;
 use crate::simulation::parcels::book::block_lines;
-use crate::simulation::parcels::book::tests::{block_at as key_at, check, grid_city, zone};
+use crate::simulation::parcels::book::fixtures::{block_at as key_at, check, grid_city, zone};
 use crate::simulation::parcels::frontage::{FrontageLine, MatchCounters, Zoned, match_block};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::types::Block;
@@ -328,7 +328,7 @@ fn two_land_uses_are_not_rewritten_by_a_third() {
 /// hover's lines the press's and the release's.
 #[test]
 fn a_block_click_on_a_lone_street_zones_the_side_between_its_road_ends() {
-    use super::road_end_tests::Lone;
+    use super::road_end_fixtures::Lone;
     for street in Lone::ALL {
         for side in [1.0, -1.0] {
             let mut first: Option<Vec<Point>> = None;

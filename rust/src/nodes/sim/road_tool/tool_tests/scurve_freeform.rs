@@ -5,7 +5,8 @@
 //! unless broken, nodes carry their handles), the committed polyline being the flattening rule's,
 //! cancel leaving nothing, the chain, and determinism of both modes.
 
-use super::{ack, click, ground_at, move_to, ray, session, view};
+use super::{ack, click, ground_at, move_to, ray, session};
+use crate::nodes::sim::road_tool::tool_fixtures::view;
 use crate::nodes::sim::road_tool::frame::{
     DraftRefusal, GizmoHandleKind, GizmoLineClass, Gizmos, Phase,
 };

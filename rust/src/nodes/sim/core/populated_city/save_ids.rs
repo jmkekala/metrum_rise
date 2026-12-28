@@ -5,7 +5,7 @@
 //! as the running game.
 
 use super::PopulatedCity;
-use crate::nodes::sim::core::scenario::save_cases::{assert_same_network, run_alike};
+use crate::nodes::sim::core::scenario::save_fixtures::{assert_same_network, run_alike};
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::network::types::{TransitFlags, TransitType};

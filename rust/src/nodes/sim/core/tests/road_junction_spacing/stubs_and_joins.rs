@@ -7,10 +7,11 @@
 //! its place, and the stroke end then joins its road end. No node is left without a road, also
 //! after a save and a load.
 
-use super::super::road_edit_order::{Stroke, committed_on};
-use super::super::road_pockets::buildings::{grow, register_houses};
+use super::super::road_edit_order_fixtures::{Stroke, committed_on};
+use super::super::road_pockets::buildings_fixtures::{grow, register_houses};
 use super::*;
 use crate::simulation::network::road_edit::RoadFrontages;
+use super::stubs_and_joins_fixtures::{edgeless_nodes, node_near};
 
 fn v(x: f32, z: f32) -> Vector2 {
     Vector2::new(x, z)
@@ -26,27 +27,6 @@ fn city(roads: &[[(f32, f32); 2]]) -> SimCore {
     let mut core = committed_on(512.0, &strokes, &order, false);
     core.benchmark_mode = false;
     core
-}
-
-// The canonical node standing within half a metre of `point` with a road.
-pub(super) fn node_near(core: &SimCore, point: Vector2) -> u32 {
-    let graph = &core.region_graph;
-    (0..graph.node_count() as u32)
-        .find(|&node| {
-            let pos = graph.node(node).pos;
-            graph.get_valid_node(node) == node
-                && degree(core, node) > 0
-                && Vector2::new(pos.x, pos.z).distance_to(point) < 0.5
-        })
-        .expect("a node there")
-}
-
-// Canonical nodes without a live road.
-pub(super) fn edgeless_nodes(core: &SimCore) -> usize {
-    let graph = &core.region_graph;
-    (0..graph.node_count() as u32)
-        .filter(|&node| graph.get_valid_node(node) == node && degree(core, node) == 0)
-        .count()
 }
 
 // The stroke `ends` previewed on the core's context and committed with that preview: it must
@@ -235,7 +215,7 @@ fn a_stub_with_a_house_is_not_removed() {
         let mut core = test_core();
         core.treasury.balance = 1.0e9;
         register_houses(&mut core);
-        super::super::road_terrain_plan::commit_ready(
+        crate::nodes::sim::core::tests::road_terrain_plan_fixtures::commit_ready(
             &mut core,
             vec![Vector3::new(-150.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 0.0)],
         );

@@ -57,9 +57,13 @@ mod lines;
 pub mod open;
 mod trim;
 #[cfg(test)]
+pub(crate) mod open_fixtures;
+#[cfg(test)]
 pub(crate) mod open_tests;
 #[cfg(test)]
 mod kept_land_tests;
+#[cfg(test)]
+pub(crate) mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests;
 

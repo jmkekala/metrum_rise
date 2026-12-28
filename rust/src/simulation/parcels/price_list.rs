@@ -17,14 +17,13 @@
 //! parcels, on dead-end parcels and on the joined plots of both methods (`docs/parcels.md`
 //! sections 10 and 18.1), every pose checked.
 
-use super::blocks::bench::{CityRoads, lay_out};
-use super::blocks::{RoadBlock, blocks_from_roads, split_input, split_road_block};
+use super::blocks::{split_input, split_road_block};
 use super::box_split::box_split_tree;
 use super::check::frontage_flags;
 use super::fixtures::test_blocks;
 use super::joined::{TreeScratch, free_pieces, joined_nodes, strip_sites};
 use super::land_use::{LandUse, ProfileName, profiles_from_assets};
-use super::place::tests::{SiteCheck, centred, check_site};
+use super::place::fixtures::{SiteCheck, centred, check_site};
 use super::place::{Plot, place_site, side_frontage};
 use super::rect::{RectScratch, rect_any, rect_fit};
 use super::split_block;
@@ -32,9 +31,9 @@ use super::types::{Block, Parcel, ParcelKind, Point, Profile, SplitMethod};
 use crate::assets::AssetRegistry;
 use crate::assets::asset::PlotNeed;
 use crate::assets::scanner::{scan_pack, scan_pack_dir};
-use crate::simulation::network::roadbed::RoadbedSystem;
 use rayon::prelude::*;
 use std::path::Path;
+use super::price_list_fixtures::city_blocks;
 
 // The needs `(width, depth)` of each land use's assets, distinct and sorted.
 type Needs = Vec<(LandUse, Vec<(i64, i64)>)>;
@@ -227,24 +226,6 @@ fn the_shipped_assets_price_list() {
         t.blocks = city.len() as u64;
         print("city", set, name, &profile, &t);
     }
-}
-
-// The benchmark city's blocks (`PARCEL_BLOCKS_CITY`) from nothing, as the block store's
-// benchmark makes them; their count and defects printed under `tag`.
-pub(super) fn city_blocks(tag: &str) -> Vec<RoadBlock> {
-    let city = std::env::var_os("PARCEL_BLOCKS_CITY").expect("PARCEL_BLOCKS_CITY names a file");
-    let city = CityRoads::read(Path::new(&city)).expect("the file of city roads");
-    let mut graph = city.graph.clone();
-    lay_out(&mut graph);
-    let mut roadbed = RoadbedSystem::new(512.0);
-    roadbed.compile_dirty(&graph);
-    let made = blocks_from_roads(&graph, &roadbed, &city.world);
-    eprintln!(
-        "{tag} blocks {} defects {}",
-        made.blocks.len(),
-        made.defects.len()
-    );
-    made.blocks
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -1539,4 +1539,6 @@ mod culverts;
 mod marker_posts;
 
 #[cfg(test)]
+mod fixtures;
+#[cfg(test)]
 mod tests;

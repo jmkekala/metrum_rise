@@ -4,7 +4,7 @@
 //! block in release; and the cost of the cut with one, two and three cuts (bar F1-8), a record
 //! run once in release.
 
-use super::sweeps::{PATTERNS, game_blocks, test_blocks, zoning_by};
+use super::sweeps_fixtures::{PATTERNS, game_blocks, test_blocks, zoning_by};
 use super::*;
 use crate::simulation::parcels::blocks::split_road_block;
 use crate::simulation::parcels::box_split::box_split;
@@ -215,4 +215,4 @@ fn the_cost_of_one_two_and_three_cuts() {
     }
 }
 
-use super::sweeps::Pattern;
+use super::sweeps_fixtures::Pattern;

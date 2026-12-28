@@ -1196,6 +1196,7 @@ fn the_leg_timeout_ends_a_wait_in_the_yard_and_frees_the_dock() {
 }
 
 mod combination;
+mod drive_through_fixtures;
 mod drive_through;
 mod far_side;
 mod gate_line;

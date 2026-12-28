@@ -78,7 +78,7 @@ pub(crate) fn verify(mods: &Path, pack: &str) -> Result<Verification, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::Fixture;
+    use super::super::fixtures::Fixture;
     use super::super::{commit, stage};
     use super::*;
 

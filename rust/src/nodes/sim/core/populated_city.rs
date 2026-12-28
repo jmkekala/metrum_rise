@@ -20,20 +20,30 @@
 #[cfg(test)]
 mod arrivals;
 #[cfg(test)]
+pub(super) mod census_churn_fixtures;
+#[cfg(test)]
 pub(super) mod census_churn;
 #[cfg(test)]
 mod batch_commit;
 #[cfg(test)]
+mod commit_locality_fixtures;
+#[cfg(test)]
 mod commit_locality;
+#[cfg(test)]
+mod contract_fixtures;
 #[cfg(test)]
 mod contract;
 pub(crate) mod day_record;
+#[cfg(test)]
+pub(super) mod envelope_fixtures;
 #[cfg(test)]
 pub(super) mod envelope;
 #[cfg(test)]
 mod factory_staffing;
 #[cfg(test)]
 mod facing_streets;
+#[cfg(test)]
+mod frame_budget_fixtures;
 #[cfg(test)]
 mod frame_budget;
 #[cfg(test)]
@@ -47,7 +57,11 @@ mod load_check;
 #[cfg(test)]
 mod parking_supply;
 #[cfg(test)]
+mod routing_benchmark_fixtures;
+#[cfg(test)]
 mod routing_benchmark;
+#[cfg(test)]
+mod snapshot_fixtures;
 #[cfg(test)]
 mod snapshot;
 #[cfg(test)]

@@ -13,16 +13,15 @@
 //! The pins are recordings of this round's code on the new worlds, not of a control: A2 changed
 //! the worlds, so nothing older can be compared.
 
-use super::road_edit_order::{Stroke, committed_on};
 use super::*;
 use crate::nodes::sim::render::stream::layers::graded::state::{Graded, Shape};
-use crate::simulation::terrain::graded::tests::payload_digest;
+use crate::simulation::terrain::graded::fixtures::payload_digest;
 use crate::simulation::terrain::graded::{
     Level, PatchTilesScratch, TILE_M, TileKey, bake_tiles, graded_tiles_in_rect,
 };
-use godot::prelude::Vector2;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use super::grid_alignment_fixtures::default_world_with_roads;
 
 const LEVELS: [Level; 6] = [
     Level::Gl0,
@@ -113,26 +112,6 @@ fn aligned_products(core: &SimCore) -> String {
     line
 }
 
-// The default world (20,480 m, 8 m, flat) with a junction on the patch corner at the origin, a
-// road along x across four patches and a diagonal through a patch corner.
-pub(super) fn default_world_with_roads() -> SimCore {
-    let strokes: [Stroke; 4] = [
-        ([Vector2::new(-1100.0, 0.0), Vector2::new(1100.0, 0.0)], 1),
-        ([Vector2::new(0.0, 0.0), Vector2::new(0.0, 300.0)], 1),
-        (
-            [Vector2::new(400.0, -400.0), Vector2::new(640.0, -640.0)],
-            2,
-        ),
-        (
-            [Vector2::new(-512.0, -200.0), Vector2::new(-512.0, 200.0)],
-            1,
-        ),
-    ];
-    let config = WorldConfig::default();
-    assert_eq!((config.width_m, config.terrain_cell_m), (20_480.0, 8.0));
-    committed_on(config.width_m, &strokes, &[0, 1, 2, 3], false)
-}
-
 // The pinned products, recorded by this test on A2's tree (equal at 2 and all workers).
 // Re-recorded by `TERRAIN-77`: its roads lay their carriageways a kerb step below the ground, so
 // the graded tiles' heights move; the lists, patches and tiles held, and against the control
@@ -172,7 +151,7 @@ fn default_world_tiles_lie_in_one_patch_and_keep_their_products() {
 fn kuopio_tiles_lie_in_one_patch_and_keep_their_products() {
     let mut core = test_core();
     crate::nodes::sim::core::scenario::install_town_assets(&mut core);
-    core.load_game_internal(super::road_terrain_plan::KUOPIO_REFERENCE_SAVE)
+    core.load_game_internal(crate::nodes::sim::core::tests::road_terrain_plan_fixtures::KUOPIO_REFERENCE_SAVE)
         .unwrap();
     core.precompute_road_mesh_data();
     core.allocator

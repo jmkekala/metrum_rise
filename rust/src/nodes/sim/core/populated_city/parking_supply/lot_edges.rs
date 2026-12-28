@@ -24,10 +24,10 @@ fn handles(core: &SimCore) -> Vec<u64> {
 #[test]
 #[ignore = "RENDER-83 lot edge census on a prepared city; run alone, release"]
 fn lot_edge_cost_on_a_prepared_city() {
-    super::super::contract::timing_mode();
-    let residents = super::super::contract::residents();
+    crate::nodes::sim::core::populated_city::contract_fixtures::timing_mode();
+    let residents = crate::nodes::sim::core::populated_city::contract_fixtures::residents();
     let mut city =
-        super::super::snapshot::load_snapshot(residents, &super::super::contract::cache_dir());
+        crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents, &crate::nodes::sim::core::populated_city::contract_fixtures::cache_dir());
     let core = &mut city.core;
     core.prepare_site_queries();
     let ids = handles(core);
@@ -171,7 +171,7 @@ fn read_everywhere(core: &SimCore, id: u64, stretches: &[edging::EdgeStretch]) -
 #[test]
 #[ignore = "RENDER-83 lot edge locality; builds each tier's neighbourhood and background, release"]
 fn lot_edge_locality_as_the_background_grows() {
-    super::super::commit_locality::locality_mode();
+    crate::nodes::sim::core::populated_city::commit_locality_fixtures::locality_mode();
     let tiers: Vec<usize> = std::env::var("METRUM_LOCALITY_TIERS")
         .map(|value| {
             value
@@ -183,11 +183,11 @@ fn lot_edge_locality_as_the_background_grows() {
     let mut reference = None;
     for &background in &tiers {
         let mut core = super::super::zoned_city_in_world(
-            super::super::commit_locality::NEIGHBOURHOOD_SIDE_M,
-            super::super::commit_locality::WORLD_M,
+            crate::nodes::sim::core::populated_city::commit_locality_fixtures::NEIGHBOURHOOD_SIDE_M,
+            crate::nodes::sim::core::populated_city::commit_locality_fixtures::WORLD_M,
         );
         let local = core.allocator.buildings.len();
-        super::super::commit_locality::add_background(&mut core, background, &tiers);
+        crate::nodes::sim::core::populated_city::commit_locality_fixtures::add_background(&mut core, background, &tiers);
         core.prepare_site_queries();
         core.mark_all_lot_edges();
         core.build_lot_edges();

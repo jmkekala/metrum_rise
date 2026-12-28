@@ -8,7 +8,7 @@ use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
 use crate::assets::test_pack::town_entries_with_kiosk;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
-use crate::simulation::parcels::book::tests::fill;
+use crate::simulation::parcels::book::fixtures::fill;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::frontage::LineValue;
 

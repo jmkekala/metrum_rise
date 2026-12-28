@@ -5,7 +5,7 @@
 //! scripted event sequences against the road tool's published view (the straight two-point
 //! request's recorded bits, the curve modes, chain rules) and determinism.
 
-use super::bench::{NEIGHBOURHOOD, neighbourhood_view};
+use super::bench::NEIGHBOURHOOD;
 use super::frame::{DraftRefusal, Phase};
 use super::measure::{bearing_deg, design_speed_kmh};
 use super::modes::DrawMode;
@@ -16,13 +16,12 @@ use super::snap::{
     GuideLine, SnapInput, SnapKind, SnapOptions, SnapScratch, Snapped, apply_length_step,
     collect_guides, network_snap, resolve,
 };
-use crate::nodes::sim::core::RoadToolQuerySnapshot;
 use crate::simulation::network::guide::{DVec2, GuidePath};
 use crate::simulation::network::interaction::{
     NetworkSnap, NetworkSnapTarget, StructureHit, get_closest_network_snap_at_hit,
 };
 use godot::prelude::Vector3;
-use std::sync::OnceLock;
+use super::tool_fixtures::view;
 
 mod continuous_chain;
 mod ground_marks;
@@ -31,12 +30,6 @@ mod labels;
 mod scurve_freeform;
 mod scurve_steps;
 mod ui_guides;
-
-// One small world shared by the scripted tests: the bench neighbourhood, no background.
-pub(super) fn view() -> &'static RoadToolQuerySnapshot {
-    static VIEW: OnceLock<RoadToolQuerySnapshot> = OnceLock::new();
-    VIEW.get_or_init(|| neighbourhood_view(false, 0, 2_048.0))
-}
 
 fn d(x: f64, y: f64) -> DVec2 {
     DVec2::new(x, y)

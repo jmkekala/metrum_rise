@@ -7,9 +7,9 @@
 //! missing-asset path. Each path is reached through the game's own entry (the bulldoze tool,
 //! the hour's clearances, the day's cleanup, the level-change queue, a load).
 
-use super::parcel_cases::{hour_hash, run_hours};
+use super::parcel_fixtures::{hour_hash, run_hours};
 use super::*;
-use crate::simulation::buildings::allocator::parcel_slot_tests::{
+use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{
     HOUSE, left_behind, painted_town as grid_town, place_at,
 };
 use crate::simulation::buildings::allocator::LandKind;
@@ -19,23 +19,16 @@ use crate::simulation::economy::demand::{
 };
 use crate::simulation::parcels::geom::polygons_overlap;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::book::tests::{fill, rezone_land, zone};
+use crate::simulation::parcels::book::fixtures::{fill, rezone_land, zone};
 use crate::simulation::parcels::frontage::LineValue;
 use std::path::PathBuf;
+use super::parcel_life_fixtures::{bits, built_id, changed_pack, index_of, landed};
 
 fn temp(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
         "metrum-parcel-life-{name}-{}.sqlite",
         std::process::id()
     ))
-}
-
-// The built parcel of building `index`.
-fn built_id(core: &SimCore, index: usize) -> u64 {
-    match core.allocator.buildings[index].parcel_id.kind() {
-        LandKind::Built(id) => id,
-        other => panic!("building {index} stands on {other:?}"),
-    }
 }
 
 // Whether a free parcel of a painted block lies over the world polygon `land` (millimetres).
@@ -130,33 +123,6 @@ fn town(build: bool) -> (SimCore, Option<u64>) {
     (core, handles)
 }
 
-pub(super) fn index_of(core: &SimCore, bits: u64) -> Option<usize> {
-    (core.allocator.building_handles)
-        .resolve(crate::simulation::core::handles::Handle::from_bits(bits))
-}
-
-// The registry of `core` less the asset `left_out`, or with its lot one cell deeper.
-pub(super) fn changed_pack(
-    core: &SimCore,
-    asset: &str,
-    deeper: bool,
-) -> Vec<(String, crate::assets::AssetManifest, String)> {
-    let registry = &core.allocator.registry;
-    let mut ids: Vec<&str> = registry.qualified_ids().collect();
-    ids.sort_unstable();
-    ids.into_iter()
-        .filter(|&id| deeper || id != asset)
-        .map(|id| {
-            let entry = registry.get(id).unwrap();
-            let mut manifest = entry.manifest.clone();
-            if id == asset {
-                manifest.building.as_mut().unwrap().lot_depth_cells += 1;
-            }
-            (entry.pack_id.clone(), manifest, entry.asset_dir.clone())
-        })
-        .collect()
-}
-
 // Saves `core` and loads it into a fresh world of its size with `pack` registered.
 fn reload_with(
     core: &mut SimCore,
@@ -164,7 +130,7 @@ fn reload_with(
     name: &str,
 ) -> Result<SimCore, String> {
     let path = temp(name);
-    super::save_cases::save(core, &path);
+    crate::nodes::sim::core::scenario::save_fixtures::save(core, &path);
     let mut loaded = SimCore::new(WorldConfig::new(
         core.config.width_m,
         core.config.height_m,
@@ -310,46 +276,6 @@ fn every_removal_leaves_nothing_behind_on_a_parcel() {
 // ---------------------------------------------------------------------------------------------
 // A level change (rebuild path 4 of `docs/parcels.md` 21.2, `BUILD-09`).
 
-// A house landed by growth's spawn on every free parcel of the house block that takes one, whole
-// or on a lot cut of it. Their handle bits, and whether each stands on a lot.
-pub(super) fn landed(core: &mut SimCore) -> Vec<(u64, bool)> {
-    use crate::simulation::economy::demand::DemandSpawnAction;
-    use crate::simulation::parcels::geom::twice_area;
-    core.adopt_book_and_seal_take();
-    let block = crate::simulation::parcels::book::tests::block_at(core, -100.0, -100.0);
-    let entry = core.parcels.free_block(block).unwrap();
-    let parcels: Vec<_> = (entry.keys.iter().zip(entry.free_parcels()))
-        .map(|(&key, parcel)| (key, twice_area(&parcel.polygon)))
-        .collect();
-    let mut houses = Vec::new();
-    for (key, area) in parcels {
-        let action = DemandSpawnAction {
-            parcel_id: crate::simulation::buildings::allocator::LandId::free(key),
-            asset_id: HOUSE.to_owned(),
-        };
-        let placed = core.allocator.execute_parcel_spawn(
-            &mut core.parcels,
-            &action,
-            Some(action.parcel_id.raw()),
-            core.config.zone_cell_m,
-            &core.zone_profiles,
-            &core.region_graph,
-            &core.transit_network.roadbed,
-            &core.heightmap,
-            core.demand.runtime_catalog(),
-            core.demand.runtime_tuning(),
-        );
-        if let Ok(index) = placed {
-            let built = &core.parcels.built().get(built_id(core, index)).unwrap().polygon;
-            houses.push((bits(core, index), twice_area(built) < area));
-        }
-    }
-    core.publish_pending_building_site_changes();
-    core.rebuild_building_entrances_internal();
-    core.adopt_book_and_seal_take();
-    houses
-}
-
 /// A level change through the hour's queue at its slots keeps the parcel: houses on whole
 /// parcels and on a lot cut of a wider parcel, `house_1` to a level 2 with its model. The land
 /// id, generation and applicant seed, the pose's bits, the built parcel's record and rectangle
@@ -357,8 +283,8 @@ pub(super) fn landed(core: &mut SimCore) -> Vec<(u64, bool)> {
 /// grace runs.
 #[test]
 fn a_level_change_keeps_the_parcel_as_a_lot() {
-    use super::balance_cases::queue_fitting_level_change_skipping;
-    use crate::simulation::buildings::allocator::check_generated_plot;
+    use super::balance_fixtures::queue_fitting_level_change_skipping;
+    use crate::simulation::buildings::allocator::placement::parcel_slot::plot_fixtures::check_generated_plot;
     use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
     let mut core = grid_town();
     // `house_1` alone with a twin one level up: the pack's own level 2 has another model, whose
@@ -415,11 +341,6 @@ fn a_level_change_keeps_the_parcel_as_a_lot() {
 // ---------------------------------------------------------------------------------------------
 // The mixed town: cells and paint (round G2's), grown.
 
-// The handle bits of building `index`.
-fn bits(core: &SimCore, index: usize) -> u64 {
-    core.allocator.building_handles.handle(index).to_bits()
-}
-
 // ---------------------------------------------------------------------------------------------
 // The painted town lives (bar G3-4).
 
@@ -432,9 +353,9 @@ const LIVING_DAYS: u32 = 21;
 // checks run; on day 11 the game is saved, loaded and run six hours beside the running game
 // (round S1's comparison). Returns the hour hashes and what happened.
 fn living_town() -> (Vec<u64>, String) {
-    use super::balance_cases::register_home_upgrades;
-    use super::parcel_save_cases::{continue_alike, saved_and_loaded};
-    use crate::simulation::parcels::book::tests::{check, check_cuts};
+    use super::balance_fixtures::register_home_upgrades;
+    use super::parcel_save_fixtures::{continue_alike, saved_and_loaded};
+    use crate::simulation::parcels::book::fixtures::{check, check_cuts};
     let mut town = GrowthScenario::starter_town();
     register_home_upgrades(&mut town.core);
     let mut hashes = Vec::new();
@@ -622,7 +543,7 @@ fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
     // authored sites (no recipe) and the city centre's cut
     fill(&mut core, LineValue::Land(LandUse::CommercialMedium), 0.0, 100.0);
     core.adopt_book_and_seal_take();
-    let block = crate::simulation::parcels::book::tests::block_at(&core, 0.0, 100.0);
+    let block = crate::simulation::parcels::book::fixtures::block_at(&core, 0.0, 100.0);
     let keys = core.parcels.free_block(block).unwrap().keys.clone();
     // the tool's point names the parcel it lies in: each parcel's vertex mean (they are convex)
     for (parcel, &key) in (core.parcels.free_parcels(block).to_vec().iter()).zip(&keys) {

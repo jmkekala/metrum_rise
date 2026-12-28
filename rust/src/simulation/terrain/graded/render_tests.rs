@@ -8,7 +8,7 @@
 //! half-metres, `f32` for the mask); change both together.
 
 use super::coverage::covered_height_at;
-use super::tests::{LEVELS, compiled, fixtures, window_tiles};
+use super::fixtures::{LEVELS, compiled, fixtures, window_tiles};
 use super::tile::{Evaluation, bake_tiles_with, lattice};
 use super::*;
 use crate::simulation::network::graph::RegionGraph;
@@ -558,7 +558,7 @@ fn the_exact_mask_equals_coverage() {
 // baked once. A grid through a straight edge's line samples its boundary, where the closed
 // coverage holds and the mask's `sdf` is 0 (kept, drawn under the road), so callers offset it.
 fn dense_mask_equals_coverage(graph: &RegionGraph, level: Level, area: [f64; 4], step: f64) {
-    let terrain = super::tests::terrain(|_, _| 0.0);
+    let terrain = crate::simulation::terrain::graded::fixtures::terrain(|_, _| 0.0);
     let roadbed = compiled(graph);
     let cell = cell_hm(&terrain);
     let mut tiles: Vec<TileKey> = Vec::new();
@@ -605,7 +605,7 @@ fn dense_mask_equals_coverage(graph: &RegionGraph, level: Level, area: [f64; 4],
 // chord of the outer arc is 0.49 m long. Checked densely (5 mm) around the five plan pixels of
 // `TERRAIN-07-G` (world (0.54-0.84, -4.97)).
 fn bend_outer_tangent_mask_equals_coverage(level: Level) {
-    let graph = super::tests::hub(&[180.0, 45.0], false);
+    let graph = crate::simulation::terrain::graded::fixtures::hub(&[180.0, 45.0], false);
     dense_mask_equals_coverage(&graph, level, [0.3, -5.3, 1.1, -4.7], 0.005);
 }
 
@@ -629,7 +629,7 @@ fn bend_outer_tangent_mask_equals_coverage_at_gl1() {
 // `TERRAIN-07-G` round 3, the bend's signature, T48): the cap's arcs are chords shorter than
 // `GL1`'s and `GL2`'s spacing. Every point of a 1 cm grid over the cap and its band.
 fn terminal_cap_mask_equals_coverage(level: Level) {
-    let graph = super::tests::hub(&[180.0], false);
+    let graph = crate::simulation::terrain::graded::fixtures::hub(&[180.0], false);
     dense_mask_equals_coverage(&graph, level, [-2.0013, -9.0017, 9.0, 9.0], 0.01);
 }
 
@@ -675,7 +675,7 @@ fn the_behind_flag_marks_the_tiles_whose_terrain_rises_above_a_seam() {
 fn the_exact_mask_equals_coverage_across_a_bridge_mouth() {
     use crate::simulation::network::types::EdgeClass;
     let mut pieces: Vec<PieceId> = Vec::new();
-    let (graph, terrain) = super::site_tests::structure_mouth(EdgeClass::Bridge, -0.5);
+    let (graph, terrain) = crate::simulation::terrain::graded::site_fixtures::structure_mouth(EdgeClass::Bridge, -0.5);
     let roadbed = compiled(&graph);
     let cell = cell_hm(&terrain);
     let tiles = [-1, 0].map(|x| [-1, 0].map(|z| TileKey { x, z })).concat();
@@ -761,7 +761,7 @@ fn patch_tile_lists_hold_every_tile_that_renders_graded() {
 
 #[test]
 fn site_tiles_are_listed() {
-    let sites = super::site_tests::fixture_sites();
+    let sites = crate::simulation::terrain::graded::site_fixtures::fixture_sites();
     let (_, graph, terrain) = fixtures().swap_remove(1);
     let roadbed = compiled(&graph);
     let mut scratch = PatchTilesScratch::default();

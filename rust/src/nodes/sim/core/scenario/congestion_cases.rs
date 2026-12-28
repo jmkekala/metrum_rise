@@ -3,7 +3,7 @@
 //! Congestion-aware car routing in a played town (`TRAFFIC-17`): the periodic customization is
 //! the same for any worker count, and a game saved while one is pending continues bit for bit.
 
-use super::save_cases::{differing_tables, save};
+use super::save_fixtures::{differing_tables, save};
 use super::*;
 use crate::nodes::sim::core::schedule::{CONGESTION_LATENCY, CONGESTION_LAUNCH_SLOT};
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;

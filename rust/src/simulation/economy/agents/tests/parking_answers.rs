@@ -4,7 +4,7 @@
 //! question it has just formed from the live state, so the answers change no outcome at any
 //! worker count. Debug test builds also ask the router again for every answer taken.
 
-use super::parking::fixture;
+use super::parking_fixtures::fixture;
 use super::*;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::economy::agents::tick::{AnswerCounts, take_answer_counts};

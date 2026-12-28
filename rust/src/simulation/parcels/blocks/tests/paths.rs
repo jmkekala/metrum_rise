@@ -5,27 +5,9 @@
 //! roundabout beside a closed block.
 
 use super::super::keys::closed_block_key;
-use super::holes::{FOUR_STREETS_NODES, FOUR_STREETS_ROADS, end_keys, layout_of, positive_world};
+use super::holes_fixtures::{end_keys, positive_world};
 use super::*;
-use crate::simulation::network::roadbed::fixtures::{FOOTPATH_M, converted_ring};
-use crate::simulation::network::types::{EdgeClass, TransitFlags, TransitType};
-
-// A road east from [0] (50, 200) through the joints [1] (200, 200) and [2] (350, 200) to
-// [3] (480, 200); its last edge is a tunnel.
-pub(super) fn tunnel_approach() -> Layout {
-    let mut l = layout_of(
-        &[
-            (0, 50.0, 200.0),
-            (1, 200.0, 200.0),
-            (2, 350.0, 200.0),
-            (3, 480.0, 200.0),
-        ],
-        &[(0, 1), (1, 2)],
-        false,
-    );
-    l.road_with(2, 3, |edge| edge.class = EdgeClass::Tunnel);
-    l
-}
+use super::paths_fixtures::{border_cap, footpath_cap, roundabout_beside_a_block, tunnel_approach};
 
 #[test]
 fn a_tunnels_approach_gives_no_frontage_and_the_side_ends_at_the_joint() {
@@ -75,19 +57,6 @@ fn a_tunnels_approach_gives_no_frontage_and_the_side_ends_at_the_joint() {
     );
 }
 
-// The four streets of section 3.9 with the south one split at [40] (60, 0) and a road from
-// there to [41] (60, 40), which `end` adds to the layout.
-fn dead_end_into_the_block(end: impl FnOnce(&mut Layout)) -> Layout {
-    let mut nodes = FOUR_STREETS_NODES.to_vec();
-    nodes.push((40, 60.0, 0.0));
-    let mut roads = vec![(10, 40), (40, 11)];
-    roads.extend(FOUR_STREETS_ROADS.iter().filter(|&&r| r != (10, 11)));
-    let mut l = layout_of(&nodes, &roads, false);
-    end(&mut l);
-    l.road(40, 41);
-    l
-}
-
 // The two sides of the road from [40] to [41] in the block's direction, with the visit numbers
 // of their ends at [41]: up its west side, and down its east side. [40]'s west pass is the
 // first (section 3.9, example 4).
@@ -106,15 +75,6 @@ fn road_sides(west_at_41: u32, east_at_41: u32) -> [(u64, u64, bool); 2] {
     ]
 }
 
-// The road into the block ends at a border connection: where the road goes on out of the map,
-// not a dead end.
-pub(super) fn border_cap() -> Layout {
-    dead_end_into_the_block(|l| {
-        let id = l.graph.add_node(point(60.0, 40.0, false), NodeType::Border);
-        assert_eq!(id, 41);
-    })
-}
-
 #[test]
 fn a_cap_at_a_border_node_is_land() {
     let blocks = border_cap().blocks();
@@ -130,22 +90,6 @@ fn a_cap_at_a_border_node_is_land() {
     for side in road_sides(0, 0) {
         assert!(end_keys(block).contains(&side));
     }
-}
-
-// A footpath goes on from the road's end [41] to [42] (60, 60).
-pub(super) fn footpath_cap() -> Layout {
-    dead_end_into_the_block(|l| {
-        l.node(41, 60.0, 40.0);
-        l.node(42, 60.0, 60.0);
-        l.road_with(41, 42, |edge| {
-            edge.primary_type = TransitType::Foot;
-            edge.allowed_types = TransitFlags::FOOT;
-            edge.sidewalks = SidewalkSides::NONE;
-            edge.width = FOOTPATH_M;
-            edge.fwd_lanes = 0;
-            edge.bkw_lanes = 0;
-        });
-    })
 }
 
 #[test]
@@ -174,17 +118,6 @@ fn a_cap_with_a_footpath_attached_is_land_and_its_two_passes_are_numbered() {
     }
     let mut all: Vec<u64> = sides.iter().flat_map(|s| [s.0, s.1]).collect();
     assert_eq!(block.input.key, closed_block_key(&mut all));
-}
-
-// A ring of 40 m with four arms of 120 m; the ends of the east arm [1] (120, 0) and of the
-// south arm [2] (0, 120) are joined through a new corner at (120, 120).
-pub(super) fn roundabout_beside_a_block() -> Layout {
-    let (mut graph, _) = converted_ring(40.0, &[0.0, 90.0, 180.0, 270.0], (1, 1), false).unwrap();
-    let corner = graph.add_node(point(120.0, 120.0, false), NodeType::Junction);
-    let mut l = Layout { graph };
-    l.road(1, corner);
-    l.road(corner, 2);
-    l
 }
 
 #[test]

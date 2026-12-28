@@ -348,7 +348,7 @@ fn a_long_yards_dock_class_comes_back_from_a_load() {
         assert_eq!(lines[0].ends_with("; takes a truck and trailer"), *gate, "{lines:?}");
     }
     let path = std::env::temp_dir().join(format!("metrum-park49-{}.sqlite", std::process::id()));
-    let loaded = super::save_cases::save_and_load(core, &path);
+    let loaded = crate::nodes::sim::core::scenario::save_fixtures::save_and_load(core, &path);
     std::fs::remove_file(&path).unwrap();
     assert_eq!(classes(&loaded), placed);
 }
@@ -788,7 +788,7 @@ fn long_yards_keep_deliveries_alive_for_14_days() {
 // town's frozen yards have docks of their own (`TOOLS-57` TP2).
 #[test]
 fn a_dock_its_truck_has_left_saves_the_same_bytes_after_a_load() {
-    use super::save_cases::{differing_tables, run_alike, save};
+    use super::save_fixtures::{differing_tables, run_alike, save};
     let mut scenario = GrowthScenario::producer_town();
     let core = &mut scenario.core;
     // The game's next publication takes the town's rebuilt roads (and reconciles their lots)

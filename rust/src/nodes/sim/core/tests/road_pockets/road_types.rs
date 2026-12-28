@@ -40,7 +40,7 @@ fn pockets(left: bool, right: bool, body_m: f32) -> RoadTypePockets {
 
 #[test]
 fn crossing_gives_only_the_new_road_two_pockets_and_undo_restores_it() {
-    let mut core = super::super::road_edit_order::committed(&[], &[], false);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&[], &[], false);
     core.benchmark_mode = false;
     assert!(
         draw(
@@ -113,7 +113,7 @@ fn crossing_gives_only_the_new_road_two_pockets_and_undo_restores_it() {
 // treasury reads as before the stroke.
 #[test]
 fn undo_refunds_a_pocketed_strokes_whole_cost() {
-    let mut core = super::super::road_edit_order::committed(&[], &[], false);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&[], &[], false);
     core.benchmark_mode = false;
     assert!(draw(&mut core, &[(-180.0, 0.0), (180.0, 0.0)], Default::default()).committed);
     core.adopt_book_and_seal_take();
@@ -234,7 +234,7 @@ fn reasons(outcome: &RoadCommitOutcome) -> Vec<&str> {
 // network and the roadbed bit for bit.
 #[test]
 fn a_stroke_merged_into_a_dead_end_pockets_only_its_own_rest() {
-    let mut core = super::super::road_edit_order::committed(&[], &[], false);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&[], &[], false);
     core.benchmark_mode = false;
     for road in [[(-180.0, 0.0), (0.0, 0.0)], [(10.0, -180.0), (10.0, 180.0)]] {
         assert!(draw(&mut core, &road, Default::default()).committed);
@@ -291,7 +291,7 @@ fn grown_road_ends_take_no_pockets_and_the_stroke_keeps_its_own() {
         ("corner", [(end_x - dx * 80.0, end_z - dz * 80.0), (end_x, end_z)], (0, 0)),
         ("pass", [(6.0, -180.0), (6.0, 180.0)], (1, 1)),
     ] {
-        let mut core = super::super::road_edit_order::committed(&[], &[], false);
+        let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&[], &[], false);
         core.benchmark_mode = false;
         assert!(draw(&mut core, &[(-180.0, 0.0), (0.0, 0.0)], Default::default()).committed);
         core.adopt_book_and_seal_take();
@@ -339,7 +339,7 @@ fn grown_road_ends_take_no_pockets_and_the_stroke_keeps_its_own() {
 // takes a pocket on each; the hover is the commit, and undo restores the network bit for bit.
 #[test]
 fn a_stroke_crossing_two_roads_pockets_its_four_approaches() {
-    let mut core = super::super::road_edit_order::committed(&[], &[], false);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&[], &[], false);
     core.benchmark_mode = false;
     for z in [-120.0, 120.0] {
         assert!(draw(&mut core, &[(-200.0, z), (200.0, z)], Default::default()).committed);
@@ -364,7 +364,7 @@ fn a_stroke_crossing_two_roads_pockets_its_four_approaches() {
 
 #[test]
 fn refused_short_pocket_keeps_the_stroke_and_has_a_reason() {
-    let mut core = super::super::road_edit_order::committed(&[], &[], false);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&[], &[], false);
     core.benchmark_mode = false;
     assert!(
         draw(
@@ -396,7 +396,7 @@ fn refused_short_pocket_keeps_the_stroke_and_has_a_reason() {
 
 #[test]
 fn missing_role_does_not_reject_an_end_join() {
-    let mut core = super::super::road_edit_order::committed(&[], &[], false);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&[], &[], false);
     core.benchmark_mode = false;
     assert!(draw(&mut core, &[(-180.0, 0.0), (0.0, 0.0)], Default::default()).committed);
     assert!(draw(&mut core, &[(0.0, 0.0), (0.0, 180.0)], Default::default()).committed);
@@ -412,7 +412,7 @@ fn missing_role_does_not_reject_an_end_join() {
 
 #[test]
 fn both_junction_ends_of_one_stroke_keep_their_own_pockets() {
-    let mut core = super::super::road_edit_order::committed(&[], &[], false);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&[], &[], false);
     core.benchmark_mode = false;
     for z in [-180.0, 180.0] {
         assert!(draw(&mut core, &[(-180.0, z), (180.0, z)], Default::default()).committed);
@@ -445,7 +445,7 @@ fn both_junction_ends_of_one_stroke_keep_their_own_pockets() {
 #[test]
 fn pocket_hover_matches_committed_piece_bits_and_restores_its_replica() {
     use crate::nodes::sim::core::{RoadPreviewContext, RoadPreviewRequest};
-    let mut core = super::super::road_edit_order::committed(&[], &[], false);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&[], &[], false);
     core.benchmark_mode = false;
     assert!(
         draw(

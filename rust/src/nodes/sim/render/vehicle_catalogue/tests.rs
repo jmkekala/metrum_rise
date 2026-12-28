@@ -271,7 +271,7 @@ fn the_timber_units_change_no_pick_of_a_car_van_or_truck() {
     use BodyClass::*;
     let without = VehicleCatalogue::from_registry(&registry_without_trains());
     let mut registry = registry_without_trains();
-    for asset in crate::assets::authoring::model_draft::vehicle::tests::timber_assets() {
+    for asset in crate::assets::authoring::model_draft::vehicle::fixtures::timber_assets() {
         registry.register("vehicles", asset, String::new());
     }
     let with = VehicleCatalogue::from_registry(&registry);

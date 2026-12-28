@@ -642,7 +642,7 @@ mod tests {
 
     // A road east from the origin and one north from its end, 100 m each.
     fn corner() -> RegionGraph {
-        let sample = super::super::tests::test_snap_graph();
+        let sample = crate::nodes::simulation_node::fixtures::test_snap_graph();
         let mut graph = RegionGraph::new();
         let at = [
             Vector3::ZERO,

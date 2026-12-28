@@ -5,8 +5,8 @@
 //! that has it. Each scene also reports the drawn ground's worst departure from the ramps' line,
 //! with the ramps and with them taken away (the ground before `TERRAIN-78`).
 
-use super::ramp_edits::pad_edge;
-use super::ramps::{slope, straight, street_on, worst_departure};
+use super::ramp_edits_fixtures::pad_edge;
+use super::ramps_fixtures::{slope, straight, street_on, worst_departure};
 use super::*;
 use crate::nodes::simulation_node::vegetation_api::publish_yards;
 use crate::simulation::buildings::allocator::SiteRamps;

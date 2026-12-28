@@ -4,15 +4,13 @@
 //! legacy paving partition, exact pruning with sites and walls, site change selection, and the
 //! conflict walls closing the step at the lower road.
 
-use super::grade::{CAP_M, TIE_IN_SLOPE};
-use super::seams::Seam;
 use super::graded_sites::polygon_holds;
-use super::tests::{assert_exact_pruning, bake_with};
+use super::fixtures::{assert_exact_pruning, bake_with};
 use super::tile::{Evaluation, lattice};
 use super::*;
 use crate::assets::SiteSurfaceMaterial;
 use crate::simulation::buildings::allocator::{
-    BuildingSiteSurfaceClient, SiteChange, SiteRamp, TestSiteClient, resolve_ramps,
+    BuildingSiteSurfaceClient, SiteRamp, TestSiteClient, resolve_ramps,
     site_footprint_contains,
 };
 use crate::simulation::network::graph::RegionGraph;
@@ -21,93 +19,10 @@ use crate::simulation::network::roadbed::fixtures::{SLOPE, road_edge, t_junction
 use crate::simulation::network::types::NodeType;
 use crate::simulation::terrain::TerrainSystem;
 use godot::prelude::{Vector2, Vector3};
-use std::time::Instant;
-
-/// One test site: support footprint, support height, surfaces in authored order and ramps
-/// (`TERRAIN-78`).
-#[derive(Clone, Debug)]
-pub(crate) struct TestSite {
-    pub(crate) footprint: Vec<Vector2>,
-    pub(crate) height: f32,
-    pub(crate) surfaces: Vec<(SiteSurfaceMaterial, Vec<Vector2>)>,
-    pub(crate) ramps: Vec<SiteRamp>,
-}
-
-impl TestSite {
-    fn bounds(&self) -> [f32; 4] {
-        let ramps = self
-            .ramps
-            .iter()
-            .flat_map(|ramp| &ramp.rulings)
-            .flat_map(|ruling| [ruling.pad, ruling.road]);
-        self.footprint
-            .iter()
-            .copied()
-            .chain(self.surfaces.iter().flat_map(|(_, polygon)| polygon).copied())
-            .chain(ramps)
-            .fold(
-                [
-                    f32::INFINITY,
-                    f32::INFINITY,
-                    f32::NEG_INFINITY,
-                    f32::NEG_INFINITY,
-                ],
-                |[a, b, c, d], p| [a.min(p.x), b.min(p.y), c.max(p.x), d.max(p.y)],
-            )
-    }
-
-    /// The site's side of a change.
-    pub(crate) fn change(&self) -> SiteChange {
-        SiteChange {
-            bounds: self.bounds(),
-            support_height_m: self.height,
-            ramp_heights_m: self
-                .ramps
-                .iter()
-                .flat_map(|ramp| &ramp.rulings)
-                .fold([self.height; 2], |[lo, hi], r| {
-                    [lo.min(r.road_height_m), hi.max(r.road_height_m)]
-                }),
-        }
-    }
-}
-
-/// Test sites, answered by a scan of the list (test-only; the allocator uses its chunk index).
-#[derive(Clone, Debug, Default)]
-pub(crate) struct TestSites(pub(crate) Vec<TestSite>);
-
-impl SiteSource for TestSites {
-    fn ready(&self) -> bool {
-        true
-    }
-
-    fn sites_in_bounds(&self, rect: [f64; 4], out: &mut SiteBuffer) {
-        for site in &self.0 {
-            let b = site.bounds().map(f64::from);
-            if b[0] <= rect[2] && rect[0] <= b[2] && b[1] <= rect[3] && rect[1] <= b[3] {
-                out.push_site(&site.footprint, site.height);
-                for (material, polygon) in &site.surfaces {
-                    out.push_surface(*material, polygon);
-                }
-                for ramp in &site.ramps {
-                    out.push_ramp(ramp.facing, &ramp.rulings, ramp.eased);
-                }
-            }
-        }
-    }
-}
-
-/// A rectangle of half sizes `half` centred at `centre`, turned by `degrees`, as corners.
-pub(crate) fn rectangle(centre: [f32; 2], half: [f32; 2], degrees: f32) -> Vec<Vector2> {
-    let (s, c) = degrees.to_radians().sin_cos();
-    [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
-        .iter()
-        .map(|[u, v]| {
-            let (x, z) = (u * half[0], v * half[1]);
-            Vector2::new(centre[0] + c * x - s * z, centre[1] + s * x + c * z)
-        })
-        .collect()
-}
+use super::site_fixtures::{
+    LEVELS, TestSite, TestSites, assert_classes_match_partition, assert_walls_close_the_step,
+    fixture_sites, rectangle, site_stage, structure_mouth,
+};
 
 // A 65 x 65 heightmap of 8 m cells (a legal 512 m world) on the sloped road plane.
 fn sloped_terrain() -> TerrainSystem {
@@ -126,52 +41,6 @@ fn compiled(graph: &RegionGraph) -> RoadbedSystem {
     roadbed.compile_dirty(graph);
     assert!(roadbed.failed_nodes().is_empty(), "fixture nodes compile");
     roadbed
-}
-
-// Three sites north of the sloped T's trunk: a turned house with an asphalt frontage apron that
-// leaves its pad for the road and an overlapping concrete walk (authored order decides), a
-// level pad with a non-convex concrete yard, and a pad 6 m above the road 5 m from its
-// sidewalk, whose lower bound walls the road.
-pub(crate) fn fixture_sites() -> TestSites {
-    let turned = rectangle([14.0, -21.0], [7.0, 5.0], 12.0);
-    let apron = vec![
-        Vector2::new(6.5, -15.0),
-        Vector2::new(13.0, -15.0),
-        Vector2::new(13.0, -9.1),
-        Vector2::new(6.5, -9.3),
-    ];
-    let walk = rectangle([12.0, -14.0], [1.0, 3.0], 0.0);
-    let ell = vec![
-        Vector2::new(-30.0, -28.0),
-        Vector2::new(-20.0, -28.0),
-        Vector2::new(-20.0, -24.0),
-        Vector2::new(-26.0, -24.0),
-        Vector2::new(-26.0, -14.0),
-        Vector2::new(-30.0, -14.0),
-    ];
-    TestSites(vec![
-        TestSite {
-            footprint: turned,
-            height: 0.65,
-            surfaces: vec![
-                (SiteSurfaceMaterial::Asphalt, apron),
-                (SiteSurfaceMaterial::Concrete, walk),
-            ],
-            ramps: Vec::new(),
-        },
-        TestSite {
-            footprint: rectangle([-25.0, -22.0], [6.0, 7.0], 0.0),
-            height: -0.4,
-            surfaces: vec![(SiteSurfaceMaterial::Concrete, ell)],
-            ramps: Vec::new(),
-        },
-        TestSite {
-            footprint: rectangle([34.0, -14.5], [4.0, 3.0], 0.0),
-            height: 6.0,
-            surfaces: Vec::new(),
-            ramps: Vec::new(),
-        },
-    ])
 }
 
 // A house north of the sloped T's trunk at x = -6, its pad 6 x 8 m at `height` with its front
@@ -358,77 +227,9 @@ fn window_tiles() -> Vec<TileKey> {
         .collect()
 }
 
-const LEVELS: [Level; 4] = [Level::Gl0, Level::Gl1, Level::Gl2, Level::Gl3 { step: 2 }];
-
-/// The material class (0 none, 1 asphalt, 2 concrete, 3 gravel) and edge row index of a texel's material
-/// word `16 (e + 1) + 8 pad + class`, under a moved point's pad mark (`TERRAIN-83`), as
-/// `terrain_cells.gdshaderinc` `cell_material_word` reads it.
-pub(crate) fn material_word(texel: [f32; 4]) -> (u8, i32) {
-    let word = texel[3] as i32 & 8191;
-    ((word & 7) as u8, word / 16 - 1)
-}
-
 /// Whether a texel's material word carries the pad bit (`TERRAIN-74`).
 pub(crate) fn pad_bit(texel: [f32; 4]) -> bool {
     texel[3] as i32 & 8 != 0
-}
-
-fn class_of(material: Option<SiteSurfaceMaterial>) -> u8 {
-    match material {
-        None => 0,
-        Some(SiteSurfaceMaterial::Asphalt) => 1,
-        Some(SiteSurfaceMaterial::Concrete) => 2,
-        Some(SiteSurfaceMaterial::Gravel) => 3,
-        Some(SiteSurfaceMaterial::LotAsphalt) => 4,
-    }
-}
-
-/// Asserts that every lattice point of `payloads` (at `level` over `terrain`) inside `area`
-/// takes the first authored surface's material class and that the class is 0 outside `area`.
-/// Returns the points checked and how many were paved.
-pub(crate) fn assert_classes_match_partition(
-    terrain: &TerrainSystem,
-    payloads: &[TilePayload],
-    level: Level,
-    surfaces: &[BuildingSiteSurfaceClient],
-    area: [f32; 4],
-) -> (usize, usize) {
-    let (mut xs, mut zs) = (Vec::new(), Vec::new());
-    let (mut checked, mut paved) = (0, 0);
-    for payload in payloads {
-        lattice(terrain, payload.tile, level, &mut xs, &mut zs);
-        for (j, &z) in zs.iter().enumerate() {
-            for (i, &x) in xs.iter().enumerate() {
-                let (class, _) = material_word(payload.texels[j * xs.len() + i]);
-                let inside = x >= f64::from(area[0])
-                    && x <= f64::from(area[2])
-                    && z >= f64::from(area[1])
-                    && z <= f64::from(area[3]);
-                if !inside {
-                    assert_eq!(class, 0, "paved outside the surfaces at ({x}, {z})");
-                    continue;
-                }
-                let expected = surfaces
-                    .iter()
-                    .find(|surface| {
-                        let polygon: Vec<_> = surface
-                            .vertices_world
-                            .iter()
-                            .map(|point| [f64::from(point.x), f64::from(point.y)])
-                            .collect();
-                        polygon_holds(&polygon, x, z)
-                    })
-                    .map_or(0, |surface| class_of(Some(surface.material)));
-                assert_eq!(
-                    class, expected,
-                    "class at ({x}, {z}) of {:?}", payload.tile
-                );
-                checked += 1;
-                paved += usize::from(class != 0);
-            }
-        }
-    }
-    (checked, paved)
 }
 
 fn surface_clients(sites: &TestSites, order: &[usize]) -> Vec<BuildingSiteSurfaceClient> {
@@ -665,128 +466,6 @@ fn site_changes_select_every_tile_they_alter() {
     }
 }
 
-/// The walls of `payloads` (`GL0` over `terrain`, `roadbed`, `sites`) close the step at every
-/// walled seam: along every road seam in the tiles, sampled every 5 cm, where the highest lower
-/// bound of the other seams stands above the seam, a face of the tile holding the point covers
-/// it from the seam's height (1 mm) to at least the rendered `GL0` surface there (1 mm) and the
-/// graded ground (1 cm); and each face's end is the next face's start or a wall's end. Returns
-/// the walled samples and the highest wall.
-pub(crate) fn assert_walls_close_the_step(
-    terrain: &TerrainSystem,
-    roadbed: &RoadbedSystem,
-    sites: &impl SiteSource,
-    payloads: &[TilePayload],
-) -> (usize, f64) {
-    let surface = GradedSurface {
-        terrain,
-        roadbed,
-        sites,
-        query_index: None,
-    };
-    let mut scratch = QueryScratch::default();
-    let (mut walled, mut highest) = (0, 0.0f64);
-    for payload in payloads {
-        let origin = payload.tile.origin();
-        let rect = [origin[0], origin[1], origin[0] + TILE_M, origin[1] + TILE_M];
-        let (mut pieces, mut segments) = (Vec::new(), Vec::new());
-        roadbed.grounded_seams_in_bounds(rect, &mut pieces, &mut segments);
-        let window = [
-            rect[0] - CAP_M - 2.0,
-            rect[1] - CAP_M - 2.0,
-            rect[2] + CAP_M + 2.0,
-            rect[3] + CAP_M + 2.0,
-        ];
-        let mut all = Vec::new();
-        roadbed.grounded_seams_in_bounds(window, &mut pieces, &mut all);
-        let mut setters: Vec<Seam> = all
-            .iter()
-            .map(|[a, b]| super::seams::road_seam(*a, *b))
-            .collect();
-        let mut buffer = SiteBuffer::default();
-        buffer.gather(sites, window);
-        buffer.push_pad_seams(&mut setters);
-        for [a, b] in &segments {
-            let seam = super::seams::road_seam(*a, *b);
-            let length = (seam.b[0] - seam.a[0]).hypot(seam.b[2] - seam.a[2]);
-            let steps = (length / 0.05).ceil().max(1.0) as usize;
-            for step in 0..=steps {
-                let t = step as f64 / steps as f64;
-                let (x, z) = (
-                    seam.a[0] + (seam.b[0] - seam.a[0]) * t,
-                    seam.a[2] + (seam.b[2] - seam.a[2]) * t,
-                );
-                if TileKey::at(x, z) != payload.tile {
-                    continue;
-                }
-                let h = seam.at(x, z).height;
-                let lower = setters
-                    .iter()
-                    .filter(|other| other.key() != seam.key())
-                    // Only a seam whose cone can rise above this one at all can set `L` over
-                    // it (exact: the others' lower bounds stay below the seam).
-                    .filter(|other| {
-                        other.height_range().1
-                            - TIE_IN_SLOPE
-                                * super::prune::box_distance(other.box_xz(), seam.box_xz())
-                            > seam.height_range().0 - 1e-6
-                    })
-                    .map(|other| other.at(x, z))
-                    .filter(|at| at.distance <= CAP_M)
-                    .map(|at| at.height - TIE_IN_SLOPE * at.distance)
-                    .fold(f64::NEG_INFINITY, f64::max);
-                if lower <= h + 1e-6 {
-                    continue;
-                }
-                let (lx, lz) = ((x - origin[0]) as f32, (z - origin[1]) as f32);
-                let face = payload.walls.iter().find_map(|face| {
-                    let (dx, dz) = (face.b[0] - face.a[0], face.b[1] - face.a[1]);
-                    let len2 = dx * dx + dz * dz;
-                    let s = if len2 > 0.0 {
-                        ((lx - face.a[0]) * dx + (lz - face.a[1]) * dz) / len2
-                    } else {
-                        0.0
-                    };
-                    let off = (face.a[0] + dx * s - lx).hypot(face.a[1] + dz * s - lz);
-                    ((-1e-4..=1.0 + 1e-4).contains(&s) && off < 2e-3)
-                        .then_some((face, s.clamp(0.0, 1.0)))
-                });
-                let Some((face, s)) = face else {
-                    panic!(
-                        "no wall face at ({x}, {z}) of {:?}: wall {}",
-                        payload.tile,
-                        lower - h
-                    );
-                };
-                let along = |pair: [f32; 2]| {
-                    f64::from(pair[0]) + f64::from(pair[1] - pair[0]) * f64::from(s)
-                };
-                let (bottom, top) = (along(face.bottom), along(face.top));
-                let rendered = surface.ground_height_at(x, z, &mut scratch);
-                assert!((bottom - h).abs() < 1e-3, "bottom {bottom} at seam {h}");
-                assert!(
-                    top >= rendered - 1e-3,
-                    "top {top} under the rendered ground {rendered} at ({x}, {z})"
-                );
-                assert!(
-                    top >= lower - 1e-2,
-                    "top {top} under the graded ground {lower} at ({x}, {z})"
-                );
-                walled += 1;
-                highest = highest.max(lower - h);
-            }
-        }
-        // Faces chain: each face's end starts the next face of its run.
-        for pair in payload.walls.windows(2) {
-            let (first, next) = (pair[0], pair[1]);
-            if first.b == next.a {
-                assert_eq!(first.bottom[1].to_bits(), next.bottom[0].to_bits());
-                assert_eq!(first.top[1].to_bits(), next.top[0].to_bits());
-            }
-        }
-    }
-    (walled, highest)
-}
-
 // T2's decision case: two grounded roads 10 m apart (between their outer chains) with 9 m
 // between their heights; the lower road's wall stands 9 - 0.5 x 10 = 4 m and closes the step.
 #[test]
@@ -850,37 +529,6 @@ fn walls_close_the_step_at_the_lower_road() {
     for (pruned, full) in payloads.iter().zip(&full) {
         assert_eq!(pruned.walls, full.walls, "{:?}", pruned.tile);
     }
-}
-
-// `TERRAIN-07-C` T22 4 (a), the graded wall test that replaces the exact cut's tunnel portal CDT
-/// A road level along `x` from -90 m to a mouth at the origin, continued straight on to 90 m by
-/// an edge of `class` (a pass-through's shared mouth row), over a base level to 20 m before the
-/// mouth and then rising at `slope` (a 1:2 hill at 0.5, a valley at -0.5).
-pub(crate) fn structure_mouth(
-    class: crate::simulation::network::types::EdgeClass,
-    slope: f32,
-) -> (RegionGraph, TerrainSystem) {
-    let mut graph = RegionGraph::new();
-    let nodes = [-90.0f32, 0.0, 90.0]
-        .map(|x| graph.add_node(Vector3::new(x, 0.0, 0.0), NodeType::Junction));
-    let polyline = |from: f32| {
-        (0..=9)
-            .map(|i| Vector3::new(from + 10.0 * i as f32, 0.0, 0.0))
-            .collect()
-    };
-    graph.add_edge(road_edge(nodes[0], nodes[1], polyline(-90.0), 7.0));
-    let mut structure = road_edge(nodes[1], nodes[2], polyline(0.0), 7.0);
-    structure.class = class;
-    graph.add_edge(structure);
-    graph.rebuild_intersection_clips();
-    let mut terrain = TerrainSystem::with_chunking(65, 65, 8.0, 65, 0.0);
-    for z in 0..65 {
-        for x in 0..65 {
-            let wx = x as f32 * 8.0 - 256.0;
-            terrain.set_height(x, z, slope * (wx + 20.0).max(0.0));
-        }
-    }
-    (graph, terrain)
 }
 
 // test: a road running into a hill continued by a tunnel, and into a valley by a bridge, both
@@ -1181,50 +829,6 @@ fn a_pad_above_a_road_walls_it() {
     );
 }
 
-/// The graded terrain stage of site changes (`TERRAIN-07-C`): dirty tile selection from the
-/// changes, then the `GL0` bake of those tiles on the shared pool, median of 7 warm runs, as
-/// JSON with the tiles and a digest of their texel bits.
-pub(crate) fn site_stage(
-    terrain: &TerrainSystem,
-    roadbed: &RoadbedSystem,
-    sites: &impl SiteSource,
-    changes: &[SiteChange],
-) -> serde_json::Value {
-    let (mut tiles, mut payloads, mut scratch) = (Vec::new(), Vec::new(), SelectScratch::default());
-    let mut runs = Vec::new();
-    for _ in 0..7 {
-        let begin = Instant::now();
-        dirty_tiles_for_site_changes(
-            terrain,
-            roadbed,
-            sites,
-            changes,
-            Level::Gl0,
-            &mut scratch,
-            &mut tiles,
-        );
-        let selected = begin.elapsed().as_secs_f64() * 1e3;
-        bake_tiles(terrain, roadbed, sites, &tiles, Level::Gl0, &mut payloads)
-            .expect("the change's tiles bake");
-        runs.push((begin.elapsed().as_secs_f64() * 1e3, selected));
-    }
-    runs.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (stage_ms, select_ms) = runs[3];
-    let bits: Vec<Vec<[u32; 4]>> = payloads
-        .iter()
-        .map(|p| p.texels.iter().map(|t| t.map(f32::to_bits)).collect())
-        .collect();
-    serde_json::json!({
-        "workers": crate::thread_pools::install(rayon::current_num_threads),
-        "stage_ms": stage_ms, "select_ms": select_ms, "bake_ms": stage_ms - select_ms,
-        "changes": changes.len(), "tiles": tiles.len(),
-        "tile_keys": tiles.iter().map(|t| (t.x, t.z)).collect::<Vec<_>>(),
-        "row_edges_max": payloads.iter().map(|p| p.edges.len()).max(),
-        "wall_faces": payloads.iter().map(|p| p.walls.len()).sum::<usize>(),
-        "digest": format!("{:016x}", crate::debug::work::debug_hash(&bits)),
-    })
-}
-
 // Sites on a 25 m grid filling the square `[-half, half]^2` outside `clear` metres of the
 // origin, answered by their grid cells (no scan), as a background city of up to 100k sites.
 struct GridSites {
@@ -1315,119 +919,6 @@ fn benchmark_graded_site_placement() {
         record["background_sites"] = count.into();
         eprintln!("GRADED_SITE_PLACEMENT {record}");
     }
-}
-
-/// `TERRAIN-07-C` on an allocator's placed sites (the Kuopio yard fixture, the hillside houses):
-/// for every site, the tiles within the cap of its bounds bake without errors at every level;
-/// at `GL0` every uncovered lattice point in its support footprint holds its support height
-/// bitwise, and every lattice point of the tiles meeting its surfaces takes the legacy
-/// partition's material (the surfaces the legacy terrain snapshot hands the partition, in
-/// building order). The allocator's site index must be ready. Returns the tiles baked, the pad
-/// samples and the paved samples.
-pub(crate) fn assert_allocator_sites_bake(
-    terrain: &TerrainSystem,
-    roadbed: &RoadbedSystem,
-    allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
-) -> (usize, usize, usize) {
-    assert!(allocator.ready(), "the site index is ready");
-    let surface = GradedSurface {
-        terrain,
-        roadbed,
-        sites: allocator,
-        query_index: None,
-    };
-    let mut scratch = QueryScratch::default();
-    let (mut baked, mut pad_samples, mut paved) = (0, 0, 0);
-    let (mut xs, mut zs) = (Vec::new(), Vec::new());
-    let tiles_of = |b: [f64; 4], grow: f64| {
-        let (first, last) = (
-            TileKey::at(b[0] - grow, b[1] - grow),
-            TileKey::at(b[2] + grow, b[3] + grow),
-        );
-        (first.x..=last.x)
-            .flat_map(|x| (first.z..=last.z).map(move |z| TileKey { x, z }))
-            .collect::<Vec<_>>()
-    };
-    for site in &allocator.building_sites {
-        let b = site.bounds();
-        let bounds = [b.0, b.1, b.2, b.3].map(f64::from);
-        let tiles = tiles_of(bounds, CAP_M);
-        for level in LEVELS {
-            let mut out = Vec::new();
-            bake_tiles(terrain, roadbed, allocator, &tiles, level, &mut out).expect("sites bake");
-            baked += out.len();
-        }
-        // Pads at GL0.
-        let own = tiles_of(bounds, 1.0);
-        let payloads = bake_with(
-            terrain,
-            roadbed,
-            allocator,
-            &own,
-            Level::Gl0,
-            Evaluation::Lanes,
-        );
-        for payload in &payloads {
-            lattice(terrain, payload.tile, Level::Gl0, &mut xs, &mut zs);
-            for (j, &z) in zs.iter().enumerate() {
-                for (i, &x) in xs.iter().enumerate() {
-                    let texel = payload.texels[j * xs.len() + i];
-                    let point = Vector2::new(x as f32, z as f32);
-                    if texel[1] < 0.0 || !site.contains_point(point) {
-                        continue;
-                    }
-                    // The first site in canonical order holds it; sites do not overlap.
-                    let base = surface.base_height_at(x, z, &mut scratch);
-                    let want = (f64::from(site.support_height_m) - base) as f32;
-                    assert_eq!(texel[0].to_bits(), want.to_bits(), "pad sample ({x}, {z})");
-                    pad_samples += 1;
-                }
-            }
-        }
-        // Materials against the partition over the lattice of the tiles meeting the surfaces.
-        let [x0, z0, x1, z1] = [
-            bounds[0] - 1.0,
-            bounds[1] - 1.0,
-            bounds[2] + 1.0,
-            bounds[3] + 1.0,
-        ];
-        let lattice_rect = |payload: &TilePayload| {
-            let o = payload.tile.origin();
-            [
-                o[0] - 1.0,
-                o[1] - 1.0,
-                o[0] + TILE_M + 1.0,
-                o[1] + TILE_M + 1.0,
-            ]
-            .map(|v| v as f32)
-        };
-        let rect = payloads.iter().map(lattice_rect).fold(
-            [x0, z0, x1, z1].map(|v| v as f32),
-            |[a, b, c, d], [e, f, g, h]| [a.min(e), b.min(f), c.max(g), d.max(h)],
-        );
-        let snapshot =
-            allocator.terrain_site_snapshot_for_world_bounds(rect[0], rect[1], rect[2], rect[3]);
-        let surfaces = snapshot.paving_surfaces();
-        if surfaces.is_empty() {
-            continue;
-        }
-        let area = surfaces
-            .iter()
-            .flat_map(|surface| &surface.vertices_world)
-            .fold(
-                [
-                    f32::INFINITY,
-                    f32::INFINITY,
-                    f32::NEG_INFINITY,
-                    f32::NEG_INFINITY,
-                ],
-                |[a, b, c, d], p| [a.min(p.x), b.min(p.y), c.max(p.x), d.max(p.y)],
-            );
-        let (_, site_paved) =
-            assert_classes_match_partition(terrain, &payloads, Level::Gl0, &surfaces, area);
-        paved += site_paved;
-    }
-    (baked, pad_samples, paved)
 }
 
 // `BUILD-05`: an eased ramp's profile rises from level at both ends, is symmetric, no steeper

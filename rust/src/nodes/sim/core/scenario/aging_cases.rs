@@ -3,20 +3,20 @@
 //! Residents are born, come of age, move out, retire and die in a running town (`ECON-69`).
 
 use super::GrowthScenario;
-use super::balance_cases::assert_growth_continues_after_reload_into;
-use super::census_cases::busy_town;
+use super::balance_fixtures::assert_growth_continues_after_reload_into;
+use super::census_fixtures::busy_town;
 use crate::debug::money::MoneyFlow;
 use crate::nodes::sim::core::frame::FRAME_DT_S;
-use crate::nodes::sim::core::populated_city::envelope::MoneyCheck;
+use crate::nodes::sim::core::populated_city::envelope_fixtures::MoneyCheck;
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::economy::agents::ages::death_age;
 use crate::simulation::economy::agents::{
-    ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, AGE_ELDER, NO_BIRTH_DAY, TRANSIT_IN_BUILDING,
+    ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, NO_BIRTH_DAY, TRANSIT_IN_BUILDING,
 };
 use crate::simulation::economy::households::{
-    BirthTotals, CityDayTotals, MoveOutTotals, assert_worker_counts_match_assignments,
-    household_is_housed,
+    BirthTotals, MoveOutTotals, assert_worker_counts_match_assignments,
 };
+use super::aging_fixtures::{assert_population_page_matches_recount, joined, residents_by_group};
 
 // Residents who stand in a workplace without a job: only on the day their job ended.
 fn left_at_work(core: &SimCore) -> Vec<u64> {
@@ -31,47 +31,6 @@ fn left_at_work(core: &SimCore) -> Vec<u64> {
         })
         .map(|i| a.handles.handle(i).to_bits())
         .collect()
-}
-
-// Children, adults and elders of the city's households, with a home or without.
-pub(super) fn residents_by_group(core: &SimCore) -> [u32; 3] {
-    let a = &core.agents;
-    [AGE_CHILD, AGE_ADULT, AGE_ELDER].map(|group| {
-        (0..a.len())
-            .filter(|&i| a.household_id[i] != usize::MAX && a.age_group[i] == group)
-            .count() as u32
-    })
-}
-
-// The population page's groups and mean age are a serial recount's over the members of the
-// housed households, and with the unhoused ones make every resident. Returns the unhoused.
-pub(super) fn assert_population_page_matches_recount(core: &SimCore) -> u32 {
-    let day = core.time.day_index;
-    let page = core.households.population_overview(&core.agents, &core.allocator, day, 3);
-    let (mut groups, mut ages, mut unhoused) = ([0_u32; 3], 0_i64, 0);
-    for (h, household) in core.households.households.iter().enumerate() {
-        for member in core.agents.household_members(h) {
-            if !household_is_housed(household, &core.allocator) {
-                unhoused += 1;
-                continue;
-            }
-            groups[usize::from(core.agents.age_group[member])] += 1;
-            ages += i64::from(day as i32 - core.agents.birth_day[member]);
-        }
-    }
-    let housed: u32 = groups.iter().sum();
-    let shown = [AGE_CHILD, AGE_ADULT, AGE_ELDER].map(|group| groups[usize::from(group)]);
-    assert_eq!([page.children, page.adults, page.elders], shown, "day {day}");
-    assert_eq!(page.mean_age(), ages as f64 / f64::from(housed), "day {day}");
-    assert_eq!(housed + unhoused, residents_by_group(core).iter().sum::<u32>(), "day {day}");
-    unhoused
-}
-
-// The change of the city's residents that `totals` counts.
-pub(super) fn joined(totals: &CityDayTotals) -> i64 {
-    i64::from(totals.born) + i64::from(totals.arrived)
-        - i64::from(totals.died)
-        - i64::from(totals.departed)
 }
 
 // A hundred days of the starter town, longer than any arriving adult lives: everyone who lived

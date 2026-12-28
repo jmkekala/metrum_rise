@@ -585,7 +585,7 @@ mod tests {
 
     #[test]
     fn coverage_matches_accepted_canopy_across_edits_surfaces_and_patch_boundary() {
-        let mut core = super::super::super::tests::vegetation_test_core(Default::default());
+        let mut core = crate::nodes::simulation_node::fixtures::vegetation_test_core(Default::default());
         prepare_sites(&mut core);
         let before = check_products(&core);
         assert!(

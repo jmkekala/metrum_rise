@@ -4,7 +4,7 @@
 //! mods folder untouched.
 
 use super::super::hex;
-use super::super::tests::Fixture;
+use super::super::fixtures::Fixture;
 use super::*;
 use sha2::{Digest, Sha256};
 use zip::ZipWriter;

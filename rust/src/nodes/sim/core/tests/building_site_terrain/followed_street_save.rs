@@ -5,7 +5,7 @@
 //! them. The save of a format-133 street's lots went with the rectangle parcels (`PARCEL-12`
 //! round Z3a).
 
-use super::super::road_edit_order::{ARM_M, committed_with};
+use super::super::road_edit_order_fixtures::{ARM_M, committed_with};
 use super::*;
 use crate::nodes::sim::editing::TerrainBrushMode;
 

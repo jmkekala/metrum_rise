@@ -5,7 +5,8 @@
 //! chip placement rule (deterministic, no overlap), the zoning-depth guide's outside and inside,
 //! and the alignment guide drawn from its source.
 
-use super::{ack, click, ground_at, move_to, scripted_simple_curve, session, view};
+use super::{ack, click, ground_at, move_to, scripted_simple_curve, session};
+use crate::nodes::sim::road_tool::tool_fixtures::view;
 use crate::nodes::sim::road_tool::frame::{GizmoLineClass, RoadToolFrame};
 use crate::nodes::sim::road_tool::guides::{GUIDE_PAST_M, push_alignment_guide};
 use crate::nodes::sim::road_tool::labels::{

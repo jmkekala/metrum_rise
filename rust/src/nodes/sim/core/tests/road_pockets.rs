@@ -7,17 +7,19 @@
 //! road-chain snapshot `efd58129` (fork `ROAD-67` stages 3-5, `nodes/sim/road_pockets.rs`) and
 //! adapted to the constructive roadbed and the in-place edit's transaction.
 
-use super::road_crosswalks::{
+use super::road_crosswalks_fixtures::{
     arm_towards, fully_emitted_chunks, live_arms, products, published_chunks,
 };
-use super::road_in_place::house_fronting;
-use crate::nodes::sim::core::scenario::save_cases::assert_same_network;
+use super::road_in_place_fixtures::house_fronting;
+use crate::nodes::sim::core::scenario::save_fixtures::assert_same_network;
 use super::*;
 use crate::simulation::network::lanes::LaneType;
 use crate::simulation::network::pockets::PocketRequest;
 use crate::simulation::network::roadbed::EdgeEnd;
 
+pub(super) mod buildings_fixtures;
 pub(super) mod buildings;
+mod cells_fixtures;
 mod cells;
 mod road_types;
 

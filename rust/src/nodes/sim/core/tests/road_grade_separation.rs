@@ -4,8 +4,8 @@
 //! grounded; a bridge or a tunnel's bore crosses other roads without a node, and a road passes
 //! under a bridge only with the vehicle clearance under its deck.
 
-use super::road_over_tunnels::{PieceBits, dig, pieces, refill};
-use super::road_tunnels::{THROUGH_HILL, cone_hill_core};
+use super::road_over_tunnels_fixtures::{PieceBits, dig, pieces, refill};
+use super::road_tunnels_fixtures::{THROUGH_HILL, cone_hill_core};
 use super::*;
 use crate::nodes::sim::core::road_commit::{RoadCommitOutcome, RoadCommitRequest};
 use crate::nodes::sim::core::road_preview::road_tool_snapshot_from_core;

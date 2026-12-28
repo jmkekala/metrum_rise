@@ -2,24 +2,10 @@
 
 //! Short, snapshot-backed economy checks. Run serially through `tools/perf_contract.py`.
 
-use super::snapshot;
 use crate::debug::work::{WORK_COUNT, WORK_NAMES, phases, snapshot as work_snapshot};
 use crate::simulation::core::scheduler::{SLOTS_PER_DAY, SLOTS_PER_HOUR};
-use std::path::PathBuf;
 use std::time::Instant;
-
-pub(super) fn cache_dir() -> PathBuf {
-    std::env::var_os("METRUM_PERF_CACHE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/perf-contract"))
-}
-
-pub(super) fn residents() -> u32 {
-    std::env::var("METRUM_PERF_RESIDENTS")
-        .unwrap_or_else(|_| "10000".into())
-        .parse()
-        .expect("METRUM_PERF_RESIDENTS must be an integer")
-}
+use super::contract_fixtures::{cache_dir, residents, timing_mode};
 
 fn counts_since(before: [u64; WORK_COUNT]) -> serde_json::Value {
     serde_json::Value::Object(
@@ -31,33 +17,15 @@ fn counts_since(before: [u64; WORK_COUNT]) -> serde_json::Value {
     )
 }
 
-// Runtime guard: the ignored check must still compile in a debug test build.
-#[allow(clippy::assertions_on_constants)]
-pub(super) fn timing_mode() {
-    assert!(
-        !cfg!(debug_assertions),
-        "performance contracts require --release"
-    );
-    // Ignored library tests bypass GDExtension startup. Honor explicit debug-channel
-    // requests so short phase diagnostics can use the existing funding/search traces.
-    crate::debug::init();
-    // Full-book fingerprints are correctness oracles, not gameplay work. Targeted regression
-    // tests retain them; this serialized manual runner disables only that extra test work.
-    crate::simulation::economy::demand::VERIFY_LIVE_PASSES
-        .store(false, std::sync::atomic::Ordering::Relaxed);
-    // So are the operational hour's whole-city consistency checks (`SIM-02-K`).
-    crate::debug::work::set_city_checks(false);
-}
-
 #[test]
 #[ignore = "one-time PERF-01 snapshot generation and exact continuation check"]
 fn perf_contract_prepare() {
     timing_mode();
-    let prepared = snapshot::ensure_snapshot(residents(), &cache_dir());
+    let prepared = crate::nodes::sim::core::populated_city::snapshot_fixtures::ensure_snapshot(residents(), &cache_dir());
     eprintln!(
         "PERF_PREPARE {}",
         serde_json::json!({"residents":residents(),"generation_s":prepared.generation.map(|value| value.as_secs_f64()),
-            "key":snapshot::fixture_revision(),"generator":prepared.generator,
+            "key":crate::nodes::sim::core::populated_city::snapshot_fixtures::fixture_revision(),"generator":prepared.generator,
             "land":super::LAND_NAME})
     );
 }
@@ -69,7 +37,7 @@ fn perf_contract_prepare() {
 fn perf_contract_key() {
     eprintln!(
         "PERF_KEY {}",
-        serde_json::json!({"key": snapshot::fixture_revision(),
+        serde_json::json!({"key": crate::nodes::sim::core::populated_city::snapshot_fixtures::fixture_revision(),
             "land": super::LAND_NAME})
     );
 }
@@ -78,11 +46,11 @@ fn perf_contract_key() {
 #[ignore = "one-time PERF-01 fiscal snapshot generation and exact continuation check"]
 fn perf_contract_fiscal_prepare() {
     timing_mode();
-    let prepared = snapshot::ensure_fiscal_snapshot(residents(), &cache_dir());
+    let prepared = crate::nodes::sim::core::populated_city::snapshot_fixtures::ensure_fiscal_snapshot(residents(), &cache_dir());
     eprintln!(
         "PERF_FISCAL_PREPARE {}",
         serde_json::json!({"residents":residents(),"generation_s":prepared.generation.map(|value| value.as_secs_f64()),
-            "key":snapshot::fixture_revision(),"generator":prepared.generator,
+            "key":crate::nodes::sim::core::populated_city::snapshot_fixtures::fixture_revision(),"generator":prepared.generator,
             "land":super::LAND_NAME})
     );
 }
@@ -135,9 +103,9 @@ fn run_day(fiscal_stress: bool) {
     timing_mode();
     let started = Instant::now();
     let mut city = if fiscal_stress {
-        snapshot::load_fiscal_snapshot(residents(), &cache_dir())
+        crate::nodes::sim::core::populated_city::snapshot_fixtures::load_fiscal_snapshot(residents(), &cache_dir())
     } else {
-        snapshot::load_snapshot(residents(), &cache_dir())
+        crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir())
     };
     let load_s = started.elapsed().as_secs_f64();
     let day = city.core.time.day_index;
@@ -193,7 +161,7 @@ fn run_day(fiscal_stress: bool) {
 #[ignore = "bounded PERF-01 fixture diagnosis; seven days from an existing snapshot"]
 fn perf_contract_churn_scan() {
     timing_mode();
-    let city = snapshot::load_snapshot(residents(), &cache_dir());
+    let city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir());
     // Diagnose the existing fixture without regenerating it or changing economic inputs.
     // This is deliberately separate from the one-day timing contract.
     scan_churn(city, 7);
@@ -221,7 +189,7 @@ fn perf_contract_early_churn_scan() {
 fn perf_contract_fiscal_churn_scan() {
     timing_mode();
     let started = Instant::now();
-    let city = snapshot::fiscal_stress_city(residents(), &cache_dir());
+    let city = crate::nodes::sim::core::populated_city::snapshot_fixtures::fiscal_stress_city(residents(), &cache_dir());
     eprintln!(
         "PERF_CHURN_PREPARE {}",
         serde_json::json!({
@@ -264,7 +232,7 @@ fn perf_contract_phase() {
     timing_mode();
     let name = std::env::var("METRUM_PERF_PHASE").expect("METRUM_PERF_PHASE is required");
     let load = Instant::now();
-    let mut city = snapshot::load_snapshot(residents(), &cache_dir());
+    let mut city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir());
     let load_s = load.elapsed().as_secs_f64();
     let core = &mut city.core;
     let day = core.time.day_index;
@@ -423,7 +391,7 @@ fn perf_contract_phase() {
 fn parking_employment_reach() {
     use crate::simulation::economy::agents::{age_group_can_work, tick::ResidentMobility};
     timing_mode();
-    let city = snapshot::load_snapshot(10_000, &cache_dir());
+    let city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(10_000, &cache_dir());
     let c = &city.core;
     let workers: Vec<_> = (0..c.agents.len()).filter(|&i| age_group_can_work(c.agents.age_group[i]) && c.agents.home_building[i] < c.allocator.buildings.len()).step_by(97).take(32).collect();
     let jobs: Vec<_> = c.allocator.buildings.iter().enumerate().filter(|(_, b)| b.funded_job_capacity > 0).map(|(i, _)| i).collect();

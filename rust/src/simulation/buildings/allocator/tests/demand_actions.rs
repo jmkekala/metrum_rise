@@ -55,7 +55,7 @@ fn test_demand_building_spawn_plan_executes_from_hourly_budget() {
     // Houses on both sides of the street's first 80 m, zoned on parcels (`PARCEL-12`, round
     // p12-P1-4); the plan is made on the book and its spawns placed as the game places them.
     give_structure_box(&mut allocator, &residential_asset);
-    let mut book = crate::simulation::economy::demand::tests::parcel_book(&graph);
+    let mut book = crate::simulation::economy::demand::fixtures::parcel_book(&graph);
     zone_both_sides(&mut book, 0.0, 80.0, ZoneType::Residential);
 
     let mut demand = DemandSystem::new();
@@ -77,7 +77,7 @@ fn test_demand_building_spawn_plan_executes_from_hourly_budget() {
         420,
     );
     for _ in 0..24 {
-        crate::simulation::economy::demand::tests::run_hourly_pass_on(
+        crate::simulation::economy::demand::fixtures::run_hourly_pass_on(
             &mut demand,
             &allocator,
             &mut households,
@@ -141,9 +141,9 @@ fn test_commercial_demand_spawn_startup_budget_includes_first_import_cost() {
     // Shops on both sides of the street, zoned on parcels (`PARCEL-12`, round p12-P1-4); the
     // spawn placed as the game places a queued spawn, on the first free parcel that takes it.
     give_structure_box(&mut allocator, &commercial_asset);
-    let mut book = crate::simulation::economy::demand::tests::parcel_book(&graph);
+    let mut book = crate::simulation::economy::demand::fixtures::parcel_book(&graph);
     zone_both_sides(&mut book, 0.0, 120.0, ZoneType::Commercial);
-    let free = crate::simulation::economy::demand::tests::free_land(&book, ZoneType::Commercial);
+    let free = crate::simulation::economy::demand::fixtures::free_land(&book, ZoneType::Commercial);
     let placed = free.into_iter().find_map(|land| {
         spawn_on_free_parcel(
             &mut allocator,

@@ -316,7 +316,7 @@ fn node_transform(node: &Value) -> Affine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::assets::authoring::model_draft::tests::glb;
+    use crate::assets::authoring::model_draft::fixtures::glb;
     use serde_json::json;
 
     #[test]

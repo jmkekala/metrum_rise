@@ -22,7 +22,7 @@ const SHOPS: Option<LandUse> = Some(LandUse::CommercialLow);
 // The 2,560 m vegetation world with the shipped generator, an empty book on its frame and the
 // site index ready.
 fn world() -> SimCore {
-    let mut core = super::super::super::tests::vegetation_test_core(VegetationConfig::default());
+    let mut core = crate::nodes::simulation_node::fixtures::vegetation_test_core(VegetationConfig::default());
     core.parcels = ParcelBook::new(WorldFrame::of_world(&core.config));
     prepare_sites(&mut core);
     core

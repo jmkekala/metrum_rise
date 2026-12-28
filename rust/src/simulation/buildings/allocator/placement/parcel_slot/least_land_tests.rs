@@ -10,14 +10,14 @@
 //! the scan offers the grocery at that lot's name, the preview and the landing take that lot.
 
 use super::growth::landing_plot;
-use super::growth_tests::{execute, scan};
-use super::tests::{GROCERY, KIOSK, install_stock};
+use super::growth_fixtures::{execute, scan};
+use super::fixtures::{GROCERY, KIOSK, install_stock};
 use super::{ScanCounts, joined_request, parcel_need};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::economy::demand::DemandSpawnAction;
-use crate::simulation::parcels::book::open_tests::open_town;
-use crate::simulation::parcels::book::tests::{check, zone};
+use crate::simulation::parcels::book::open_fixtures::open_town;
+use crate::simulation::parcels::book::fixtures::{check, zone};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::land_use::LandUse;

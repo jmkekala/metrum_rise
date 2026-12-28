@@ -422,7 +422,7 @@ fn the_land_round_a_roundabout_has_the_rings_curb_as_land_edges() {
 #[test]
 fn the_land_under_a_bridge_is_one_with_the_land_beside_it() {
     // the four streets of the closed-block tests with the north one a bridge
-    let mut l = super::closed::four_streets();
+    let mut l = crate::simulation::parcels::blocks::tests::closed_fixtures::four_streets();
     let north = (0..l.graph.edge_count())
         .find(|&e| (l.graph.edge(e).start_node, l.graph.edge(e).end_node) == (13, 14))
         .unwrap();

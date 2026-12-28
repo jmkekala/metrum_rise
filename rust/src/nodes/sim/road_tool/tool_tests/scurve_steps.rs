@@ -14,7 +14,7 @@ use crate::nodes::sim::road_tool::wording::{NoticeFacts, label_text};
 use godot::prelude::Vector3;
 
 fn mode(tool: &mut RoadToolSession, action: RoadToolAction) {
-    tool.handle_event(super::view(), RoadToolEvent::Action(action));
+    tool.handle_event(crate::nodes::sim::road_tool::tool_fixtures::view(), RoadToolEvent::Action(action));
 }
 
 // An exact (scripted) pointer on the ground at `(x, z)`.

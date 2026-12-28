@@ -657,6 +657,8 @@ fn lane_visible_surface_height(
 #[cfg(test)]
 pub mod tests;
 
+#[cfg(test)]
+pub(crate) mod trajectory_fixtures;
 /// Junction connector trajectory invariants and the measurement the save sweep shares.
 #[cfg(test)]
 pub(crate) mod trajectory_tests;

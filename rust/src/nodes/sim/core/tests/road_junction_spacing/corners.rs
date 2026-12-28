@@ -10,10 +10,10 @@
 //! and undo and redo restore the graph, the roadbed, the zoning and the buildings bit for bit.
 //! Guarded road ends (an occupied parcel, another road in the way) keep round JS5a's arc.
 
-use super::super::road_pockets::buildings::{grow, register_houses};
-use super::contacts::{city, lay, preview_parked, v};
-use super::lead_ins::{assert_drawn_kept, drawn_of};
-use super::stubs_and_joins::{edgeless_nodes, node_near};
+use super::super::road_pockets::buildings_fixtures::{grow, register_houses};
+use super::contacts_fixtures::{city, lay, preview_parked, v};
+use super::lead_ins_fixtures::{assert_drawn_kept, drawn_of};
+use super::stubs_and_joins_fixtures::{edgeless_nodes, node_near};
 use super::*;
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::road_edit::{EndContact, Growth, RoadFrontages};
@@ -296,7 +296,7 @@ fn guarded_road_ends_keep_the_arc() {
     let mut core = test_core();
     core.treasury.balance = 1.0e9;
     register_houses(&mut core);
-    super::super::road_terrain_plan::commit_ready(
+    crate::nodes::sim::core::tests::road_terrain_plan_fixtures::commit_ready(
         &mut core,
         vec![Vector3::new(-150.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 0.0)],
     );

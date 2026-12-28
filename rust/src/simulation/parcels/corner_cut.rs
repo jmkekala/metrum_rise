@@ -625,4 +625,6 @@ pub fn corner_parts(block: Block, marks: &[LiveMark], profile: &Profile) -> Corn
 }
 
 #[cfg(test)]
+pub(in crate::simulation::parcels) mod fixtures;
+#[cfg(test)]
 pub(in crate::simulation::parcels) mod tests;

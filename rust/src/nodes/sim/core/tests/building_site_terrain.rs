@@ -11,16 +11,22 @@ use godot::prelude::Vector2;
 use crate::simulation::buildings::allocator::LandId;
 
 mod followed_street_save;
+mod hillside_kinds_fixtures;
 mod hillside_kinds;
 mod hillside_neighbours;
 mod level_yards;
+mod ramp_edits_fixtures;
 mod ramp_edits;
 mod ramp_stills;
+mod ramps_fixtures;
 mod ramps;
+pub(super) mod setback_ramps_fixtures;
 pub(super) mod setback_ramps;
 mod walked_ways;
 mod yard_walks;
+mod street_follow_fixtures;
 mod street_follow;
+mod yards_fixtures;
 mod yards;
 
 fn register_yard(core: &mut SimCore) -> String {
@@ -126,8 +132,8 @@ fn place_yard_site_at(
 fn gameplay_terrain_keeps_building_pad_height_when_free_ground_moves() {
     use crate::nodes::sim::editing::TerrainBrushMode;
 
-    let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
-    let mut core = road_edit_order::committed(&strokes, &[0], true);
+    let (_, strokes, _) = crate::nodes::sim::core::tests::road_reference_probe_fixtures::reference_fixtures().swap_remove(0);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&strokes, &[0], true);
     let asset = register_yard(&mut core);
     let building = place_yard_at(&mut core, 0, 1.0, 0.5, &asset).expect("terrain protection fixture");
     core.prepare_site_queries();
@@ -249,11 +255,11 @@ fn assert_query_index_fresh(core: &SimCore, stage: &str, strict_inputs: bool) {
 
 #[test]
 fn terrain_query_index_stays_fresh_across_road_load_site_and_base_mutations() {
-    let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
-    let mut core = road_edit_order::committed(&strokes, &[0], true);
+    let (_, strokes, _) = crate::nodes::sim::core::tests::road_reference_probe_fixtures::reference_fixtures().swap_remove(0);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&strokes, &[0], true);
     assert_query_index_fresh(&core, "initial road", true);
     core.benchmark_mode = false;
-    graded_edits::commit_stroke(&mut core, strokes[1]);
+    crate::nodes::sim::core::tests::graded_edits_fixtures::commit_stroke(&mut core, strokes[1]);
     let commit_us = core.terrain_query_index_update_us;
     assert_query_index_fresh(&core, "road commit", true);
     assert!(core.undo_action_internal());
@@ -362,11 +368,11 @@ fn assert_frame_queries_current(core: &mut SimCore, stage: &str) {
 
 #[test]
 fn published_frame_queries_follow_every_kind_of_edit() {
-    let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
-    let mut core = road_edit_order::committed(&strokes, &[0], true);
+    let (_, strokes, _) = crate::nodes::sim::core::tests::road_reference_probe_fixtures::reference_fixtures().swap_remove(0);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&strokes, &[0], true);
     assert_frame_queries_current(&mut core, "initial road");
     core.benchmark_mode = false;
-    graded_edits::commit_stroke(&mut core, strokes[1]);
+    crate::nodes::sim::core::tests::graded_edits_fixtures::commit_stroke(&mut core, strokes[1]);
     assert_frame_queries_current(&mut core, "road commit");
     assert!(core.undo_action_internal());
     assert_frame_queries_current(&mut core, "road undo");
@@ -623,7 +629,7 @@ fn large_paved_yards_remain_flat_over_hills_and_depressions() {
                     .set_height(x, z, 20.0 + hill);
             }
         }
-        road_terrain_plan::commit_ready(
+        crate::nodes::sim::core::tests::road_terrain_plan_fixtures::commit_ready(
             &mut core,
             vec![
                 Vector3::new(-96.0, 20.0, 0.0),
@@ -711,7 +717,7 @@ fn kuopio_yards_bake_as_pads_with_the_partition_materials() {
     let mut core = kuopio_yard_core(false);
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
-    use crate::simulation::terrain::graded::site_tests::assert_allocator_sites_bake;
+    use crate::simulation::terrain::graded::site_fixtures::assert_allocator_sites_bake;
     let (baked, pads, paved) = assert_allocator_sites_bake(
         &core.heightmap,
         &core.transit_network.roadbed,
@@ -731,7 +737,7 @@ fn kuopio_yards_bake_as_pads_with_the_partition_materials() {
     let tiles: Vec<TileKey> = (-2..2)
         .flat_map(|dx| (-2..2).map(move |dz| TileKey { x: centre.x + dx, z: centre.z + dz }))
         .collect();
-    crate::simulation::terrain::graded::tests::assert_exact_pruning(
+    crate::simulation::terrain::graded::fixtures::assert_exact_pruning(
         &core.heightmap,
         &core.transit_network.roadbed,
         &core.allocator,
@@ -762,7 +768,7 @@ fn benchmark_kuopio_yard_placements() {
             }
             core.allocator
                 .prepare_building_site_query_index(core.config.zone_cell_m);
-            let mut record = crate::simulation::terrain::graded::site_tests::site_stage(
+            let mut record = crate::simulation::terrain::graded::site_fixtures::site_stage(
                 &core.heightmap,
                 &core.transit_network.roadbed,
                 &core.allocator,
@@ -1534,8 +1540,8 @@ fn an_undo_lays_one_border_on_a_house_whose_front_verges_it_derives_again() {
 fn gameplay_terrain_frees_the_yard_and_flattens_it_to_the_floor() {
     use crate::nodes::sim::editing::TerrainBrushMode;
 
-    let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
-    let mut core = road_edit_order::committed(&strokes, &[0], true);
+    let (_, strokes, _) = crate::nodes::sim::core::tests::road_reference_probe_fixtures::reference_fixtures().swap_remove(0);
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed(&strokes, &[0], true);
     let asset = register_yard(&mut core);
     let building = place_yard(&mut core, 0, 1.0, &asset).expect("terrain protection fixture");
     core.prepare_site_queries();
@@ -1595,4 +1601,3 @@ fn gameplay_terrain_frees_the_yard_and_flattens_it_to_the_floor() {
     let after = off_floor(&core);
     assert!(after.iter().all(|&d| d < 0.01), "{after:?}");
 }
-

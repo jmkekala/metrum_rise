@@ -4,11 +4,11 @@
 //! the mill by full truck loads. The landing is the frozen pack's farm on the forestry profile,
 //! registered here and never part of the cities' stock.
 
-use super::balance_cases::verify_accounting;
-use super::placed_business_cases::{lay_road, register_mill};
-use super::save_cases::{assert_same_bytes, save};
+use super::balance_fixtures::verify_accounting;
+use super::placed_business_fixtures::{lay_road, register_mill};
+use super::save_fixtures::{assert_same_bytes, save};
 use super::*;
-use crate::assets::asset::pile_bed::tests::register_landing;
+use crate::assets::asset::pile_bed::fixtures::register_landing;
 use crate::assets::asset::{AnchorType, shown_stacks};
 use crate::nodes::sim::core::frame::EconomyObserver;
 use crate::nodes::simulation_node::vegetation_api::{CANOPY_SALT, publish_yards, scatter_layer};
@@ -165,7 +165,7 @@ fn a_forestry_town_keeps_its_books_and_saves_the_same_bytes() {
     assert_eq!(ground(&loaded.core), ground(&town.core));
     // So are the machines in the newest cut (round F4b).
     let machines = [&mut town.core, &mut loaded.core].map(|core| {
-        for asset in crate::assets::authoring::model_draft::vehicle::tests::forest_assets() {
+        for asset in crate::assets::authoring::model_draft::vehicle::fixtures::forest_assets() {
             core.allocator.registry.register("vehicles", asset, String::new());
         }
         core.rebuild_vehicle_catalogue();
@@ -190,7 +190,7 @@ fn a_forestry_town_keeps_its_books_and_saves_the_same_bytes() {
     for (key, times) in changes {
         assert!(town.core.vegetation_edits.patch_generation(key) >= times, "patch {key:x}");
     }
-    super::save_cases::run_alike(&mut town.core, &mut loaded.core, 600, "forestry");
+    crate::nodes::sim::core::scenario::save_fixtures::run_alike(&mut town.core, &mut loaded.core, 600, "forestry");
     for path in [first, second] {
         std::fs::remove_file(path).unwrap();
     }

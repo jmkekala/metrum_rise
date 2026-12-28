@@ -230,7 +230,7 @@ fn a_queued_contest_store_continues_identically_after_save_load() {
         assert!(source.day() < first_day + 2, "B queues a contest store");
         source.core.step_frame(FRAME_DT_S);
     }
-    super::balance_cases::assert_growth_continues_after_reload_into(source, || {
+    crate::nodes::sim::core::scenario::balance_fixtures::assert_growth_continues_after_reload_into(source, || {
         two_districts(&small_district(), SMALL_TOWN_INDUSTRY, &[-12], &[])
     });
 }
@@ -308,7 +308,7 @@ fn a_town_whose_only_grocery_is_full_gets_its_next_one() {
     // Its shop land waits on customers alone, as no job asks for schooling (`ECON-35`).
     stand_on_test_economy(TestEconomy::PlainJobs);
     use crate::simulation::parcels::{frontage::LineValue, land_use::LandUse};
-    let mut scenario = super::service_town_cases::town(false, false, [2, 1, 1], 1);
+    let mut scenario = crate::nodes::sim::core::scenario::service_town_fixtures::town(false, false, [2, 1, 1], 1);
     let zone = |scenario: &mut GrowthScenario, value, z: i64, [from, to]: [i64; 2]| {
         let done = scenario.core.zone_stretch([from * 1000, z], [to * 1000, z], value);
         assert!(matches!(done, Some(Ok(lines)) if lines > 0), "{value:?} {from}: {done:?}");

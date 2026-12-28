@@ -91,7 +91,7 @@ fn a_combination_from_the_far_side_never_crosses() {
     for depth in [None, Some(60.0)] {
         let mut yard = yard_with_east_source();
         if let Some(depth) = depth {
-            super::drive_through::publish_drive_through_deep(&mut yard, 1, depth);
+            crate::simulation::economy::agents::tests::freight_yards::drive_through_fixtures::publish_drive_through_deep(&mut yard, 1, depth);
         }
         let handle = yard.allocator.building_handles.handle(1).to_bits();
         yard.parking.set_dock_classes(handle, |_| true);

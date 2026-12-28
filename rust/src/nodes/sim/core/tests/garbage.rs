@@ -10,7 +10,7 @@ use super::super::street_scene::{
 };
 use crate::assets::test_pack::frozen_entries;
 use super::SimCore;
-use super::service_fleet::{DEPOT, STATION, put, town};
+use super::service_fleet_fixtures::{DEPOT, STATION, put, town};
 use crate::assets::{AssetManifest, MeshPart};
 use crate::simulation::buildings::allocator::building_local_xz_pos;
 use crate::simulation::buildings::bins::{BinKind, corners, is_apart};
@@ -291,7 +291,7 @@ fn bins_keep_off_the_yard_props_of_their_building() {
 #[ignore = "reads a pack with its models: METRUM_SERVICE_MODS"]
 fn no_bin_of_a_pack_stands_in_a_yard_prop() {
     let mods = std::env::var("METRUM_SERVICE_MODS").expect("mods");
-    let entries: Vec<Entry> = super::strand_dump::pack_entries(&mods).collect();
+    let entries: Vec<Entry> = crate::nodes::sim::core::tests::strand_dump_fixtures::pack_entries(&mods).collect();
     let (mut wanted, mut stood, mut all_met) = (0, 0, 0);
     for kind in entries.iter().filter(|(_, manifest, _)| manifest.building.is_some()) {
         let (mut core, placed) = row_of(&entries, kind);
@@ -319,7 +319,7 @@ fn no_bin_of_a_pack_stands_in_a_yard_prop() {
 fn the_garbage_in_a_saved_city() {
     let var = |name: &str| std::env::var(name).unwrap_or_default();
     crate::debug::work::set_city_checks(false);
-    let mut core = super::strand_dump::load(&var("METRUM_SERVICE_SAVE"), &var("METRUM_SERVICE_MODS"));
+    let mut core = crate::nodes::sim::core::tests::strand_dump_fixtures::load(&var("METRUM_SERVICE_SAVE"), &var("METRUM_SERVICE_MODS"));
     core.prepare_site_queries();
     let spots: Vec<Vector2> = (core.allocator.buildings.iter())
         .flat_map(|b| {

@@ -845,7 +845,7 @@ fn zoned_blocks_record() {
         eprintln!("P74_HOLES_DROPPED {name} {:?}", crate::simulation::parcels::blocks::holes_dropped());
     }
     // the grid town of the book's tests, zoned whole with houses
-    let mut core = crate::simulation::parcels::book::tests::grid_city();
+    let mut core = crate::simulation::parcels::book::fixtures::grid_city();
     zone_whole(&mut core.parcels, &core.region_graph, &core.transit_network.roadbed);
     record_book(&out, "grid", &mut core.parcels, 1);
     // the Kuopio reference save, zoned whole with houses

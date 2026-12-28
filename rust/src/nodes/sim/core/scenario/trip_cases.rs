@@ -5,8 +5,8 @@
 //! town's commutes on foot, walked and ridden (`ROAD-153`).
 
 use super::GrowthScenario;
-use super::census_cases::busy_town;
-use super::save_cases::{differing_tables, save};
+use super::census_fixtures::busy_town;
+use super::save_fixtures::{differing_tables, save};
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::core::frame::FRAME_DT_S;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;

@@ -574,4 +574,6 @@ pub(crate) fn fingerprint(value: &impl std::fmt::Debug) -> u64 {
 }
 
 #[cfg(test)]
+pub(super) mod fixtures;
+#[cfg(test)]
 pub(super) mod tests;

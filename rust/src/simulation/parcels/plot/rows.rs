@@ -37,6 +37,8 @@ mod plot;
 mod price;
 mod site;
 #[cfg(test)]
+pub(super) mod fixtures;
+#[cfg(test)]
 pub(super) mod tests;
 
 pub use inputs::RowInputs;

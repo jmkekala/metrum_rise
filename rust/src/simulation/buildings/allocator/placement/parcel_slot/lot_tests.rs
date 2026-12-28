@@ -10,13 +10,13 @@
 //! shown on the user's town (`parcels::frontage::tests::landing_flow`).
 
 use super::growth::landing_plot;
-use super::growth_tests::{execute, scan};
-use super::tests::{BARBER, HOUSE, HOUSE_LEFT, HOUSE_RIGHT, KIOSK, PHARMACY, painted_town};
+use super::growth_fixtures::{execute, scan};
+use super::fixtures::{BARBER, HOUSE, HOUSE_LEFT, HOUSE_RIGHT, KIOSK, PHARMACY, painted_town};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{DemandSpawnPlacementRejection, LandId, LandKind};
 use crate::simulation::economy::demand::DemandSpawnAction;
 use crate::simulation::parcels::book::PlotToBuild;
-use crate::simulation::parcels::book::tests::block_at;
+use crate::simulation::parcels::book::fixtures::block_at;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::lot::LotScratch;
 use crate::simulation::parcels::rect::RectScratch;

@@ -183,6 +183,8 @@ mod road_hydration_api;
 mod system_api;
 mod terrain_api;
 #[cfg(test)]
+mod fixtures;
+#[cfg(test)]
 mod tests;
 mod variant_export;
 pub(crate) mod vegetation_api;

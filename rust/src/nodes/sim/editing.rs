@@ -3789,7 +3789,7 @@ mod tests {
     fn set_no_building_spawn_preserves_unrelated_rezone_grace() {
         use crate::assets::AssetManifest;
         use crate::nodes::sim::core::street_scene::built_house_at;
-        use crate::simulation::parcels::book::tests::rezone_built;
+        use crate::simulation::parcels::book::fixtures::rezone_built;
         use crate::simulation::parcels::frontage::LineValue;
         use crate::simulation::parcels::land_use::LandUse;
         use godot::prelude::Vector2;

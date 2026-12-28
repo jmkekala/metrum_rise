@@ -10,7 +10,7 @@ use super::super::super::frame::FRAME_DT_S;
 use super::super::super::snapshot::RenderSnapshot;
 use super::super::super::state::SimCore;
 use super::super::PopulatedCity;
-use super::super::contract::{cache_dir, residents, timing_mode};
+use super::super::contract_fixtures::{cache_dir, residents, timing_mode};
 use godot::prelude::{Vector2, Vector3};
 
 use crate::simulation::economy::agents::{
@@ -365,7 +365,7 @@ fn culled_snapshot_matches_full_pose_on_a_prepared_city() {
     let speed: f32 = std::env::var("METRUM_PERF07_SPEED")
         .map(|value| value.parse().expect("METRUM_PERF07_SPEED must be a number"))
         .unwrap_or(1.0);
-    let mut city = super::super::snapshot::load_snapshot(residents(), &cache_dir());
+    let mut city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir());
     let core = &mut city.core;
     core.vehicle_ground_full_detail_m = std::env::var("METRUM_VEHICLE_GROUND_FULL_DETAIL_M")
         .map(|value| {

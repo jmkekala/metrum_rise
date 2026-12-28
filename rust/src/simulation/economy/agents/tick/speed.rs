@@ -32,7 +32,7 @@ impl AgentSystem {
         live_lane_agent_count: usize,
     ) {
         #[cfg(test)]
-        super::contract::add(super::contract::Phase::SpeedAgents, n);
+        crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::SpeedAgents, n);
         if live_lane_agent_count == 0 {
             self.reset_inactive_traffic_timers(delta, n);
             return;

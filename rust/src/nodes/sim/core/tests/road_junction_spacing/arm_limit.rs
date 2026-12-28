@@ -9,12 +9,12 @@
 //! meets its mouths (`TRAFFIC-12`'s measure), and every crossing stands across its own arm. The
 //! same strokes 5 degrees under the limit (15 degrees) are refused, naming the angle and the limit.
 
-use super::alongside::build_on;
-use super::contacts::{city, lay, preview_parked, v};
-use super::stubs_and_joins::node_near;
+use super::alongside_fixtures::build_on;
+use super::contacts_fixtures::{city, lay, preview_parked, v};
+use super::stubs_and_joins_fixtures::node_near;
 use super::*;
 use crate::simulation::network::graph::RoadParking;
-use crate::simulation::network::lanes::trajectory_tests::measure_connectors;
+use crate::simulation::network::lanes::trajectory_fixtures::measure_connectors;
 use crate::simulation::network::road_edit::MIN_CONTACT_ANGLE_DEG;
 
 // A 2-lane street along z = 0 from x = -50 to 50.
@@ -153,7 +153,7 @@ fn fifteen_degrees_are_refused_naming_the_angle() {
         assert_eq!(refused.geometry_limit, MIN_CONTACT_ANGLE_DEG, "{label}");
         let text = reason_text(refused.invalid_reason, &facts(refused)).unwrap();
         assert_eq!(text, "Roads meet at 15°; junction arms need 20°", "{label}");
-        let outcome = super::contacts::commit_parked(&mut core, &points, RoadParking::NONE);
+        let outcome = crate::nodes::sim::core::tests::road_junction_spacing::contacts_fixtures::commit_parked(&mut core, &points, RoadParking::NONE);
         assert!(!outcome.committed, "{label}: the commit refuses it too");
         assert_eq!(graph_hash(&core), before, "{label}");
     }
@@ -165,7 +165,7 @@ fn fifteen_degrees_are_refused_naming_the_angle() {
 #[test]
 fn a_y_drawn_exactly_at_the_limit_builds_and_19_998_degrees_is_refused() {
     let arm =
-        |deg: f32| Vector2::from_angle(deg.to_radians()) * super::super::road_edit_order::ARM_M;
+        |deg: f32| Vector2::from_angle(deg.to_radians()) * crate::nodes::sim::core::tests::road_edit_order_fixtures::ARM_M;
     for (angle, builds) in [(20.0_f32, true), (19.998, false)] {
         let (first, second) = (arm(0.5 * angle), arm(-0.5 * angle));
         if builds {

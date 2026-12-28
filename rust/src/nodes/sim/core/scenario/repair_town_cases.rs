@@ -4,7 +4,7 @@
 //! commercial land: both are service stores of one good, `car_services`, and share its customers.
 //! See `docs/economy.md#a-service-store-on-industrial-land-econ-85`.
 
-use super::service_town_cases::{build_town, main_street_end, residents_by_level, town};
+use super::service_town_fixtures::{build_town, main_street_end, residents_by_level, town};
 use super::*;
 use crate::nodes::sim::core::frame::EconomyObserver;
 use crate::simulation::economy::agents::{ACTIVITY_SHOPPING, TRANSIT_IN_BUILDING};

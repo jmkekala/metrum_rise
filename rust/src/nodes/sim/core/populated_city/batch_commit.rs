@@ -26,7 +26,7 @@ use std::time::Instant;
 
 use godot::prelude::Vector3;
 
-use super::routing_benchmark::{commit_city, trunk_branch_end, trunk_branch_starts_at};
+use super::routing_benchmark_fixtures::{commit_city, trunk_branch_end, trunk_branch_starts_at};
 use crate::debug::work::debug_hash;
 use crate::nodes::sim::core::frame::FRAME_DT_S;
 use crate::nodes::sim::core::road_batch::{CORE_PARTS, core_parts};
@@ -142,7 +142,7 @@ fn batch(core: &mut SimCore) -> serde_json::Value {
     );
     let times = batch.times;
     settle(core, &published, batch.outcome.road_snapshot);
-    super::commit_locality::audit_after_commit(core);
+    crate::nodes::sim::core::populated_city::commit_locality_fixtures::audit_after_commit(core);
     let dry = times.dry_parts;
     serde_json::json!({"batch_ms": batch_ms, "dry_run_ms": times.dry_run_ms,
         "core_ms": times.core_ms, "tail_ms": times.tail_ms, "reused": times.reused,
@@ -184,7 +184,7 @@ fn network_products(core: &SimCore, edges_before: usize, nodes_before: u32) -> [
 #[test]
 #[ignore = "release ROAD-112 round F batch commit on the K22 cities; loads them outside timing"]
 fn benchmark_populated_batch_commit() {
-    super::contract::timing_mode();
+    crate::nodes::sim::core::populated_city::contract_fixtures::timing_mode();
     let rounds: usize = std::env::var("METRUM_BATCH_ROUNDS")
         .map(|value| value.parse().unwrap())
         .unwrap_or(3);
@@ -258,7 +258,7 @@ fn benchmark_populated_batch_commit() {
 #[test]
 #[ignore = "release ROAD-112 round F batch locality; builds each tier's neighbourhood and background outside timing"]
 fn benchmark_batch_locality() {
-    super::commit_locality::locality_mode();
+    crate::nodes::sim::core::populated_city::commit_locality_fixtures::locality_mode();
     let tiers: Vec<usize> = std::env::var("METRUM_LOCALITY_TIERS")
         .map(|value| {
             value
@@ -270,10 +270,10 @@ fn benchmark_batch_locality() {
     let mut reference = None;
     for &background in &tiers {
         let mut core = super::zoned_city_in_world(
-            super::commit_locality::NEIGHBOURHOOD_SIDE_M,
-            super::commit_locality::WORLD_M,
+            crate::nodes::sim::core::populated_city::commit_locality_fixtures::NEIGHBOURHOOD_SIDE_M,
+            crate::nodes::sim::core::populated_city::commit_locality_fixtures::WORLD_M,
         );
-        super::commit_locality::add_background(&mut core, background, &tiers);
+        crate::nodes::sim::core::populated_city::commit_locality_fixtures::add_background(&mut core, background, &tiers);
         let edges_before = core.region_graph.edge_count();
         let lines = branches(&core);
         let times = batch(&mut core);
@@ -523,7 +523,7 @@ fn median_max(mut samples: Vec<f64>) -> [f64; 2] {
 #[ignore = "release ROAD-112 round G1 batch preview on the K22 cities; loads them outside timing"]
 fn benchmark_populated_batch_preview() {
     use crate::nodes::sim::road_tool::batch::{ghost_half_width_m, push_ghost_ribbon};
-    super::contract::timing_mode();
+    crate::nodes::sim::core::populated_city::contract_fixtures::timing_mode();
     let rounds: usize = std::env::var("METRUM_BATCH_ROUNDS")
         .map(|value| value.parse().unwrap())
         .unwrap_or(2);
@@ -663,7 +663,7 @@ fn single_preview_stages(
 #[test]
 #[ignore = "release ROAD-112 round G1b batch overlay on the K22 cities; loads them outside timing"]
 fn benchmark_populated_batch_overlay() {
-    super::contract::timing_mode();
+    crate::nodes::sim::core::populated_city::contract_fixtures::timing_mode();
     let rounds: usize = std::env::var("METRUM_BATCH_ROUNDS")
         .map(|value| value.parse().unwrap())
         .unwrap_or(1);

@@ -8,7 +8,7 @@ use crate::config::{CAR_BODY_LENGTH_M, TRUCK_BODY_LENGTH_M};
 use godot::prelude::Vector2;
 
 mod drive_lines;
-mod editor;
+pub(crate) mod editor;
 mod route;
 pub(super) use drive_lines::DriveLines;
 pub(crate) use editor::{
@@ -23,7 +23,7 @@ pub(super) use route::{
 #[cfg(test)]
 pub(crate) use route::arc_waypoints;
 #[cfg(test)]
-pub(crate) use editor::{editor_params, editor_payload, hall};
+pub(crate) use editor::{editor_params, editor_payload};
 
 #[derive(Clone, Copy)]
 pub(super) struct AnchorBay {

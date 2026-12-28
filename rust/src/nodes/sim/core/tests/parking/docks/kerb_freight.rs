@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::simulation::parking::ParkingTripPhase;
+use super::kerb_freight_fixtures::kerb_stop;
 
 // A truck from a dockless yard 60 m east to a dockless yard, just dispatched: at its source's
 // kerb stop, pulling out.
@@ -16,17 +17,6 @@ fn dockless_truck() -> (SimCore, usize) {
     core.publish_pending_building_site_changes();
     let carrier = dispatch_shipment(&mut core, 0, source);
     (core, carrier)
-}
-
-// The kerb stop of building `building`.
-pub(super) fn kerb_stop(core: &SimCore, building: usize) -> Vector2 {
-    crate::simulation::economy::agents::tick::kerb_stop_entrance(
-        &core.allocator.entrances[building],
-        &core.region_graph,
-        crate::simulation::economy::agents::tick::FREIGHT_KERB_INSET_M,
-    )
-    .unwrap()
-    .door_pos
 }
 
 fn pos(core: &SimCore, i: usize) -> Vector2 {

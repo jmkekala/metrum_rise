@@ -7,8 +7,8 @@
 use super::super::frame::FRAME_DT_S;
 use super::super::service_fleet::Duty;
 use super::super::street_scene::place_explicit;
-use super::census_cases::busy_town;
-use super::save_cases::{agent_states, differing_tables, save, save_and_load};
+use super::census_fixtures::busy_town;
+use super::save_fixtures::{agent_states, differing_tables, save, save_and_load};
 use crate::assets::scan_pack_dir;
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::parcels::hash::fnv1a;

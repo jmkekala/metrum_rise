@@ -10,8 +10,8 @@
 //! patch whose product changed (the coarse ones included) had its owner terrain patch's vegetation
 //! revision moved, the one dirty path the fine patches ride.
 
-use super::generated_plot_cases::in_pool;
-use super::yard_prop_cases::{houses, town};
+use super::generated_plot_fixtures::in_pool;
+use super::yard_prop_fixtures::{houses, town};
 use super::*;
 use crate::nodes::sim::render::vegetation_product::{
     GARDEN_END_VARIANT, LOD_GARDEN_FAR, ProductCatalogue, ProductSettings, VARIANT_COUNTS,

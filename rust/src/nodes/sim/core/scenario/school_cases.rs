@@ -3,10 +3,10 @@
 //! Children take places at the city's schools, whose jobs follow their pupils, earn their
 //! schooling there and study at a university (`ECON-78`).
 
-use super::balance_cases::assert_growth_continues_after_reload_into;
+use super::balance_fixtures::assert_growth_continues_after_reload_into;
 use super::{GrowthScenario, commit_road, school};
 use crate::nodes::sim::core::frame::{EconomyObserver, FRAME_DT_S};
-use crate::nodes::sim::core::populated_city::envelope::MoneyCheck;
+use crate::nodes::sim::core::populated_city::envelope_fixtures::MoneyCheck;
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
 use crate::simulation::core::phases::PHASES_PER_DAY;

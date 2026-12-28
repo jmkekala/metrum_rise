@@ -977,7 +977,7 @@ mod tests {
         live.reserve_routes([1, 1]);
         assert_eq!(live.node_to_node.len() * 2, 65_536, "grow-only");
         // A new preparation counts afresh; the grown tables stay.
-        let (graph, network, ..) = super::super::tests::simple_graph_with_border();
+        let (graph, network, ..) = crate::simulation::economy::logistics::fixtures::simple_graph_with_border();
         cache.prepare_border_storage(0, &network, &graph);
         cache.price_route(true);
         assert_eq!(cache.routes_priced, [1, 1]);
@@ -986,7 +986,7 @@ mod tests {
 
     #[test]
     fn colliding_node_quotes_keep_exact_bits_and_replace_old_demand_without_growth() {
-        let (mut graph, mut network, edge, _, _) = super::super::tests::simple_graph_with_border();
+        let (mut graph, mut network, edge, _, _) = crate::simulation::economy::logistics::fixtures::simple_graph_with_border();
         let mut cache = FreightRouteCache::default();
         // Every pair collides: exercise replacement rather than a lucky hash distribution.
         cache.node_to_node.resize(1, [None; 2]);

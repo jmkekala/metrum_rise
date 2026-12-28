@@ -14,7 +14,7 @@ mod trips;
 mod waits;
 
 use super::{FRAME_DT_S, MINUTES_PER_DAY, absolute_minute};
-use super::{cache_dir, residents, snapshot, timing_mode};
+use crate::nodes::sim::core::populated_city::contract_fixtures::{cache_dir, residents, timing_mode};
 use crate::config::{CAR_BODY_LENGTH_M, IDM_S_MIN};
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::economy::agents::tick::{LaneBody, lane_body};
@@ -403,7 +403,7 @@ fn traffic07_lane_entry_audit() {
     let mut city = if std::env::var("METRUM_AUDIT_FRESH").is_ok_and(|value| value == "1") {
         super::super::PopulatedCity::build(residents())
     } else {
-        snapshot::load_snapshot(residents(), &cache_dir())
+        crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir())
     };
     let core = &mut city.core;
     core.time.speed_multiplier = speed;

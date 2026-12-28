@@ -16,57 +16,14 @@ use super::super::hash::point_key;
 use super::super::joined::strip_sites;
 use super::super::land_use::ProfileName;
 use super::super::place::Plot;
-use super::super::place::tests::check_site;
-use super::super::price_list::city_blocks;
+use super::super::place::fixtures::check_site;
+use super::super::price_list_fixtures::city_blocks;
 use super::super::rect::{RectScratch, rect_fit};
 use super::super::split_block;
 use super::super::types::{Block, Parcel, ParcelKind, Point, Profile};
-use super::{HouseInputs, plot_on};
-use crate::assets::AssetRegistry;
-use crate::assets::asset::PlotNeed;
-use crate::assets::authoring::glb_bounds::glb_bounds;
-use crate::assets::scanner::scan_pack;
+use super::plot_on;
 use rayon::prelude::*;
-use std::path::Path;
-
-/// A house of the pack as the record reads it.
-pub(super) struct PackHouse {
-    pub(super) id: String,
-    pub(super) inputs: HouseInputs,
-    pub(super) authored: PlotNeed,
-}
-
-/// The residential-low houses of the pack at `PLOT_PACK`, sorted by id, with each part's imported
-/// bounds read from its first level of detail, as the game's bridge sets them before the
-/// registry derives the walls.
-pub(super) fn pack_houses() -> Vec<PackHouse> {
-    let pack = std::env::var_os("PLOT_PACK").expect("PLOT_PACK names the Kuopio pack's folder");
-    let mut warnings = Vec::new();
-    let scanned = scan_pack(Path::new(&pack), &mut warnings).expect("a pack");
-    assert!(warnings.is_empty(), "{warnings:?}");
-    let mut registry = AssetRegistry::new();
-    for (mut manifest, dir) in scanned.assets {
-        for part in &mut manifest.mesh_parts {
-            let lod = Path::new(&dir).join(&part.lods[0].file);
-            part.imported_bounds = Some(glb_bounds(&lod).expect("the model's bounds"));
-        }
-        registry.register(&scanned.pack.pack_id, manifest, dir);
-    }
-    let mut houses: Vec<PackHouse> = registry
-        .buildings_for_zone_density(crate::assets::ZoneClass::Residential, "low")
-        .iter()
-        .map(|id| {
-            let entry = registry.get(id).expect("a registered asset");
-            PackHouse {
-                id: id.clone(),
-                inputs: HouseInputs::read(entry).unwrap_or_else(|r| panic!("{id}: {r:?}")),
-                authored: entry.plot_need().expect("a need"),
-            }
-        })
-        .collect();
-    houses.sort_by(|a, b| a.id.cmp(&b.id));
-    houses
-}
+use super::price_fixtures::{PackHouse, pack_houses};
 
 // One list's counts. Per house: parcels holding its recipe rectangle alone and its authored
 // need alone, dead-end parcels holding the recipe at the cap, the strips' valid joined plots
@@ -153,7 +110,7 @@ fn price_block(block: &Block, origin: Point, profile: &Profile, houses: &[PackHo
     let parcels = split_block(block, profile);
     let mut price = Price::new(houses.len());
     let mut buf = Buffers {
-        streets: super::tests::streets_of(block),
+        streets: crate::simulation::parcels::plot::fixtures::streets_of(block),
         ..Buffers::default()
     };
     // per house, which parcels took the recipe alone: one flag a parcel, house by house
@@ -232,7 +189,7 @@ fn check_block(
 ) -> (u64, u64) {
     let parcels: Vec<Parcel> = split_block(block, profile);
     let (mut flags, mut scratch) = (Vec::new(), RectScratch::default());
-    let streets = super::tests::streets_of(block);
+    let streets = crate::simulation::parcels::plot::fixtures::streets_of(block);
     let (mut placed, mut failed) = (0, 0);
     for p in parcels.iter().filter(|p| p.kind != ParcelKind::Built) {
         frontage_flags(block, &p.polygon, &mut flags);
@@ -253,7 +210,7 @@ fn check_block(
                 continue;
             };
             placed += 1;
-            let points = super::tests::layout_points(&on.layout);
+            let points = crate::simulation::parcels::plot::fixtures::layout_points(&on.layout);
             if let Err(why) = check_site(&plot, &on.layout.need(), &on.placed, &points) {
                 failed += 1;
                 eprintln!("P13A_FAILED {} {why}", house.id);
@@ -312,7 +269,7 @@ fn the_house_recipe_price_list() {
             i.recipe_size()
         );
     }
-    super::tests::assert_pack_table(&houses);
+    crate::simulation::parcels::plot::fixtures::assert_pack_table(&houses);
     // the houses' profile in force (`Profile::HOUSES`), and the same with the smallest recipe
     // rectangle
     // as its building rectangle (by area, then width, then depth: section 5.2's rule), the strips'

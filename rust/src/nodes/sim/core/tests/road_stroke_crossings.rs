@@ -2,23 +2,15 @@
 
 //! Stroke crossings keep both routes, compile the same preview and commit, and undo exactly.
 
-use super::road_junction_spacing::graph_hash;
-use super::road_preview::{assert_preview_composes_committed, commit, context, preview};
+use super::road_junction_spacing_fixtures::graph_hash;
+use super::road_preview_fixtures::{assert_preview_composes_committed, commit, context, preview};
 use super::*;
 use crate::simulation::network::types::TransitFlags;
 use crate::simulation::pathing::cch::CchGraph;
 use godot::prelude::Vector2;
 use std::collections::HashSet;
 use std::sync::Arc;
-
-// East, up, back west, then south across the first leg.
-pub(super) const SELF_CROSSING: [Vector2; 5] = [
-    Vector2::new(-90.0, 0.0),
-    Vector2::new(50.0, 0.0),
-    Vector2::new(50.0, -40.0),
-    Vector2::new(0.0, -40.0),
-    Vector2::new(0.0, 60.0),
-];
+use super::road_stroke_crossings_fixtures::SELF_CROSSING;
 
 fn blank_core() -> SimCore {
     let mut core = test_core();

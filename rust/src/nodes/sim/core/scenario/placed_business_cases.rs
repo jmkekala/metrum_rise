@@ -5,9 +5,9 @@
 //! Its test asset is the frozen food factory with the `private_business` key, registered here
 //! and never part of the cities' stock.
 
-use super::balance_cases::verify_accounting;
-use super::generated_industry_cases::with_food_factory;
-use super::save_cases::{assert_same_bytes, run_alike, save, save_and_load};
+use super::balance_fixtures::verify_accounting;
+use super::generated_industry_fixtures::with_food_factory;
+use super::save_fixtures::{assert_same_bytes, run_alike, save, save_and_load};
 use super::*;
 use crate::assets::asset::PlacementMode;
 use crate::nodes::sim::core::frame::EconomyObserver;
@@ -17,8 +17,8 @@ use crate::simulation::buildings::allocator::{
 use crate::simulation::economy::definitions::{EconomyProfileRuntimeKind, compile_test_catalog};
 use crate::simulation::economy::logistics::{Shipment, ShipmentEndpoint};
 use std::path::PathBuf;
+use super::placed_business_fixtures::{lay_road, register_mill};
 
-const FOOD_FACTORY: &str = "kuopio-test:building.industrial.food_processing_factory_1";
 const PLANT: &str = "kuopio-test:building.power.power_plant_1";
 const MINE: &str = "kuopio-test:building.industrial.coal_mine_1";
 const FARM: &str = "kuopio-test:building.agricultural.grain_farm_1";
@@ -26,22 +26,6 @@ const MILL: &str = "test:placed_mill";
 const MILL_PROFILE: &str = "food_processor_basic";
 // On the trunk between the border and the town, clear of its cross streets.
 const SITE: (f32, f32) = (-700.0, 8.0);
-
-// Registers `test:<name>`: the food factory's building on `profile`, placed by the player.
-pub(super) fn register_mill(core: &mut SimCore, name: &str, profile: &str) -> String {
-    let mut manifest = (core.allocator.registry.get(FOOD_FACTORY).unwrap().manifest).clone();
-    manifest.asset_id = name.to_owned();
-    let building = manifest.building.as_mut().unwrap();
-    building.placement_mode = PlacementMode::Explicit;
-    building.zone_type = None;
-    building.density = None;
-    building.economy_profile = Some(profile.to_owned());
-    building.private_business = true;
-    manifest.validate().expect("a placed business's manifest");
-    (core.allocator.registry).register("test", manifest, String::new());
-    core.refresh_after_asset_registry();
-    format!("test:{name}")
-}
 
 // The starter town with the mill placed on its trunk at founding, and the mill's index.
 fn town_with_a_mill() -> (GrowthScenario, usize) {
@@ -446,38 +430,6 @@ fn a_hover_notes_more_jobs_than_people_without_work() {
     let refused = (core.get_industry_building_placement_preview_internal(MILL, SITE.0, SITE.1))
         .unwrap();
     assert!(!refused.preview.valid && refused.warnings.is_empty());
-}
-
-// A road of the given lanes through `points`, joined to what it meets.
-pub(super) fn lay_road(
-    core: &mut SimCore,
-    points: &[(f32, f32)],
-    fwd_lanes: i32,
-    bkw_lanes: i32,
-) {
-    let outcome = core.commit_road(
-        RoadCommitRequest {
-            points: (points.iter())
-                .map(|&(x, z)| Vector3::new(x, 0.0, z))
-                .collect(),
-            fwd_lanes,
-            bkw_lanes,
-            snap_to_existing_roads: true,
-            profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
-            median: None,
-            parking: crate::simulation::network::graph::RoadParking::NONE,
-            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
-            preview: None,
-        },
-        Instant::now(),
-        Default::default(),
-    );
-    assert!(outcome.rejection_reason.is_empty(), "{}", outcome.rejection_reason);
-    // The parcel book's job is finished outside the pool, as the frame does.
-    if let Some(completion) = core.parcel_book_completion() {
-        completion.wait();
-    }
-    core.finalize_network_render_products();
 }
 
 // The note names a door no truck from a border reaches: a street of its own, until it is joined

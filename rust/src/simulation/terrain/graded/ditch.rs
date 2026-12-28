@@ -235,7 +235,7 @@ fn profile(d: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{bake_with, compiled, terrain};
+    use super::super::fixtures::{bake_with, compiled, terrain};
     use super::super::tile::Evaluation;
     use super::super::*;
     use crate::simulation::network::graph::{RegionGraph, SidewalkSides, SidewalkWidths};

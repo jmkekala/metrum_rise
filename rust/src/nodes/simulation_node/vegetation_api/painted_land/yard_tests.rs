@@ -17,7 +17,7 @@ use crate::assets::asset::{YardPlantKind, YardPlanting};
 use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
 use crate::assets::test_pack::town_entries_with_kiosk;
 use crate::simulation::buildings::allocator::LandKind;
-use crate::simulation::parcels::book::tests::{block_at, fill, grid_city};
+use crate::simulation::parcels::book::fixtures::{block_at, fill, grid_city};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
@@ -171,7 +171,7 @@ fn place(
     // a house on residential-low land asks its recipe rectangle (round P13c)
     let need = (core.allocator.registry.get(asset))
         .and_then(|entry| {
-            crate::simulation::buildings::allocator::parcel_slot_tests::parcel_need_of(
+            crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::parcel_need_of(
                 entry, land_use,
             )
         })
@@ -403,7 +403,7 @@ fn every_kind_lays_its_yard_on_a_parcel_flat_and_on_its_slopes() {
                 && ground == "along"
                 && land_use == LandUse::ResidentialLow
             {
-                let first = crate::simulation::buildings::allocator::street_line_of(&core, index)
+                let first = crate::simulation::buildings::allocator::placement::parcel_slot::plot_fixtures::street_line_of(&core, index)
                     .map(|(_, line, top)| line.min(top));
                 let past = form.walk() == crate::simulation::parcels::plot::Walk::Joined
                     || Some(form.step()) > first;

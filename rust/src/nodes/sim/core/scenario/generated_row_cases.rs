@@ -9,17 +9,21 @@
 //! row's joined plot beside another row and beside a house across the land uses' seam, in both
 //! build orders.
 
-use super::border_cases::{assert_hedges_equal, check_borders, hedges, reload};
-use super::generated_industry_cases::{
+use super::border_fixtures::{assert_hedges_equal, check_borders, hedges, reload};
+use super::generated_industry_fixtures::{
     at_the_seam, build, save_and_remove, shares, slot_on, street_zoned, with_food_factory,
 };
-use super::generated_plot_cases::{generated, in_pool, parked_on, plot_products};
-use super::generated_shop_cases::force_on;
-use super::parcel_cases::{hour_hash, run_hours};
-use super::parcel_save_cases::{continue_alike, saved_and_loaded};
+use super::generated_plot_fixtures::{generated, in_pool, parked_on, plot_products};
+use super::generated_shop_fixtures::force_on;
+use super::parcel_fixtures::{hour_hash, run_hours};
+use super::parcel_save_fixtures::{continue_alike, saved_and_loaded};
 use super::*;
-use crate::simulation::buildings::allocator::{DOORS_ROW, ROW_2, ROWS};
-use crate::simulation::buildings::allocator::{check_row, row_entries};
+use crate::simulation::buildings::allocator::placement::parcel_slot::row_fixtures::{
+    DOORS_ROW, ROWS, ROW_2,
+};
+use crate::simulation::buildings::allocator::placement::parcel_slot::row_fixtures::{
+    check_row, row_entries,
+};
 use crate::simulation::parcels::land_use::LandUse;
 
 // What one run gives: the hour hashes, the row houses on generated plots at the end (asset,
@@ -175,7 +179,7 @@ fn beside(
         core.allocator.registry.get(asset)?,
         LandUse::ResidentialMedium,
     )?;
-    let block = crate::simulation::parcels::book::tests::block_at(core, 0.0, 30.0);
+    let block = crate::simulation::parcels::book::fixtures::block_at(core, 0.0, 30.0);
     let keys = core.parcels.free_block(block)?.keys.clone();
     let mut scratch = Default::default();
     keys.into_iter().find_map(|key| {
@@ -193,7 +197,7 @@ fn beside(
 /// hedge the same after a save and a load.
 #[test]
 fn a_row_house_lays_no_border_and_a_house_beside_it_holds_the_line() {
-    use crate::simulation::buildings::allocator::parcel_slot_tests::ROW;
+    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::ROW;
     let zoned = |lands: &[(LandUse, f32, f32)]| {
         let mut core = street_zoned(lands);
         core.replace_asset_registry(row_entries());
@@ -235,7 +239,7 @@ const SEAM_LANDS: [(LandUse, f32, f32); 2] = [
 // parcel nearest the seam beside it, built in the order `row_first` gives, every border checked
 // after each: the row's and the house's handles.
 fn row_and_house(core: &mut SimCore, row_first: bool, name: &str) -> [u64; 2] {
-    use crate::simulation::buildings::allocator::parcel_slot_tests::{HOUSE, ROW};
+    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{HOUSE, ROW};
     let house_at = |core: &SimCore| at_the_seam(core, HOUSE, LandUse::ResidentialLow);
     let (row, plot) = beside(core, ROW, &[]).expect("the row's plot");
     let (house, seam) = house_at(core).expect("a house beside it");
@@ -289,7 +293,7 @@ fn a_row_houses_hedge_of_an_earlier_build_goes_at_the_load() {
             row_first,
             std::process::id()
         ));
-        let mut loaded = super::save_cases::save_and_load(&mut before, &path);
+        let mut loaded = crate::nodes::sim::core::scenario::save_fixtures::save_and_load(&mut before, &path);
         std::fs::remove_file(path).unwrap();
         loaded.publish_pending_building_site_changes();
         assert_eq!(laid(&loaded), 0, "{name}: the row's hedge gone at the load");
@@ -308,7 +312,7 @@ fn a_row_houses_hedge_of_an_earlier_build_goes_at_the_load() {
 // `row_and_house` without the border checks (they hold today's rule): the row's and the house's
 // handles.
 fn row_and_house_unchecked(core: &mut SimCore, row_first: bool) -> [u64; 2] {
-    use crate::simulation::buildings::allocator::parcel_slot_tests::{HOUSE, ROW};
+    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{HOUSE, ROW};
     let place = |core: &mut SimCore, slot| {
         let index = core.allocator.place_on_parcel(
             &mut core.parcels,

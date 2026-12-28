@@ -1332,7 +1332,7 @@ impl SimCore {
 
 #[cfg(test)]
 mod tests {
-    use crate::nodes::sim::core::tests::fields::{add_farm_household, farm_fixture};
+    use crate::nodes::sim::core::tests::fields_fixtures::{add_farm_household, farm_fixture};
 
     // What was built is no loss, and money for a month keeps it quiet (`UI-25`).
     #[test]

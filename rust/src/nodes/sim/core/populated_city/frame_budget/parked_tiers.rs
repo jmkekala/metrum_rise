@@ -12,8 +12,8 @@
 
 use super::super::super::frame::FRAME_DT_S;
 use super::super::super::snapshot::RenderSnapshot;
-use super::super::contract::{cache_dir, residents, timing_mode};
-use super::vehicle_rows::install_bundled_catalogue;
+use super::super::contract_fixtures::{cache_dir, residents, timing_mode};
+use super::vehicle_rows_fixtures::install_bundled_catalogue;
 use crate::config::CAR_DRAW_DISTANCE_M;
 use crate::nodes::sim::render::car_visual::ROW;
 use crate::nodes::sim::render::stream::backend::Scenario;
@@ -41,7 +41,7 @@ struct LookTiers {
 #[ignore = "RENDER-69 parked tier batches on a prepared city; release"]
 fn parked_tier_batches_on_a_prepared_city() {
     timing_mode();
-    let mut city = super::super::snapshot::load_snapshot(residents(), &cache_dir());
+    let mut city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir());
     let core = &mut city.core;
     install_bundled_catalogue(core);
     core.parking.invalidate_all_ground();

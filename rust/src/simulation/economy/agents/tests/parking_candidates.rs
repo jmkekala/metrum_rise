@@ -3,7 +3,7 @@
 //! Which agents the ordered parking phase visits (`PARK-02`, B1). Debug test builds also check
 //! after every tick of every test that the phase missed no agent due in it.
 
-use super::parking::fixture;
+use super::parking_fixtures::fixture;
 use super::*;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::parking::{Bay, ParkingSystem, ParkingTripPhase, PlaceSource, Vehicle};

@@ -6,8 +6,8 @@
 //! lands on the same surface.
 
 use super::SimCore;
-use super::road_edit_order::committed;
-use super::road_reference_probe::reference_fixtures;
+use super::road_edit_order_fixtures::committed;
+use super::road_reference_probe_fixtures::reference_fixtures;
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::simulation::terrain::graded::{GradedSurface, QueryScratch};
 use godot::prelude::{Vector2, Vector3};

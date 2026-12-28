@@ -500,7 +500,9 @@ fn nose_of(pose: &[f32]) -> glam::Vec2 {
 #[test]
 fn a_train_drawn_through_the_tightest_hall_the_proof_admits_touches_no_wall() {
     use crate::simulation::parking::turns::{FREIGHT_TURN_RADIUS_M, rounded_line};
-    use crate::simulation::parking::validation::hall::{HALL_HALF_DEPTH_M, Hall, dock, hall_lot};
+    use crate::simulation::parking::validation::editor::hall_fixtures::{
+        HALL_HALF_DEPTH_M, Hall, dock, hall_lot,
+    };
     use godot::prelude::Vector2;
     use std::f64::consts::{FRAC_PI_2, PI};
 

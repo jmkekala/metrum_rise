@@ -4,7 +4,7 @@
 //! raycasts, overlays and inspectors ask the core between frames, whenever Godot's frame asks,
 //! so a city played with them runs and records exactly as the same city stepped headless.
 
-use super::save_cases::{differing_tables, save};
+use super::save_fixtures::{differing_tables, save};
 use super::*;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
 

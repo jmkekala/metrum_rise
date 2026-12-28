@@ -9,7 +9,7 @@ use super::tree::{is_free_piece, node_is_sound, rect_fits_node};
 use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::rect::RectRule;
 use super::*;
-use crate::simulation::parcels::box_split::tests::{
+use crate::simulation::parcels::box_split::fixtures::{
     BOX_PROFILES, both_checks, rewritten, with_built, write_case,
 };
 use crate::simulation::parcels::box_split::{BoxSplit, TreeNode, box_split_tree};
@@ -1735,9 +1735,10 @@ const SWEEP_FULL_STRIPS: JoinSweep = JoinSweep {
 /// mark are on one leg.
 #[test]
 fn no_group_runs_round_a_mark() {
-    use crate::simulation::parcels::corner_cut::tests::{S, wrap};
+    use crate::simulation::parcels::corner_cut::fixtures::{S, wrap};
     use crate::simulation::parcels::land_use::LandUse;
-    use crate::simulation::parcels::strips::{legs, strips, tests::fan_pieces};
+    use crate::simulation::parcels::strips::{legs, strips};
+    use crate::simulation::parcels::strips::fixtures::fan_pieces;
     let houses = LandUse::ResidentialLow.profile_in_force();
     let (mut input, roundings) = wrap(&[(140.0, S), (140.0, S)], &[90.0], false);
     let plain = Block::new(&input).expect("a valid block");

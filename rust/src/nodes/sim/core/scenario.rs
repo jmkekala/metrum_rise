@@ -16,15 +16,25 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 #[cfg(test)]
+mod aging_fixtures;
+#[cfg(test)]
 mod aging_cases;
 #[cfg(test)]
+mod balance_fixtures;
+#[cfg(test)]
 mod balance_cases;
+#[cfg(test)]
+pub(super) mod border_fixtures;
 #[cfg(test)]
 pub(super) mod border_cases;
 #[cfg(test)]
 mod better_home_cases;
 #[cfg(test)]
+mod cemetery_fixtures;
+#[cfg(test)]
 mod cemetery_cases;
+#[cfg(test)]
+mod census_fixtures;
 #[cfg(test)]
 mod census_cases;
 #[cfg(test)]
@@ -42,27 +52,43 @@ mod freight_yard_cases;
 #[cfg(test)]
 mod job_level_cases;
 #[cfg(test)]
+mod garden_fixtures;
+#[cfg(test)]
 mod garden_cases;
 #[cfg(test)]
 mod garden_tier_cases;
 #[cfg(test)]
+mod generated_plot_fixtures;
+#[cfg(test)]
 mod generated_plot_cases;
+#[cfg(test)]
+mod fence_fixtures;
 #[cfg(test)]
 mod fence_cases;
 #[cfg(test)]
 mod lot_prop_cases;
 #[cfg(test)]
+mod generated_industry_fixtures;
+#[cfg(test)]
 mod generated_industry_cases;
 #[cfg(test)]
 mod generated_row_cases;
+#[cfg(test)]
+mod generated_shop_fixtures;
 #[cfg(test)]
 mod generated_shop_cases;
 #[cfg(test)]
 mod graded_cases;
 #[cfg(test)]
+mod parcel_fixtures;
+#[cfg(test)]
 mod parcel_cases;
 #[cfg(test)]
+mod parcel_save_fixtures;
+#[cfg(test)]
 mod parcel_save_cases;
+#[cfg(test)]
+mod parcel_life_fixtures;
 #[cfg(test)]
 mod parcel_life_cases;
 #[cfg(test)]
@@ -70,11 +96,15 @@ mod lot_in_use_cases;
 #[cfg(test)]
 mod parcel_road_cases;
 #[cfg(test)]
+mod placed_business_fixtures;
+#[cfg(test)]
 mod placed_business_cases;
 #[cfg(test)]
 mod query_cases;
 #[cfg(test)]
 mod repair_town_cases;
+#[cfg(test)]
+pub(super) mod save_fixtures;
 #[cfg(test)]
 pub(super) mod save_cases;
 #[cfg(test)]
@@ -83,6 +113,8 @@ pub(super) mod school_cases;
 mod service_fleet_cases;
 #[cfg(test)]
 mod service_goods_cases;
+#[cfg(test)]
+mod service_town_fixtures;
 #[cfg(test)]
 mod service_town_cases;
 #[cfg(test)]
@@ -93,6 +125,8 @@ mod trip_cases;
 mod utility_plant_cases;
 #[cfg(test)]
 mod yard_paving_cases;
+#[cfg(test)]
+mod yard_prop_fixtures;
 #[cfg(test)]
 mod yard_prop_cases;
 #[cfg(test)]

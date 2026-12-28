@@ -28,6 +28,8 @@ mod timing;
 mod working_capital;
 
 #[cfg(test)]
+mod fixtures;
+#[cfg(test)]
 mod tests;
 
 pub(crate) use self::data::ShipmentBuildingUndo;

@@ -81,7 +81,7 @@ fn houses_on_a_street(
     use crate::nodes::sim::core::street_scene::{
         add_street, blank_world, free_parcel_at, place_on_free_parcel,
     };
-    use crate::simulation::buildings::allocator::parcel_slot_tests::{
+    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{
         HOUSE, install_stock,
     };
     use crate::simulation::parcels::frontage::LineValue;

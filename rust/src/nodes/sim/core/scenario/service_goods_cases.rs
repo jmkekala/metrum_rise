@@ -5,7 +5,7 @@
 //! goods are the test catalog's (`TestEconomy::GoodsBarber`); the shipped barber has none.
 //! See `docs/economy.md#services`.
 
-use super::generated_industry_cases::with_food_factory;
+use super::generated_industry_fixtures::with_food_factory;
 use super::*;
 use crate::nodes::sim::core::frame::EconomyObserver;
 use crate::simulation::buildings::allocator::BuildingAllocator;

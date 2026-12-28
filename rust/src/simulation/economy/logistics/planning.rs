@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn freight_topology_rebuilds_only_the_parts_a_graph_change_reaches() {
         let (mut graph, mut network, first_edge, _, border) =
-            super::super::tests::simple_graph_with_border();
+            crate::simulation::economy::logistics::fixtures::simple_graph_with_border();
         let mut topology = FreightTopology::default();
         topology.refresh(&network, &graph);
         assert_eq!(topology.border_nodes, [border]);

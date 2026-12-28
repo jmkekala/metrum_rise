@@ -8,8 +8,8 @@
 //! ends on the drawn end, never on the node the join builds to. Round JS5d: round JS5c's corner
 //! and pass T carry their pieces' outlines too.
 
-use super::contacts::{lay, preview_parked, v};
-use super::stubs_and_joins::node_near;
+use super::contacts_fixtures::{lay, preview_parked, v};
+use super::stubs_and_joins_fixtures::node_near;
 use super::*;
 use crate::nodes::sim::core::road_preview::road_tool_snapshot_from_core;
 use crate::nodes::sim::road_tool::draw::marks::JoinMarks;
@@ -23,7 +23,7 @@ use crate::simulation::network::road_types::RoadAttributes;
 
 // A flat city of 2-lane roads drawn in order, without parking.
 fn city(roads: &[[(f32, f32); 2]]) -> SimCore {
-    super::contacts::city(roads, 1)
+    crate::nodes::sim::core::tests::road_junction_spacing::contacts_fixtures::city(roads, 1)
 }
 
 // Previews the 2-lane stroke `ends`, commits that preview and returns the preview.

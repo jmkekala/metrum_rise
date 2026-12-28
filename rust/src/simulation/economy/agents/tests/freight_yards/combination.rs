@@ -5,7 +5,7 @@
 //! The places of a line for such a dock are 26 m apart, on the way in and at the kerb. It keeps to
 //! its own side of the road: it neither crosses to a gate nor joins the far lane from one.
 
-use super::drive_through::publish_drive_through_deep;
+use super::drive_through_fixtures::publish_drive_through_deep;
 use super::*;
 
 const SPACING: f32 = 26.0;

@@ -4,7 +4,7 @@
 //! the end of the road its connector leads onto and drives on, whatever it finds, and never stands
 //! on the connector for a new plan.
 
-use super::super::super::family::{COMPOSITION, FRAME_S, SPEED, step_until};
+use super::super::super::family_fixtures::{COMPOSITION, FRAME_S, SPEED, step_until};
 use super::*;
 use crate::simulation::economy::agents::AgentHandle;
 

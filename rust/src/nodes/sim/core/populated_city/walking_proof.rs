@@ -45,8 +45,8 @@ fn street_grid_walking_proof_holds_at_its_corner_bends() {
 #[test]
 #[ignore = "needs the prepared performance-contract snapshots"]
 fn perf_contract_city_walking_proof_holds() {
-    let residents = super::contract::residents();
-    let city = super::snapshot::load_snapshot(residents, &super::contract::cache_dir());
+    let residents = crate::nodes::sim::core::populated_city::contract_fixtures::residents();
+    let city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents, &crate::nodes::sim::core::populated_city::contract_fixtures::cache_dir());
     let graph = &city.core.region_graph;
     let footpaths = graph
         .edges()

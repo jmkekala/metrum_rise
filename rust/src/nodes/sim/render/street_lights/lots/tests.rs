@@ -4,7 +4,7 @@
 //! and the pool as a brute reading gives them, their edits equal to a full pack, and every street
 //! lamp product bit for bit as without them once they are gone.
 
-use super::super::tests::{book, brute_pool, town};
+use super::super::fixtures::{book, brute_pool, town};
 use super::*;
 
 const DOWN: [f32; 3] = [0.0, -1.0, 0.0];

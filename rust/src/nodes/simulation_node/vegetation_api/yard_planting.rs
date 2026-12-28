@@ -613,7 +613,7 @@ mod tests {
 
     #[test]
     fn spawned_yard_placements_keep_their_original_bits() {
-        let mut core = super::super::super::tests::vegetation_test_core(Default::default());
+        let mut core = crate::nodes::simulation_node::fixtures::vegetation_test_core(Default::default());
         core.vegetation.config.enabled = false;
         let key = (0x1234_5678_9abc_def0, 7);
         core.allocator.pending_yards.push(YardEvent::Placed {

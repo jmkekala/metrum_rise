@@ -5,8 +5,8 @@
 //! that take their height from it, their drives and the lawns meet level; a footpath stays on the
 //! ground and meets the sidewalk without a step.
 
-use super::street_follow::hold;
-use super::yards::register_lawn_yard;
+use super::street_follow_fixtures::hold;
+use super::yards_fixtures::register_lawn_yard;
 use super::*;
 use crate::nodes::sim::editing::TerrainBrushMode;
 use crate::nodes::simulation_node::vegetation_api::publish_yards;
@@ -14,7 +14,7 @@ use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M;
 
 // One 20 m lot of the 160 m street, as an edge parameter.
-const LOT_T: f32 = 20.0 / (2.0 * road_edit_order::ARM_M);
+const LOT_T: f32 = 20.0 / (2.0 * crate::nodes::sim::core::tests::road_edit_order_fixtures::ARM_M);
 // Within this of the ground counts as level: the bar of `TERRAIN-77`.
 const LEVEL_M: f32 = 0.01;
 // Lot samples nearer the road edge than this may sag (`TERRAIN-79`); farther ones are level.
@@ -28,8 +28,8 @@ const LOT_STEP_M: f32 = 0.125;
 // direction.
 fn street(angle_deg: f32) -> (SimCore, Vec<usize>, Vector2) {
     let dir = Vector2::from_angle(angle_deg.to_radians());
-    let strokes = vec![([-dir * road_edit_order::ARM_M, dir * road_edit_order::ARM_M], 1)];
-    let mut core = road_edit_order::committed_with(512.0, &strokes, &[0], |_| {});
+    let strokes = vec![([-dir * crate::nodes::sim::core::tests::road_edit_order_fixtures::ARM_M, dir * crate::nodes::sim::core::tests::road_edit_order_fixtures::ARM_M], 1)];
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed_with(512.0, &strokes, &[0], |_| {});
     let asset = register_lawn_yard(&mut core);
     let houses = [1.0, -1.0]
         .into_iter()
@@ -180,8 +180,8 @@ fn a_new_flat_gravel_road_meets_its_yards_level() {
         .attributes;
     for (angle_deg, most_m) in [(0.0, LEVEL_M), (5.2, 0.005)] {
         let dir = Vector2::from_angle(f32::to_radians(angle_deg));
-        let ends = [-dir * road_edit_order::ARM_M, dir * road_edit_order::ARM_M];
-        let mut core = super::ramps::road_on(|_| {}, &ends, gravel);
+        let ends = [-dir * crate::nodes::sim::core::tests::road_edit_order_fixtures::ARM_M, dir * crate::nodes::sim::core::tests::road_edit_order_fixtures::ARM_M];
+        let mut core = crate::nodes::sim::core::tests::building_site_terrain::ramps_fixtures::road_on(|_| {}, &ends, gravel);
         assert!(core.region_graph.edge(0).gravel);
         let asset = register_lawn_yard(&mut core);
         let houses: Vec<usize> = [1.0, -1.0]
@@ -266,8 +266,8 @@ fn write_the_seated_street_still_save() {
     let out = std::env::var("METRUM_EDGE_STILL_OUT").expect("METRUM_EDGE_STILL_OUT");
     let across = std::env::var("METRUM_EDGE_STILL_ACROSS").is_ok_and(|v| v == "1");
     let dir = Vector2::from_angle(5.2_f32.to_radians());
-    let strokes = vec![([-dir * road_edit_order::ARM_M, dir * road_edit_order::ARM_M], 1)];
-    let mut core = road_edit_order::committed_with(512.0, &strokes, &[0], |core| {
+    let strokes = vec![([-dir * crate::nodes::sim::core::tests::road_edit_order_fixtures::ARM_M, dir * crate::nodes::sim::core::tests::road_edit_order_fixtures::ARM_M], 1)];
+    let mut core = crate::nodes::sim::core::tests::road_edit_order_fixtures::committed_with(512.0, &strokes, &[0], |core| {
         if across {
             core.slope_terrain_internal(
                 Vector2::ZERO,

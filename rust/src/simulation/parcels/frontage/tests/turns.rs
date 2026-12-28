@@ -8,7 +8,7 @@
 //! 3.9) shows in it. The roads are a file of `blocks::bench::CityRoads` (each real by its bits)
 //! and the lines the save's rows, both written from a copy of the save.
 
-use super::review::{Measures, measure};
+use super::review_fixtures::{Measures, measure};
 use super::*;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::parcels::blocks::bench::CityRoads;
@@ -150,7 +150,7 @@ fn fix_b_a_tight_turn_parts_the_street_side() {
 /// neither block leaves zoned land unused.
 #[test]
 fn the_towns_two_marked_blocks_share_their_fans() {
-    use crate::simulation::parcels::strips::tests::fan_pieces;
+    use crate::simulation::parcels::strips::fixtures::fan_pieces;
     let (_, zoned) = town_from_roads();
     let mut marked = Vec::new();
     for (b, z) in &zoned {
@@ -215,7 +215,7 @@ fn the_l_round_the_hole_is_kept_and_no_zoned_land_is_unused() {
 fn the_sweep_on_the_town_from_its_roads() {
     use crate::simulation::parcels::frontage::unparcelled;
     let (blocks, zoned) = town_from_roads();
-    let saved = super::review::town();
+    let saved = crate::simulation::parcels::frontage::tests::review_fixtures::town();
     let metres = |b: &RoadBlock, p: &[Point]| {
         let o = b.origin;
         (p.iter())
@@ -303,7 +303,7 @@ fn the_town_from_its_roads_does_not_depend_on_workers() {
 #[test]
 #[ignore = "the review's probe (round B); PARCEL_ALT_LINES names a folder"]
 fn the_alternate_sides_by_lines() {
-    use super::sweeps::{PATTERNS, game_blocks, zoning_by};
+    use super::sweeps_fixtures::{PATTERNS, game_blocks, zoning_by};
     use rayon::prelude::*;
     let dir = std::path::PathBuf::from(std::env::var("PARCEL_ALT_LINES").unwrap());
     let write = std::env::var("PARCEL_ALT_LINES_WRITE").is_ok();

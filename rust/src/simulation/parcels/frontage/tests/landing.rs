@@ -19,8 +19,8 @@
 //! attachment, no guard of the street end): the price lists' level, an upper bound of what the
 //! game places. Ignored records, run by hand.
 
-use super::review::town;
-use super::sweeps::{game_blocks, zoning_by};
+use super::review_fixtures::town;
+use super::sweeps_fixtures::{game_blocks, zoning_by};
 use super::*;
 use crate::simulation::parcels::book::free_parcel_key;
 use crate::simulation::parcels::box_split::cut::{CutScratch, Ring, TAG_CUT, cut_along_line};
@@ -84,10 +84,10 @@ fn reason_of(why: LotRefusal) -> usize {
 // The recipe rectangles a land use's buildings ask for: the pack's shops and factories as the
 // recipes' tests pin them; for the houses the smallest generated house plot alone.
 fn needs(u: LandUse) -> Vec<(&'static str, i64, i64)> {
-    use crate::simulation::parcels::plot::{industry, shops};
+    
     match u {
-        LandUse::CommercialLow => shops::tests::pack_needs(),
-        LandUse::IndustrialLow => industry::tests::pack_needs(),
+        LandUse::CommercialLow => crate::simulation::parcels::plot::shops::fixtures::pack_needs(),
+        LandUse::IndustrialLow => crate::simulation::parcels::plot::industry::fixtures::pack_needs(),
         _ => vec![("smallest house", 17_700, 21_440)],
     }
 }
@@ -635,7 +635,7 @@ fn the_landing_cut_on_the_town() {
 #[ignore = "the landing cut's record (PARCEL-28); PARCEL_CITY_ROADS names the benchmark city's roads"]
 fn the_landing_cut_on_the_game_sets() {
     let sets = game_blocks();
-    let patterns: [(LandUse, super::sweeps::Pattern); 3] = [
+    let patterns: [(LandUse, crate::simulation::parcels::frontage::tests::sweeps_fixtures::Pattern); 3] = [
         (LandUse::ResidentialLow, |_, l| vec![(0, l, 0)]),
         (LandUse::CommercialLow, |_, l| vec![(0, l, 2)]),
         (LandUse::IndustrialLow, |_, l| vec![(0, l, 3)]),

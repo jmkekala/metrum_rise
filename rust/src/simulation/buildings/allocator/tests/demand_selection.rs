@@ -14,7 +14,7 @@ use super::*;
 // selection hash's land on parcels (growth's `spawn_selection_key` over the key the scan reads).
 fn startup_residential_selection(mut allocator: BuildingAllocator) -> (String, u16, u64, u32) {
     use crate::simulation::economy::demand::DemandSystem;
-    use crate::simulation::economy::demand::tests::{parcel_book, run_hourly_pass_on};
+    use crate::simulation::economy::demand::fixtures::{parcel_book, run_hourly_pass_on};
     let shop = register_test_asset(&mut allocator, "base", "b.com.shop", ZoneClass::Commercial);
     give_structure_box(&mut allocator, &shop);
 

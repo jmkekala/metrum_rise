@@ -3,8 +3,8 @@
 //! The gravel roads offered with a forest area too far from a road (`ECON-82` round F5): what is
 //! offered is what is built, all of it or nothing, and each refusal is the road tool's.
 
-use super::forest_areas::{grow_forest, landing_fixture, lay_road, rectangle};
-use super::road_over_zoning::{parcel_land_state, street_with_parcel_houses};
+use super::forest_areas_fixtures::{grow_forest, landing_fixture, lay_road, rectangle};
+use super::road_over_zoning_fixtures::{parcel_land_state, street_with_parcel_houses};
 use super::*;
 use crate::nodes::sim::core::forest_roads::ForestRoadOffer;
 use crate::nodes::sim::core::road_batch::JudgedStroke;

@@ -17,7 +17,7 @@ use super::*;
 use crate::nodes::sim::render::paint_mask::OutlineLook;
 use crate::nodes::sim::render::paint_mask::rest::RestPlan;
 use crate::nodes::sim::undo::UndoOutcome;
-use crate::simulation::parcels::book::tests::{check, grid_city, zone};
+use crate::simulation::parcels::book::fixtures::{check, grid_city, zone};
 use crate::simulation::parcels::land_use::LandUse;
 
 fn mm(x: f64, z: f64) -> Point {

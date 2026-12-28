@@ -6,17 +6,23 @@ use super::*;
 use crate::nodes::sim::benchmark::road_edit::RoadEditMetrics;
 use crate::nodes::sim::core::RoadCommitRequest;
 use std::time::Instant;
+use super::parking_fixtures::{
+    commit, commit_before_its_frame, commit_points_before_its_frame, commit_with, core,
+    register_lot, register_lot_toml,
+};
 
 mod catchments;
 mod combination;
 mod crossing_stills;
 mod docks;
 mod drop_off;
+mod family_fixtures;
 mod family;
 mod drive_lines;
 mod gate_turn;
 mod grave_rows;
 mod kerb;
+mod lot_edges_fixtures;
 mod lot_edges;
 mod leaving_line;
 mod own_places;
@@ -26,95 +32,8 @@ mod strand;
 mod taken_trips;
 mod yard_parts;
 
-pub(in crate::nodes::sim::core::tests) fn core() -> SimCore {
-    let mut core = SimCore::new(
-        WorldConfig::new(512.0, 512.0, 16.0, 10.0)
-            .with_terrain_resolution(2.0),
-    );
-    core.treasury.balance = 1_000_000.0;
-    commit(&mut core, (-120.0, 0.0), (120.0, 0.0));
-    core
-}
-fn commit(core: &mut SimCore, a: (f32, f32), b: (f32, f32)) {
-    commit_with(core, a, b, crate::simulation::network::graph::RoadParking::NONE);
-}
-fn commit_with(
-    core: &mut SimCore,
-    a: (f32, f32),
-    b: (f32, f32),
-    parking: crate::simulation::network::graph::RoadParking,
-) {
-    commit_before_its_frame(core, a, b, parking);
-    core.publish_deferred_parking_frontages();
-}
-
-// The commit alone: the frame after it publishes its parking.
-fn commit_before_its_frame(
-    core: &mut SimCore,
-    a: (f32, f32),
-    b: (f32, f32),
-    parking: crate::simulation::network::graph::RoadParking,
-) {
-    let points = vec![Vector3::new(a.0, 0.0, a.1), Vector3::new(b.0, 0.0, b.1)];
-    commit_points_before_its_frame(core, points, parking);
-}
-
-// [`commit_before_its_frame`] of a road through `points`.
-fn commit_points_before_its_frame(
-    core: &mut SimCore,
-    points: Vec<Vector3>,
-    parking: crate::simulation::network::graph::RoadParking,
-) {
-    core.precompute_road_mesh_data();
-    core.allocator
-        .prepare_building_site_query_index(core.config.zone_cell_m);
-    let outcome = core.commit_road(
-        RoadCommitRequest {
-            points,
-            fwd_lanes: 1,
-            bkw_lanes: 1,
-            snap_to_existing_roads: true,
-            preview: None,
-            profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
-            median: None,
-            parking,
-            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
-        },
-        Instant::now(),
-        RoadEditMetrics::default(),
-    );
-    assert!(outcome.committed, "{}", outcome.rejection);
-    core.adopt_book_and_seal_take();
-    core.transit_network.settle_cch();
-}
 // Bays in the bundled small lot.
 const LOT_BAYS: usize = 12;
-
-pub(in crate::nodes::sim::core) fn register_lot(core: &mut SimCore) -> String {
-    register_lot_toml(
-        core,
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../godot/bootstrap/mods/parking/assets/building.parking.small_lot/asset.toml"
-        )),
-    )
-}
-
-fn register_lot_toml(core: &mut SimCore, toml: &str) -> String {
-    let mut manifest = AssetManifest::from_str(toml).unwrap();
-    // The bounds the game imports from the lot's glb files.
-    for part in &mut manifest.mesh_parts {
-        part.imported_bounds = Some(match part.name.as_str() {
-            "p_sign" => [[-0.3, 0.0, -0.03], [0.3, 2.6, 0.07]],
-            _ => [[-0.12, 0.0, -0.1], [0.12, 1.36, 0.1]],
-        });
-    }
-    let id = manifest.qualified_id("parking");
-    core.allocator
-        .registry
-        .register("parking", manifest, String::new());
-    id
-}
 
 #[test]
 fn parking_lot_frontage_split_and_undo_reconcile_live_cars() {
@@ -1071,7 +990,7 @@ fn a_placed_lot_paints_its_bays_as_the_editor_draws_them() {
     let support = c.allocator.building_sites[0].support_height_m;
     let pad = c.allocator.building_sites[0].footprint_world.clone();
     let lines = rows.as_chunks::<STRIDE>().0;
-    for row in lines.iter().filter(|row| lot_edges::deep_on_pad(&row[..], &pad)) {
+    for row in lines.iter().filter(|row| crate::nodes::sim::core::tests::parking::lot_edges_fixtures::deep_on_pad(&row[..], &pad)) {
         let lift = row[7] - support;
         assert!((lift - crate::config::ROAD_DECAL_RENDER_Z_BIAS_M).abs() < 1e-3, "{row:?}");
         assert!(row[4].abs() < 1e-4, "a level pad tilts no line: {row:?}");

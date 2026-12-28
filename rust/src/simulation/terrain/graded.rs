@@ -69,6 +69,8 @@ pub use walls::WallFace;
 pub(crate) const INPUT_MAX_MARGIN_M: f32 = TILE_M as f32;
 
 #[cfg(test)]
+pub(crate) mod edge_census_fixtures;
+#[cfg(test)]
 pub(crate) mod edge_census;
 #[cfg(test)]
 mod edge_tests;
@@ -77,10 +79,16 @@ mod portal_tests;
 #[cfg(test)]
 mod render_tests;
 #[cfg(test)]
+pub(crate) mod pad_wall_fixtures;
+#[cfg(test)]
 pub(crate) mod pad_wall_tests;
 #[cfg(test)]
 mod pad_wall_random_tests;
 #[cfg(test)]
+pub(crate) mod site_fixtures;
+#[cfg(test)]
 pub(crate) mod site_tests;
+#[cfg(test)]
+pub(crate) mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests;

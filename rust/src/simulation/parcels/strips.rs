@@ -31,6 +31,8 @@ mod rim;
 mod rows;
 mod skeleton;
 #[cfg(test)]
+pub(super) mod fixtures;
+#[cfg(test)]
 pub(super) mod tests;
 
 use super::box_split;

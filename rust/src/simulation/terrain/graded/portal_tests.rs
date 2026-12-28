@@ -5,8 +5,8 @@
 //! R8e), pruned equals unpruned with it, the queries answer what the bake packs, and a tunnel
 //! edit selects every tile it alters.
 
-use super::site_tests::structure_mouth;
-use super::tests::{assert_exact_pruning, bake_with};
+use super::site_fixtures::structure_mouth;
+use super::fixtures::{assert_exact_pruning, bake_with};
 use super::tile::Evaluation;
 use super::*;
 use crate::simulation::network::graph::RegionGraph;

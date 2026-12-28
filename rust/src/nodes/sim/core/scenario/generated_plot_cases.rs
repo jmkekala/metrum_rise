@@ -9,76 +9,23 @@
 //! Every bar is proven by properties (each house's checks, runs compared with each other), not
 //! by pinned digests of the town's parcels, which the houses' cut in force decides.
 
-use super::parcel_cases::{hour_hash, run_hours};
-use super::border_cases::{assert_hedges_equal, check_borders};
-use super::parcel_save_cases::{continue_alike, saved_and_loaded};
+use super::parcel_fixtures::{hour_hash, run_hours};
+use super::border_fixtures::{assert_hedges_equal, check_borders};
+use super::parcel_save_fixtures::{continue_alike, saved_and_loaded};
 use super::*;
-use crate::simulation::buildings::allocator::{LandKind, check_generated_plot, street_line_of};
-use crate::simulation::economy::definitions::{stand_on_test_economy, test_economy};
-use crate::simulation::parcels::plot::{Recipe, Walk};
+use crate::simulation::buildings::allocator::LandKind;
+use crate::simulation::buildings::allocator::placement::parcel_slot::plot_fixtures::{
+    check_generated_plot, street_line_of,
+};
+use crate::simulation::parcels::plot::Walk;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-
-// The buildings on generated plots, with bars P13c-1 and P13e2-1 checked on every building: a
-// building has a generated site exactly when its land is a built parcel of a land use with a
-// recipe and its asset is served by that recipe (`docs/parcels.md` 21.16: residential low the
-// houses, commercial low the shops, industrial land the factories, residential medium the row
-// houses, round P13r2); none on a cell lot, an explicit site or another land use. The houses,
-// the shops, the factories, then the row houses.
-pub(super) fn generated(core: &SimCore) -> [Vec<usize>; 4] {
-    let mut found = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-    for (index, b) in core.allocator.buildings.iter().enumerate() {
-        let land_use = match b.parcel_id.kind() {
-            LandKind::Built(id) => core.parcels.built().get(id).map(|r| r.land_use),
-            _ => None,
-        };
-        let recipe = (core.allocator.registry.get(&b.asset_id))
-            .and_then(|entry| Some(entry.plots.as_ref()?.as_ref().ok()?.recipe()));
-        let want = recipe.is_some() && land_use.and_then(Recipe::of_land_use) == recipe;
-        let site = core.allocator.site_of(index).expect("a registered asset");
-        assert_eq!(site.is_generated(), want, "{} on {land_use:?}", b.asset_id);
-        assert_eq!(
-            b.plot_choice.is_some(),
-            want,
-            "{} on {land_use:?}",
-            b.asset_id
-        );
-        match recipe.filter(|_| want) {
-            Some(Recipe::House) => found[0].push(index),
-            Some(Recipe::Shop) => found[1].push(index),
-            Some(Recipe::Industry) => found[2].push(index),
-            Some(Recipe::Row) => found[3].push(index),
-            None => {}
-        }
-    }
-    found
-}
+use super::generated_plot_fixtures::{generated, in_pool, parked_on, plot_products};
 
 // The houses on generated plots (`generated`).
 fn generated_houses(core: &SimCore) -> Vec<usize> {
     let [houses, ..] = generated(core);
     houses
-}
-
-// The cars parked on the places of the buildings `houses`, read from the parking system's own
-// rows (its saved form: each place's source and occupant).
-pub(super) fn parked_on(core: &SimCore, houses: &[usize]) -> usize {
-    let handles: BTreeSet<u64> = (houses.iter())
-        .map(|&i| core.allocator.building_handles.handle(i).to_bits())
-        .collect();
-    let json = core.parking.save_json(|source| source).unwrap();
-    let saved: serde_json::Value = serde_json::from_str(&json).unwrap();
-    let none =
-        crate::simulation::core::handles::Handle::<crate::simulation::parking::Vehicle>::NONE
-            .to_bits();
-    (saved["places"].as_array().unwrap().iter())
-        .filter(|place| {
-            place["source"]["Building"]["building"]
-                .as_u64()
-                .is_some_and(|b| handles.contains(&b))
-                && place["occupant"].as_u64() != Some(none)
-        })
-        .count()
 }
 
 // Every house on a generated plot with its built id, plot form's byte (drive side, walk and front
@@ -187,7 +134,7 @@ fn run(hours: u32, save_at: u32) -> Run {
     assert_hedges_equal(&town.core, &loaded, "p13d town");
     let (openings, _) = check_borders(&town.core, "p13d town");
     assert!(openings > 0, "the houses' street rows open at their paving");
-    let hedges = format!("{:?}", super::border_cases::hedges(&town.core));
+    let hedges = format!("{:?}", crate::nodes::sim::core::scenario::border_fixtures::hedges(&town.core));
     let core = &mut town.core;
     hashes.push(hour_hash(core));
     let houses = generated_houses(core);
@@ -206,17 +153,6 @@ fn run(hours: u32, save_at: u32) -> Run {
         houses: houses.len(),
         places,
     }
-}
-
-// `op` on `threads` workers, which stand on the calling thread's economy catalog.
-pub(super) fn in_pool<T: Send>(threads: usize, op: impl FnOnce() -> T + Send) -> T {
-    let economy = test_economy();
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .start_handler(move |_| stand_on_test_economy(economy))
-        .build()
-        .unwrap()
-        .install(op)
 }
 
 /// Bars P13c-1, P13c-3 and P13c-4: the painted town grows its houses on generated plots (only
@@ -345,25 +281,6 @@ fn drive_in_a_junction_mouth(core: &SimCore, index: usize) -> bool {
         })
 }
 
-// The products a generated site feeds, by building: its plot choice, pose, site client,
-// entrance and walked way.
-pub(super) fn plot_products(core: &SimCore, houses: &[usize]) -> Vec<String> {
-    (houses.iter())
-        .map(|&i| {
-            let b = &core.allocator.buildings[i];
-            format!(
-                "{} {:?} {:?} {:?} {:?} {:?}",
-                b.asset_id,
-                b.plot_choice,
-                [b.center_x, b.center_y, b.facing_dir.x, b.facing_dir.y].map(f32::to_bits),
-                core.allocator.building_sites[i],
-                core.allocator.entrances[i],
-                core.allocator.walk_ways.way(i),
-            )
-        })
-        .collect()
-}
-
 /// Rebuild paths 3 and 5 of `docs/parcels.md` section 21.2 (round P13c): an asset reload makes
 /// every house's plots again at registration and its site, entrance and way again, equal to the
 /// bit (a shop's: `generated_shop_cases.rs`); a removal takes the house with its drive side, and its undo gives it back with it, its
@@ -386,7 +303,7 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
     let houses = generated_houses(core);
     assert!(!houses.is_empty());
     let before = plot_products(core, &houses);
-    let hedges = super::border_cases::hedges(core).1;
+    let hedges = crate::nodes::sim::core::scenario::border_fixtures::hedges(core).1;
     check_borders(core, "before the reload");
     let registry = &core.allocator.registry;
     let entries: Vec<_> = (registry.qualified_ids())
@@ -406,7 +323,7 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
     assert_eq!(plot_products(core, &houses), before, "the reload");
     // every border laid again on its plot as made now (round P13d), whole; the modules that
     // moved are those whose joints met a neighbour's rows laid in another order
-    let again = super::border_cases::hedges(core).1;
+    let again = crate::nodes::sim::core::scenario::border_fixtures::hedges(core).1;
     let moved = again.iter().filter(|m| hedges.binary_search(m).is_err()).count();
     eprintln!(
         "P13D reload: hedge modules {} before, {} after, {moved} not where they stood",
@@ -447,11 +364,13 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
 #[test]
 fn a_junction_beside_a_standing_house_refuses_its_places_and_flips_nothing() {
     use crate::nodes::sim::core::street_scene::{add_street, place_on_free_parcel};
-    use crate::simulation::buildings::allocator::{T_STEM, driveways_of, junction_scene};
+    use crate::simulation::buildings::allocator::placement::parcel_slot::plot_fixtures::{
+        T_STEM, driveways_of, junction_scene,
+    };
     use crate::simulation::parcels::land_use::LandUse;
     use crate::simulation::parking::KERB_CUT_IN_JUNCTION;
     let (mut core, key) = junction_scene(&[], (3.0, 23.0, 13.0), LandUse::ResidentialLow, &[]);
-    let house = crate::simulation::buildings::allocator::parcel_slot_tests::HOUSE;
+    let house = crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::HOUSE;
     let index = place_on_free_parcel(&mut core, house, key).unwrap();
     // the world's one building
     let the_house =

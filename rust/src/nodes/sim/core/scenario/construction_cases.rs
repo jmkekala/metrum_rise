@@ -5,7 +5,7 @@
 //! scratch has them, a site bulldozed before completion leaves nothing behind, and a game saved
 //! in between completes as the unbroken one does, on one worker as on eight.
 
-use super::save_cases::{differing_tables, save};
+use super::save_fixtures::{differing_tables, save};
 use super::*;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
 use crate::simulation::parking::lots::lot_bays;

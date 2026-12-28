@@ -14,20 +14,22 @@
 use super::super::frame::{FRAME_DT_S, FrameStepReport};
 use super::super::snapshot::RenderSnapshot;
 use super::super::state::SimCore;
-use super::contract::{cache_dir, residents, timing_mode};
-use super::snapshot;
+use super::contract_fixtures::{cache_dir, residents, timing_mode};
 use godot::prelude::Vector2;
 use preemption::RunQueueWaits;
 use std::time::Instant;
+use super::frame_budget_fixtures::PREEMPTED_WAIT_MS;
 
 mod lane_entry_audit;
 mod lot_slots;
 mod parked_tiers;
+mod school_walk_fixtures;
 mod school_walk;
 // The K22 commit breakdown reads the same waits around its commits (`TERRAIN-78` round R2b).
 pub(super) mod preemption;
 // Kept out of `populated_city.rs`, whose bytes are part of the snapshot fixture revision.
 mod snapshot_cull;
+mod vehicle_rows_fixtures;
 mod vehicle_rows;
 mod walker_gait;
 
@@ -37,10 +39,6 @@ const FRAME_MS: f64 = 1000.0 / 60.0;
 const CAMERA_HALF_SPAN_M: f32 = 1000.0;
 const WORST_FRAMES: usize = 12;
 const MINUTES_PER_DAY: u64 = 24 * 60;
-// A frame in which one of its threads gained this much run-queue wait counts as preempted by
-// another task; the report's wait classes show where frames split
-// (docs/simulation.md#frame-budget-perf-07). A K22 commit row uses the same threshold.
-pub(super) const PREEMPTED_WAIT_MS: f64 = 0.5;
 // Upper bounds of the report's wait classes, in milliseconds; the last class is unbounded.
 const WAIT_CLASSES_MS: [f64; 7] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0];
 
@@ -135,10 +133,10 @@ fn perf07_frame_budget() {
         .parse()
         .expect("METRUM_PERF07_SPEED must be a number");
     let load = Instant::now();
-    let mut city = snapshot::load_snapshot(residents(), &cache_dir());
+    let mut city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir());
     let load_s = load.elapsed().as_secs_f64();
     let core = &mut city.core;
-    school_walk::stage_from_env(core);
+    crate::nodes::sim::core::populated_city::frame_budget::school_walk_fixtures::stage_from_env(core);
     // The walked ways' memory (`PARK-40`): the entrance row's size and the way column's.
     let allocator = &core.allocator;
     eprintln!(
@@ -303,7 +301,7 @@ fn perf07_planning_slots() {
         .unwrap_or_else(|_| "6".into())
         .parse()
         .expect("METRUM_PLAN_HOURS must be an integer");
-    let mut city = snapshot::load_snapshot(residents(), &cache_dir());
+    let mut city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir());
     let core = &mut city.core;
     core.time.speed_multiplier = 1.0;
     let per_hour = crate::simulation::core::scheduler::SLOTS_PER_HOUR;
@@ -371,7 +369,7 @@ fn perf07_flow_field_drain() {
         .unwrap_or_else(|_| "1".into())
         .parse()
         .expect("METRUM_PERF07_SPEED must be a number");
-    let mut city = snapshot::load_snapshot(residents(), &cache_dir());
+    let mut city = crate::nodes::sim::core::populated_city::snapshot_fixtures::load_snapshot(residents(), &cache_dir());
     let core = &mut city.core;
     core.time.speed_multiplier = speed;
     let per_hour = crate::simulation::core::scheduler::SLOTS_PER_HOUR;

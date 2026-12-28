@@ -10,6 +10,7 @@ use crate::nodes::sim::core::road_preview::road_tool_snapshot_from_core;
 use crate::simulation::network::roadbed::{PieceId, RoadVec3, TUNNEL_LINING_HEIGHT_M};
 use crate::simulation::network::types::EdgeClass;
 use godot::prelude::Vector2;
+use super::road_tunnels_fixtures::{THROUGH_HILL, cone_hill, cone_hill_core, flat_core, hill_core};
 
 // The probes of `docs/roads.md` "Road tunnels": `(x, height)` at z = 0 on flat ground at 0.
 const PROBES: [&[(f32, f32)]; 3] = [
@@ -23,17 +24,6 @@ fn probe_points(probe: &[(f32, f32)]) -> Vec<Vector3> {
         .iter()
         .map(|&(x, y)| Vector3::new(x, y, 0.0))
         .collect()
-}
-
-// A 256 m world, flat at height 0, with no roads.
-fn flat_core() -> SimCore {
-    let mut core = test_core();
-    core.treasury.balance = 1.0e9;
-    core.benchmark_mode = false;
-    core.heightmap = TerrainSystem::with_chunking(257, 257, 1.0, 129, 0.0);
-    core.transit_network = TransitNetwork::new_with_surface_chunk_span(64.0);
-    core.precompute_road_mesh_data();
-    core
 }
 
 fn request(core: &SimCore, points: &[Vector3], tunnel: bool) -> RoadPreviewRequest {
@@ -216,33 +206,6 @@ fn tunnel_probes_with_tunnel_intent() {
         );
     }
 }
-
-// A 256 m world with a cone-shaped hill centred on the origin: flat at 0 beyond `foot_m`, rising
-// at 1:2 to `0.5 * foot_m` at the top.
-pub(super) fn hill_core(foot_m: f32) -> SimCore {
-    cone_hill_core(foot_m, 0.5)
-}
-
-// `hill_core` with the hill rising at `slope`.
-pub(super) fn cone_hill_core(foot_m: f32, slope: f32) -> SimCore {
-    let mut core = flat_core();
-    for z in 0..257 {
-        for x in 0..257 {
-            let r = (x as f32 - 128.0).hypot(z as f32 - 128.0);
-            let height = (slope * (foot_m - r)).max(0.0);
-            core.heightmap
-                .set_height(x, z, height);
-        }
-    }
-    core.precompute_road_mesh_data();
-    core
-}
-
-// The straight stroke through the hill, both ends on the ground beyond its foot.
-pub(super) const THROUGH_HILL: [Vector3; 2] = [
-    Vector3::new(-100.0, 0.0, 0.0),
-    Vector3::new(100.0, 0.0, 0.0),
-];
 
 // A car in the bore stands on its road all the way, not on the hill nor on the ray's own start, and
 // the rock beside it holds nothing.
@@ -599,11 +562,6 @@ fn a_junction_in_a_tunnel_approach_trench_is_refused() {
             side_road(&mut core, vec![far, Vector3::new(far.x, 0.0, -40.0)]);
         assert!(outcome.committed, "{slope}: far end {exact:?} {}", outcome.rejection);
     }
-}
-
-// The natural height of `cone_hill_core(foot_m, slope)` at an XZ point.
-pub(super) fn cone_hill(foot_m: f32, slope: f32, x: f32, z: f32) -> f32 {
-    (slope * (foot_m - x.hypot(z))).max(0.0)
 }
 
 // A tunnel through a 1:4 hill 25 m high, its bore from x = -76 to 76: the first knots where the

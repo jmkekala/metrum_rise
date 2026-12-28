@@ -15,12 +15,11 @@ use super::super::super::fixtures::test_blocks;
 use super::super::super::joined::{TreeScratch, free_pieces, joined_nodes};
 use super::super::super::land_use::ProfileName;
 use super::super::super::place::Plot;
-use super::super::super::place::tests::check_site;
-use super::super::super::price_list::city_blocks;
+use super::super::super::place::fixtures::check_site;
+use super::super::super::price_list_fixtures::city_blocks;
 use super::super::super::rect::{RectScratch, rect_fit};
 use super::super::super::types::{Block, ParcelKind, Point, Profile};
 use super::{IndustryInputs, IndustryLayout, plot_industry_on};
-use crate::assets::asset::PlotNeed;
 use crate::assets::asset::validation::ZONE_CELL_M;
 use crate::assets::authoring::glb_bounds::glb_bounds;
 use crate::assets::scanner::scan_pack;
@@ -31,15 +30,7 @@ use crate::simulation::buildings::allocator::{
 use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use rayon::prelude::*;
 use std::path::Path;
-
-/// A factory of the pack as the record reads it.
-pub(super) struct PackFactory {
-    pub(super) id: String,
-    pub(super) inputs: IndustryInputs,
-    pub(super) authored: PlotNeed,
-    // the authored pad's extent along and across the frontage, metres
-    pub(super) authored_pad: [f32; 2],
-}
+use super::price_fixtures::{PackFactory, generated_pad};
 
 /// The industrial-low factories of the pack at `PLOT_PACK`, sorted by id, each part's bounds
 /// from its first level of detail as the game's bridge sets them, the places from the shipped
@@ -88,24 +79,6 @@ pub(super) fn pack_factories() -> Vec<PackFactory> {
         .collect();
     factories.sort_by(|a, b| a.id.cmp(&b.id));
     factories
-}
-
-/// The generated pad's extent `[along, back]`, millimetres: the hull of the building box and
-/// every surface on the pad (not the setback ramps), as 18.3's rule makes the pad (the entrance
-/// landing lies within the front path). Test support.
-pub(super) fn generated_pad(layout: &IndustryLayout) -> [i64; 2] {
-    let mut rects = Vec::new();
-    layout.surfaces(&mut rects);
-    let mut hull = layout.building();
-    for s in rects.iter().filter(|s| !s.setback) {
-        hull = [
-            hull[0].min(s.rect[0]),
-            hull[1].min(s.rect[1]),
-            hull[2].max(s.rect[2]),
-            hull[3].max(s.rect[3]),
-        ];
-    }
-    [hull[2] - hull[0], hull[3] - hull[1]]
 }
 
 // One size's counts on one list: free parcels holding it alone, valid joined nodes above leaf
@@ -318,7 +291,7 @@ fn check_block(
                 continue;
             };
             placed += 1;
-            let points = super::tests::layout_points(&on.layout);
+            let points = crate::simulation::parcels::plot::industry::fixtures::layout_points(&on.layout);
             if let Err(why) = check_site(&plot, &on.layout.need(), &on.placed, &points) {
                 failed += 1;
                 eprintln!("P13G1_FAILED {} {why}", factory.id);
@@ -384,7 +357,7 @@ fn the_industry_recipe_price_list() {
             f.authored_pad,
         );
     }
-    super::tests::assert_pack_table(&factories);
+    crate::simulation::parcels::plot::industry::fixtures::assert_pack_table(&factories);
     // industry's profile in force; the smallest recipe rectangle by section 5.2's rule (area,
     // then width, then depth) as its building rectangle, with the grain in force and with its own
     // area as the grain (5.2's rule for a box split's grain); and the largest recipe, rounded up

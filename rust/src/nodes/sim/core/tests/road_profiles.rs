@@ -6,7 +6,7 @@
 //! ends give the inferred bridge, and a draft with a bridge and a tunnel commits as one undo
 //! group.
 
-use super::road_tunnels::{THROUGH_HILL, cone_hill_core, hill_core};
+use super::road_tunnels_fixtures::{THROUGH_HILL, cone_hill_core, hill_core};
 use super::*;
 use crate::nodes::sim::core::RoadEditPlan;
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;

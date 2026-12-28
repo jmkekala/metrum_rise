@@ -33,6 +33,8 @@ pub mod cut;
 pub(super) mod regions;
 pub mod shape;
 #[cfg(test)]
+pub(crate) mod fixtures;
+#[cfg(test)]
 pub(crate) mod tests;
 
 use super::check::{frontage_flags, frontage_length};

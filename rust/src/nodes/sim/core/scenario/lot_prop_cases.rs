@@ -7,19 +7,19 @@
 //! and its undo, on one worker and on eight; nothing added to the town's growth or its save; no
 //! plant on a grown footprint; the houses' props as without the lot props.
 
-use super::border_cases::reload;
-use super::generated_plot_cases::{generated, in_pool};
-use super::generated_shop_cases::{SHOPS, force_shop};
-use super::parcel_cases::{hour_hash, run_hours};
-use super::save_cases::{save, save_and_load};
-use super::yard_prop_cases::{prop_rows, props, with_yard_props};
+use super::border_fixtures::reload;
+use super::generated_plot_fixtures::{generated, in_pool};
+use super::generated_shop_fixtures::{SHOPS, force_shop};
+use super::parcel_fixtures::{hour_hash, run_hours};
+use super::save_fixtures::{save, save_and_load};
+use super::yard_prop_fixtures::{prop_rows, props, with_yard_props};
 use super::*;
 use crate::nodes::sim::core::lot_fences::grown_world;
 use crate::nodes::sim::render::stream::layers::parked::fences::fence_catalogue;
 use crate::nodes::sim::render::street_lights::LampBook;
 use crate::nodes::simulation_node::vegetation_api::{lot_plan_of, plants_on_props};
 use crate::simulation::parcels::plot::lot_props::LotPlan;
-use crate::simulation::parcels::plot::lot_props::tests::with_yard_lamps;
+use crate::simulation::parcels::plot::lot_props::fixtures::with_yard_lamps;
 use crate::simulation::parcels::plot::yard_props::YardProp;
 
 /// Registers the lot props' test pack and the yard lamps of factories and row houses beside the

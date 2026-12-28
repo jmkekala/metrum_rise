@@ -4,38 +4,18 @@
 //! spawn reads its land again at its minute (bar G2-4), and the zoning lookups of section 19.16
 //! (sites 1, 8, 10 to 14 and 17) give free land's answer (bar G2-7).
 
-use super::tests::{HOUSE, KIOSK, painted_town};
+use super::fixtures::{HOUSE, KIOSK, painted_town};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{
     BuildingSiteEnvironment, DemandSpawnPlacementRejection, LandId, LandKind, free_land_available,
 };
 use crate::simulation::economy::demand::{DemandSpawnAction, DemandSpawnCandidatesByUse};
-use crate::simulation::parcels::book::tests::fill;
+use crate::simulation::parcels::book::fixtures::fill;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::rect::RectScratch;
 use crate::simulation::zoning::ZoneType;
-
-// The hour's scan of the town, as a zone slot's setup makes it (every zone at once).
-pub(super) fn scan(core: &mut SimCore) -> DemandSpawnCandidatesByUse {
-    core.adopt_book_and_seal_take();
-    core.transit_network
-        .roadbed
-        .compile_dirty(&core.region_graph);
-    let catalog = core.demand.shared_runtime_catalog();
-    core.allocator.collect_demand_spawn_candidates_by_use(
-        core.config.zone_cell_m,
-        &core.zone_profiles,
-        &core.region_graph,
-        &catalog,
-        &[],
-        BuildingSiteEnvironment {
-            road_surface: &core.transit_network.roadbed,
-            terrain: &core.heightmap,
-            parcels: Some(&core.parcels),
-        },
-    )
-}
+use super::growth_fixtures::{execute, scan};
 
 fn key_of(action: &DemandSpawnAction) -> u64 {
     match action.parcel_id.kind() {
@@ -83,31 +63,6 @@ fn whole_plot_now(core: &SimCore, action: &DemandSpawnAction) -> Option<Vec<[i64
     )?;
     let origin = plot.origin;
     Some(plot.polygon.iter().map(|p| [p[0] + origin[0], p[1] + origin[1]]).collect())
-}
-
-// A queued spawn at its minute, as the game executes it (`execute_seeded_demand_spawn_action`
-// through the book), its applicant stream seeded with its land.
-pub(super) fn execute(
-    core: &mut SimCore,
-    action: &DemandSpawnAction,
-) -> Result<usize, DemandSpawnPlacementRejection> {
-    core.adopt_book_and_seal_take();
-    let result = core.allocator.execute_parcel_spawn(
-        &mut core.parcels,
-        action,
-        Some(action.parcel_id.raw()),
-        core.config.zone_cell_m,
-        &core.zone_profiles,
-        &core.region_graph,
-        &core.transit_network.roadbed,
-        &core.heightmap,
-        core.demand.runtime_catalog(),
-        core.demand.runtime_tuning(),
-    );
-    core.publish_pending_building_site_changes();
-    core.rebuild_building_entrances_internal();
-    core.adopt_book_and_seal_take();
-    result
 }
 
 // What a placement left: its built parcel's polygon.
@@ -188,12 +143,12 @@ fn a_queued_spawn_reads_its_land_again_after_a_road_edit() {
         .map(|c| c.action.clone())
         .filter(|a| {
             core.parcels.free_parcel(key_of(a)).is_some_and(|f| {
-                f.block == crate::simulation::parcels::book::tests::block_at(&core, -100.0, -100.0)
+                f.block == crate::simulation::parcels::book::fixtures::block_at(&core, -100.0, -100.0)
             })
         })
         .collect();
     assert!(!houses.is_empty());
-    crate::simulation::parcels::book::tests::commit(&mut core, (-150.0, -100.0), (-50.0, -100.0));
+    crate::simulation::parcels::book::fixtures::commit(&mut core, (-150.0, -100.0), (-50.0, -100.0));
     core.adopt_book_and_seal_take();
     let (_, gone) = execute_all(&mut core, &houses);
     assert!(gone > 0, "the block's keys changed with its outline");
@@ -391,8 +346,8 @@ fn the_scan_reads_painted_blocks_only_and_cuts_nothing() {
     let read = found.availability.map(|a| a.free_lots);
     assert_eq!(read, zoned, "each zoned free parcel read once");
     // nothing painted: no candidate, no lot
-    let mut bare = crate::simulation::parcels::book::tests::grid_city();
-    super::tests::install_stock(&mut bare);
+    let mut bare = crate::simulation::parcels::book::fixtures::grid_city();
+    crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::install_stock(&mut bare);
     let found = scan(&mut bare);
     assert!(found.residential.is_empty() && found.commercial.is_empty());
     assert!(found.availability.iter().all(|a| a.free_lots == 0));
@@ -451,7 +406,7 @@ fn the_lot_query_gives_free_parcels_and_their_refusals() {
 fn parcel_scan_record_on_the_benchmark_city() {
     use crate::nodes::sim::core::PopulatedCity;
     use crate::simulation::parcels::book::ParcelBook;
-    use crate::simulation::parcels::book::tests::{fill, inside_point};
+    use crate::simulation::parcels::book::fixtures::{fill, inside_point};
     use std::time::Instant;
     let samples: usize = std::env::var("PARCEL_SCAN_SAMPLES")
         .ok()
@@ -666,7 +621,7 @@ fn generated_plot_scan_record_on_the_benchmark_city() {
 #[ignore = "record of PARCEL-13 round P13e2 on the 30k benchmark city"]
 fn generated_shop_scan_record_on_the_benchmark_city() {
     let core = scan_record(LandUse::CommercialLow, ZoneType::Commercial, "P13E2");
-    let tally = super::shop_tests::junction_tally(&core);
+    let tally = crate::simulation::buildings::allocator::placement::parcel_slot::shop_fixtures::junction_tally(&core);
     eprintln!("P13E2 junction (asset, poses, refused at the junction, placed): {tally:?}");
 }
 
@@ -681,10 +636,10 @@ fn generated_shop_scan_record_on_the_benchmark_city() {
 #[test]
 #[ignore = "record of PARCEL-13 round P13g2 on the 30k benchmark city"]
 fn generated_factory_scan_record_on_the_benchmark_city() {
-    use super::tests::{FOOD, MACHINERY};
+    use super::fixtures::{FOOD, MACHINERY};
     let core = scan_record(LandUse::IndustrialLow, ZoneType::Industrial, "P13G2");
     let tally =
-        super::shop_tests::junction_tally_on(&core, LandUse::IndustrialLow, &[MACHINERY, FOOD]);
+        crate::simulation::buildings::allocator::placement::parcel_slot::shop_fixtures::junction_tally_on(&core, LandUse::IndustrialLow, &[MACHINERY, FOOD]);
     eprintln!("P13G2 junction (asset, poses, refused at the junction, placed): {tally:?}");
 }
 
@@ -707,7 +662,7 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
     use super::ScanCounts;
     use crate::nodes::sim::core::PopulatedCity;
     use crate::simulation::parcels::book::ParcelBook;
-    use crate::simulation::parcels::book::tests::{fill, inside_point};
+    use crate::simulation::parcels::book::fixtures::{fill, inside_point};
     let (mut core, _) = PopulatedCity::build(30_000).into_core();
     core.adopt_book_and_seal_take();
     let world = *core.parcels.world();

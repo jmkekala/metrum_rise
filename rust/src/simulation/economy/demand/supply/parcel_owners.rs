@@ -245,7 +245,7 @@ impl ParcelOwners {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::simulation::parcels::book::tests::{fill, grid_city};
+    use crate::simulation::parcels::book::fixtures::{fill, grid_city};
     use crate::simulation::parcels::frontage::LineValue;
 
     // Every held key's slot, by key.

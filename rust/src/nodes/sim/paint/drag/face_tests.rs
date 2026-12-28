@@ -13,7 +13,7 @@ use super::*;
 use crate::nodes::sim::render::paint_mask::rest::RestCut;
 use crate::nodes::sim::render::paint_mask::{ChunkParcels, OutlineLook, parcels_in_chunk};
 use crate::simulation::parcels::book::block_lines;
-use crate::simulation::parcels::book::tests::{block_at as key_at, commit as road, grid_city};
+use crate::simulation::parcels::book::fixtures::{block_at as key_at, commit as road, grid_city};
 use crate::nodes::sim::render::paint_mask::open_side_key;
 use crate::simulation::parcels::frontage::{MatchCounters, match_block, match_run};
 use crate::simulation::parcels::land_use::LandUse;
@@ -536,7 +536,7 @@ fn face_record_on_the_benchmark_city() {
     use crate::simulation::network::roadbed::RoadbedSystem;
     use crate::simulation::parcels::blocks::RoadBlock;
     use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
-    use crate::simulation::parcels::book::tests::inside_point;
+    use crate::simulation::parcels::book::fixtures::inside_point;
     use std::time::Instant;
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
     let path = std::env::var("PARCEL_CITY_ROADS").expect("PARCEL_CITY_ROADS");
@@ -667,7 +667,7 @@ fn the_hover_is_the_press_on_the_benchmark_city() {
     use crate::simulation::network::roadbed::RoadbedSystem;
     use crate::simulation::parcels::blocks::RoadBlock;
     use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
-    use crate::simulation::parcels::book::tests::inside_point;
+    use crate::simulation::parcels::book::fixtures::inside_point;
     let path = std::env::var("PARCEL_CITY_ROADS").expect("PARCEL_CITY_ROADS");
     let city = CityRoads::read(std::path::Path::new(&path)).expect("the city's roads");
     let mut graph = city.graph;
@@ -729,7 +729,7 @@ fn a_session_on_the_benchmark_city() {
     use crate::simulation::network::roadbed::RoadbedSystem;
     use crate::simulation::parcels::blocks::RoadBlock;
     use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
-    use crate::simulation::parcels::book::tests::inside_point;
+    use crate::simulation::parcels::book::fixtures::inside_point;
     let path = std::env::var("PARCEL_CITY_ROADS").expect("PARCEL_CITY_ROADS");
     let city = CityRoads::read(std::path::Path::new(&path)).expect("the city's roads");
     let mut graph = city.graph;

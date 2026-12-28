@@ -13,8 +13,8 @@
 mod index_follow;
 
 use super::commit_road;
-use super::generated_plot_cases::in_pool;
-use super::parcel_save_cases::saved_and_loaded;
+use super::generated_plot_fixtures::in_pool;
+use super::parcel_save_fixtures::saved_and_loaded;
 use super::*;
 use crate::nodes::sim::core::street_scene::{add_street, blank_world, grow_full, plane};
 use crate::simulation::buildings::allocator::paving::{
@@ -203,7 +203,7 @@ fn steepest_paved_step(core: &SimCore, yard: &Yard) -> f64 {
 // zoned land grown full.
 fn grown_street(gradient: Vector2) -> SimCore {
     let mut core = blank_world(|core| plane(core, gradient));
-    crate::simulation::buildings::allocator::parcel_slot_tests::install_stock(&mut core);
+    crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::install_stock(&mut core);
     add_street(&mut core, &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)]).expect("the street");
     core.adopt_book_and_seal_take();
     for (land_use, from, to, z) in [
@@ -407,8 +407,8 @@ fn yards_are_alike_on_one_worker_and_on_eight() {
 /// makes it retreat; the house released, it returns; the release undone, it retreats again.
 #[test]
 fn a_shop_stops_short_of_a_house_hedge_and_follows_the_house() {
-    use super::border_cases::{across_the_seam, build, check_borders, mixed_street, remove};
-    use crate::simulation::buildings::allocator::parcel_slot_tests::{HOUSE, KIOSK};
+    use super::border_fixtures::{across_the_seam, build, check_borders, mixed_street, remove};
+    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{HOUSE, KIOSK};
     let mut states = Vec::new();
     for shop_first in [true, false] {
         let name = format!("house seam, the shop first {shop_first}");
@@ -459,9 +459,9 @@ fn a_shop_stops_short_of_a_house_hedge_and_follows_the_house() {
 /// orders.
 #[test]
 fn a_fenced_line_and_a_bare_line_are_paved_to() {
-    use super::fence_cases::{check_fences, with_fence};
-    use super::generated_industry_cases::{FACTORIES, at_the_seam, build, picked, street_zoned};
-    use crate::simulation::buildings::allocator::parcel_slot_tests::{KIOSK, ROW};
+    use super::fence_fixtures::{check_fences, with_fence};
+    use super::generated_industry_fixtures::{FACTORIES, at_the_seam, build, picked, street_zoned};
+    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{KIOSK, ROW};
     let [machinery, food] = FACTORIES;
     // two factories side by side
     let mut states = Vec::new();
@@ -523,7 +523,7 @@ fn a_fenced_line_and_a_bare_line_are_paved_to() {
     // a shop beside a row house across the seam: no border between them
     let name = "row seam";
     let mut core = street_zoned(&[(LandUse::ResidentialMedium, -75.0, 0.0), (LandUse::CommercialLow, 0.0, 75.0)]);
-    core.replace_asset_registry(crate::simulation::buildings::allocator::row_entries());
+    core.replace_asset_registry(crate::simulation::buildings::allocator::placement::parcel_slot::row_fixtures::row_entries());
     let (slot, _) = picked(&core, ROW, LandUse::ResidentialMedium, [-30.0, 30.0]).expect("a row");
     build(&mut core, slot, name);
     let shop = at_the_seam(&core, KIOSK, LandUse::CommercialLow).expect("a shop").0;
@@ -539,9 +539,9 @@ fn a_fenced_line_and_a_bare_line_are_paved_to() {
 /// factory's hedge stands on the whole line.
 #[test]
 fn a_shop_stops_short_of_a_factory_hedge() {
-    use super::border_cases::check_borders;
-    use super::generated_industry_cases::{FACTORIES, at_the_seam, build, picked, street_zoned};
-    use crate::simulation::buildings::allocator::parcel_slot_tests::KIOSK;
+    use super::border_fixtures::check_borders;
+    use super::generated_industry_fixtures::{FACTORIES, at_the_seam, build, picked, street_zoned};
+    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::KIOSK;
     let name = "hedged factory";
     let mut core = street_zoned(&[(LandUse::IndustrialLow, -60.0, 0.0), (LandUse::CommercialLow, 0.0, 75.0)]);
     let slot = at_the_seam(&core, KIOSK, LandUse::CommercialLow).expect("a shop").0;
@@ -552,7 +552,7 @@ fn a_shop_stops_short_of_a_factory_hedge() {
     assert_current(&mut core, name);
     let gap = gap_to_x(&yard_of(&core, s), 0);
     assert!((GROUND_STRIP_MM..=GROUND_STRIP_MM + 5).contains(&gap), "{name}: short of the hedge: {gap}");
-    super::border_cases::remove(&mut core, s);
+    crate::nodes::sim::core::scenario::border_fixtures::remove(&mut core, s);
     assert_current(&mut core, &format!("{name}: the shop released"));
     check_borders(&core, &format!("{name}: the shop released"));
 }

@@ -576,7 +576,7 @@ impl VisitStreet {
         let mut households = HouseholdSystem::new();
         let (mut agents, parking) = if parked {
             let (agents, mut parking, _) =
-                super::replenishment::one_car_town(&mut allocator, &network, &graph, 0);
+                crate::simulation::economy::households::tests::replenishment_fixtures::one_car_town(&mut allocator, &network, &graph, 0);
             // The bay fixture defers the publication that fills the car destination lists.
             households.destination_topology.refresh(&network, &graph);
             parking.refresh_economy_metadata(
@@ -630,7 +630,7 @@ impl VisitStreet {
         arrive_agent_at_building(&mut self.agents, other, 3, crate::simulation::economy::agents::ACTIVITY_WORK);
         let door = self.allocator.building_handles.handle(3).to_bits();
         let bay = parking.first_free_candidate(door).unwrap().place;
-        super::replenishment::drive_car(parking, car, self.agents.agent_handle(other), bay);
+        crate::simulation::economy::households::tests::replenishment_fixtures::drive_car(parking, car, self.agents.agent_handle(other), bay);
     }
 
     fn tick(&mut self) {

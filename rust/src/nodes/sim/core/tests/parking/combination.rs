@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::nodes::sim::core::frame::FRAME_DT_S;
-use crate::nodes::sim::core::scenario::save_cases::save_and_load;
+use crate::nodes::sim::core::scenario::save_fixtures::save_and_load;
 use crate::nodes::sim::core::street_scene::{
     add_street, blank_world, dispatch_load, dispatch_truck, place_kind_at, register_entries,
 };
@@ -153,7 +153,7 @@ fn a_combination_is_drawn_with_its_trailer_loaded_out_and_empty_back() {
     };
     let mut registry = crate::assets::AssetRegistry::new();
     let [truck, dolly, trailer] =
-        crate::assets::authoring::model_draft::vehicle::tests::timber_assets();
+        crate::assets::authoring::model_draft::vehicle::fixtures::timber_assets();
     // The same truck as a pack without its followers has it.
     let mut alone = truck.clone();
     alone.vehicle.as_mut().unwrap().towed.clear();

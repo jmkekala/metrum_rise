@@ -97,7 +97,7 @@ fn street_fixture() -> (BuildingAllocator, WorldConfig, Arc<ZoningProfileRegistr
 #[test]
 fn a_side_without_a_sidewalk_takes_no_zoned_building() {
     use crate::simulation::economy::demand::DemandSpawnAction;
-    use crate::simulation::economy::demand::tests::{free_land, parcel_book, zone_stretch_in};
+    use crate::simulation::economy::demand::fixtures::{free_land, parcel_book, zone_stretch_in};
     use crate::simulation::network::graph::SidewalkSides;
     // On parcels (`PARCEL-12`, round p12-P1-4): `street_fixture`'s street with its -z side
     // zoned by a Street stroke, the house on the first free parcel that takes it, and the
@@ -202,9 +202,9 @@ fn immigration_town() -> ImmigrationTown {
     // Street strokes and the house placed on the first free parcel that takes it, as a queued
     // spawn is placed on parcels.
     give_structure_box(&mut allocator, &residential_asset_id);
-    let mut book = crate::simulation::economy::demand::tests::parcel_book(&graph);
+    let mut book = crate::simulation::economy::demand::fixtures::parcel_book(&graph);
     zone_both_sides(&mut book, 0.0, 100.0, ZoneType::Residential);
-    let free = crate::simulation::economy::demand::tests::free_land(&book, ZoneType::Residential);
+    let free = crate::simulation::economy::demand::fixtures::free_land(&book, ZoneType::Residential);
     let placed = free.into_iter().find_map(|land| {
         spawn_on_free_parcel(
             &mut allocator,

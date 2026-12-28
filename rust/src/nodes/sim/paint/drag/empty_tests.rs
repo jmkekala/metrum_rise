@@ -10,7 +10,7 @@ use super::super::words;
 use super::*;
 use crate::nodes::sim::render::paint_mask::rest::RestCut;
 use crate::simulation::parcels::book::BuiltRecord;
-use crate::simulation::parcels::book::tests::{block_at, commit as road, grid_city};
+use crate::simulation::parcels::book::fixtures::{block_at, commit as road, grid_city};
 use crate::simulation::parcels::land_use::LandUse;
 
 fn mm(x: f64, z: f64) -> Point {

@@ -1034,50 +1034,15 @@ pub(super) fn parking_candidate(
 }
 
 #[cfg(test)]
+mod fixtures;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::simulation::network::TransitNetwork;
-    use crate::simulation::network::graph::{Edge, RegionGraph};
-    use crate::simulation::network::types::{EdgeClass, NodeType, TransitFlags, TransitType};
+    use crate::simulation::network::graph::RegionGraph;
+    use crate::simulation::network::types::NodeType;
     use godot::prelude::Vector3;
-
-    pub(super) fn test_edge(start_node: u32, end_node: u32, start_x: f32, end_x: f32) -> Edge {
-        Edge {
-            sidewalk_widths: crate::simulation::network::graph::SidewalkWidths::DEFAULT,
-            parking: Default::default(),
-            start_node,
-            end_node,
-            primary_type: TransitType::Road,
-            allowed_types: TransitFlags::CAR | TransitFlags::FOOT,
-            class: EdgeClass::Standard,
-            width: 7.0,
-            fwd_lanes: 1,
-            bkw_lanes: 1,
-            speed_limit: 14.0,
-            base_cost: 1.0,
-            physical_length: (end_x - start_x).abs(),
-            start_clip: 0.0,
-            end_clip: 0.0,
-            geometry: vec![
-                Vector3::new(start_x, 0.0, 0.0),
-                Vector3::new(end_x, 0.0, 0.0),
-            ],
-            physical_geometry: vec![
-                Vector3::new(start_x, 0.0, 0.0),
-                Vector3::new(end_x, 0.0, 0.0),
-            ],
-            deleted: false,
-            no_building_spawn: false,
-            no_street_lights: false,
-            gravel: false,
-            vehicle_frontage_access:
-                crate::simulation::network::types::VehicleFrontageAccess::BothSides,
-            median: None,
-            pocket: None,
-            sidewalks: crate::simulation::network::graph::SidewalkSides::BOTH,
-            roundabout: None,
-        }
-    }
+    use super::fixtures::test_edge;
 
     #[test]
     fn pedestrian_path_validation_rejects_missing_attach_edge_backtrack_connector() {

@@ -15,7 +15,7 @@ use crate::assets::AssetManifest;
 use crate::nodes::sim::core::lot_fences::{FENCE_STRIDE, YARD_PIECE_BASE};
 use crate::nodes::sim::render::stream::backend::Scenario;
 use crate::nodes::sim::render::stream::backend::recorder::Recorder;
-use crate::nodes::sim::render::stream::layers::parked::fences::tests::{model_facts, register_catalogue};
+use crate::nodes::sim::render::stream::layers::parked::fences::fixtures::{model_facts, register_catalogue};
 use crate::nodes::sim::render::stream::layers::parked::fences::{
     FENCE_TIERS, FENCE_VARIANTS, FenceGroups, SLOT_LIMIT, SPLIT_ABOVE_LOT_ROWS, fence_catalogue,
 };
@@ -55,7 +55,7 @@ fn load(path: &str, packs: &[&str], lamps: Lamps<'_>) -> SimCore {
     registry.register("kuopio-test", manifest, dir);
     match lamps {
         Lamps::Stock => {}
-        Lamps::Test => crate::simulation::parcels::plot::lot_props::tests::with_yard_lamps(registry),
+        Lamps::Test => crate::simulation::parcels::plot::lot_props::fixtures::with_yard_lamps(registry),
         Lamps::Pack(dir) => {
             let mut warnings = Vec::new();
             let pack = crate::assets::scanner::scan_pack(dir, &mut warnings).expect("a pack");

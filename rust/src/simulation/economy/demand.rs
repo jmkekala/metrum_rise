@@ -17,6 +17,8 @@ mod spawn_need;
 mod supply;
 mod system;
 #[cfg(test)]
+pub(crate) mod fixtures;
+#[cfg(test)]
 pub(crate) mod tests;
 mod types;
 mod viability;

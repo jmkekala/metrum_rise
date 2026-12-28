@@ -7,12 +7,12 @@
 //! entrance valid, the ways inside the lot; the freight gate's junction rule at growth's legality
 //! test.
 
-use super::plot_tests::{check_generated_plot, place_generated};
-use super::shop_tests::junction_tally_on;
-use super::tests::{FOOD, MACHINERY, slope_street};
+use super::plot_fixtures::{check_generated_plot, place_generated};
+use super::shop_fixtures::junction_tally_on;
+use super::fixtures::{FOOD, MACHINERY, slope_street};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::parcels::land_use::LandUse;
-use super::shop_tests::CourtLimits;
+use super::shop_fixtures::CourtLimits;
 use crate::simulation::parcels::plot::{AssetPlots, PlotChoice, Walk};
 use godot::prelude::Vector2;
 
@@ -94,7 +94,7 @@ const RAMP: &str = "SetbackRampTooSteep";
 /// lot; one grade steeper is refused.
 #[test]
 fn every_factory_stands_on_its_slopes_and_is_refused_steeper() {
-    super::shop_tests::check_limits(&LIMITS, LandUse::IndustrialLow);
+    crate::simulation::buildings::allocator::placement::parcel_slot::shop_fixtures::check_limits(&LIMITS, LandUse::IndustrialLow);
 }
 
 /// Bars P13t-2 and P13t-3 for the factories (`shop_tests::check_rungs_flat`): every rung of
@@ -103,7 +103,7 @@ fn every_factory_stands_on_its_slopes_and_is_refused_steeper() {
 /// food factory's last rung is 59.25 m deep, was 61.75 m and refused `NoFit`.
 #[test]
 fn every_rung_of_every_factory_stands_flat() {
-    super::shop_tests::check_rungs_flat(&FACTORIES, LandUse::IndustrialLow);
+    crate::simulation::buildings::allocator::placement::parcel_slot::shop_fixtures::check_rungs_flat(&FACTORIES, LandUse::IndustrialLow);
 }
 
 /// The record of round P13t for the factories (`shop_tests::court_form_record`).
@@ -112,7 +112,7 @@ fn every_rung_of_every_factory_stands_flat() {
 #[test]
 #[ignore = "PARCEL-13 P13t record of the factories' forms on slopes"]
 fn factory_form_record() {
-    super::shop_tests::court_form_record(&FACTORIES, LandUse::IndustrialLow);
+    crate::simulation::buildings::allocator::placement::parcel_slot::shop_fixtures::court_form_record(&FACTORIES, LandUse::IndustrialLow);
 }
 
 /// Bar P13g2-2, the freight junction rule (`ZONE-23`) at growth's legality test: on the grid
@@ -122,7 +122,7 @@ fn factory_form_record() {
 #[test]
 fn a_factory_takes_no_land_whose_gate_falls_in_a_junction_mouth() {
     let grid = junction_tally_on(
-        &super::tests::painted_town(),
+        &crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::painted_town(),
         LandUse::IndustrialLow,
         &FACTORIES,
     );
@@ -132,10 +132,10 @@ fn a_factory_takes_no_land_whose_gate_falls_in_a_junction_mouth() {
     // blocks around the junction painted for industry
     for x in [0.0f32, 10.0, 25.0] {
         use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
-        use crate::simulation::parcels::book::tests::fill;
+        use crate::simulation::parcels::book::fixtures::fill;
         use crate::simulation::parcels::frontage::LineValue;
         let mut core = blank_world(|core| plane(core, Vector2::ZERO));
-        super::tests::install_stock(&mut core);
+        crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::install_stock(&mut core);
         for street in [
             [Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)],
             [Vector2::new(x, -80.0), Vector2::new(x, 80.0)],
@@ -176,7 +176,7 @@ fn first_need(core: &SimCore, asset: &str) -> crate::assets::asset::PlotNeed {
 /// on a parcel exactly the old rectangle both are cleared.
 #[test]
 fn a_factory_built_before_the_yard_stands_where_its_larger_plot_fits() {
-    use crate::simulation::parcels::book::tests::block_at;
+    use crate::simulation::parcels::book::fixtures::block_at;
     use crate::simulation::parcels::joined::PlotRequest;
     use crate::simulation::parcels::place::SavedSite;
     use crate::simulation::parcels::lot::REST_REACH_MM;
@@ -261,7 +261,7 @@ fn factory_rear_ground_record() {
             {
                 let kind = "generated";
                 let mut core = slope_street(gradient, asset);
-                let index = super::plot_tests::place_generated(
+                let index = crate::simulation::buildings::allocator::placement::parcel_slot::plot_fixtures::place_generated(
                     &mut core,
                     asset,
                     LandUse::IndustrialLow,
@@ -313,7 +313,7 @@ fn factory_rear_ground_record() {
 /// `Site(DrivewayAtJunction)` on every rung, as before.
 #[test]
 fn a_factory_whose_aisle_falls_in_a_t_mouth_takes_one_gate() {
-    use super::plot_tests::{T_STEM, driveways_of, junction_scene};
+    use super::plot_fixtures::{T_STEM, driveways_of, junction_scene};
     use super::{ParcelSlotRejection, growth::free_land_plot};
     use crate::nodes::sim::core::street_scene::place_on_free_land;
     use crate::simulation::buildings::allocator::DemandSpawnPlacementRejection::DrivewayAtJunction;
@@ -363,7 +363,7 @@ fn a_factory_whose_aisle_falls_in_a_t_mouth_takes_one_gate() {
 fn a_recessed_front_docks_bay_is_proven_at_every_rung() {
     use crate::assets::AnchorType;
     use crate::simulation::parcels::plot::court_ladder;
-    use crate::simulation::parcels::plot::industry::tests::{RECESSED, recessed_manifest};
+    use crate::simulation::parcels::plot::industry::fixtures::{RECESSED, recessed_manifest};
     const FACTORY: &str = "test:factory_test";
     for form in court_ladder(true).into_iter().flatten() {
         let mut core = slope_street(Vector2::ZERO, MACHINERY);
@@ -395,7 +395,7 @@ fn a_recessed_front_docks_bay_is_proven_at_every_rung() {
 #[test]
 fn a_recessed_front_dock_is_proven_at_every_pose() {
     use crate::nodes::sim::core::street_scene::{add_street, blank_world_of, place_kind_at};
-    use crate::simulation::parcels::plot::industry::tests::{RECESSED, recessed_manifest};
+    use crate::simulation::parcels::plot::industry::fixtures::{RECESSED, recessed_manifest};
     let mut refused = Vec::new();
     for (world_m, far) in [(1_024.0, 0.0), (18_176.0, 8_600.0)] {
         for angle in [0.0f32, 0.3] {

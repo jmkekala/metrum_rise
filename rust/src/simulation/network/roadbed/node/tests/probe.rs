@@ -52,7 +52,7 @@ fn probe_fixtures() -> Vec<(String, RegionGraph)> {
         set.push((format!("t_junction/{sloped}"), t_junction(sloped)));
         set.push((format!("mixed_profiles/{sloped}"), mixed_profiles(sloped)));
         set.push((format!("bend_15_120/{sloped}"), bend(15.0, 120.0, sloped)));
-        set.extend(super::families::family_fixtures(sloped));
+        set.extend(crate::simulation::network::roadbed::node::tests::families_fixtures::family_fixtures(sloped));
     }
     for link_m in [10.0, 13.0, 16.0, 20.0, 25.0, 30.0, 40.0] {
         set.push((format!("short_link_{link_m}"), short_link(link_m)));

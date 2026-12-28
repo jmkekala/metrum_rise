@@ -64,6 +64,8 @@ pub mod paint;
 pub mod place;
 pub mod plot;
 #[cfg(test)]
+mod price_list_fixtures;
+#[cfg(test)]
 mod price_list;
 pub mod rect;
 pub mod strips;

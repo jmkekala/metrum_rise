@@ -16,8 +16,8 @@ use super::super::super::hash::point_key;
 use super::super::super::joined::strip_sites;
 use super::super::super::land_use::ProfileName;
 use super::super::super::place::Plot;
-use super::super::super::place::tests::check_site;
-use super::super::super::price_list::city_blocks;
+use super::super::super::place::fixtures::check_site;
+use super::super::super::price_list_fixtures::city_blocks;
 use super::super::super::rect::{RectScratch, rect_fit};
 use super::super::super::split_block;
 use super::super::super::types::{Block, ParcelKind, Point, Profile};
@@ -273,7 +273,7 @@ fn check_block(block: &Block, origin: Point, profile: &Profile, rows: &[PackRow]
             };
             placed += 1;
             let layout = &on.layout;
-            let points = super::tests::site_points(layout, &row.inputs);
+            let points = crate::simulation::parcels::plot::rows::fixtures::site_points(layout, &row.inputs);
             if let Err(why) = check_site(&plot, &layout.need(), &on.placed, &points) {
                 failed += 1;
                 eprintln!("P13R1_FAILED {} {why}", row.id);
@@ -339,7 +339,7 @@ fn the_row_house_recipe_price_list() {
     let table: Vec<(String, RowInputs)> = (rows.iter())
         .map(|r| (r.id.clone(), r.inputs.clone()))
         .collect();
-    super::tests::assert_pack_table(&table);
+    crate::simulation::parcels::plot::rows::fixtures::assert_pack_table(&table);
     let profile = ProfileName::Houses.in_force();
     let roads = city_blocks("P13R1_CITY");
     let blocks: Vec<(Block, Point)> = test_blocks()

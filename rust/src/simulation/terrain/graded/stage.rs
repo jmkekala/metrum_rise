@@ -482,7 +482,7 @@ impl StageScratch {
 #[cfg(test)]
 mod tests {
     use super::super::NoSites;
-    use super::super::tests::{compiled, fixtures};
+    use super::super::fixtures::{compiled, fixtures};
     use super::*;
 
     // `TERRAIN-07-G` round 9 (the 30k undo stall): a stage frees no bake buffer on its thread.

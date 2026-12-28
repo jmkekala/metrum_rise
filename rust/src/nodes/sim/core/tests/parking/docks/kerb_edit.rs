@@ -3,8 +3,8 @@
 //! `PARK-57`: a truck whose road is edited while it leaves its lane for a kerb stop loses its lane
 //! point with its plan. It joins the near lane beside it again and still loads and leaves.
 
-use super::kerb_freight::kerb_stop;
-use super::pull_over::landing;
+use super::kerb_freight_fixtures::kerb_stop;
+use super::pull_over_fixtures::landing;
 use super::*;
 use crate::nodes::sim::core::street_scene::{add_road, dispatch_truck};
 use crate::simulation::economy::agents::{

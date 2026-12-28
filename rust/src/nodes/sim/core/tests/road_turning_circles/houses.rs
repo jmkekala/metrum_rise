@@ -7,14 +7,14 @@
 //! lot's own drive; on a slope the drive meets the rim as an ordinary house's meets its street; and
 //! an edit elsewhere, a save and a day at 32x leave it so.
 
-use super::placing::{block_with_a_side_street_of, place, publish};
+use super::placing_fixtures::{block_with_a_side_street_of, place, publish};
 use super::*;
 use crate::nodes::sim::core::frame::FRAME_DT_S;
-use crate::nodes::sim::core::scenario::save_cases::save_and_load;
+use crate::nodes::sim::core::scenario::save_fixtures::save_and_load;
 use crate::nodes::sim::core::street_scene::{grow_full, place_on_free_parcel, register_entries};
 use crate::assets::test_pack::test_pack_entries;
-use crate::nodes::sim::core::tests::building_site_terrain::setback_ramps::polygon_distance;
-use crate::nodes::sim::core::tests::road_over_zoning::assert_references_consistent_on_parcels;
+use crate::nodes::sim::core::tests::building_site_terrain::setback_ramps_fixtures::polygon_distance;
+use crate::nodes::sim::core::tests::road_over_zoning_fixtures::assert_references_consistent_on_parcels;
 use crate::nodes::simulation_node::vegetation_api::border_rows;
 use crate::simulation::buildings::allocator::{BuildingSiteEnvironment, RimEnd};
 use crate::simulation::core::handles::Handle;
@@ -389,7 +389,7 @@ fn neighbours(core: &SimCore, node: u32) -> Vec<usize> {
 // A parking lot outside the block, across its far street, half a kilometre by road from the
 // circle: where residents drive to.
 fn parking_lot(core: &mut SimCore) -> usize {
-    let id = crate::nodes::sim::core::tests::parking::register_lot(core);
+    let id = crate::nodes::sim::core::tests::parking_fixtures::register_lot(core);
     let lot = core.place_service_building_internal(&id, 0.0, 230.0).unwrap();
     settle(core);
     lot

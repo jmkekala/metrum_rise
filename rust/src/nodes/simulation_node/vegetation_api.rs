@@ -2644,6 +2644,8 @@ mod paint_record;
 #[cfg(test)]
 mod snapshot_tests;
 #[cfg(test)]
+mod fixtures;
+#[cfg(test)]
 mod tests;
 
 // The source samples under `span` at `origin` for [`SimulationNode::get_floor_ground`], widened to

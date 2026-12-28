@@ -10,9 +10,9 @@
 //! or two and more. The first of each pair is `TERRAIN-86`'s (reported only); the second carries
 //! the bars: no triangle above a pad, no fin, the bank within 1 mm of the wall's top.
 
-use super::pad_wall_tests::{WallReport, check_walls, flat_terrain, site, test_pads, true_tops};
-use super::site_tests::{TestSites, rectangle};
-use super::tests::bake_with;
+use super::pad_wall_fixtures::{WallReport, check_walls, flat_terrain, site, test_pads, true_tops};
+use super::site_fixtures::{TestSites, rectangle};
+use super::fixtures::bake_with;
 use super::tile::Evaluation;
 use super::*;
 use crate::simulation::network::roadbed::RoadbedSystem;

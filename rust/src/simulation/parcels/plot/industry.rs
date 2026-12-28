@@ -39,8 +39,12 @@ mod inputs;
 mod layout;
 mod plot;
 #[cfg(test)]
+mod price_fixtures;
+#[cfg(test)]
 mod price;
 mod site;
+#[cfg(test)]
+pub(crate) mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests;
 

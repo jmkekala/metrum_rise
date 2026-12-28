@@ -7,24 +7,16 @@
 //! grocery's docks and at the small shops' kerb stops, and the town runs alike on one worker and
 //! on eight, after a save and a load in the middle.
 
-use super::generated_plot_cases::{generated, in_pool, parked_on, plot_products};
-use super::parcel_cases::{hour_hash, run_hours};
-use super::parcel_save_cases::{continue_alike, saved_and_loaded};
+use super::generated_plot_fixtures::{generated, in_pool, parked_on, plot_products};
+use super::parcel_fixtures::{hour_hash, run_hours};
+use super::parcel_save_fixtures::{continue_alike, saved_and_loaded};
 use super::*;
 use crate::nodes::sim::core::frame::EconomyObserver;
-use crate::simulation::buildings::allocator::check_generated_plot;
+use crate::simulation::buildings::allocator::placement::parcel_slot::plot_fixtures::check_generated_plot;
 use crate::simulation::economy::logistics::{Shipment, ShipmentEndpoint};
-use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
 use std::collections::{BTreeMap, BTreeSet};
-
-/// Every shop of the frozen pack and its kiosk (the pack has no hair salon).
-pub(super) const SHOPS: [&str; 4] = [
-    "kuopio-test:building.commercial.kiosk_1",
-    "kuopio-test:building.commercial.barber_1",
-    "kuopio-test:building.commercial.pharmacy_1",
-    "kuopio-test:building.commercial.grocery_store_1",
-];
+use super::generated_shop_fixtures::{SHOPS, force_in, force_shop};
 
 // The freight delivered to each shop on a generated plot, by asset, and to every building of
 // the town, by asset (the town's whole freight, to set the shops' among).
@@ -48,84 +40,6 @@ impl EconomyObserver for Deliveries {
             *self.0.entry(b.asset_id.clone()).or_default() += 1;
         }
     }
-}
-
-// Sets `asset` on the first block of commercial-low land (in the book's order) whose free land
-// takes it: the plot the book gives its recipe rectangle there, through the allocator's slot and
-// placement, as a queued spawn would stand it. The building's index.
-pub(super) fn force_shop(core: &mut SimCore, asset: &str) -> usize {
-    force_on(core, asset, LandUse::CommercialLow)
-}
-
-// `force_shop` on `land_use`'s land (round P13g2: the factories on industrial land).
-pub(super) fn force_on(core: &mut SimCore, asset: &str, land_use: LandUse) -> usize {
-    force_in(core, asset, land_use, None)
-}
-
-// `force_on` with the court plot's form `form` (its gates' walk and its run's step) tried alone
-// in place of its ladder, when given (round P13t): the first block whose land holds that form.
-fn force_in(
-    core: &mut SimCore,
-    asset: &str,
-    land_use: LandUse,
-    form: Option<(crate::simulation::parcels::plot::Walk, u8)>,
-) -> usize {
-    core.adopt_book_and_seal_take();
-    let need = (core.allocator.registry.get(asset))
-        .and_then(|entry| Some(entry.plots.as_ref()?.as_ref().ok()?.need()))
-        .expect("an asset a recipe serves");
-    let blocks: Vec<u64> = core.parcels.painted_blocks().map(|(key, _)| key).collect();
-    for block in blocks {
-        let book = &core.parcels;
-        let Some(plot) = book
-            .plot_for(
-                block,
-                &PlotRequest::for_rect(need.width, need.depth, block),
-                land_use,
-            )
-            .and_then(|plot| book.plot_to_build(block, &plot, land_use))
-        else {
-            continue;
-        };
-        let road_block = book.block(block).unwrap().clone();
-        let resolved = match form {
-            None => core.allocator.resolve_parcel_slot(
-                asset,
-                &plot,
-                &road_block,
-                core.config.zone_cell_m,
-                &core.zone_profiles,
-                &core.region_graph,
-                &core.transit_network.roadbed,
-                &core.heightmap,
-                core.demand.runtime_catalog(),
-            ),
-            Some(form) => core.allocator.resolve_parcel_slot_in_form(
-                asset,
-                &plot,
-                &road_block,
-                core.config.zone_cell_m,
-                &core.zone_profiles,
-                &core.region_graph,
-                &core.transit_network.roadbed,
-                &core.heightmap,
-                core.demand.runtime_catalog(),
-                form,
-            ),
-        };
-        let Ok(slot) = resolved else {
-            continue;
-        };
-        let index = core.allocator.place_on_parcel(
-            &mut core.parcels,
-            slot,
-            core.demand.runtime_catalog(),
-            core.demand.runtime_tuning(),
-        );
-        core.adopt_book_and_seal_take();
-        return index;
-    }
-    panic!("{asset}: no land of {land_use:?} takes it");
 }
 
 // What one run gives: the hour hashes, the shops on generated plots at the end (asset, places,
@@ -162,11 +76,11 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
     // P13g2)
     match joined {
         None => {
-            super::generated_industry_cases::with_food_factory(&mut town.core);
+            crate::nodes::sim::core::scenario::generated_industry_fixtures::with_food_factory(&mut town.core);
         }
         Some(step) => {
             let form = Some((Walk::Joined, step));
-            let food = super::generated_industry_cases::FACTORIES[1];
+            let food = crate::nodes::sim::core::scenario::generated_industry_fixtures::FACTORIES[1];
             force_in(&mut town.core, food, LandUse::IndustrialLow, form);
             for asset in [SHOPS[3], SHOPS[2]] {
                 force_in(&mut town.core, asset, LandUse::CommercialLow, form);
@@ -237,7 +151,7 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
     // pose, site, entrance and way again, to the bit
     // round P13d's border on every generated plot, the shops' among the houses', before the
     // reload and after it, which lays every border again in another order (round P13k)
-    super::border_cases::check_borders(core, "the shops' town");
+    crate::nodes::sim::core::scenario::border_fixtures::check_borders(core, "the shops' town");
     let before = plot_products(core, &indices);
     let registry = &core.allocator.registry;
     let entries: Vec<_> = (registry.qualified_ids())
@@ -256,7 +170,7 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
     core.publish_parking_sites();
     assert_eq!(generated(core)[1], indices, "the reload");
     assert_eq!(plot_products(core, &indices), before, "the reload");
-    super::border_cases::check_borders(core, "the shops' town reloaded");
+    crate::nodes::sim::core::scenario::border_fixtures::check_borders(core, "the shops' town reloaded");
     let mut shops = Vec::new();
     for index in indices {
         let asset = core.allocator.buildings[index].asset_id.clone();
@@ -297,7 +211,7 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
 #[test]
 fn the_painted_towns_docked_shops_keep_their_gates_out_of_junction_mouths() {
     let town = GrowthScenario::starter_town();
-    let tally = crate::simulation::buildings::allocator::junction_tally(&town.core);
+    let tally = crate::simulation::buildings::allocator::placement::parcel_slot::shop_fixtures::junction_tally(&town.core);
     eprintln!("P13E2 junction (asset, poses, refused at the junction, placed): town {tally:?}");
     assert!(tally.iter().all(|&(_, poses, _, _)| poses > 0));
 }
@@ -359,16 +273,16 @@ fn the_border_closes_its_corners_at_a_short_back_edge() {
     town.core.replace_asset_registry(entries);
     let core = &mut town.core;
     let form = Some((Walk::Joined, 0));
-    let food = super::generated_industry_cases::FACTORIES[1];
+    let food = crate::nodes::sim::core::scenario::generated_industry_fixtures::FACTORIES[1];
     force_in(core, food, LandUse::IndustrialLow, form);
     for asset in [SHOPS[3], SHOPS[2]] {
         force_in(core, asset, LandUse::CommercialLow, form);
     }
     core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
-    super::border_cases::check_borders(core, "one gate");
-    super::border_cases::reload(core);
-    super::border_cases::check_borders(core, "one gate, reloaded");
+    crate::nodes::sim::core::scenario::border_fixtures::check_borders(core, "one gate");
+    crate::nodes::sim::core::scenario::border_fixtures::reload(core);
+    crate::nodes::sim::core::scenario::border_fixtures::check_borders(core, "one gate, reloaded");
 }
 
 /// Round P13t, bars P13t-3 and P13t-4 in the running game: the grocery, the pharmacy and the food
@@ -399,7 +313,7 @@ fn a_painted_town_supplies_its_shops_and_factory_through_one_gate() {
         );
     }
     assert!(one.parked > 0, "cars park on the shops' generated places");
-    let (grocery, food) = (SHOPS[3], super::generated_industry_cases::FACTORIES[1]);
+    let (grocery, food) = (SHOPS[3], crate::nodes::sim::core::scenario::generated_industry_fixtures::FACTORIES[1]);
     assert!(
         one.factories.iter().any(|(a, byte)| a == food && *byte == joined),
         "the food factory through one gate: {:?}",

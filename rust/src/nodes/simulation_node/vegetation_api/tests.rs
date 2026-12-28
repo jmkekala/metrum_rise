@@ -3,72 +3,13 @@
 //! Deterministic edit, persistence, patch ownership and bounded-cost regressions.
 
 use super::*;
-use crate::nodes::sim::core::RoadCommitRequest;
 use crate::simulation::buildings::allocator::yard::YardEvent;
 use super::placement::plan_add;
 use crate::simulation::vegetation::edits::{CanopyKind, canopy_model};
 use crate::simulation::vegetation::site::CanopyMix;
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
 use std::collections::HashSet;
-use std::time::Instant;
-
-pub(super) fn core() -> SimCore {
-    super::super::tests::vegetation_test_core(VegetationConfig::default())
-}
-
-// Only a graph edge and its compiled surface: no zoning, lane rebuild or spawning.
-pub(super) fn vegetation_test_path(core: &mut SimCore, from: Vector2, to: Vector2, lanes: u8) {
-    use crate::simulation::network::graph::Edge;
-    use crate::simulation::network::types::{EdgeClass, NodeType, TransitType};
-    let y = core.heightmap.sample_height_world(0.0, 0.0);
-    let points = [Vector3::new(from.x, y, from.y), Vector3::new(to.x, y, to.y)];
-    let start = core.region_graph.add_node(points[0], NodeType::Junction);
-    let end = core.region_graph.add_node(points[1], NodeType::Junction);
-    let edge = core.region_graph.add_edge(Edge {
-        start_node: start,
-        end_node: end,
-        primary_type: if lanes == 0 {
-            TransitType::Foot
-        } else {
-            TransitType::Road
-        },
-        allowed_types: crate::simulation::network::types::TransitFlags::FOOT,
-        class: EdgeClass::Standard,
-        width: if lanes == 0 {
-            2.0
-        } else {
-            f32::from(lanes * 2) * crate::config::LANE_WIDTH
-        },
-        fwd_lanes: lanes,
-        bkw_lanes: lanes,
-        physical_length: points[0].distance_to(points[1]),
-        physical_geometry: points.to_vec(),
-        geometry: points.to_vec(),
-        ..Default::default()
-    });
-    core.region_graph.rebuild_all_indices();
-    core.transit_network.roadbed.mark_edge_dirty(edge);
-}
-
-pub(super) fn commit_vegetation_test_road(core: &mut SimCore, points: [Vector3; 2]) {
-    core.precompute_road_mesh_data();
-    let outcome = core.commit_road(
-        RoadCommitRequest {
-            points: points.to_vec(),
-            fwd_lanes: 1,
-            bkw_lanes: 1,
-            snap_to_existing_roads: true,
-            profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
-            median: None,
-            parking: crate::simulation::network::graph::RoadParking::NONE,
-            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
-            preview: None,
-        },
-        Instant::now(),
-        Default::default(),
-    );
-    assert!(outcome.committed, "{}", outcome.rejection);
-}
+use super::fixtures::{commit_vegetation_test_road, core, square_yard, vegetation_test_path};
 
 fn assert_terrain_query_index_fresh(core: &SimCore, stage: &str) {
     let mut fresh = crate::simulation::terrain::graded::TerrainQueryIndex::default();
@@ -390,7 +331,7 @@ fn vegetation_point_and_brush_respect_visible_generated_stems() {
 
 #[test]
 fn vegetation_point_plan_matches_stored_plant() {
-    let mut core = super::super::tests::vegetation_test_core(VegetationConfig {
+    let mut core = crate::nodes::simulation_node::fixtures::vegetation_test_core(VegetationConfig {
         enabled: false,
         ..Default::default()
     });
@@ -410,7 +351,7 @@ fn vegetation_point_plan_matches_stored_plant() {
 fn vegetation_held_pick_is_pure_across_positions_and_size_steps() {
     use brush::DEFAULT_SCALE;
 
-    let mut core = super::super::tests::vegetation_test_core(VegetationConfig {
+    let mut core = crate::nodes::simulation_node::fixtures::vegetation_test_core(VegetationConfig {
         enabled: false,
         ..Default::default()
     });
@@ -471,7 +412,7 @@ fn held_canopy_model(plant: &Plant) -> Option<(CanopyKind, f64)> {
 
 #[test]
 fn vegetation_held_pick_canopy_bands_cover_every_preset_variant() {
-    let mut core = super::super::tests::vegetation_test_core(VegetationConfig {
+    let mut core = crate::nodes::simulation_node::fixtures::vegetation_test_core(VegetationConfig {
         enabled: false,
         ..Default::default()
     });
@@ -550,7 +491,7 @@ fn vegetation_held_pick_canopy_bands_cover_every_preset_variant() {
 
 #[test]
 fn vegetation_held_pick_plan_matches_storage_and_uses_size_for_occupancy() {
-    let mut core = super::super::tests::vegetation_test_core(VegetationConfig {
+    let mut core = crate::nodes::simulation_node::fixtures::vegetation_test_core(VegetationConfig {
         enabled: false,
         ..Default::default()
     });
@@ -577,7 +518,7 @@ fn vegetation_held_pick_plan_matches_storage_and_uses_size_for_occupancy() {
 
 #[test]
 fn vegetation_point_plan_reports_each_refusal_without_planting() {
-    let mut core = super::super::tests::vegetation_test_core(VegetationConfig {
+    let mut core = crate::nodes::simulation_node::fixtures::vegetation_test_core(VegetationConfig {
         enabled: false,
         ..Default::default()
     });
@@ -1910,30 +1851,6 @@ fn hedge_modules(core: &SimCore) -> Vec<Plant> {
         .collect()
 }
 
-// A yard event lining the square lot from `min` to `max` on all four sides.
-pub(super) fn square_yard(key: (u64, u32), min: Vector2, max: Vector2) -> YardEvent {
-    use crate::simulation::buildings::allocator::yard::YardHedgeRowWorld;
-    let corners = [
-        min,
-        Vector2::new(max.x, min.y),
-        max,
-        Vector2::new(min.x, max.y),
-    ];
-    YardEvent::Placed {
-        key,
-        hedge: Some(crate::assets::asset::YardHedgeKind::Clipped),
-        rows: (0..4)
-            .map(|i| YardHedgeRowWorld {
-                from: corners[i],
-                to: corners[(i + 1) % 4],
-                join_from: true,
-                join_to: true,
-            })
-            .collect(),
-        planting: Vec::new(),
-    }
-}
-
 #[test]
 fn a_yard_hedge_shares_its_neighbours_line_and_leaves_with_its_building_unless_edited() {
     use crate::simulation::buildings::allocator::yard::YardEvent as Event;
@@ -2273,7 +2190,7 @@ fn alder_and_rowan_leave_every_other_seeded_tree_as_it_was() {
 #[test]
 fn surveyed_land_cover_puts_forest_where_the_map_has_it() {
     use crate::simulation::biome::{Biome, BiomeMap, LandCover};
-    let mut core = super::super::tests::vegetation_test_core(Default::default());
+    let mut core = crate::nodes::simulation_node::fixtures::vegetation_test_core(Default::default());
     // Canopy records of one 510 m patch away from the world edge, six floats each.
     let canopy = |core: &SimCore| {
         let cell_m = core.vegetation.canopy_cell_m;
@@ -2337,7 +2254,7 @@ fn a_forest_closes_its_edge_toward_a_road() {
 #[test]
 fn surveyed_forest_grows_a_lower_storey_and_undergrowth() {
     use crate::simulation::biome::{Biome, BiomeMap, LandCover};
-    let mut core = super::super::tests::vegetation_test_core(Default::default());
+    let mut core = crate::nodes::simulation_node::fixtures::vegetation_test_core(Default::default());
     // Unjittered model heights of every tree candidate, by layer.
     let trees = |core: &SimCore, layer: VegetationLayer| {
         let (cell_m, salt) = grid(core, layer);
@@ -2386,7 +2303,7 @@ fn surveyed_forest_grows_a_lower_storey_and_undergrowth() {
 #[test]
 fn a_patch_biome_texture_matches_sample_grid_on_the_land_cover_texels() {
     use crate::simulation::biome::{BIOME_COUNT, BiomeMap, BiomeSample, Biome};
-    let mut core = super::super::tests::vegetation_test_core(Default::default());
+    let mut core = crate::nodes::simulation_node::fixtures::vegetation_test_core(Default::default());
     let mut map = BiomeMap::from_world_config(&core.config);
     let (w, h) = map.grid_dimensions();
     // Stripes of every class a few samples wide, so texels straddle class edges.
@@ -2427,7 +2344,7 @@ fn a_patch_biome_texture_matches_sample_grid_on_the_land_cover_texels() {
 #[test]
 fn a_beach_clears_the_water_plants_beside_it_only() {
     use crate::simulation::biome::{Biome, BiomeMap};
-    let core = super::super::tests::vegetation_test_core(Default::default());
+    let core = crate::nodes::simulation_node::fixtures::vegetation_test_core(Default::default());
     let mut map = BiomeMap::from_world_config(&core.config);
     let bounds = Vector4::new(-64.0, -64.0, 128.0, 128.0);
     let full = || (vec![200u8; 256], vec![90u8; 256]);
@@ -2461,7 +2378,7 @@ fn a_beach_clears_the_water_plants_beside_it_only() {
 fn the_cpu_biome_grid_gives_the_rules_classes_on_the_textures_texels() {
     use crate::simulation::biome::derive::resolve_biome_map;
     use crate::simulation::biome::{AuthoredBiomes, Biome, BiomeSample, LandCover};
-    let mut core = super::super::tests::vegetation_test_core(Default::default());
+    let mut core = crate::nodes::simulation_node::fixtures::vegetation_test_core(Default::default());
     core.authored_biomes = AuthoredBiomes::from_world_config(&core.config);
     core.resolve_biome_map_internal();
     let rules = resolve_biome_map(
@@ -2701,7 +2618,7 @@ fn floor_base_range_stays_on_the_map() {
 #[test]
 fn vegetation_rocks_per_area_do_not_follow_the_density_dial() {
     let rocks = |stems_per_ha: f32| {
-        let core = super::super::tests::vegetation_test_core(VegetationConfig {
+        let core = crate::nodes::simulation_node::fixtures::vegetation_test_core(VegetationConfig {
             canopy_stems_per_ha: stems_per_ha,
             ..VegetationConfig::default()
         });

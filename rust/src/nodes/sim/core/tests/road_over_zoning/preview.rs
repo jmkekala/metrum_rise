@@ -14,19 +14,7 @@ use crate::nodes::sim::core::{
 };
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::road_types::RoadAttributes;
-
-// The road tool's context as the simulation publishes it: the view, and the land it takes
-// (the site query index prepared, as frames leave it before the land refreshes its sites).
-pub(in crate::nodes::sim::core::tests) fn tool_context(core: &mut SimCore) -> RoadPreviewContext {
-    core.precompute_road_mesh_data();
-    core.refresh_road_terrain_inputs();
-    core.allocator
-        .prepare_building_site_query_index(core.config.zone_cell_m);
-    let view = road_tool_snapshot_from_core(core).expect("current roadbed");
-    let mut context = RoadPreviewContext::capture(view);
-    context.land = core.current_road_tool_land();
-    context
-}
+use super::preview_fixtures::tool_context;
 
 // A 1 + 1 stroke as the road tool asks for it.
 fn request(context: &RoadPreviewContext, points: &[Vector3]) -> RoadPreviewRequest {
@@ -107,7 +95,7 @@ fn assert_takes_equal(
 // and a mine's extraction area, and the commit then refuses it too.
 #[test]
 fn the_preview_refuses_plotted_land_as_the_commit_does() {
-    let (mut core, farm, _) = crate::nodes::sim::core::tests::fields::farm_fixture_with(|core| {
+    let (mut core, farm, _) = crate::nodes::sim::core::tests::fields_fixtures::farm_fixture_with(|core| {
         // The land as the simulation published it before the farm was placed.
         core.allocator
             .prepare_building_site_query_index(core.config.zone_cell_m);
@@ -172,8 +160,8 @@ fn the_preview_refuses_plotted_land_as_the_commit_does() {
 #[test]
 #[ignore = "writes the Godot road demolition test's fixture"]
 fn record_road_demolition_fixture() {
-    use crate::nodes::sim::core::tests::parking::register_lot;
-    use crate::simulation::buildings::allocator::parcel_slot_tests::{
+    use crate::nodes::sim::core::tests::parking_fixtures::register_lot;
+    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{
         HOUSE, painted_town, place_at,
     };
     let path = std::env::var("METRUM_ROAD_DEMOLITION_FIXTURE")

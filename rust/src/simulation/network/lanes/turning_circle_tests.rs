@@ -12,7 +12,7 @@ use super::super::turning_circles::{
     DIAMETER_RANGE_M, diameter_range_m, fillet_radius_m, path_radius_m,
 };
 use super::super::types::NodeType;
-use super::trajectory_tests::measure_connectors;
+use super::trajectory_fixtures::measure_connectors;
 use super::vehicle_junctions::{
     CirclePath, TurnKind, VehicleTurn, connector_turn, vehicle_lane_end, vehicle_mouth_frame,
 };

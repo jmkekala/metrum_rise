@@ -446,7 +446,7 @@ mod tests {
         use crate::simulation::biome::{Biome, BiomeMap, bedrock::rebuild_all};
         use std::sync::Arc;
 
-        let mut core = super::super::tests::core();
+        let mut core = crate::nodes::simulation_node::vegetation_api::fixtures::core();
         core.biome_map = Arc::new(BiomeMap::from_world_config(&core.config));
         prepare_sites(&mut core);
         let fresh = |core: &SimCore| {
@@ -513,7 +513,7 @@ mod tests {
             core.save_game_settled(path.to_str().unwrap(), None)
                 .unwrap();
         };
-        let mut core = super::super::tests::core();
+        let mut core = crate::nodes::simulation_node::vegetation_api::fixtures::core();
         core.create_blank_world_internal(2560.0, 2560.0, 8.0, 400.0)
             .unwrap();
         core.begin_game_terrain_stroke(
@@ -535,7 +535,7 @@ mod tests {
         let before = build(&core);
         assert!(!before.near.is_empty());
         save(&mut core, "before");
-        super::super::tests::commit_vegetation_test_road(
+        crate::nodes::simulation_node::vegetation_api::fixtures::commit_vegetation_test_road(
             &mut core,
             [
                 Vector3::new(-90.0, 400.0, -18.0),
@@ -552,7 +552,7 @@ mod tests {
 
     #[test]
     fn bedrock_rebuild_is_repeatable() {
-        let mut core = super::super::tests::core();
+        let mut core = crate::nodes::simulation_node::vegetation_api::fixtures::core();
         core.biome_map = std::sync::Arc::new(
             crate::simulation::biome::BiomeMap::from_world_config(&core.config),
         );
@@ -628,7 +628,7 @@ mod tests {
                 raster.set([i, j], None).unwrap();
             }
         }
-        super::super::tests::commit_vegetation_test_road(
+        crate::nodes::simulation_node::vegetation_api::fixtures::commit_vegetation_test_road(
             &mut core,
             [
                 Vector3::new(-80.0, 400.0, 16.0),

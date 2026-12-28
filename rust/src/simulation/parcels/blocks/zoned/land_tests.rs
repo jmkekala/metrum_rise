@@ -2,7 +2,7 @@
 
 //! Round PA44c (`PARCEL-44`): the closed-land test's plain case against the overlay alone.
 
-use super::super::super::book::tests::{fill, grid_city};
+use super::super::super::book::fixtures::{fill, grid_city};
 use super::super::super::frontage::LineValue;
 use super::super::super::land_use::LandUse;
 use super::super::super::types::Point;

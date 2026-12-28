@@ -20,6 +20,7 @@ mod cycling;
 mod joining;
 mod departure;
 mod freight_yards;
+pub(super) mod parking_fixtures;
 pub(super) mod parking;
 mod parking_answers;
 mod parking_candidates;

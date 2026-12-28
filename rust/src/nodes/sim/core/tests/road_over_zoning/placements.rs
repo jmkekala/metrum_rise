@@ -11,7 +11,7 @@
 //! D-extraction-blocks).
 
 use super::*;
-use crate::nodes::sim::core::tests::parking::register_lot;
+use crate::nodes::sim::core::tests::parking_fixtures::register_lot;
 use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
 
 // The three explicit assets: the parking lot (a service building), a farm and a mine (industry

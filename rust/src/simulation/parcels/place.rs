@@ -27,6 +27,8 @@
 //! this yet (`PARCEL-11` rounds 11b and 11c wire it).
 
 #[cfg(test)]
+pub(crate) mod fixtures;
+#[cfg(test)]
 pub(crate) mod tests;
 
 use super::geom::{cross, dot, isqrt, len2, sub};

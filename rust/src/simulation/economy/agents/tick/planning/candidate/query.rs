@@ -1932,7 +1932,7 @@ mod tests {
         }
         for from in 0..points.len() as u32 - 1 {
             let (a, b) = (graph.node(from).pos, graph.node(from + 1).pos);
-            let mut edge = super::super::tests::test_edge(from, from + 1, a.x, b.x);
+            let mut edge = crate::simulation::economy::agents::tick::planning::candidate::fixtures::test_edge(from, from + 1, a.x, b.x);
             edge.geometry = vec![a, b];
             edge.physical_geometry = edge.geometry.clone();
             edge.physical_length = (b - a).length();
@@ -1998,7 +1998,7 @@ mod tests {
             for from in 0..4u32 {
                 let to = (from + 1) % 4;
                 let (a, b) = (graph.node(from).pos, graph.node(to).pos);
-                let mut edge = super::super::tests::test_edge(from, to, a.x, b.x);
+                let mut edge = crate::simulation::economy::agents::tick::planning::candidate::fixtures::test_edge(from, to, a.x, b.x);
                 edge.geometry = vec![a, b];
                 edge.physical_geometry = edge.geometry.clone();
                 edge.physical_length = (b - a).length();
@@ -2086,7 +2086,7 @@ mod tests {
         for (from, to) in [(0, 1), (1, 2), (2, 3), (1, 4), (4, 5), (5, 2)] {
             let a = graph.node(from).pos;
             let b = graph.node(to).pos;
-            let mut edge = super::super::tests::test_edge(from, to, a.x, b.x);
+            let mut edge = crate::simulation::economy::agents::tick::planning::candidate::fixtures::test_edge(from, to, a.x, b.x);
             edge.geometry = vec![a, b];
             edge.physical_geometry = edge.geometry.clone();
             edge.physical_length = (b - a).length();
@@ -2726,7 +2726,7 @@ mod tests {
             );
         }
         for index in 0..edges {
-            graph.add_edge(super::super::tests::test_edge(
+            graph.add_edge(crate::simulation::economy::agents::tick::planning::candidate::fixtures::test_edge(
                 index as u32,
                 index as u32 + 1,
                 index as f32 * 100.0,

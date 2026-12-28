@@ -46,6 +46,8 @@ use crate::simulation::parcels::types::Point;
 use std::sync::Arc;
 
 #[cfg(test)]
+mod curb_fixtures;
+#[cfg(test)]
 mod curb_tests;
 #[cfg(test)]
 mod curve_tests;
@@ -56,11 +58,17 @@ mod face_tests;
 #[cfg(test)]
 mod fill_tests;
 #[cfg(test)]
+mod open_fixtures;
+#[cfg(test)]
 mod open_tests;
 #[cfg(test)]
 mod preview_tests;
 #[cfg(test)]
+mod road_end_fixtures;
+#[cfg(test)]
 mod road_end_tests;
+#[cfg(test)]
+mod fixtures;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

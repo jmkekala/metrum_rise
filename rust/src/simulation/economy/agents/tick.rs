@@ -6,6 +6,8 @@ mod access;
 mod arrivals;
 mod claims;
 #[cfg(test)]
+mod contract_fixtures;
+#[cfg(test)]
 mod contract;
 mod frontage;
 #[cfg(test)]

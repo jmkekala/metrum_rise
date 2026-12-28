@@ -9,8 +9,8 @@
 //! tick from a save made in the middle of the walk, and is never stuck when the asset is
 //! reloaded under it.
 
-use super::hillside_kinds::{hillside_street, place_kind, register_kinds};
-use super::setback_ramps::{
+use super::hillside_kinds_fixtures::{hillside_street, place_kind, register_kinds};
+use super::setback_ramps_fixtures::{
     polygon_distance, register_explicit_setback_kinds, register_setback_kinds,
 };
 use super::*;

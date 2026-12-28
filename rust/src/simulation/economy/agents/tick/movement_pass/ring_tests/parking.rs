@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::simulation::buildings::allocator::BuildingEntrance;
-use crate::simulation::economy::agents::tests::parking::{fixture, prepare_requested_routes};
+use crate::simulation::economy::agents::tests::parking_fixtures::{fixture, prepare_requested_routes};
 use crate::simulation::economy::agents::{TRANSIT_ACCESS_INGRESS, TRANSIT_IN_BUILDING};
 use crate::simulation::parking::{Bay, ParkingSystem, ParkingTrip, ParkingTripPhase, PlaceSource};
 use godot::prelude::Vector2;

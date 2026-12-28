@@ -56,7 +56,7 @@ impl AgentSystem {
         let live_lane_agent_count = self.fill_lane_buckets(lane_count, n, false);
         #[cfg(test)]
         {
-            super::contract::add(super::contract::Phase::LaneBucketAgents, n);
+            crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::LaneBucketAgents, n);
             self.count_lane_bucket_entries();
             self.lane_bucket_patched = false;
         }
@@ -72,7 +72,7 @@ impl AgentSystem {
         }
         #[cfg(test)]
         {
-            super::contract::add(super::contract::Phase::LaneBucketAgents, n - first);
+            crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::LaneBucketAgents, n - first);
             self.lane_bucket_patched = true;
         }
         self.lane_bucket_snapshot_agent_count = n;
@@ -249,7 +249,7 @@ impl AgentSystem {
             .iter()
             .map(|&lane_id| self.lane_buckets[lane_id].len())
             .sum();
-        super::contract::add(super::contract::Phase::LaneBucketEntries, entries);
+        crate::simulation::economy::agents::tick::contract_fixtures::add(crate::simulation::economy::agents::tick::contract_fixtures::Phase::LaneBucketEntries, entries);
     }
 
     /// Test builds: after an append or swap-remove patch, the snapshot equals a rebuild from

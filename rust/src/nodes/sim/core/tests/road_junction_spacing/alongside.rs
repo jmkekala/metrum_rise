@@ -10,38 +10,15 @@
 //! built case previews and commits with its preview, leaves no node without a road (also after a
 //! save and a load), and undo and a second commit restore the graph and the roadbed bit for bit.
 
-use super::contacts::{city, lay, preview_parked, v};
-use super::lead_ins::drawn_of;
-use super::stubs_and_joins::{edgeless_nodes, node_near};
+use super::contacts_fixtures::{city, lay, preview_parked, v};
+use super::stubs_and_joins_fixtures::node_near;
 use super::*;
 use crate::simulation::network::graph::RoadParking;
-use crate::simulation::network::road_edit::{MIN_CONTACT_ANGLE_DEG, RoadProfile};
-use crate::simulation::network::road_types::RoadAttributes;
+use crate::simulation::network::road_edit::MIN_CONTACT_ANGLE_DEG;
+use super::alongside_fixtures::{build_on, commit_2_lane};
 
 // A 2-lane street along z = 0 from x = -50 to 50.
 const STREET: [[(f32, f32); 2]; 1] = [[(-50.0, 0.0), (50.0, 0.0)]];
-
-fn commit_2_lane(
-    core: &mut SimCore,
-    points: &[Vector3],
-    preview: Option<Arc<RoadPreview>>,
-) -> RoadCommitOutcome {
-    core.commit_road(
-        RoadCommitRequest {
-            parking: RoadParking::NONE,
-            points: points.to_vec(),
-            fwd_lanes: 1,
-            bkw_lanes: 1,
-            snap_to_existing_roads: false,
-            profile: RoadProfile::FollowGround,
-            median: None,
-            attributes: RoadAttributes::DEFAULT,
-            preview,
-        },
-        std::time::Instant::now(),
-        Default::default(),
-    )
-}
 
 // The 2-lane stroke `ends` previewed on the street: refused as `roads_overlap` naming the street,
 // the station where the footprints first overlap along the stroke and the drawn stretch beside it,
@@ -137,55 +114,6 @@ fn build(ends: [Vector2; 2], label: &str) -> (SimCore, Arc<RoadPreview>, Vec<Vec
     build_on(&STREET, ends, label)
 }
 
-// The same on a flat city of the 2-lane `roads` (`ROAD-126`'s cases at the arm limit).
-pub(super) fn build_on(
-    roads: &[[(f32, f32); 2]],
-    ends: [Vector2; 2],
-    label: &str,
-) -> (SimCore, Arc<RoadPreview>, Vec<Vector3>) {
-    let mut core = city(roads, 1);
-    let points = lay(&core, &ends);
-    let drawn = drawn_of(&mut core, &points);
-    let state_before = (graph_hash(&core), roadbed_digest(&core));
-    let chunks = context(&mut core).view.road_mesh_chunks.clone();
-    let (preview, _) = preview_parked(&mut core, &points, (1, 1), false, RoadParking::NONE);
-    assert!(
-        preview.validation.is_valid,
-        "{label}: {}",
-        preview.validation.invalid_reason
-    );
-    let pieces = preview.pieces.as_ref().expect("a valid stroke compiles");
-    let outcome = commit_2_lane(&mut core, &points, Some(Arc::clone(&preview)));
-    assert!(outcome.committed, "{label}: {}", outcome.rejection);
-    assert_preview_composes_committed(&core, &chunks, pieces, label);
-    assert!(
-        core.transit_network.roadbed.failed_nodes().is_empty(),
-        "{label}"
-    );
-    assert_eq!(edgeless_nodes(&core), 0, "{label}");
-    let state_after = (graph_hash(&core), roadbed_digest(&core));
-    let loaded = saved_and_loaded(&mut core, label);
-    assert_eq!(edgeless_nodes(&loaded), 0, "{label}: loaded");
-    assert!(core.undo_action_internal(), "{label}");
-    core.precompute_road_mesh_data();
-    assert_eq!(
-        (graph_hash(&core), roadbed_digest(&core)),
-        state_before,
-        "{label}: undo"
-    );
-    assert!(
-        commit_2_lane(&mut core, &points, None).committed,
-        "{label}: redo"
-    );
-    core.precompute_road_mesh_data();
-    assert_eq!(
-        (graph_hash(&core), roadbed_digest(&core)),
-        state_after,
-        "{label}: redo"
-    );
-    (core, preview, drawn)
-}
-
 // The same crossing at the arm limit (20 degrees): it crosses, a crossroads at the middle.
 #[test]
 fn a_crossing_at_the_arm_limit_crosses() {
@@ -227,7 +155,7 @@ fn an_end_just_past_an_oblique_crossing_ends_at_the_crossing() {
             lead_in.target.distance_to(crossing_point) < 1.0e-3,
             "{label}: {lead_in:?}"
         );
-        super::lead_ins::assert_drawn_kept(&drawn, built, preview.validation.lead_ins, &label);
+        crate::nodes::sim::core::tests::road_junction_spacing::lead_ins_fixtures::assert_drawn_kept(&drawn, built, preview.validation.lead_ins, &label);
         let graph = &core.region_graph;
         let t = node_near(&core, crossing);
         assert_eq!(

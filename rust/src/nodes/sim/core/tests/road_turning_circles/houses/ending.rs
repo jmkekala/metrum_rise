@@ -8,13 +8,13 @@
 
 use super::*;
 use crate::nodes::sim::core::RoadPreviewRequest;
-use crate::nodes::sim::core::scenario::save_cases::{agent_states, differing_tables};
+use crate::nodes::sim::core::scenario::save_fixtures::{agent_states, differing_tables};
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::nodes::sim::core::street_scene::move_in;
-use crate::nodes::sim::core::tests::road_crosswalks::products;
-use crate::nodes::sim::core::tests::road_over_zoning::parcel_land_state;
-use crate::nodes::sim::core::tests::road_over_zoning::preview::tool_context;
-use crate::nodes::sim::core::tests::road_roundabouts::graph_state;
+use crate::nodes::sim::core::tests::road_crosswalks_fixtures::products;
+use crate::nodes::sim::core::tests::road_over_zoning_fixtures::parcel_land_state;
+use crate::nodes::sim::core::tests::road_over_zoning::preview_fixtures::tool_context;
+use crate::nodes::sim::core::tests::road_roundabouts_fixtures::graph_state;
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::network::roundabouts::RoundaboutRequest;
 

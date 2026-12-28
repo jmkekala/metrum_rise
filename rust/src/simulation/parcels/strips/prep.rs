@@ -756,7 +756,7 @@ mod tests {
         let mut c = vec![0];
         prep.boundaries(0, 0, sd.len, &mut c);
         c.push(sd.len);
-        super::super::rows::tests::tidy_for_tests(&prep, &mut c);
+        crate::simulation::parcels::strips::rows::fixtures::tidy_for_tests(&prep, &mut c);
         assert!(c.iter().all(|&s| s <= sd.arc[1] || s >= sd.arc[6]), "{c:?}");
         // a step of 3 m in a street line (two turns that cancel) is no bend
         let step = block(

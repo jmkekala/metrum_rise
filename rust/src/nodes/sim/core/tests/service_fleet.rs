@@ -7,43 +7,10 @@ use std::collections::{HashMap, HashSet};
 use godot::prelude::{Vector2, Vector3};
 
 use super::super::service_fleet::{Doing, Duty};
-use super::super::street_scene::{add_street, blank_world_of, place_explicit, plane};
-use super::SimCore;
+use super::super::street_scene::place_explicit;
 use crate::nodes::sim::render::lane_pose::sample_lane_pose;
 use crate::simulation::economy::agents::{BodySource, RoadBody};
-
-pub(super) const DEPOT: &str = "upkeep:building.government.katuvarikko";
-pub(super) const STATION: &str = "upkeep:building.government.jateasema";
-
-// Six streets in two blocks, with the depot and the waste station on the outer ones.
-pub(super) fn town() -> SimCore {
-    let mut core = blank_world_of(1024.0, |core| plane(core, Vector2::ZERO));
-    let mods = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/bootstrap/mods");
-    super::strand_dump::use_packs(&mut core, mods);
-    let at = Vector2::new;
-    for street in [
-        [at(-240.0, -120.0), at(240.0, -120.0)],
-        [at(-240.0, 120.0), at(240.0, 120.0)],
-        [at(-200.0, -160.0), at(-200.0, 160.0)],
-        [at(0.0, -160.0), at(0.0, 160.0)],
-        [at(200.0, -160.0), at(200.0, 160.0)],
-    ] {
-        add_street(&mut core, &street).unwrap();
-    }
-    core.precompute_road_mesh_data();
-    core
-}
-
-pub(super) fn put(core: &mut SimCore, asset: &str, z: f32) -> usize {
-    let mut why = String::new();
-    for k in 0..12 {
-        match place_explicit(core, asset, Vector2::new(-150.0 + 25.0 * k as f32, z)) {
-            Ok(i) => return i,
-            Err(refused) => why = refused,
-        }
-    }
-    panic!("no room for {asset}: {why}")
-}
+use super::service_fleet_fixtures::{DEPOT, STATION, put, town};
 
 // Along a street with junctions the preview refuses exactly what the click refuses.
 #[test]
@@ -208,7 +175,7 @@ fn the_fleet_in_a_saved_city() {
     let save = std::env::var("METRUM_SERVICE_SAVE").expect("save");
     let mods = std::env::var("METRUM_SERVICE_MODS").expect("mods");
     crate::debug::work::set_city_checks(false);
-    let mut core = super::strand_dump::load(&save, &mods);
+    let mut core = crate::nodes::sim::core::tests::strand_dump_fixtures::load(&save, &mods);
     core.prepare_site_queries();
     let mut slow = 0.0_f64;
     for i in 0..core.allocator.buildings.len() {

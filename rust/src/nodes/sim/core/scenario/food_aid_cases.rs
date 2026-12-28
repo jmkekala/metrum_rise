@@ -4,17 +4,17 @@
 //! money, a treasury that runs dry, a family that can never come, what a shopper on its way meets,
 //! a save on the way, and the town of 2,000 made for the service.
 
-use super::balance_cases::assert_growth_continues_after_reload_into;
-use super::cemetery_cases::{CHURCHYARD, churchyard, with_yards};
+use super::balance_fixtures::assert_growth_continues_after_reload_into;
+use super::cemetery_fixtures::{CHURCHYARD, churchyard, with_yards};
 use super::*;
-use crate::assets::asset::grave_row::tests::row_toml;
+use crate::assets::asset::grave_row::fixtures::row_toml;
 use crate::nodes::sim::core::PopulatedCity;
 use crate::nodes::sim::core::schedule::SimEvent;
 use crate::nodes::sim::core::trips::TripEvent;
 use crate::nodes::sim::core::day_record::{
     day_fingerprint, food_aid_counts, semantic_fingerprint, watch_food_aid,
 };
-use crate::nodes::sim::core::populated_city::envelope::{MoneyCheck, reference_violations};
+use crate::nodes::sim::core::populated_city::envelope_fixtures::{MoneyCheck, reference_violations};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
 use crate::simulation::core::time::MINUTES_PER_DAY;
@@ -31,6 +31,7 @@ use crate::simulation::economy::households::{
 };
 use std::collections::{BTreeMap, HashMap};
 
+mod drawing_fixtures;
 mod drawing;
 mod street;
 

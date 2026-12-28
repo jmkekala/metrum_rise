@@ -6,7 +6,8 @@
 //! segmentation's run at that end; an end on the ground gets neither; the chips place clear of
 //! each other and of the handles by round V's rule.
 
-use super::{click, move_to, session, view};
+use super::{click, move_to, session};
+use crate::nodes::sim::road_tool::tool_fixtures::view;
 use crate::nodes::sim::road_tool::frame::GizmoLineClass;
 use crate::nodes::sim::road_tool::height::ground_marks::{
     GROUND_RING_RADIUS_M, GroundMark, push_height_labels,

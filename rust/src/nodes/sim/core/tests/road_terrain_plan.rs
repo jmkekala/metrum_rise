@@ -8,6 +8,9 @@ use crate::nodes::sim::core::road_preview::road_tool_snapshot_from_core;
 use crate::nodes::sim::core::RoadEditPlan;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use godot::prelude::Vector2;
+use super::road_terrain_plan_fixtures::{
+    KUOPIO_REFERENCE_SAVE, commit_ready, commit_ready_with_lanes, prepare_with_lanes,
+};
 
 #[test]
 fn cold_road_commit_completes_terrain_plan_before_mutation() {
@@ -37,65 +40,6 @@ fn cold_road_commit_completes_terrain_plan_before_mutation() {
     assert_eq!(core.region_graph.edge_count(), edges_before + 1);
     assert!(!core.last_road_edit_metrics.preview_plan_reused);
     assert!(!core.transit_network.road_edit_is_staged());
-}
-
-fn prepare_with_lanes(
-    core: &mut SimCore,
-    points: Vec<Vector3>,
-    fwd_lanes: i32,
-    bkw_lanes: i32,
-) -> RoadEditPlan {
-    core.precompute_road_mesh_data();
-    core.allocator
-        .prepare_building_site_query_index(core.config.zone_cell_m);
-    let surface_generation = core.road_tool_surface_generation;
-    RoadEditPlan::compile(
-        core,
-        RoadPreviewRequest {
-            surface_generation,
-            points,
-            fwd_lanes,
-            bkw_lanes,
-            snap_to_existing_roads: true,
-            profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
-            median: None,
-            parking: crate::simulation::network::graph::RoadParking::NONE,
-            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
-        },
-    )
-}
-
-pub(super) fn commit_ready(core: &mut SimCore, points: Vec<Vector3>) -> RoadEditPlan {
-    commit_ready_with_lanes(core, points, 1, 1)
-}
-
-pub(super) fn commit_ready_with_lanes(
-    core: &mut SimCore,
-    points: Vec<Vector3>,
-    fwd_lanes: i32,
-    bkw_lanes: i32,
-) -> RoadEditPlan {
-    let plan = prepare_with_lanes(core, points.clone(), fwd_lanes, bkw_lanes);
-    assert_eq!(plan.status(core), "ready", "{:?}", plan.validation());
-    core.transit_network.begin_road_edit();
-    core.transit_network.bulk_load = true;
-    let added = core.add_road_internal_with_snap_and_validation(
-        points,
-        fwd_lanes,
-        bkw_lanes,
-        true,
-        Some(&plan),
-    );
-    assert!(added.committed, "{}", core.last_road_timing);
-    assert!(added.finalized_geometry.is_some());
-    core.transit_network.bulk_load = false;
-    assert!(
-        core.validate_staged_road_render(),
-        "{}",
-        core.last_road_timing
-    );
-    assert!(!core.transit_network.road_edit_is_staged());
-    plan
 }
 
 #[test]
@@ -512,10 +456,6 @@ fn structural_road_plans_adopt_with_and_without_terrain_cutouts() {
     }
 }
 
-pub(super) const KUOPIO_REFERENCE_SAVE: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../benchmarks/fixtures/kuopio-terrain/kuopio-terrain-map.sqlite"
-);
 // The shipped Kuopio, the recorded strokes' source world.
 const KUOPIO_SOURCE_WORLD: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -658,7 +598,7 @@ fn kuopio_graded_census() {
         crate::simulation::terrain::graded::Level::Gl0,
         crate::simulation::terrain::graded::Level::Gl1,
     ] {
-        let census = crate::simulation::terrain::graded::tests::graded_census(
+        let census = crate::simulation::terrain::graded::fixtures::graded_census(
             &core.heightmap,
             &core.transit_network.roadbed,
             &core.allocator,
@@ -688,12 +628,12 @@ fn edge_census_of_saves() {
         }
     }
     // The grid alignment's default world with its roads, built, not loaded.
-    let mut core = super::grid_alignment::default_world_with_roads();
+    let mut core = crate::nodes::sim::core::tests::grid_alignment_fixtures::default_world_with_roads();
     if !core.allocator.building_site_query_index_ready() {
         core.allocator
             .prepare_building_site_query_index(core.config.zone_cell_m);
     }
-    crate::simulation::terrain::graded::edge_census::edge_census(
+    crate::simulation::terrain::graded::edge_census_fixtures::edge_census(
         "default_world",
         &core.heightmap,
         &core.transit_network.roadbed,
@@ -715,7 +655,7 @@ fn edge_census_of_saves() {
         core.precompute_road_mesh_data();
         core.allocator
             .prepare_building_site_query_index(core.config.zone_cell_m);
-        crate::simulation::terrain::graded::edge_census::edge_census(
+        crate::simulation::terrain::graded::edge_census_fixtures::edge_census(
             &label,
             &core.heightmap,
             &core.transit_network.roadbed,
@@ -805,7 +745,7 @@ fn graded_slot_rows_census() {
                             .chain(payload.extras.iter().flatten())
                             .map(|value| value.to_bits());
                         let digest = &mut digest;
-                        crate::simulation::terrain::graded::tests::payload_digest([payload])
+                        crate::simulation::terrain::graded::fixtures::payload_digest([payload])
                             .hash(digest);
                         words.for_each(|word| word.hash(digest));
                         (&payload.square_extras, payload.behind).hash(digest);
@@ -1034,7 +974,7 @@ fn kuopio_t2_edge_steps() {
 // lanes equal one point at a time on every road tile.
 #[test]
 fn kuopio_pruned_bake_equals_every_seam() {
-    use crate::simulation::terrain::graded::tests::assert_lanes_equal_scalar_on_road_tiles;
+    use crate::simulation::terrain::graded::fixtures::assert_lanes_equal_scalar_on_road_tiles;
     use crate::simulation::terrain::graded::{Level, TileKey};
     let mut core = test_core();
     core.load_game_internal(KUOPIO_REFERENCE_SAVE).unwrap();
@@ -1043,7 +983,7 @@ fn kuopio_pruned_bake_equals_every_seam() {
         .flat_map(|x| (16..20).map(move |z| TileKey { x, z }))
         .collect();
     let gl0 = [TileKey { x: 1, z: 17 }, TileKey { x: 2, z: 16 }];
-    let (_, second_pass) = crate::simulation::terrain::graded::tests::assert_exact_pruning(
+    let (_, second_pass) = crate::simulation::terrain::graded::fixtures::assert_exact_pruning(
         &core.heightmap,
         &core.transit_network.roadbed,
         &core.allocator,
@@ -1071,7 +1011,7 @@ fn kuopio_pruned_bake_equals_every_seam() {
 #[test]
 #[ignore = "controlled release timing: cargo test --release --lib benchmark_kuopio_graded_edits -- --ignored --nocapture"]
 fn benchmark_kuopio_graded_edits() {
-    use crate::simulation::terrain::graded::tests::graded_stage;
+    use crate::simulation::terrain::graded::fixtures::graded_stage;
     let stage = |core: &SimCore, before: &RoadbedSystem| {
         graded_stage(
             &core.heightmap,
@@ -1292,7 +1232,7 @@ fn kuopio_drag_tile_costs() {
         let mut context = RoadPreviewContext::capture(
             road_tool_snapshot_from_core(&core).expect("current roadbed"),
         );
-        let drag = super::graded_stage::drag(&mut context, &[points], lanes, true);
+        let drag = crate::nodes::sim::core::tests::graded_stage_fixtures::drag(&mut context, &[points], lanes, true);
         let pieces = drag.preview.pieces.as_ref().expect("the pose's pieces");
         let stage = pieces.graded.stage.as_ref().expect("the pose's tiles");
         let end = ends[1];
@@ -1375,14 +1315,14 @@ fn t65_cut_spike_kuopio() {
 // One recorded stroke as the drags and clicks of `drag_and_click`, then committed again (see
 // `benchmark_kuopio_graded_drags`); the poses' ends at the heights the road tool picks.
 fn graded_drag(core: &mut SimCore, stroke: &serde_json::Value) -> serde_json::Value {
-    use super::graded_stage::drag_and_click;
+    use super::graded_stage_fixtures::drag_and_click;
     let ends =
         ["start_xz", "end_xz"].map(|key| [0, 1].map(|i| stroke[key][i].as_f64().unwrap() as f32));
     let lanes = ["fwd_lanes", "bkw_lanes"].map(|key| stroke[key].as_i64().unwrap() as i32);
     core.precompute_road_mesh_data();
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
-    let count = super::graded_stage::drag_pose_count();
+    let count = crate::nodes::sim::core::tests::graded_stage_fixtures::drag_pose_count();
     let poses: Vec<_> = (1..=count)
         .map(|step| {
             let u = step as f32 / count as f32;
@@ -1402,7 +1342,7 @@ fn graded_drag(core: &mut SimCore, stroke: &serde_json::Value) -> serde_json::Va
 #[test]
 #[ignore = "manual Kuopio graded-wall census"]
 fn kuopio_wall_sites() {
-    use crate::simulation::terrain::graded::tests::{dump_site, wall_sites};
+    use crate::simulation::terrain::graded::fixtures::{dump_site, wall_sites};
     let mut core = test_core();
     core.load_game_internal(KUOPIO_REFERENCE_SAVE).unwrap();
     core.precompute_road_mesh_data();
@@ -1446,7 +1386,7 @@ fn kuopio_conflict_wall_closes_the_step() {
         &mut payloads,
     )
     .unwrap();
-    use crate::simulation::terrain::graded::site_tests::assert_walls_close_the_step;
+    use crate::simulation::terrain::graded::site_fixtures::assert_walls_close_the_step;
     let (walled, highest) = assert_walls_close_the_step(
         &core.heightmap,
         &core.transit_network.roadbed,

@@ -6,8 +6,8 @@
 //! worker threads. A refactor of those readers that must not change behaviour records the
 //! digests before and asserts them after.
 
-use super::parcel_cases::{hour_hash, run_hours};
-use super::save_cases::save;
+use super::parcel_fixtures::{hour_hash, run_hours};
+use super::save_fixtures::save;
 use super::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
 

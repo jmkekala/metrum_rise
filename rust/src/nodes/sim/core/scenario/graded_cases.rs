@@ -5,7 +5,7 @@
 //! populated world. The graded fixtures carry roads only or a few sites; here the sites and
 //! their surfaces are the bootstrap packs' houses, shops and yards, as the game grows them.
 
-use super::census_cases::busy_town;
+use super::census_fixtures::busy_town;
 use crate::simulation::terrain::graded::{
     Level, PatchTilesScratch, bake_tiles, graded_tiles_in_rect,
 };

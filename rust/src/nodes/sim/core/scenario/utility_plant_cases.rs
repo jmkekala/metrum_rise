@@ -4,8 +4,8 @@
 //! small town and releases the workers over its positions, the same for any worker count and
 //! across a save in the middle of the release.
 
-use super::generated_plot_cases::in_pool;
-use super::save_cases::{differing_tables, save};
+use super::generated_plot_fixtures::in_pool;
+use super::save_fixtures::{differing_tables, save};
 use super::*;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
 use crate::simulation::economy::agents::ages::{ELDER_AGE, age_on};

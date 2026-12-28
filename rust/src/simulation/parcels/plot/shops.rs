@@ -33,13 +33,19 @@
 
 mod forecourt;
 #[cfg(test)]
+pub(crate) mod forecourt_fixtures;
+#[cfg(test)]
 pub(crate) mod forecourt_tests;
 mod inputs;
 mod layout;
 mod plot;
 #[cfg(test)]
+pub(super) mod price_fixtures;
+#[cfg(test)]
 pub(super) mod price;
 mod site;
+#[cfg(test)]
+pub(crate) mod fixtures;
 #[cfg(test)]
 pub(crate) mod tests;
 

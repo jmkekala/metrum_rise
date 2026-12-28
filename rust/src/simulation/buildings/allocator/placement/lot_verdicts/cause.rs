@@ -658,7 +658,7 @@ impl BuildingAllocator {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::parcel_slot_tests::painted_town;
+    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::painted_town;
     use super::*;
     use crate::simulation::buildings::allocator::{LandId, LandKind};
 
