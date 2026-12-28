@@ -719,13 +719,14 @@ impl BuildingAllocator {
 }
 
 impl BuildingSiteTerrainSnapshot {
-    /// Returns ordered paving regions from the captured local sites.
+    /// Returns each captured site's authored paving and optional resolved rings in building order.
     #[cfg(test)]
-    pub(crate) fn paving_surfaces(&self) -> Vec<super::model::BuildingSiteSurfaceClient> {
+    pub(crate) fn paving_sites(
+        &self,
+    ) -> impl Iterator<Item = (&[BuildingSiteSurfaceClient], Option<&[OutlineRing]>)> {
         self.sites
             .iter()
-            .flat_map(|site| site.surfaces.iter().cloned())
-            .collect()
+            .map(|site| (site.surfaces.as_slice(), site.outline.as_deref()))
     }
 }
 
