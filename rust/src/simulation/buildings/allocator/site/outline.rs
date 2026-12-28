@@ -2,7 +2,7 @@
 
 //! The rounded outline of a site's paving (`RENDER-108`, `docs/asset_editor.md` "Paving edges"):
 //! the authored surfaces with the corners on bare ground rounded, as rings the ground's shader
-//! can draw. Pure geometry on what the kerb planner takes; nothing in the game reads it yet.
+//! can draw. The same geometry inputs serve the kerb planner.
 //!
 //! **Which corners.** Where two bare runs of the paving's sides (the kerb planner's rules 1 to 3,
 //! [`bare_runs`]; of 0.3 m or more, as it lays them) end at one point on lines that turn by 20 to 150 degrees: the corners the
@@ -11,7 +11,7 @@
 //! earlier surface's. A corner at a wall, a road or other paving has no such pair and stays
 //! sharp, as does one of a surface without a kerb or stone row, whose coarse arc nothing hides.
 //!
-//! **Which radius** ([`allowed_radius`]): 1 m where the runs and the parking places leave room,
+//! **Which radius** ([`allowed_radius`]): 1 m where the runs, walls and outward corners' parking places leave room,
 //! else at most 0.5 m, under 0.3 m none: the ground cannot draw a radius between the two classes
 //! in cuts of 0.7 m.
 //!
@@ -20,15 +20,19 @@
 //! one, so the paving never shows beyond the kerb's outer face. At a right angle one cut, two on
 //! an outward arc of 1 m.
 //!
-//! One site is O(S x (N + W + R) + S^2) for its S polygon sides, the N paving sides, W wall
-//! sides and R road seam segments within reach, plus O(C x P) for its C corners and P parking
-//! places.
+//! Each of the site's S sides collects cuts from N paving sides, W wall sides and R road seam
+//! segments. For I split intervals in total and Q work per road probe, the sweep costs
+//! O(S x (N + W + R) + I x (log I + N + W + Q)). Pairing E bare run ends costs O(E^2);
+//! bounding C joined corners by the walls and P parking places costs O(C x (W + P)).
 
 use super::BuildingSiteSurfaceClient;
 use super::edging::{CORNER_EPS_M, EdgeSite, KERB_WIDTH_M, MIN_STRETCH_M, bare_runs};
 use super::geometry::{local_cross, point_in_polygon_slice};
 use crate::assets::SiteSurfaceEdge;
+use crate::simulation::buildings::allocator::Building;
+use crate::simulation::core::handles::Handle;
 use godot::prelude::Vector2;
+use std::sync::Arc;
 
 /// The radius of a corner with room for it, metres.
 const WIDE_RADIUS_M: f32 = 1.0;
@@ -47,7 +51,7 @@ const MOST_TURN_DEG: f32 = 150.0;
 const KERB_PIECES: f32 = 4.0;
 
 /// One ring of a site's drawn paving, counter-clockwise in x-z.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct OutlineRing {
     /// The authored surface whose material and edge kind it takes.
     pub(crate) surface: usize,
@@ -60,6 +64,18 @@ pub(crate) struct OutlineRing {
     pub(crate) radii: Vec<f32>,
 }
 
+impl PartialEq for OutlineRing {
+    fn eq(&self, other: &Self) -> bool {
+        let bits = |p: &Vector2| [p.x.to_bits(), p.y.to_bits()];
+        self.surface == other.surface
+            && self.points.iter().map(bits).eq(other.points.iter().map(bits))
+            && self.radii.iter().map(|r| r.to_bits()).eq(other.radii.iter().map(|r| r.to_bits()))
+    }
+}
+
+/// One site's drawn paving before a road edit, identified by stable handle.
+pub(crate) type PreviousOutline = (Handle<Building>, Option<Arc<[OutlineRing]>>);
+
 /// Why a corner between two bare runs stays sharp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Sharp {
@@ -71,6 +87,8 @@ enum Sharp {
     ShortRun,
     /// A parking place lies nearer than an arc of 0.3 m.
     Place,
+    /// A wall lies nearer than an arc of 0.3 m.
+    Wall,
     /// Two surfaces make it and it is no inward corner.
     TwoSurfaces,
 }
@@ -192,7 +210,7 @@ fn twice_area(polygon: &[Vector2]) -> f32 {
 }
 
 // The two ends of every bare run of `site`, its polygons counter-clockwise.
-// O(S x (N + W + R)).
+// One `bare_runs` sweep per side.
 fn run_ends(site: &EdgeSite<'_>) -> Vec<RunEnd> {
     let (mut ends, mut cuts, mut runs) = (Vec::new(), Vec::new(), Vec::new());
     for (surface, polygon) in site.surfaces.iter().map(|s| &s.vertices_world).enumerate() {
@@ -232,7 +250,7 @@ fn partner(ends: &[RunEnd], i: usize) -> Option<usize> {
 }
 
 // The corners of `site`, its polygons counter-clockwise, where exactly two bare runs end, each
-// with its radius or why it has none. O(S x (N + W + R) + S^2 + C x P).
+// with its radius or why it has none. Quadratic pairing in the eligible ends of the runs.
 fn bare_corners(site: &EdgeSite<'_>, places: &[[Vector2; 4]]) -> Vec<Corner> {
     let mut ends = run_ends(site);
     // The planner lays no edge on so short a run and mitres past it: the few centimetres a
@@ -272,14 +290,14 @@ fn bare_corners(site: &EdgeSite<'_>, places: &[[Vector2; 4]]) -> Vec<Corner> {
         } else {
             if let Some((surface, vertex)) = corner.vertex() {
                 corner.at = site.surfaces[surface].vertices_world[vertex];
-                allowed_radius(&corner, places)
+                allowed_radius(&corner, site.walls, places)
             } else if outward {
                 Err(Sharp::TwoSurfaces)
             } else {
                 // Where the two runs' lines cross, so the fill's legs lie on both.
                 let t = (b.point - a.point).cross(after) / before.cross(after);
                 corner.at = a.point + before * t;
-                allowed_radius(&corner, places)
+                allowed_radius(&corner, site.walls, places)
             }
         };
         corners.push(corner);
@@ -289,25 +307,40 @@ fn bare_corners(site: &EdgeSite<'_>, places: &[[Vector2; 4]]) -> Vec<Corner> {
 
 // The radius of `corner`: 1 m, or up to 0.5 m, where the arc's tangent points take at most a
 // third of either run and leave `MIN_STRETCH_M` straight between two arcs of one (a third does so
-// itself at a right angle), and where all the arc changes lies nearer the corner than the
-// nearest parking place. O(places).
-fn allowed_radius(corner: &Corner, places: &[[Vector2; 4]]) -> Result<f32, Sharp> {
+// itself at a right angle), and keep the changed area nearer the corner than the nearest wall,
+// or the nearest parking place for an outward cut. O(wall sides + places).
+fn allowed_radius(
+    corner: &Corner,
+    walls: &[&[Vector2]],
+    places: &[[Vector2; 4]],
+) -> Result<f32, Sharp> {
     // The tangent points' distance from the corner, over the radius.
     let tangent = (corner.turn * 0.5).tan();
     let run = corner.runs[0].length.min(corner.runs[1].length);
     let by_run = (run / 3.0).min((run - MIN_STRETCH_M) * 0.5) / tangent;
-    let by_place = places
+    let by_wall = walls
         .iter()
-        .map(|place| distance_to(corner.at, place))
+        .map(|wall| distance_to(corner.at, wall))
         .fold(f32::INFINITY, f32::min)
         / tangent.max(1.0);
-    let allowed = by_run.min(by_place);
-    if allowed >= WIDE_RADIUS_M - RADIUS_SLACK_M {
+    let by_place = if corner.outward {
+        places
+            .iter()
+            .map(|place| distance_to(corner.at, place))
+            .fold(f32::INFINITY, f32::min)
+            / tangent.max(1.0)
+    } else {
+        f32::INFINITY
+    };
+    let allowed = by_run.min(by_wall).min(by_place);
+    if by_run.min(by_place) >= WIDE_RADIUS_M - RADIUS_SLACK_M && by_wall >= WIDE_RADIUS_M {
         Ok(WIDE_RADIUS_M)
     } else if allowed >= LEAST_RADIUS_M - RADIUS_SLACK_M {
         Ok(allowed.min(SMALL_RADIUS_M))
-    } else if by_run < by_place {
+    } else if by_run < by_wall.min(by_place) {
         Err(Sharp::ShortRun)
+    } else if by_wall < by_place {
+        Err(Sharp::Wall)
     } else {
         Err(Sharp::Place)
     }

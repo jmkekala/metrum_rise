@@ -216,6 +216,24 @@ fn a_rectangle_gets_two_cuts_a_corner_on_the_arc() {
 }
 
 #[test]
+fn a_wall_bounds_the_radius_without_blocking_a_bare_run() {
+    let mut lot = Case::new(vec![rect(0.0, 0.0, 10.0, 6.0)]);
+    lot.walls.push(rect(0.4, 0.0, 0.6, 0.1));
+    let corner = [v(0.0, 0.0)];
+    assert_eq!(lot.radii(&corner), [Some(0.4)]);
+    lot.walls.push(rect(0.2, 0.0, 0.3, 0.1));
+    assert_eq!(lot.radii(&corner), [None]);
+}
+
+#[test]
+fn a_parking_place_does_not_limit_an_inward_fill() {
+    let mut lot = drive_and_car_park();
+    lot.places.push(quad(7.95, 0.0, 8.5, 0.5));
+    assert_eq!(lot.radii(&[v(8.0, 0.0), v(11.0, 0.0)]), [Some(1.0); 2]);
+    assert_eq!(lot.rings().unwrap().len(), 4);
+}
+
+#[test]
 fn the_inward_corner_of_an_l_takes_one_tangent() {
     let l = vec![
         v(0.0, 0.0),
