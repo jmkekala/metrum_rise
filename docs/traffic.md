@@ -3528,7 +3528,8 @@ worker priced it first changes nothing.
 
 Custody reaches agents the other way, through two event lists `ParkingSystem` fills at each custody
 write. A borrower whose reservation ended joins a watch that sets `ready` and `replan_needed` before
-movement, and stays on it while it drives a junction connector, which is no place to replan from.
+movement, and stays on it while it drives a junction connector: its plan stands to the end of it,
+where the bay's kept geometry still names a legal exit.
 A car whose custody changed has `has_car` rewritten for its household's members, or its arrival
 carrier, just before the tick, O(cars changed × household members), O(arrival carriers) for a car
 no household owns yet. That moment matters: the economy reads `has_car` between ticks, so a
@@ -3638,6 +3639,31 @@ waits off the map for one, and the driver walks on to building B`; one per failu
 saved, and the cost is the rule's above: once per failure and per backoff step, nothing per tick.
 Before, such a car stood in its lane and asked every 30 game minutes, for good at a building with
 no parking left: in a played city two of them held about 150 cars.
+
+**On a junction connector (`TRAFFIC-57`, 2026-12-28).** A car on its drive never stands on a
+connector for a new plan. It has one way out, so its recovery plans from the end of the road that
+connector leads onto, the start the replan gate takes (`car_route_start`, `TRAFFIC-30`), and it
+drives on:
+
+- with another bay booked, or for a drop-off car (`PARK-34`) the kerb stop before the door in place
+  of its lost place, along the route from there;
+- with no route or no free bay, by the rules above from that same start, and where they make it wait
+  it waits at the end of the road ahead;
+- a drop-off car no road takes to its stop drives to the end of the road ahead too and asks again
+  every 30 game minutes. Each time it plans from its lane and then from the lane's end, as a
+  resident's car does; before, only from its lane, which can fail from the lane's very end where a
+  route from the end node exists. One dropped at a junction's node by a road edit leaves the
+  junction the same way.
+
+A drop-off holds no booking, so nothing keeps the geometry of a place that goes: its plan is stale
+at once, wherever it is. A resident's lost bay keeps its geometry for the trip, so its car drives
+off the connector by its old plan and is recovered on the road; only a replan that fails for another
+reason stops it in the junction. Before, recovery found no road lane under such a car and asked
+again every 30 game minutes, for good: in a played city one held a junction, with the cars behind
+it, from the day its place went. A car saved like that frees itself at its next retry. Nothing new
+is saved: a car on its way to wait keeps the backoff step the cut-off rule saves, and a load keeps
+it on a connector too. The cost is the rule's above, at most its route queries once per failure and
+per retry, nothing per tick.
 
 **No walk on from the bay (the user's rule of 2026-11-10).** A driver whose pull-in ends in its bay
 and who finds no walk from there to its destination (`walk_cut_off`, at the pull-in's next leg)
