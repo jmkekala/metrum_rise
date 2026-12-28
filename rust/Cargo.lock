@@ -707,26 +707,31 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "criterion",
- "flate2",
  "foldhash",
  "glam",
  "godot",
- "i_overlay",
  "imbl",
  "metrum_rise_sim",
  "rand",
  "rayon",
- "robust",
- "rstar",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2",
- "soa_derive",
- "spade",
  "toml",
- "wide",
- "zip",
+]
+
+[[package]]
+name = "metrum_rise_checks"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "glam",
+ "godot",
+ "metrum_rise",
+ "metrum_rise_sim",
+ "rayon",
+ "serde_json",
 ]
 
 [[package]]
@@ -734,7 +739,6 @@ name = "metrum_rise_sim"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "criterion",
  "flate2",
  "foldhash",
  "glam",

@@ -1,17 +1,21 @@
+# The game's Rust code, three packages (docs/simulation.md "Crates"):
+#   sim     the simulation, assets and shared tools; knows nothing of the bridge above it
+#   game    the Godot bridge (`libmetrum_rise`) and the command-line tools
+#   checks  integration tests and benchmarks over the library as it ships
+# A plain cargo command acts on sim and game. `checks` is built by itself (`-p metrum_rise_checks`):
+# beside the unit tests it would get their test hooks too.
 [workspace]
-members = [".", "sim"]
-default-members = [".", "sim"]
+members = ["sim", "game", "checks"]
+default-members = ["sim", "game"]
+resolver = "3"
 
-[package]
-name = "metrum_rise"
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
-[lib]
-crate-type = ["cdylib", "rlib"]
-
-[dependencies]
+[workspace.dependencies]
+metrum_rise = { path = "game" }
 metrum_rise_sim = { path = "sim" }
 godot = { version = "0.4.5", features = ["experimental-threads"] }
 rayon = "1.10"
@@ -45,9 +49,6 @@ zip = { version = "8.6", default-features = false, features = ["deflate-flate2-z
 # The asset command-line tool's plan image is a PNG (`TOOLS-52`): zlib through `flate2`, already
 # built for `zip` with the same backend.
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
-
-[dev-dependencies]
-metrum_rise_sim = { path = "sim", features = ["test-support"] }
 criterion = { version = "0.5", features = ["html_reports"] }
 rand = "0.8"
 
@@ -89,53 +90,3 @@ debug = "line-tables-only"
 lto = "off"
 debug-assertions = true
 overflow-checks = true
-
-# The asset command-line tool (`TOOLS-52`, docs/asset_editor.md "Asset command-line tool").
-[[bin]]
-name = "metrum-asset"
-path = "src/bin/metrum_asset.rs"
-
-# The game command-line tool for agents (`TOOLS-54`, docs/agent_tools.md).
-[[bin]]
-name = "metrum-game"
-path = "src/bin/metrum_game.rs"
-
-[[bench]]
-name = "agent_benchmark"
-harness = false
-
-[[bench]]
-name = "road_chunk_benchmark"
-harness = false
-
-[[bench]]
-name = "roadbed_benchmark"
-harness = false
-
-[[bench]]
-name = "asset_lod_benchmark"
-harness = false
-
-[[bench]]
-name = "economy_tick_benchmark"
-harness = false
-
-[[bench]]
-name = "roadbed_layout_benchmark"
-harness = false
-
-[[bench]]
-name = "road_tool_guide_benchmark"
-harness = false
-
-[[bench]]
-name = "road_tool_session_benchmark"
-harness = false
-
-[[bench]]
-name = "parcel_split_benchmark"
-harness = false
-
-[[bench]]
-name = "parcel_blocks_benchmark"
-harness = false

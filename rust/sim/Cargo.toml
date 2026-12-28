@@ -1,50 +1,37 @@
 [package]
 name = "metrum_rise_sim"
-version = "0.1.0"
-edition = "2024"
-license = "GPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 
 [lib]
-path = "../src/sim_lib.rs"
+# No doc comment holds a runnable example, so the doc test pass would only cost a build.
+doctest = false
 
 [features]
-# The test-only hooks and fixtures the upper crate's tests use.
+# The fixtures and hooks the bridge's unit tests use. Never on in a build that ships or is timed.
 test-support = []
 
 [dependencies]
-godot = { version = "0.4.5", features = ["experimental-threads"] }
-rayon = "1.10"
-rusqlite = { version = "0.32", features = ["bundled"] }
-serde = { version = "1.0", features = ["derive"] }
-# `float_roundtrip`: without it the parser may read a float one last digit off, and a save's
-# totals would not load as they were written (`SAVE-20`).
-serde_json = { version = "1.0", features = ["float_roundtrip"] }
-toml = "0.8"
-chrono = "0.4"
-foldhash = "0.2"
-# `libm` is load-bearing, not redundant: glam then computes sin, cos, atan2, exp, powf and the
-# rest through the `libm` crate, the same bits on Linux, Windows and macOS, instead of the
-# platform's C library (glam 0.30 selects `libm` even with `std` on). It used to arrive only
-# through the unused `parry2d`'s `enhanced-determinism` feature (`TOOLS-37`).
-# `debug-glam-assert` keeps glam's argument checks in debug builds (godot-core also enables it).
-glam = { version = "0.30", features = ["libm", "debug-glam-assert"] }
-i_overlay = "5.0"
-imbl = "7.0.0"
-rstar = "0.12"
-# Exact orientation predicates (already built for spade), so the junction core check agrees
-# with the constrained triangulation that consumes the loop.
-robust = "1.2"
-soa_derive = "0.14"
-spade = "2.15"
-# Safe SIMD vectors (SSE2/AVX or NEON, else scalar) for the graded bake's four-lane kernel
-# (`TERRAIN-14`); already in the lock file through `imbl`.
-wide = "0.7.33"
-sha2 = "0.11"
-zip = { version = "8.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-# The asset command-line tool's plan image is a PNG (`TOOLS-52`): zlib through `flate2`, already
-# built for `zip` with the same backend.
-flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+chrono.workspace = true
+flate2.workspace = true
+foldhash.workspace = true
+glam.workspace = true
+godot.workspace = true
+i_overlay.workspace = true
+imbl.workspace = true
+rayon.workspace = true
+robust.workspace = true
+rstar.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+soa_derive.workspace = true
+spade.workspace = true
+toml.workspace = true
+wide.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
-criterion = { version = "0.5", features = ["html_reports"] }
-rand = "0.8"
+rand.workspace = true
