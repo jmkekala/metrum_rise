@@ -4746,6 +4746,20 @@ XDG_DATA_HOME="$lod_artifacts/data" XDG_CONFIG_HOME="$lod_artifacts/config" \
 (cd rust && RAYON_NUM_THREADS=4 cargo test --release --lib benchmark_building_lod_locality -- --ignored --nocapture)
 ```
 
+### Pack textures: one a file, read when drawn — RENDER-140
+
+Every tier of a building is a GLB of its own that names the same texture files, and a load reads every tier
+of every asset in the enabled packs, whether the city has one or not. The importer decoded each file for each
+GLB that named it: with the Kuopio pack 13.1 GB of the 17.0 GB of video memory a small city took.
+
+`pack_textures.gd` keeps one texture a file for all models, tiers and schemes. `building_meshes.gd` hands the
+importer the GLB with a one-texel image in the place of each file and then binds the shared textures in those
+slots, so the materials are the importer's. For the building renderer they start as one texel of a neutral
+colour. When a group is first drawn (`_register_look`), its textures' files are asked for: four worker tasks
+read them, and the main thread gives at most 1.5 ms a frame of finished pictures to the same textures. The first
+groups after a load are waited for instead, on every core, behind the loading screen. The other users of
+`building_meshes.gd` (fences, previews) read at once.
+
 ### Gameplay colour scheme selection — RENDER-08
 
 Implemented 2026-09-21. Authored `building.appearance` now reaches the city. The runtime

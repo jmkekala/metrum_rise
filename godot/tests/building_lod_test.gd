@@ -399,6 +399,7 @@ func check_schemes(frame: Dictionary) -> void:
 				continue
 			expect(painted.get_shader_parameter("texture_emission") != null, "an overridden albedo retains the authored emission")
 			expect(is_equal_approx(painted.get_shader_parameter("window_strength"), 2.25), "asset brightness reaches every LOD and colour scheme")
+			lods.PackTextures.read_texture(painted.get_shader_parameter("texture_albedo"))
 			var color: Color = painted.get_shader_parameter("texture_albedo").get_image().get_pixel(0, 0)
 			expect(color.is_equal_approx(expected[scheme]),
 				"tier %d scheme %d must bind its own albedo, got %s" % [lod, scheme, color])
