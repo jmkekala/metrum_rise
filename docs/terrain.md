@@ -26487,6 +26487,14 @@ was a mirror in a storm and showed the same hatched lines everywhere. Now:
   direction are weighted by the cosine to the wind and redrawn at each 0.06 rad of turn: a wave
   never turns, it grows or dies. The water reads the long tile twice, turned and rescaled, to hide
   its period.
+- **Swell** (`RENDER-142`, 2026-12-28, `water_swell_tile.gdshader`). In a storm the surface itself rises and
+  falls: up to 16 waves of 13 to 26 m on a 163 m tile, their height beside their slope, lift the mesh in
+  the vertex shader and tilt its shading. It begins at 1.4 times fair wind and is whole at 3.1, where the
+  highest waves stand near 0.8 m from trough to crest. It dies in lee water, over the last 3 m of depth
+  towards a shore, and between 180 and 340 m from the camera, before the mesh is coarser than the waves.
+  Depth and the mirror's plane are still measured from the level water. Below that wind it costs one
+  comparison a vertex and its pass is not drawn. The water scooter and a swimmer ride the same sum
+  ([`vehicles.md`](vehicles.md#water-scooter)).
 - **Steepness** (`water_waves.gdshaderinc`, shared with the terrain backdrop's flat water). Cox and
   Munk's mean square slope, `0.00512` per m/s of wind, at 0.48 of its deviation. Of the variance 24%
   is always finer than a pixel; the tiles' part joins it as the footprint grows. What is not

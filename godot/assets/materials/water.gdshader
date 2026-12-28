@@ -73,6 +73,8 @@ varying vec3 var_world_pos;
 varying vec3 var_sun_direction_view;
 varying vec3 var_view_direction;
 varying float var_view_distance_m;
+// How far the swell lifts the surface here.
+varying float var_swell_m;
 
 vec2 centered_uv(vec2 uv) {
 	vec2 safe_inner_size = max(inner_sample_size_texels, vec2(1.0));
@@ -171,11 +173,37 @@ float sample_display_water_surface(vec2 uv) {
 	return display_surface;
 }
 
+// One period of the storm's swell (water_swell_tile.gdshader).
+global uniform sampler2D water_swell_map : filter_linear, repeat_enable;
+// Each water cell's shelter from this wind, 0 to 1, over water_exposure_bounds (x, z origin, x, z
+// size): a pond among trees and a lake's lee side stay calm.
+global uniform sampler2D water_exposure_map : filter_linear, repeat_disable;
+global uniform vec4 water_exposure_bounds;
+
+float water_exposure(vec2 world_xz) {
+	if (water_exposure_bounds.z <= 0.0) {
+		return 1.0;
+	}
+	return textureLod(water_exposure_map,
+		(world_xz - water_exposure_bounds.xy) / water_exposure_bounds.zw, 0.0).r;
+}
+
 void vertex() {
 	var_centered_uv = centered_uv(UV);
 	float water_surface = sample_display_water_surface(var_centered_uv);
 	VERTEX.y += water_surface + WATER_SURFACE_LIFT_M;
 	var_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	var_swell_m = 0.0;
+	if (weather_wind.y > WATER_SWELL_WIND.x) {
+		float near = 1.0 - smoothstep(WATER_SWELL_FADE_M.x, WATER_SWELL_FADE_M.y,
+			distance(var_world_pos, MAIN_CAM_INV_VIEW_MATRIX[3].xyz));
+		if (near > 0.0) {
+			var_swell_m = textureLod(water_swell_map, var_world_pos.xz / WATER_SWELL_TILE_M, 0.0).r * near
+				* water_swell_strength(water_exposure(var_world_pos.xz), sample_raw_water_depth(var_centered_uv));
+			VERTEX.y += var_swell_m;
+			var_world_pos.y += var_swell_m;
+		}
+	}
 	var_sun_direction_view = normalize((MODELVIEW_MATRIX * vec4(normalize(scene_sun_direction), 0.0)).xyz);
 	vec3 view_position = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	var_view_direction = normalize(-view_position);
@@ -190,10 +218,6 @@ float hash12(vec2 p) {
 // drawn once a frame (water_waves.gd, `RENDER-94`). RG: waves of 2-12 m, BA: 0.3-2 m, each of unit
 // variance.
 global uniform sampler2D water_wave_map : filter_linear, repeat_enable;
-// Each water cell's shelter from this wind, 0 to 1, over water_exposure_bounds (x, z origin, x, z
-// size): a pond among trees and a lake's lee side stay calm.
-global uniform sampler2D water_exposure_map : filter_linear, repeat_disable;
-global uniform vec4 water_exposure_bounds;
 // Must match TILE_M in water_waves.gd.
 const float WATER_LONG_TILE_M = 57.0;
 const float WATER_SHORT_TILE_M = 9.1;
@@ -208,14 +232,6 @@ const vec2 WATER_FINE_FADE_M = vec2(0.015, 0.09);
 // Shares of the slope variance: the long tile, the short one, and ripples finer than either, which
 // are always roughness.
 const vec3 WATER_VARIANCE_SHARES = vec3(0.34, 0.42, 0.24);
-
-float water_exposure(vec2 world_xz) {
-	if (water_exposure_bounds.z <= 0.0) {
-		return 1.0;
-	}
-	return texture(water_exposure_map,
-		(world_xz - water_exposure_bounds.xy) / water_exposure_bounds.zw).r;
-}
 
 // The water scooter's waves (water_wake.gd): RG their slope, B beaten-in air. The map repeats
 // over the world; it holds what lies in water_wake_bounds (x, z corner, size, 1), a size of zero none.
@@ -806,7 +822,7 @@ void fragment() {
 	// are drawn whole at the water level, so this reaches zero exactly where the terrain meets the
 	// surface, unlike the depth texture, which interpolates across the cell to its dry corner.
 	float contour_depth_m = max(
-		var_world_pos.y - WATER_SURFACE_LIFT_M - sample_terrain_world_height(var_centered_uv),
+		var_world_pos.y - var_swell_m - WATER_SURFACE_LIFT_M - sample_terrain_world_height(var_centered_uv),
 		0.0
 	);
 	// Never deeper than the interpolated water depth, which is zero along any cell edge between
@@ -846,6 +862,12 @@ void fragment() {
 	float ripple_variance;
 	vec2 ripple_slope = water_wave_slope(world_xz, footprint_m, wave_sigma,
 		smoothstep(0.05, 0.8, exposure), chop_variance, ripple_variance);
+	float swell = weather_wind.y > WATER_SWELL_WIND.x
+		? water_swell_strength(exposure, contour_depth_m)
+			* (1.0 - smoothstep(WATER_SWELL_FOOTPRINT_M.x, WATER_SWELL_FOOTPRINT_M.y, footprint_m)) : 0.0;
+	if (swell > 0.0) {
+		ripple_slope += textureLod(water_swell_map, world_xz / WATER_SWELL_TILE_M, 0.0).gb * swell;
+	}
 	vec2 rings = vec2(0.0);
 	if (weather_rain.x > 0.0) {
 		float rings_keep = 1.0 - smoothstep(0.03, 0.12, footprint_m);
@@ -984,9 +1006,9 @@ void fragment() {
 		float scene_reflection_fade = smoothstep(0.03, 0.06, fresnel_mix);
 		// The nearer of the active mirror planes, if either lies within the tolerance.
 		float first_offset = water_reflection_plane.y > 0.5
-			? abs(var_world_pos.y - water_reflection_plane.x) : 1.0e9;
+			? abs(var_world_pos.y - var_swell_m - water_reflection_plane.x) : 1.0e9;
 		float second_offset = water_reflection_plane.w > 0.5
-			? abs(var_world_pos.y - water_reflection_plane.z) : 1.0e9;
+			? abs(var_world_pos.y - var_swell_m - water_reflection_plane.z) : 1.0e9;
 		bool on_mirror = min(first_offset, second_offset) < REFLECTION_PLANE_TOLERANCE_M;
 		if (on_mirror) {
 			vec3 to_surface = normalize(var_world_pos - CAMERA_POSITION_WORLD);

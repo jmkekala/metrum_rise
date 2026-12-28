@@ -262,6 +262,10 @@ water_wave_map={
 "type": "sampler2D",
 "value": ""
 }
+water_swell_map={
+"type": "sampler2D",
+"value": ""
+}
 water_exposure_map={
 "type": "sampler2D",
 "value": ""
