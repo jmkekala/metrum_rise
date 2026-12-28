@@ -93,6 +93,52 @@ impl Case {
     }
 }
 
+#[test]
+fn a_probe_along_a_wall_keeps_the_runs_past_both_ends_at_every_heading() {
+    for turn in 0..TURNS {
+        let at = |p| PackSite::at(turn, p);
+        let mut case = Case::new(vec![
+            rect(17.05, -25.0, 32.0, 25.0).into_iter().map(at).collect()
+        ]);
+        case.walls = vec![rect(-41.0, -22.0, 17.0, 8.0).into_iter().map(at).collect()];
+        assert_eq!(
+            case.radii(&[at(v(17.05, -25.0)), at(v(17.05, 25.0))]),
+            [Some(WIDE_RADIUS_M); 2],
+            "heading {turn}",
+        );
+    }
+}
+
+#[test]
+fn a_radius_at_its_lower_bound_survives_every_heading() {
+    for turn in 0..TURNS {
+        let at = |p| PackSite::at(turn, p);
+        let corner = at(v(2.5, 5.0));
+        let end = |point, arrives| {
+            let run = at(point) - corner;
+            RunEnd {
+                surface: 0,
+                vertex: None,
+                point: corner,
+                along: run.normalized(),
+                length: run.length(),
+                arrives,
+            }
+        };
+        let runs = [end(v(1.62, 5.0), true), end(v(2.5, -4.0), false)];
+        let (before, after) = (-runs[0].along, runs[1].along);
+        let corner = Corner {
+            at: corner,
+            runs,
+            outward: false,
+            turn: before.angle_to(after).abs(),
+            radius: Err(Sharp::ShortRun),
+        };
+        let radius = allowed_radius(&corner, &[], &[]).expect("a radius at every heading");
+        assert!((radius - (LEAST_RADIUS_M - RADIUS_SLACK_M)).abs() < 0.0001);
+    }
+}
+
 // The corners of the car park with a drive, a road along the drive's far end.
 fn drive_and_car_park() -> Case {
     Case {

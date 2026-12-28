@@ -43,6 +43,9 @@ const LEAST_RADIUS_M: f32 = 0.3;
 // How far a radius may miss a class's bound and still take it, metres: a run of exactly 3 m
 // measures a little under or over by where in the world it lies.
 const RADIUS_SLACK_M: f32 = 0.01;
+// The lower bound can itself be a tie (a 0.88 m run at a right angle). Allow for world-space
+// roundoff in the transformed run and its turn independently of the radius class allowance.
+const LEAST_RADIUS_TIE_SLACK_M: f32 = 0.001;
 // The turns that are rounded, degrees.
 const LEAST_TURN_DEG: f32 = 20.0;
 const MOST_TURN_DEG: f32 = 150.0;
@@ -335,7 +338,7 @@ fn allowed_radius(
     let allowed = by_run.min(by_wall).min(by_place);
     if by_run.min(by_place) >= WIDE_RADIUS_M - RADIUS_SLACK_M && by_wall >= WIDE_RADIUS_M {
         Ok(WIDE_RADIUS_M)
-    } else if allowed >= LEAST_RADIUS_M - RADIUS_SLACK_M {
+    } else if allowed >= LEAST_RADIUS_M - RADIUS_SLACK_M - LEAST_RADIUS_TIE_SLACK_M {
         Ok(allowed.min(SMALL_RADIUS_M))
     } else if by_run < by_wall.min(by_place) {
         Err(Sharp::ShortRun)
