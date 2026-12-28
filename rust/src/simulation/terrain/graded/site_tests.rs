@@ -6,7 +6,7 @@
 
 use super::grade::{CAP_M, TIE_IN_SLOPE};
 use super::seams::Seam;
-use super::sites::polygon_holds;
+use super::graded_sites::polygon_holds;
 use super::tests::{assert_exact_pruning, bake_with};
 use super::tile::{Evaluation, lattice};
 use super::*;
@@ -269,7 +269,7 @@ fn ramps_bake_exactly_read_back_and_select_their_tiles() {
             let hold = buffer.hold_at(x, z);
             assert_eq!(pad_bit(*texel), hold.is_some(), "pad bit at ({x}, {z})");
             if let Some(height) = hold
-                && buffer.pad_at(x, z) == super::sites::NO_SITE
+                && buffer.pad_at(x, z) == super::graded_sites::NO_SITE
             {
                 held += 1;
                 assert_eq!(
@@ -1435,7 +1435,7 @@ pub(crate) fn assert_allocator_sites_bake(
 // outer rulings' seams run through the profile, and the ground it holds is the eased height.
 #[test]
 fn an_eased_ramp_rises_from_level_at_both_ends() {
-    use super::sites::{eased_fraction, eased_steepest_grade, ramp_ease_m};
+    use super::graded_sites::{eased_fraction, eased_steepest_grade, ramp_ease_m};
     for length in [1.0, 3.0, 5.0, 8.0, 10.2] {
         let ease = ramp_ease_m(length);
         let steepest = eased_steepest_grade(1.0, length);

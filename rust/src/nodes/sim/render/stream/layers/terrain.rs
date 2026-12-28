@@ -115,6 +115,17 @@ impl PatchGrid {
         [(f64::from(x) + f64::from(width) * 0.5) as f32, (f64::from(z) + f64::from(depth) * 0.5) as f32]
     }
 
+    /// The step at 3D `distance` on this grid: [`lod_step`]'s, whose thresholds come nearer on a
+    /// cell finer than [`LOD_CELL_M`], so a drawn cell covers as many pixels on every map.
+    pub(crate) fn lod_step(&self, distance: f64) -> u8 {
+        lod_step(distance / self.lod_scale())
+    }
+
+    /// The share of [`LOD_DISTANCES_M`] at which this grid's steps change, at most 1.
+    pub(crate) fn lod_scale(&self) -> f64 {
+        (f64::from(self.cell) / LOD_CELL_M).min(1.0)
+    }
+
     /// `key`'s payload rectangle `[origin x, origin z, size x, size z]` in the payload's single
     /// precision (`world_origin_*`, `world_size_*`: the terrain's grid origin of the patch's first
     /// cell, and its cells' extent). The last patch of a row is shorter.
@@ -170,6 +181,8 @@ pub(crate) const CULL_FAR_M: f64 = 8000.0;
 pub(crate) const HYSTERESIS_PATCHES: i32 = 2;
 /// The level of detail thresholds, metres of 3D distance: steps 1, 2 and 4 within them, 8 beyond.
 pub(crate) const LOD_DISTANCES_M: [f64; 3] = [2000.0, 5000.0, 12000.0];
+/// The coarsest cell the thresholds hold whole for, metres; a finer map's come nearer.
+pub(crate) const LOD_CELL_M: f64 = 8.0;
 /// The level of detail check's gate: seconds since the last check (`..._REFRESH_INTERVAL_S`).
 pub(crate) const LOD_GATE_S: f64 = 0.20;
 /// The level of detail check's gate: metres of eye travel since the last check.
@@ -1036,7 +1049,9 @@ impl PatchStream {
     // The step at `eye` of the patch at `index`.
     fn rule(&self, grid: PatchGrid, eye: Option<[f32; 3]>, index: usize) -> u8 {
         match eye {
-            Some(eye) if !self.force_lod1 => lod_step(lod_distance(eye, grid.centre(grid.key(index)))),
+            Some(eye) if !self.force_lod1 => {
+                grid.lod_step(lod_distance(eye, grid.centre(grid.key(index))))
+            }
             _ => 1,
         }
     }
@@ -1759,6 +1774,7 @@ impl PatchStream {
             reach,
         }; 3];
         for (band, limit) in bands.iter_mut().zip(LOD_DISTANCES_M) {
+            let limit = limit * grid.lod_scale();
             band.radius = (limit * limit - height * height).max(0.0).sqrt();
         }
         let mut ring = std::mem::replace(
@@ -1788,7 +1804,7 @@ impl PatchStream {
             full,
             |cell: Cell| {
                 if grid.contains(cell) {
-                    tier(lod_step(lod_distance(eye, grid.centre(cell))))
+                    tier(grid.lod_step(lod_distance(eye, grid.centre(cell))))
                 } else {
                     0
                 }

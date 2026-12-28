@@ -7,10 +7,14 @@ extends Control
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
 const HudIcons = preload("res://scripts/ui/hud_icons.gd")
 const TopMenu = preload("res://scripts/ui/top_menu.gd")
+const PhoneLight = preload("res://scripts/ui/phone_light.gd")
 const BUTTON_SIDE := 26.0
 var clock_label: Label
 var city_status_panel: Control
 var demand_meter: Control
+## Brings up the city's phone, and the light on it.
+var phone_button: Button
+var phone_light: PhoneLight
 var _notch: PanelContainer
 var _pause_button: Button
 var _speed_label: Label
@@ -29,7 +33,7 @@ func build(input_manager: Node) -> void:
 	row.add_theme_constant_override("separation", 10)
 	_notch.add_child(row)
 
-	clock_label = _label("Day 1 00:00", 12, UIStyle.TEXT_PRIMARY)
+	clock_label = _label("Day 1 00:00", 14, UIStyle.TEXT_PRIMARY)
 	row.add_child(clock_label)
 	var speed := HBoxContainer.new()
 	speed.add_theme_constant_override("separation", 2)
@@ -42,8 +46,8 @@ func build(input_manager: Node) -> void:
 	HudIcons.set_shortcut(slower, ",")
 	slower.pressed.connect(func(): input_manager.step_simulation_speed(-1))
 	speed.add_child(slower)
-	_speed_label = _label("Paused", 12, UIStyle.TEXT_PRIMARY)
-	_speed_label.custom_minimum_size.x = UIStyle.scaled_px(48)
+	_speed_label = _label("Paused", 14, UIStyle.TEXT_PRIMARY)
+	_speed_label.custom_minimum_size.x = UIStyle.scaled_px(56)
 	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	speed.add_child(_speed_label)
 	var faster := HudIcons.icon_button("fast", "Faster", "", BUTTON_SIDE)
@@ -52,6 +56,11 @@ func build(input_manager: Node) -> void:
 	speed.add_child(faster)
 
 	row.add_child(_divider())
+	phone_button = HudIcons.icon_button("phone", "Phone", "", BUTTON_SIDE)
+	HudIcons.set_shortcut(phone_button, "Tab")
+	phone_light = PhoneLight.new()
+	phone_button.add_child(phone_light)
+	row.add_child(phone_button)
 	city_status_panel = preload("res://scripts/ui/city_status_panel.gd").new()
 	row.add_child(city_status_panel)
 	row.add_child(_divider())

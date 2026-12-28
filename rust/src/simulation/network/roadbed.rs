@@ -58,7 +58,7 @@ pub(crate) use profile::ground_seat_m;
 pub(crate) use profile::CURB_BAND_WIDTH_M;
 pub(crate) use profile::{
     LEFT_POCKET_TAPER_M, MAX_ROADBED_HALF_WIDTH_M, PocketNarrowing, SHOULDER_BAND_WIDTH_M,
-    preview_candidate_roadbed_half_width_m, side_band_width_m, visual_roadbed_half_width_m,
+    preview_candidate_roadbed_half_width_m, shoulder_share, side_band_width_m, visual_roadbed_half_width_m,
     widest_side_band_width_m,
 };
 pub(crate) use query::{GroundedPieceScratch, LocalSurfaceQuery};

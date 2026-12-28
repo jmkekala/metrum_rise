@@ -80,6 +80,11 @@ fn a_new_game_on_the_lakeside_world_starts_with_a_connected_main_road() {
         "the road is part of the map"
     );
     assert!(core.undo_stack.is_empty());
+    let entry = (0..core.region_graph.edge_count())
+        .map(|edge| core.region_graph.edge(edge))
+        .find(|edge| !edge.deleted)
+        .unwrap();
+    assert_eq!(entry.speed_limit, 80.0 * crate::config::KMH_TO_MPS, "a country road");
 
     // The game's own save keeps it as any road and its format is unchanged by worlds.
     let path = std::env::temp_dir().join(format!("starting_roads_{}.sqlite", std::process::id()));
@@ -118,6 +123,31 @@ fn the_world_editor_writes_the_starting_roads_back() {
     std::fs::remove_file(&path).ok();
     assert_eq!(core.world_starting_roads, roads);
     assert_eq!(core.world_starting_plants, plants);
+}
+
+#[test]
+fn a_new_game_on_the_ridge_world_has_a_road_from_edge_to_edge_and_all_its_plants() {
+    let mut core = test_core();
+    core.benchmark_mode = false;
+    core.load_world_definition_internal(&bundled_world("ridge.sqlite"), VegetationConfig::default())
+        .expect("bundled world loads");
+    assert_eq!(core.lay_starting_roads_internal(), 0, "no road is left out");
+    core.finalize_network_render_products();
+    let mut borders: Vec<_> = border_nodes(&core)
+        .into_iter()
+        .map(|node| core.region_graph.node(node).pos)
+        .collect();
+    borders.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let edge = (0..core.region_graph.edge_count())
+        .map(|edge| core.region_graph.edge(edge))
+        .find(|edge| !edge.deleted)
+        .unwrap();
+    assert_eq!(edge.speed_limit, 80.0 * crate::config::KMH_TO_MPS, "a country road");
+    assert!(edge.no_building_spawn && edge.no_street_lights);
+    assert_eq!(borders.len(), 2, "in from the west and out to the north: {borders:?}");
+    assert!(borders[0].x < -2048.0 + 8.0 && borders[1].y.min(borders[1].z) < -2048.0 + 8.0, "{borders:?}");
+    assert!(!core.world_starting_plants.is_empty());
+    assert_eq!(lay_starting_plants(&mut core), 0, "no plant is left out");
 }
 
 // Canopy placements (x, z) over the whole world, as the renderer asks for them.
@@ -209,4 +239,47 @@ fn a_new_game_on_the_lakeside_world_stands_its_plants_and_no_strewn_meadow_trees
 
 fn plants_at(plants: &[AuthoredPlant]) -> Vec<(f32, f32)> {
     plants.iter().map(|plant| (plant.x, plant.z)).collect()
+}
+
+// The ridge road's gravel edge is drawn as a slope up from the asphalt; what drives or walks over it
+// feels that slope and not the raised band's 0.12 m step, which threw a scooter at the white line.
+#[test]
+fn a_wheel_rolls_up_a_shoulder_as_it_is_drawn() {
+    let mut core = test_core();
+    core.benchmark_mode = false;
+    core.load_world_definition_internal(&bundled_world("ridge.sqlite"), VegetationConfig::default())
+        .expect("bundled world loads");
+    core.lay_starting_roads_internal();
+    core.finalize_network_render_products();
+    core.refresh_frame_queries();
+    let queries = core.frame_queries();
+    let surface = queries.surface.as_ref().expect("a published surface");
+    let edge = core
+        .region_graph
+        .edges()
+        .iter()
+        .filter(|edge| !edge.deleted)
+        .max_by_key(|edge| edge.geometry.len())
+        .expect("the road");
+    let half_m = edge.width * 0.5;
+    let mut met = 0;
+    for ends in edge.geometry.windows(2).skip(20).step_by(40) {
+        let (a, b) = (Vector2::new(ends[0].x, ends[0].z), Vector2::new(ends[1].x, ends[1].z));
+        let along = (b - a).normalized();
+        for side in [along.orthogonal(), -along.orthogonal()] {
+            let at = |lateral: f32| {
+                let p = (a + b) * 0.5 + side * lateral;
+                surface.surface_below(p, 10_000.0).expect("ground")
+            };
+            let raised = surface.surface_height_at((a + b) * 0.5 + side * (half_m + 0.1)) - at(half_m - 0.05);
+            met += usize::from(raised > 0.1);
+            // From the asphalt to just inside the shoulder's outer edge, 5 cm at a time.
+            for step in 0..15 {
+                let lateral = half_m - 0.03 + step as f32 * 0.05;
+                let rise = at(lateral + 0.05) - at(lateral);
+                assert!(rise.abs() < 0.03, "{lateral}: {rise}");
+            }
+        }
+    }
+    assert!(met > 10, "{met} raised shoulders met");
 }

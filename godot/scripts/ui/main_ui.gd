@@ -9,7 +9,7 @@
 extends CanvasLayer
 
 const TopStatusBar = preload("res://scripts/ui/top_status_bar.gd")
-const CityPanel = preload("res://scripts/ui/city_panel.gd")
+const CityPhone = preload("res://scripts/ui/city_phone.gd")
 const BuildMenu = preload("res://scripts/ui/build_menu/build_menu.gd")
 const RoadPropertiesWindow = preload("res://scripts/ui/road_properties_window.gd")
 const JunctionWindow = preload("res://scripts/ui/junction_window.gd")
@@ -20,13 +20,19 @@ const CheckIcons = preload("res://scripts/ui/check_icons.gd")
 
 ## The bottom menu's distance from the screen's edge.
 const MENU_BOTTOM_MARGIN := 16.0
+## How much of the city round a place the phone shows.
+const PLACE_RADIUS_M := 60.0
+## The phone does not ring while the clock runs faster.
+const MOST_RINGING_SPEED := 8.0
 
 @onready var input_manager = $"../InputManager"
 @onready var road_tool = $"../RoadTool"
 @onready var simulation_node = $"../SimulationNode"
 
 var _top_status: TopStatusBar
-var _city_panel: CityPanel
+## The city's phone.
+var city_phone: CityPhone
+var _does_deed := false
 ## The bottom menu.
 var build_menu: BuildMenu
 ## The road builder window (`ROAD-101`).
@@ -61,6 +67,10 @@ func _build_ui():
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Under the menu: it comes up from behind it.
+	city_phone = CityPhone.new()
+	city_phone.to_do.simulation_node = simulation_node
+	root.add_child(city_phone)
 
 	var bottom := MarginContainer.new()
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -71,6 +81,12 @@ func _build_ui():
 	build_menu.alignment = BoxContainer.ALIGNMENT_END
 	build_menu.setup(input_manager, road_tool)
 	bottom.add_child(build_menu)
+	city_phone.keep_clear = [build_menu.panel, build_menu.strip, build_menu.bar]
+	city_phone.may_ring = func() -> bool: return _display_speed <= MOST_RINGING_SPEED
+	city_phone.is_loading = func() -> bool: return not input_manager.is_world_ready()
+	city_phone.place_chosen.connect(_look_at)
+	city_phone.deed_chosen.connect(_do_deed)
+	city_phone.economy_pressed.connect(func() -> void: $"../TopMenu".open_economy())
 
 	_top_status = TopStatusBar.new()
 	root.add_child(_top_status)
@@ -78,9 +94,9 @@ func _build_ui():
 	clock_label = _top_status.clock_label
 	city_status_panel = _top_status.city_status_panel
 	demand_meter = _top_status.demand_meter
-	_city_panel = CityPanel.new()
-	root.add_child(_city_panel)
-	demand_meter.pressed.connect(toggle_city_panel)
+	demand_meter.pressed.connect(toggle_city_phone.bind(CityPhone.View.CITY))
+	_top_status.phone_button.pressed.connect(func() -> void: toggle_city_phone())
+	_top_status.phone_light.is_on = city_phone.has_news
 
 func _build_auxiliary_windows() -> void:
 	road_properties_panel = RoadPropertiesWindow.new()
@@ -157,8 +173,8 @@ func _refresh_demand_display() -> void:
 		return
 	var growth: Dictionary = simulation_node.get_growth_overview()
 	demand_meter.set_growth(growth)
-	if _city_panel and _city_panel.is_open():
-		_city_panel.set_growth(growth)
+	if city_phone.is_open:
+		city_phone.set_growth(growth)
 
 func _refresh_city_status_display() -> void:
 	if not city_status_panel or not simulation_node:
@@ -174,28 +190,65 @@ func _refresh_city_status_display() -> void:
 	_display_agent_count = agent_count
 	if city_status_panel.has_method("set_stats"):
 		city_status_panel.set_stats(treasury, agent_count)
-	if _city_panel and _city_panel.is_open():
-		_city_panel.set_stats(treasury, agent_count)
+	if city_phone.is_open:
+		city_phone.set_stats(treasury, agent_count)
 
 ## Runs number key `digit` in the open menu; false when it is closed, so the digit keeps its global
 ## binding (zoning, terrain overlays).
 func handle_number_key(digit: int) -> bool:
 	return build_menu.number_key(digit)
 
-## Closes the City panel or the open menu, one per call; false when none was open, so Esc goes on
+## Closes the phone or the open menu, one per call; false when none was open, so Esc goes on
 ## to the pause menu.
 func close_open_panel() -> bool:
-	if _city_panel and _city_panel.is_open():
-		_city_panel.toggle()
+	if city_phone.is_open:
+		city_phone.close()
 		return true
 	return build_menu.close_panel()
 
-## Tab, or a click on the demand bars: the city status panel with each zone's growth reasons.
-func toggle_city_panel() -> void:
-	_city_panel.toggle()
-	if _city_panel.is_open() and simulation_node:
-		_city_panel.set_stats(_display_treasury, _display_agent_count)
-		_city_panel.set_growth(simulation_node.get_growth_overview())
+## Tab, or a click on the demand bars: the city's phone, on `view`, or away again.
+func toggle_city_phone(view := CityPhone.View.TO_DO) -> void:
+	if city_phone.is_open and (view == CityPhone.View.TO_DO or city_phone.view == view):
+		city_phone.close()
+		return
+	if not city_phone.fits():
+		# What was opened last stays.
+		build_menu.close()
+	city_phone.open(view)
+	if simulation_node:
+		city_phone.set_stats(_display_treasury, _display_agent_count)
+		city_phone.set_growth(simulation_node.get_growth_overview())
+
+# The button under a row of the phone.
+func _do_deed(row: Dictionary) -> void:
+	var deed: Dictionary = row["deed"]
+	if deed.has("window"):
+		$"../TopMenu".open_economy()
+		return
+	if deed.has("page"):
+		city_phone.close()
+		build_menu.pick_in(deed["page"], deed["key"])
+		return
+	if _does_deed:
+		return
+	_does_deed = true
+	var drive: Node = input_manager.drive_mode
+	var is_off := false
+	if deed["drive"] == "hearse":
+		is_off = await drive.fetch_dead(row["dead"])
+	else:
+		is_off = await drive.collect_garbage(row["at"])
+	if is_off:
+		city_phone.close()
+	else:
+		city_phone.to_do.ask()
+	_does_deed = false
+
+# The place a row of the phone is about.
+func _look_at(at: Vector3) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera != null and camera.has_method("focus_on"):
+		camera.focus_on(at, PLACE_RADIUS_M)
 
 func set_sim_speed_display(speed: float):
 	_display_speed = speed

@@ -26,7 +26,12 @@ pub fn load_asset_packs(
     for pack in result.packs {
         for (mut asset, asset_dir) in pack.assets {
             if let Err(error) =
-                mesh_bounds::import_building_bounds(&mut asset, &asset_dir, &mut bounds_cache)
+                mesh_bounds::import_building_bounds(
+                    &mut asset,
+                    &asset_dir,
+                    &mut bounds_cache,
+                    mesh_bounds::Reader::Header,
+                )
             {
                 result.warnings.push(format!(
                     "skipping '{}': {error}",
@@ -69,6 +74,7 @@ pub(crate) fn import_asset_bounds(
         manifest,
         &asset_dir.to_string_lossy(),
         &mut mesh_bounds::MeshBoundsCache::new(),
+        mesh_bounds::Reader::Importer,
     )
 }
 
@@ -96,13 +102,12 @@ fn scan_enabled_packs(
 pub fn enabled_packs_stock_zones(dir_path: GString, enabled_pack_ids: &PackedStringArray) -> bool {
     // A throwaway allocator: the filter reads only its registry.
     let mut allocator = BuildingAllocator::new();
+    let mut entries = Vec::new();
     for pack in scan_enabled_packs(&dir_path, Some(enabled_pack_ids)).packs {
-        for (asset, asset_dir) in pack.assets {
-            allocator
-                .registry
-                .register(&pack.pack.pack_id, asset, asset_dir);
-        }
+        let id = pack.pack.pack_id;
+        entries.extend(pack.assets.into_iter().map(|(asset, dir)| (id.clone(), asset, dir)));
     }
+    allocator.registry.register_all(entries);
     let profiles = load_builtin_profile_registry()
         .unwrap_or_else(|err| panic!("could not load built-in zoning profiles: {err}"));
     let catalog = load_runtime_economy_catalog()
@@ -123,11 +128,7 @@ impl SimCore {
         entries: impl IntoIterator<Item = (String, AssetManifest, String)>,
     ) {
         self.allocator.registry.clear();
-        for (pack_id, manifest, asset_dir) in entries {
-            self.allocator
-                .registry
-                .register(&pack_id, manifest, asset_dir);
-        }
+        self.allocator.registry.register_all(entries.into_iter().collect());
         self.refresh_after_asset_registry();
     }
 

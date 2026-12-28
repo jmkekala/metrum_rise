@@ -6,18 +6,15 @@
 //! (D6 in `docs/roads.md`), level with the ground outside. Drawn so, it reads as a wide pale kerb.
 //! Here its edge on the asphalt goes down to the asphalt, so the strip rises to the ground over its
 //! width and the kerb face below it closes. Only the drawn mesh changes: the pieces, their outer
-//! chains, the terrain cut and every height query keep the raised band.
+//! chains, the terrain cut and the height queries keep the raised band; what drives or walks there
+//! follows the slope (`RoadbedSystem::shoulder_drop_m`).
 //!
 //! How far a vertex goes down is read from the band's width there, so a span and the node piece
 //! beyond its mouth agree bitwise, and a shoulder running into a kerb rises along the way.
 
-use crate::simulation::network::roadbed::{BandKind, PieceMesh, RoadVec3, StripKind};
+use crate::simulation::network::roadbed::{BandKind, PieceMesh, RoadVec3, StripKind, shoulder_share};
 use godot::prelude::Vector2;
 use std::collections::HashMap;
-
-// A kerb is 0.15 m wide and a shoulder 0.75 m: between these widths the edge goes down.
-const KERB_WIDTH_M: f64 = 0.25;
-const SHOULDER_WIDTH_M: f64 = 0.65;
 
 type PlanKey = [u64; 2];
 
@@ -36,7 +33,7 @@ struct AsphaltEdge {
 impl AsphaltEdge {
     // 0 for a kerb, 1 for a shoulder.
     fn share(&self) -> f64 {
-        ((self.width_m - KERB_WIDTH_M) / (SHOULDER_WIDTH_M - KERB_WIDTH_M)).clamp(0.0, 1.0)
+        shoulder_share(self.width_m)
     }
 
     fn drawn_y(&self) -> f64 {

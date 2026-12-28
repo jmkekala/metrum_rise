@@ -8,6 +8,7 @@ use crate::nodes::sim::render::agent_inspection::building_name;
 use crate::simulation::economy::households::{
     filled_jobs_by_level, household_ages, school_has_staff,
 };
+use std::sync::PoisonError;
 
 // Households a home's inspector lists with their members' ages.
 const INSPECTED_HOUSEHOLDS: usize = 12;
@@ -18,8 +19,22 @@ pub(crate) struct LoadedPacks {
     enabled: Vec<String>,
     /// The registry's revision after the last call; another one means something else changed it.
     revision: u64,
-    /// The revision at which the files were last read.
-    read_at: u64,
+    /// The files' own number, [`files_number`].
+    files: i64,
+}
+
+// The last read's files and selection in this process, whichever node read them, and their number.
+static LAST_FILES: Mutex<(i64, PackStamp, Vec<String>)> =
+    Mutex::new((0, PackStamp::EMPTY, Vec::new()));
+
+// A number, from 1, that stays while the files and the selection do: a new game scene after the
+// main menu finds the renderer's imported meshes under it.
+fn files_number(stamp: &PackStamp, enabled: &[String]) -> i64 {
+    let mut last = LAST_FILES.lock().unwrap_or_else(PoisonError::into_inner);
+    if last.0 == 0 || last.1 != *stamp || last.2 != enabled {
+        *last = (last.0 + 1, stamp.clone(), enabled.to_vec());
+    }
+    last.0
 }
 
 #[godot_api(secondary)]
@@ -62,22 +77,23 @@ impl SimulationNode {
         let revision = core.allocator.registry.revision();
         drop(core);
         self.loaded_packs = Some(LoadedPacks {
+            files: files_number(&stamp, &enabled),
             stamp,
             enabled,
             revision,
-            read_at: revision,
         });
         warnings
     }
 
     /// Changes whenever an asset may have: equal numbers mean the meshes imported for one call
-    /// still fit the other. A world load alone keeps it.
+    /// still fit the other. A world load alone keeps it, and so does a new node that reads the
+    /// same files with the same selection; it is negative when an asset changed otherwise.
     #[func]
     pub fn asset_files_revision(&self) -> i64 {
         let revision = self.lock_core().allocator.registry.revision();
         match &self.loaded_packs {
-            Some(last) if last.revision == revision => last.read_at as i64,
-            _ => revision as i64,
+            Some(last) if last.revision == revision => last.files,
+            _ => -1 - revision as i64,
         }
     }
 
@@ -778,5 +794,26 @@ impl SimulationNode {
     pub fn get_pack_manifest_json(&self, output_dir: GString) -> GString {
         use crate::nodes::sim::asset_export::get_pack_manifest_json_internal;
         GString::from(get_pack_manifest_json_internal(&output_dir.to_string()).as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_files_number_moves_only_with_the_files_or_the_selection() {
+        let dir = std::env::temp_dir().join(format!("metrum-files-number-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.glb"), "one").unwrap();
+        let both = ["a".to_string(), "b".to_string()];
+        let first = files_number(&PackStamp::of(&dir), &both);
+        assert!(first > 0);
+        assert_eq!(files_number(&PackStamp::of(&dir), &both), first);
+        let one_pack = files_number(&PackStamp::of(&dir), &both[..1]);
+        assert_ne!(one_pack, first);
+        std::fs::write(dir.join("a.glb"), "longer").unwrap();
+        assert_ne!(files_number(&PackStamp::of(&dir), &both[..1]), one_pack);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

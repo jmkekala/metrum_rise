@@ -94,12 +94,17 @@ pub(crate) enum RoadSignKind {
     Speed120,
     /// A country road's marker post, no sign but placed and drawn with them (`marker_posts`).
     MarkerPost,
+    /// Concrete pipe mouth facing away from the crossing.
+    Culvert,
 }
 
 /// How far along its kerb the sign of model index `kind` may stand from its place, metres, to keep
 /// out of a yard's entrance: a speed limit or marker post says the same a little further on, the
 /// others belong to what they stand before.
 pub(crate) fn sign_slide_m(kind: u8) -> f32 {
+    if kind == RoadSignKind::Culvert as u8 {
+        return 0.0;
+    }
     let free = (RoadSignKind::Speed30 as u8..=RoadSignKind::Speed80 as u8).contains(&kind)
         || kind >= RoadSignKind::Speed20 as u8;
     if free { 30.0 } else { 3.0 }
@@ -1525,10 +1530,12 @@ pub(super) fn place_road_signs(
         &mut degrees,
         &mut signs,
     );
+    culverts::place(graph, roadbed, ground, &coverage.edge_indices, &mut signs);
     order_signs(&mut signs);
     signs
 }
 
+mod culverts;
 mod marker_posts;
 
 #[cfg(test)]

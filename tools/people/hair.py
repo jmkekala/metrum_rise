@@ -76,6 +76,18 @@ def finish(m, f, n0=0):
 def build(style, k):
     f = HD.head(k); k_ = k; sk = lambda p: HD.skull(p, k_); m = Part("hair_"+style, "head"); r = rng(7)
     top = lambda p: sst(.040, .095, p[:, 2])
+    if style == "swept":
+        def th(p,u,deg): return .005+.013*top(p)
+        cap(m,sk,"short",th,N=36,rows=8,jag=.005,groove=.0016)
+        for y in (.043,.007,-.028,-.057):
+            for x in np.linspace(-.051,.051,7):
+                p=proj_off(sk,A([[x+r.uniform(-.005,.005),y,.128-.65*abs(x)]]),A([.014]),14)[0]
+                way=A([r.uniform(-.4,.15),1,r.uniform(-.2,.25)])
+                lock(m,sk,p,lambda q:way,r.uniform(.068,.088),r.uniform(.009,.015),lambda q:th(q[None],0,0)[0],.007,4,r.uniform(.78,1.04),rise=r.uniform(.004,.014))
+        P=m.P()
+        P[:,1]+=.035*sst(.073,.146,P[:,2])*sst(-.061,.012,P[:,1])
+        P[:,2]-=.004*sst(.08,.14,P[:,2])
+        m.put(P)
     if style == "short":
         def th(p, u, deg): return .0048+.013*top(p)+.005*sst(.01, -.07, p[:, 1])*top(p)
         cap(m, sk, "short", th, N=44, rows=9, jag=.0025, groove=.0009); T1 = lambda q: float(th(q[None], 0, 0)[0]); r = rng(3)

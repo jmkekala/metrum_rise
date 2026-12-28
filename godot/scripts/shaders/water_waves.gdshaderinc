@@ -36,6 +36,26 @@ float water_wave_roughness(float sigma) {
 	return clamp(max(0.08, sqrt(1.414 * sigma)), 0.05, 0.55);
 }
 
+// A storm's swell (`RENDER-142`): waves of 13 to 26 m that lift the surface itself. Its tile
+// (water_swell_tile.gdshader) has a height of unit deviation; this is that deviation in metres on open
+// water in a full storm, so the highest waves stand near four times it from trough to crest.
+const float WATER_SWELL_M = 0.21;
+// Must match SWELL_TILE_M in water_waves.gd.
+const float WATER_SWELL_TILE_M = 163.0;
+// Wind strengths over which it rises: none in fair weather, all of it in a storm.
+const vec2 WATER_SWELL_WIND = vec2(1.4, 3.1);
+// Depths over which it dies towards the shore.
+const vec2 WATER_SWELL_DEPTH_M = vec2(0.5, 3.0);
+// Distances over which the surface flattens; from there on only the shading tells it.
+const vec2 WATER_SWELL_FADE_M = vec2(180.0, 340.0);
+const vec2 WATER_SWELL_FOOTPRINT_M = vec2(3.0, 9.0);
+
+// Metres of swell for a unit of its tile, at an `exposure` to the wind and a depth.
+float water_swell_strength(float exposure, float depth_m) {
+	return WATER_SWELL_M * smoothstep(WATER_SWELL_WIND.x, WATER_SWELL_WIND.y, weather_wind.y)
+		* smoothstep(0.05, 0.8, exposure) * smoothstep(WATER_SWELL_DEPTH_M.x, WATER_SWELL_DEPTH_M.y, depth_m);
+}
+
 // Needs weather_wind.gdshaderinc first.
 // The gusts on the water, a gain on the wave slopes: near 0.2 in a calm lane and up to 1.3 where a
 // gust ruffles it. `gust` is the weather_gust() field that bends the trees; two finer layers fray

@@ -28,6 +28,8 @@ pub(crate) const SERVICE_BUILD_COST_PER_LOT_CELL: f64 = 2_500.0;
 pub(crate) const SERVICE_POLICY_ELECTRICITY: &str = "electricity";
 /// Number of completed daily budget entries kept for UI trend graphs.
 pub(crate) const ECONOMY_HISTORY_DAYS: usize = 180;
+/// A daily loss the treasury covers for longer than this worries nobody yet.
+const WORRYING_DAYS: f64 = 30.0;
 
 /// The network's daily upkeep as a rolling sum over each day (`SIM-02-G`,
 /// `docs/simulation.md#snapshots`), in 2-lane-equivalent metres (`ROAD-101`): each edge's length
@@ -746,6 +748,39 @@ impl SimCore {
             entry.power_unmet,
             self.service_policy.electricity_funding,
         );
+    }
+
+    /// What the city's own day-to-day running lost on the last closed day, what was built left out,
+    /// and the id of its largest cost; `None` when it did not lose, or can go on so for
+    /// [`WORRYING_DAYS`]. For the phone (`UI-25`). O(1).
+    pub(crate) fn worrying_loss(&self) -> Option<(f64, &'static str)> {
+        let day = self.budget_history.back()?;
+        let upkeep = self.treasury.last_daily_upkeep.max(0.0);
+        let utilities = f64::from(
+            (self.households.last_power_settlement().city_service_utility_local_cost).max(0.0),
+        );
+        let costs = day.benefits
+            + day.city_wages
+            + day.fuel_input_purchases
+            + day.imports_owa
+            + upkeep
+            + utilities;
+        let loss = costs - day.income;
+        if loss < 1.0 || self.treasury.balance > loss * WORRYING_DAYS {
+            return None;
+        }
+        let largest = [
+            ("electricity", -day.electricity_net),
+            ("roads", upkeep),
+            ("wages", day.city_wages - day.electricity_wage_cost),
+            ("pensions", day.pensions),
+            ("unemployment", day.unemployment_benefits),
+            ("children", day.child_support),
+            ("food_aid", day.food_aid),
+        ]
+        .into_iter()
+        .reduce(|most, next| if next.1 > most.1 { next } else { most })?;
+        Some((loss, largest.0))
     }
 
     fn build_budget_ledger_entry(
@@ -1559,6 +1594,34 @@ impl SimCore {
 #[cfg(test)]
 mod tests {
     use crate::nodes::sim::core::tests::fields::{add_farm_household, farm_fixture};
+
+    // What was built is no loss, and money for a month keeps it quiet (`UI-25`).
+    #[test]
+    fn a_running_loss_worries_when_the_money_is_short() {
+        let (mut core, _, _) = farm_fixture();
+        core.budget_history.clear();
+        assert_eq!(core.worrying_loss(), None);
+        core.budget_history.push_back(super::DailyBudgetLedgerEntry {
+            income: 1_000.0,
+            benefits: 300.0,
+            pensions: 300.0,
+            city_wages: 900.0,
+            electricity_wage_cost: 800.0,
+            electricity_net: -700.0,
+            construction_service_costs: 350_100.0,
+            ..Default::default()
+        });
+        core.treasury.last_daily_upkeep = 100.0;
+        core.treasury.balance = -5_000.0;
+        assert_eq!(core.worrying_loss(), Some((300.0, "electricity")));
+        core.treasury.balance = 8_000.0;
+        assert_eq!(core.worrying_loss(), Some((300.0, "electricity")));
+        core.treasury.balance = 10_000.0;
+        assert_eq!(core.worrying_loss(), None);
+        core.treasury.balance = -5_000.0;
+        core.budget_history.back_mut().unwrap().income = 1_300.0;
+        assert_eq!(core.worrying_loss(), None);
+    }
 
     #[test]
     fn rolling_road_upkeep_sums_the_network_over_one_day() {

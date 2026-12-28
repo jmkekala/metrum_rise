@@ -1081,6 +1081,30 @@ The third-party placeholder cars (`godot/assets/models/vehicles/`, four cars and
 van), their hand-written GLB reader and their lamp table left the game with this pack; their
 measurements stay under [The placeholder cars, measured](#the-placeholder-cars-measured).
 
+### Model sources
+
+The scripts that build our own models are in `tools/models/`, a folder each: the close-ups of the estate, the box
+truck, the garbage truck, the hearse with its coffin, the ambulance and the sweeper, both of the latter with their
+normal tiers (`ambulance/ambulanssi_ela`, `sweeper/katuharja`), and beside them the bins, bin shed, litter,
+solar roof, kiosk and buildings. The helicopter, helipad, stretcher, scooter, cargo and building site machines are
+`tools/*_model.py` and `tools/*_models*.py`, the people `tools/people/`.
+
+- **Building one**: `cd tools/models/estate && blender -b --factory-startup -P estate.py` writes a `.blend` beside
+  the script; `blender -b estate_closeup.blend -P export.py` then writes the GLB of named parts, which
+  `tools/driven_closeup.py` turns into the game's close-up. The other vehicles go the same way.
+- **Order**: a building with an atlas script needs that run first (Python with numpy and Pillow), the sweeper needs
+  `grime.py`, and the garbage truck's test scenes need `bins`.
+- **The hospital, depot, car wash and waste station** use the Metrum Rise models repository's `scripts/`: move the
+  folder there, or link that folder as `tools/models/buildings/scripts`.
+- **The church, farm, industrial halls and power plant** (`buildings/service`, `agriculture`, `industrial`, `power`) are
+  laid out as in the models repository and work there as they are.
+- **The apartment blocks** (`buildings/lamelli_8`, `pistetalo_12`) stand on their own: `python3 atlas.py` in `lamelli_8`
+  (numpy, scipy, Pillow), then `blender -b --factory-startup -P build.py` in either writes `export/`.
+- **Driver's doors** (vertex id 25) of the estate, box truck, garbage truck, ambulance and sweeper were split off the
+  finished close-ups afterwards, by `driver_doors/`. The shipped GLBs have them; a fresh build does not. The scripts
+  there and in `garbage_truck/join/` (the garbage truck's normal tiers) are kept as a record of how it was done and
+  name working folders that are not in the repository.
+
 ## As built: renderer (`RENDER-65`)
 
 **As built (2026-11-22).** Stage 1a: models, paint, tiers and the night lamps; the data layout
@@ -1832,24 +1856,35 @@ Tools > Drive lets the player drive one vehicle through the city in third person
 (`godot/scripts/tools/drive_mode.gd`). A click on a road places the car in the lane on that side;
 Esc or the gamepad's Start puts it away and gives the camera and the interface back.
 
+- **Preparation.** Drive setup runs a step a frame behind a player's loading screen, which waits
+  for it; after any other load it yields between steps on a 2.5 ms budget.
+  Workers read the selected model, then other offered models when the car menu opens, including
+  door geometry and texture mipmaps. Each close-up mesh lasts for one catalogue revision.
+  Early selections wait for their own model. Placement still reads live obstacles and passengers
+  change seats only when the car changes.
 - **Presentation only.** The car is not an agent, and neither the simulation nor the save knows
   about it. The [traffic](traffic.md#external-vehicles) is told where it is, driven or left
   standing: cars wait behind it, pass it when the other side is free, and make room for the
   ambulance on a call. Where it holds up a driver though the street before it is free, they toot
   after 1.5 to 3 s and again after a pause (`impatient_drivers.gd`), but never at the ambulance, the
   sweeper or the garbage truck. The driven car itself is not stopped by the traffic.
+- **Clock.** While the player drives or walks the simulation runs at 1x at most; pause and 0.5x still
+  work. A faster speed from before comes back afterwards, unless they paused it (`_hold_clock` in
+  `input_manager.gd`).
 - **Collisions** (`godot/scripts/tools/drive_obstacles.gd`). A building is solid where its mesh
   has a wall 0.6 m above its ground (`get_building_part_rows` places the parts), so parking bays,
   paved yards and the ground under a canopy are open. Buildings, trees, large rocks, hedges,
   fences, yard props and lamp posts stop the car or scrape along it. A hard knock can tip a
   [garbage bin](#garbage-collection). Road signs and marker posts
-  fall over and stand again when their road chunk is next built. A hedge
+  fall over and stand again when their road chunk is next built; the helicopter fells them too and
+  flies on unmoved. A hedge
   takes the speed softly and its leaves shake round the knock (`hedge_knock` in `hedge.gdshader`).
   Stumps and fallen trunks stop the car too. Bushes are driven through. Deep
   water and the map's edge stop the car. The forest floor's loose stones are solid from 0.4 m up
   (`solid_stones_at`).
 - **Other cars** are solid where they are drawn, driving and parked, read once a frame from the
-  renderers' own rows. A knock counts the speed between the two; the other car keeps its lane.
+  renderers' own rows. A knock counts the speed between the two and
+  [pushes the other](#cars-give-way-to-a-knock-traffic-53).
 - **Ground.** Off the road the car keeps less speed (`get_drive_ground`, `GROUND_SPEED_MPS`): about
   95 km/h on a lawn, a yard's grass or a verge, 35 in a meadow, 30 on a beach, 10 among a forest's
   trees and 8 in a mire; a truck 0.7 of that. Roads and paving slow nothing.
@@ -1868,18 +1903,35 @@ Esc or the gamepad's Start puts it away and gives the camera and the interface b
   takes the road or open ground under its own height instead (`get_surface_below`), so it stays
   on the road it is on. Bare granite is ground too: wheels, feet and skids stand on its top as it is
   drawn. A tunnel's rock has neither: the car scrapes along it and turns with it.
-- **Handling** is an arcade model that follows the vehicle's length. Up to 6 m it is a car,
+- **Handling** is two axles with tyres, made easy to drive, and follows the vehicle's length. Up to 6 m it is a car,
   180 km/h at most; a longer one is a truck, 90 km/h at most, slower to gain speed, brake and turn.
-- **Weight.** The turn follows the stick through a damped swing, so the tail comes round a moment
-  later, passes its line a little and settles. The body stands on its own springs over the wheels:
+- **Weight.** The front and rear tyres push the car aside by how far they slip, up to what the ground
+  holds, and the car's weight about its middle has to be turned: a turn takes a moment to begin and to
+  end, and the tail passes its line a little and settles. A slope pulls the car down. The body stands on its own springs over the wheels:
   it squats, dives, leans out of a bend and bounces over a kerb (`driven_body` in
   `driven_body.gdshaderinc`, for the driven car only).
 - **Gears** (`godot/scripts/tools/drive_gears.gd`). Six gears and reverse, changed by themselves,
   with a dip in the pull at each change. The gauge at the bottom right
   (`godot/scripts/ui/drive_gauge.gd`) shows the revs, the speed and the gear.
 - **Sound.** See [`sound.md`](sound.md#the-driven-vehicle).
-- **Drifting.** The handbrake in a bend breaks the grip. The stick then sets how far the car slides
-  sideways, the accelerator holds the slide, and letting go of it ends the drift.
+- **Drifting.** On a dry road the handbrake in a bend breaks the grip. The stick then aims how far the
+  car slides sideways, the accelerator holds the slide, and letting go of it ends the drift. The front
+  wheels steer against a slide by themselves in part.
+- **Gravel** (`get_step_ground`) holds about 80% of a road's grip and lets go early and gently. A car is
+  steered as a rally car there (`LOOSE_*`): it turns in as on a road, the tail comes round over the next
+  second to at most 28 degrees with the accelerator down and less without, and swings over for the other
+  way. The handbrake throws the tail round to 50 degrees and more, and the accelerator carries that on.
+  A sliding tyre digs in and holds more than a rolling one, so a slide pulls the car round the bend.
+  A truck is not steered so. Braking takes longer. It sounds as loose ground, leaves no rubber and soils the car sooner.
+- **In the air.** Over a crest the car flies on as it climbed, from 6 m/s up; the wheels reach 6 cm down for
+  the ground first, so a kerb throws no one. In the air it neither steers nor pulls. The landing pushes the
+  body down on its springs, is heard and felt, and counts as a knock for whoever rides along.
+- **On its side** (`drive_tip.gd`). On the level the tyres let go before a vehicle tips. Sliding sideways at
+  5 m/s or more into a ditch or a bank its wheels catch on it, by speed and steepness: it lifts two wheels and
+  falls back, or goes over. It then lies on its side for 1.6 s and rocks back onto its wheels by itself.
+  Nobody is hurt and nothing breaks; the pedals do nothing and nobody gets out meanwhile.
+- **Banks.** The far side of a ditch, or any rise steeper than a kerb's over a third of a metre, takes
+  speed, throws the body up and is heard. Straight across a roadside ditch costs about a quarter of it.
 - **Tyre marks** (`godot/scripts/tools/tyre_marks.gd`). Sliding and locked rear tyres leave rubber
   on roads and paving, nowhere else. A mark stays for a minute and fades in half a minute; the
   newest 4096 pieces are kept.
@@ -1888,9 +1940,13 @@ Esc or the gamepad's Start puts it away and gives the camera and the interface b
   front wheels' grooves are drawn only where the rear wheels do not roll over them, and none under
   water. The groove multiplies the ground by the light its walls would take from the sun, so dry and
   wet sand keep their colour. Grooves stay two minutes; the newest 8192 pieces are kept.
+- **Tracks on gravel** (the same shader, its own ring). Rolling wheels leave a faint line. Sliding or
+  locked ones sweep a wide shallow one: darker packed earth in patches, loose stones along the rims
+  and no tread.
 - **Pressed plants** (`grass_tracks.gd`, `driven_press.gdshaderinc`). Grass, herbs, flowers, saplings
-  and the forest floor under the car stand no higher than its floor, so none poke through it, and lie
-  flat where its wheels rolled. They rise again after 25 to 45 seconds. A map of 0.25 m squares, 64 m
+  and the forest floor under the car stand no higher than its floor, so none poke through it, lean
+  away on both sides of it, and lie flat where its wheels rolled. The e-scooter parts them the same way,
+  half a metre wide. They rise again after 25 to 45 seconds. A map of 0.25 m squares, 64 m
   across, repeats over the world and holds when and which way a wheel last rolled; squares are cleared
   as they come into it. A plant over 30 m from the car costs one distance test.
 - **Lit kerbs** (`taxi_bay.gdshader`). The light at a stop finds its surface in the depth buffer, so it
@@ -1917,8 +1973,8 @@ woman and a police officer after the cars, so the player can change to either at
 - **Controls.** The left stick walks as the camera looks (1.8 m/s), the bottom button or Shift jogs
   (5.2 m/s), the right stick or the mouse turns the view, up and down on the pad or the wheel set its
   distance. After 1.2 seconds without a turn by hand the view comes round behind a walker who turns.
-- **The police officer** calls out with the horn's button (`world.police_shout`), an arm up
-  and the mouth opening. Nobody in the city takes notice yet.
+- **The police officer** puts an arm up with the horn's button, silently. Nobody in the city takes
+  notice yet.
 - **Out of the car and in.** The right button or F stops the car and lets the player out by the left
   door, or by another side when that one is blocked. The car stays, solid, with its lamps off; the
   same button within 1.6 m of it gets in. Jobs wait meanwhile.
@@ -1928,7 +1984,8 @@ woman and a police officer after the cars, so the player can change to either at
   gait (`walk` in `tools/people/clips.py`). From 2.0 to 3.6 m/s a run takes over: 3.1 m a cycle for a
   man and 2.9 m for a woman.
 - **Ground** (`drive_ground.gd`, shared with the car). They step up what the ground does within a
-  step, slide along walls and rock, fall off an edge, wade to 0.75 m and swim back if they fall in.
+  step, slide along walls and rock, fall off an edge, wade to 0.75 m and swim where it is deeper
+  (1.2 m/s, 2 m/s when jogging; `WalkerFigure.swim`): a breast stroke on the way, upright when they stop.
 - **Solid things** are the car's (`drive_obstacles.gd`): buildings, fences, hedges, rocks, trunks,
   lamp posts and cars. The view shortens in front of a building or a tunnel's rock.
 
@@ -1952,19 +2009,136 @@ The rider is the person on foot, so the view, the menu and the jobs treat them a
   for a tap, 55 cm after a second, moving or on the spot. In the air there is no gas, brake or handbrake.
 - **Kerbs** come from the ground read every 6 cm under the front wheel, with no list of their own: up to
   4.5 cm is not felt, a full kerb jolts the rider's knees and costs a little pace over a quarter of a second,
-  and one over 21 cm is a wall. Down a kerb is only a jolt. A hop clears a kerb.
+  and one over 21 cm is a wall. Down a kerb is only a jolt. A hop clears a kerb. Only a rise steeper than
+  1.3 is a kerb: a ditch's bank (0.8) is a slope, ridden up at the pace it costs. A road's gravel shoulder
+  answers with the slope it is drawn as (`RoadbedSystem::shoulder_drop_m`), not the roadbed's raised band,
+  whose 0.12 m step at the white line threw riders off a Country Road.
 - **Falling** (`scooter_fall.gd`). A kerb of 7 cm or more throws the rider off above 4.4 m/s met squarely and
   above 2.6 m/s met askew; so does anything solid met head on above 3.6 m/s, and a sign above 1.8 m/s, which
-  falls over too. They fly over the bars the nearest way with room, slide, get up, walk back and
+  falls to its own side while they and the scooter go past it on the other. They fly over the bars the nearest way with room, slide, get up, walk back and
   step on: 3 to 4 s, unharmed. `TUMBLE` in `walker_figure.gd` holds the poses.
 - **Clothes** fly in the wind of the ride: UV.y of the figures says how loose a vertex hangs (`export.py`),
   and `person_near.gdshader` moves it by the pace (`WalkerFigure.blow`).
 - **The rider** (`WalkerFigure.ride`) stands in one modelled pose; hands and feet are then held to the
   bars and the deck, so every size of person fits and the hands follow the steering.
 - **Others.** The traffic is told of it as of the player's car, in its own small size; a car left standing
-  is not told of meanwhile. Solid things and water over 0.3 m stop it. Nobody else is hurt.
+  is not told of meanwhile. Solid things and water over 0.3 m stop it. People: [below](#people-react-traffic-52).
 - **The model** is built by `tools/scooter_model.py`, with nothing taken from elsewhere:
   `blender -b --factory-startup -P tools/scooter_model.py`.
+
+### Water scooter
+
+Tools > Water scooter puts the player on it where the click meets a lake deep enough to float it. The car
+menu's last entry puts a water scooter in the nearest water deep enough to float it, within 120 m
+of the player, facing out; with none there the player is told so. Out in deep
+water the menu holds only the people, who swim, and the water scooter; whoever just came there from land by the same
+open menu can still choose the rest and is back where they stood. The right button or F stops it and steps
+off onto the shore within reach, or into the water, and it floats there until they step on again. It is
+`water_scooter.gd`, driven by `drive_mode.gd` through the same calls as the e-scooter.
+
+- **Pace.** 25 m/s at most, 50 km/h in about 2.5 s. Below planing speed the hull ploughs with its bow up;
+  above it, it rides on top of the water and drags less.
+- **Steering is the jet's.** With the throttle open the nozzle turns it hard and it slides wide, leaning
+  into the turn; with it closed it hardly steers. Pulling back drops the bucket over the jet, which brakes
+  it and then backs it.
+- **Waves.** In fair wind the drawn surface is flat and its waves are only slopes, so `water_surface.gd` sums the same
+  waves the water shader draws (`WaterWaves.drawn_waves`) into a height under the bow, the stern and both
+  sides, larger than drawn so that they are felt, and lower in the lee of a shore. A storm's
+  [swell](terrain.md#lake-waves-render-94) lifts the drawn water itself: the hull, a swimmer and the view ride
+  it as high as it stands, and head-on at speed the scooter leaps from crest to crest. It pitches and rolls on them,
+  leaves the water off a crest at speed and lands on its springs.
+- **Fast water is hard water.** The faster it runs, the stiffer the water under it: it drops into a trough at once,
+  stops sharply as it lands and loses up to 9 % of its way for it. Over 2 m/s of fall the view dips with it, 14 cm at
+  most. A short chop, a few centimetres high and higher in the wind, drums on the hull once it planes; it moves the
+  drawn hull only. The hull also bites quicker into a bend at speed; how tightly it turns is the same.
+- **Shallows.** It runs aground where the bed is close under the hull, where the pump draws nothing, and
+  comes off backwards. Its hull is heard running onto the bottom and rubbing on it, `rubs` by the least water
+  under bow, middle and stern: on rock where the ground there is bare rock, else on sand.
+- **Water plants give way** (`grass_tracks.gd` `run_over`, `driven_press.gdshaderinc` `driven_reed`, `driven_pad`).
+  Reeds, club-rush and sedge lean away beside the hull and before its bow, lie down under it, and swing back
+  past upright behind it; one to three in ten of their lean stays for 12 to 32 seconds, so a lane shows where it went.
+  Lily pads slip under it, come up again within 4 seconds, and rock on its wake. A car in the shallows
+  bends them too. It shares the [pressed plants'](#drive-mode) map; per point four reads of it within 30 m of
+  the hull and one of the wake, for the beds' plants only. What the hull runs through is heard by
+  `UnderstoryFloor.beds_under`, some ten lattice points ten times a second.
+- **Falling.** Hitting something solid at 6 m/s, or running aground at 9.6 m/s, throws the rider into the
+  water, unharmed: over the bars and clear of the hull, the way it was going or as near to that as there is
+  deep, open water, and backwards over the stern when that is all there is. They come up beside it and the player swims them: back to it, where the right button or F climbs
+  aboard, or anywhere else. The same button on open water lets them down into it.
+- **Wake** (`water_wake.gd`, `water_wake_waves.glsl`). The hull's waves are simulated on a grid of half-metre
+  cells round the scooter, in the engine's compute shader: long waves outrun short ones, as on deep water, so a V opens
+  behind the hull, crosses the lake and goes on after the scooter has stopped. Reeds and shores take them
+  in. The grid gives `water.gdshader` their slope, which bends what the lake mirrors and lights their far
+  side; with no wake about, that is one test of a uniform. The jet leaves the water stirred and a little
+  green for a second. **No white foam is drawn**: every version of it looked like a texture on the water.
+- **Spray** (`water_spray.gd`) is one multimesh of 420 small, faint drops flown by their shader: from the
+  bow, more on the side it leans to, from the jet, and as it lands or somebody falls in.
+- **Its surfaces** (`water_scooter.gdshader`). The model gives each face its material: gelcoat, vinyl,
+  foam mat, steel, plastic or glass. The shader wears them as some summers on a brown lake do: a yellowed
+  hull with dirt low on it and scratches, a saddle rubbed smooth, a tide line.
+- **In the lake's mirror.** The mirror draws a world of its own, so `water_mirrored.gd` puts the scooter and
+  the player's figure into it once more, with their materials and bones.
+- **The water round it.** Lake water is brown: a hull or a swimmer's legs fade within `WATER_VISIBILITY_M` (0.55 m,
+  `water.gd`), and in open water they meet the surface at a line rather than a soft shore's blend. Behind the jet
+  the beaten-in air is a shade lighter, never a white or coloured band.
+- **What the rider wears.** The man changes into the `rider` figure as he gets on, with a life vest, shorts and
+  dark glasses, and back as he steps off (`walker_body.gd` `dress`). The others keep their clothes. A red
+  cord ties the left wrist to the engine's switch and comes off in a fall.
+- **The model** is built by `tools/water_scooter_model.py`, with nothing taken from elsewhere:
+  `blender -b --factory-startup -P tools/water_scooter_model.py -- godot/assets/models/water_scooter`.
+
+### People react (`TRAFFIC-52`)
+
+The city's people notice the player, on foot, on the e-scooter or in a car (`city_people.gd`). They are
+annoyed at most: nobody is hurt, no job or money changes, and the simulation knows nothing of it.
+
+- **They get out of the way.** Somebody who sees the player come steps aside, 1.5 s ahead of a car,
+  1.2 s of a scooter and 0.6 s of a walker, as quickly as the time asks for (1.1 to 2.4 m/s), and looks after
+  a fast one for a moment before going on. They stay aside until it has passed. Who is deep in thought or
+  has their back to a car hears it 0.7 s ahead. They jump only where steps would come too late.
+  Those who look the other way notice later, and three in ten (`DREAMING`, by their look) are deep in
+  thought; one of those walking away from a scooter does not notice at all. Everybody hears a car.
+- **A vehicle left in their way**, driven at a standstill or got out of, stops them 1.5 m before it. They
+  look at it for 0.5 to 1.1 s, seven in ten (`CROSS`, by their look) put an arm out at the player, and they
+  walk the shortest way round its outline, 0.35 m clear of it and not along a wall where the other side is
+  free, at 2.2 m/s until they have caught up with the city's place for them. Riders go round without a stop.
+- **They are solid** for the player on foot and on the scooter.
+- **Run into** at 1.2 m/s or more they stumble, from 3.6 m/s they fall, get up, brush themselves off and
+  turn to the player with an arm out. The scooter's rider falls too from 3.6 m/s and only slows below it.
+  Before a car they always leap clear and never fall. Somebody riding wobbles and stays on.
+- **Voices.** `world.startled_man` and `world.startled_woman`, one gasp at most every 3 s each. An umbrella
+  drops and is taken up again.
+- **How.** Up to eight people at once are left out of the crowd by their look
+  (`taken_people.gdshaderinc`) and drawn by `city_people.gd` with the crowd's own mesh and paint, at an
+  offset from where the simulation has them. They walk back to that place at 1.6 m/s over its own pace, and
+  once there in place, direction and step the crowd draws them again.
+- **Traffic** is told of those who lie or stand off their way, as of the medics (`set_player_scene`).
+- **Clips.** `<figure>_vat_react.exr` holds six, 15 rows a second (`tools/people/reactions.py`):
+  `blender -b --factory-startup -P tools/people/export_crowd.py -- react`.
+- **Cost.** One read of the drawn rows a frame and the people met, whatever the city's size; nothing
+  outside drive mode. `godot/tests/city_people_test.gd` covers who does what and the way back.
+
+### Cars give way to a knock (`TRAFFIC-53`)
+
+A car the player's vehicle runs into slides and turns, by the speed between the two and their weights
+(`city_cars.gd`; the weight is 125 kg for each m³ of the box round it, so an estate is 1.5 t and a lorry some
+15 t and hardly moves). Off its middle a knock turns it more and pushes it less. The player loses as much less speed. Nothing is damaged and nobody is hurt.
+
+- **It moves as a car.** Each axle's tyres stop their own end sideways, so a car hit at a corner swings
+  round on the other end; hit from behind it rolls on for 0.45 s before the driver brakes. The body leans on
+  its springs, up to 4°, and settles.
+- **The driver** brakes in the lane as the car slides on (10 m from its place at most, braking harder to stop by there), honks half a second later, waits 1.8 s and until the player is off the way back (9 s
+  more at most), then steers back into the lane over the next metres and drives on.
+- **A parked car** stays where it was pushed, up to 1.5 m from its place, until it leaves
+  (`parked_cars.gd shove`). It leaves from its own place. Another city or a reload puts it back.
+- **Nothing is passed on.** A sliding car stops at walls, poles and other cars. A scooter or a walker moves none.
+- **How.** The simulation keeps the car in its lane. `shove_cars` gives the drawn frame each car's
+  distance from there, its turn and its lean, applied to its row before the trailers follow (`car_shoves.rs`), so shadows, lamps
+  and sounds go with it. A small body ahead of its place holds the driver, and one where it is drawn holds
+  the others (`set_player_scene`).
+- **Cost.** At most eight cars at once. While the player drives, the frame's job reads the drawn cars
+  once more to know those within 30 m. Nothing outside drive mode. Tests: `godot/tests/city_cars_test.gd`
+  and `a_shoved_car_stands_off_its_place_and_goes_back_to_the_same_bits`.
 
 ### Bicycles
 
@@ -2000,7 +2174,8 @@ their models (`agents.gd`).
   `push` and `pull` the stretcher. `pose` mixes them by pace on the script's own clock and bends the
   back. The strides in `FIGURES` are those the clips were made with.
 - **Source.** `tools/people/` builds them in Blender, with nothing taken from elsewhere:
-  `blender -b --factory-startup -P tools/people/export.py -- godot/assets/models/people`.
+  `blender -b --factory-startup -P tools/people/export.py -- godot/assets/models/people`. `rider.py` is the
+  outfit for the water scooter.
 
 ### Getting in
 
@@ -2130,7 +2305,17 @@ Its file keeps every piece as a node about its own axis, so code can load the fi
 and how to hide the parked one meanwhile. The hall's own mesh has a second surface, its glass, which
 is really transparent up to 110 m and a painted window beyond.
 
+Within 60 m, the wash prepares its moving parts with the building’s original materials.
+The menu prewarms the standing machine’s hide shader, spray and wet close-up body.
+
 ### Close-up of the driven vehicle
+
+Only the player's grounded wheels throw water. `drive_mode.gd` passes the existing axle
+contacts or the scooter's two tyre positions to `puddle_splash.gd`. Each wet tyre launches
+four strips outward per frame, on both sides at reduced strength on the scooter. One
+384-instance multimesh carries their velocities and launch times. The shader follows
+gravity and uses the cloud-shadowed light. The first contact sounds once across both
+axles. The batch stops after the last strips land. See [gutter water](roads.md#finnish-road-surface-and-markings-road-56).
 
 A vehicle asset may name a second model in `[vehicle.closeup]`, drawn only for the vehicle the
 player drives, because the camera is always a few metres behind it. Traffic and parked vehicles
@@ -2256,7 +2441,8 @@ goes at most 4 m/s. It takes no passengers, so nobody waves at it; its phone off
   nearest four sites'; it is only drawn, not saved, and calls no sweeper.
 - **Leaves and stones** (`street_litter.gd`) lie along the kerbs within 85 m and leaves on the sidewalks,
   against their backs, and on every yard's paving within 48 m, most along its edges
-  (`get_paved_lot`); the same ones every time. Each flies to the suction mouth when the ground under it is swept.
+  (`get_paved_lot`); the same ones every time. A stretch of about 45 m is
+  filled a frame, on its own piece of the road's line, so a road's length costs nothing (`RENDER-138`). Each flies to the suction mouth when the ground under it is swept.
   Whoever passes, on foot, riding or driving, stirs the leaves within 1.5 to 3.7 m: they tip, shiver and
   slide a hand's width, and lie as they lay a moment later (`street_stir`, one input to the shader).
 - **Grit, dust and water** (`street_spray.gd`) fly off the brushes, as much as there is dirt under them.
@@ -2461,6 +2647,9 @@ In the hearse the phone lists the dead of the city's [cemeteries](economy.md#cem
 wait to be fetched, and nothing else: a job exists only when someone really died. `hearse_round.gd` has
 the job, `bearer_crew.gd` the two bearers, who are the driver and the one beside them.
 
+- **From the city view** the [city's phone](ui.md#the-citys-phone) tells of the dead, and its button puts
+  the player in the hearse on the road by the cemetery with the job taken (`DriveMode.fetch_dead`). When
+  the city's own hearse has gone for them meanwhile, a line says so and the player stays where they are.
 - **At the home** both get out by the front doors, walk in by the building's way, and carry the coffin
   out and onto the deck; the tailgate and the doors shut and they sit again. The coffin's end rises to
   the deck's height as it comes near, and the one before it steps aside at the edge. The way is searched
@@ -2475,8 +2664,8 @@ the job, `bearer_crew.gd` the two bearers, who are the driver and the one beside
   off the deck, drops, and slides on down the street until friction or a wall stops it. The lid stays shut.
   Once the hearse has stood for a second within 45 m the two go back, lift it and load it again. The hearse's
   footprint for the traffic reaches back over it, and the drive is not paid.
-- **The simulation** (`hearse_api.rs`, `graveyards/player.rs`): while the player has the hearse each
-  cemetery leaves the latest body of the day to them, and from the next day on its own hearses fetch it.
+- **The simulation** (`hearse_api.rs`, `graveyards/player.rs`): while the player has the hearse,
+  or the city's phone may tell them of the dead, each cemetery leaves the latest body of the day to them, and from the next day on its own hearses fetch it.
   A body the player took is theirs until it is buried, given up or left behind; then it waits again. The
   grave was taken at the death, so a delivery only ends the fetch. A save has it waiting at the home.
 
@@ -2505,7 +2694,7 @@ Only the taxi's tips use the points; the screen does not show them.
 | Look round | right stick: the view sets off gently, stays where it is held, up to 109° aside; on foot also 54° up, where the view widens (`stick_look.gd`) | middle-button drag |
 | Look back | press the right stick | none |
 | Indicators | pad left and right | Q and E |
-| Horn; in the ambulance its air horn; the police officer's shout | press the left stick | H |
+| Horn; in the ambulance its air horn; the police officer's raised arm | press the left stick | H |
 | The ambulance's siren on or off, remembered | Select | G |
 | Camera distance | pad up and down | wheel |
 | Jobs phone | left shoulder button | Tab |

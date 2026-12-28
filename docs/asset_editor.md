@@ -4746,12 +4746,26 @@ XDG_DATA_HOME="$lod_artifacts/data" XDG_CONFIG_HOME="$lod_artifacts/config" \
 (cd rust && RAYON_NUM_THREADS=4 cargo test --release --lib benchmark_building_lod_locality -- --ignored --nocapture)
 ```
 
-### Imported building textures — RENDER-138
+### Pack textures: one a file, read when drawn — RENDER-140
+
+Every tier of a building is a GLB of its own that names the same texture files, and a load reads every tier
+of every asset in the enabled packs, whether the city has one or not. The importer decoded each file for each
+GLB that named it: with the Kuopio pack 13.1 GB of the 17.0 GB of video memory a small city took.
+
+`pack_textures.gd` keeps one texture a file for all models, tiers and schemes. `building_meshes.gd` hands the
+importer the GLB with a one-texel image in the place of each file and then binds the shared textures in those
+slots, so the materials are the importer's. For the building renderer they start as one texel of a neutral
+colour. When a group is first drawn (`_register_look`), its textures' files are asked for: four worker tasks
+read them, and the main thread gives at most 1.5 ms a frame of finished pictures to the same textures. The first
+groups after a load are waited for instead, on every core, behind the loading screen. The other users of
+`building_meshes.gd` (fences, previews) read at once.
+
+### Imported building textures — RENDER-146
 
 Godot 4.8 loads the packs' glTF images without mipmaps at run time. On ribbed walls a distant
 pixel can span several ribs, and sampling only the full-size image produces stripes.
-`BuildingMeshes.load_scene` fills in the missing levels on every material map before baking
-the mesh or showing the original nodes. It keeps the full-size level, renormalises normals at
+`pack_textures.gd` `prepared` makes the missing levels of every material map: of a texture file in
+the worker that reads it, of a picture inside a model as `building_meshes.gd` reads the model. It keeps the full-size level, renormalises normals at
 each smaller level and keeps the emission mask's colour channels, including coloured signs
 and grey windows. The material still selects the sampler and the shader still decides what lights up.
 
@@ -4762,15 +4776,15 @@ have zero coverage. The mip chain averages coverage across the glass and the bar
 The shader reads alpha and uses the wall's orientation to keep rooms out of skylights. A material
 without a mask has no room glass.
 
-Within a pack revision, tiers and colour schemes reuse one texture per resolved image path.
-The importer pairs glTF image indices with their URIs and looks up the texture bound to each
-material slot. An embedded image shares only within its model, including the three channels
+Tiers, colour schemes and every other reader of a model share one texture a file
+([`RENDER-140`](#pack-textures-one-a-file-read-when-drawn--render-140)). An embedded image shares only within its model, including the three channels
 of a packed ORM map. An image used as both an emission map and another kind of map has a second
-texture to preserve its authored alpha in the other slot. The editor preview, file picker,
-comparison ghost, moving car wash, agent meshes and lot props use the same scene loader.
-The moving machine shares the standing building's maps. The editor's scheme cache and the kiosk's
-screen pages use the same emission preparation. A comparison ghost can outlive the open document
-and owns its own maps.
+texture to preserve its authored alpha in the other slot. Until an emission file is read its texture
+shows no light and no glass. The editor preview, file picker, comparison ghost, agent meshes and lot
+props use the same scene loader, `load_scene`. The moving car wash takes the standing building's
+materials. The editor's scheme cache and the kiosk's screen pages use the same emission preparation.
+A file changed on disk is another texture, so a comparison ghost that outlives the open document
+keeps its own.
 
 The extra import work is linear in image references, material slots and the texels of new
 maps. Changing tiers adds no work per frame. `building_textures_test` checks all 196 frozen
@@ -4858,7 +4872,9 @@ onto surrounding surfaces, described below.
   every part and tier, independent of allocator ordinals, camera movement and save/load.
 - Residential thresholds span **1–8 degrees above the horizon**, so houses begin lighting
   before sunset. A smooth transition spans 0.7 degrees. Bedtimes span **22:00–02:30**;
-  wake times span **05:00–07:30**, with six-minute fades. Eight percent of residential
+  wake times span **05:00–07:30**, with six-minute fades. In a home for one household
+  (`household_capacity` 1) the rooms go dark in four steps of 24 minutes that end at its bedtime, each at
+  once, for a lamp is heard switched off then (`world.home.lamp_off`). Eight percent of residential
   identities retain an overnight profile. These are deterministic cosmetic schedules,
   not assertions about the household simulation.
 - Shops, clinics, restaurants, factories and utilities retain lights throughout darkness. Their

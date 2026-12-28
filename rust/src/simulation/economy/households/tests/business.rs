@@ -1860,3 +1860,31 @@ fn a_plant_releases_the_workers_over_its_positions_when_the_town_shrinks() {
         assert_eq!(allocator.buildings[1].worker_count, employed);
     }
 }
+
+// The phone's word for a failing business (`UI-25`): the first thing it is short of.
+#[test]
+fn a_failing_business_tells_what_it_is_short_of() {
+    use super::super::{ClosingCause, closing_cause};
+    let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
+    let barber = catalog.profile_for_id("personal_service_small").expect("barber profile");
+    let mut allocator = BuildingAllocator::new();
+    let asset = register_test_asset(&mut allocator, "test", "failing_barber", ZoneClass::Commercial);
+    let mut shop = make_building(0.0, ZoneType::Commercial, &asset, 0.0);
+    shop.economy_profile_runtime_id = barber.runtime_id;
+    shop.commercial_activity_floor_scale = 1.0;
+    shop.worker_count = barber.worker_capacity;
+    shop.funded_activity = 1.0;
+    for port in &barber.inputs {
+        shop.set_inventory_units(port.resource_runtime_id, 1_000.0);
+    }
+    assert_eq!(closing_cause(&catalog, &shop), None, "it does well");
+    shop.budget_distress = true;
+    assert_eq!(closing_cause(&catalog, &shop), Some(ClosingCause::Costs));
+    shop.funded_activity = 0.2;
+    assert_eq!(closing_cause(&catalog, &shop), Some(ClosingCause::Customers));
+    shop.worker_count = 0;
+    let cause = closing_cause(&catalog, &shop);
+    assert!(matches!(cause, Some(ClosingCause::Workers { workers: 0, jobs: 1.. })), "{cause:?}");
+    shop.is_deserted = true;
+    assert_eq!(closing_cause(&catalog, &shop), None, "it has closed");
+}

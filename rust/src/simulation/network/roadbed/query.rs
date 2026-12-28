@@ -13,7 +13,7 @@ use super::geometry::{
 };
 use super::index::{IndexedPiece, QUERY_CELL_M, query_cell_at};
 use super::mesh::{PieceMesh, abutment_bottom_height};
-use super::{BandKind, RoadVec2, RoadVec3, RoadbedSystem};
+use super::{BandKind, RoadVec2, RoadVec3, RoadbedSystem, shoulder_share};
 use godot::prelude::Vector3;
 
 // Ray-in-extent tolerance, matching the piece grids' padding.
@@ -135,6 +135,49 @@ fn surface_at(
         }
     }
     best
+}
+
+// The top triangles of `mesh` with a corner at `corner`'s XZ, with their bands.
+fn triangles_at(
+    mesh: &PieceMesh,
+    corner: RoadVec3,
+) -> impl Iterator<Item = (BandKind, [RoadVec3; 3])> + '_ {
+    mesh.grid()
+        .cell_items(RoadVec2::new(corner.x, corner.z))
+        .iter()
+        .filter_map(move |&item| {
+            let points = mesh.triangle_points(item as usize);
+            let meets = points.iter().any(|p| p.x == corner.x && p.z == corner.z);
+            Some((mesh.triangle_band(item as usize).filter(|_| meets)?, points))
+        })
+}
+
+// The asphalt's height at a band corner that lies on its edge.
+fn asphalt_at(mesh: &PieceMesh, corner: RoadVec3) -> Option<f64> {
+    triangles_at(mesh, corner)
+        .filter(|(kind, _)| *kind == BandKind::Carriageway)
+        .flat_map(|(_, points)| points)
+        .find(|p| p.x == corner.x && p.z == corner.z)
+        .map(|p| p.y)
+}
+
+// How far under the shoulder triangle its slope is drawn at `point`: each corner on the asphalt's
+// edge goes down by the drawn share of the step, the others stay.
+fn shoulder_drop_at(mesh: &PieceMesh, triangle: &[RoadVec3; 3], point: RoadVec2) -> f32 {
+    let drops = triangle.map(|corner| {
+        let Some(asphalt_y) = asphalt_at(mesh, corner) else {
+            return RoadVec3::new(corner.x, 0.0, corner.z);
+        };
+        let width_m = triangles_at(mesh, corner)
+            .filter(|(kind, _)| *kind == BandKind::CurbOrShoulder)
+            .flat_map(|(_, points)| points)
+            .filter(|&p| asphalt_at(mesh, p).is_none())
+            .map(|p| (p.x - corner.x).hypot(p.z - corner.z))
+            .fold(f64::INFINITY, f64::min);
+        let share = if width_m.is_finite() { shoulder_share(width_m) } else { 0.0 };
+        RoadVec3::new(corner.x, (corner.y - asphalt_y).max(0.0) * share, corner.z)
+    });
+    triangle_height_at_xz(&drops, point).unwrap_or(0.0)
 }
 
 // A top triangle's face normal, turned upward.
@@ -439,6 +482,26 @@ impl RoadbedSystem {
     #[cfg(test)]
     pub(crate) fn band_at(&self, x: f32, z: f32) -> Option<BandKind> {
         self.top_at(x, z, |_| true).map(|(_, kind)| kind)
+    }
+
+    /// How far under `height_m`, the height of the road at a world XZ point, the ground is drawn
+    /// there: a shoulder is a raised band here and is drawn as a slope from the asphalt up to the
+    /// ground outside (`render/road/standard_surface/shoulder.rs`), so what drives or walks over
+    /// its edge meets no kerb. 0 away from a shoulder. The point's query cell, and on a shoulder
+    /// the grid cells of its triangle's corners; allocation-free.
+    pub(crate) fn shoulder_drop_m(&self, x: f32, z: f32, height_m: f32) -> f32 {
+        let point = RoadVec2::new(f64::from(x), f64::from(z));
+        self.index
+            .cell(query_cell_at(point.x, point.y))
+            .iter()
+            .find_map(|indexed| {
+                let (at, _, triangle) = surface_at(&indexed.mesh, point, |kind| {
+                    kind == BandKind::CurbOrShoulder
+                })?;
+                ((at - height_m).abs() < 0.001)
+                    .then(|| shoulder_drop_at(&indexed.mesh, &triangle, point))
+            })
+            .unwrap_or(0.0)
     }
 
     // Highest accepted triangle over the pieces of the point's query cell; ties keep the first
@@ -794,6 +857,16 @@ impl RoadbedSystem {
         pieces: &[PieceId],
         mut visit: impl FnMut([RoadVec3; 2], bool),
     ) {
+        self.visit_chain_segments(bounds_xz, pieces, |_, _, points, retained| visit(points, retained));
+    }
+
+    /// Grounded outer segments with their owning piece and side, in seam block order.
+    pub(crate) fn visit_chain_segments(
+        &self,
+        bounds_xz: [f64; 4],
+        pieces: &[PieceId],
+        mut visit: impl FnMut(PieceId, usize, [RoadVec3; 2], bool),
+    ) {
         for id in pieces {
             let Some(published) = self.pieces.get(id).filter(|piece| piece.grounded()) else {
                 continue;
@@ -809,7 +882,7 @@ impl RoadbedSystem {
                     let [a, b] = [pair[0], pair[1]].map(|v| mesh.positions()[v as usize]);
                     let segment = [a.x.min(b.x), a.z.min(b.z), a.x.max(b.x), a.z.max(b.z)];
                     if bounds_intersect(segment, bounds_xz) {
-                        visit([a, b], mesh.retained());
+                        visit(*id, block.chain as usize, [a, b], mesh.retained());
                     }
                 }
             }

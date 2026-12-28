@@ -737,25 +737,42 @@ pub struct BuiltinRoadType {
     pub id: &'static str,
     /// The menu's label.
     pub name: &'static str,
-    /// What it builds (every built-in car road has sidewalks on both sides and zones).
+    /// What it builds (every built-in car road but the country road has sidewalks on both sides).
     pub cross_section: RoadCrossSection,
-    /// Its roads' speed limit: [`DEFAULT_SPEED_KMH`], but for the gravel road.
+    /// Its roads' speed limit: [`DEFAULT_SPEED_KMH`], but for the gravel and country roads.
     pub speed_kmh: u16,
-    /// Whether its roads are gravel and, as gravel roads are, unlit (`ROAD-148`). The one type
-    /// that sets it: the player's types cannot.
+    /// Whether lots and buildings zone along its roads.
+    pub zoning: bool,
+    /// Whether its roads have street lights; gravel and country roads have none.
+    pub street_lights: bool,
+    /// Whether its roads are gravel (`ROAD-148`). The one type that sets it: the player's types
+    /// cannot.
     pub gravel: bool,
+}
+
+impl BuiltinRoadType {
+    /// What a stroke of this type sets on its edge.
+    pub fn attributes(&self) -> RoadAttributes {
+        RoadAttributes::new(self.speed_kmh, self.cross_section.sidewalks, self.zoning)
+            .with_sidewalk_widths(self.cross_section.sidewalk_widths)
+            .lit(self.street_lights)
+            .on_gravel(self.gravel)
+    }
 }
 
 /// The built-in road types, in the Roads menu's order: Walkway, 2-Lane Road (1 + 1), 4-Lane
 /// Road (2 + 2), One-Way 1L (1 + 0), One-Way 2L (2 + 0), Gravel Road (1 + 1, as wide as the 2-Lane
-/// Road, so paving it moves no lot line; `ROAD-148`). None has a median; the player's types
+/// Road, so paving it moves no lot line; `ROAD-148`), Country Road (1 + 1 at 80 km/h with no
+/// sidewalks, lights or zoning, so marker posts stand along it; `ROAD-152`). None has a median; the player's types
 /// add those.
-pub const BUILTIN_ROAD_TYPES: [BuiltinRoadType; 6] = [
+pub const BUILTIN_ROAD_TYPES: [BuiltinRoadType; 7] = [
     BuiltinRoadType {
         id: "builtin:walkway",
         name: "Walkway",
         cross_section: RoadCrossSection::WALKWAY,
         speed_kmh: DEFAULT_SPEED_KMH,
+        zoning: true,
+        street_lights: true,
         gravel: false,
     },
     builtin("builtin:road_2l", "2-Lane Road", 1, 1, 1),
@@ -764,8 +781,20 @@ pub const BUILTIN_ROAD_TYPES: [BuiltinRoadType; 6] = [
     builtin("builtin:one_way_2l", "One-Way 2L", 2, 0, 2),
     BuiltinRoadType {
         speed_kmh: 40,
+        street_lights: false,
         gravel: true,
         ..builtin("builtin:gravel", "Gravel Road", 1, 1, 1)
+    },
+    BuiltinRoadType {
+        cross_section: RoadCrossSection {
+            sidewalks: SidewalkSides::NONE,
+            sidewalk_widths: SidewalkWidths::symmetric_steps(0),
+            ..RoadCrossSection::undivided(1, 1)
+        },
+        speed_kmh: 80,
+        zoning: false,
+        street_lights: false,
+        ..builtin("builtin:country", "Country Road", 1, 1, 0)
     },
 ];
 
@@ -784,6 +813,8 @@ const fn builtin(
             ..RoadCrossSection::undivided(fwd, bkw)
         },
         speed_kmh: DEFAULT_SPEED_KMH,
+        zoning: true,
+        street_lights: true,
         gravel: false,
     }
 }
@@ -900,8 +931,8 @@ impl RoadType {
             parts: builtin.cross_section.parts(),
             speed_kmh: check_speed_kmh(builtin.cross_section, builtin.speed_kmh.into())
                 .expect("a built-in's speed is in range"),
-            zoning: true,
-            street_lights: !builtin.gravel,
+            zoning: builtin.zoning,
+            street_lights: builtin.street_lights,
             gravel: builtin.gravel,
             verdict: Ok(builtin.cross_section),
             pockets: RoadTypePockets::default(),

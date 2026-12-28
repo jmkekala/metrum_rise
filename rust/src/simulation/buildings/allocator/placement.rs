@@ -455,6 +455,11 @@ impl BuildingAllocator {
                 .validate_explicit_site_road_overlap(&placement, graph)
                 .err()
                 .or_else(|| {
+                    self.validate_site_at_roads(&placement, graph, road_surface)
+                        .err()
+                        .map(explicit_rejection_from_site_rejection)
+                })
+                .or_else(|| {
                     self.finalize_site_support(
                         &mut placement,
                         &connections,
@@ -1381,12 +1386,7 @@ impl BuildingAllocator {
         if self.site_refused_at(placement.center_2d) {
             return Err(DemandSpawnPlacementRejection::WallsOnRoad);
         }
-        if self.placement_walls_meet_roads(placement, road_surface) {
-            return Err(DemandSpawnPlacementRejection::WallsOnRoad);
-        }
-        if self.placement_driveway_at_junction(placement, graph) {
-            return Err(DemandSpawnPlacementRejection::DrivewayAtJunction);
-        }
+        self.validate_site_at_roads(placement, graph, road_surface)?;
         let (preferred_height, connections) =
             self.resolve_site_support_connections(placement, graph, road_surface)?;
         placement.support_height_m = preferred_height;
@@ -1420,6 +1420,22 @@ impl BuildingAllocator {
             terrain,
             read,
         )
+    }
+
+    // What refuses a site at the roads beside it, for a preview and its commit alike.
+    fn validate_site_at_roads(
+        &self,
+        placement: &ResolvedPlacement,
+        graph: &RegionGraph,
+        road_surface: &RoadbedSystem,
+    ) -> Result<(), DemandSpawnPlacementRejection> {
+        if self.placement_walls_meet_roads(placement, road_surface) {
+            return Err(DemandSpawnPlacementRejection::WallsOnRoad);
+        }
+        if self.placement_driveway_at_junction(placement, graph) {
+            return Err(DemandSpawnPlacementRejection::DrivewayAtJunction);
+        }
+        Ok(())
     }
 
     // The support solve with the neighbour rule (`TERRAIN-83`) as one more interval: every

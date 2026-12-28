@@ -28,7 +28,7 @@ use super::prune::box_distance;
 use super::query_index::TerrainQueryIndex;
 use super::sample::{BaseGrid, BaseWindow, Listed, NO_SEAM, Value, evaluate};
 use super::seams::{Seam, road_seam};
-use super::sites::{FirstPass, NO_SITE, SiteBuffer, SiteSource};
+use super::graded_sites::{FirstPass, NO_SITE, SiteBuffer, SiteSource};
 use super::tile::{Level, TILE_M, TileKey, gl0_walled_marks, grown, meets};
 use crate::assets::SiteSurfaceMaterial;
 use crate::simulation::network::roadbed::{
@@ -531,6 +531,16 @@ impl GradedSurface<'_> {
         answer
     }
 
+    /// Whether the local drainage section cuts the base here. Plants keep its banks clear.
+    pub(crate) fn ditch_near(&self, x: f64, z: f64, scratch: &mut QueryScratch) -> bool {
+        let point = [x, z, x, z];
+        if !scratch.rect.is_some_and(|rect| holds(rect, point)) {
+            self.prepare(point, scratch);
+        }
+        let drains = &scratch.decks.ditches;
+        !drains.is_empty() && drains.bound_at(x, z) < scratch.base.at(x, z)
+    }
+
     /// Whether an authored paving lies at the point, on a building's pad too, which
     /// [`Self::mask_near`] answers before its paving. From the last [`Self::gather_near`].
     pub(crate) fn paved_near(&self, x: f64, z: f64, scratch: &mut QueryScratch) -> bool {
@@ -922,6 +932,7 @@ impl GradedSurface<'_> {
             scratch
                 .decks
                 .gather(self.roadbed, rect, || base.1, Some(&scratch.deck_pieces));
+            scratch.decks.ditches.gather(self.roadbed, &scratch.indexed_road_pieces, rect);
             if found {
                 scratch.coverage.clear();
                 gather_from_pieces(
@@ -936,8 +947,13 @@ impl GradedSurface<'_> {
                 scratch.sites.gather_first(
                     self.sites,
                     window,
-                    &FirstPass::new(rect, base, unpruned),
+                    &FirstPass::new(if scratch.decks.ditches.is_empty() {
+                        rect
+                    } else {
+                        grown(rect, super::ditch::REACH)
+                    }, base, unpruned),
                 );
+                scratch.decks.ditches.sites(&scratch.sites, rect);
                 // Only the listed seams are sorted (`ROAD-116`): the window's road seams come
                 // out in the order and with the duplicates dropped exactly as from the sorted
                 // gather (a seam's listing reads its geometry alone, so a segment two pieces
@@ -1069,6 +1085,8 @@ impl GradedSurface<'_> {
         let roads = listed.len();
         // The queries read the sites in any order (`SiteBuffer::gather_unordered`).
         sites.gather_unordered(self.sites, window);
+        scratch.decks.ditches.gather(self.roadbed, &scratch.pieces, rect);
+        scratch.decks.ditches.sites(sites, rect);
         // No sample names a pad seam, so it takes no band.
         sites.for_each_pad_seam_where(
             |bounds, heights| binds(bounds, heights, 0.0),

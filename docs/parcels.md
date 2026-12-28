@@ -10464,7 +10464,7 @@ growth, `parcels/blocks*` or the outline looks changed.
 | The drawing of the preview: the chunks' meshes in place of the standing ones (`_on_rest_changed`, `_show_rest`, `clear_rest_preview`, `rest_chunks`, `drawn_mesh`; counters `rest_starts`, `rest_uploads`) | `godot/scripts/renderers/parcel_outlines.gd` |
 | The undo's outcome: `UndoOutcome`, `UndoRefusal`, `UndoOutcome::refusal_text`, `SimCore::undo_with_outcome`, `redo_with_outcome` | `nodes/sim/undo.rs` |
 | Its way back to the bridge: `SimCommand::Undo { answer }` and `RedoTerrain { answer }`, the node's `undo_answer`, `take_undo_answer` | `nodes/sim/core/thread.rs`, `nodes/simulation_node.rs`, `system_api.rs` |
-| The notice: one line on the HUD's warning plate, watched after Ctrl+Z and Ctrl+Shift+Z | `godot/scripts/ui/undo_notice.gd`, made by `core/input_manager.gd` |
+| The notice: one small line by the pointer, watched after Ctrl+Z and Ctrl+Shift+Z | `godot/scripts/ui/undo_notice.gd`, made by `core/input_manager.gd` |
 | Why a parcel stays empty: `SimCore::empty_parcel_at`, `refusal_line`; one free parcel's rows of the lot query, `BuildingAllocator::free_parcel_refusal`; the bridge's `paint_refusal_at`; the line | `nodes/sim/paint.rs`; `allocator/placement/lot_verdicts.rs`; `paint_api.rs`; `godot/scripts/ui/paint_controls.gd` |
 | Tests | Rust: `rest/tests.rs`, `nodes/sim/paint/tests.rs` (the reason), `parcel_road_cases/edit_kinds.rs` (the refusals); Godot: `parcel_paint_rest_test.gd`, `parcel_paint_notice_test.gd` (beside the road demolition test, on its fixture), one assertion added to `parcel_paint_palette_test.gd` |
 
@@ -10507,7 +10507,7 @@ growth, `parcels/blocks*` or the outline looks changed.
 | --- | --- | --- |
 | When the parcels of the land being painted show (19.12, question 3) | Once the pointer rests during a gesture; the paint live at every move | `REST_S` = 0.3 s in `paint_tool.gd` (also the hover's rest for the reason line) |
 | How they show | As free parcels' outlines (round T2's looks, unchanged), each chunk whole in place of its standing outlines | `parcel_outlines.gd` `_show_rest` |
-| A refused undo's word | One line on the gridlock notice's warning plate, the third HUD row, for 4 s | `undo_notice.gd` `HOLD_S`, `ROW`; the words in `UndoOutcome::refusal_text` |
+| A refused undo's word | One small line by the pointer for 4 s (until 2026-12-27 on a warning plate at the top) | `undo_notice.gd` `HOLD_S`; the words in `UndoOutcome::refusal_text` |
 | Why a parcel stays empty | One line in the paint tool's controls, after the texel count | `paint_controls.gd` `_on_hover`; the words in `refusal_line` (`nodes/sim/paint.rs`) |
 
 **A refused undo or redo.** The simulation thread runs the undo as before and answers the bridge
@@ -10587,8 +10587,7 @@ painted land or on a road; the next move clears it.
 5. The outlines find the paint tool as a sibling (`../PaintTool`), as they find the stream node,
    since the input manager was to change only for the notice. Other option: one connect line in
    `_make_land_paint`.
-6. The notice is the gridlock notice's plate in the third row (under the gridlock and the
-   stranded-walker notices), 4 s, the same line for an undo and a redo with its verb.
+6. The notice is a small line by the pointer, 4 s, the same line for an undo and a redo with its verb.
 7. The refusal reasons split a building removal's refusal by its journal's day: `NextDay` when
    the day changed, else `BuildingsChanged` or `RoadTakeChanged`.
 8. The reason line only with no gesture, on the same rest; nothing for a land use with no

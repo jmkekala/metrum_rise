@@ -452,6 +452,7 @@ fn published_frame_queries_follow_every_kind_of_edit() {
     assert_frame_queries_current(&mut core, "pond");
     let surface = core.frame_queries().surface.clone().expect("published surface");
     assert!(!surface.camera_water_surface_at(pond).is_nan(), "the pond is wet");
+    assert!(surface.has_water_at(pond), "the pond is heard");
 }
 
 #[test]

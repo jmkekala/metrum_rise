@@ -25,7 +25,7 @@ use super::sample::{
     AxisStop, BaseGrid, BaseWindow, Listed, NO_SEAM, Value, evaluate, evaluate_four,
 };
 use super::seams::{Seam, SeamScratch, gather_road_seams, gather_wall_seams};
-use super::sites::{NO_SITE, SiteBuffer, SiteSource};
+use super::graded_sites::{NO_SITE, SiteBuffer, SiteSource};
 use super::pad_walls::{PadInputs, PadWallScratch, WalledSides, build_pad_walls, walled_marks_of};
 use super::walls::{WallFace, WallScratch, abutment_bottom, build_structure_walls, build_walls};
 use crate::simulation::network::graph::RegionGraph;
@@ -182,6 +182,8 @@ pub struct TileInputs {
     /// key order: kept apart from [`Self::seams`], so a span that becomes a bridge with its
     /// chains' bits unchanged changes the inputs.
     pub decks: Vec<[u64; 6]>,
+    /// Local drain sections, stops and obstacles in geometry order.
+    pub ditches: Vec<[u64; 6]>,
     /// The bits of the deck top triangles that may cap the base at the lattice, sorted and
     /// unique (`TERRAIN-90`).
     pub deck_triangles: Vec<[u64; 9]>,
@@ -1442,6 +1444,18 @@ fn bake_tile(
         };
         texel[3] = 16.0 * (edge + 1.0) + pad + f32::from(class);
     }
+    // The integer material word stays intact. Only a drain that sets the final
+    // height gets a depth fraction, never a fill or a pad.
+    if !decks.ditches.is_empty() {
+        for (i, texel) in out.texels.iter_mut().enumerate() {
+            if low[i] > 0.0 && texel[3] == 0.0 && texel[0] < 0.0 && texel[1] > 0.0 {
+                let b = base.at(xs[i % xs.len()], zs[i / xs.len()]);
+                if (deck_bound[i] - b) as f32 == texel[0] {
+                    texel[3] = low[i];
+                }
+            }
+        }
+    }
     graded |= !out.edges.is_empty() || classes.iter().any(|&class| class != 0);
 
     // Conflict walls along the road seams, from the seams and the finished samples.
@@ -1936,6 +1950,9 @@ fn gather_window(
         },
         None,
     );
+    decks.ditches.gather(roadbed, &seam_scratch.pieces, points);
+    decks.ditches.sites(sites, points);
+    decks.ditches.inputs(&mut out.ditches);
     decks.inputs(&mut out.decks, &mut out.deck_triangles);
     finish_inputs(
         terrain,

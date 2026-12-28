@@ -50,6 +50,8 @@ var high_clouds := Vector4.ZERO
 var afterglow := 0.0
 ## Rain intensity in [0, 1]: a raining deck's base darkens.
 var rain := 0.0
+## Share of the break in the clouds around the sun after a shower.
+var opening := 0.0
 ## The hemisphere the water reflects. Valid once the pass has run.
 var reflection_texture := Texture2DRD.new()
 ## The panorama blurred for ruffled water (`weather_cloud_reflection_soft`).
@@ -394,7 +396,7 @@ func _pack_params(data: PackedByteArray, inv_projection: Projection, rotation: P
 	_pack_vec4(data, 192, origin.x, origin.y, origin.z, float(_frame))
 	_pack_vec4(data, 208, clouds.x, clouds.y, clouds.z, clouds.w)
 	_pack_vec4(data, 224, sun.x, sun.y, sun.z, sun.w)
-	_pack_vec4(data, 240, shade.r, shade.g, shade.b, 1.0)
+	_pack_vec4(data, 240, shade.r, shade.g, shade.b, opening)
 	_pack_vec4(data, 256, light.r, light.g, light.b, 1.0)
 	_pack_vec4(data, 272, horizon.r, horizon.g, horizon.b, afterglow)
 	_pack_vec4(data, 288, target.x, target.y, 1.0 if history_valid else 0.0, mode)

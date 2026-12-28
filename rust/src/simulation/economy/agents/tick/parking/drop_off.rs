@@ -193,7 +193,7 @@ impl AgentSystem {
     /// edit. One still held at its border, never set out, or with no border to go to, stops
     /// in no building, where its check removes it. O(entries on its lanes).
     pub(crate) fn turn_drop_off_back(&mut self, i: usize) {
-        let held = self.release_departure(i);
+        let held = self.held_at_border(i);
         let border = self.agents.freight_target_border_node[i];
         let before = self.lane_bucket_entry_lanes(i);
         self.become_drop_off_driver(i);

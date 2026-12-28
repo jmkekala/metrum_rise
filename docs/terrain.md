@@ -144,8 +144,34 @@ run, one run a side:
 | New small map | 23.3 s | 0.4 s |
 
 Draw calls, triangles and batches were identical in 14 views of those towns. The game scene's own
-first load still reads the packs and models once and is not in the table; it grows with the packs.
+first load still reads the packs and models once and is not in the table; it grows with the packs
+([The first load](#the-first-load-render-144)).
 The stills tool also loaded the packs twice more; it no longer does.
+
+### The first load (RENDER-144)
+
+- **Building bounds from the header.** The registry needs each building part's box. A pack load imported
+  every first tier through Godot for it, pictures and all; `glb_bounds` now reads the `.glb`'s JSON chunk, the
+  same box the authoring commands use. The acceptance check still imports, to prove that a model can be. FBX parts
+  import as before.
+- **Models on every core.** `building_meshes.gd` read one model after the other and made each a scene, which
+  uploads its meshes, only to read the vertices back. It now takes the importer's own arrays and reads the
+  catalogue 64 models at a time over the worker pool; the main thread only makes the finished meshes. Without a
+  rendering device they are read one at a time.
+- **Kept over the main menu.** The imported meshes and their converted looks outlive the game scene while
+  `asset_files_revision()` is the same. The number belongs to the files and the selection, not to the node, so a
+  new city after the main menu reads no model. An asset changed in the editor gives a negative number, which is
+  never kept.
+- **Registration.** Each asset's walking routes and walls come from its manifest alone, so `register_all`
+  solves them on every core and then registers in the packs' order.
+- **Measured** (M2 Pro, the ridge map, seven packs with 1,448 models; from the click to the map): the first new city
+  34.6 to 16.6 s, a save after the main menu 25.4 to 10.4 s, a new city after the main menu 23.7 to 8.5 s.
+- **The first buildings of a new city** (`RENDER-145`). The menu's warm-up drew the building shader only plain, though
+  nearly every model has windows, normal maps and occlusion, and a construction site draws a variant of its
+  own. Each was compiled when the first such site stood in view: 1.8 to 4.2 s a frame. `PREWARM_LOOKS` names the
+  packs' variants, and the menu warms each as a site and as a house. With shaders the Mac had never
+  seen, the first houses and sites of every variant took 10.3 s in all without this and 0.9 s with it. A pack
+  model with a new combination of maps needs a row there.
 
 ## Forest floor ground reads (RENDER-124)
 
@@ -2894,6 +2920,32 @@ Tried and dropped: the ground in two passes, one without `discard` away from roa
 shader that holds a `discard` costs more even where it is never taken). From above it saved about 1 ms
 more; near the ground its 0.55 million extra triangles cost 0.5 to 0.8 ms more than the ground savings gave.
 
+### Cheaper ground patterns (2026-12-27, `RENDER-124`)
+
+`noise2d` hashed four lattice corners in every call, and the meadow's patches call it many times a pixel: in
+a view over houses that noise cost 1.3 ms a frame, the grass photos 0.4. It now gathers the corners from
+`lattice_hash.png`, `hash12` of the lattice points -256 to 255 in 8 bits (texel `i` holds point `i`, points
+past 255 wrap to -256), and `apply_grass_detail` works its meadow colour and ripe stands out once instead of
+per layer. The blend between corners is as before. The pattern repeats every 512 lattice cells. The beach's
+edge keeps the hash (`noise2d_hashed`), since `beach_litter.rs` computes the same edge, and so does the
+Compatibility renderer.
+
+M2 Pro, player settings (3456x2168 at half scale), clock stopped, median frame, one run each:
+
+| View | Before | After |
+|---|---|---|
+| Over a town, 108 m | 28.1 ms | 26.8 ms |
+| Over houses, 35 m | 30.4 ms | 29.9 ms |
+| Street | 25.7 ms | 24.1 ms |
+| Street at sunset | 25.1 ms | 24.8 ms |
+| From above, 300 m | 28.2 ms | 27.7 ms |
+
+What is left in the view over houses: the ground 9 ms, the upscaler 5 ms (fixed), sun shadows about 5 ms. All
+hedges together are 0.9 ms and trees less, so thinning their triangles gains little. Tried and dropped:
+skipping `cell_mask` on triangles away from any seam, and the contour lines' maths behind a branch; neither
+changed the frame time. Open: `directional_shadow_blend_splits` off on High saves 0.3 to 0.9 ms, but
+low sun then casts shadows on roofs and walls that the blended splits lose, a visible change.
+
 ### A lake keeps its mirror (2026-12-24, `RENDER-116`)
 
 A lake seen across a street changed between dark (its shore mirrored) and light as one drove. The rays that choose
@@ -2909,10 +2961,49 @@ it at 1 now. The hidden lakes' mirrors are back: 2.4 to 2.9 ms a frame at two of
 
 At 2.5 km over Kuopio a frame took 41.5 ms, the slowest of the whole zoom range: the lake's mirror
 drew the terrain a second time, 5,400 draws and 15 ms, for a shore's reflection a few pixels deep.
-Each mirror now fades out between 700 m and 1,000 m above its lake and is not drawn above that; the
+Each mirror now fades out with height above its lake (first 700 to 1,000 m, since `RENDER-138` 200 to 400 m) and is not drawn above that; the
 water reflects the sky and clouds there, as beyond the vote's 3 km already. The strength is in
 `water_reflection_plane` (1 plus it while the mirror draws). 2.5 km takes 25.5 ms, and the picture
 differs by 0.7 of 255 on average.
+
+### A map of lakes at 30 FPS (2026-12-27, `RENDER-138`)
+
+The ridge map, 63 % water on a 4 m cell, took 27 to 41 ms a frame from every height (M2 Pro, 3456x2168 at
+render scale 0.5, 07:30). Frames timed with `RenderingServer.force_draw`, so no screen refresh is in them:
+
+| View | Before | After |
+|---|---|---|
+| Road, 26 m orbit | 35.2 ms | 31.4 ms |
+| 280 m up, level | 26.6 ms | 20.4 ms |
+| 1,500 m orbit | 33.2 ms | 21.0 ms |
+| 900 m orbit, straight down | 40.5 ms | 24.4 ms |
+
+The pictures of both builds differ by 0.1 to 0.5 of 255 on average.
+
+- **The ground under deep water** ran every layer for a bed nobody sees. Where the water is over 2 m deep
+  (`DEEP_BED_M`) and the bed is no painted beach, it takes the silt's colour alone.
+- **The water's own depth pass** (`depth_prepass_alpha`) drew the lakes twice; nothing read it.
+- **The patches' steps** change at 2, 5 and 12 km on cells of 8 m and coarser. On a finer cell the distances
+  shrink with it (`PatchGrid::lod_scale`: 1, 2.5 and 6 km at 4 m), so a drawn cell covers as many pixels on
+  every map. A road's skirts keep their own distances, which are deep enough: at every distance the 4 m map's
+  lattice is no coarser than the 8 m map's.
+- **The lake mirror** (`RENDER-129`) fades out between 200 and 400 m above its lake instead of 700 and 1,000.
+  It took 3 to 4 ms at every height, and from 224 m up the picture differed by 0.2 of 255 on average.
+
+A flat colour for the mirror's ground gained nothing, nor did the rock slabs, the map's border or the forest
+floor when hidden. The road view has little room left; its time is spread over ground, water and plants.
+
+### Near trees cast their middle model (2026-12-28, `RENDER-141`)
+
+A near tree is 3,500 to 4,000 triangles and was drawn whole into the shadow maps. Each patch close enough for
+the near model now holds a second batch of the same trees with the middle model (620 to 1,080 triangles) that
+only casts, and the drawn batch casts nothing. The second batch is given back when the camera leaves, and before
+anything else when a new patch finds no free slot; a patch that gets none casts with its drawn trees as before.
+`O(near patches)`, on the change only.
+
+At one spot of the ridge road with forest on both sides (M2 Pro, 3456x2168 at render scale 0.5), shadow triangles
+fell from 5.25 to 1.60 million, and the frame from 34.6 to 33.2 ms in clear weather and 35.7 to 34.4 ms in a
+storm. Tree shadows still take 4.0 ms there, so most of their cost is not the triangles. The pictures look alike.
 
 ### A moving frame's waste (2026-12-27, `RENDER-135`)
 
@@ -5330,6 +5421,27 @@ For a world point `p`, in `f64`:
    bake's row bands list the covered samples within that reach of their nearest seam while they
    sample, and the pass computes those over the bands on the pool before it writes them (a
    sample reads only uncovered texels), so it scans no lattice (round G).
+   **[Roadside ditches](roads.md#roadside-ditches-road-155).** On ground, each eligible
+   outer segment gives an additional upper bound. With edge height `h`, outward distance
+   `d`, profile offset `p(d)` and eased weight `w`, the cap is
+   `h + 0.5 d + w (p(d) - 0.5 d)`. A zero weight supplies no cap. Beyond a segment's
+   end its weight falls to zero over 1 m. The bake and point queries take the minimum cap
+   with the base and deck bound before the cone passes. The original base still decides
+   the delta and the second pass. This keeps the lower cone intact, including a lower
+   bound absent from the first pass. Covered samples, pads and ramps keep their own rules.
+
+   The 6 m gather covers the section and end overlap. Chain changes include eligibility and
+   end stops. The selection reserves 8 m for the end taper and lowers the lift floor by
+   3 m in windows with drains, more than the maximum separation from the upper cone.
+   The tile inputs include local segments, stops and obstacles. For `R` gathered segments,
+   `B` local obstacle edges and `N` lattice points, the additional raster costs
+   `O(N + R log N + A (R + B))` where `A` counts visits inside expanded segment boxes.
+   Point evaluation costs `O(R + K (R + B))` for `K` sections reaching the point.
+   Buffers are reused. The fractional part of an otherwise empty material word carries
+   the depth below the road edge where the cap sets the ground. The graded shader adds one
+   interpolated float and one comparison per ground pixel. Only depths over 0.25 m pay for
+   two smoothsteps, colour and roughness blends, reflection strength and normal flattening.
+   No additional texture or texture fetch is needed.
 8. **Delta.** `delta = g - b`, rounded to `f32` once.
 9. **Footprint distance.** The distance to the nearest road seam within the level's band `B`
    (`B` where there is none), negative for `Road`. Pads are not part of the mask.
@@ -6179,7 +6291,7 @@ km.
 
 ### LOD and distant tiles
 
-- The patch LOD steps are unchanged: step 1 (10 m) to 2 km, 2 to 5 km, 4 to 12 km, 8 beyond.
+- The patch LOD steps are unchanged: step 1 (10 m) to 2 km, 2 to 5 km, 4 to 12 km, 8 beyond (nearer on cells under 8 m since [`RENDER-138`](#a-map-of-lakes-at-30-fps-2026-12-27-render-138)).
 - A graded tile takes its level from the camera's distance to the tile ([T5](#terrain-07-open-questions)),
   with 32 m of hysteresis (proposed): `GL0` to 64 m, `GL1` to 128 m, `GL2` to 2 km, `GL3`
   beyond (`TERRAIN-07-D` round 8, tuned by the GPU idle frame as T5 recommends: at the earlier 256
@@ -7710,7 +7822,7 @@ branch, kept apart from gate A's numbers.
   after it: the legacy box and its support height) in the same mutators as the legacy terrain
   boxes, into a second outbox that `SimCore`'s site publication moves to
   `last_site_terrain_changes` (`TERRAIN-07-E` consumes it).
-- Graded (items 2, 3 and 5): `graded/sites.rs` (the window's sites in canonical order, `Pad`
+- Graded (items 2, 3 and 5): `graded/graded_sites.rs` (the window's sites in canonical order, `Pad`
   seams, the `Pad` class by the allocator's predicate, the material class of the first surface
   holding a point, the nearest material edge within the band, the site inputs),
   `graded/walls.rs` (conflict walls), the `Pad` class in the pointwise function (the support
@@ -7931,7 +8043,7 @@ Round 3, 2026-10-26, rebased on `road` `ef12bf26` (`ROAD-68-K16`; no conflict): 
   after the road seams'.
 - T21 lever (a): the material edge search visits, per lattice row, the row's chord through the
   edge's band (the capsule of the end discs and the strip between them, padded for rounding)
-  instead of the edge's x extent within the band's z slab grown by the band (`sites::band_span`).
+  instead of the edge's x extent within the band's z slab grown by the band (`graded_sites::band_span`).
   The exact test per point is unchanged, so the edges named are the same; the pairs visited fall
   most for diagonal edges and little for the populated city's axis-aligned lots.
 - Tests: `a_bridge_and_a_tunnel_drawn_from_a_road_commit_and_undo` (structure-end acceptance,
@@ -12026,7 +12138,7 @@ measures it and the recommendation's condition decides; T2 was decided by the us
       misses, the user decides between the budget for site-dense edits and (c).
     - **Round 3 (2026-10-26), lever (a) built; the miss carried to gate E under T20 (a), for
       review; the budget stays the user's.** Lever (a): the material edge search visits, per
-      row, the row's chord through each edge's band (`sites::band_span`, the capsule of the end
+      row, the row's chord through each edge's band (`graded_sites::band_span`, the capsule of the end
       discs and the strip) instead of the band's z slab of the edge grown by the band; the exact
       per-point test and so the texels are unchanged (the first edits' digests equal rounds 1
       and 2). The populated city's lots are axis-aligned, where the old span was already within
@@ -18110,7 +18222,7 @@ a world load under a budget of their own (below). The rules and constants are th
   the terrain's residency and built nodes' surface generations inside the same pass. A dirty edit
   keeps the patch's installed step (the core owns it; the control re-evaluated the step at the
   commit). The world editor scene gains a `StreamNode`.
-- **A water edit's dirty patches (`RENDER-140`, 2026-12-27).** `water.gd` `update_water_visuals`
+- **A water edit's dirty patches (`RENDER-148`, 2026-12-27).** `water.gd` `update_water_visuals`
   draws each dirty patch once an edit: a patch whose payload is of the edit's revision or a later
   one is not asked for again while the others wait, and a payload held since before the edit does
   not count. The edit is acknowledged when all its built patches are drawn. Before, every frame
@@ -26410,6 +26522,14 @@ was a mirror in a storm and showed the same hatched lines everywhere. Now:
   direction are weighted by the cosine to the wind and redrawn at each 0.06 rad of turn: a wave
   never turns, it grows or dies. The water reads the long tile twice, turned and rescaled, to hide
   its period.
+- **Swell** (`RENDER-142`, 2026-12-28, `water_swell_tile.gdshader`). In a storm the surface itself rises and
+  falls: up to 16 waves of 13 to 26 m on a 163 m tile, their height beside their slope, lift the mesh in
+  the vertex shader and tilt its shading. It begins at 1.4 times fair wind and is whole at 3.1, where the
+  highest waves stand near 0.8 m from trough to crest. It dies in lee water, over the last 3 m of depth
+  towards a shore, and between 180 and 340 m from the camera, before the mesh is coarser than the waves.
+  Depth and the mirror's plane are still measured from the level water. Below that wind it costs one
+  comparison a vertex and its pass is not drawn. The water scooter and a swimmer ride the same sum
+  ([`vehicles.md`](vehicles.md#water-scooter)).
 - **Steepness** (`water_waves.gdshaderinc`, shared with the terrain backdrop's flat water). Cox and
   Munk's mean square slope, `0.00512` per m/s of wind, at 0.48 of its deviation. Of the variance 24%
   is always finer than a pixel; the tiles' part joins it as the footprint grows. What is not
@@ -26602,7 +26722,7 @@ the light, so the difference does not isolate the cost of the sky shader.
 Weather, clouds and the night sky (`RENDER-16`, `RENDER-17`, `RENDER-20`, `RENDER-25`):
 
 - **Ownership.** Weather is Rust state beside the clock (`simulation/core/weather.rs`): a seed, a
-  scenario (clear, fair cumulus, overcast, storm, rain), the transition from the previous profile and
+  scenario (clear, fair cumulus, overcast, storm, rain, after rain), the transition from the previous profile and
   the accumulated cloud drift. It advances on the clock's speed-scaled seconds, so a paused game
   holds the sky still and a replay reproduces it; the drift is an integrated offset, not
   speed x time, so a wind change never makes the clouds jump. Left automatic, a seeded schedule
@@ -26622,8 +26742,20 @@ Weather, clouds and the night sky (`RENDER-16`, `RENDER-17`, `RENDER-20`, `RENDE
   move to their target scenario's authored wind and high cover, and older saves load settled,
   automatic fair weather with seed `0`.
   `set_weather_scenario` chooses a scenario and stops the schedule, `set_weather_automatic`
-  restarts it; Tools > Weather (Automatic and the four scenarios) and Tools > Looks (an hour plus
-  a weather) call them.
+  restarts it. The conditions wheel calls both from Weather and Looks.
+- **After rain** is saved scenario 5. It holds wetness and gutter fill at 1 with no falling rain,
+  0.53 cloud cover and 1.35 optical depth. Automatic resumes from the fair schedule. The five
+  scheduled profiles, draws and rain thresholds are unchanged. When scheduled rain reaches zero,
+  the ground and pools dry from where it left them. The rendered deck opens for 180 wind seconds,
+  then returns to the scheduled cover and depth. Both the view and cloud panorama thin around
+  the solar disk. The clearing and drying clocks are local to the scene and stop on pause.
+- **Rainbow**. During that clearing or the manual hold, a 20 s fade on the wind clock controls
+  the visible sky shader. The sun must be above the horizon and below 42°. Overlapping colour
+  profiles place red at 42° from the antisolar point and violet inside. The fainter second bow
+  reverses the colours from 51° outwards. Uneven droplet density breaks up both arcs, the
+  brighter interior and the dark band between them. The cloud compositor and terrain occlude
+  the bow. It skips the radiance cubemap and the separate water sky. The inactive path costs
+  one branch, with no extra pass, texture or loop.
 - **Publication.** One snapshot read per frame feeds the `weather_clouds` global (field offset,
   coverage, optical depth), `weather_wind_direction` (where the wind blows), the high layer's
   offset and cover for the cloud pass, and `weather_sun` (true sun direction; `w` is the shadow share: 0 by
@@ -26785,6 +26917,12 @@ Weather, clouds and the night sky (`RENDER-16`, `RENDER-17`, `RENDER-20`, `RENDE
     22.02 ms`, storm lake `13.59 -> 13.59 ms`; fair town `21.68 -> 21.74 ms` and fair lake
     `13.28 -> 13.29 ms` unchanged. With the gust noise hashed per vertex the storm town had cost
     `0.8 ms`.
+- **Haze in a low sun** (`RENDER-143`, 2026-12-28). Between sunrise or sunset and 14 degrees of sun a thin haze lights up
+  where the sun reaches between the trees and stays dark in their shadows: Godot's volumetric fog with only the
+  sun in it (`_apply_sun_haze`), whole from 2 to 6 degrees. It takes no part of the sky's blue (`sky_affect` 0.15), fades
+  under a deck, in rain and for a camera 30 to 120 m over the ground, and is off otherwise, when it
+  costs nothing. The mirror leaves it out. 0.3-0.4 ms on an M2 Pro. Rays drawn from the picture around the sun were tried
+  and left out: they showed only as streaks in the sky.
 - **Lake mist** (`RENDER-19`). On 40% of mornings in expectation, the weather seed
   and day select lake mist independently of the automatic schedule (`RENDER-92`).
   An O(1) hash needs no extra save state. The high cloud vector carries strength
@@ -29663,7 +29801,7 @@ Deterministic non-goals of this refactor:
   scipy). A lake with a sandy beach (biome `Beach`, stored painted) beside open
   ground near the centre, a river in from the north and out to the south-east at the lake's level,
   low forested hills with clearings in the north, a pond at its own level, a granite knoll in the
-  east, and a two-lane road in from the west edge.
+  east, and a Country Road in from the west edge to the town site.
 - World format 9 adds `world_starting_plants` (`world_x`, `world_z`, `yaw`, `scale`, `species`,
   `variant`, as `AuthoredPlant` holds them): the map's hand-placed trees, bushes and boulders. A new
   game plants them after the roads (`lay_starting_plants`) as ordinary `VegetationEdits`, so the
@@ -29673,10 +29811,25 @@ Deterministic non-goals of this refactor:
   the generator's, except that a generated tree in a hand-placed one's way gives way to it. A plant
   without a free site is left out and named in the debug log. The world
   editor keeps the plants but has no tool for them.
+- World format 10 adds `road_type` to `world_starting_roads`: the id of the built-in road type the road is
+  laid as (`builtin:country`), or empty for the plain road of its lanes. The type gives the speed, the
+  sides, the lamps and whether buildings may front it (`BuiltinRoadType::attributes`); a world with an unknown
+  type, or lanes that are not the type's, does not load.
 - The lakeside map's plants are in tables in `tools/lake_world_plants.py`: groves on grass, alder
   clumps along the river, birches by the road, trees that stand alone, field stones with rowan and
   juniper, shore boulders, the island, and lupines on the road's verges. The script keeps the game's clearances, so none is left
   out. Reeds and lilies come from the shape of the shore.
+- `godot/bootstrap/worlds/ridge.sqlite`, shown as "ridge", is the second: 4,096 m square on a 4 m cell,
+  37 % land, invented as well. A sandy ridge the ice left in a great lake comes in from the west edge,
+  swings round a long bay like a hook and leaves over a chain of islands at the north edge, with three
+  beaches, islands drawn out along the ice's way and four open plains to build on. One Country Road
+  (80 km/h, ditches and marker posts, no buildings along it), 8.1 km, follows it from edge to edge, joined to the outside at both. Written by
+  `tools/author_ridge_world.py` with its plants in `tools/ridge_world_plants.py`; the file's format and
+  the ground tests are `author_lake_world.py`'s, whose own output did not change by a byte.
+- A starting road takes its heights from the ground, so it cannot bridge open water
+  (`water_requires_bridge`): the ridge parts its lake into two waters that no boat passes between until
+  the player builds bridges and digs. Seen from high up the map's edge is a cut slab, and far forest
+  changes colour in square tiles.
 
 ### 4. Gameplay `New Game` Now Loads A Selected `WorldDefinition`
 

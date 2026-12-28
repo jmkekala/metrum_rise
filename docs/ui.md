@@ -236,7 +236,8 @@ The menu is plain uppercase text down the left side over a flat dark fill (a gra
 banded): the title with a
 short accent rule, then the entries, dim at rest and white with an accent bar at their left
 edge under the mouse (`UIStyle.menu_text_button`). There is no card and no button boxes. The
-pause menu uses the same layout over the dimmed city.
+pause menu uses the same layout over the dimmed city; its New Game opens the world browser there, so a
+new city needs no visit to the main menu.
 
 The mouse's back (thumb) button acts as Esc in the menus (`UIStyle.is_mouse_back`): it closes
 Load Game, the New Game world browser and dialog, the in-game Save and Load browsers and Options;
@@ -259,7 +260,9 @@ and right click or Backspace goes back to the outer ring.
 
 - **Looks** are the seven summer looks (`RENDER-93`), each an hour, a weather and a preview day.
 - **Time** is Follow clock, then the `DayCycleConfig.PRESET_HOURS` in clock order from midnight.
-- **Weather** is Automatic, then every scenario.
+- **Weather** lists Automatic, Clear, Fair Cumulus, Overcast, Storm, Rain and After rain.
+  After rain holds wet streets and full puddles under broken clouds at the chosen hour.
+  The city saves this choice like the others. Automatic releases the hold.
 
 Each slice shows its name, the time for looks and hours, and a three-colour sky swatch; the hub
 is empty. A dim outline marks the current choice in each ring, and the outline on Live shows
@@ -293,7 +296,7 @@ menu or pause menu, group `covered_by_options`) fades out while it is open, so i
 not show through beside the rows. General options state is persisted through `user://settings.cfg` via
 `scripts/core/game_settings.gd`; Options remembers its last tab. The same settings file also
 stores reusable `layout/<id>` sections for player-adjusted floating-window sizes, positions where
-appropriate, and split-panel offsets such as Economy Overview's budget/service/policy panes.
+appropriate.
 Interface (`accessibility_options.gd`) owns the runtime-safe `UI Scale`
 setting, bounded to `80%..200%` in `5%` increments and applied immediately to
 scale-aware procedural UI labels/buttons, including gameplay HUD, Options, Building Inspector,
@@ -420,7 +423,8 @@ Nothing in the menu needs art or text for one asset: a building's tile is its pa
 name, price and lot, a class no list names gets its id as its title and a plain icon, and an asset
 without a thumbnail shows its manifest `icon` or its class's. The menu's icons are
 `assets/ui/icons/menu/`. `hud_icons.gd` still makes the icon buttons of the windows and the
-status bar, and `hud_tooltip.gd` every hover card.
+status bar, and `hud_tooltip.gd` every hover card: the menu bar's dark ground, type and keycap, by day
+and night, with square corners and no rim.
 
 Road guiding lines and the G shortcut are removed. The road-options icon toggle controls
 zoning-grid snapping; road-connection snapping remains available. Distance and angle
@@ -487,9 +491,7 @@ menu bar. Esc with nothing left to cancel or close opens the pause menu (`pause_
 owned by TopMenu): it stops the clock and restores the speed on Resume, and offers Save, Load,
 Options, Main Menu and Quit; leaving asks first, as nothing tracks unsaved changes.
 Keyboard tools open their dock panel (R, X, C and V the Roads panel, Y the Terrain panel) and
-switching the tool off closes it. Tab, or a click on the demand bars, slides in the City panel
-from the left: treasury, agents and per zone its project count, Rust's growth figures as icon
-chips (named on hover; zero free lots warns) and the constraint notes the figures cannot show.
+switching the tool off closes it. Tab brings up [the city's phone](#the-citys-phone), a click on the demand bars its City screen.
 While Roads, Zoning or Terrain is open, 1-9 act on its tiles, each showing its digit in a small disc at
 its bottom-right corner (`HudIcons.set_number`; `MainUI.handle_number_key`); a key press plays
 the tile's click animation (`HudIcons.activate`). Roads: the five built-in types
@@ -505,8 +507,9 @@ The city-status panel shows a money icon, current treasury value and a small liv
 and refreshes continuously so paused-state edits such as road building still update the value
 immediately. The growth meter draws the Residential / Commercial / Industrial `bar` Rust gives from
 the last hourly assessment (`UI-21`, [what each measures](demand.md#growth-diagnostics)): the homes,
-shops and jobs the city lacks, a full bar at a tenth of what it has. The City panel's bars are the
-same, with the lack as a figure beside the projects, and the meter's hover says what they mean.
+shops and jobs the city lacks, a full bar at a tenth of what it has. The bars on the
+phone's growth cards are the same, with the lack as a figure beside the projects, and the meter's
+hover names each bar by its colour and says what it is for.
 Neither tells the player to zone.
 Three tinted tracks remain visible at zero; the exact project counts and all three
 explanations are available in the shared styled tooltip. Rust supplies housing need, ready homes, live funded
@@ -515,6 +518,59 @@ planner decisions. Reading the HUD never runs another city scan or changes a res
 the first hourly assessment after creation/load, the tooltip explicitly says it is waiting.
 F12 enables the growth cheat; the tooltip labels bypassed economic checks rather than inventing
 100% demand. `growth_meter_test.gd` covers the bridge, bar scaling, zero counts and explanations.
+
+### The city's phone
+
+`city_phone.gd` is drawn like drive mode's phone (`phone_look.gd` holds what the two share) and comes
+up at the bottom left on Tab. Tab again, or Esc, puts it away. It rises from behind the bottom menu and
+never covers it: it stands on a low menu, and where an open build panel leaves it no room, the one
+opened last stays.
+
+- **To do**, always first (`city_to_do.gd`): what the player can act on right now, one row for each
+  kind of thing, never one for each house. In this order: the dead who wait to be fetched, the first by
+  name; bins that have overflowed for two days or more, as the signs over the buildings count them;
+  yesterday's burials outside the city for want of a grave; and no free lot for homes while homes are
+  wanted. The city's warnings, which stood on a yellow sign at the top of the screen, are rows here too:
+  junctions where [traffic is locked](traffic.md) and people on foot who cannot get home after the dead,
+  hearses that did not fetch yesterday's dead in time and children without a school place after the
+  graves. No message stands over the view any more. Of the economy (`UI-25`, `get_city_calls`) it tells what somebody
+  would call the mayor about: a business that closes for good unless its day ends better, with what it is
+  short of (`closing_cause`: workers, supplies, customers, or none of them, its costs); what running the city
+  loses a day, what was built left out, and its largest cost, while the money lasts less than 30 days; five
+  or more open jobs whose schooling nobody without a job has; and the shop residents miss most while no free
+  lot can take a shop, whose button picks the zone density it needs. Each row says who tells of it. The wheel moves the list when there are more rows
+  than fit. The chosen row has a *Mute* button under it, beside the one below: its kind then never rings and stands
+  last, dimmed, until *Unmute* (setting `phone/muted`; for the dead `phone/hearse`). Choosing a row moves the camera to its place, for bins the worst street, and opens its button
+  under it. *Drive the hearse* puts the player [in the hearse](vehicles.md#the-hearse) by the cemetery
+  with the job taken, *Drive the garbage truck* in [the truck](vehicles.md#garbage-truck) by the waste
+  station nearest the worst street. Without a station that button is *Build a waste station*; it, *Build
+  a cemetery*, *Build a school*, *Zone homes* and *Zone shops* close the phone and open the bottom menu with that picked. What no
+  installed pack has gets no button. A row goes when the thing is solved. It is asked once a second while the phone is
+  open and every 4 s while it is down; an answer that could not be given at that moment leaves the row
+  as it was.
+- **City**: the *Economy* card with the money and the people, which opens the economy window, and a row each for
+  homes, shops and industry with its need, its room and the demand meter's bar. A row opens the zone's
+  page (`city_growth.gd`): Rust's growth figures by name, the steps on the way to a building only while
+  something is in them, and a card for each note on what holds the zone back. The arrow leads back.
+
+When something new comes while the phone is down, it peeks up for 4.5 s with that row and buzzes once
+(`ui.phone`), shaking as it does; a click on it opens it. For the dead it asks, for 10 s or while the
+pointer is on it: *Drive the hearse*, *Not now*, or *Don't ask again*, after which the dead neither ring
+nor wait for the player (setting `phone/hearse`) until the bell is turned off and on again. `city_ring.gd` keeps it from nagging: more of
+the same is silent, two rings for one kind, or for two deaths, are ten real minutes apart and any two a
+minute, and what comes together rings once. It does not ring above 8x speed, while the player drives or
+in the first 10 s of a loaded city, and never for a wish, the homes and shops people want. News the player has not seen, whether it rang or came while
+it could not, lights the phone button on the menu bar (`phone_light.gd`, `has_news`): once the phone is down again a small
+light on it glows and fades every 2.8 s until the *To do* list is opened or the thing is solved, and the *To do* tab has a dot. Wishes, muted kinds
+and what a loaded city already had give no light. The bell at the top right turns the ringing off
+(setting `phone/bell`, on by default). Either mute says for 3 s in the title's place what it muted. A press on the phone
+clicks as a button does. With the bell off the cemeteries then no longer
+[leave a body](economy.md#cemeteries-econ-74) to a player who drives no hearse.
+
+The answer to something the player just did, a refused undo or a drive that cannot start there, is one
+small line by the pointer for 4 s (`undo_notice.gd`), low on the screen while the mouse steers the view.
+
+`city_phone_test.gd` covers the rows, the warnings and their bells, the views, the room it takes and when it rings.
 
 Zoning interaction rule: Cells/Parcels and Cell/Marquee/Fill/Brush are segmented icon choices;
 Erase is an independent toggle. The gear and Free tile only appear in the parcel workflow.
@@ -773,7 +829,7 @@ Both inspectors are cards of `building_card.gd` and use `UIStyle.keep_keyboard_w
 | Junction | Click a junction's paved area with `SelectTool` (a dot marks it, above) | `scripts/ui/junction_window.gd` *(implemented)*, rows in `scripts/ui/junction_pocket_row.gd` | The game's card chrome (`inspector_card.gd`: borderless, the header drags it, × closes it): a "Junction" eyebrow over "Turn pockets" with the junction icon. Opens beside the click (never over the junction; a moved window stays unless it would cover the click); keeps the game's keyboard so Ctrl+Z undoes with it open; the lane spheres and crosswalk toggles stay in the world. Under "Roads coming in" (`ROAD-95`), one card per incoming car road from Rust's `get_junction_pockets`, clockwise from north: "From west" over the road's type, what its end has as a pill ("No pocket", "Left, 60 m"), Left and Right turn-arrow toggles (a side the road cannot carry disabled with Rust's reason), the length from the junction as a − 60 m + stepper (20-300 m by 10; the wheel steps it, a click on the number types it, Enter), then Rust's verdict and accent "Apply (+N)" only once a request differs; the hovered (else last changed) row's road highlighted cyan from the junction over the length and the row outlined (every control in a row passes the mouse on, so the hover holds across the row). After an Apply or an undo the rows are read again, keeping unapplied requests. Above the rows, a warning when the junction's lane rules leave approach lanes without a turn (Rust's `no_movement`, `ROAD-119`): their count and the fix, read again with the rows on each new render generation (`ROAD-120`). No pocket section at a pocket's lane transition or a node without incoming car roads. The card fits its rows, up to four, more scroll; see [`roads.md`](roads.md#the-turn-pocket-tool-round-r5b2). |
 | Mods | Options → Mods | `scripts/ui/pack_manager.gd` *(implemented)* | Embedded content-pack browser / manager panel. |
 | City Statistics | City → City Statistics | inline placeholder in `scripts/ui/top_menu.gd` | Placeholder window for future population, housed/unhoused counts, budget summary, and utility status. |
-| Economy Overview | City → Economy Overview | `scripts/ui/economy_overview.gd` *(implemented)* | Live fiscal budget, services, policy, population and education overview with persisted window layout and split-panel offsets. |
+| Economy Overview | City → Economy Overview | `scripts/ui/economy_overview.gd` *(implemented)* | A card of the inspectors' look (sheet, square corners, day and night live) under a dark bar of the bottom menu's with five icon tabs and ×; the empty bar drags it, its place is kept (`layout/economy_window`), its height is its page's. Pages in `scripts/ui/economy/`, one file each over `sheet.gd` (look and rows), `day_chart.gd` (columns or a line by day, the hovered day's figures in a dark box) and `meter.gd`. *Yesterday / 7 days / 30 days* is shared by Budget, Services and Policy; fewer closed days are shown as they are. **Budget**: treasury, net, income against expenses, and each part with a bar on one scale, expenses largest first. **Services**: the city's own share of its electricity, funding, fuel and what it cost and brought in. **Policy**: taxes and benefits with sliders and yesterday's sums, the chosen one's history below. **Population**: ages and yesterday's changes. **Education**: places, and adults, jobless and open jobs by schooling, yellow where nobody without a job can take the open ones. Read once a second while open, population and education only while their page is. |
 | Demand Overview | City → Demand Overview | inline placeholder in `scripts/ui/top_menu.gd` | Placeholder window for a future expanded view of the HUD’s project counts and concrete growth constraints. |
 | Keyboard Shortcuts | Help → Keyboard Shortcuts | inline in `scripts/ui/top_menu.gd` *(implemented)* | Read-only shortcut reference. |
 
@@ -938,7 +994,7 @@ Color constants
   ZONE_INDUSTRIAL  = Color(0.55, 0.47, 0.14, 0.75)
 
 The `SIGN_*` colours are the Finnish traffic sign colours, used only with the signs' meanings:
-yellow warns (city panel warnings, the yellow alerts in the building inspector, and the gridlock,
+yellow warns (warnings on the phone's growth cards, the yellow alerts in the building inspector, and the gridlock,
 stranded-walker and burial notices as yellow plates with a red edge); red forbids or removes (Bulldoze,
 zoning Erase and Free light red when selected, through `HudIcons.set_accent`, and broken states
 read in `TEXT_ALERT`).

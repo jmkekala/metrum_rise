@@ -33,13 +33,15 @@ const SHALLOW_WATER_COLOR := Color(0.135, 0.125, 0.085, 0.40)
 # Boreal lakes are humic and dark. A pale lake reads as a pool and shrinks the sense of
 # distance across it; the dark surface also lets the shoreline read as an edge. Seen from above,
 # where water reflects 2% of the sky, the lake is this colour: near-black (0.018, 0.066, 0.092)
-# drew it a third as bright as the reference views, which show a dark blue-grey (RENDER-89).
-const DEEP_WATER_COLOR := Color(0.10, 0.13, 0.165, 0.97)
+# drew it a third as bright as the reference views, which show a dark blue-grey (RENDER-89). The blue
+# is the sky's, mirrored; the water itself is brown-grey, as peat leaves it.
+const DEEP_WATER_COLOR := Color(0.112, 0.122, 0.125, 0.97)
 const FOAM_COLOR := Color(0.76, 0.91, 0.96, 0.82)
 const SKY_REFLECTION_COLOR := Color(0.22, 0.33, 0.44, 1.0)
 const WATER_DEEP_COLOR_DEPTH_M := 1.8
-# Metres of humic lake water that absorb about 63% of the light from the bed behind it.
-const WATER_VISIBILITY_M := 1.2
+# Metres of humic lake water that absorb about 63% of the light from the bed behind it. At 1.2 m a boat's
+# bottom and a swimmer's legs showed as clear as in air.
+const WATER_VISIBILITY_M := 0.55
 const WATER_FRESNEL_STRENGTH := 1.0
 const WATER_FRESNEL_POWER := 5.0
 # The engine's own specular now draws the sun glint on the up-facing surface; at full strength
@@ -365,7 +367,7 @@ func update_water_visuals(allow_async: bool = false) -> bool:
 		for index in dirty_keys.size():
 			var key := dirty_keys[index]
 			# A patch already drawn from this revision's payload is not asked for again while others
-			# wait (`RENDER-140`): the payload jobs hand out the newest first, so asking again for
+			# wait (`RENDER-148`): the payload jobs hand out the newest first, so asking again for
 			# the drawn ones could keep the last ones waiting for good.
 			if patches.has(key) and _drawn_source_generation(key) < dirty_states[index * 3 + 2]:
 				if _upload_patch(key, allow_async):

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## Marks behind the driven car's wheels (docs/vehicles.md "Drive mode"): rubber on a road, or
-## grooves in sand. A ring of flat quads: a new one replaces the oldest, and each fades `hold_s`
+## grooves in sand and gravel. A ring of flat quads: a new one replaces the oldest, and each fades `hold_s`
 ## after it was laid. Laying one is O(1) and all of them are one draw. Nothing saves them.
 extends MultiMeshInstance3D
 

@@ -18,8 +18,9 @@
 //! | | `get_economy_overview` | `economy_overview.gd` |
 //! | | `get_population_overview` | `economy_overview.gd` |
 //! | | `get_education_overview` | `economy_overview.gd` |
-//! | | `get_burial_warnings` | `burial_notice.gd` |
-//! | | `get_schooling_warnings` | `schooling_notice.gd` |
+//! | | `get_burial_warnings` | `city_to_do.gd` |
+//! | | `get_schooling_warnings` | `city_to_do.gd` |
+//! | | `get_city_calls` | `city_to_do.gd` |
 //! | | `set_economy_service_funding` | `economy_overview.gd` |
 //! | | `get_growth_overview` | `main_ui.gd` |
 //! | | `apply_money_and_max_demand_cheat` | `input_manager.gd` |
@@ -151,6 +152,7 @@ use std::time::Instant;
 
 mod agent_frame_api;
 mod agent_inspection_api;
+mod gutter_api;
 mod road_paint_api;
 mod bins_api;
 mod near_buildings_api;
@@ -208,7 +210,7 @@ const CHEAT_MONEY_GRANT_AMOUNT: f64 = 1_000_000.0;
 pub struct SimulationNode {
     /// All simulation state — ticked by the background thread.
     pub(crate) core: Arc<Mutex<SimCore>>,
-    player_vehicle: Arc<Mutex<Option<crate::simulation::economy::agents::RoadBody>>>,
+    player_vehicle: Arc<Mutex<Vec<crate::simulation::economy::agents::RoadBody>>>,
     /// Puts a call that waits for the core ahead of the sim thread's next frame (`CODE-25`).
     pub(crate) core_turnstile: Arc<CoreTurnstile>,
     /// Latest pre-computed rendering data from the sim thread.
@@ -264,6 +266,8 @@ pub struct SimulationNode {
     /// between the main thread and its background job (`RENDER-47`); presentation state, never
     /// serialized or read by the simulation.
     agent_lane: crate::nodes::sim::render::agent_frame::AgentFrameLane,
+    // The cars the player shoved, for the next frame, and what the installed one said of them.
+    car_shoves: crate::nodes::sim::render::car_shoves::CarShoves,
     /// The installed frame's outputs: the drawn car buffers by bucket and the buckets it
     /// changed, the drawn walker buffers by type and the types it changed (`RENDER-28`), its
     /// split, and where the watched car was drawn.
@@ -623,6 +627,7 @@ impl INode3D for SimulationNode {
             building_draw: None,
             road_hydration: None,
             agent_lane: Default::default(),
+            car_shoves: Default::default(),
             car_buffers: VarDictionary::new(),
             changed_car_buckets: PackedInt64Array::new(),
             vehicle_revision: 0,

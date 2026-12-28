@@ -52,9 +52,9 @@ const VOTE_ROWS := 12
 const VOTE_MAX_DISTANCE_M := 3000.0
 ## Camera heights above a lake between which its mirror fades out, and past which it is not drawn
 ## (`RENDER-129`). From high up a mirror repeats most of the map's terrain, for a shore's reflection
-## a few pixels deep.
-const FADE_BEGIN_HEIGHT_M := 700.0
-const FADE_END_HEIGHT_M := 1000.0
+## a few pixels deep, and from 220 m a map of lakes looks the same with and without (`RENDER-138`).
+const FADE_BEGIN_HEIGHT_M := 200.0
+const FADE_END_HEIGHT_M := 400.0
 ## A mirror whose lake no ray finds stays this long, then goes over FADE_S: rays miss a lake across a
 ## street for moments, and mirrored or not by the rays of the frame it changed between dark and light
 ## as one drove (`RENDER-116`).
@@ -703,6 +703,7 @@ func _sync_environment() -> void:
 		_environment.ssil_enabled = false
 		_environment.ssr_enabled = false
 		_environment.glow_enabled = false
+		_environment.volumetric_fog_enabled = false
 		_environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 		_environment.tonemap_exposure = 1.0
 		_environment.tonemap_white = 1.0

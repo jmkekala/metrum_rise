@@ -275,6 +275,14 @@ vec2 cell_delta_gradient(CellFrame frame, ivec2 p) {
 	return vec2(dx, dz) * 2.0 / vec2(max(ivec2(wx, wz), ivec2(1)));
 }
 
+// Whether a neighbour of the mesh vertex `p` (hm) lies in a roadside ditch: the fraction of its
+// texel's last channel is the ditch's depth there.
+bool cell_beside_ditch(CellFrame frame, ivec2 p) {
+	ivec2 i = ivec2(cell_index_at(p.x, frame.spacing.x), cell_index_at(p.y, frame.spacing.y));
+	return fract(cell_texel(i + ivec2(1, 0), frame.slot).a) + fract(cell_texel(i - ivec2(1, 0), frame.slot).a)
+		+ fract(cell_texel(i + ivec2(0, 1), frame.slot).a) + fract(cell_texel(i - ivec2(0, 1), frame.slot).a) > 0.0;
+}
+
 // The delta's gradient at a vertex moved onto a walled pad side (`TERRAIN-83`), per metre: on an
 // axis along which it moved, the one-sided difference towards its lattice point's own side (the
 // pad's flat, or the bank behind the wall's top), so no normal leans across the wall; the central

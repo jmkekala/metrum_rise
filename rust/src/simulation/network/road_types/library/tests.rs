@@ -70,7 +70,8 @@ fn a_missing_file_lists_the_builtins_and_is_created_by_the_first_write() {
             "4-Lane Road",
             "One-Way 1L",
             "One-Way 2L",
-            "Gravel Road"
+            "Gravel Road",
+            "Country Road"
         ]
     );
     assert_eq!(library.error(), None);
@@ -756,10 +757,12 @@ fn a_version_2_entry_without_street_lights_reads_lit() {
     let listed = &custom(&mut library)[0];
     assert!(listed.usable().is_some());
     assert!(listed.street_lights);
-    // Every built-in but the gravel road is lit; no custom type is gravel (`ROAD-148`).
+    // Every built-in but the gravel and country roads is lit; no custom type is gravel (`ROAD-148`).
     assert!(library.types().iter().all(|ty| !ty.gravel || ty.builtin));
     assert!(
-        library.types().iter().filter(|ty| ty.builtin).all(|ty| ty.street_lights != ty.gravel)
+        library.types().iter().filter(|ty| ty.builtin).all(|ty| {
+            ty.street_lights != (ty.gravel || ty.id == "builtin:country")
+        })
     );
     assert_eq!(
         library.create(

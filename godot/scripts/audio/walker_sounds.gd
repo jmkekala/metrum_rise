@@ -3,10 +3,10 @@
 ## Footsteps and the odd human sound for the walkers nearest the listener (`SOUND-01`), a child
 ## of agents.gd fed its drawn walker buffers.
 ##
-## Rust method called: nearest_agent_rows().
+## Rust methods called: nearest_agent_rows(), get_step_ground().
 ## Up to POOL_SIZE walkers nearest the camera are followed. A walker's drawn walk cycle
 ## (its phase, custom data x, 0 to 1) has two steps, at phase 0 and 0.5; each time a followed
-## walker's phase passes one, a `world.footstep` plays where it is, so the steps keep time with
+## walker's phase passes one, the step of the ground there plays (`step_event`), so the steps keep time with
 ## the legs and a standing walker makes none. Walkers carry no id here, so each update a walker
 ## is taken for the one followed nearest where it was. Now and then (RANDOM_VOICE_S apart) one
 ## of them yawns, sighs or coughs (`world.walker_voice`). Everything is heard only close up
@@ -28,6 +28,8 @@ const MAX_PHASE_STEP := 0.45
 ## Seconds between two walker voices, drawn at random between these.
 const RANDOM_VOICE_S := Vector2(20.0, 60.0)
 const STEP_EVENT := "world.footstep"
+## A foot this far under water splashes.
+const WET_M := 0.04
 const VOICE_EVENT := "world.walker_voice"
 
 var _sound: Node
@@ -67,12 +69,26 @@ func update(simulation_node: Object, walker_buffers: Dictionary) -> void:
 	var rows: PackedFloat32Array = simulation_node.nearest_agent_rows(
 		on_foot, eye, SILENT_FROM_M.y, POOL_SIZE)
 	for at in steps(rows):
-		_play_near(STEP_EVENT, at, eye, height)
+		_play_near(step_event(simulation_node, at, false), at, eye, height)
 	_voice_in_s -= step
 	if _voice_in_s <= 0.0 and not _followed.is_empty():
 		_voice_in_s = _rng.randf_range(RANDOM_VOICE_S.x, RANDOM_VOICE_S.y)
 		var who: Dictionary = _followed[_rng.randi() % _followed.size()]
 		_play_near(VOICE_EVENT, who.position + Vector3(0.0, 1.6, 0.0), eye, height)
+
+## The step heard at `at`. The soil is named for the forest it would carry, in the open too, so only
+## `in_stand` (among trees) is it the forest floor; every other open ground is soft as grass.
+static func step_event(simulation_node: Object, at: Vector3, in_stand: bool) -> String:
+	if not simulation_node.has_method("get_step_ground"):
+		return STEP_EVENT
+	if simulation_node.has_method("get_camera_water_surface_at"):
+		var water: float = simulation_node.get_camera_water_surface_at(Vector2(at.x, at.z))
+		if is_finite(water) and water - at.y > WET_M:
+			return STEP_EVENT + "_water"
+	var kind: String = simulation_node.get_step_ground(at)
+	if kind == "road" or kind == "gravel":
+		return STEP_EVENT + ("_gravel" if kind == "gravel" else "")
+	return STEP_EVENT + ("_forest" if in_stand and kind.ends_with("_forest") else "_grass")
 
 func _play_near(id: String, at: Vector3, eye: Vector3, height: float) -> void:
 	var distance := maxf(height, eye.distance_to(at))

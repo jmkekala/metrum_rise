@@ -18,13 +18,33 @@ impl SimulationNode {
             id: u32::MAX, pos, dir: Vector2::new(-s, -c),
             half_length, half_width, speed, siren,
         };
-        *self.player_vehicle.lock().unwrap_or_else(|e| e.into_inner()) = Some(body);
+        let mut bodies = self.player_vehicle.lock().unwrap_or_else(|e| e.into_inner());
+        match bodies.iter_mut().find(|b| b.id == u32::MAX) {
+            Some(own) => *own = body,
+            None => bodies.push(body),
+        }
     }
 
     /// Removes the player's footprint at the next simulation tick.
     #[func]
     pub fn clear_player_vehicle(&self) {
-        *self.player_vehicle.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.player_vehicle.lock().unwrap_or_else(|e| e.into_inner()).retain(|b| b.id != u32::MAX);
+    }
+
+    /// Replaces what else of the player's stands in the traffic's way, from the next tick on: a
+    /// machine left standing, people at work round it. Six numbers each: x, y, z, yaw, half length and
+    /// half width. Everybody stops for them and nobody honks.
+    #[func]
+    pub fn set_player_scene(&self, rows: PackedFloat32Array) {
+        let mut bodies = self.player_vehicle.lock().unwrap_or_else(|e| e.into_inner());
+        bodies.retain(|b| b.id == u32::MAX);
+        bodies.extend(rows.as_slice().as_chunks::<6>().0.iter().zip(1..).map(|(r, nth)| {
+            let (s, c) = r[3].sin_cos();
+            RoadBody {
+                id: u32::MAX - nth, pos: Vector3::new(r[0], r[1], r[2]), dir: Vector2::new(-s, -c),
+                half_length: r[4], half_width: r[5], speed: 0.0, siren: false,
+            }
+        }));
     }
 
     /// The driver whom the player's standing car holds up though the street before it is free:

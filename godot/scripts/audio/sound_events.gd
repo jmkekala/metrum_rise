@@ -10,6 +10,12 @@ static func play(id: String) -> void:
 	if sound != null:
 		sound.play(id)
 
+## What is pressed like a button and is none: the click of one, unless the press has a sound of its own.
+static func pressed() -> void:
+	var sound := _sound()
+	if sound != null:
+		sound.pressed()
+
 static func play_at(id: String, position: Vector3) -> void:
 	var sound := _sound()
 	if sound != null:

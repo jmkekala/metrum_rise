@@ -7,7 +7,7 @@
 use super::grade::{CAP_M, INSIDE_REACH_M, TIE_IN_SLOPE};
 use super::sample::BaseWindow;
 use super::seams::{Seam, SeamScratch, gather_road_seams, road_seam};
-use super::sites::{SiteBuffer, SiteSource};
+use super::graded_sites::{SiteBuffer, SiteSource};
 use super::tile::{BakeError, Level, TILE_M, TileKey, TilePayload, grown, meets};
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
 use crate::simulation::terrain::TerrainSystem;
@@ -107,14 +107,23 @@ pub fn graded_tiles_in_rect(
         }
     }
     for seam in &scratch.window {
-        mark_cones(seam, first, columns, &mut scratch.tiles);
+        mark_cones(seam, 0.0, first, columns, &mut scratch.tiles);
+    }
+    if super::ditch::possible(roadbed, &scratch.seams.pieces) {
+        roadbed.visit_chain_segments(window, &scratch.seams.pieces, |id, side, [a, b], _| {
+            if let PieceId::Span(i) = id
+                && roadbed.span_piece(i).is_some_and(|span| span.ditches[side])
+            {
+                mark_cones(&road_seam(a, b), super::ditch::REACH, first, columns, &mut scratch.tiles);
+            }
+        });
     }
     // A bridge deck's seam caps the base within its cone's upper half, its top triangles under it
     // where the inside rule's deep value `h - k D_in` falls below the base (`TERRAIN-90`).
     roadbed.deck_pieces_in_bounds(window, &mut scratch.pieces);
     let PatchTilesScratch { pieces, tiles, .. } = &mut *scratch;
     roadbed.for_each_deck_seam_from_pieces(window, pieces, |[a, b]| {
-        mark_cones(&road_seam(a, b), first, columns, tiles);
+        mark_cones(&road_seam(a, b), 0.0, first, columns, tiles);
     });
     for tile in tiles.iter_mut().filter(|tile| !tile.graded) {
         let base_hi = tile.base.1;
@@ -162,7 +171,7 @@ pub fn graded_tiles_in_rect(
 }
 
 // Marks the candidate tiles within the cap of `seam` whose base its cone can exclude.
-fn mark_cones(seam: &Seam, first: TileKey, columns: usize, tiles: &mut [Candidate]) {
+fn mark_cones(seam: &Seam, minimum: f64, first: TileKey, columns: usize, tiles: &mut [Candidate]) {
     let rows = tiles.len() / columns.max(1);
     let reach_box = grown(seam.box_xz(), CAP_M);
     let range = |lo: f64, hi: f64, origin: i32, count: usize| {
@@ -185,7 +194,7 @@ fn mark_cones(seam: &Seam, first: TileKey, columns: usize, tiles: &mut [Candidat
             }
             let (b_lo, b_hi) = tile.base;
             let reach = (h_hi - b_lo).max(b_hi - h_lo) / TIE_IN_SLOPE;
-            tile.graded = distance <= reach + reach.abs() * REACH_RELATIVE + REACH_ABSOLUTE_M;
+            tile.graded = distance <= minimum.max(reach + reach.abs() * REACH_RELATIVE + REACH_ABSOLUTE_M);
         }
     }
 }

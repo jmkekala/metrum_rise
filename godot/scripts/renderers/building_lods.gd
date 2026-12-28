@@ -8,12 +8,17 @@
 extends Node3D
 
 const BuildingMeshes := preload("res://scripts/renderers/building_meshes.gd")
+const PackTextures := preload("res://scripts/renderers/pack_textures.gd")
 const WindowMaterials := preload("res://scripts/renderers/window_materials.gd")
 const SchemeMaterials := preload("res://scripts/renderers/scheme_materials.gd")
 const GameSettings := preload("res://scripts/core/game_settings.gd")
 const PipelineTemplate := preload("res://scripts/renderers/pipeline_template.gd")
 const KioskPeople := preload("res://scripts/renderers/kiosk_people.gd")
 const SolarPanels := preload("res://scripts/renderers/solar_panels.gd")
+
+# What a scheme's channels show until their files are read.
+const MEANWHILE := {"albedo": PackTextures.ALBEDO, "orm": PackTextures.ORM, "normal": PackTextures.NORMAL,
+	"emission": PackTextures.EMISSION}
 
 var simulation_node: Node
 var catalog: Array = []
@@ -23,7 +28,11 @@ var generation := -1
 var site_changes := {}
 var site_generation := -1
 # The asset files the meshes in `resources` were imported from.
-var _imported_revision := -1
+var _imported_revision := 0
+# What the last game scene imported, by reload_resources()'s names, and the asset files it was from:
+# a new city after the main menu finds the same files under the same number and reads no model.
+static var _kept: Dictionary = {}
+static var _kept_revision := 0
 var quality := 1
 var evaluated_parts := 0
 var queried_chunks := 0
@@ -56,28 +65,63 @@ var _looks: Dictionary = {}
 var _reflection_scenario := RID()
 var _linked := false
 var _fresh := false
+# The next groups drawn are a loaded city's: their textures are read before it is shown.
+var _waits_for_textures := false
 
-## The menu's pipeline prewarm templates (`RENDER-43`): the building shader's variants the
-## shipped packs' building tiers draw with, on the tiers' vertex formats (the stream benchmark's
-## inventory, round R43c): plain, two-sided, and two-sided with nearest filtering on positions,
-## normals, tangents and UVs, unshaded on positions, normals, tangents and colours. A pack whose
-## materials make another variant draws it cold once; the inventory names it.
+## The menu's pipeline prewarm templates (`RENDER-43`, `RENDER-145`): the building shader's variants
+## the shipped packs' building tiers draw with, on the tiers' vertex formats. A pack whose materials
+## make another variant draws it cold once.
 static func pipeline_prewarm_surfaces() -> Array:
-	var textured := PipelineTemplate.format_mesh(Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT
-		| Mesh.ARRAY_FORMAT_TEX_UV)
-	var coloured := PipelineTemplate.format_mesh(Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT
-		| Mesh.ARRAY_FORMAT_COLOR)
-	var two_sided := StandardMaterial3D.new()
-	two_sided.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var nearest := StandardMaterial3D.new()
-	nearest.cull_mode = BaseMaterial3D.CULL_DISABLED
-	nearest.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-	var unshaded := StandardMaterial3D.new()
-	unshaded.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return _prewarm_pairs(false)
+
+## The same as construction sites draw them, whose walls grow (`WindowMaterials.site_variant`).
+static func pipeline_prewarm_sites() -> Array:
+	return _prewarm_pairs(true)
+
+# Per variant of the packs' building models: whether it has windows (their glass rectangles in
+# CUSTOM0), a normal map, occlusion, vertex colours (`PAINTED` also draws them), two sides, and its
+# transparency. The lots' lamps have a lens in place of the windows.
+const PAINTED := 2
+const PREWARM_LOOKS := [
+	[true, true, true, 0, false, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[false, true, true, 0, false, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[true, true, true, 1, false, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[true, false, false, 0, false, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[false, false, false, 0, false, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[false, false, false, 0, true, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[false, false, false, 0, false, BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS],
+	[false, false, false, 0, true, BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS],
+	[false, false, true, 0, false, BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR],
+	[true, true, false, PAINTED, false, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[false, false, false, 1, true, BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS],
+]
+
+static func _prewarm_pairs(on_site: bool) -> Array:
+	var picture := PlaceholderTexture2D.new()
 	var pairs := []
-	for source: StandardMaterial3D in [StandardMaterial3D.new(), two_sided, nearest]:
-		pairs.append([textured, WindowMaterials.create(source)])
-	pairs.append([coloured, WindowMaterials.create(unshaded)])
+	for look: Array in PREWARM_LOOKS:
+		var source := StandardMaterial3D.new()
+		if look[0]:
+			source.emission_enabled = true
+			source.emission_texture = picture
+		source.normal_enabled = look[1]
+		source.ao_enabled = look[2]
+		if look[4]:
+			source.cull_mode = BaseMaterial3D.CULL_DISABLED
+		source.transparency = look[5]
+		var format := Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT | Mesh.ARRAY_FORMAT_TEX_UV
+		if look[0]:
+			format |= Mesh.ARRAY_FORMAT_CUSTOM0
+		if look[3]:
+			format |= Mesh.ARRAY_FORMAT_COLOR
+		source.vertex_color_use_as_albedo = look[3] == PAINTED
+		var materials := [WindowMaterials.create_building(source)]
+		if pairs.is_empty():
+			materials.append(WindowMaterials.create(source, false, WindowMaterials.DEFAULT_BRIGHTNESS, Vector2.ZERO, false, false,
+				Vector2.ZERO, Vector2.ZERO, false, true))
+		for material: ShaderMaterial in materials:
+			pairs.append([PipelineTemplate.format_mesh(format),
+				WindowMaterials.site_variant(material) if on_site else material])
 	return pairs
 
 func configure(simulation: Node, placeholder: Mesh) -> void:
@@ -127,16 +171,27 @@ func reload_resources() -> void:
 	# A world load reads no pack file again, so the imported meshes stay (RENDER-96).
 	var revision: int = simulation_node.asset_files_revision()
 	if resources == null or revision != _imported_revision:
-		_source_materials.clear()
-		_mesh_looks.clear()
-		_look_variants.clear()
-		_panelled.clear()
-		resources = BuildingMeshes.new()
+		if revision <= 0 or revision != _kept_revision:
+			_kept = {"source_materials": {}, "mesh_looks": {}, "look_variants": {}, "panelled": {},
+				"resources": BuildingMeshes.new()}
+			_kept.resources.is_lazy = true
+			_kept_revision = revision
+		_source_materials = _kept.source_materials
+		_mesh_looks = _kept.mesh_looks
+		_look_variants = _kept.look_variants
+		_panelled = _kept.panelled
+		resources = _kept.resources
 		_imported_revision = revision
 	generation = int(description.generation)
+	_waits_for_textures = true
 	catalog = description.parts
 	var availability: Array[PackedByteArray] = []
 	var resource_bounds: Array[AABB] = []
+	var models := PackedStringArray()
+	for part: Dictionary in catalog:
+		for tier in part.paths.size():
+			models.append(KioskPeople.shell_path(part.asset_id, part.paths[tier], tier))
+	resources.load_meshes(models)
 	for part: Dictionary in catalog:
 		var chain: Array[Mesh] = []
 		var loaded := PackedByteArray()
@@ -218,6 +273,14 @@ func _with_panels(mesh: Mesh, places: Array[Transform3D], tier: int) -> Mesh:
 		_source_materials[_panelled[mesh]] = _source_materials[mesh]
 	return _panelled[mesh]
 
+## Original GLB surface materials in the bake's traversal order.
+func source_materials(mesh: Mesh) -> Array:
+	var materials: Array = _source_materials.get(mesh, [])
+	for material: Material in materials:
+		PackTextures.want(material)
+	return materials
+
+
 func get_source_mesh(asset_id: String, part_index: int) -> Mesh:
 	return _source_parts.get("%s|part:%d" % [asset_id, part_index])
 
@@ -228,6 +291,7 @@ func update(camera: Camera3D) -> bool:
 	core_busy = false
 	if not timing.is_empty():
 		timing = {}
+	PackTextures.pump()
 	if camera == null:
 		return false
 	_link_scenarios()
@@ -272,6 +336,9 @@ func update(camera: Camera3D) -> bool:
 	# Groups seen for the first time: their looks, then the waiting frame, whole.
 	for at in range(0, missing.size(), 4):
 		_register_look(missing[at], missing[at + 1], missing[at + 2] == 1, missing[at + 3])
+	if _waits_for_textures:
+		_waits_for_textures = false
+		PackTextures.finish()
 	uploaded_bytes = maxi(0, simulation_node.publish_building_lods())
 	return true
 
@@ -287,6 +354,11 @@ func _register_look(part: int, lod: int, deserted: bool, scheme: int) -> void:
 		var group := _scheme_group(part, lod, scheme)
 		mesh = group["mesh"]
 		override = group["override"]
+	if override != null:
+		PackTextures.want(override)
+	else:
+		for surface in mesh.get_surface_count():
+			PackTextures.want(mesh.surface_get_material(surface))
 	_looks[Vector4i(part, lod, int(deserted), scheme)] = [mesh, override]
 	simulation_node.register_building_lod_look(part, lod, deserted, scheme, mesh.get_rid(),
 		override.get_rid() if override != null else RID())
@@ -352,10 +424,11 @@ func _scheme_bindings(part: int, lod: int, scheme: int) -> Dictionary:
 	var result: Dictionary = {}
 	for binding: Dictionary in lods[lod]:
 		var textures: Dictionary = {}
-		for channel in ["albedo", "orm", "normal", "emission"]:
+		for channel: String in MEANWHILE:
 			if not binding.has(channel):
 				continue
-			var texture: Texture2D = resources.load_texture(str(binding[channel]), BuildingMeshes.SCHEME_ROLES[channel])
+			var texture: Texture2D = resources.load_texture(str(binding[channel]),
+				BuildingMeshes.SCHEME_ROLES[channel], MEANWHILE[channel])
 			if texture != null:
 				textures[channel] = texture
 		if not textures.is_empty():

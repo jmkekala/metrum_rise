@@ -633,6 +633,16 @@ impl SlotPool {
         write_rows(backend, slot, rows, count, multimesh_aabb);
     }
 
+    /// [`SlotPool::fill`] with the kept rows of `from`, a live slot of the same lanes and capacity
+    /// filled by [`SlotPool::fill_kept`]. `O(rows)`, nothing copied.
+    pub(crate) fn fill_from(&mut self, backend: &mut impl RenderBackend, id: SlotId, from: SlotId) {
+        let source = self.slot_mut(from);
+        let rows = std::mem::take(&mut source.kept);
+        let (count, bounds) = (source.count.unwrap_or(0), source.multimesh_aabb.unwrap_or_default());
+        self.fill(backend, id, &rows, count, bounds);
+        self.slot_mut(from).kept = rows;
+    }
+
     /// Draws one of a live slot's instances as `drawn`, sending only what changed; the caster
     /// and reflection instances are made on first use. Returns false when the role's scenario
     /// is not registered (no reflection world).

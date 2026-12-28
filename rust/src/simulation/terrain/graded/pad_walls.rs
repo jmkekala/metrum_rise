@@ -83,7 +83,7 @@ use super::grade::{CAP_M, TIE_IN_SLOPE};
 use super::portal::PortalWindow;
 use super::prune::box_distance;
 use super::seams::Seam;
-use super::sites::{PadSide, SiteBuffer, polygon_holds};
+use super::graded_sites::{PadSide, SiteBuffer, polygon_holds};
 use super::tile::{Level, TILE_M, TileKey};
 use super::walls::{WallFace, clip, crossings, point_at};
 

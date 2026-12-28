@@ -7,6 +7,7 @@ use super::index::{PieceFootprint, PieceIndex, RenderGrid};
 use super::layout::{ArmKey, EdgeEnd, NodeKind};
 use super::mesh::PieceMesh;
 use super::node::{NodeError, NodePiece, NodePlan, NodeScratch, build_node_piece, plan_node};
+use super::profile::BandKind;
 use super::query::PieceId;
 use super::span::{MouthSection, SpanPiece, SpanScratch, build_span_piece};
 use super::terrain::{ChainChanges, TerrainChanges};
@@ -952,6 +953,22 @@ impl RoadbedSystem {
         match &self.pieces.get(&PieceId::Span(edge_idx))?.piece {
             Piece::Span(span) => Some(span),
             Piece::Node(_) => None,
+        }
+    }
+
+    /// Whether a piece is a gravel road's (`ROAD-148`): a span of one, or a node where only gravel
+    /// meets. A walkway is level too, but has no carriageway. `O(arms * B)`.
+    pub(crate) fn is_gravel(&self, id: PieceId) -> bool {
+        let gravel = |mouth: &MouthSection| {
+            let kinds = || mouth.profile.bands().iter().map(|band| band.kind);
+            mouth.profile.is_level() && kinds().any(|kind| kind == BandKind::Carriageway)
+        };
+        match self.pieces.get(&id).map(|entry| &entry.piece) {
+            Some(Piece::Span(span)) => gravel(span.start_mouth()),
+            Some(Piece::Node(node)) => {
+                !node.mouths().is_empty() && node.mouths().iter().all(|(_, mouth)| gravel(mouth))
+            }
+            None => false,
         }
     }
 

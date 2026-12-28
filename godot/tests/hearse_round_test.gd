@@ -288,5 +288,20 @@ func _run() -> void:
 	hearse._process(STEP_S)
 	expect(not city.drives and city.dead == [9] and city.taken == 0, "the city fetches them itself then")
 	taxi.end()
+
+	# From the city's phone: the body is taken before the hearse is there, though the jobs are off.
+	phone.is_on = false
+	taxi.serve(DriveTaxi.Work.HEARSE)
+	taxi.begin(layer)
+	var dead: Dictionary = city.get_waiting_dead(Vector3.ZERO, 1)["dead"][0]
+	expect(city.take_dead(dead["home_key"], dead["cemetery_key"]) == 1, "taken from the city view")
+	taxi.go_for_dead(dead)
+	taxi.set_process(false)
+	_drive(taxi, 900.0, 0.0, 0.2)
+	expect(taxi.on_job() and taxi.state == DriveTaxi.State.FETCHING and city.drives and city.taken == 9, "off to the home at once")
+	taxi.end()
+	hearse._process(STEP_S)
+	hearse._process(STEP_S)
+	expect(not city.drives and city.dead == [9] and city.taken == 0, "and given back when the player leaves")
 	print("hearse_round_test: %s" % ("OK" if failures == 0 else "%d failures" % failures))
 	quit(1 if failures else 0)

@@ -38,6 +38,8 @@ class Ground extends Node:
 	func set_player_vehicle(at: Vector3, yaw: float, long: float, wide: float, mps: float, siren: bool) -> void:
 		met = [at, yaw, long, wide, mps, siren]
 	func clear_player_vehicle() -> void: met = []
+	var scene := PackedFloat32Array()
+	func set_player_scene(rows: PackedFloat32Array) -> void: scene = rows
 	func set_player_collects_garbage(_collects: bool) -> bool: return true
 	func get_driver_held_up() -> Variant: return held
 	func get_drive_ground(_at: Vector3) -> String: return kind
@@ -280,6 +282,23 @@ func _run() -> void:
 	body.velocity = Vector3(0, 0, -8)
 	body._move(Vector3.ZERO)
 	expect(cuts == [8.0], "one cut at the speed into the tree")
+	# A marker post falls and leaves its flight alone; one it flies over stays.
+	var felled := []
+	body.sign_felled.connect(func(mps: float) -> void: felled.append(mps))
+	var post := obstacles._circle(Vector2(-100.0, 0.0), 0.1, 0.0)
+	post.sign_at = [Vector2i.ZERO, 0, 0]
+	post.sign_m = 1.0
+	obstacles._add(post, obstacles._key(post.centre))
+	_airborne(body, Vector3(-100.0, 0.0, 40.0))
+	for height: float in [2.0, 0.5]:
+		body.at = Vector3(-100.0, height, 1.0)
+		body.velocity = Vector3(0, 0, -20)
+		body._tilt_speed = Vector2.ZERO
+		expect(body._contacts(body.at).is_empty(), "a marker post is nothing solid")
+		body._move(Vector3.ZERO)
+		expect(body.velocity == Vector3(0, 0, -20) and body._tilt_speed == Vector2.ZERO and body.at.z == 1.0, "nor does it shove at %.1f m" % height)
+		expect(felled.size() == int(height < 1.0), "it falls only when flown into, at %.1f m" % height)
+	expect(obstacles.signs_under(Vector2(-100.0, 0.0), 1.5, 0.5).is_empty(), "and falls once")
 	_airborne(body, Vector3(-200.0, 0.0, 40.0))
 	body.at = Vector3(-199.0, 25.0, 0.0)
 	_fly(body, 15.0, _order(0.0, 0.0, 0.0, -1.0))
@@ -369,6 +388,8 @@ func _play(ground: Node) -> void:
 		mode._air.advance(STEP, _order(0.0, 0.0, 0.0, -1.0))
 	_press(mode, JOY_BUTTON_B)
 	expect(mode.by == DriveMode.By.FOOT and mode._heli_waits and mode._air.visible, "landed, the pilot gets out")
+	mode._meet_traffic(STEP)
+	expect(ground.met.size() == 6 and ground.met[0].distance_to(mode._air.body.at) < 2.0 and ground.met[2] > 5.0, "and the traffic keeps off it (%s)" % [ground.met])
 	for i in 900:
 		mode._wind_down(STEP)
 		mode._tend_door(STEP)

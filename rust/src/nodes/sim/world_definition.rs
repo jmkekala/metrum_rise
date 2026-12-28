@@ -23,7 +23,7 @@ use crate::simulation::grid::pollution::PollutionSystem;
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::road_edit::RoadProfile;
-use crate::simulation::network::road_types::RoadAttributes;
+use crate::simulation::network::road_types::{BUILTIN_ROAD_TYPES, RoadAttributes};
 use crate::simulation::resources::{DepositKind, RESOURCE_RICHNESS_MAX, ResourceDepositSystem};
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
@@ -572,6 +572,10 @@ impl SimCore {
                 .map(|&(x, z)| Vector3::new(x, self.heightmap.sample_height_world(x, z), z))
                 .collect();
             let ends = [points[0], points[points.len() - 1]];
+            let attributes = BUILTIN_ROAD_TYPES
+                .iter()
+                .find(|builtin| builtin.id == road.road_type)
+                .map_or(RoadAttributes::DEFAULT, |builtin| builtin.attributes());
             let outcome = self.commit_road(
                 RoadCommitRequest {
                     points,
@@ -581,7 +585,7 @@ impl SimCore {
                     profile: RoadProfile::FollowGround,
                     median: None,
                     parking: RoadParking::NONE,
-                    attributes: RoadAttributes::DEFAULT,
+                    attributes,
                     preview: None,
                 },
                 std::time::Instant::now(),

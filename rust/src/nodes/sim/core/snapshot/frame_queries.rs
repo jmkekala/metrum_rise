@@ -81,17 +81,19 @@ impl SurfaceView {
 
     /// The highest surface at `pos` no higher than `from_y`: the visible one, or, where that is
     /// higher (a deck above, a tunnel's hill), the road or the open ground below. `None` inside a
-    /// hill with no road. One surface query and one road ray.
+    /// hill with no road. A road's shoulder answers with the slope it is drawn as, not its raised
+    /// band (`RoadbedSystem::shoulder_drop_m`). One surface query, one road ray and that look-up.
     pub(crate) fn surface_below(&self, pos: Vector2, from_y: f32) -> Option<f32> {
         let top = self.surface_height_at(pos);
+        let drawn = |y: f32| y - self.roadbed.shoulder_drop_m(pos.x, pos.y, y);
         if top <= from_y {
-            return Some(top);
+            return Some(drawn(top));
         }
         let ground = self.with_graded_surface(|surface, scratch| {
             surface.ground_height_at(f64::from(pos.x), f64::from(pos.y), scratch) as f32
         });
         let origin = Vector3::new(pos.x, from_y, pos.y);
-        let road = self.roadbed.raycast(origin, Vector3::DOWN).map(|hit| hit.y);
+        let road = self.roadbed.raycast(origin, Vector3::DOWN).map(|hit| drawn(hit.y));
         let ground = (ground <= from_y).then_some(ground);
         match (road, ground) {
             (Some(road), Some(ground)) => Some(road.max(ground)),
@@ -121,6 +123,14 @@ impl SurfaceView {
             }
         }
         class
+    }
+
+    /// Whether the road at `pos`, height `y`, is gravel (`ROAD-148`). One road ray.
+    pub(crate) fn gravel_at(&self, pos: Vector2, y: f32) -> bool {
+        let origin = Vector3::new(pos.x, y + 1.0, pos.y);
+        self.roadbed
+            .raycast_piece(origin, Vector3::DOWN)
+            .is_some_and(|(hit, piece)| (hit.y - y).abs() < 1.0 && self.roadbed.is_gravel(piece))
     }
 
     /// For each point that lies on a yard's paving, not on a road, its ground height and the share of
@@ -170,6 +180,10 @@ impl SurfaceView {
             pos.x,
             pos.y,
         );
+        // Most of a map is dry, and the graded ground beside a yard's walls is slow to read.
+        if level.is_nan() {
+            return f32::NAN;
+        }
         // The camera clears the drawn ground, which is graded; the water is drawn over the base.
         let ground = self.with_graded_surface(|surface, scratch| {
             surface.ground_height_at(f64::from(pos.x), f64::from(pos.y), scratch) as f32
@@ -179,6 +193,12 @@ impl SurfaceView {
         } else {
             f32::NAN
         }
+    }
+
+    /// Whether any water stands at `pos`, without the graded ground a level is held against: for
+    /// callers that ask at hundreds of points, as the sound of the shore does. O(1).
+    pub(crate) fn has_water_at(&self, pos: Vector2) -> bool {
+        self.water.visible_depth_world(pos.x, pos.y) > 0.001
     }
 
     /// The water as published, shared. O(1).

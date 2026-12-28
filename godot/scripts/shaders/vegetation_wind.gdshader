@@ -55,7 +55,8 @@ void vertex() {
 	bool shadow_pass = vegetation_shadow_pass(CAMERA_POSITION_WORLD, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
 	bool keeps = shadow_pass
 		? hands_over < 0.5
-			|| vegetation_branched_casts(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz, reduced)
+			|| vegetation_branched_casts(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz,
+				hands_over > 1.5 ? 1.0 : reduced)
 		: crossfade < 0.5 && (reduced >= 0.5) == reduced_level;
 	// A floor plant past the floor's ring is dropped as well.
 	if (!keeps || !floor_fade_keeps(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz)) {

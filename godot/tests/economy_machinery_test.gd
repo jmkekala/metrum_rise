@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Checks economy money/quantity displays, what a cemetery and a school show and warn of, the education page, and the asset editor's economy profile selector.
+## Checks economy money/quantity displays, the economy window's pages and chart, what a cemetery and a school show, and the asset editor's economy profile selector.
 ## Editor controllers stay detached so this test never changes user configuration.
 extends SceneTree
 
 const EconomyOverview = preload("res://scripts/ui/economy_overview.gd")
 const BuildingInspector = preload("res://scripts/ui/building_inspector.gd")
-const BurialNotice = preload("res://scripts/ui/burial_notice.gd")
-const SchoolingNotice = preload("res://scripts/ui/schooling_notice.gd")
+const DayChart = preload("res://scripts/ui/economy/day_chart.gd")
+const Sheet = preload("res://scripts/ui/economy/sheet.gd")
+const PolicyPage = preload("res://scripts/ui/economy/policy_page.gd")
 
 var _failures := 0
 
@@ -25,109 +26,125 @@ func _label_texts(root_control: Node) -> Array[String]:
 		texts.append((child as Label).text)
 	return texts
 
-# The two daily warnings, each shown while its number is not 0, from the bridge's own keys.
-func _check_burial_notice() -> void:
-	var simulation := SimulationNode.new()
-	root.add_child(simulation)
-	var notice := BurialNotice.new()
-	notice.simulation_node = simulation
-	root.add_child(notice)
-	await process_frame
-	var none: Dictionary = simulation.get_burial_warnings()
-	_expect(none == {"no_grave": 0, "not_fetched": 0}, "An empty city warns of nothing: %s" % none)
-	notice.refresh()
-	_expect(notice.texts().is_empty(), "No warning without dead: %s" % notice.texts())
-	notice.show_warnings({"no_grave": 12, "not_fetched": 1})
-	_expect(notice.texts() == PackedStringArray([
-		"No free graves: 12 of yesterday's dead were buried outside the city. Build a churchyard.",
-		"The hearses cannot keep up: 1 of the dead was not fetched in time yesterday and was buried outside the city.",
-	]), "Both warnings show: %s" % notice.texts())
-	notice.refresh()
-	_expect(notice.texts().is_empty(), "A new day without them hides both: %s" % notice.texts())
-	notice.queue_free()
-	simulation.queue_free()
-	await process_frame
+# Closed days: `count` of them, the first the day 5.
+func _history(count: int) -> Array:
+	var days := []
+	for i in count:
+		days.append({"day_index": 5 + i, "treasury": -2500.0, "income": 1000.0, "expenses": 1500.0, "net": -500.0,
+			"tax_income": 900.0, "income_tax": 400.0, "household_vat": 300.0, "property_tax": 150.0, "business_profit_tax": 50.0,
+			"utility_service_revenue": 100.0, "construction_service_costs": 200.0, "city_wages": 900.0, "benefits": 447.0,
+			"pensions": 300.0, "child_support": 100.0, "unemployment_benefits": 40.0, "food_aid": 7.0, "fuel_input_purchases": -40.0, "imports_owa": 0.0,
+			"power_produced": 80.0, "power_consumed": 60.0, "power_unmet": 40.0, "coal_consumed": 12.0, "coal_inventory": 700.0 + i,
+			"electricity_revenue": 90.0, "electricity_fuel_cost": 30.0, "electricity_wage_cost": 20.0, "electricity_net": 30.0})
+	return days
 
-# The two daily warnings about schooling and the education page, from the bridge's own keys.
-func _check_schooling() -> void:
+func _expect_texts(page: Node, texts: Array, what: String) -> void:
+	var shown := _label_texts(page)
+	for text: String in texts:
+		_expect(shown.has(text), "%s shows %s: %s" % [what, text, shown])
+
+# The economy window over an empty world, then its pages with figures by the bridge's own keys.
+func _check_economy() -> void:
 	var simulation := SimulationNode.new()
 	root.add_child(simulation)
-	var notice := SchoolingNotice.new()
-	notice.simulation_node = simulation
-	root.add_child(notice)
-	await process_frame
-	var none: Dictionary = simulation.get_schooling_warnings()
-	_expect(none == {"children": 0, "jobs": 0}, "An empty city warns of no schooling: %s" % none)
-	notice.show_warnings({"children": 22})
-	_expect(notice.texts() == PackedStringArray([
-		"22 children have no school place. Build a school.",
-	]), "The schooling warning shows: %s" % notice.texts())
-	var plate: Control = notice._notices[0]
-	_expect(plate.row == 1, "It stands in the topmost free row: %d" % plate.row)
-	notice.is_driving = func() -> bool: return true
-	notice._process(60.0)
-	_expect(not notice.visible, "Nothing blocks the view of a driver")
-	notice.is_driving = func() -> bool: return false
-	notice._process(1.0)
-	_expect(notice.visible and notice.texts().size() == 1, "It waits until the drive is over")
-	notice._process(notice.HOLD_S)
-	_expect(notice.texts().is_empty(), "It goes by itself")
-	notice.show_warnings({"children": 22})
-	_expect(notice.texts().is_empty(), "The same number does not come back")
-	notice.show_warnings({"children": 23})
-	notice.refresh()
-	_expect(notice.texts().is_empty(), "A new day without them hides both: %s" % notice.texts())
-	var overview := EconomyOverview.new()
-	var page: Control = overview._build_education_tab()
+	var window := EconomyOverview.new()
+	window.simulation_node = simulation
+	root.add_child(window)
+	for page: String in EconomyOverview.PAGES:
+		window.show_page(page)
+		await process_frame
+		_expect(window._pages[page].visible and window.size.y > 150, "%s opens in an empty city: %s" % [page, window.size])
+	var overview: Dictionary = simulation.get_economy_overview()
+	_expect((overview.get("history", []) as Array).is_empty(), "No day is closed yet")
+	_expect(not window._pages["Budget"]._chart_band.visible, "No chart without a closed day")
+	var month := _history(12)
+	overview["history"] = month
+	overview["treasury"] = -2500.4
+	var budget: Control = window._pages["Budget"]
+	budget.fill(overview, month.slice(-7))
+	_expect_texts(budget, ["−$2,500", "−$3,500", "Net in 7 days", "$7,000", "$10,500", "$6,300", "$2,800", "$1,400", "+$280", "Food aid", "$49"], "The budget")
+	_expect(budget._expenses.get_child(0) == budget._blocks["city_wages"], "The largest expense comes first")
+	_expect(budget._bars["fuel_input_purchases"].parts[0][0] == 0.0, "Money paid back has no bar")
+	_expect(is_equal_approx(budget._bars["city_wages"].parts[0][0], 1.0), "The largest fills its bar")
+	budget.fill(overview, month.slice(-1))
+	_expect_texts(budget, ["−$500", "Net", "$1,000", "+$40"], "A day's budget")
+	var services: Control = window._pages["Services"]
+	services.fill(overview, month.slice(-7))
+	_expect_texts(services, ["60%", "700 kWh", "560 kWh", "84 kg", "711 kg", "+$210", "−$210", "−$140", "−$70", "+$630"], "Services")
+	services.fill(overview, [])
+	_expect(not services._own[0].is_visible_in_tree(), "No share of no electricity")
+	var policy: Control = window._pages["Policy"]
+	policy.fill(overview, month.slice(-7))
+	_expect_texts(policy, ["Property tax, homes", "Paid for at most", "+$400", "−$300", "Food aid", "−$7", "3 days", "$2,800 collected"], "Policy")
+	policy._choose("unemployment_max_days")
+	_expect_texts(policy, ["Unemployment benefit", "$280 paid"], "A policy without a sum of its own")
+	_expect(policy._rows["unemployment_max_days"]["sum"].text == "", "and none stands in its row")
+	_expect(PolicyPage.value_text(0.2, "percent") == "20%" and PolicyPage.value_text(1.5, "multiplier") == "×1.50" and PolicyPage.value_text(1.0, "days") == "1 day", "Values carry their unit")
+	var slider: HSlider = policy._rows["income_tax"]["slider"]
+	slider.set_meta(&"held", true)
+	slider.set_value_no_signal(0.33)
+	policy.fill(overview, month.slice(-7))
+	_expect(is_equal_approx(slider.value, 0.33), "A held slider keeps the player's value")
+	slider.remove_meta(&"held")
+	slider.value = 0.25
+	await create_timer(0.2).timeout
+	for control: Dictionary in simulation.get_economy_overview()["fiscal_policy_controls"]:
+		if control["id"] == "income_tax":
+			_expect(is_equal_approx(control["value"], 0.25), "The slider sets the tax: %s" % control["value"])
+	_check_food_aid(simulation)
+	var population: Control = window._pages["Population"]
+	population.fill({"children": 25, "adults": 1050, "elders": 25, "mean_age": 41.2, "born": 1, "died": 1250,
+		"buried_in_city": 1180, "buried_outside": 70, "arrived": 3, "departed": 4, "came_of_age": 5, "retired": 6,
+		"households": 2389, "on_food_aid": 43})
+	_expect_texts(population, ["1,100", "41", "25", "1,050", "95%", "+1", "−1,250", "1,180", "70", "+3", "−4", "5", "6", "−1,250", "On food aid", "43 households (1.8%)"], "Population")
+	_expect(simulation.get_population_overview().has_all(["households", "on_food_aid"]), "The page reads the bridge's keys")
+	var education: Control = window._pages["Education"]
 	var figures: Dictionary = simulation.get_education_overview()
 	var asked := {"school_places": 150, "pupils": 149, "school_age": 171, "university_places": 520,
 		"students": 59, "university_refused": 2, "adults": PackedInt64Array([1291, 68, 551]),
-		"open_jobs": PackedInt64Array([12, 5, 3]), "jobless": PackedInt64Array([31, 4, 1])}
+		"open_jobs": PackedInt64Array([12, 5, 3]), "jobless": PackedInt64Array([31, 4, 0]), "unfillable_jobs": PackedInt64Array([0, 1, 3])}
 	_expect(figures.keys() == asked.keys(), "The page reads the bridge's keys: %s" % [figures.keys()])
-	overview._show_education(figures)
-	overview._show_education(asked)
-	var shown := _label_texts(page)
-	for text in ["150", "149", "171", "520", "59", "2", "1,910", "1,291", "68", "551", "20", "12", "5", "3", "36", "31", "4", "1", "No schooling", "Secondary", "University"]:
-		_expect(shown.has(text), "The education page shows %s: %s" % [text, shown])
-	page.free()
-	overview.free()
-	notice.queue_free()
+	education.fill(asked, 36)
+	_expect_texts(education, ["149 of 150 places", "59 of 520 places", "171", "2", "1,910", "1,291", "68", "551", "20", "12", "5", "3", "35", "31", "4", "0",
+		"None", "Secondary", "University", "36 children have no school place"], "Education")
+	var marked: Array = education._cells["open_jobs"].map(func(cell: Label) -> bool: return cell.theme_type_variation == &"WarnValue")
+	_expect(marked == [false, true, true, false], "The jobs nobody can take stand out: %s" % [marked])
+	education.fill(asked, 0)
+	_expect(not education._warning_band.visible, "No band without a child left out")
+	_expect(simulation.get_burial_warnings() == {"no_grave": 0, "not_fetched": 0} and simulation.get_schooling_warnings() == {"children": 0, "jobs": 0}, "An empty city warns of nothing")
+	window.queue_free()
 	simulation.queue_free()
 	await process_frame
 
 # The food aid slider among the policies: its words and the budget line its impact names.
-func _check_food_aid(overview: EconomyOverview) -> void:
-	var simulation := SimulationNode.new()
+func _check_food_aid(simulation: SimulationNode) -> void:
 	var texts: Array = []
 	for days in [3.0, 1.0, 0.0]:
 		_expect(simulation.set_economy_policy_value("food_aid_days", days), "The slider sets %s" % days)
 		for control: Dictionary in simulation.get_economy_overview()["fiscal_policy_controls"]:
 			if control["id"] == "food_aid_days":
-				texts.append(overview._policy_value_text(control["value"], control["unit"]))
+				texts.append(PolicyPage.value_text(control["value"], control["unit"]))
 				_expect([control["group"], control["impact_field"], control["impact_label"], control["max"]]
 					== ["Transfers", "food_aid", "Food Aid", 7.0], "The food aid control: %s" % control)
 	_expect(texts == ["3 days", "1 day", "Closed"], "The slider's words: %s" % [texts])
-	simulation.free()
+
+func _check_chart() -> void:
+	_expect(DayChart.round_up(0.0) == 0.0 and DayChart.round_up(41000.0) == 50000.0 and is_equal_approx(DayChart.round_up(1190.0), 1200.0), "An axis ends on a round number")
+	var chart := DayChart.new(150.0)
+	var none := func(_day: int) -> Array: return []
+	chart.show_columns(PackedInt64Array([1, 2]), [["text", PackedFloat64Array([900.0, 0.0])]], [["bad", PackedFloat64Array([1400.0, -50.0])]], Sheet.short_money, none)
+	_expect(chart.ticks() == PackedFloat64Array([1000.0, 0.0, -1500.0]), "Up and down from zero: %s" % [chart.ticks()])
+	chart.show_columns(PackedInt64Array([1]), [["a", PackedFloat64Array([30.0])], ["b", PackedFloat64Array([15.0])]], [], Sheet.short_energy, none)
+	_expect(chart.ticks() == PackedFloat64Array([50.0, 25.0, 0.0]), "A stack is as high as its parts: %s" % [chart.ticks()])
+	chart.show_columns(PackedInt64Array([1]), [["a", PackedFloat64Array([0.0])]], [], Sheet.short_energy, none)
+	_expect(chart.ticks() == PackedFloat64Array([1.0, 0.0]), "Nothing still has an axis: %s" % [chart.ticks()])
+	chart.show_line(PackedInt64Array([1, 2]), PackedFloat64Array([5.0, 5.0]), Sheet.short_money, none)
+	var flat := chart.ticks()
+	_expect(flat[0] > flat[1] and flat[0] >= 5.0 and flat[1] <= 5.0, "A flat line has an axis: %s" % [flat])
+	_expect(Sheet.short_money(-25000.0) == "−$25k" and Sheet.short_money(1500.0) == "$1.5k" and Sheet.short_energy(6000.0) == "6 MWh", "Short forms stand on axes")
+	chart.free()
 
 func _run() -> void:
-	var overview := EconomyOverview.new()
-	_expect(overview._expense_money(100.0) == "-$100", "Input purchases display as expenses")
-	_expect(overview._expense_money(-100.0) == "+$100", "Input refunds display as returned money")
-	_expect(overview._electricity_energy(500.0) == "500.0 kWh", "Electricity displays kWh")
-	_expect(overview._electricity_energy(1500.0) == "1.5 MWh", "Large electricity totals display MWh")
-	_check_food_aid(overview)
-	var population: Control = overview._build_population_tab()
-	overview._show_population({"children": 25, "adults": 50, "elders": 25, "mean_age": 41.2,
-		"born": 1, "died": 1250, "buried_in_city": 1180, "buried_outside": 70, "arrived": 3, "departed": 4, "came_of_age": 5, "retired": 6,
-		"households": 2389, "on_food_aid": 43})
-	var shown := _label_texts(population)
-	for text in ["25  25%", "50  50%", "41.2", "Born", "1", "Deaths yesterday", "1,250 (in the city 1,180, outside 70)", "Arrived", "3", "Departed", "4", "Came of age", "5", "Retired", "6", "On food aid", "43 households (1.8%)"]:
-		_expect(shown.has(text), "The population page shows %s: %s" % [text, shown])
-	population.free()
-	var bridge := SimulationNode.new()
-	_expect(bridge.get_population_overview().has_all(["households", "on_food_aid"]), "The page reads the bridge's keys")
-	bridge.free()
-	overview.free()
 	var inspector := BuildingInspector.new()
 	_expect(inspector._quantity(750.0, "kg") == "750 kg", "Small deposits display kilograms")
 	_expect(inspector._quantity(20000.0, "kg") == "20 t", "Large deposits convert kilograms to tonnes")
@@ -190,8 +207,8 @@ func _run() -> void:
 	title.free()
 	window.free()
 	inspector.free()
-	await _check_burial_notice()
-	await _check_schooling()
+	_check_chart()
+	await _check_economy()
 	var authoring := AssetAuthoringPolicy.new()
 	_expect(authoring.reload_catalog().is_empty(), "Authoring catalog loads")
 	var metadata := {"asset_class": "building", "placement_mode": "zoned_private", "zone_type": "industrial", "economy_profile": "machinery_factory_basic"}

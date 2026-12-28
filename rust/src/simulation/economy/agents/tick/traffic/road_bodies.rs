@@ -216,7 +216,7 @@ impl AgentSystem {
 
     /// The player's vehicle, driven or left standing.
     pub(crate) fn player_body(&self) -> Option<&RoadBody> {
-        self.road_bodies.sources[BodySource::Player as usize].first()
+        self.road_bodies.sources[BodySource::Player as usize].iter().find(|b| b.id == u32::MAX)
     }
 
     /// The player's vehicle where it is in the way on `lane`. O(points of the lane).
@@ -415,6 +415,8 @@ struct Pass {
     settle: f32,
     // Free metres before the front bumper in the borrowed lane.
     room: f32,
+    // Where along the lane it has to be back at the latest.
+    end: f32,
     // Where the car was at the last tick.
     last: f32,
     guard: (f32, f32),
@@ -571,7 +573,7 @@ impl RoadBodies {
                 // One that gives up needs room to fall back and turn in.
                 let back = finish + (d + half + 0.3 - s.d + s.half).max(0.) / FALL_BACK_MS * v;
                 finish = plan.as_ref().filter(|_| !p.given_up).map_or(back, |plan| plan.finish);
-                let clear = finish <= super::lane_change_end(lane) && !s.blocks(p.shift)
+                let clear = finish <= p.end && !s.blocks(p.shift)
                     && !agents.lane_buckets[p.home].iter()
                         .any(|&(x, car, h)| car != i && x > s.d && x - h < finish)
                     && beside(lane, target, d - half, finish).is_some_and(|(start, end)| {
@@ -620,7 +622,7 @@ impl RoadBodies {
                 p.room = cars.chain(bodies)
                     .filter(|&(x, _)| if opposed { x < at } else { x > at })
                     .map(|(x, h)| (before(x, h) - 1.).max(0.))
-                    .fold(if p.returning { f32::MAX } else { (super::lane_change_end(lane) - d - half).max(0.) }, f32::min);
+                    .fold(if p.returning { f32::MAX } else { (p.end - d - half).max(0.) }, f32::min);
             }
             if p.out() {
                 return true;
@@ -661,7 +663,9 @@ impl RoadBodies {
             // farther bumper and return. A later arrival sees the reservation.
             let Some(Plan { pace, seconds, finish }) = Plan::new(&span, d, half, limit) else { continue };
             let seconds = seconds + STEER_S + pace / crate::config::IDM_A_MAX;
-            if finish > super::lane_change_end(lane)
+            // One that has waited long may use the street up to the junction.
+            let back_by = if tight { lane.length - 1. } else { super::lane_change_end(lane) };
+            if finish > back_by
                 || (agents.planned_detach_lane_id[i] as usize == id && agents.planned_detach_lane_d[i] < finish)
                 || bucket.get(at).is_some_and(|&(x, _, h)| x - h < finish)
                 || self.on(id).iter().any(|s| s.body.id != span.body.id
@@ -706,7 +710,7 @@ impl RoadBodies {
                     car: agents.agent_handle(i), render: agents.render_id[i],
                     home: id, borrowed, body: span.body.id, shift, progress: 0.,
                     steer: (gap / 0.65).clamp(2.5, STEER_M), pace, returning: false, given_up: false,
-                    settle: 1., room: f32::MAX, last: d, guard: (start, end),
+                    settle: 1., room: f32::MAX, end: back_by, last: d, guard: (start, end),
                 });
             }
         }
@@ -716,6 +720,17 @@ impl RoadBodies {
         self.guards.extend_from_slice(&self.held);
         self.guards.sort_unstable_by_key(|g| g.0);
     }
+}
+
+// Free street ahead of a standing body that makes a driver behind it impatient.
+const FREE_M: f32 = 15.;
+// The time a driver grants a body near the end of its street, which may have to give way there.
+const AT_JUNCTION_S: f32 = 4.;
+
+/// How long a driver has been impatient who has waited for `waited` seconds behind a body with its
+/// front at `front` of `lane`.
+pub(crate) fn patience_at(lane: &Lane, front: f32, waited: f32) -> f32 {
+    if lane.length - front > FREE_M { waited } else { waited - AT_JUNCTION_S }
 }
 
 impl AgentSystem {
@@ -728,10 +743,10 @@ impl AgentSystem {
     }
 
     /// The driver who waits close behind body `id` while the street before it is free: where their
-    /// car is and for how many seconds they have been held. `O(bodies + log cars)`.
+    /// car is and for how many seconds they have been held, less `AT_JUNCTION_S` where the body may be
+    /// waiting at a junction. `O(bodies + log cars)`.
     pub fn driver_held_by(&self, id: u32, network: &TransitNetwork) -> Option<(Vector3, f32)> {
         const CLOSE_M: f32 = 8.;
-        const FREE_M: f32 = 15.;
         (self.road_bodies.spans.iter())
             .filter(|s| s.body.id == id && s.blocks(0.) && s.body.speed.abs() < 0.5)
             .find_map(|s| {
@@ -741,9 +756,10 @@ impl AgentSystem {
                 (s.d - s.half - d - half < CLOSE_M
                     && self.agents.speed[i] < 0.5
                     && self.road_offset(i) == 0.
-                    && lane.length - s.d - s.half > FREE_M
                     && self.road_gap_ahead(s.lane, s.d, s.half, id, network) > FREE_M)
-                    .then_some((agent_lane_position(lane, d, None)?, self.agents.overtake_blocked_time_s[i]))
+                    .then(|| patience_at(lane, s.d + s.half, self.agents.overtake_blocked_time_s[i]))
+                    .filter(|&waited| waited > 0.)
+                    .and_then(|waited| Some((agent_lane_position(lane, d, None)?, waited)))
             })
     }
 

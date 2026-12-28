@@ -4,6 +4,7 @@ shader_type sky;
 #include "res://scripts/shaders/night_sky.gdshaderinc"
 #include "res://scripts/shaders/sky_atmosphere.gdshaderinc"
 
+global uniform float weather_rainbow;
 uniform sampler2D sky_view : filter_linear, repeat_disable;
 uniform float solar_slice;
 uniform vec3 sky_gain;
@@ -118,6 +119,28 @@ vec4 cloud_mean_cover(vec3 eye) {
 	return vec4(colour, mix(coverage * mix(0.35, 0.85, coverage), 1.0, deck_air.w) * above);
 }
 
+// Overlapping lobes soften the spectral edges. Positive offset points towards red.
+vec3 bow_spectrum(float offset) {
+	vec3 d = (vec3(offset) - vec3(0.78, 0.0, -0.75)) / vec3(0.68, 0.62, 0.69);
+	vec3 rgb = exp(-d * d);
+	rgb.r += 0.32 * exp(-4.0 * (offset + 1.05) * (offset + 1.05));
+	return rgb;
+}
+
+vec3 shower_bows(vec3 sky, vec3 eye) {
+	float radius = degrees(acos(clamp(dot(eye, -weather_sun.xyz), -1.0, 1.0)));
+	// Uneven curtains of droplets across the antisolar sky, fixed in world directions.
+	float side = dot(eye.xz, vec2(weather_sun.z, -weather_sun.x));
+	float drops = 0.55 + 0.29 * sin(13.0 * side + 5.0 * eye.y)
+		+ 0.20 * sin(28.0 * side - 9.0 * eye.y) + 0.09 * sin(61.0 * side + 1.7);
+	float strength = weather_rainbow * smoothstep(0.0, 0.035, eye.y) * smoothstep(0.09, 0.86, drops);
+	float inside = 1.0 - smoothstep(39.0, 42.0, radius);
+	float band = smoothstep(41.8, 43.5, radius) * (1.0 - smoothstep(49.0, 51.4, radius));
+	vec3 spectrum = bow_spectrum(radius - 41.2) + 0.21 * bow_spectrum((52.2 - radius) * 0.67);
+	float light = dot(sky, vec3(0.2126, 0.7152, 0.0722));
+	return sky + strength * (sky * (0.055 * inside - 0.085 * band) + light * 0.33 * spectrum);
+}
+
 void sky() {
 	vec3 base_color = atmosphere(EYEDIR);
 	if (!AT_CUBEMAP_PASS) {
@@ -125,6 +148,9 @@ void sky() {
 			scene_hdr_sky.y) * scene_hdr_sky.x;
 		base_color *= mix(HDR_SKY_TINT, vec3(1.0), scene_hdr_sky.y);
 		base_color += night_sky(EYEDIR, length(fwidth(EYEDIR)));
+		if (weather_rainbow > 0.0) {
+			base_color = shower_bows(base_color, EYEDIR);
+		}
 	}
 	base_color = add_disk(
 		base_color,

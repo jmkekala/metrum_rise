@@ -399,6 +399,18 @@ impl AgentSystem {
                     self.agents.planned_attach_lane_id[i] as usize,
                     self.agents.planned_attach_lane_d[i],
                 )
+            } else if trip.phase == ParkingTripPhase::Drive
+                && self.agents.transit[i] == TRANSIT_ACCESS_INGRESS
+                && !trip.drop_off
+            {
+                // On its drive but off the road, with no lane, node or attach point to plan
+                // from: no retry could ever plan it (`TRAFFIC-54`). It gives the car up and
+                // goes on to its target on foot, as a rehoused resident does.
+                self.settle_without_car(i, parking);
+                self.agents.target_building[i] = target;
+                self.agents.planned_target_building[i] = target;
+                self.agents.next_replan_time[i] = 0.0;
+                return;
             } else {
                 self.queue_parking_retry(i, 30);
                 return;

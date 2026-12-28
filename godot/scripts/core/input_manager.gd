@@ -62,6 +62,8 @@ var agent_inspector: Node3D
 var paint_tool: Node3D
 var parcel_outlines: Node3D
 var _parcels_shown := false
+# Driving hides the parcels, whatever the menu shows of them.
+var _driving := false
 ## The line shown when an undo or a redo is refused (round X1).
 var undo_notice: CanvasLayer
 ## Drive mode: a car the player drives from behind (docs/vehicles.md "Drive mode").
@@ -99,6 +101,10 @@ const CAMERA_SETTLE_PROCESS_PRIORITY := -200
 
 var _current_save_path := ""
 var _simulation_speed: float = 0.0
+## The clock runs no faster while the player drives or walks.
+const MOST_DRIVING_SPEED := 1.0
+# What it ran at before that, faster; 0 when it did not.
+var _speed_before_drive := 0.0
 # False from a world load until the terrain renderer settles: no input, no camera control and no
 # clock (set_simulation_speed refuses a running speed) until then.
 var _world_ready := true
@@ -191,21 +197,14 @@ func _ready():
 		undo_notice.name = "UndoNotice"
 		undo_notice.simulation_node = simulation_node
 		add_child(undo_notice)
-		var burial_notice := preload("res://scripts/ui/burial_notice.gd").new()
-		burial_notice.name = "BurialNotice"
-		burial_notice.simulation_node = simulation_node
-		add_child(burial_notice)
-		var schooling_notice := preload("res://scripts/ui/schooling_notice.gd").new()
-		schooling_notice.name = "SchoolingNotice"
-		schooling_notice.simulation_node = simulation_node
-		add_child(schooling_notice)
 		drive_mode = DriveMode.new()
 		drive_mode.name = "DriveMode"
 		drive_mode.simulation_node = simulation_node
 		drive_mode.input_manager = self
 		add_child(drive_mode)
-		burial_notice.is_driving = drive_mode.is_driving
-		schooling_notice.is_driving = drive_mode.is_driving
+		PerfDebug.watch_slow_frames()
+		world_ready.connect(drive_mode.prepare)
+		drive_mode.prepare()
 		standing_helicopter = StandingHelicopter.new()
 		standing_helicopter.name = "StandingHelicopter"
 		standing_helicopter.simulation_node = simulation_node
@@ -279,7 +278,11 @@ func _process(_delta):
 		_await_world_ready()
 		return
 	if drive_mode != null:
-		if drive_mode.is_driving():
+		if _driving != drive_mode.is_driving():
+			_driving = not _driving
+			_hold_clock()
+			show_parcels(_parcels_shown)
+		if _driving:
 			return
 		drive_mode.tend_streets(_delta)
 	if not _camera_window_focused or _ui_captures_keyboard_input():
@@ -307,6 +310,8 @@ func is_world_ready() -> bool:
 # per frame, before the renderers' frames (this node's process priority), so the frame it hands
 # over in follows one with the near ring ready. O(patches within the radius).
 func _await_world_ready() -> void:
+	# Drive mode's own setup, while the player looks at the loading screen anyway.
+	var drive_ready := _loading_screen == null or drive_mode == null or drive_mode.prepare_loading()
 	# A player's load also waits for its terrain preload (`TERRAIN-59`): O(keep rectangle) a frame.
 	var preloading: Dictionary = terrain_node.advance_preload() if terrain_node != null else {}
 	if not preloading.is_empty():
@@ -318,6 +323,8 @@ func _await_world_ready() -> void:
 	# The road chunks of the near ring too: a load's chunks stream in nearest first (RENDER-32-P).
 	var roads := get_node_or_null("../NetworkRenderer/RoadChunkHydration")
 	if roads != null and roads.holes_near(WORLD_READY_RADIUS_M) > 0:
+		return
+	if not drive_ready:
 		return
 	if not preloading.is_empty():
 		MetrumDebug.log("terrain", "load preload done: %d patches built, %.2f s from the load call"
@@ -553,7 +560,7 @@ func _unhandled_input(event):
 				get_viewport().set_input_as_handled()
 			KEY_TAB:
 				if main_ui:
-					main_ui.toggle_city_panel()
+					main_ui.toggle_city_phone()
 					get_viewport().set_input_as_handled()
 			KEY_L:
 				if event.ctrl_pressed:
@@ -782,12 +789,13 @@ func is_land_paint() -> bool:
 # The paint tool with its drawing on or off (the cells' overlay fades out while it runs).
 func _show_land_paint(enabled: bool) -> void:
 	paint_tool.active = enabled
-	parcel_outlines.shown = enabled or _parcels_shown
+	parcel_outlines.shown = (enabled or _parcels_shown) and not _driving
 
 ## Draws the parcels with no zoning tool in hand, while the menu's Zoning is open.
 func show_parcels(shown: bool) -> void:
 	_parcels_shown = shown
-	parcel_outlines.shown = shown or is_land_paint()
+	if parcel_outlines != null:
+		parcel_outlines.shown = (shown or is_land_paint()) and not _driving
 
 func _handle_undo():
 	# The paint tool cancels its pending gesture before the shared Rust undo is queued.
@@ -813,10 +821,14 @@ func _default_save_name() -> String:
 func _refresh_after_world_load(preload_terrain := false):
 	_load_started_us = Time.get_ticks_usec()
 	_load_fraction = 0.0
+	# Another city's clock is its own.
+	_speed_before_drive = 0.0
 	if drive_mode != null:
 		drive_mode.stop()
 		drive_mode.forget_city()
 		standing_helicopter.end()
+	if main_ui:
+		main_ui.city_phone.forget_city()
 	if road_tool and road_tool.is_drawing():
 		road_tool.cancel_road()
 	_cancel_active_tool()
@@ -889,6 +901,17 @@ func _toggle_pause():
 	var speed: float = 0.0 if _simulation_speed > 0.0 else 1.0
 	set_simulation_speed(speed)
 
+# Slows a fast clock as the player starts to drive or walk, and lets it run on afterwards unless they
+# paused it.
+func _hold_clock() -> void:
+	if not _driving:
+		if _speed_before_drive > 0.0 and _simulation_speed > 0.0:
+			set_simulation_speed(_speed_before_drive, false)
+		_speed_before_drive = 0.0
+	elif _simulation_speed > MOST_DRIVING_SPEED:
+		_speed_before_drive = _simulation_speed
+		set_simulation_speed(MOST_DRIVING_SPEED, false)
+
 ## The running simulation speed; 0 while paused.
 func simulation_speed() -> float:
 	return _simulation_speed
@@ -897,6 +920,8 @@ func set_simulation_speed(speed: float, notify := true):
 	# The clock stays stopped until the loaded world is handed over.
 	if not _world_ready and speed > 0.0:
 		return
+	if _driving and speed > MOST_DRIVING_SPEED:
+		speed = MOST_DRIVING_SPEED
 	if not simulation_node.set_simulation_speed(speed):
 		return
 	var previous := _simulation_speed
@@ -1117,6 +1142,9 @@ func menu_walk() -> void:
 
 func menu_fly() -> void:
 	_begin_steering(DriveMode.By.AIR)
+
+func menu_water_scooter() -> void:
+	_begin_steering(DriveMode.By.WATER)
 
 func _begin_steering(by: DriveMode.By) -> void:
 	if _world_ready and drive_mode != null:

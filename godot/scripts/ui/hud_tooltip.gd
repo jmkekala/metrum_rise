@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## Event-driven HUD tooltip. Reads the owner's text and tooltip_text when shown, so library
-## edits and selection changes need no second copy of the content. Never takes mouse focus.
+## edits and selection changes need no second copy of the content. Never takes mouse focus. The card has
+## the build menu bar's dark ground and type, by day and night, for it opens beside dark bars.
 extends Node
 
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
+const Look = preload("res://scripts/ui/build_menu/build_look.gd")
+
+## The card's quieter text.
+const DIM: Color = Look.NIGHT["dim"]
 const DELAY := 0.15
 ## Control meta holding the shortcut key drawn as a keycap; see HudIcons.set_shortcut.
 const SHORTCUT_META := &"hud_shortcut"
-## Control meta replacing tooltip_text as the card's body ("" for a title-only card).
-const BODY_META := &"hud_tooltip_body"
 ## Control meta holding a Callable that builds the card's whole content (a Control), in place of
 ## the title and body, e.g. the road tiles' `RoadTypeCard`.
 const CARD_META := &"hud_tooltip_card"
@@ -63,7 +66,7 @@ func _open() -> void:
 		_card = panel(_button.get_meta(CARD_META).call())
 	else:
 		var title: String = _button.text if _button is Button else _title
-		var body := str(_button.get_meta(BODY_META, _button.tooltip_text))
+		var body := _button.tooltip_text
 		_card = view(title, body, width, str(_button.get_meta(SHORTCUT_META, "")))
 	_card.visible = false
 	_card.resized.connect(_place, CONNECT_DEFERRED)
@@ -96,54 +99,55 @@ func _hide() -> void:
 	_card = null
 	set_process(false)
 
-## The card's shell around `content`: the HUD's dark panel with an accent rim.
+## The card's shell around `content`: a plain dark sheet with the menu's type.
 static func panel(content: Control) -> PanelContainer:
 	var shell := PanelContainer.new()
 	shell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var style := UIStyle.panel_style(
-		UIStyle.BG_DARK, UIStyle.CORNER_SUB, UIStyle.HUD_ACCENT.darkened(0.45))
-	style.content_margin_left = 14
-	style.content_margin_right = 14
-	style.content_margin_top = 12
-	style.content_margin_bottom = 12
-	style.shadow_color = Color(0, 0, 0, 0.25)
-	style.shadow_size = 6
+	var type := Theme.new()
+	type.default_font = Look.FontSemiBold
+	shell.theme = type
+	var style := UIStyle.panel_style(Look.DARK, 0, Color.TRANSPARENT, 0)
+	style.shadow_color = Color(0, 0, 0, 0.3)
+	style.shadow_size = int(UIStyle.scaled_px(4))
+	style.shadow_offset = Vector2(0, UIStyle.scaled_px(2))
+	_pad(style, 14, 11)
 	shell.add_theme_stylebox_override("panel", style)
 	shell.add_child(content)
 	return shell
 
-## Builds a wrapped, scale-aware card; road cost/upkeep (the last line) receives emphasis.
+## Builds a wrapped, scale-aware card: a name alone is a compact label.
 static func view(title: String, body: String, width: float, key: String = "") -> PanelContainer:
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_theme_constant_override("separation", 8)
+	column.add_theme_constant_override("separation", int(UIStyle.scaled_px(5)))
 	var card := panel(column)
-	var style := card.get_theme_stylebox("panel") as StyleBoxFlat
 	var lines := body.split("\n", false)
-	# A name alone (most icons) is a compact label; `width` wraps cards that carry figures.
-	if not lines.is_empty():
-		column.custom_minimum_size.x = width
-	var heading := HBoxContainer.new()
-	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	heading.add_theme_constant_override("separation", 10)
-	column.add_child(heading)
-	var title_label := _label(heading, title, 16 if lines else 14, UIStyle.TEXT_PRIMARY)
-	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if lines.is_empty():
-		title_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-		style.content_margin_top = 7
-		style.content_margin_bottom = 7
-		style.content_margin_left = 11
-		style.content_margin_right = 11
-	if not key.is_empty():
-		heading.add_child(_keycap(key))
+		_pad(card.get_theme_stylebox("panel") as StyleBoxFlat, 10, 5)
+	else:
+		column.custom_minimum_size.x = width
+	column.add_child(heading(title, key, 14 if lines.is_empty() else 16))
 	for line in lines:
-		_label(column, line, 13, UIStyle.HUD_ACCENT if line.contains("upkeep") else UIStyle.TEXT_DIM)
+		text(column, line, 14, DIM).add_theme_font_override("font", Look.FontRegular)
 	return card
 
-static func _label(parent: Control, text: String, font_size: int, color: Color) -> Label:
+## The card's first row: the name, and the shortcut at the right end.
+static func heading(title: String, key: String, font_size: int = 16) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", int(UIStyle.scaled_px(10)))
+	var name_label := text(row, title, font_size, Look.DARK_INK)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if font_size < 16:
+		name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	if not key.is_empty():
+		row.add_child(_keycap(key))
+	return row
+
+## A wrapping line of the card, added to `parent`.
+static func text(parent: Control, words: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()
-	label.text = text
+	label.text = words
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UIStyle.set_font_size(label, font_size)
@@ -151,17 +155,19 @@ static func _label(parent: Control, text: String, font_size: int, color: Color) 
 	parent.add_child(label)
 	return label
 
-# A small raised key: light rim, darker face, a thicker bottom edge like a physical key.
+static func _pad(style: StyleBoxFlat, sides: float, ends: float) -> void:
+	for side in [SIDE_LEFT, SIDE_RIGHT]:
+		style.set_content_margin(side, UIStyle.scaled_px(sides))
+	for side in [SIDE_TOP, SIDE_BOTTOM]:
+		style.set_content_margin(side, UIStyle.scaled_px(ends))
+
+# The shortcut as the menu's bar draws it: dark on a light block.
 static func _keycap(key: String) -> PanelContainer:
 	var cap := PanelContainer.new()
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var style := UIStyle.panel_style(Color(1, 1, 1, 0.10), 5, Color(1, 1, 1, 0.45))
-	style.border_width_bottom = 3
-	style.content_margin_left = 7
-	style.content_margin_right = 7
-	style.content_margin_top = 1
-	style.content_margin_bottom = 1
+	var style := UIStyle.panel_style(Look.DARK_INK, 0, Color.TRANSPARENT, 0)
+	_pad(style, 5, 0)
 	cap.add_theme_stylebox_override("panel", style)
-	_label(cap, key, 12, UIStyle.TEXT_PRIMARY).autowrap_mode = TextServer.AUTOWRAP_OFF
+	text(cap, key, 12, Look.DARK_CHOSEN).autowrap_mode = TextServer.AUTOWRAP_OFF
 	return cap

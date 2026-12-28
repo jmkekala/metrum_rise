@@ -8,7 +8,7 @@ use super::portal::PortalWindow;
 use super::prune::{BinGrid, bin_side, box_distance};
 use super::sample::{BaseGrid, BaseWindow};
 use super::seams::{Seam, road_seam};
-use super::sites::{SiteBuffer, SiteSource, box_seam};
+use super::graded_sites::{SiteBuffer, SiteSource, box_seam};
 use super::tile::{Level, TILE_M, TileKey, grown, lattice, meets, window};
 use crate::simulation::buildings::allocator::SiteChange;
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem, TerrainChanges};
@@ -445,6 +445,10 @@ pub fn site_change_reaches(
                 floor = floor.min(lowest(&road_seam(a, b)));
             });
             // A bridge deck's bound may hold a ground below every seam (`TERRAIN-90`).
+            let drains = super::ditch::possible(roadbed, &candidate.pieces);
+            if drains {
+                floor -= 3.0;
+            }
             roadbed.deck_pieces_in_bounds(window, &mut candidate.pieces);
             if !candidate.pieces.is_empty() {
                 floor = f64::NEG_INFINITY;
@@ -457,7 +461,7 @@ pub fn site_change_reaches(
             } else {
                 floor = f64::NEG_INFINITY;
             }
-            let mut reach = grown(area, band);
+            let mut reach = grown(area, if drains { band.max(super::ditch::REACH) } else { band });
             let lift = lift_reach(seam.height_range().1, floor);
             if lift > 0.0 {
                 reach = union(reach, grown(area, lift));
@@ -569,6 +573,9 @@ fn reached(
     if !changed.iter().any(|seam| in_window(&seam)) {
         return false;
     }
+    if changed.iter().any(|s| box_distance(s.box_xz(), rect) <= super::ditch::EDIT_REACH) {
+        return true;
+    }
     let lowest =
         |seam: &Seam| seam.height_range().0 + TIE_IN_SLOPE * box_distance(seam.box_xz(), rect);
     let lifts = |seam: &Seam, floor: f64| {
@@ -594,6 +601,10 @@ fn reached(
     });
     // A bridge deck's bound may hold a first-pass ground below every seam's `h + k D`
     // (`TERRAIN-90`): with a deck in the window any lift within the cap may reach it.
+    if super::ditch::possible(roadbed, &scratch.pieces) {
+        // At the cut foot a drain can cap the base below the seam's upper cone.
+        floor -= 3.0;
+    }
     roadbed.deck_pieces_in_bounds(window, &mut scratch.pieces);
     if !scratch.pieces.is_empty() {
         floor = f64::NEG_INFINITY;

@@ -45,6 +45,30 @@ pub(super) fn put(core: &mut SimCore, asset: &str, z: f32) -> usize {
     panic!("no room for {asset}: {why}")
 }
 
+// Along a street with junctions the preview refuses exactly what the click refuses.
+#[test]
+fn a_preview_near_a_junction_says_what_the_click_does() {
+    let mut core = town();
+    let mut answers = std::collections::BTreeMap::new();
+    for asset in [STATION, DEPOT] {
+        for (k, z) in (0..100).flat_map(|k| [(k, -180.0), (k, -90.0)]) {
+            let at = Vector2::new(-200.0 + 4.0 * k as f32, z);
+            core.adopt_book_and_seal_take();
+            let shown = core
+                .get_service_building_placement_preview_internal(asset, at.x, at.y)
+                .map(|hover| hover.preview.rejection.map(|r| format!("{r:?}")))
+                .unwrap_or_else(|refused| Some(format!("{refused:?}")));
+            let built = place_explicit(&mut core, asset, at);
+            assert_eq!(shown, built.as_ref().err().cloned(), "{asset} at {at}");
+            *answers.entry(shown).or_insert(0) += 1;
+            if let Ok(index) = built {
+                assert!(core.bulldoze_building(index));
+            }
+        }
+    }
+    assert!(answers.len() > 1 && answers.contains_key(&None), "some are refused, some not: {answers:?}");
+}
+
 #[test]
 fn each_base_has_two_vehicles_out_and_they_keep_apart() {
     let mut core = town();

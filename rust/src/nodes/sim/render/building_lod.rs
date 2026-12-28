@@ -22,7 +22,7 @@ use rayon::prelude::*;
 use std::collections::BTreeMap;
 
 pub(crate) mod spatial;
-pub(super) mod window_lighting;
+pub(crate) mod window_lighting;
 
 /// Immutable policy bounds and the resource-generation fallback table for one part.
 #[derive(Clone)]
