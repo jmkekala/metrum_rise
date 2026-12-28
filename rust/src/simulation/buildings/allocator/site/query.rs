@@ -1138,11 +1138,6 @@ impl BuildingAllocator {
         bounds
     }
 
-    /// Publishes an outline-only change through the terrain outboxes, without changing parking.
-    pub(crate) fn record_site_outline_change(&mut self, index: usize) {
-        self.record_site_ramp_change(self.site_change(index));
-    }
-
     /// Takes the queued per-change site boxes, leaving the outbox empty; hand the storage back
     /// with [`Self::return_site_dirty_bounds_storage`] to keep its capacity.
     pub(crate) fn take_pending_site_dirty_bounds(&mut self) -> Vec<(f32, f32, f32, f32)> {

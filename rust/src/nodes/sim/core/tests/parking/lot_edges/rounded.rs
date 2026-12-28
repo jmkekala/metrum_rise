@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The lifecycle and terrain export of rounded paving (`RENDER-108`).
+
+use super::*;
+use crate::simulation::buildings::allocator::outline::OutlineRing;
+use crate::simulation::buildings::allocator::site_footprint_contains;
+use crate::simulation::terrain::graded::{GroundClass, Level, TileKey, TilePayload, bake_tiles};
+use std::sync::Arc;
+
+fn place(core: &mut SimCore, id: &str, x: f32) -> usize {
+    core.place_service_building_internal(id, x, -30.0).unwrap()
+}
+
+fn rings(core: &SimCore, index: usize) -> Arc<[OutlineRing]> {
+    core.allocator.building_sites[index]
+        .outline
+        .clone()
+        .expect("rounded paving")
+}
+
+fn bake(core: &SimCore, tile: TileKey) -> TilePayload {
+    let mut out = Vec::new();
+    bake_tiles(
+        &core.heightmap,
+        &core.transit_network.roadbed,
+        &core.allocator,
+        &[tile],
+        Level::Gl0,
+        &mut out,
+    )
+    .unwrap();
+    out.pop().unwrap()
+}
+
+fn road_width(core: &mut SimCore, width: f32) {
+    assert!(core.set_edge_cross_section_internal(
+        0,
+        1,
+        1,
+        None,
+        Default::default(),
+        RoadAttributes::DEFAULT.with_sidewalk_widths(SidewalkWidths::new(width, width).unwrap()),
+    ));
+    core.finalize_network_render_products();
+}
+
+#[test]
+fn rounding_survives_load_and_building_removal_undo() {
+    let mut core = street(2.0);
+    let id = wide_lot(&mut core);
+    let i = place(&mut core, &id, -10.0);
+    let k = place(&mut core, &id, 10.0);
+    core.prepare_site_queries();
+    let before = [rings(&core, i), rings(&core, k)];
+    let tile = TileKey::at(0.0, -30.0);
+    let words = bake(&core, tile).inputs.sites;
+    let save = crate::nodes::sim::core::tests::temp_save_path("rounded_paving");
+    core.save_game_settled_at(save.to_str().unwrap(), None, 0)
+        .unwrap();
+    let mut loaded = street(2.0);
+    assert_eq!(wide_lot(&mut loaded), id);
+    loaded.load_game_internal(save.to_str().unwrap()).unwrap();
+    std::fs::remove_file(save).unwrap();
+    loaded.prepare_site_queries();
+    assert_eq!([rings(&loaded, i), rings(&loaded, k)], before);
+    assert_eq!(bake(&loaded, tile).inputs.sites, words);
+
+    assert!(core.bulldoze_building(i));
+    assert_ne!(
+        rings(&core, i),
+        before[1],
+        "the surviving lot regains a corner"
+    );
+    assert!(core.undo_action_internal());
+    core.prepare_site_queries();
+    assert_eq!([rings(&core, i), rings(&core, k)], before);
+    assert_eq!(bake(&core, tile).inputs.sites, words);
+}
+
+#[test]
+fn either_neighbour_makes_the_shared_corner_sharp_until_removed() {
+    for [first, second] in [[-10.0, 10.0], [10.0, -10.0]] {
+        let mut core = street(2.0);
+        let id = wide_lot(&mut core);
+        let i = place(&mut core, &id, first);
+        let original = rings(&core, i);
+        let k = place(&mut core, &id, second);
+        let joined = rings(&core, i);
+        assert!(joined[0].points.len() < original[0].points.len());
+        let unchanged = core.allocator.site_change(i);
+        core.allocator.record_building_site_change(i, unchanged);
+        core.publish_pending_building_site_changes();
+        assert!(
+            Arc::ptr_eq(&joined, &rings(&core, i)),
+            "an unchanged outline is reused"
+        );
+        assert!(core.bulldoze_building(k));
+        assert_eq!(rings(&core, i), original);
+    }
+}
+
+#[test]
+fn a_road_edge_moves_onto_the_corners_and_undo_moves_it_back() {
+    let mut core = street(4.0);
+    let id = wide_lot(&mut core);
+    let site = place(&mut core, &id, 0.0);
+    let wide = rings(&core, site);
+    road_width(&mut core, 1.5);
+    let narrow = rings(&core, site);
+    assert!(narrow[0].points.len() > wide[0].points.len());
+    core.prepare_site_queries();
+    let tile = TileKey::at(0.0, -30.0);
+    let narrow_words = bake(&core, tile).inputs.sites;
+    let before = core.transit_network.roadbed.clone();
+    assert!(core.take_graded_edits().is_empty());
+
+    road_width(&mut core, 4.0);
+    assert_eq!(rings(&core, site), wide);
+    assert_ne!(bake(&core, tile).inputs.sites, narrow_words);
+    let edits = core.take_graded_edits();
+    assert_eq!(edits.len(), 1, "the outline rides on the road publication");
+    let undo = core.stage_committed_graded_tiles(before, None).unwrap();
+    let stage = undo.wait().unwrap();
+    assert_eq!(
+        stage.get(Level::Gl0, tile).unwrap().inputs.sites,
+        narrow_words
+    );
+
+    assert!(core.undo_action_internal());
+    assert_eq!(rings(&core, site), narrow);
+    assert_eq!(bake(&core, tile).inputs.sites, narrow_words);
+}
+
+#[test]
+fn sharp_paving_exports_the_authored_words() {
+    let mut core = street(2.0);
+    let id = register_lot(&mut core);
+    let mut manifest = core.allocator.registry.get(&id).unwrap().manifest.clone();
+    manifest.site_surfaces[0].edge = Some(SiteSurfaceEdge::None);
+    core.allocator
+        .registry
+        .register("parking", manifest, String::new());
+    let index = place(&mut core, &id, 0.0);
+    core.prepare_site_queries();
+    let site = &core.allocator.building_sites[index];
+    assert!(site.outline.is_none());
+    let tile = TileKey::at(0.0, -30.0);
+    let mut expected = Vec::new();
+    let corners = |out: &mut Vec<u32>, points: &[Vector2]| {
+        out.push(points.len() as u32);
+        out.extend(points.iter().flat_map(|p| [p.x.to_bits(), p.y.to_bits()]));
+    };
+    corners(&mut expected, &site.footprint_world);
+    expected.push(site.support_height_m.to_bits());
+    let ramps = site.ramps.iter().count() as u32;
+    assert!(ramps > 0, "the fixture also exercises ramp words");
+    expected.push(1 | (1 << 31)); // One surface plus the marker for ramp words.
+    expected.push(4); // LotAsphalt, the parking lot's material word.
+    corners(&mut expected, &site.surfaces[0].vertices_world);
+    expected.push(ramps);
+    for ramp in site.ramps.iter() {
+        expected.extend([
+            ramp.facing.x.to_bits(),
+            ramp.facing.y.to_bits(),
+            ramp.rulings.len() as u32 | if ramp.eased { 1 << 31 } else { 0 },
+        ]);
+        for ruling in ramp.rulings {
+            expected.extend(
+                [
+                    ruling.pad.x,
+                    ruling.pad.y,
+                    ruling.road.x,
+                    ruling.road.y,
+                    ruling.road_height_m,
+                ]
+                .map(f32::to_bits),
+            );
+        }
+    }
+    assert_eq!(bake(&core, tile).inputs.sites, expected);
+}
+
+#[test]
+fn the_drawn_cut_keeps_authored_paving_for_point_readers() {
+    let mut core = street(2.0);
+    let id = wide_lot(&mut core);
+    let index = place(&mut core, &id, 0.0);
+    core.prepare_site_queries();
+    let site = &core.allocator.building_sites[index];
+    let original = &site.surfaces[0].vertices_world;
+    let centre = original.iter().copied().sum::<Vector2>() / original.len() as f32;
+    let rounded = rings(&core, index);
+    let cut = original
+        .iter()
+        .find_map(|&corner| {
+            let p = corner + (centre - corner).normalized() * 0.04;
+            (!site_footprint_contains(&site.footprint_world, p)
+                && !site_footprint_contains(&rounded[0].points, p))
+            .then_some(p)
+        })
+        .expect("a clipped corner off the pad");
+    let tile = TileKey::at(f64::from(cut.x), f64::from(cut.y));
+    let drawn = bake(&core, tile);
+    core.allocator.building_sites[index].outline = None;
+    let authored = bake(&core, tile);
+    core.allocator.building_sites[index].outline = Some(rounded);
+    assert_ne!(drawn.inputs.sites, authored.inputs.sites);
+    assert_ne!(drawn.edges, authored.edges);
+    assert_eq!(
+        drawn
+            .texels
+            .iter()
+            .map(|t| t[0].to_bits())
+            .collect::<Vec<_>>(),
+        authored
+            .texels
+            .iter()
+            .map(|t| t[0].to_bits())
+            .collect::<Vec<_>>()
+    );
+    let (x, z) = (f64::from(cut.x), f64::from(cut.y));
+    let class = core.with_graded_surface(|surface, scratch| {
+        let class = surface.mask_at(x, z, scratch);
+        surface.gather_near(x, z, 2.0, scratch);
+        assert_eq!(surface.mask_near(x, z, scratch), class);
+        assert!(surface.paved_near(x, z, scratch));
+        class
+    });
+    assert!(matches!(class, GroundClass::Paved(_)));
+    core.refresh_frame_queries();
+    let published = core.frame_queries().surface.clone().unwrap();
+    assert_eq!(
+        published.ground_class_at(cut, published.surface_height_at(cut)),
+        class
+    );
+    assert!(published.paved_lot_at(&[cut], 0.2)[0].x.is_finite());
+}
+
+#[test]
+fn outline_resolves_follow_the_neighbourhood() {
+    fn run(remote_buildings: usize) -> ([usize; 3], [Arc<[OutlineRing]>; 3]) {
+        use crate::nodes::sim::core::tests::register_test_asset;
+        use crate::nodes::sim::core::tests::road_plan_scaling::insert_populated_site;
+        let mut core = street_in_world(2.0, WorldConfig::new(4096.0, 4096.0, 16.0, 10.0));
+        let id = wide_lot(&mut core);
+        let local = place(&mut core, &id, -10.0);
+        if remote_buildings != 0 {
+            let asset = register_test_asset(
+                &mut core.allocator,
+                "outline_background",
+                ZoneType::Residential,
+            );
+            let template = core.allocator.buildings[0].clone();
+            let mut background_roads = Vec::new();
+            for row in 0..remote_buildings.div_ceil(128) {
+                let z = 720.0 + row as f32 * 60.0;
+                commit(&mut core, (-1520.0, z), (1520.0, z));
+                let edge = core.get_hovered_edge_internal(0.0, z);
+                assert!(edge >= 0);
+                background_roads.push(edge as usize);
+            }
+            for i in 0..remote_buildings {
+                let mut building = template.clone();
+                building.asset_id = asset.clone();
+                building.center_x = -1512.0 + (i % 128) as f32 * 24.0;
+                building.center_y = 735.0 + (i / 128) as f32 * 60.0;
+                building.edge_idx = background_roads[i / 128];
+                building.frontage_t = (8.0 + (i % 128) as f32 * 24.0) / 3040.0;
+                building.width_cells = 1;
+                building.depth_cells = 1;
+                building.zone_type = ZoneType::Residential;
+                building.occupancy = 1;
+                insert_populated_site(&mut core, building);
+            }
+            core.allocator
+                .rebuild_building_site_clients(core.config.zone_cell_m);
+            core.allocator.dirty_index = true;
+            core.prepare_site_queries();
+            core.publish_pending_building_site_changes();
+        }
+        core.outline_resolves = 0;
+        let added = place(&mut core, &id, 10.0);
+        let placement = std::mem::take(&mut core.outline_resolves);
+        let joined = rings(&core, local);
+        assert!(core.bulldoze_building(added));
+        let removal = std::mem::take(&mut core.outline_resolves);
+        let separate = rings(&core, local);
+        road_width(&mut core, 1.5);
+        (
+            [placement, removal, core.outline_resolves],
+            [joined, separate, rings(&core, local)],
+        )
+    }
+    let small = run(0);
+    let large = run(1024);
+    eprintln!(
+        "outline resolves, placement/removal/road: small {:?}, large {:?}",
+        small.0, large.0
+    );
+    assert_eq!(small.0, [2, 1, 1]);
+    assert_eq!(large, small, "same work and local outlines");
+}

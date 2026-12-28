@@ -26,6 +26,13 @@ impl RoadOutlineChanges {
     }
 }
 
+#[derive(Default)]
+pub(super) struct OutlineChanges {
+    // These sites need a terrain bake and a kerb mark. Their authored inputs did not move.
+    pub(super) sites: Vec<SiteChange>,
+    pub(super) road: RoadOutlineChanges,
+}
+
 impl SimCore {
     /// Loads every outline after the ramps, yard and road surface are ready, before the
     /// terrain's full reset. Each site reads its authored neighbours through the site cells.
@@ -47,10 +54,10 @@ impl SimCore {
         &mut self,
         publish_sites: bool,
         road_pieces: &[[f64; 4]],
-    ) -> RoadOutlineChanges {
+    ) -> OutlineChanges {
         let allocator = &self.allocator;
         if allocator.building_sites.len() != allocator.buildings.len() {
-            return RoadOutlineChanges::default();
+            return OutlineChanges::default();
         }
         let mut own = Vec::new();
         let mut neighbours = Vec::new();
@@ -86,7 +93,7 @@ impl SimCore {
         neighbours.sort_unstable();
         neighbours.dedup();
         if neighbours.is_empty() {
-            return RoadOutlineChanges::default();
+            return OutlineChanges::default();
         }
         #[cfg(test)]
         {
@@ -102,7 +109,7 @@ impl SimCore {
                 })
                 .collect()
         });
-        let mut road_changes = RoadOutlineChanges::default();
+        let mut changes = OutlineChanges::default();
         let mut road_boxes = Vec::new();
         for (index, outline) in changed {
             let site = &mut self.allocator.building_sites[index];
@@ -111,26 +118,29 @@ impl SimCore {
                 // This site's existing change already covers the outline.
                 continue;
             }
+            let change = self
+                .allocator
+                .site_change(index)
+                .expect("a resolved site is live");
+            let handle = self.allocator.building_handles.handle(index);
             if roads.binary_search(&index).is_ok() {
-                let change = self
-                    .allocator
-                    .site_change(index)
-                    .expect("a resolved site is live");
-                road_changes.sites.push(change);
+                changes.road.sites.push(change);
                 road_boxes.push(change.bounds.into());
-                road_changes
-                    .previous
-                    .push((self.allocator.building_handles.handle(index), previous));
+                changes.road.previous.push((handle, previous));
             } else {
-                self.allocator.record_site_outline_change(index);
+                changes.sites.push(change);
+                self.allocator
+                    .accumulate_pending_site_dirty_bounds(Some(change.bounds.into()));
+                self.mark_lot_edge_site(handle);
             }
         }
-        road_changes
+        changes
+            .road
             .previous
             .sort_unstable_by_key(|(handle, _)| handle.to_bits());
         if !road_boxes.is_empty() {
             self.mark_building_site_terrain_only_boxes(&road_boxes, false);
         }
-        road_changes
+        changes
     }
 }

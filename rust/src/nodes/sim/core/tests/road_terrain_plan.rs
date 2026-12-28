@@ -736,6 +736,7 @@ fn edge_census_of_saves() {
 // `TERRAIN-07-D` (`T7`): the slot rows of every tile a save's patches list, at every level and
 // `GL3` step, baked one tile at a time as the residency bakes them: the largest seam and edge
 // rows and every tile a level cannot represent. The save comes from `METRUM_GRADED_ROWS_SAVE`.
+// With `METRUM_GRADED_ROWS_AUTHORED` set, the same save bakes with its authored paving.
 #[test]
 #[ignore = "manual graded slot-row census"]
 fn graded_slot_rows_census() {
@@ -744,12 +745,25 @@ fn graded_slot_rows_census() {
     };
     let path = std::env::var("METRUM_GRADED_ROWS_SAVE").expect("METRUM_GRADED_ROWS_SAVE");
     let mut core = test_core();
-    // The sites' surfaces come from their assets: the bootstrap packs, as the game loads them.
-    crate::nodes::sim::core::scenario::install_bootstrap_assets(&mut core);
+    // Include the frozen city stock as well as the bundled parking lots.
+    crate::nodes::sim::core::populated_city::install_city_stock(&mut core);
     core.load_game_internal(&path).unwrap();
     core.precompute_road_mesh_data();
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
+    let sites = &mut core.allocator.building_sites;
+    let authored = std::env::var_os("METRUM_GRADED_ROWS_AUTHORED").is_some();
+    eprintln!(
+        "GRADED_ROWS_SITES all={} paved={} rounded={} authored={authored}",
+        sites.len(),
+        sites.iter().filter(|site| !site.surfaces.is_empty()).count(),
+        sites.iter().filter(|site| site.outline.is_some()).count(),
+    );
+    if authored {
+        for site in sites {
+            site.outline = None;
+        }
+    }
     let (terrain, roadbed, sites) = (
         &core.heightmap,
         &core.transit_network.roadbed,

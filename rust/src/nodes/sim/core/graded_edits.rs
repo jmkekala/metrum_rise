@@ -277,14 +277,19 @@ impl SimCore {
     /// candidates, `O(changes x sites per 512 m chunk)` on the simulation lock (1.7 s on the
     /// 30k city, `RENDER-43` R43b), to select what is nearly every tile. The query index and the
     /// parked ground follow the changes either way.
-    pub(crate) fn record_graded_site_edit(&mut self, changes: &[SiteChange], every_site: bool) {
+    pub(crate) fn record_graded_site_edit(
+        &mut self,
+        changes: &[SiteChange],
+        outlines: &[SiteChange],
+        every_site: bool,
+    ) {
         // An empty publication (a road publication's, whose moved ramps rode on the road's
         // record) keeps the update time that record took.
         if !changes.is_empty() {
             self.terrain_query_index_update_us = 0;
         }
         self.follow_graded_site_changes(changes, true);
-        if !self.graded_edits.enabled || changes.is_empty() {
+        if !self.graded_edits.enabled || (changes.is_empty() && outlines.is_empty()) {
             return;
         }
         if every_site {
@@ -294,13 +299,14 @@ impl SimCore {
             return;
         }
         let cell_m = f64::from(self.heightmap.cell_size_m());
+        let changes: Vec<_> = changes.iter().chain(outlines).copied().collect();
         let bounds = changes.iter().map(|change| change.bounds.map(f64::from));
         let sites = self
             .allocator
             .graded_site_snapshot(site_windows(bounds, cell_m));
         self.push_graded_edit(GradedEditKind::Sites {
             roadbed: self.transit_network.roadbed.clone(),
-            changes: changes.to_vec(),
+            changes,
             sites,
         });
     }

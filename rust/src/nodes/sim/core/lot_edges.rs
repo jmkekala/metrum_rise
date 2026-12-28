@@ -95,6 +95,11 @@ fn building_chunk(building: &Building) -> (i32, i32) {
 }
 
 impl SimCore {
+    /// Marks just the site whose drawn outline changed.
+    pub(super) fn mark_lot_edge_site(&mut self, handle: Handle<Building>) {
+        self.lot_edges.rows.mark(handle.to_bits());
+    }
+
     // The live buildings whose site bounds meet `rect`, by handle bits. O(sites in its cells).
     fn visit_sites_meeting(&self, rect: [f32; 4], mut visit: impl FnMut(usize, u64)) {
         self.allocator.site_cells.visit(rect, |index| {

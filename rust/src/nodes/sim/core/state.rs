@@ -2079,8 +2079,8 @@ impl SimCore {
     // whole-catalog reload's.
     fn publish_pending_site_changes_but_terrain(&mut self, every_site: bool) {
         self.resolve_pending_site_products(every_site);
-        self.resolve_publication_outlines(true, &[]);
-        self.publish_resolved_sites(every_site);
+        let outlines = self.resolve_publication_outlines(true, &[]);
+        self.publish_resolved_sites(every_site, outlines.sites);
     }
 
     // The ramps and yards must see the final authored surfaces before the outline resolves.
@@ -2117,30 +2117,35 @@ impl SimCore {
         if publish_sites {
             self.resolve_pending_site_products(false);
         }
-        self.last_road_outline_changes =
-            self.resolve_publication_outlines(publish_sites, &changes.pieces);
+        let outlines = self.resolve_publication_outlines(publish_sites, &changes.pieces);
+        self.last_road_outline_changes = outlines.road;
         self.record_graded_road_edit(&changes, &ramps);
         self.last_road_terrain_changes = changes;
         self.last_road_ramp_changes = ramps;
         if publish_sites {
-            self.publish_resolved_sites(false);
+            self.publish_resolved_sites(false, outlines.sites);
             self.publish_site_terrain_boxes();
         }
     }
 
-    fn publish_resolved_sites(&mut self, every_site: bool) {
+    fn publish_resolved_sites(
+        &mut self,
+        every_site: bool,
+        outlines: Vec<crate::simulation::buildings::allocator::SiteChange>,
+    ) {
         self.last_site_terrain_changes.clear();
         std::mem::swap(
             &mut self.last_site_terrain_changes,
             &mut self.allocator.graded_site_changes,
         );
-        let changes = std::mem::take(&mut self.last_site_terrain_changes);
-        self.record_graded_site_edit(&changes, every_site);
+        let mut changes = std::mem::take(&mut self.last_site_terrain_changes);
+        self.record_graded_site_edit(&changes, &outlines, every_site);
         // The changed sites and those touching their old or new bounds plan their edges again
         // (`RENDER-83`), from the stable-handle journal the parking publication consumes next.
         let handles = std::mem::take(&mut self.allocator.parking_site_changes);
         self.mark_lot_edge_sites(&handles, changes.iter().map(|change| change.bounds));
         self.allocator.parking_site_changes = handles;
+        changes.extend(outlines);
         self.last_site_terrain_changes = changes;
         self.publish_parking_sites();
         self.publish_pending_production_site_removals();
