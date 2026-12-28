@@ -16,6 +16,7 @@ use super::determinism::stable_unit_f32;
 use super::walker_gait::walker_speed;
 use super::{AGE_ADULT, AGE_CHILD, LaneEntry};
 use crate::config::AGENT_WALK_SPEED_MS;
+use crate::simulation::economy::definitions::EducationTier;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::rebuild::sidewalk_offset;
 use crate::simulation::network::lanes::{Lane, LaneSystem, LaneType};
@@ -67,10 +68,21 @@ fn cycles(schedule_seed: u32, age_group: u8) -> bool {
     stable_unit_f32(u64::from(schedule_seed) ^ CYCLES_SALT) < share
 }
 
-/// Whether a resident setting off on a trip on foot planned to last `walk_s` seconds at the mean
-/// walking speed, door to door, rides it (module docs). O(1), pure.
-pub(crate) fn takes_bicycle(schedule_seed: u32, age_group: u8, walk_s: f32) -> bool {
-    walk_s * AGENT_WALK_SPEED_MS >= RIDE_FROM_M && cycles(schedule_seed, age_group)
+/// The age group whose bicycles and scooters a resident has: its own, but an adult's for a student,
+/// who stays in the child group to 22 (`ECON-78`). A child with finished schooling is of age. O(1).
+#[inline(always)]
+pub(crate) fn rider_group(age_group: u8, education: u8) -> u8 {
+    if age_group == AGE_CHILD && education != EducationTier::None as u8 {
+        AGE_ADULT
+    } else {
+        age_group
+    }
+}
+
+/// Whether a resident of [`rider_group`] `group` setting off on a trip on foot planned to last
+/// `walk_s` seconds at the mean walking speed, door to door, rides it (module docs). O(1), pure.
+pub(crate) fn takes_bicycle(schedule_seed: u32, group: u8, walk_s: f32) -> bool {
+    walk_s * AGENT_WALK_SPEED_MS >= RIDE_FROM_M && cycles(schedule_seed, group)
 }
 
 /// What a cyclist rides on.
