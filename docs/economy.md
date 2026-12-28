@@ -1673,6 +1673,8 @@ line in front of the church and are served one family after another.
     at 0 only those still bound count.
   - *A home's card*: "Food aid: Last on day 41", or "First basket on the way"; a house of several
     households "Food aid: 3 of 12 households"; nothing when none is.
+  - *Means are called so.* In a house of several households the stock row reads "Supplies, average",
+    and the money "Money per household" with "Poorest household" under it (`household_budget_min`).
   - *The population page*: "On food aid: 43 households (1.8%)" of the housed households, counted in
     the page's own pass over the residents.
 

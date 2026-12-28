@@ -430,7 +430,7 @@ func _add_goods(card: Card, info: Dictionary) -> void:
 	var households := int(info.get("household_count", 0))
 	if households > 0:
 		var days := float(info.get("household_stock_days_avg", 0.0))
-		card.row(_resource_label("household_supplies"), _days(days),
+		card.row("Supplies, average" if households > 1 else _resource_label("household_supplies"), _days(days),
 			Card.shelf("household_supplies", days, Card.SHELF_DAYS),
 			_quantity(float(info.get("household_stock_total", 0.0)), "kg"), "",
 			Card.Tone.WARN if days < HOME_LOW_DAYS and not dead else Card.Tone.PLAIN, _shopping_note(info))
@@ -553,6 +553,11 @@ func _add_facts(card: Card, info: Dictionary) -> void:
 	var arrears := float(info.get("household_power_arrears", 0.0))
 	if arrears > 0.0:
 		card.line("Unpaid power bills", _money(arrears), Card.Tone.WARN)
+	# Of several households the mean, and the poorest, which the mean hides.
+	if households > 1:
+		card.line("Money per household", _money(float(info.get("household_budget_avg", 0.0))), Card.Tone.PLAIN,
+			"%s in all homes" % _money(float(info.get("household_budget_total", 0.0))))
+		card.line("Poorest household", _money(float(info.get("household_budget_min", 0.0))))
 	var facts := []
 	var city := _is_city_service(info)
 	if info.has("daily_wages"):
@@ -562,11 +567,8 @@ func _add_facts(card: Card, info: Dictionary) -> void:
 		facts.append(["Yesterday", _signed_money(float(info.get("business_profit_yesterday", 0.0)))])
 	if not home and not city and info.has("operating_budget"):
 		facts.append(["In the bank", _money(float(info["operating_budget"]))])
-	if households > 0:
-		var several := households > 1
-		facts.append(["Money per home" if several else "Money" if home else "Family money",
-			_money(float(info.get("household_budget_avg", 0.0))),
-			"%s in all homes" % _money(float(info.get("household_budget_total", 0.0))) if several else ""])
+	if households == 1:
+		facts.append(["Money" if home else "Family money", _money(float(info.get("household_budget_avg", 0.0)))])
 	if info.has("utility_service"):
 		facts.append(["Revenue", _money(float(info.get("utility_local_revenue", 0.0)))])
 		facts.append(["City pays", _money(float(info.get("city_input_cost_today", 0.0))), "Inputs the city paid for today"])

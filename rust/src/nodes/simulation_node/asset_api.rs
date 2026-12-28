@@ -375,6 +375,7 @@ impl SimulationNode {
         let mut elder_agents = 0i32;
         let mut household_count = 0i32;
         let mut household_budget_total = 0.0f32;
+        let mut household_budget_min = f32::INFINITY;
         let mut household_power_arrears = 0.0f32;
         let mut households_on_food_aid = 0i32;
         let mut food_aid_last_day = None;
@@ -401,6 +402,7 @@ impl SimulationNode {
                     adult_agents += h.adult_count as i32;
                     elder_agents += h.elder_count as i32;
                     household_budget_total += h.budget;
+                    household_budget_min = household_budget_min.min(h.budget);
                     household_power_arrears += h.power_arrears.total();
                     if h.is_on_food_aid(core.time.day_index, core.fiscal_policy.food_aid_days) {
                         households_on_food_aid += 1;
@@ -465,6 +467,11 @@ impl SimulationNode {
             dict.set(
                 "household_budget_avg",
                 (household_budget_total / household_divisor) as f64,
+            );
+            // The poorest household's money.
+            dict.set(
+                "household_budget_min",
+                if household_budget_min.is_finite() { f64::from(household_budget_min) } else { 0.0 },
             );
             dict.set("household_stock_total", household_stock_total as f64);
             dict.set(
