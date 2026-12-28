@@ -28,7 +28,11 @@ var generation := -1
 var site_changes := {}
 var site_generation := -1
 # The asset files the meshes in `resources` were imported from.
-var _imported_revision := -1
+var _imported_revision := 0
+# What the last game scene imported, by reload_resources()'s names, and the asset files it was from:
+# a new city after the main menu finds the same files under the same number and reads no model.
+static var _kept: Dictionary = {}
+static var _kept_revision := 0
 var quality := 1
 var evaluated_parts := 0
 var queried_chunks := 0
@@ -64,11 +68,9 @@ var _fresh := false
 # The next groups drawn are a loaded city's: their textures are read before it is shown.
 var _waits_for_textures := false
 
-## The menu's pipeline prewarm templates (`RENDER-43`): the building shader's variants the
-## shipped packs' building tiers draw with, on the tiers' vertex formats (the stream benchmark's
-## inventory, round R43c): plain, two-sided, and two-sided with nearest filtering on positions,
-## normals, tangents and UVs, unshaded on positions, normals, tangents and colours. A pack whose
-## materials make another variant draws it cold once; the inventory names it.
+## The menu's pipeline prewarm templates (`RENDER-43`, `RENDER-145`): the building shader's variants
+## the shipped packs' building tiers draw with, on the tiers' vertex formats. A pack whose materials
+## make another variant draws it cold once.
 static func pipeline_prewarm_surfaces() -> Array:
 	return _prewarm_pairs(false)
 
@@ -169,18 +171,27 @@ func reload_resources() -> void:
 	# A world load reads no pack file again, so the imported meshes stay (RENDER-96).
 	var revision: int = simulation_node.asset_files_revision()
 	if resources == null or revision != _imported_revision:
-		_source_materials.clear()
-		_mesh_looks.clear()
-		_look_variants.clear()
-		_panelled.clear()
-		resources = BuildingMeshes.new()
-		resources.is_lazy = true
+		if revision <= 0 or revision != _kept_revision:
+			_kept = {"source_materials": {}, "mesh_looks": {}, "look_variants": {}, "panelled": {},
+				"resources": BuildingMeshes.new()}
+			_kept.resources.is_lazy = true
+			_kept_revision = revision
+		_source_materials = _kept.source_materials
+		_mesh_looks = _kept.mesh_looks
+		_look_variants = _kept.look_variants
+		_panelled = _kept.panelled
+		resources = _kept.resources
 		_imported_revision = revision
 	generation = int(description.generation)
 	_waits_for_textures = true
 	catalog = description.parts
 	var availability: Array[PackedByteArray] = []
 	var resource_bounds: Array[AABB] = []
+	var models := PackedStringArray()
+	for part: Dictionary in catalog:
+		for tier in part.paths.size():
+			models.append(KioskPeople.shell_path(part.asset_id, part.paths[tier], tier))
+	resources.load_meshes(models)
 	for part: Dictionary in catalog:
 		var chain: Array[Mesh] = []
 		var loaded := PackedByteArray()

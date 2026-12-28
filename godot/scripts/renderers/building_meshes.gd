@@ -13,6 +13,14 @@ const PackTextures := preload("res://scripts/renderers/pack_textures.gd")
 const TEXEL := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg=="
 const GLB_MAGIC := 0x46546c67
 const GLB_JSON := 0x4e4f534a
+# Models read before their meshes are made: enough to keep every core busy, and no more in memory.
+const READ_AHEAD := 64
+
+# A file as read: its surfaces as [primitive, arrays, format, material], and the texture files by image.
+class Model:
+	var state: GLTFState
+	var files := PackedStringArray()
+	var surfaces: Array[Array] = []
 
 var _meshes: Dictionary = {}
 var _textures: Dictionary = {}
@@ -36,76 +44,111 @@ func load_texture(path: String, meanwhile := PackTextures.ALBEDO) -> Texture2D:
 	return texture
 
 func load_mesh(path: String) -> ArrayMesh:
-	if _meshes.has(path):
-		return _meshes[path]
-	var mesh := _import(path)
-	_meshes[path] = mesh
-	return mesh
+	if not _meshes.has(path):
+		imports += 1
+		_meshes[path] = _built(_read(path))
+	return _meshes[path]
 
-func _import(path: String) -> ArrayMesh:
-	imports += 1
+## Imports the models at `paths` that are not loaded yet, read on every core. O(their vertices).
+func load_meshes(paths: PackedStringArray) -> void:
+	var missing := PackedStringArray()
+	for path in paths:
+		if not path.is_empty() and not _meshes.has(path) and not missing.has(path):
+			missing.append(path)
+	for from in range(0, missing.size(), READ_AHEAD):
+		var share := missing.slice(from, from + READ_AHEAD)
+		var models: Array[Model] = []
+		models.resize(share.size())
+		if RenderingServer.get_rendering_device() == null:
+			# Without a rendering device (headless) textures can be made on one thread only.
+			for i in share.size():
+				models[i] = _read(share[i])
+		else:
+			_read_on_every_core(share, models)
+		for i in share.size():
+			imports += 1
+			_meshes[share[i]] = _built(models[i])
+
+static func _read_on_every_core(paths: PackedStringArray, models: Array[Model]) -> void:
+	var task := WorkerThreadPool.add_group_task(func(i: int) -> void: models[i] = _read(paths[i]),
+		paths.size(), -1, true, "building models")
+	while not WorkerThreadPool.is_group_task_completed(task):
+		# The readers make their textures and materials through this thread's queue.
+		RenderingServer.force_sync()
+		OS.delay_usec(200)
+	WorkerThreadPool.wait_for_group_task_completion(task)
+
+# A model's file as surfaces in the root's space, null if it cannot be read. Touches nothing shared, so
+# any thread may run it.
+static func _read(path: String) -> Model:
 	if not FileAccess.file_exists(path):
 		return null
-	var document: GLTFDocument = FBXDocument.new() if path.get_extension().to_lower() == "fbx" else GLTFDocument.new()
-	var state: GLTFState = FBXState.new() if document is FBXDocument else GLTFState.new()
-	var files := PackedStringArray()
-	var glb := _with_texels(path, files) if path.get_extension().to_lower() == "glb" else PackedByteArray()
-	var error := document.append_from_buffer(glb, path.get_base_dir(), state) if not files.is_empty() \
-		else document.append_from_file(path, state)
+	var is_fbx := path.get_extension().to_lower() == "fbx"
+	var document: GLTFDocument = FBXDocument.new() if is_fbx else GLTFDocument.new()
+	var model := Model.new()
+	model.state = FBXState.new() if is_fbx else GLTFState.new()
+	var glb := _with_texels(path, model.files) if path.get_extension().to_lower() == "glb" else PackedByteArray()
+	var error := document.append_from_buffer(glb, path.get_base_dir(), model.state) if not model.files.is_empty() \
+		else document.append_from_file(path, model.state)
 	if error != OK:
 		return null
-	var scene := document.generate_scene(state)
-	if scene == null:
-		return null
-	if not files.is_empty():
-		_bind_files(state, files)
-	var mesh := ArrayMesh.new()
-	_bake_node(scene, scene, Transform3D.IDENTITY, mesh)
-	scene.free()
-	return mesh if mesh.get_surface_count() > 0 else null
+	# The importer's own arrays: its scene would first upload every mesh and then read it back.
+	var nodes := model.state.get_nodes()
+	var meshes := model.state.get_meshes()
+	for root in model.state.root_nodes:
+		_bake_node(nodes, meshes, root, Transform3D.IDENTITY, model)
+	return model
 
-func _bake_node(node: Node, root: Node, parent_transform: Transform3D, result: ArrayMesh) -> void:
-	var transform := parent_transform
-	if node is Node3D and node != root:
-		transform = parent_transform * (node as Node3D).transform
-	if node is MeshInstance3D:
-		var instance := node as MeshInstance3D
-		if instance.mesh:
-			for surface in instance.mesh.get_surface_count():
-				var arrays := instance.mesh.surface_get_arrays(surface)
-				var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-				for index in vertices.size():
-					vertices[index] = transform * vertices[index]
-				arrays[Mesh.ARRAY_VERTEX] = vertices
-				if arrays[Mesh.ARRAY_NORMAL] is PackedVector3Array:
-					var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-					var normal_transform := transform.basis.inverse().transposed()
-					for index in normals.size():
-						normals[index] = (normal_transform * normals[index]).normalized()
-					arrays[Mesh.ARRAY_NORMAL] = normals
-				if arrays[Mesh.ARRAY_TANGENT] is PackedFloat32Array:
-					var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
-					for index in range(0, tangents.size(), 4):
-						var tangent := (transform.basis * Vector3(tangents[index], tangents[index + 1], tangents[index + 2])).normalized()
-						tangents[index] = tangent.x
-						tangents[index + 1] = tangent.y
-						tangents[index + 2] = tangent.z
-						tangents[index + 3] *= signf(transform.basis.determinant())
-					arrays[Mesh.ARRAY_TANGENT] = tangents
-				var type: Mesh.PrimitiveType = instance.mesh.surface_get_primitive_type(surface)
-				var material := instance.get_active_material(surface)
-				# Painted shading is opt-in, by Godot's own "vcol" word in the material's name: many
-				# models carry a colour layer nobody meant to show. Set both ways: Godot 4.8's glTF
-				# import shows every colour layer.
-				if material is BaseMaterial3D:
-					material.vertex_color_use_as_albedo = material.resource_name.ends_with("_vcol") \
-						and arrays[Mesh.ARRAY_COLOR] is PackedColorArray
-				var windows: bool = type == Mesh.PRIMITIVE_TRIANGLES and material is BaseMaterial3D \
-					and material.emission_texture != null and WindowRooms.bake(arrays)
-				result.add_surface_from_arrays(type, arrays, [], {}, WindowRooms.FORMAT if windows else 0)
-				result.surface_set_material(result.get_surface_count() - 1, material)
-	for child in node.get_children():
-		_bake_node(child, root, transform, result)
+# The model's mesh, on the main thread.
+func _built(model: Model) -> ArrayMesh:
+	if model == null or model.surfaces.is_empty():
+		return null
+	if not model.files.is_empty():
+		_bind_files(model.state, model.files)
+	var mesh := ArrayMesh.new()
+	for surface: Array in model.surfaces:
+		mesh.add_surface_from_arrays(surface[0], surface[1], [], {}, surface[2])
+		mesh.surface_set_material(mesh.get_surface_count() - 1, surface[3])
+	return mesh
+
+static func _bake_node(nodes: Array[GLTFNode], meshes: Array[GLTFMesh], index: int, parent: Transform3D, model: Model) -> void:
+	var node := nodes[index]
+	var transform := parent * node.xform
+	if node.mesh >= 0:
+		var mesh := meshes[node.mesh].mesh
+		var own := meshes[node.mesh].instance_materials
+		for surface in mesh.get_surface_count():
+			var arrays := mesh.get_surface_arrays(surface)
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			arrays[Mesh.ARRAY_VERTEX] = transform * vertices
+			if arrays[Mesh.ARRAY_NORMAL] is PackedVector3Array:
+				var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+				var normal_transform := transform.basis.inverse().transposed()
+				for i in normals.size():
+					normals[i] = (normal_transform * normals[i]).normalized()
+				arrays[Mesh.ARRAY_NORMAL] = normals
+			if arrays[Mesh.ARRAY_TANGENT] is PackedFloat32Array:
+				var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+				for i in range(0, tangents.size(), 4):
+					var tangent := (transform.basis * Vector3(tangents[i], tangents[i + 1], tangents[i + 2])).normalized()
+					tangents[i] = tangent.x
+					tangents[i + 1] = tangent.y
+					tangents[i + 2] = tangent.z
+					tangents[i + 3] *= signf(transform.basis.determinant())
+				arrays[Mesh.ARRAY_TANGENT] = tangents
+			var type := mesh.get_surface_primitive_type(surface)
+			var material: Material = own[surface] if surface < own.size() and own[surface] != null else mesh.get_surface_material(surface)
+			# Painted shading is opt-in, by Godot's own "vcol" word in the material's name: many
+			# models carry a colour layer nobody meant to show. Set both ways: Godot 4.8's glTF
+			# import shows every colour layer.
+			if material is BaseMaterial3D:
+				material.vertex_color_use_as_albedo = material.resource_name.ends_with("_vcol") \
+					and arrays[Mesh.ARRAY_COLOR] is PackedColorArray
+			var windows: bool = type == Mesh.PRIMITIVE_TRIANGLES and material is BaseMaterial3D \
+				and material.emission_texture != null and WindowRooms.bake(arrays)
+			model.surfaces.append([type, arrays, WindowRooms.FORMAT if windows else 0, material])
+	for child in node.children:
+		_bake_node(nodes, meshes, child, transform, model)
 
 # The GLB with a texel for each texture file, whose paths go in `files` by image, empty for an image
 # inside the GLB. `files` stays empty for a model without texture files.

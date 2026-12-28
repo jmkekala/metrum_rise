@@ -548,6 +548,7 @@ func _build_pause_menu() -> void:
 	add_child(_pause_menu)
 	_pause_menu.build([
 		["Resume", PauseMenu.RESUME, ""],
+		["New Game", ActionId.FILE_NEW_GAME, ""],
 		["Save", ActionId.FILE_SAVE, ""],
 		["Load", ActionId.FILE_LOAD, ""],
 		["Options", ActionId.FILE_OPTIONS, ""],
@@ -581,9 +582,9 @@ func toggle_pause_menu() -> void:
 		input.set_simulation_speed(0.0)
 	_pause_menu.show()
 
-# Save and Options open over the menu; Load replaces the city, so the menu closes first.
+# Save and Options open over the menu; New Game and Load replace the city, so it closes first.
 func _on_pause_action(id: int) -> void:
-	if id == PauseMenu.RESUME or id == ActionId.FILE_LOAD:
+	if id in [PauseMenu.RESUME, ActionId.FILE_NEW_GAME, ActionId.FILE_LOAD]:
 		toggle_pause_menu()
 	if id != PauseMenu.RESUME:
 		_on_file_menu_pressed(id)

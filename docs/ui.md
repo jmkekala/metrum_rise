@@ -236,7 +236,8 @@ The menu is plain uppercase text down the left side over a flat dark fill (a gra
 banded): the title with a
 short accent rule, then the entries, dim at rest and white with an accent bar at their left
 edge under the mouse (`UIStyle.menu_text_button`). There is no card and no button boxes. The
-pause menu uses the same layout over the dimmed city.
+pause menu uses the same layout over the dimmed city; its New Game opens the world browser there, so a
+new city needs no visit to the main menu.
 
 The mouse's back (thumb) button acts as Esc in the menus (`UIStyle.is_mouse_back`): it closes
 Load Game, the New Game world browser and dialog, the in-game Save and Load browsers and Options;

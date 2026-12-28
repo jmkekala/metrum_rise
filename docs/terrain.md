@@ -144,8 +144,34 @@ run, one run a side:
 | New small map | 23.3 s | 0.4 s |
 
 Draw calls, triangles and batches were identical in 14 views of those towns. The game scene's own
-first load still reads the packs and models once and is not in the table; it grows with the packs.
+first load still reads the packs and models once and is not in the table; it grows with the packs
+([The first load](#the-first-load-render-144)).
 The stills tool also loaded the packs twice more; it no longer does.
+
+### The first load (RENDER-144)
+
+- **Building bounds from the header.** The registry needs each building part's box. A pack load imported
+  every first tier through Godot for it, pictures and all; `glb_bounds` now reads the `.glb`'s JSON chunk, the
+  same box the authoring commands use. The acceptance check still imports, to prove that a model can be. FBX parts
+  import as before.
+- **Models on every core.** `building_meshes.gd` read one model after the other and made each a scene, which
+  uploads its meshes, only to read the vertices back. It now takes the importer's own arrays and reads the
+  catalogue 64 models at a time over the worker pool; the main thread only makes the finished meshes. Without a
+  rendering device they are read one at a time.
+- **Kept over the main menu.** The imported meshes and their converted looks outlive the game scene while
+  `asset_files_revision()` is the same. The number belongs to the files and the selection, not to the node, so a
+  new city after the main menu reads no model. An asset changed in the editor gives a negative number, which is
+  never kept.
+- **Registration.** Each asset's walking routes and walls come from its manifest alone, so `register_all`
+  solves them on every core and then registers in the packs' order.
+- **Measured** (M2 Pro, the ridge map, seven packs with 1,448 models; from the click to the map): the first new city
+  34.6 to 16.6 s, a save after the main menu 25.4 to 10.4 s, a new city after the main menu 23.7 to 8.5 s.
+- **The first buildings of a new city** (`RENDER-145`). The menu's warm-up drew the building shader only plain, though
+  nearly every model has windows, normal maps and occlusion, and a construction site draws a variant of its
+  own. Each was compiled when the first such site stood in view: 1.8 to 4.2 s a frame. `PREWARM_LOOKS` names the
+  packs' variants, and the menu warms each as a site and as a house. With shaders the Mac had never
+  seen, the first houses and sites of every variant took 10.3 s in all without this and 0.9 s with it. A pack
+  model with a new combination of maps needs a row there.
 
 ## Forest floor ground reads (RENDER-124)
 
