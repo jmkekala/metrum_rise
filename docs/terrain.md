@@ -5119,15 +5119,18 @@ lattice sample:
   2 concrete, 3 gravel, a placed site's asphalt on a gravel road, `RENDER-107`, 4 a parking lot's
   asphalt; three bits), `e` the nearest material edge's index in the tile's edge row within `B`, else `-1`.
   The nearest edge takes the seams' total order (distance, then the larger distance to its line,
-  then the smaller key).
+  then the smaller key). Edge index 511 uses the reserved class code 7 and stores
+  `class + 1` in the edge field, leaving the pad bit and pad mark in their usual positions.
 
 `delta` is `f32` rather than half float so that a pad renders at its support height and an ungraded
 sample is bitwise the base (a half-float delta between 16 m and 32 m rounds to 1.6 cm steps).
 
 **Rows.** Per tile and level: the road seams the texels name, tile-local `[ax, az, bx, bz]`
 (`f32`, metres from the tile origin), sorted by key; then the material edges likewise.
-Capacities at least twice the measured maxima ([T7](#terrain-07-open-questions)): 512 seams and
-256 edges at `GL0`, `GL1` and `GL2`, 128/128 at `GL3` (its lattice bound). Measured
+The material edge capacity is 512 at `GL0`–`GL2` and 128 at `GL3` (its lattice bound).
+`RENDER-108` keeps the compact atlas layout through 128 edges and reserves another layer
+above that threshold. The original capacities in [T7](#terrain-07-open-questions) were
+512 seams and 256 edges at `GL0`–`GL2`. Measured
 (`TERRAIN-07-D` round 6, every listed tile of the 14,000-resident populated save at every level):
 seams 242, 244 and 212, edges 102, 108 and 119 at `GL0`-`GL2`; the 100k city's `GL0` 245 seams and
 113 edges. A wider band names more edges, so `GL2`, with the widest, names the most; its
@@ -5182,8 +5185,14 @@ of the uploaded layers, for growth (below, `TERRAIN-22`).
 - **Row atlas.** Layers of `W` = 256 RGBAF texels by one (4 KiB). A tile's rows, packed
   compactly (the seams from 0, then the material edges, the seams' heights `(a, b, 0, 0)`, the
   walled pad sides' rows (`TERRAIN-83`) and the squares' extra candidate lists, each after the
-  last), take a run of `ceil(n / 256)` whole
-  layers, none for a tile without rows; row `i` is texel `(i mod 256, first + i / 256)`. The seam
+  last), take a run of whole layers, none for a tile without rows. Through 128 material
+  edges the run is `ceil(n / 256)` layers. Above 128 it is one layer longer than the
+  compact run calculated with the edge count capped at 256. The 4 KiB layer is part of
+  the same run. The allocator frees it with the tile and returns it on a replacement at or
+  below 128 edges when the new rows fit in the shorter run. Row `i` is texel
+  `(i mod 256, first + i / 256)` throughout. On both renderers the material mask reads
+  four lattice texels, one shared header when it needs rows, and one atlas texel per
+  distinct named edge it tests (up to four). The seam
   channel's list offset stays relative to the lists (below 8,191, unchanged), and so do the row
   indices it and the lists name: only where the rows live moves, not the mask's rule. The seam,
   edge and list capacities still refuse a tile that exceeds them (`T7`), but they no longer size

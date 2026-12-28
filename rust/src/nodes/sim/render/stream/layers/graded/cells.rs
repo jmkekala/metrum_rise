@@ -1278,6 +1278,7 @@ impl Graded {
 
 #[cfg(test)]
 mod tests {
+    use super::super::pages::RowLayers;
     use super::super::state::Shape;
     use super::*;
 
@@ -1306,7 +1307,8 @@ mod tests {
 
     fn install(graded: &mut Graded, x: i32, z: i32, code: u8) {
         let mut scratch = Vec::new();
-        assert!(graded.upload(Tile { x, z }, (code, 0, 0, false), 1, None, &mut scratch));
+        let rows = RowLayers { count: 1, extra: false };
+        assert!(graded.upload(Tile { x, z }, (code, 0, 0, false), rows, None, &mut scratch));
         graded.settle();
     }
 

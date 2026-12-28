@@ -14,7 +14,7 @@
 use super::cells::{Patch, Shown, WALL_INSTANCE_FLOATS};
 use super::objects::{Applied, CellCatalogue, CellObjects, PatchDraw};
 use super::copies::PlaceFailure;
-use super::pages::{Copy, PageEvent, PoolPolicy};
+use super::pages::{Copy, PageEvent, PoolPolicy, RowLayers};
 use super::state::{Block, Effect, Graded, PageRef, Shape, Tile};
 use super::uploads::{self, ATLAS_WIDTH};
 use crate::nodes::sim::render::stream::backend::{GodotBackend, RenderBackend};
@@ -23,6 +23,7 @@ use crate::nodes::sim::render::stream::levels::{
 };
 use crate::nodes::sim::render::stream::layers::graded::ordered::OrderedMap;
 use crate::nodes::sim::render::vegetation_product::godot_math::Aabb as Bounds;
+use crate::simulation::terrain::graded::EDGE_INLINE_ROWS;
 use godot::prelude::*;
 
 /// Integers per effect in `take_effects`.
@@ -586,6 +587,17 @@ impl GradedTileBook {
         }
     }
 
+    // The existing header gives the material edge count as heights_at - edges_at.
+    fn row_layers(&self, code: u8, texels: &[u8], count: u32) -> RowLayers {
+        let side = self.state.pages.level(code).side as usize;
+        let header = side * side * 16;
+        let extra = texels.get(header + 4..header + 12).is_some_and(|offsets| {
+            let words = offsets.as_chunks::<4>().0;
+            f32::from_le_bytes(words[1]) - f32::from_le_bytes(words[0]) > EDGE_INLINE_ROWS as f32
+        });
+        RowLayers { count, extra }
+    }
+
     // `_upload`: the walls staged for the entry it makes; a placed tile whose faces changed
     // rewrites its patches' walls. The staged faces' buffer is reused.
     fn upload_with(
@@ -605,7 +617,9 @@ impl GradedTileBook {
         staged.clear();
         staged.extend_from_slice(walls);
         self.state.cells.staged_walls = Some((tile, staged));
-        let done = self.state.upload(tile, level, layers as u32, reserved, &mut self.scratch);
+        let texels = self.staged.as_ref().map_or(&[][..], |bake| bake.texels.as_slice());
+        let rows = self.row_layers(level.0, texels, layers as u32);
+        let done = self.state.upload(tile, level, rows, reserved, &mut self.scratch);
         self.state.settle();
         if let Some((_, staged)) = self.state.cells.staged_walls.take() {
             self.walls_scratch = staged;
@@ -639,14 +653,17 @@ impl GradedTileBook {
             .adopt_preview(tile_of(tile), (level.x as u8, level.y as u8, i64::from(level.z)), epoch)
     }
 
-    // Reserves the edit batch's copies, flat `(x, z, code, step, token, layers)` per staged tile
+    // Reserves the edit batch's copies, flat `(x, z, code, step, token, layers, extra)` per staged tile
     // in order. Into `out`: `[0, then per tile its count and (page, slot, first, layers)]`, or
     // `[1]` (nothing reserved) or `[2, x, z]` (that tile's level is exhausted; it left the batch).
     fn reserve_edit(&mut self, staged: &[i64], out: &mut Vec<i64>) {
         let staged: Vec<super::ops::Staged> = staged
-            .as_chunks::<6>().0.iter()
+            .as_chunks::<7>().0.iter()
             .map(|tile| {
-                (Tile { x: tile[0] as i32, z: tile[1] as i32 }, tile[2] as u8, tile[3] as u8, tile[4], tile[5] as u32)
+                (
+                    Tile { x: tile[0] as i32, z: tile[1] as i32 }, tile[2] as u8, tile[3] as u8, tile[4],
+                    RowLayers { count: tile[5] as u32, extra: tile[6] != 0 },
+                )
             })
             .collect();
         out.clear();

@@ -26,7 +26,9 @@ use super::sample::{
 };
 use super::seams::{Seam, SeamScratch, gather_road_seams, gather_wall_seams};
 use super::graded_sites::{NO_SITE, SiteBuffer, SiteSource};
-use super::pad_walls::{PadInputs, PadWallScratch, WalledSides, build_pad_walls, walled_marks_of};
+use super::pad_walls::{
+    MARK_STEP, PadInputs, PadWallScratch, WalledSides, build_pad_walls, walled_marks_of,
+};
 use super::walls::{WallFace, WallScratch, abutment_bottom, build_structure_walls, build_walls};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{PieceId, RoadVec3, RoadbedSystem};
@@ -45,8 +47,11 @@ const WINDOW_PAD_M: f64 = 1.0;
 // the worst Kuopio tile alone on four workers 2.67 -> 2.30 ms, bitwise).
 const BAND_ROWS: usize = 4;
 // The material word's pad bit (`TilePayload::texels`): bit 3, above the class's values 0-3 and
-// below the edge's multiples of 16. The shader reads the class as `word & 7`.
+// below the edge's multiples of 16.
 const PAD_BIT: f32 = 8.0;
+/// Material edge count above which a tile uses one more atlas layer (`RENDER-108`).
+pub(crate) const EDGE_INLINE_ROWS: usize = 128;
+const EXTENDED_EDGE_CAPACITY: usize = 512;
 // The edge rule's pass (`TERRAIN-79`): the margin past a step that the boxes of the triangles a
 // candidate's neighbours may lie in are grown by, metres (any margin gives the same bits: a
 // triangle holds no point outside its closed box), and the candidates below which a tile's
@@ -133,14 +138,20 @@ impl Level {
         }
     }
 
-    /// Material edge row capacity of one slot (`T7`, `TERRAIN-07-C`): at least twice the
-    /// measured maximum (`GL0` 113 in the 100k city, `GL1` 108 and `GL2` 119 in the populated
-    /// save: a wider band names more edges); `GL3` takes its lattice bound like its seams (each
-    /// lattice point names at most one edge).
+    /// Maximum material edge rows of one slot. `GL0`–`GL2` can use one extra atlas layer
+    /// (`RENDER-108`), while `GL3` uses its lattice bound.
     pub fn edge_capacity(self) -> usize {
         match self {
+            Self::Gl0 | Self::Gl1 | Self::Gl2 => EXTENDED_EDGE_CAPACITY,
+            Self::Gl3 { .. } => EDGE_INLINE_ROWS,
+        }
+    }
+
+    /// Edge capacity used for page sizing before any tile needs the extra layer.
+    pub(crate) fn base_edge_capacity(self) -> usize {
+        match self {
             Self::Gl0 | Self::Gl1 | Self::Gl2 => 256,
-            Self::Gl3 { .. } => 128,
+            Self::Gl3 { .. } => EDGE_INLINE_ROWS,
         }
     }
 
@@ -280,7 +291,7 @@ pub struct TilePayload {
     /// The walled pad sides' rows (`TERRAIN-83`): the segments the marked texels move onto,
     /// tile-local `[ax, az, bx, bz]`, the region on the left, then the corners two walled sides
     /// share (`[x, z, x, z]`). A marked texel's material word holds `8192 (row + 1)` above its
-    /// `16 (e + 1) + 8 pad + class`; its delta is the height at the point it moves to.
+    /// material and edge fields. Its delta is the height at the point it moves to.
     pub pad_rows: Vec<[f32; 4]>,
     /// The conflict walls along the road seams in the tile (`T2` (c)), seam by seam in key
     /// order, each seam's faces along it; then the structure walls along its wall seams
@@ -1443,6 +1454,15 @@ fn bake_tile(
             0.0
         };
         texel[3] = 16.0 * (edge + 1.0) + pad + f32::from(class);
+    }
+    if out.edges.len() == EXTENDED_EDGE_CAPACITY {
+        // The last edge's ordinary word would use the first pad-mark bit. Encode it with
+        // the unused class code 7, keeping the pad bit and putting the class in the edge field.
+        // Only a full table needs this pass.
+        for texel in out.texels.iter_mut().filter(|texel| texel[3] >= MARK_STEP) {
+            let low = (texel[3] - MARK_STEP) as u32;
+            texel[3] = (16 * ((low & 7) + 1) + (low & 8) + 7) as f32;
+        }
     }
     // The integer material word stays intact. Only a drain that sets the final
     // height gets a depth fraction, never a fill or a pad.

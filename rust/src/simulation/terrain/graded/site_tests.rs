@@ -362,12 +362,55 @@ fn window_tiles() -> Vec<TileKey> {
 
 const LEVELS: [Level; 4] = [Level::Gl0, Level::Gl1, Level::Gl2, Level::Gl3 { step: 2 }];
 
-/// The material class (0 none, 1 asphalt, 2 concrete, 3 gravel) and edge row index of a texel's material
-/// word `16 (e + 1) + 8 pad + class`, under a moved point's pad mark (`TERRAIN-83`), as
-/// `terrain_cells.gdshaderinc` `cell_material_word` reads it.
+/// Bakes one GL0 tile with a named row for each of the requested material sides.
+pub(crate) fn bake_edge_capacity_fixture(edges: usize) -> Result<TilePayload, BakeError> {
+    let terrain = TerrainSystem::with_chunking(65, 65, 8.0, 65, 0.0);
+    let roadbed = RoadbedSystem::new(64.0);
+    let surfaces = (0..edges / 4)
+        .map(|index| {
+            let x = 1.0 + (index % 12) as f32 * 5.0;
+            let z = 1.0 + (index / 12) as f32 * 5.0;
+            let mut ring = vec![
+                Vector2::new(x, z),
+                Vector2::new(x + 3.0, z),
+                Vector2::new(x + 3.0, z + 3.0),
+                Vector2::new(x, z + 3.0),
+            ];
+            // A single chamfer puts one more named side on the same half-metre lattice.
+            if index == 0 && edges % 4 == 1 {
+                ring[2].y -= 1.0;
+                ring.insert(3, Vector2::new(x + 2.0, z + 3.0));
+            }
+            (SiteSurfaceMaterial::LotAsphalt, ring)
+        })
+        .collect();
+    let sites = TestSites(vec![TestSite {
+        footprint: Vec::new(),
+        height: 0.0,
+        surfaces,
+        ramps: Vec::new(),
+    }]);
+    let mut payloads = Vec::new();
+    bake_tiles(
+        &terrain,
+        &roadbed,
+        &sites,
+        &[TileKey::default()],
+        Level::Gl0,
+        &mut payloads,
+    )?;
+    Ok(payloads.pop().expect("tile with material edges"))
+}
+
+/// The class and edge row index of a texel's material word under its pad mark, as the shader
+/// reads it. Class code 7 carries the actual class in the edge field for the 512th edge.
 pub(crate) fn material_word(texel: [f32; 4]) -> (u8, i32) {
     let word = texel[3] as i32 & 8191;
-    ((word & 7) as u8, word / 16 - 1)
+    if word & 7 == 7 {
+        ((word / 16 - 1) as u8, 511)
+    } else {
+        ((word & 7) as u8, word / 16 - 1)
+    }
 }
 
 /// Whether a texel's material word carries the pad bit (`TERRAIN-74`).

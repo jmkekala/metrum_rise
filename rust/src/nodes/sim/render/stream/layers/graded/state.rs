@@ -37,6 +37,8 @@ pub(crate) struct Entry {
     pub step: u8,
     pub token: i64,
     pub behind: bool,
+    // Whether the installed bake needed the extra material-edge atlas layer.
+    pub extra_rows: bool,
     // Its copy in each page, in the order they were placed (a free walks them in this order).
     pub copies: Vec<(u32, Copy)>,
     // A preview entry the commit may adopt (false once a later pose of it failed to place).
