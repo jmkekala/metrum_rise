@@ -4818,7 +4818,9 @@ onto surrounding surfaces, described below.
   every part and tier, independent of allocator ordinals, camera movement and save/load.
 - Residential thresholds span **1–8 degrees above the horizon**, so houses begin lighting
   before sunset. A smooth transition spans 0.7 degrees. Bedtimes span **22:00–02:30**;
-  wake times span **05:00–07:30**, with six-minute fades. Eight percent of residential
+  wake times span **05:00–07:30**, with six-minute fades. In a home for one household
+  (`household_capacity` 1) the rooms go dark in four steps of 24 minutes that end at its bedtime, each at
+  once, for a lamp is heard switched off then (`world.home.lamp_off`). Eight percent of residential
   identities retain an overnight profile. These are deterministic cosmetic schedules,
   not assertions about the household simulation.
 - Shops, clinics, restaurants, factories and utilities retain lights throughout darkness. Their

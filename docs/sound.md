@@ -112,6 +112,7 @@ Hooked so far:
 | `world.car` | Engine loop for nearby vehicles without a dedicated engine sound. |
 | `world.truck` | Engine loop for nearby truck models. Falls back to `world.car` if absent. |
 | `world.home.*` | Now and then at a lived-in house near the camera (`home_sounds.gd`): `dog`, `door`, `chores`, `mower`, `yard`, `magpie`, each in its own hours. |
+| `world.home.lamp_off` | A window goes dark in the evening in a house for one household within 30 m of the camera (`get_home_lamps_near`). Only the nearest house, at most one every 2.5 s, fading out with the distance. |
 | `world.footstep`, `world.footstep_gravel`, `world.footstep_grass`, `world.footstep_forest` | A walker near the camera, or the player on foot, takes a step (below). |
 | `world.walker_voice` | Now and then, a walker near the camera yawns, sighs or coughs. |
 | `world.tree_plant` | A tree, a brush stroke of plants or a hedge is planted. |

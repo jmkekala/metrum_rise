@@ -177,6 +177,7 @@ world.drive.small_roll
 world.footstep
 world.footstep_forest
 world.footstep_grass
+world.home.lamp_off
 world.footstep_gravel
 world.home.chores
 world.home.dog

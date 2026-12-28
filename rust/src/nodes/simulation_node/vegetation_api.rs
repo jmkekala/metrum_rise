@@ -4,7 +4,9 @@
 
 use super::*;
 use crate::nodes::sim::core::VegetationEditUndo;
+use crate::nodes::sim::render::building_lod::window_lighting::lamps_round;
 use crate::simulation::biome::beach::{BeachField, REACH_M as BEACH_REACH_M};
+use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::network::roadbed::PieceId;
 use crate::simulation::terrain::graded::{GradedSurface, GroundClass, QueryScratch};
 use crate::simulation::vegetation::edits::{
@@ -241,6 +243,23 @@ impl SimulationNode {
                 building_hum::homes_round(&core.allocator, at, reach.clamp(0.0, 200.0)).into()
             }
             _ => PackedVector3Array::new(),
+        }
+    }
+
+    /// Where lamps go out in the evening in the homes for one household within `reach` m (at most 100)
+    /// of `at`, with the sun `sun_deg` over the horizon: x, y, z and the hour counted on past midnight,
+    /// 22 to 26.5 or a little before (`SOUND-01`). Empty while the core is busy; never waits for it.
+    #[func]
+    pub fn get_home_lamps_near(&self, at: Vector2, reach: f32, sun_deg: f32) -> PackedVector4Array {
+        if !at.is_finite() || !reach.is_finite() {
+            return PackedVector4Array::new();
+        }
+        match self.try_lock_core() {
+            Some(core) if core.allocator.building_sites.len() == core.allocator.buildings.len() => {
+                let economy = load_runtime_economy_catalog().ok();
+                lamps_round(&core.allocator, economy.as_deref(), at, reach.clamp(0.0, 100.0), sun_deg).into()
+            }
+            _ => PackedVector4Array::new(),
         }
     }
 

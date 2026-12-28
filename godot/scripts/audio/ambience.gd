@@ -81,6 +81,7 @@ var _active := false
 var _rain: RainSounds
 var _homes: HomeSounds
 var _hour := 12.0
+var _sun_deg := 90.0
 var _raining := 0.0
 var _height := 0.0
 var _birds := 1.0
@@ -128,7 +129,7 @@ func _process(delta: float) -> void:
 		_rain.rain(delta, 0.0, "open", 0.0)
 		return
 	_hear_rain(delta, simulation, camera.global_position)
-	_homes.live(delta, simulation, camera.global_position, _height, _hour, _raining > 0.0 or _drowned > 0.5)
+	_homes.live(delta, simulation, camera.global_position, _height, _hour, _sun_deg, _raining > 0.0 or _drowned > 0.5)
 	var view: PackedFloat32Array = camera.get_view_state()
 	var distance := maxf(view[5], 1.0) if view.size() >= 6 else NEAR_FADE_M.x
 	var focus := Vector2(view[0], view[2]) if view.size() >= 3 else Vector2.ZERO
@@ -176,6 +177,7 @@ func _hear_rain(delta: float, simulation: Node, eye: Vector3) -> void:
 	_raining = 0.0
 	if lighting != null:
 		_hour = lighting.current_hour
+		_sun_deg = lighting.current_sun_elevation_deg
 		_raining = 0.0 if lighting.after_rain else lighting.rain
 		_birds = birds_level(lighting.current_sample().sun_elevation_deg,
 			_raining)

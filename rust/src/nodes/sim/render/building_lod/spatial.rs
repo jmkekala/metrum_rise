@@ -3,7 +3,6 @@
 //! Spatial-index adapter for the pure LOD batcher. Cached state belongs to the render
 //! consumer, never the simulation/save. Residency visits the existing 512 m center index.
 
-use super::window_lighting::WindowUse;
 use super::{BatchKey, Chunk, Instance, Motion, Part, View};
 use crate::assets::{AssetEntry, AssetRegistry};
 use crate::nodes::sim::render::stream::layers::buildings::Change;
@@ -490,13 +489,10 @@ impl SpatialBatches {
                                             appearance.scheme_for(building.appearance_key())
                                         }) as u16
                                 };
-                                let lighting = super::window_lighting::parameters(
-                                    building.appearance_key(),
-                                    if deserted {
-                                        WindowUse::Dark
-                                    } else {
-                                        WindowUse::of(building, economy.as_deref())
-                                    },
+                                let lighting = super::window_lighting::of_building(
+                                    building,
+                                    entry,
+                                    economy.as_deref(),
                                 );
                                 for part in range.clone() {
                                     let index = catalog[part].index;
