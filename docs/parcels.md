@@ -3304,7 +3304,7 @@ Values in force:
 | Houses | 18 x 22 m | middle width 23 m, spread 5 m, greatest width 40 m, depth 40 m | The user, 2026-12-08: the smallest generated house plot (17.70 x 21.44 m, `PARCEL-13` round P13a) with a margin, in round numbers ([section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)). Was 14 x 18 m, decided 2026-12-05 as the floor for a house placed with generated surroundings. With authored sites the rectangle is the smallest house need: today's cell lots are 20 x 20 and 20 x 30 m (`PARCEL-07` part 1, [section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)), trimmed sites come with `PARCEL-12`; the price of each is in [section 18](#18-the-plot-inside-a-parcel). Gaps: 4 m on every side; 2 m at the sides where 4 m does not fit. One small house model is wanted later for the plots that still take none. |
 | Apartment blocks | 30 x 30 m | middle width 35 m, spread 5 m, greatest width 60 m, depth 40 m | The user, 2026-12-22 (`PARCEL-86`, [20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)): the rectangle is the smallest apartment house's need; was the city centre's placeholder. |
 | City centre | 24.71 x 15 m | grain about 1,300 m2 | Placeholder: no office model exists yet. |
-| Industry | 21.1 x 27.5 m | grain about 2,000 m2 | Placeholder. With today's factory lots (50 x 40 m and 60 x 40 m) the smallest need is 50 x 40 m. |
+| Industry | 24.2 x 31.0 m | grain 8,000 m2 | The least generated plot of a factory in the user's pack, the small bakery's 24.150 x 30.956 m, rounded up (`PARCEL-105`, [21.4](#214-shops-and-industry)); the grain `PARCEL-42`'s ([20.33](#2033-design-one-rule-for-the-land-a-building-takes-parcel-42)). Was a placeholder, 21.1 x 27.5 m and 2,000 m2. |
 | Shops | 23.35 x 32.5 m | grain about 2,200 m2 | Placeholder. |
 
 Each profile has an id that is mixed into the strips' hashed widths
@@ -20913,7 +20913,9 @@ their mirrors).
 2. *The main door*: the shop recipe's input 2 (on the front face, else `SideDoor`; the walk test,
    `NoWalk`).
 3. *The places* `m` = one shift's crew, the shop recipe's input 3 (three shifts: machinery 6 of
-   16 workers, food processing 8 of 24; *for review*); 1 to 255, else `Workers`.
+   16 workers, food processing 8 of 24; *for review*); 1 to 255, else `Workers`. **A factory whose
+   own yard has one to four car places gets that many** (`parking` anchors of class `car` or none),
+   at most the crew (`PARCEL-105`, below); with none, or five and more, the crew's.
 4. *The loading doors*: each `loading_bay` anchor a truck may stop at is a door at its far end,
    facing back along it (the shop recipe's input 4), at most 3,500 wide. Its face by its outward
    direction `(fa, fb)`: front when `-fb >= |fa|`, back when `fb >= |fa|` (the 45 degree ties go

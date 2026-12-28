@@ -93,6 +93,7 @@ use crate::simulation::economy::definitions::{
 use crate::simulation::economy::households::physical_worker_capacity_for_profile;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::VehicleFrontageAccess;
+use crate::simulation::parcels::plot::Recipe;
 use crate::simulation::work_area::profile_kind_uses_explicit_work_area;
 use crate::simulation::zoning::{ZoneType};
 use godot::prelude::Vector2;
@@ -1776,7 +1777,10 @@ impl BuildingAllocator {
     /// The staff's car places of a generated plot, the one rule every reader calls
     /// (`docs/parcels.md` 21.4): one shift's crew of the asset's economy profile
     /// (`EconomyProfileRuntime::shift_crew`), so a workplace of one shift has a place a worker;
-    /// a manifest's own count as it is. `None` as [`Self::worker_capacity_of`]. O(1).
+    /// a manifest's own count as it is. A factory (the industry recipe's asset) whose own yard
+    /// has one to [`Self::OWN_PLACES_MOST`] car places gets that many, at most the crew
+    /// (`PARCEL-105`): the rest of the crew parks on the street or in a car park. `None` as
+    /// [`Self::worker_capacity_of`]. O(anchors).
     pub(crate) fn staff_places_of(
         entry: Option<&crate::assets::AssetEntry>,
         catalog: &RuntimeEconomyCatalog,
@@ -1786,8 +1790,19 @@ impl BuildingAllocator {
             .and_then(|building| building.economy_profile.as_deref())
             .and_then(|id| catalog.profile_for_id(id));
         let workers = Self::worker_capacity_of(entry, catalog)?;
-        Some(profile.map_or(workers, |profile| profile.shift_crew()))
+        let crew = profile.map_or(workers, |profile| profile.shift_crew());
+        let own = entry
+            .filter(|entry| Recipe::serving(entry) == Some(Recipe::Industry))
+            .map_or(0, |entry| entry.manifest.car_places());
+        Some(match own {
+            1..=Self::OWN_PLACES_MOST => own.min(crew),
+            _ => crew,
+        })
     }
+
+    /// The most car places of its own a factory's asset may state and be given by its generated
+    /// plot ([`Self::staff_places_of`]): one row beside the truck's lane.
+    const OWN_PLACES_MOST: u32 = 4;
 
     /// Returns physical worker slots for a placed building, including its committed work area.
     pub(crate) fn worker_capacity_with_catalog(

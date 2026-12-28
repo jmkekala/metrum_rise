@@ -251,8 +251,9 @@ pub enum AssetPlots {
 impl AssetPlots {
     /// The plots of `entry` for the recipe its kind takes ([`Recipe::serving`]), or why the
     /// recipe refuses it (it then grows on no parcel of that land use); `None` for an asset no
-    /// recipe serves. A shop's and a factory's places are one shift's crew of its economy profile
-    /// in the shipped catalog (`BuildingAllocator::staff_places_of`, the catalog the game runs). Once
+    /// recipe serves. A shop's and a factory's places are `BuildingAllocator::staff_places_of`
+    /// with the shipped catalog (the one the game runs): one shift's crew, or a factory's own
+    /// one to four car places (`PARCEL-105`). Once
     /// per asset: `O(parts + wall points + places)`; allocates the sites.
     pub fn read(entry: &AssetEntry) -> Option<Result<Box<AssetPlots>, PlotRefusal>> {
         let places = || {
