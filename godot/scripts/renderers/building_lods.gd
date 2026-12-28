@@ -70,21 +70,56 @@ var _waits_for_textures := false
 ## normals, tangents and UVs, unshaded on positions, normals, tangents and colours. A pack whose
 ## materials make another variant draws it cold once; the inventory names it.
 static func pipeline_prewarm_surfaces() -> Array:
-	var textured := PipelineTemplate.format_mesh(Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT
-		| Mesh.ARRAY_FORMAT_TEX_UV)
-	var coloured := PipelineTemplate.format_mesh(Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT
-		| Mesh.ARRAY_FORMAT_COLOR)
-	var two_sided := StandardMaterial3D.new()
-	two_sided.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var nearest := StandardMaterial3D.new()
-	nearest.cull_mode = BaseMaterial3D.CULL_DISABLED
-	nearest.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-	var unshaded := StandardMaterial3D.new()
-	unshaded.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return _prewarm_pairs(false)
+
+## The same as construction sites draw them, whose walls grow (`WindowMaterials.site_variant`).
+static func pipeline_prewarm_sites() -> Array:
+	return _prewarm_pairs(true)
+
+# Per variant of the packs' building models: whether it has windows (their glass rectangles in
+# CUSTOM0), a normal map, occlusion, vertex colours (`PAINTED` also draws them), two sides, and its
+# transparency. The lots' lamps have a lens in place of the windows.
+const PAINTED := 2
+const PREWARM_LOOKS := [
+	[true, true, true, 0, false, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[false, true, true, 0, false, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[true, true, true, 1, false, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[true, false, false, 0, false, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[false, false, false, 0, false, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[false, false, false, 0, true, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[false, false, false, 0, false, BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS],
+	[false, false, false, 0, true, BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS],
+	[false, false, true, 0, false, BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR],
+	[true, true, false, PAINTED, false, BaseMaterial3D.TRANSPARENCY_DISABLED],
+	[false, false, false, 1, true, BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS],
+]
+
+static func _prewarm_pairs(on_site: bool) -> Array:
+	var picture := PlaceholderTexture2D.new()
 	var pairs := []
-	for source: StandardMaterial3D in [StandardMaterial3D.new(), two_sided, nearest]:
-		pairs.append([textured, WindowMaterials.create(source)])
-	pairs.append([coloured, WindowMaterials.create(unshaded)])
+	for look: Array in PREWARM_LOOKS:
+		var source := StandardMaterial3D.new()
+		if look[0]:
+			source.emission_enabled = true
+			source.emission_texture = picture
+		source.normal_enabled = look[1]
+		source.ao_enabled = look[2]
+		if look[4]:
+			source.cull_mode = BaseMaterial3D.CULL_DISABLED
+		source.transparency = look[5]
+		var format := Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT | Mesh.ARRAY_FORMAT_TEX_UV
+		if look[0]:
+			format |= Mesh.ARRAY_FORMAT_CUSTOM0
+		if look[3]:
+			format |= Mesh.ARRAY_FORMAT_COLOR
+		source.vertex_color_use_as_albedo = look[3] == PAINTED
+		var materials := [WindowMaterials.create_building(source)]
+		if pairs.is_empty():
+			materials.append(WindowMaterials.create(source, false, WindowMaterials.DEFAULT_BRIGHTNESS, Vector2.ZERO, false, false,
+				Vector2.ZERO, Vector2.ZERO, false, true))
+		for material: ShaderMaterial in materials:
+			pairs.append([PipelineTemplate.format_mesh(format),
+				WindowMaterials.site_variant(material) if on_site else material])
 	return pairs
 
 func configure(simulation: Node, placeholder: Mesh) -> void:

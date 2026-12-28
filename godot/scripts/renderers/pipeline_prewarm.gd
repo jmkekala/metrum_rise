@@ -123,6 +123,12 @@ static func groups() -> Array[Dictionary]:
 		var pairs := StreetLights.pipeline_prewarm_surfaces()
 		pairs.append_array(RoadSigns.pipeline_prewarm_surfaces())
 		return pairs))
+	# The first houses of a new city: their building sites, then the houses. The mirror draws these too,
+	# but at the end of the list.
+	out.append(_group("buildings", func() -> Array:
+		var pairs := BuildingLods.pipeline_prewarm_sites()
+		pairs.append_array(BuildingLods.pipeline_prewarm_surfaces())
+		return pairs))
 	# What the water mirror draws, at its MSAA too (and, with the setting restored, at the game's):
 	# the terrain proxies, the tree impostors, the building tiers and the site batches. Last.
 	var mirror := func() -> Array:
