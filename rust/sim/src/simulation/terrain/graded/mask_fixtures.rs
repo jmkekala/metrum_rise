@@ -424,7 +424,7 @@ pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2]) -> PavingMask 
     }
     if !same && named(&edge) {
         let (mut seen_d, mut side_d, mut side_class) = (1e30, 1e30, mask.class);
-        for c in 0..4 {
+        for (c, &class) in classes.iter().enumerate() {
             let (d, corner) = corner_distance(frame, (ix, iz), c, p);
             let (mut seen, mut same_side) = (true, true);
             for (piece, index, inside) in pieces.iter().flatten() {
@@ -436,11 +436,11 @@ pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2]) -> PavingMask 
             }
             if seen && d < seen_d {
                 seen_d = d;
-                mask.class = classes[c];
+                mask.class = class;
             }
             if same_side && d < side_d {
                 side_d = d;
-                side_class = classes[c];
+                side_class = class;
             }
         }
         if seen_d == 1e30 {
