@@ -10,7 +10,7 @@ use crate::assets::asset::walls::PLANT_WALL_CLEARANCE_M;
 use super::geometry::update_site_plane_ray_hit;
 use super::model::{
     BuildingSiteClient, BuildingSiteSurfaceClient, BuildingSiteTerrainClient,
-    BuildingSiteTerrainSnapshot, SiteChange, SiteRamps, site_surface_bounds, with_lot,
+    BuildingSiteTerrainSnapshot, SiteChange, SiteRamps, grading_bounds,
 };
 use super::outline::{OutlineRing, PreviousOutline};
 use crate::simulation::buildings::allocator::BuildingAllocator;
@@ -500,12 +500,7 @@ impl BuildingSiteTerrainSnapshot {
                         .iter()
                         .enumerate()
                         .filter(|(_, site)| {
-                            let bounds = |ramps| {
-                                with_lot(
-                                    site_surface_bounds(&site.footprint_world, &site.surfaces, ramps),
-                                    &site.lot_footprint_world,
-                                )
-                            };
+                            let bounds = |ramps| grading_bounds(site.ramp_inputs(), ramps);
                             match overrides.ramps_at(site.lot_center) {
                                 None => query.holds_parts(site.lot_center, || bounds(&site.ramps)),
                                 Some(ramps) => query.meets(bounds(ramps)),

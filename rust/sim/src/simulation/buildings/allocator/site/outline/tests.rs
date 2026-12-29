@@ -6,6 +6,7 @@ use super::super::geometry::point_in_polygon_slice;
 use super::super::pack_fixtures::{PackSite, TURNS, pack_sites};
 use super::*;
 use std::collections::BTreeMap;
+use std::f64::consts::FRAC_PI_2;
 use std::path::Path;
 
 fn v(x: f32, z: f32) -> Vector2 {
@@ -33,6 +34,8 @@ struct Case {
     driveways: Vec<[Vector2; 4]>,
     walk: Option<[Vector2; 2]>,
     road: Option<[Vector2; 4]>,
+    // the road's edge, where it is no quad's
+    seams: Option<Vec<[Vector2; 2]>>,
     places: Vec<[Vector2; 4]>,
     lot: Option<[Vector2; 4]>,
 }
@@ -49,6 +52,7 @@ impl Case {
             driveways: Vec::new(),
             walk: None,
             road: None,
+            seams: None,
             places: Vec::new(),
             lot: None,
         }
@@ -68,6 +72,7 @@ impl Case {
         let road = self.road;
         let seams: Vec<[Vector2; 2]> = (road.iter())
             .flat_map(|r| (0..4).map(|i| [r[i], r[(i + 1) % 4]]))
+            .chain(self.seams.iter().flatten().copied())
             .collect();
         f(
             &EdgeSite {
@@ -78,7 +83,13 @@ impl Case {
                 driveways: &self.driveways,
                 entrance_walk: self.walk,
                 road_seams: &seams,
-                on_road: &move |p| road.is_some_and(|r| point_in_polygon_slice(p, &r)),
+                on_road: &|p| {
+                    let beyond = |[a, b]: &[Vector2; 2]| {
+                        (a.x..b.x).contains(&p.x) && (b.x - a.x) * (p.y - a.y) > (b.y - a.y) * (p.x - a.x)
+                    };
+                    road.is_some_and(|r| point_in_polygon_slice(p, &r))
+                        || self.seams.iter().flatten().any(beyond)
+                },
             },
             Standing { on_paving: &self.places, lot: self.lot },
         )
@@ -359,7 +370,18 @@ fn check(site: &EdgeSite<'_>, standing: Standing<'_>, lanes: &[[Vector2; 4]]) ->
                         met(&format!("surface {j}"), &surface.vertices_world);
                     }
                 }
-                if let Some(lot) = standing.lot
+                if let Some(u) = corner.seam_way() {
+                    // On the lot between its side lines, and not on the road.
+                    let ends = [corner.at, corner.at + u * bend.cuts[corner.seam.expect("a mouth")]];
+                    if standing.lot.is_some_and(|lot| ends.iter().any(|p| past_side_lines(&lot, *p, u) > 1.0e-3)) {
+                        checked.wrong.push(format!("a flare at {ends:?} leaves the lot"));
+                    }
+                    let into = corner.towards_lot(u) * 0.021;
+                    let on = |k: i32| to_f32(ends[0].lerp(ends[1], f64::from(k) / 20.0) + into);
+                    if (0..=20).any(|k| (site.on_road)(on(k))) {
+                        checked.wrong.push(format!("a flare at {ends:?} lies on the road"));
+                    }
+                } else if let Some(lot) = standing.lot
                     && changed.triangle.iter().any(|p| {
                         let line = (0..4).map(|i| [lot[i], lot[(i + 1) % 4]].map(to_f64));
                         !holds(&lot, *p)
@@ -372,6 +394,31 @@ fn check(site: &EdgeSite<'_>, standing: Standing<'_>, lanes: &[[Vector2; 4]]) ->
         }
     }
     checked
+}
+
+impl Corner {
+    // The road's seam from a mouth on, away from the paving; none for another corner.
+    fn seam_way(&self) -> Option<DVec2> {
+        self.seam.map(|k| [-self.before, self.after][k])
+    }
+
+    // From a mouth's seam `u` to the lot.
+    fn towards_lot(&self, u: DVec2) -> DVec2 {
+        let back = [self.after, -self.before][self.seam.expect("a mouth")];
+        u.perp() * u.perp_dot(back).signum()
+    }
+}
+
+// How far `p` lies outside the lot's two lines that run across `u`, metres.
+fn past_side_lines(lot: &[Vector2; 4], p: DVec2, u: DVec2) -> f64 {
+    let centre = lot.iter().map(|p| to_f64(*p)).sum::<DVec2>() * 0.25;
+    let past = (0..4).map(|i| {
+        let [a, b] = [lot[i], lot[(i + 1) % 4]].map(to_f64);
+        let normal = (b - a).normalize().perp();
+        let outward = normal * -normal.dot(centre - a).signum();
+        if outward.dot(u).abs() < 0.7 { 0.0 } else { outward.dot(p - a) }
+    });
+    past.fold(0.0, f64::max)
 }
 
 // Whether an inward corner stays sharp for paving alone although none reaches over the ground the
@@ -468,7 +515,7 @@ fn a_rectangle_gets_one_arc_a_corner() {
         assert_eq!(ring.runs(i), [[0.0, ring.side_length(i), PAVED_SOFT_M, PAVED_SOFT_M]]);
     }
     // What draws polygons alone takes one chord for a right angle.
-    assert_eq!(ring.chords().collect::<Vec<_>>(), ring.points);
+    assert_eq!(ring.chords(FRAC_PI_2).collect::<Vec<_>>(), ring.points);
 }
 
 #[test]
@@ -735,19 +782,24 @@ fn a_drive_against_a_car_park_gets_two_fill_rings() {
     case.kinds[1] = SiteSurfaceEdge::Flush;
     let rings = case.rings();
     assert_eq!(rings.iter().map(|r| r.surface).collect::<Vec<_>>(), [0, 1, 0, 0]);
-    // The drive's own corners lie at the car park and at the road.
-    assert_eq!(rings[1].radii, [0.0; 4]);
+    // The drive's own corners lie at the car park and at the road, which it meets with a flare on
+    // either side, each with its foot 2 cm under the road and 1 mm back.
+    let radius = |i: usize| if [3, 7].contains(&i) { -1.0 } else { 0.0 };
+    assert_eq!(rings[1].radii, (0..10).map(radius).collect::<Vec<f32>>());
+    let right = [v(11.0, -6.0), v(11.999, -6.02), v(12.0, -6.0), v(11.0, -5.0), v(11.0, 0.0)];
+    let left = [v(8.0, 0.0), v(8.0, -5.0), v(7.0, -6.0), v(7.001, -6.02)];
+    let at = [&[v(8.0, -6.0)], &right[..], &left[..]].concat();
+    assert!((0..10).all(|i| close(rings[1].points[i], at[i])), "{rings:?}");
     for (fill, x) in rings[2..].iter().zip([8.0, 11.0]) {
         assert_eq!(fill.radii, [-1.0, 0.0, 0.0]);
         assert!(close(fill.points[2], v(x, 0.0)), "{fill:?}");
         assert!(fill.points.iter().all(|p| p.y <= 1.0e-3 && !(8.01..10.99).contains(&p.x)));
         assert!(fill.runs(1).is_empty() && fill.runs(2).is_empty(), "the legs lie on paving");
     }
-    // The paving under a fill is no edge: the drive's sides are bare from 1 m on, up to the road.
-    let side = (0..4).find(|&i| rings[1].points[i] == v(11.0, -6.0)).unwrap();
-    let [run] = rings[1].runs(side) else { panic!("{rings:?}") };
-    assert!(run[0].abs() < 0.06 && (run[1] - 5.0).abs() < 1.0e-6, "{run:?}");
-    assert!(rings[1].runs((side + 1) % 4).is_empty());
+    // The paving under a fill is no edge: the drive's sides are bare from one fill to the other.
+    let [run] = rings[1].runs(4) else { panic!("{rings:?}") };
+    assert!(run[0].abs() < 1.0e-6 && (run[1] - 4.0).abs() < 1.0e-6, "{run:?}");
+    assert!(rings[1].runs(0).is_empty() && rings[1].runs(5).is_empty());
 }
 
 #[test]
@@ -755,7 +807,7 @@ fn a_fill_at_a_surfaces_own_corner_is_part_of_its_ring() {
     // Both fills stand at the drive's corners, one side ends there and one starts. It draws them
     // as the earlier of the two, whatever it looks like, and as the later of two that look alike.
     for (first, kind) in [(true, SiteSurfaceEdge::Flush), (true, SiteSurfaceEdge::None), (false, SiteSurfaceEdge::None)] {
-        let mut case = drive_and_car_park();
+        let mut case = Case { road: None, ..drive_and_car_park() };
         case.kinds[1] = kind;
         if first {
             case.paving.reverse();
@@ -771,35 +823,119 @@ fn the_drive_draws_both_fills(case: Case, drive: usize) {
     let mut radii = rings[drive].radii.clone();
     let first = (0..radii.len()).position(|i| radii[i] != 0.0).expect("an arc");
     radii.rotate_left(first);
-    // The drive's end and the legs on either side of it are one side.
-    assert_eq!(radii, [-1.0, 0.0, -1.0, 0.0, 0.0, 0.0], "one side a fill");
+    // The drive's inner end and the legs on either side of it are one side.
+    assert_eq!(radii, [0.6, 0.0, 0.6, 0.0, -1.0, 0.0, -1.0, 0.0], "one side a fill");
     let bare = |ring: &OutlineRing| (0..ring.points.len()).filter(|&i| !ring.runs(i).is_empty()).count();
-    assert_eq!(bare(&rings[drive]), 4, "the legs lie on paving: {rings:?}");
+    assert_eq!(bare(&rings[drive]), 7, "the legs lie on paving: {rings:?}");
     for turn in 0..TURNS {
         let at = |p: &Vector2| PackSite::at(turn, *p);
         let placed = Case {
             paving: case.paving.iter().map(|p| p.iter().map(at).collect()).collect(),
             kinds: case.kinds.clone(),
-            road: case.road.map(|road| road.map(|p| at(&p))),
             ..Case::new(Vec::new())
         };
         assert_eq!(placed.rings().len(), 2, "heading {turn}");
     }
 }
 
+// A drive and a walk 3.5 m apart on a street along z = 0, each 8 m long.
+fn drive_and_walk() -> Case {
+    Case {
+        road: Some(quad(-50.0, 0.0, 50.0, 9.0)),
+        lot: Some(quad(-6.0, -20.0, 9.0, 0.0)),
+        ..Case::new(vec![rect(-3.0, -8.0, 0.0, 0.0), rect(3.5, -8.0, 4.7, 0.0)])
+    }
+}
+
 #[test]
-fn a_corner_at_a_wall_a_neighbours_paving_or_a_road_stays_sharp() {
+fn a_mouth_is_as_wide_as_the_street_leaves_it_room() {
+    let feet = [v(-3.0, 0.0), v(0.0, 0.0), v(3.5, 0.0), v(4.7, 0.0)];
+    let case = drive_and_walk;
+    assert_eq!(case().radii(&feet), [Some(1.0); 4]);
+    // The lot's side lines, carried on to the street, bound it; its front line does not.
+    let close_by = Case { lot: Some(quad(-3.4, -20.0, 4.7, -2.0)), ..case() };
+    assert_eq!(close_by.radii(&feet), [Some(0.4), Some(1.0), Some(1.0), None]);
+    // The two that face each other share the street between them, by need.
+    let mut near = case();
+    near.paving[1] = rect(1.2, -8.0, 2.4, 0.0);
+    let facing = [v(0.0, 0.0), v(1.2, 0.0)];
+    assert_eq!(near.radii(&facing), [Some(0.6); 2]);
+    near.walls = vec![rect(0.8, -0.9, 0.9, -0.1)];
+    let [Some(drive), Some(walk)] = near.radii(&facing)[..] else { panic!() };
+    assert!((walk - 0.316).abs() < 0.01 && (drive - 0.806).abs() < 0.01, "{drive} {walk}");
+    // A neighbour's drive on the street takes no share: a flare goes up to it.
+    let beside = Case { other: vec![rect(5.4, -8.0, 8.0, 0.0)], ..case() };
+    assert_eq!(beside.radii(&feet), [Some(1.0), Some(1.0), Some(1.0), Some(0.7)]);
+    // What stands beside the paving bounds it as it does any fill.
+    let walled = Case { walls: vec![rect(-3.6, -0.5, -3.5, 0.0)], ..case() };
+    assert_eq!(walled.radii(&feet)[0], Some(0.5));
+    same_in_any_order(case);
+    for turn in 0..TURNS {
+        let at = |p: Vector2| PackSite::at(turn, p);
+        let mut placed = case();
+        placed.paving.iter_mut().flatten().for_each(|p| *p = at(*p));
+        placed.road = placed.road.map(|road| road.map(at));
+        placed.lot = placed.lot.map(|lot| lot.map(at));
+        assert_eq!(placed.radii(&feet.map(at)), [Some(1.0); 4], "heading {turn}");
+    }
+}
+
+#[test]
+fn a_mouth_ends_where_the_streets_edge_bends_away() {
+    // The street's edge as a chain of 0.4 m chords of a circle, the drive over its lowest point.
+    let along = |radius: f64, bulge: f64| {
+        let mut case = Case::new(vec![rect(-1.5, -8.0, 1.5, 0.6)]);
+        let point = |k: i32| {
+            let angle = 0.4 / radius * f64::from(k);
+            v((radius * angle.sin()) as f32, (bulge * radius * (1.0 - angle.cos())) as f32)
+        };
+        case.seams = Some((-20..20).map(|k| [point(k), point(k + 1)]).collect());
+        let corners = case.with(corners_of);
+        let mouths: Vec<f64> = corners.iter().filter(|c| c.seam.is_some()).map(|c| c.cut(0)).collect();
+        assert_eq!(mouths.len(), 2, "radius {radius}");
+        assert!((mouths[0] - mouths[1]).abs() < 0.02, "{mouths:?}");
+        mouths[0]
+    };
+    for bulge in [-1.0, 1.0] {
+        assert!(along(1000.0, bulge) > 0.98);
+        let tight = along(20.0, bulge);
+        assert!((0.5..0.95).contains(&tight), "{tight} m along a street 20 m round");
+        assert!(along(3.0, bulge) < 0.45, "a curb return");
+    }
+    // Slanted, the flare keeps its radius: longer on the blunt side and shorter on the other.
+    for slant in [-0.4_f32, 0.4] {
+        let mut case = Case::new(vec![vec![v(-1.5, -8.0), v(1.5, -8.0), v(1.5, 1.5 * slant), v(-1.5, -1.5 * slant)]]);
+        case.road = Some([v(-50.0, -50.0 * slant), v(50.0, 50.0 * slant), v(50.0, 60.0), v(-50.0, 60.0)]);
+        assert_eq!(case.radii(&[v(1.5, 1.5 * slant), v(-1.5, -1.5 * slant)]), [Some(1.0); 2]);
+    }
+}
+
+#[test]
+fn a_drive_that_runs_under_the_road_opens_at_its_edge() {
+    let mut case = drive_and_walk();
+    for p in case.paving.iter_mut().flatten().filter(|p| p.y == 0.0) {
+        p.y = 0.1;
+    }
+    let feet = [v(-3.0, 0.0), v(0.0, 0.0), v(3.5, 0.0), v(4.7, 0.0)];
+    assert_eq!(case.radii(&feet), [Some(1.0); 4]);
+    assert_eq!(case.rings().len(), 6, "each flare a ring of its own");
+}
+
+#[test]
+fn a_corner_at_a_wall_or_a_neighbours_paving_stays_sharp_and_opens_to_a_road() {
     let beside = quad(10.0, -5.0, 14.0, 11.0);
     let lot = || Case::new(vec![rect(0.0, 0.0, 10.0, 6.0)]);
-    let cases = [
-        Case { walls: vec![beside.to_vec()], ..lot() },
-        Case { other: vec![beside.to_vec()], ..lot() },
-        Case { road: Some(beside), ..lot() },
-    ];
-    for case in cases {
-        let radii = case.radii(&[v(0.0, 0.0), v(10.0, 0.0), v(10.0, 6.0), v(0.0, 6.0)]);
-        assert_eq!(radii, [Some(0.6), None, None, Some(0.6)]);
+    let corners = [v(0.0, 0.0), v(10.0, 0.0), v(10.0, 6.0), v(0.0, 6.0)];
+    let walled = Case { walls: vec![beside.to_vec()], ..lot() };
+    let paved = Case { other: vec![beside.to_vec()], ..lot() };
+    for case in [walled, paved] {
+        assert_eq!(case.radii(&corners), [Some(0.6), None, None, Some(0.6)]);
     }
+    // To a road it opens in a flare, as far as the seam goes.
+    let road = Case { road: Some(beside), ..lot() };
+    assert_eq!(road.radii(&corners), [Some(0.6), Some(1.0), Some(1.0), Some(0.6)]);
+    let short = Case { road: Some(quad(10.0, -0.5, 14.0, 6.4)), ..lot() };
+    assert_eq!(short.radii(&corners), [Some(0.6), Some(0.5), Some(0.4), Some(0.6)]);
 }
 
 #[test]
@@ -814,11 +950,16 @@ fn a_kerb_is_a_hard_edge_with_sharp_corners() {
         assert!(rings[0].runs(i).iter().all(|run| run[2] == 0.0 && run[3] == 0.0), "{rings:?}");
     }
     // The drive's fringe grows from the kerb's end along half a metre.
-    let side = (0..4).find(|&i| rings[1].points[i] == v(11.0, -6.0)).unwrap();
+    let side = (0..rings[1].points.len()).find(|&i| close(rings[1].points[i], v(11.0, -5.0))).unwrap();
     let runs = rings[1].runs(side);
     let end = runs.last().unwrap();
     assert!(end[3] < 0.01, "{runs:?}");
-    assert!(runs.iter().any(|r| (r[1] - 5.5).abs() < 0.01 && r[3] == PAVED_SOFT_M), "{runs:?}");
+    assert!(runs.iter().any(|r| (r[1] - 4.5).abs() < 0.01 && r[3] == PAVED_SOFT_M), "{runs:?}");
+    // The car park's own end at a road keeps its kerb, and so its corner.
+    let mut end = Case::new(vec![rect(0.0, 0.0, 10.0, 6.0)]);
+    end.kinds[0] = SiteSurfaceEdge::Kerb;
+    end.road = Some(quad(-9.0, -9.0, 19.0, 0.0));
+    assert_eq!(end.radii(&[v(0.0, 0.0), v(10.0, 0.0)]), [None; 2]);
     // A gap at a Driveway is soft, but for the kerb's two tapers.
     lot.driveways = vec![quad(14.0, 9.0, 18.0, 12.0)];
     let gap = lot.rings()[0].runs(2).to_vec();
@@ -900,7 +1041,7 @@ fn slight_and_sharp_turns_stay_as_they_are() {
     let bent = (0..ring.points.len()).filter(|&i| ring.side_length(i) > 1.58 * f64::from(ring.radii[i]).abs());
     let joints = bent.filter(|&i| ring.radii[i] != 0.0).count();
     assert!(joints > 0);
-    let chords: Vec<_> = ring.chords().collect();
+    let chords: Vec<_> = ring.chords(FRAC_PI_2).collect();
     assert_eq!(chords.len(), ring.points.len() + joints);
     let on_an_arc = |p: &Vector2| {
         (0..ring.points.len()).filter_map(|i| Some((ring.centre(i)?, ring.radii[i]))).any(|(c, r)| {
@@ -1102,6 +1243,26 @@ fn the_chosen_lots_are_as_round_as_their_pictures() {
     assert_eq!(met, 20);
 }
 
+// The bare runs that end at the road's seam without a corner there.
+fn unopened(site: &EdgeSite<'_>, standing: Standing<'_>) -> Vec<String> {
+    let wound = wound(site.surfaces);
+    let surfaces = wound.as_deref().unwrap_or(site.surfaces);
+    let Plan { runs, corners, .. } = plan(&EdgeSite { surfaces, ..*site }, standing);
+    let mut out = Vec::new();
+    for run in runs.iter().filter(|run| run.side != SEAM && run.to - run.from >= 0.3) {
+        for end in [run.from, run.to].map(|s| run.start + run.along * s) {
+            let on = |[a, b]: &[Vector2; 2]| {
+                let across = (to_f64(*b) - to_f64(*a)).normalize().perp_dot(run.along).abs() > 0.35;
+                across && segment_distance(end, [*a, *b].map(to_f64)) < 0.02
+            };
+            if site.road_seams.iter().any(on) && !corners.iter().any(|c| c.at.distance(end) < 0.02) {
+                out.push(format!("no corner where a side meets the road at {end:?}"));
+            }
+        }
+    }
+    out
+}
+
 // What became of the corners of one kind of site, and its assets' ground.
 #[derive(Default)]
 struct Census {
@@ -1130,6 +1291,7 @@ impl Census {
                 let here = |what: String| format!("{} at turn {turn}: {what}", site.name);
                 self.wrong.extend(checked.wrong.into_iter().map(here));
                 let corners = corners_of(edges, standing);
+                self.wrong.extend(unopened(edges, standing).into_iter().map(here));
                 let rounded: Vec<(DVec2, bool, f64)> = (corners.iter())
                     .filter(|c| c.bend.is_ok())
                     .map(|c| (c.at, c.outward, c.radius()))
@@ -1148,7 +1310,11 @@ impl Census {
                     self.touched += corners.iter().filter(|c| only_touched(c, edges, standing)).count();
                     for corner in corners.iter().filter(|c| c.turn > 0.02) {
                         let way = if corner.outward { "outward" } else { "inward" };
-                        let made = if corner.vertex.is_some() { "" } else { " of two surfaces" };
+                        let made = match (corner.vertex, corner.seam) {
+                            (Some(_), _) => "",
+                            (None, Some(_)) => " at a road",
+                            (None, None) => " of two surfaces",
+                        };
                         let became = match corner.bend {
                             Ok(_) if corner.radius() > 0.599 => "full or 0.6 m and more".to_owned(),
                             Ok(_) => "smaller".to_owned(),

@@ -140,6 +140,61 @@ fn a_road_edge_moves_onto_the_corners_and_undo_moves_it_back() {
     assert_eq!(bake(&core, tile).inputs.sites, narrow_words);
 }
 
+// [`soft_lot`] paved from 6 m left of its middle to 5 m right: clear of its side lines.
+fn open_lot(core: &mut SimCore) -> String {
+    let id = soft_lot(core);
+    let mut manifest = core.allocator.registry.get(&id).unwrap().manifest.clone();
+    for vertex in &mut manifest.site_surfaces[0].vertices {
+        vertex[0] = vertex[0].clamp(-6.0, 9.5);
+    }
+    (core.allocator.registry).register("parking", manifest, String::new());
+    id
+}
+
+#[test]
+fn a_mouths_flares_follow_the_road_and_the_lot_beside_it() {
+    use crate::nodes::sim::core::tests::flares_fixtures::flares_of;
+    let mut core = street(4.0);
+    let id = open_lot(&mut core);
+    let lot = place(&mut core, &id, -10.0);
+    let reach = |core: &SimCore| {
+        let mut reach: Vec<f32> =
+            flares_of(core, lot).iter().map(|f| f.on_seam.distance_to(f.corner)).collect();
+        reach.sort_by(f32::total_cmp);
+        reach
+    };
+    // One goes up to the lot's side line.
+    let expected = |found: Vec<f32>| {
+        assert!(found.len() == 2 && (found[0] - 0.5).abs() < 0.01 && (found[1] - 1.0).abs() < 0.01, "{found:?}");
+    };
+    // What a change resolved is what a load resolves.
+    let settled = |core: &mut SimCore, what: &str| {
+        let resolved: Vec<_> = core.allocator.building_sites.iter().map(|s| s.outline.clone()).collect();
+        core.resolve_all_site_outlines();
+        let loaded: Vec<_> = core.allocator.building_sites.iter().map(|s| s.outline.clone()).collect();
+        assert!(resolved == loaded, "{what}");
+    };
+    expected(reach(&core));
+    settled(&mut core, "placed");
+    let wide = rings(&core, lot);
+    let beside = place(&mut core, &id, 10.0);
+    expected(reach(&core));
+    settled(&mut core, "a neighbour");
+    assert!(core.bulldoze_building(beside));
+    settled(&mut core, "the neighbour gone");
+    assert_eq!(rings(&core, lot), wide);
+    // The road's edge moves off the paving, and back.
+    road_width(&mut core, 1.5);
+    assert!(reach(&core).is_empty(), "no flare without a road");
+    settled(&mut core, "a narrower road");
+    let narrow = rings(&core, lot);
+    road_width(&mut core, 4.0);
+    assert_eq!(rings(&core, lot), wide);
+    settled(&mut core, "the road as before");
+    assert!(core.undo_action_internal());
+    assert_eq!(rings(&core, lot), narrow);
+}
+
 #[test]
 fn kerbed_paving_stays_sharp_and_exports_its_ring() {
     let mut core = street(2.0);
@@ -208,7 +263,7 @@ fn the_drawn_cut_keeps_authored_paving_for_point_readers() {
     let original = &site.surfaces[0].vertices_world;
     let centre = original.iter().copied().sum::<Vector2>() / original.len() as f32;
     let rounded = rings(&core, index);
-    let chords: Vec<Vector2> = rounded[0].chords().collect();
+    let chords: Vec<Vector2> = rounded[0].chords(std::f64::consts::FRAC_PI_2).collect();
     let cut = original
         .iter()
         .find_map(|&corner| {

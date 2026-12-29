@@ -10,8 +10,10 @@
 //! [`bare_runs`]) end at one point on lines that turn by 20 to 150 degrees. A corner of one
 //! polygon is replaced by its arc; an inward corner two surfaces make (a drive against a car
 //! park) is filled with the earlier surface's paving, by the ring that has the corner itself where
-//! one of the two does, and else by a ring of its own. A corner at a wall, a road or
-//! other paving has no such pair and stays sharp. So does one within 0.8 m of where the entrance
+//! one of the two does, and else by a ring of its own. Where a bare run ends at a road, a drive's or
+//! a walk's mouth, it makes an inward corner with the road's outer seam ([`add_mouths`]), whose free
+//! part is its other run: the fill is the flare the drive meets the street with. A corner at a wall
+//! or other paving has no such pair and stays sharp. So does one within 0.8 m of where the entrance
 //! walk leaves the paving, and one where a run keeps its raised kerb.
 //!
 //! **Which radius**: 0.6 m outward, 1.0 m inward, less where the arc's tangent points would lie
@@ -30,14 +32,15 @@
 //!
 //! For the site's S sides, the N paving sides, W wall sides and R road seam segments within reach
 //! and P things standing on it: the sweep of the sides and of their kerbs is the planner's bound
-//! ([`super::edging`]); pairing E bare run ends costs O(E^2), bounding C corners O(C x (W + N +
-//! P)), the widths O(E x (W + K)) for K kerb stretches and, a run, the square of the few walls
-//! and kerbs within half a metre of it.
+//! ([`super::edging`]); pairing E bare run ends costs O(E^2), the mouths O(E x (R + N)) for each
+//! seam segment within a flare's reach, bounding C corners O(C x (W + N + P)), the widths O(E x (W +
+//! K)) for K kerb stretches and, a run, the square of the few walls and kerbs within half a metre of
+//! it.
 
 use super::BuildingSiteSurfaceClient;
 use super::edging::{
-    CORNER_EPS_M, ENTRANCE_GAP_HALF_M, EdgeSite, MIN_STRETCH_M, TAPER_M, bare_runs, crossing,
-    plan_edges,
+    CORNER_EPS_M, ENTRANCE_GAP_HALF_M, EdgeSite, MIN_STRETCH_M, PROBE_M, TAPER_M, bare_runs,
+    crossing, plan_edges,
 };
 use super::geometry::local_cross;
 use crate::assets::{SiteSurfaceEdge, SiteSurfaceMaterial};
@@ -67,9 +70,21 @@ const MEET_M: f64 = 1.0e-3;
 // The grass fringe's full width on paving and on a gravel yard, metres.
 const PAVED_SOFT_M: f64 = 0.20;
 const GRAVEL_SOFT_M: f64 = 0.30;
-/// How far from a wall the grass fringe has its full width, metres: as far as the outline reads a
-/// site's neighbours.
-pub const WALL_SOFT_M: f32 = 0.35;
+// How far from a wall the grass fringe has its full width, metres.
+const WALL_SOFT_M: f32 = 0.35;
+/// How far a mouth's flare reaches along the road's outer seam at most, metres: a full one where
+/// the paving meets the road at 67 degrees or more. As far as the outline reads the roads and the
+/// neighbours beyond a site's bounds.
+pub const FLARE_REACH_M: f32 = 1.5;
+// How far a flare's foot goes under the road, metres.
+const FOOT_M: f64 = 0.02;
+// The [`Run::side`] of a road's seam.
+const SEAM: usize = usize::MAX;
+// Two seam segments whose ends lie this near are one chain.
+const JOIN_M: f64 = 0.01;
+// How far the probed end of a bare run may lie from where its side crosses the seam, metres, at
+// the flattest corner that is rounded, and with it the paving a probe finds along the seam.
+const SKEW_M: f64 = PROBE_M as f64 * 2.75;
 // How far from a wall it starts.
 const WALL_HARD_M: f64 = 0.10;
 // A kerb stretch lies this near its side's own line at most (the planner rounds a line's offset
@@ -166,16 +181,15 @@ impl OutlineRing {
         Some((a + chord * 0.5 + chord.normalize_or_zero().perp() * rise).to_array())
     }
 
-    /// The ring as a polygon, each arc cut into chords of at most 90 degrees whose ends lie on
-    /// it; without an arc the ring's own points. O(points).
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn chords(&self) -> impl Iterator<Item = Vector2> + '_ {
+    /// The ring as a polygon, each arc cut into chords of at most `most` radians whose ends lie on
+    /// it; without an arc the ring's own points. O(points + chords).
+    pub fn chords(&self, most: f64) -> impl Iterator<Item = Vector2> + '_ {
         (0..self.points.len()).flat_map(move |i| {
             let start = self.points[i];
             let arc = self.centre(i).map(|centre| {
                 let centre = DVec2::from_array(centre);
                 let turn = self.side_length(i) / f64::from(self.radii[i]);
-                let pieces = (turn.abs() / std::f64::consts::FRAC_PI_2 - 0.01).ceil().max(1.0);
+                let pieces = (turn.abs() / most - 0.01).ceil().max(1.0);
                 (centre, to_f64(start) - centre, turn / pieces, pieces as usize)
             });
             std::iter::once(start).chain(arc.into_iter().flat_map(|(centre, spoke, step, n)| {
@@ -250,10 +264,12 @@ fn to_f32(p: DVec2) -> Vector2 {
     Vector2::new(p.x as f32, p.y as f32)
 }
 
-// One bare run: a stretch of a polygon's side, in metres along it.
+// One bare run: a stretch of a polygon's side, in metres along it, or the free part of a road's
+// seam beside a mouth of the polygon.
 #[derive(Clone, Copy)]
 struct Run {
     surface: usize,
+    // [`SEAM`] for a road's
     side: usize,
     // the side's start and unit direction
     start: DVec2,
@@ -302,6 +318,8 @@ struct Corner {
     // radians
     turn: f64,
     bend: Result<Bend, Sharp>,
+    // of a mouth, which of its runs is the road's seam
+    seam: Option<usize>,
     // of an inward corner whose arc leans on the outward one at the far end of one of its runs:
     // which run, and that corner's `vertex`
     leans: Option<(usize, (usize, usize))>,
@@ -391,7 +409,8 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
             let own_fills = [filled(1, i), filled(0, next)];
             // Where the fill's leg at either end runs on straight into this side, the two are one.
             let along = (q - p).normalize_or_zero();
-            let longer = [filled(0, i), filled(1, next)].map(|fill| fill.filter(|c| c.leg_runs_on(along)));
+            let longer = [filled(0, i), filled(1, next)]
+                .map(|fill| fill.filter(|c| c.leg_runs_on(along)));
             let taken = |k: usize, end: DVec2| match (leans[k], ends[k].or(own_fills[k]), longer[k]) {
                 (Some(fill), ..) => end.distance(fill.at),
                 (None, Some(corner), _) => corner.cut(1 - k),
@@ -399,19 +418,21 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
                 (None, None, None) => 0.0,
             };
             let (first, last) = (taken(0, p), p.distance(q) - taken(1, q));
-            if own_fills[0].is_some_and(|fill| !fill.leg_runs_on(side_along(polygon, (i + n - 1) % n))) {
-                ring.push_side(polygon[i], 0.0, &[]);
+            if let Some(fill) = own_fills[0]
+                && !fill.leg_runs_on(side_along(polygon, (i + n - 1) % n))
+            {
+                fill.push_leg(&mut ring, 0, polygon[i], &fringe, full(surface));
             }
             if let Some(corner) = ends[0].or(own_fills[0]) {
                 corner.push_arc(&mut ring, &fringe, full(surface));
             }
             if let Some(fill) = leans[0] {
                 fill.push_arc(&mut ring, &fringe, full(surface));
-                ring.push_side(fill.end(1), 0.0, &[]);
+                fill.push_leg(&mut ring, 1, to_f32(fill.at), &fringe, full(surface));
             }
             // Arcs that take the whole side leave nothing straight of it.
             let whole = (0..2).all(|k| ends[k].or(own_fills[k]).is_none());
-            let straight = whole || (last - first).abs() > MEET_M;
+            let straight = whole || last - first > MEET_M;
             widths.clear();
             while let Some(run) = runs.get(next_run).filter(|r| (r.surface, r.side) == (surface, i))
             {
@@ -434,13 +455,13 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
                 ring.push_side(start, 0.0, &widths);
             }
             if let Some(fill) = leans[1] {
-                ring.push_side(to_f32(fill.at), 0.0, &[]);
+                fill.push_leg(&mut ring, 0, to_f32(fill.at), &fringe, full(surface));
                 fill.push_arc(&mut ring, &fringe, full(surface));
             }
             if let Some(fill) = own_fills[1] {
                 fill.push_arc(&mut ring, &fringe, full(surface));
                 if !fill.leg_runs_on(side_along(polygon, next)) {
-                    ring.push_side(fill.end(1), 0.0, &[]);
+                    fill.push_leg(&mut ring, 1, polygon[next], &fringe, full(surface));
                 }
             }
         }
@@ -451,8 +472,8 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
         let surface = surface[0].min(surface[1]);
         let mut ring = OutlineRing::new(surface);
         corner.push_arc(&mut ring, &fringe, full(surface));
-        ring.push_side(corner.end(1), 0.0, &[]);
-        ring.push_side(to_f32(corner.at), 0.0, &[]);
+        corner.push_leg(&mut ring, 1, to_f32(corner.at), &fringe, full(surface));
+        corner.push_leg(&mut ring, 0, to_f32(corner.at), &fringe, full(surface));
         rings.push(ring);
     }
     rings.iter_mut().for_each(OutlineRing::seal);
@@ -568,6 +589,7 @@ fn plan(site: &EdgeSite<'_>, standing: Standing<'_>) -> Plan {
         }));
     }
     let mut corners = pair_ends(site, &mut runs, &ends);
+    add_mouths(site, standing.lot, &mut runs, &ends, &mut corners);
     for corner in &mut corners {
         corner.bend = wanted_tangent(corner, &runs, &doors, site, standing)
             .map(|tangent| corner.plain_bend(tangent));
@@ -627,6 +649,7 @@ fn pair_ends(site: &EdgeSite<'_>, runs: &mut [Run], ends: &[RunEnd]) -> Vec<Corn
             runs: [a.run, b.run],
             vertex: vertex.map(|v| (surfaces[0], v)),
             drawn_at,
+            seam: None,
             outward: turn > 0.0,
             turn: turn.abs(),
             bend: Err(Sharp::Turn),
@@ -634,6 +657,236 @@ fn pair_ends(site: &EdgeSite<'_>, runs: &mut [Run], ends: &[RunEnd]) -> Vec<Corn
         });
     }
     corners
+}
+
+// Where a bare run ends at a road's outer seam.
+struct Mouth {
+    // its place among the ends
+    end: usize,
+    // where the run's line crosses the seam's
+    at: DVec2,
+    // the seam's unit direction away from the paving
+    along: DVec2,
+    // how much of the seam is free that way, metres
+    free: f64,
+}
+
+// Appends the corners between a bare run and the road's outer seam it ends at, and the seam's free
+// part as their other run: up to the next paving on it, to where the seam leaves the crossed
+// segment's line by `CORNER_EPS_M`, to a side line of the lot, or [`FLARE_REACH_M`]. Two mouths that
+// face each other over one straight stretch share it as a run ([`Shares`]); over a bent one each has
+// half. O(ends x (seam segments + paving sides)) for each segment within the reach.
+fn add_mouths(
+    site: &EdgeSite<'_>,
+    lot: Option<[Vector2; 4]>,
+    runs: &mut Vec<Run>,
+    ends: &[RunEnd],
+    corners: &mut Vec<Corner>,
+) {
+    let alone = |i: usize| {
+        let near = |j: usize| ends[j].point.distance(ends[i].point) <= f64::from(CORNER_EPS_M);
+        (0..ends.len()).all(|j| j == i || !near(j))
+    };
+    let mut mouths: Vec<Mouth> = (0..ends.len())
+        .filter(|&i| alone(i))
+        .filter_map(|i| mouth(site, lot, &runs[ends[i].run], ends[i], i))
+        .collect();
+    let arrives = |mouth: &Mouth| ends[mouth.end].arrives;
+    // The mouth each faces over one straight stretch, and how long that is.
+    let facing: Vec<Option<(usize, f64)>> = (mouths.iter())
+        .map(|a| {
+            let over = |b: &Mouth| {
+                let way = b.at - a.at;
+                let length = way.dot(a.along);
+                (arrives(a) != arrives(b)
+                    && a.along.dot(b.along) < -0.99
+                    && a.along.perp_dot(way).abs() <= f64::from(CORNER_EPS_M)
+                    && length > 0.0
+                    && length < a.free.min(b.free) + SKEW_M)
+                    .then_some(length)
+            };
+            let faced = mouths.iter().enumerate().filter_map(|(j, b)| Some((j, over(b)?)));
+            faced.min_by(|x, y| x.1.total_cmp(&y.1))
+        })
+        .collect();
+    let shared = |i: usize| facing[i].filter(|&(j, _)| facing[j].is_some_and(|(k, _)| k == i));
+    for i in 0..mouths.len() {
+        for j in i + 1..mouths.len() {
+            let apart = mouths[i].at.distance(mouths[j].at);
+            if arrives(&mouths[i]) != arrives(&mouths[j])
+                && mouths[i].along.dot(mouths[j].at - mouths[i].at) > 0.0
+                && shared(i).is_none_or(|(k, _)| k != j)
+                && mouths[i].free + mouths[j].free > apart
+            {
+                mouths[i].free = mouths[i].free.min(apart * 0.5);
+                mouths[j].free = mouths[j].free.min(apart * 0.5);
+            }
+        }
+    }
+    let mut seam_runs: Vec<Option<usize>> = vec![None; mouths.len()];
+    for (i, mouth) in mouths.iter().enumerate() {
+        let &RunEnd { run, arrives, vertex, point } = &ends[mouth.end];
+        let Run { surface, start, along, .. } = runs[run];
+        let station = (mouth.at - start).dot(along);
+        if arrives {
+            runs[run].to = station;
+        } else {
+            runs[run].from = station;
+        }
+        let other = shared(i);
+        let seam = other.and_then(|(j, _)| seam_runs[j]).unwrap_or_else(|| {
+            // It runs as the outline does: on from an arriving side, up to a leaving one.
+            let length = other.map_or(mouth.free, |(_, length)| length);
+            let along = if arrives { mouth.along } else { -mouth.along };
+            let start = if arrives { mouth.at } else { mouth.at - along * length };
+            runs.push(Run { surface, side: SEAM, start, along, from: 0.0, to: length });
+            runs.len() - 1
+        });
+        seam_runs[i] = Some(seam);
+        let (before, after) = if arrives { (along, mouth.along) } else { (-mouth.along, along) };
+        corners.push(Corner {
+            at: mouth.at,
+            before,
+            after,
+            runs: if arrives { [run, seam] } else { [seam, run] },
+            vertex: None,
+            drawn_at: vertex
+                .filter(|_| mouth.at.distance(point) < MEET_M)
+                .map(|v| (usize::from(!arrives), (surface, v))),
+            seam: Some(usize::from(arrives)),
+            outward: false,
+            turn: before.angle_to(after).abs(),
+            bend: Err(Sharp::Turn),
+            leans: None,
+        });
+    }
+}
+
+// The mouth at `end`, number `index`, of `run`; none where no seam passes there or one runs nearly
+// along the side. O(seam segments + paving sides) for each segment within the reach.
+fn mouth(
+    site: &EdgeSite<'_>,
+    lot: Option<[Vector2; 4]>,
+    run: &Run,
+    end: RunEnd,
+    index: usize,
+) -> Option<Mouth> {
+    let eps = f64::from(CORNER_EPS_M);
+    // The bare ground lies right of the run.
+    let bare = -run.along.perp();
+    let station = (end.point - run.start).dot(run.along);
+    // The crossed segment, its direction away from the paving: the one it lies on or starts.
+    let mut crossed: Option<(f64, [DVec2; 2], DVec2, DVec2)> = None;
+    for seam in site.road_seams {
+        let [mut a, mut b] = seam.map(to_f64);
+        if (b - a).dot(bare) < 0.0 {
+            std::mem::swap(&mut a, &mut b);
+        }
+        let along = (b - a).normalize_or_zero();
+        let sine = run.along.perp_dot(along);
+        if sine.abs() < LEAST_TURN_DEG.to_radians().sin() {
+            continue;
+        }
+        let at = run.start + run.along * ((a - run.start).perp_dot(along) / sine);
+        // The probe that found the end runs beside the side: a slanted seam cuts it elsewhere.
+        let off = ((at - run.start).dot(run.along) - station).abs();
+        let slant = f64::from(PROBE_M) * (run.along.dot(along) / sine).abs();
+        let on = (at - a).dot(along);
+        if off <= eps + slant
+            && (-eps..a.distance(b) - eps).contains(&on)
+            && crossed.is_none_or(|(least, ..)| off < least)
+        {
+            crossed = Some((off, [a, b], along, at));
+        }
+    }
+    let (_, [_, last], along, at) = crossed?;
+    let mut free = f64::from(FLARE_REACH_M);
+    if let Some(lot) = lot {
+        free = free.min(lot_room(&lot, at, along));
+    }
+    free = free.min(seam_room(site.road_seams, at, along, last, free));
+    let back = if end.arrives { -run.along } else { run.along };
+    Some(Mouth { end: index, at, along, free: paving_room(site, at, along, back, free) })
+}
+
+// How far from `at` along the unit `along` the chain of `seams` through `last`, a point of it on
+// that way, stays within `CORNER_EPS_M` of the line, or `most`. O(seams) a segment on the way.
+fn seam_room(seams: &[[Vector2; 2]], at: DVec2, along: DVec2, last: DVec2, most: f64) -> f64 {
+    let eps = f64::from(CORNER_EPS_M);
+    let ahead = |p: DVec2| ((p - at).dot(along), along.perp_dot(p - at));
+    let mut here = last;
+    loop {
+        let (far, off) = ahead(here);
+        if far >= most {
+            return most;
+        }
+        // On along the chain; a segment two pieces share comes twice.
+        let next = (seams.iter())
+            .flat_map(|&[a, b]| [[a, b], [b, a]])
+            .map(|ends| ends.map(to_f64))
+            .find(|[a, b]| a.distance(here) <= JOIN_M && ahead(*b).0 > far + JOIN_M);
+        let Some([_, next]) = next else { return far };
+        let (next_far, next_off) = ahead(next);
+        if next_off.abs() > eps {
+            let bound = eps.copysign(next_off);
+            return most.min(far + (next_far - far) * ((bound - off) / (next_off - off)).max(0.0));
+        }
+        here = next;
+    }
+}
+
+// How far from `at` along the unit `along` of a road's seam the lot goes: to the side lines, the
+// two more across the seam than along it, carried on to the road. The front line, which a mouth
+// lies on or beyond, is no bound. O(1).
+fn lot_room(lot: &[Vector2; 4], at: DVec2, along: DVec2) -> f64 {
+    let corners = lot.map(to_f64);
+    let centre = corners.iter().sum::<DVec2>() * 0.25;
+    let mut room = f64::INFINITY;
+    for i in 0..4 {
+        let (a, b) = (corners[i], corners[(i + 1) % 4]);
+        let side = (b - a).normalize_or_zero();
+        if side.dot(along).abs() > std::f64::consts::FRAC_1_SQRT_2 {
+            continue;
+        }
+        let inward = side.perp() * side.perp_dot(centre - a).signum();
+        let (inside, rate) = (inward.dot(at - a), inward.dot(along));
+        if rate < 0.0 {
+            room = room.min(inside.max(0.0) / -rate);
+        } else if inside < -f64::from(CORNER_EPS_M) {
+            room = 0.0;
+        }
+    }
+    room
+}
+
+// How far from `at` along the unit `along` of a road's seam no paving reaches the road beside it,
+// probed as [`bare_runs`] does, or `most`; the mouth's own side runs from `at` along the unit
+// `back`. O(paving sides).
+fn paving_room(site: &EdgeSite<'_>, at: DVec2, along: DVec2, back: DVec2, most: f64) -> f64 {
+    let off = along.perp() * along.perp_dot(back).signum();
+    let probe = f64::from(PROBE_M);
+    // Its own side crosses the probe's line here, and the ground beyond is bare.
+    let own = back.dot(along) / back.dot(off) * probe;
+    let first = own.max(0.0) + f64::from(CORNER_EPS_M);
+    let line = at + off * probe;
+    let mut room = most;
+    let own_site = site.surfaces.iter().map(|s| &s.vertices_world[..]);
+    for polygon in own_site.chain(site.other_paving.iter().copied()) {
+        if holds(polygon, line + along * first) {
+            return 0.0;
+        }
+        for i in 0..polygon.len() {
+            let ends = [polygon[i], polygon[(i + 1) % polygon.len()]].map(|p| to_f64(p) - line);
+            let [u, v] = ends.map(|p| along.perp_dot(p));
+            if (u > 0.0) != (v > 0.0) {
+                let t = (ends[0] + (ends[1] - ends[0]) * (u / (u - v))).dot(along);
+                if t > first {
+                    room = room.min(t);
+                }
+            }
+        }
+    }
+    room
 }
 
 // The tangent points' distance `corner` wants, whatever its runs leave it, or why it stays sharp.
@@ -697,7 +950,8 @@ fn allowed_tangent(
         for paving in site.other_paving {
             keep_off(paving, Flush::Touches);
         }
-        if let Some(lot) = standing.lot {
+        // A mouth's seam run ends at the lot's line already.
+        if let Some(lot) = standing.lot.filter(|_| corner.seam.is_none()) {
             let line = (0..4)
                 .map(|i| segment_distance(corner.at, [lot[i], lot[(i + 1) % 4]].map(to_f64)));
             tangent = line.fold(tangent, f64::min);
@@ -951,7 +1205,7 @@ impl Corner {
     // lies on the other's side, runs on in the line of that ring's next side `along`, or the one
     // before it: it leaves the line by under a millimetre. O(1).
     fn leg_runs_on(&self, along: DVec2) -> bool {
-        let Some((own, _)) = self.drawn_at else { return false };
+        let Some((own, _)) = self.drawn_at.filter(|_| self.seam.is_none()) else { return false };
         // From the arc to the corner, or from the corner to the arc.
         let leg = [-self.after, -self.before][own] * self.cut(1 - own);
         leg.dot(along) > 0.0 && leg.perp_dot(along).abs() < MEET_M
@@ -969,6 +1223,41 @@ impl Corner {
         let [a, b] = [0, 1].map(|k| fringe.share(to_f64(self.end(k))) * full);
         let signed = if self.outward { bend.radius } else { -bend.radius };
         ring.push_side(self.end(0), signed as f32, &[[0.0, bend.radius * bend.sweep, a, b]]);
+    }
+
+    // Appends the sides between the arc's end `k` and the corner, `corner` as the ring has it, in
+    // the outline's order: from the corner on before the arc, from the arc on after it. Along a
+    // road's seam the flare's foot goes `FOOT_M` under the road before it: past the foot, where the
+    // seam bends away or the ground is read on, the paving then ends at an edge across the seam. The
+    // arc alone, tangent to the seam, would leave that ground on its paving's side. The edge leans
+    // back by a twentieth: square to the seam it would tie with the arc along the seam's own line,
+    // where rounding picks one of the two.
+    fn push_leg(
+        &self,
+        ring: &mut OutlineRing,
+        k: usize,
+        corner: Vector2,
+        fringe: &Fringe<'_>,
+        full: f64,
+    ) {
+        let foot = self.end(k);
+        if k == 0 {
+            ring.push_side(corner, 0.0, &[]);
+        }
+        if self.seam == Some(k) {
+            // The road lies left of the outline's way along the seam.
+            let along = [self.before, self.after][k];
+            let on = [-along, along][k];
+            let down = (along.perp() - on * 0.05) * FOOT_M;
+            let under = to_f32(to_f64(foot) + down);
+            let width = fringe.share(to_f64(foot)) * full;
+            ring.push_side([under, foot][k], 0.0, &[[0.0, down.length(), width, width]]);
+            if k == 1 {
+                ring.push_side(under, 0.0, &[]);
+            }
+        } else if k == 1 {
+            ring.push_side(foot, 0.0, &[]);
+        }
     }
 
     // The distance from the corner to the part of `polygon` in its wedge: between the two runs,

@@ -1216,8 +1216,9 @@ vertices = [...]
 
 - Rounded corners and soft edges (`RENDER-108`, `site/outline.rs`): the resolved outline, for drawing
   alone. A corner is rounded where two runs that rules 1 to 3 leave bare end within 2 cm of each other
-  and turn by 20° to 150°. At a wall, a road or other paving it stays sharp, and so it does where a
-  run keeps its raised kerb and within 0.8 m of where the entrance walk leaves the paving.
+  and turn by 20° to 150°, and where one ends at a road (the mouth of a drive or a walk). At a wall or
+  other paving it stays sharp, and so it does where a run keeps its raised kerb and within 0.8 m of
+  where the entrance walk leaves the paving.
   - An outward corner takes a radius of 0.6 m, an inward one 1 m. An inward corner two surfaces make
     (a drive against a car park) is filled with the earlier surface's material. Where the corner is
     one of that surface's polygon, or of the other's when the two have one material and edge kind,
@@ -1236,9 +1237,19 @@ vertices = [...]
     A leaning fill has no ring of its own: the surface whose side the jog is draws it, in its material.
   - An outward arc keeps every parking place, loading bay, Driveway, low part, wall and the
     entrance walk's 0.6 m on the paving; an inward one stays short of walls, other paving and the lot
-    line. Paving that only touches a fill's corner or lies flush along one of its legs, as a pad in
+    line. At a mouth the lot's two side lines bound it, carried on to the road, and its front line
+    does not. Paving that only touches a fill's corner or lies flush along one of its legs, as a pad in
     a drive's line does, bounds nothing: it must reach 5 mm into the fill's ground. A corner left
     with less than 0.15 m stays sharp.
+  - A mouth is an inward corner between the paving's side and the road's outer seam, on a sidewalk, a
+    road without one and a gravel road alike: a drive and a walk widen to the street by a flare of 1 m
+    either side. Its run along the seam ends at the next paving on it, where the seam leaves the
+    crossed segment's line by 2 cm, at the lot's side lines, and 1.5 m on; two mouths facing each
+    other share it by need. A hedge or a fence does not move for a flare: both stand 0.6 m clear of
+    the paving already. A flare is drawn paving on the ground as it is graded, and grades nothing.
+    Its foot goes 2 cm under the road, so that the ground past it is not read as paving.
+    The strips that keep the road's grass off a mouth (`edging/mouths.rs`) read the drawn rings, so
+    they are as wide as the flares.
   - The arcs are true ones: a ring's side is straight or an arc of a signed radius, tangent to its
     neighbours. The graded ground takes them as chords of at most 90° (one cut at a right
     angle) until its shader draws arcs.
