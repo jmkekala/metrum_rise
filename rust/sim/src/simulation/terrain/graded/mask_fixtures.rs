@@ -237,7 +237,7 @@ impl Slot {
         let list = seam_list(channel);
         let at = self.header()[3] as i32 + list - 1;
         let counts = if list > 0 { self.list_value(at, 0) } else { 0 };
-        (at, [counts & 255, counts >> 8])
+        (at, [counts & 4095, counts >> 12])
     }
 }
 

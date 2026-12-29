@@ -285,7 +285,7 @@ pub struct TilePayload {
     /// The exact mask's extra candidates per lattice square (T48 (a)): rows of [`Self::seams`]
     /// that no corner of the square names and that may be nearest at one of its points, then the
     /// numbers in [`Self::edges`] of the pieces its corners do not name and that may be needed in
-    /// it. Lists back to back as row texels, each from a texel of its own: `(seams + 256 x pieces,
+    /// it. Lists back to back as row texels, each from a texel of its own: `(seams + 4096 x pieces,
     /// row, row, row)`, then four values a texel, zero padded.
     pub extras: Vec<[f32; 4]>,
     /// Per square with extra candidates, in lattice point order: the index of its lower corner

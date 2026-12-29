@@ -693,10 +693,10 @@ fn hash_ground(
     words(&mut payload.seam_heights.iter().flatten().copied());
     let faces = payload.walls.iter().chain(&payload.pad_walls);
     words(&mut faces.flat_map(|f| [f.a, f.b, f.bottom, f.top]).flatten());
-    // Of a square's list the seams (its first value counts `seams + 256 x pieces`).
+    // Of a square's list the seams (its first value counts `seams + 4096 x pieces`).
     for &(point, first) in &payload.square_extras {
         let value = |k: usize| payload.extras[first as usize + k / 4][k % 4] as usize;
-        let seams = value(0) % 256;
+        let seams = value(0) % 4096;
         if seams > 0 {
             (point, (1..=seams).map(value).collect::<Vec<_>>()).hash(out);
         }
@@ -813,8 +813,8 @@ fn graded_slot_rows_census() {
                     extras_sum += out[0].extras.len();
                     for &(_, first) in &out[0].square_extras {
                         let count = out[0].extras[first as usize][0] as usize;
-                        list_max = list_max.max(count % 256);
-                        pieces_max = pieces_max.max(count / 256);
+                        list_max = list_max.max(count % 4096);
+                        pieces_max = pieces_max.max(count / 4096);
                     }
                     faces.insert(tile, out[0].walls.len());
                     if out[0].behind {

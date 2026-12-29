@@ -123,7 +123,7 @@ int cell_seam_row(float channel) {
 	return int(channel) - (cell_seam_list(channel) << 11);
 }
 
-// Value `k` of the list whose first row texel is `at`, four a texel: for 0 its counts, `seams + 256 x
+// Value `k` of the list whose first row texel is `at`, four a texel: for 0 its counts, `seams + 4096 x
 // pieces` (paving_lists.rs), then its seams' rows and its pieces' numbers.
 int cell_list_value(int at, int k, ivec4 header) {
 	vec4 values = cell_row(at + k / 4, header);
@@ -525,8 +525,8 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 	ivec4 header = cell_header(frame.slot);
 	int list_at = header.w + list - 1;
 	int counts = list > 0 ? cell_list_value(list_at, 0, header) : 0;
-	int seams = counts & 255;
-	int listed = counts >> 8;
+	int seams = counts & 4095;
+	int listed = counts >> 12;
 	if (beside_seam) {
 		CellSeamHit best = CellSeamHit(1e30, 0.0, 1e30, 1 << 30, 0.0);
 		for (int c = 0; c < 4; c++) {

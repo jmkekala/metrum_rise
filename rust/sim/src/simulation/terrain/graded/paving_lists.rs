@@ -31,8 +31,9 @@ use super::tile::Level;
 
 /// How far into the paving the worn band reaches from a soft edge, metres (`yard_edge.gdshaderinc`).
 pub(super) const WORN_M: f64 = 1.0;
-/// What a list's first value counts a piece as, beside one for a seam.
-pub(super) const PIECE_COUNT: u32 = 256;
+/// What a list's first value counts a piece as, beside one for a seam: more than the seams a slot
+/// holds at any level, as one square of `GL3` lists several hundred.
+pub(super) const PIECE_COUNT: u32 = 4096;
 // Two pieces this near each other's distance may both be asked for: the shader's `CELL_TIE_M`
 // and the rounding of the tile's `f32` frame.
 const SLACK_M: f64 = 2.0e-3;
@@ -299,7 +300,7 @@ impl PieceScratch {
 
     /// Joins the lists to the seams' in `texels` and `squares` (`extras.rs` `pack`): a square's
     /// list holds its seams' rows, then its pieces' numbers (`row_of`, after the compaction), and
-    /// its first value counts `seams + 256 x pieces`. The seams' own lists stay where they are; a
+    /// its first value counts `seams + 4096 x pieces`. The seams' own lists stay where they are; a
     /// joined one follows them, once for all squares that share both. `O(squares log squares +
     /// listed)`.
     pub(super) fn pack(
@@ -380,4 +381,20 @@ fn quarters(area: [f64; 4]) -> impl Iterator<Item = (f64, f64, f64)> {
 /// How many seams a list counts whose first value is `head`.
 pub(super) fn seams_listed(head: f32) -> usize {
     (head as u32 % PIECE_COUNT) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_counts_all_a_slot_holds() {
+        for level in [Level::Gl0, Level::Gl1, Level::Gl2, Level::Gl3 { step: 2 }] {
+            let (seams, pieces) = (level.seam_capacity() as u32, level.edge_capacity() as u32);
+            assert!(seams < PIECE_COUNT, "{level:?}: {seams} seams");
+            let head = seams + PIECE_COUNT * pieces;
+            assert_eq!(head as f32 as u32, head, "{level:?}: exact as f32");
+            assert_eq!(seams_listed(head as f32) as u32, seams, "{level:?}");
+        }
+    }
 }
