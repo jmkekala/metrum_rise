@@ -6,6 +6,9 @@ The old monolithic ledger and numbered backlog are archived in [`archive/project
 
 ## Snapshot
 
+The View menu shows [smoke](economy.md#smoke) and [noise](economy.md#noise) over the map with a
+legend (`CIV-02`, built 2026-12-29, not yet landed).
+
 [Roadside ditches (ROAD-155)](roads.md#roadside-ditches-road-155) now shape the ground beside gravel and paved shoulders, with rain-darkened bottoms and pipe mouths at through junctions.
 
 Rain collects around some [street drains](roads.md#finnish-road-surface-and-markings-road-56).

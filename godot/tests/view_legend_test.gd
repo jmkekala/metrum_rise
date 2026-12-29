@@ -35,7 +35,9 @@ func _run() -> void:
 		var bar: TextureRect = legend.find_children("*", "TextureRect", true, false)[0]
 		var image := bar.texture.get_image()
 		var colours: PackedByteArray = simulation.get_environment_legend(view[0])["colours"]
-		_expect(image.get_data() == colours.slice(int(view[2] * 2.0) * 4), "The bar holds the drawing's colours from its first level")
+		var drawn := Image.create_from_data(image.get_width(), 1, false, Image.FORMAT_RGBA8, colours.slice(int(view[2] * 2.0) * 4))
+		drawn.convert(Image.FORMAT_RGB8)
+		_expect(image.get_data() == drawn.get_data(), "The bar holds the drawing's colours, opaque, from its first level")
 		var share: float = (view[3] - view[2]) / (100.0 - view[2])
 		_expect(absf(labels[2].global_position.x - bar.global_position.x - share * bar.size.x) <= 2.0,
 			"%s begins under its colours: %s of %s" % [view[1][2], labels[2].global_position.x - bar.global_position.x, bar.size.x])

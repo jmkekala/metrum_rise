@@ -26,16 +26,17 @@ struct EnvironmentView {
     stops: &'static [(f32, [u8; 4])],
 }
 
-// Both views fall in lightness from first to last, with the largest drop at the limit, so that
-// they read without telling red from green.
+// Both views fall in lightness from first to last, so that they read without telling red from
+// green. Smoke bothers evenly more up to 60 and no more past it, so it has no step: the full red is
+// reached there. Noise bothers from 50 on, a step.
 const SMOKE: EnvironmentView = EnvironmentView {
     name: "Smoke",
     words: [(1.0, "Light"), (60.0, "Heavy")],
     stops: &[
-        (1.0, [255, 244, 176, 90]),
-        (20.0, [253, 224, 120, 170]),
-        (60.0, [240, 140, 60, 200]),
-        (60.0, [140, 20, 50, 225]),
+        (1.0, [255, 244, 176, 45]),
+        (20.0, [253, 224, 120, 130]),
+        (40.0, [240, 140, 60, 190]),
+        (60.0, [165, 25, 45, 225]),
         (100.0, [60, 5, 45, 235]),
     ],
 };
@@ -43,7 +44,7 @@ const NOISE: EnvironmentView = EnvironmentView {
     name: "Noise",
     words: [(20.0, "Heard"), (50.0, "Bothers people")],
     stops: &[
-        (20.0, [224, 243, 219, 100]),
+        (20.0, [224, 243, 219, 60]),
         (50.0, [90, 180, 196, 200]),
         (50.0, [35, 60, 150, 225]),
         (100.0, [15, 10, 70, 235]),
@@ -200,7 +201,8 @@ mod tests {
             }
             let under = view.stops.iter().position(|stop| stop.0 == limit).unwrap();
             let last = view.stops.len() - 1;
-            for (value, stop) in [(first, 0), (limit, under + 1), (100.0, last), (150.0, last)] {
+            let from = view.stops.iter().rposition(|stop| stop.0 == limit).unwrap();
+            for (value, stop) in [(first, 0), (limit, from), (100.0, last), (150.0, last)] {
                 assert_eq!(drawn(view, value), view.stops[stop].1, "{} at {value}", view.name);
             }
             // Just under the limit a cell is still drawn as the levels under it.
@@ -210,13 +212,13 @@ mod tests {
     }
 
     #[test]
-    fn a_view_darkens_with_the_level_and_most_at_its_limit() {
+    fn a_view_darkens_with_the_level_and_noise_steps_at_its_limit() {
         for view in VIEWS {
             let colours = view.colours();
             let [first, limit] = view.words.map(|word| (word.0 * STEPS_PER_POINT) as usize);
             for (step, pair) in colours.as_chunks::<4>().0.windows(2).enumerate().skip(first) {
                 let fall = lightness(pair[0]) - lightness(pair[1]);
-                if step + 1 == limit {
+                if step + 1 == limit && view.name == NOISE.name {
                     assert!(fall > 20.0, "{} steps by {fall}", view.name);
                 } else {
                     assert!((-0.5..2.0).contains(&fall), "{} at {step}: {fall}", view.name);

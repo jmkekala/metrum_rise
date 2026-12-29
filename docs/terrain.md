@@ -25317,6 +25317,9 @@ measure 0.0281 → 0.0278, 1.0288 → 1.0305 and 3.8871 → 3.8820 ms; three CPU
 remain comparable as well. Aligned-world bytes match exactly; the added 45 × 35 m authored / 50 × 40
 m rendered fixture verifies the intentionally corrected case.
 
+`CIV-02` (2026-12-29) removed this raster, its benchmark and the per-image getters: smoke and noise
+are now [a texel a cell](ui.md#5-overlays). The timings here and of the getters below are history.
+
 Deposit sampling, mine attachment and field/pit rendering share their exact f32 ray-crossing
 predicate (`AUDIT-01-G6`). Separate boundary-inclusive and higher-precision road predicates retain
 their own contracts. Five CPU-0 release pairs of the ignored
@@ -25365,6 +25368,8 @@ clamps overlay sampling at the world edge (`AUDIT-01-G5`). Previously every nonz
 the same blend, and the default sampler wrapped the opposite edge into the border. The
 constant-zero baked-normal blend control/varying and constant grass-visibility aliases are
 removed; height-derived normals and existing active material settings remain authoritative.
+Since `CIV-02` the smoke and noise views blend by the alpha of the view's own colours, without the
+0.6 factor.
 
 An actual OpenGL compatibility render regression (`terrain_overlay_shader_test.gd`) checks
 increasing intensity in all three environmental modes and both texture edges. The old shader

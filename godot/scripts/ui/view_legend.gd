@@ -12,8 +12,6 @@ const UIStyle = preload("res://scripts/ui/ui_style.gd")
 const TopMenu = preload("res://scripts/ui/top_menu.gd")
 const BAR := Vector2(240.0, 14.0)
 const MARGIN := 12.0
-## What the colours lie on, as on the ground: they are partly transparent where little is drawn.
-const GROUND := Color(0.29, 0.34, 0.17)
 
 var simulation_node: Node
 var _rows := VBoxContainer.new()
@@ -54,21 +52,19 @@ func show_view(mode: int) -> void:
 	position = Vector2(UIStyle.scaled_px(MARGIN), TopMenu.BAR_HEIGHT + UIStyle.scaled_px(MARGIN))
 	reset_size()
 
-# The colours from the share `from` of their row on.
+# The colours from the share `from` of their row on, opaque: on the ground the light ones let it
+# show through.
 func _bar(colours: PackedByteArray, from: float) -> Control:
 	var count := colours.size() / 4
 	var first := roundi(from * (count - 1))
-	var bar := ColorRect.new()
-	bar.color = GROUND
+	var levels := Image.create_from_data(
+		count - first, 1, false, Image.FORMAT_RGBA8, colours.slice(first * 4))
+	levels.convert(Image.FORMAT_RGB8)
+	var bar := TextureRect.new()
+	bar.texture = ImageTexture.create_from_image(levels)
+	bar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bar.custom_minimum_size = UIStyle.scaled_vector2(BAR)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var levels := TextureRect.new()
-	levels.texture = ImageTexture.create_from_image(Image.create_from_data(
-		count - first, 1, false, Image.FORMAT_RGBA8, colours.slice(first * 4)))
-	levels.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	levels.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	levels.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.add_child(levels)
 	return bar
 
 func _label(text: String, font_size: int, color: Color) -> Label:

@@ -2539,8 +2539,11 @@ freight.
 ### Smoke
 
 `CIV-02`. A workplace gives off smoke (dust and smell included) by its profile and by what it
-really made. No rule, price or resident reads the grid yet; the pollution overlay draws it from 0
-to 100.
+really made. No rule, price or resident reads the grid yet; the smoke view draws it.
+
+- **View:** drawn from 1. "Light" from 1 and "Heavy" from 60, one smooth change of colour with full
+  red reached at 60 and darker after it, as smoke bothers evenly more up to 60 and no more past it.
+  It is renewed and held as the [noise view](#noise) is, and levels are rounded down the same way.
 
 - **Source:** a profile states `smoke` (0 to 100: the smoke at the workplace at full output) and
   `smoke_reach_m` (40 to 1,200 m: where it has fallen evenly to nothing). Load failures, each
@@ -2585,7 +2588,13 @@ to 100.
 
 `CIV-02`. A street is as loud as the traffic that really drove on it, and a workplace as its work.
 The loudest source is heard, not the sum, and a source that stops is gone the day after. No rule,
-price or resident reads the grid yet; the noise overlay draws it from 0 to 100.
+price or resident reads the grid yet; the noise view draws it.
+
+- **View:** drawn from 20 ("Heard"), with a sharp line at 50 ("Bothers people"), where it begins to
+  bother. Levels are rounded down, so that no cell shows a limit it has not reached. While the view
+  is open it is renewed on the first frame of the next day; with no view open no image is made or
+  held. One texel a 40 m cell, O(cells). Nothing about smoke or noise is shown when a building is
+  placed or zoned.
 
 - **Count:** a vehicle that drives onto a road adds its weight to that road's day
   (`RegionGraph::count_traffic`): a car 1, a van or a hearse 3, a box truck 6, a truck and trailer
