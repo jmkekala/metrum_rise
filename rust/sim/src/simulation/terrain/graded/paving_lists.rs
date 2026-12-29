@@ -25,7 +25,7 @@
 
 use super::extras::crosses;
 use super::graded_sites::band_span;
-use super::paving_edges::EdgePiece;
+use super::paving_edges::{EdgePiece, NamingReach};
 use super::sample::NO_SEAM;
 use super::tile::Level;
 
@@ -78,15 +78,16 @@ enum Ground {
 
 impl PieceScratch {
     /// Lists the pieces of `edges` the squares of the lattice `xs` x `zs` need beside those their
-    /// corners name (`names`, with the points' `classes`): the module's rule, for the squares with
-    /// lower corner index `1..len - 2` on each axis, the tile's own. A coarse far tile gets none:
-    /// it stores only what its samples name. The module's bound.
+    /// corners name within `naming` (`names`, with the points' `classes`): the module's rule, for
+    /// the squares with lower corner index `1..len - 2` on each axis, the tile's own. A coarse far
+    /// tile gets none: it stores only what its samples name. The module's bound.
     pub(super) fn list(
         &mut self,
         edges: &[EdgePiece],
         (xs, zs): (&[f64], &[f64]),
         (classes, names): (&[u8], &[(u32, f64)]),
         level: Level,
+        naming: NamingReach,
     ) {
         self.lists.clear();
         self.squares.clear();
@@ -111,6 +112,11 @@ impl PieceScratch {
         // through the square nor nearer than a worn band's edge anywhere in it.
         let worn_reach = WORN_M + 0.5 * diagonal + SLACK_M;
         let reach = worn_reach.max(1.5 * diagonal + SLACK_M);
+        // A corner on paving that names nothing has no piece within `near` and no soft one within
+        // `soft`. Where that is a diagonal and the worn band's width or more, as at `GL0`, one such
+        // corner keeps the outline and the band out of the whole square.
+        let far_enough = naming.near > diagonal + SLACK_M
+            && naming.soft > WORN_M + diagonal + 2.0 * SLACK_M;
         // An open square with a corner farther than its diagonal from every piece is not crossed,
         // and one on paving no corner of which names a piece has no worn band in it either.
         let idle = |k: usize| {
@@ -119,7 +125,10 @@ impl PieceScratch {
                 && match ground(k) {
                     Ground::Open => true,
                     Ground::Paved => {
-                        far[0].min(far[1]).min(names[k + 1].1).min(names[k + width].1) == f64::INFINITY
+                        let [a, b] = [names[k + 1].1, names[k + width].1];
+                        let nearest = far[0].min(far[1]).min(a).min(b);
+                        let farthest = far[0].max(far[1]).max(a).max(b);
+                        (if far_enough { farthest } else { nearest }) == f64::INFINITY
                     }
                     Ground::Mixed => false,
                 }

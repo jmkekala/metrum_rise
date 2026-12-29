@@ -1397,7 +1397,7 @@ fn bake_tile(
     let edges = sites.edges();
     let mut list_seams =
         || square_extras(&named, (xs, zs), nearest, (&*bins, &*first), band, extras);
-    let mut list_pieces = || paving_lists.list(edges, (xs, zs), (classes, edges_near), level);
+    let mut list_pieces = || paving_lists.list(edges, (xs, zs), (classes, edges_near), level, naming);
     if edges.is_empty() || matches!(level, Level::Gl3 { .. }) {
         list_seams();
         list_pieces();
