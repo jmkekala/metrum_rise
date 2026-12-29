@@ -86,7 +86,9 @@ func _run() -> void:
 		for level in [0, limits[0] - 1]:
 			_expect(_rgb(drawn[level]).distance_to(_rgb(bare)) < 0.005, "nothing is drawn at level %d of mode %d" % [level, mode])
 		_expect(drawn[limits[0] + 20].get_luminance() > bare.get_luminance() + 0.02, "little must read lighter than the ground")
-		_expect(drawn[limits[1] - 1].get_luminance() > drawn[limits[1]].get_luminance() + 0.05, "the limit must read as a step")
+		# Noise steps at the level people are bothered from; smoke darkens evenly through its own.
+		var step: float = drawn[limits[1] - 1].get_luminance() - drawn[limits[1]].get_luminance()
+		_expect(step > 0.05 if mode == 2 else absf(step) < 0.02, "noise alone must read as a step at its limit, mode %d: %.4f" % [mode, step])
 		_expect(drawn[limits[1]].get_luminance() > drawn[200].get_luminance() + 0.003, "past the limit more is darker")
 	simulation.free()
 	material.set_shader_parameter("overlay_mode", 1)
