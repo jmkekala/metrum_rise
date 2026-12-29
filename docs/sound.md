@@ -401,7 +401,9 @@ read is logged and skipped.
 Pausing the game does not stop it, and the simulation speed does not change it. Whether it was
 paused and whether shuffle was on are remembered between launches. The Music volume starts at 50%.
 Files are read off the main thread. The editors, which run as processes of their own, benchmarks
-and tests play none: only the launch into the main menu starts the player.
+and tests play none: only the launch into the main menu starts the player, and every isolated
+project copy (`tools/godot_isolated.py`), which the gate and the rendered tools run, has Godot's
+silent `Dummy` audio driver. There songs still advance, so a test can follow them unheard.
 
 **Panel.** A note icon sits near the right end of the gameplay menu bar, left of the frame rate, and
 in the main menu's top right corner. It is dimmed while the music is paused and hidden without a

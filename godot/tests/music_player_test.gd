@@ -20,6 +20,8 @@ const FRAME_S := 1152.0 / 44100.0
 const TONE := "res://tests/fixtures/music/tone.flac"
 
 var _failures := 0
+# How often the player has taken up a song.
+var _changes := 0
 
 func _initialize() -> void:
 	_test_order()
@@ -42,15 +44,14 @@ func _run() -> void:
 	_expect(not panel.visible and not music.available(), "no icon before there is a song")
 
 	music.mods_dir = MODS
-	music.start()
-	await music.song_changed
+	music.song_changed.connect(func(): _changes += 1)
+	await _change(music.start)
 	_expect(music.song().title == "Long", "the unreadable first song is skipped: %s" % music.song().title)
 	_expect(is_equal_approx(snappedf(music.length_s(), 0.1), 20.0), "its length is known: %f" % music.length_s())
 	_expect(panel.visible, "the icon shows with a song")
 	_expect(_card(host) != null and _button(host, "Next") == null, "a new song shows the card without buttons")
 
-	await create_timer(0.4).timeout
-	_expect(music.position_s() > 0.1, "the song plays: %f" % music.position_s())
+	_expect(await _until(func(): return music.position_s() > 0.1), "the song plays: %f" % music.position_s())
 	music.toggle_paused()
 	await create_timer(0.1).timeout
 	var held: float = music.position_s()
@@ -58,8 +59,8 @@ func _run() -> void:
 	_expect(held > 0.1 and is_equal_approx(music.position_s(), held), "a pause holds the place: %f, %f" % [held, music.position_s()])
 	_expect(GameSettings.get_music_paused(), "a pause is remembered")
 	music.toggle_paused()
-	await create_timer(0.3).timeout
-	_expect(music.position_s() > held, "resuming goes on from there")
+	_expect(await _until(func(): return music.position_s() > held), "resuming goes on from there")
+	_expect(music.position_s() < 19.0 and music.song().title == "Long", "in the same song")
 
 	panel._open()
 	for title in ["Playlist", "Previous", "Pause", "Next", "Shuffle"]:
@@ -72,26 +73,26 @@ func _run() -> void:
 	await process_frame
 	_expect(_card(host) == null, "the next click closes it")
 
-	music.next()
-	await music.song_changed
+	# Paused, no song ends by itself however slowly the test runs.
+	_expect(music.is_paused(), "still paused")
+	await _change(music.next)
 	_expect(music.song().title == "Short", "Next: %s" % music.song().title)
-	music.previous()
-	await music.song_changed
+	await _change(music.previous)
 	_expect(music.song().title == "Long", "Previous soon after a start goes back: %s" % music.song().title)
-	music._player.seek(8.0)
-	await create_timer(0.2).timeout
-	music.previous()
-	await music.song_changed
+	music.seek(8.0)
+	_expect(await _until(func(): return music.position_s() >= 8.0), "eight seconds in")
+	await _change(music.previous)
 	_expect(music.song().title == "Long" and music.position_s() < 1.0, "Previous later on starts the song over")
-	music.next()
-	await music.song_changed
-	await create_timer(1.8).timeout
+	await _change(music.next)
+	music.toggle_paused()
+	await music._player.finished
 	_expect(music.song().title == "Short" and is_equal_approx(music.position_s(), music.length_s()),
 		"silence after a song: %f of %f" % [music.position_s(), music.length_s()])
+	music.toggle_paused()
 	music.seek(0.2)
-	await create_timer(0.3).timeout
-	_expect(music.song().title == "Short" and music.position_s() < 0.9, "going back out of that silence: %f" % music.position_s())
-	await music.song_changed
+	await process_frame
+	_expect(music.song().title == "Short" and music.position_s() < 0.5, "going back out of that silence: %f" % music.position_s())
+	await _change(music.toggle_paused)
 	_expect(music.song().title == "Long", "the list goes round by itself: %s" % music.song().title)
 
 	var credits: String = music.credits_text()
@@ -108,16 +109,31 @@ func _run() -> void:
 	print("music_player_test: %s" % ("ok" if _failures == 0 else "%d failures" % _failures))
 	quit(1 if _failures > 0 else 0)
 
-# The 20 s song's progress line: a click, a drag that leaves the card, the wheel, all while paused too.
+# Whether `done` comes true, within a time that a loaded machine needs too.
+func _until(done: Callable) -> bool:
+	var limit := Time.get_ticks_msec() + 30000
+	while not done.call() and Time.get_ticks_msec() < limit:
+		await process_frame
+	return done.call()
+
+# Does `action` and waits for the song it brings. The reading may be over before `action` returns,
+# and an await on the signal would then wait for the song after.
+func _change(action: Callable) -> void:
+	var changes := _changes
+	action.call()
+	_expect(await _until(func(): return _changes > changes), "a song follows")
+
+# The 20 s song's progress line: a click while it plays; paused, as it stays after this, a drag that
+# leaves the card and the wheel.
 func _test_line(music: Node, host: Control) -> void:
 	var line: Control = _button(host, "Line")
 	var area := line.get_global_rect()
 	_mouse(MOUSE_BUTTON_LEFT, true, area.position + area.size * Vector2(0.5, 0.5))
 	_mouse(MOUSE_BUTTON_LEFT, false, area.position + area.size * Vector2(0.5, 0.5))
-	await create_timer(0.2).timeout
-	_expect(absf(music.position_s() - 10.2) < 0.4, "a click half way goes there: %f" % music.position_s())
+	_expect(absf(music.position_s() - 10.0) < 0.5, "a click half way goes there: %f" % music.position_s())
 	music.toggle_paused()
-	await process_frame
+	await create_timer(0.1).timeout
+	var held: float = music.position_s()
 	line = _button(host, "Line")
 	_mouse(MOUSE_BUTTON_LEFT, true, area.position + area.size * Vector2(0.5, 0.5))
 	var drag := InputEventMouseMotion.new()
@@ -126,7 +142,7 @@ func _test_line(music: Node, host: Control) -> void:
 	drag.global_position = drag.position
 	root.push_input(drag)
 	await process_frame
-	_expect(absf(music.position_s() - 10.2) < 0.5, "a drag leaves the song alone until the button is up")
+	_expect(is_equal_approx(music.position_s(), held), "a drag leaves the song alone until the button is up")
 	_mouse(MOUSE_BUTTON_LEFT, false, drag.position)
 	await create_timer(0.2).timeout
 	_expect(absf(music.position_s() - 5.0) < 0.1, "then it goes there and stays paused: %f" % music.position_s())
@@ -138,11 +154,10 @@ func _test_line(music: Node, host: Control) -> void:
 	await create_timer(0.1).timeout
 	_expect(music.position_s() < 0.1, "and back, not past the start: %f" % music.position_s())
 	_expect(music.song().title == "Long" and music.is_paused(), "still the same song, paused")
-	music.toggle_paused()
-	await process_frame
 
 # The Playlist button shows every song; a click on one plays it, also when paused.
 func _test_list(music: Node, host: Control, panel: Button) -> void:
+	music.toggle_paused()
 	panel._on_pressed()
 	_expect(_button(host, "Songs") == null, "the card opens without the playlist")
 	_button(host, "Playlist").pressed.emit()
@@ -151,16 +166,13 @@ func _test_list(music: Node, host: Control, panel: Button) -> void:
 	var songs: Control = _button(host, "Songs")
 	_expect(songs != null and songs.count == 3 and songs._names.call(2).title == "Short", "the playlist names every song")
 	_expect(songs.current == music.song_index(), "with the one playing marked")
-	music.toggle_paused()
-	await process_frame
-	await process_frame
-	songs = _button(host, "Songs")
 	var at: Vector2 = songs.row_rect(2).get_center()
-	_mouse(MOUSE_BUTTON_LEFT, true, at)
-	_mouse(MOUSE_BUTTON_LEFT, false, at)
-	await music.song_changed
+	await _change(func():
+		_mouse(MOUSE_BUTTON_LEFT, true, at)
+		_mouse(MOUSE_BUTTON_LEFT, false, at))
 	_expect(music.song().title == "Short" and not music.is_paused(), "a click plays that song: %s" % music.song().title)
 	_expect(_button(host, "Songs").current == 2, "and the list, still open, marks it")
+	music.toggle_paused()
 	panel._on_pressed()
 	_expect(_card(host) == null, "closed")
 
@@ -186,36 +198,33 @@ func _test_own_music(music: Node, host: Control, panel: Button) -> void:
 	options.add_source(own.path_join("mine.m3u"))
 	options.add_source(own.path_join("mine.m3u"))
 	_expect(options.has_pending_changes() and GameSettings.get_music_sources().is_empty(), "sources wait for Apply")
+	var changes := _changes
 	_expect(options.apply_changes() == OK and not options.has_pending_changes(), "Apply takes them")
 	_expect(GameSettings.get_music_sources() == PackedStringArray([own.path_join("album"), own.path_join("mine.m3u")]),
 		"the paths are remembered, each once: %s" % [GameSettings.get_music_sources()])
-	await music.song_changed
+	await _until(func(): return _changes > changes)
 	_expect(music.song().title == "01 First" and music.song().artist.is_empty(), "a song without tags has its file's name")
 	panel._open()
 	_expect(_card(host).find_child("Licence", true, false) == null, "an own song shows no licence")
 	_expect(music.names(1) == {"title": "02", "artist": ""}, "listed by its file's name at first")
-	await music.names_read
+	await _until(func(): return music.names(1).artist == "Björk")
 	_expect(music.names(1) == {"title": "Yö", "artist": "Björk"}, "then by its tags: %s" % music.names(1))
 	_expect(music.names(0).title == "01 First" and music.names(3).artist == "Nobody", "without tags, and a pack's")
-	music.next()
-	await music.song_changed
+	await _change(music.next)
 	_expect(music.song().title == "Yö" and music.song().artist == "Björk", "a FLAC is named by its tags: %s" % music.song())
 	_expect(is_equal_approx(music.length_s(), 0.25), "and decoded: %f s" % music.length_s())
 	_expect(music.cover() != null and music.cover().get_width() == 8, "with its picture")
-	music.next()
-	await music.song_changed
+	await _change(music.next)
 	_expect(music.song().title == "01 First", "then the playlist's: %s" % music.song())
-	music.next()
-	await music.song_changed
+	await _change(music.next)
 	_expect(music.song().title == "Long", "then the packs': %s" % music.song())
 	options.remove_source(own.path_join("album"))
 	options.remove_source(own.path_join("mine.m3u"))
-	options.apply_changes()
-	await music.song_changed
+	await _change(options.apply_changes)
 	_expect(music.song().title == "Long" and GameSettings.get_music_sources().is_empty(), "removed, only the packs' are left")
 	ModPackConfig.save_enabled_pack_ids([])
 	music.start()
-	await music.state_changed
+	await _until(func(): return not music.available())
 	_expect(not music.available() and not panel.visible and _card(host) == null, "no song, no icon")
 	options.free()
 

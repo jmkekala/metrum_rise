@@ -20,7 +20,9 @@ one's; `profile` only makes one and prints its paths for a shell to `eval`.
 Without `--display`, `DISPLAY` is unset and `WAYLAND_DISPLAY` names a socket that cannot exist:
 unset, libwayland would try `wayland-0`, the real session's socket on many machines (`RENDER-62`).
 gamescope itself must not see that name (it connects to any `WAYLAND_DISPLAY` and exits when it
-cannot), so a tool builds its gamescope launch with `gamescope_command`. A rendered run names its
+cannot), so a tool builds its gamescope launch with `gamescope_command`. The project copy plays no
+sound (Godot's `Dummy` audio driver), or a rendered run would start the game's music and city on
+the user's speakers; one that is to be heard passes `--audio-driver PulseAudio`. A rendered run names its
 driver too (`--display-driver x11`, docs/debug.md "Godot Test Guard").
 """
 
@@ -184,7 +186,8 @@ def make_project(profile, godot_dir, library=None, scripts=None, mods=None, name
     shutil.copy2(godot_dir / "project.godot", project / "project.godot")
     name = f"{name_prefix}-{profile.name}"
     (project / "override.cfg").write_text(
-        f'[application]\nconfig/name="{name}"\nconfig/use_custom_user_dir=false\n')
+        f'[application]\nconfig/name="{name}"\nconfig/use_custom_user_dir=false\n'
+        '\n[audio]\n\ndriver/driver="Dummy"\n')
     if mods == "checkout":
         copy_city_packs(godot_dir, user_dir(profile, name))
     elif mods is not None and Path(mods).is_dir():
