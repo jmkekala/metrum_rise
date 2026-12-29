@@ -3,6 +3,7 @@
 //! System and environment Godot API methods.
 
 use super::*;
+use crate::nodes::sim::render::zoning::environment_legend;
 use crate::simulation::core::time::{SIMULATION_SPEED_STEPS, validated_simulation_speed};
 use crate::simulation::core::weather::WeatherScenario;
 
@@ -10,22 +11,23 @@ use crate::simulation::core::weather::WeatherScenario;
 impl SimulationNode {
     // ── Environment ──
 
-    /// Returns the pollution image data as a PackedByteArray (RGBA8).
+    /// What the terrain shader draws for the smoke (`mode` 1) or noise (2) view, empty for any
+    /// other overlay mode and without cells: `width`, `height`, `pixels` (RGBA8) and `bounds`, the
+    /// image's `(min_x, min_z, width, height)` in world metres. Row 0 is the view's colours, row 1
+    /// repeats the first row of cells, then a row a row of cells, whose red byte is the texel of
+    /// row 0 that colours it. O(cells).
     #[func]
-    pub fn get_pollution_image_data(&self) -> PackedByteArray {
-        self.lock_core().get_pollution_image_data_internal()
+    pub fn get_environment_image(&self, mode: i32) -> VarDictionary {
+        self.lock_core().environment_image(mode)
     }
 
-    /// Returns the noise image data as a PackedByteArray (RGBA8).
+    /// The legend of the smoke (`mode` 1) or noise (2) view, empty for any other overlay mode:
+    /// `name`; `colours`, the drawing's own RGBA8 row over the levels 0 to 100; `words`, rows of
+    /// `at` (the share of that row where the word begins) and `word`, the first where the drawing
+    /// begins. Never takes the core.
     #[func]
-    pub fn get_noise_image_data(&self) -> PackedByteArray {
-        self.lock_core().get_noise_image_data_internal()
-    }
-
-    /// Returns the desirability image data as a PackedByteArray (RGBA8).
-    #[func]
-    pub fn get_desirability_image_data(&self) -> PackedByteArray {
-        self.lock_core().get_desirability_image_data_internal()
+    pub fn get_environment_legend(&self, mode: i32) -> VarDictionary {
+        environment_legend(mode)
     }
 
     // ── System ──

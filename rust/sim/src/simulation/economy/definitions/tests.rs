@@ -869,6 +869,49 @@ units_per_day = 1.0
     assert!(super::compile_test_catalog(&sink("leisure", 2)).is_ok(), "equal levels agree");
 }
 
+// `CIV-02`: a profile states its smoke and its noise each with a reach, inside their ranges, and
+// no shop is a source.
+#[test]
+fn a_smoke_or_noise_source_fails_the_load_where_the_rules_refuse_it() {
+    let shipped = include_str!("../../../../../../economy/profiles.toml");
+    let catalog = super::compile_test_catalog(shipped).unwrap();
+    let mill = catalog.profile_for_id("pulp_mill_basic").unwrap().smoke.unwrap();
+    assert_eq!((mill.strength, mill.reach_m), (90.0, 1_200.0));
+    let mill = catalog.profile_for_id("pulp_mill_basic").unwrap().noise.unwrap();
+    assert_eq!((mill.strength, mill.reach_m), (80.0, 300.0));
+    let clean = catalog.profile_for_id("electronics_plant_basic").unwrap();
+    assert_eq!((clean.smoke, clean.noise), (None, None));
+
+    let stated = |profile: &str, lines: &str| {
+        let id = format!("id = \"{profile}\"\n");
+        assert_eq!(shipped.matches(&id).count(), 1, "{profile}");
+        super::compile_test_catalog(&shipped.replace(&id, &format!("{id}{lines}")))
+    };
+    let both = "smoke = 5\nsmoke_reach_m = 100\n";
+    let plant = "electronics_plant_basic";
+    assert!(stated(plant, both).is_ok());
+    for (profile, lines, expected) in [
+        ("grocery_basic", both, "gives off none"),
+        ("car_repair_small", both, "gives off none"),
+        ("dining_demand", both, "gives off none"),
+        (plant, "smoke = 5\n", "must be stated together"),
+        (plant, "smoke_reach_m = 100\n", "must be stated together"),
+        (plant, "smoke = 101\nsmoke_reach_m = 100\n", "'.smoke must be"),
+        (plant, "smoke = -1\nsmoke_reach_m = 100\n", "'.smoke must be"),
+        (plant, "smoke = nan\nsmoke_reach_m = 100\n", "'.smoke must be"),
+        (plant, "smoke = 5\nsmoke_reach_m = 39\n", "'.smoke_reach_m must be"),
+        (plant, "smoke = 5\nsmoke_reach_m = 1201\n", "'.smoke_reach_m must be"),
+    ] {
+        for what in ["smoke", "noise"] {
+            let (lines, expected) = (lines.replace("smoke", what), expected.replace("smoke", what));
+            let Err(error) = stated(profile, &lines) else {
+                panic!("must fail the load: {profile} {lines}");
+            };
+            assert!(error.contains(&expected) && error.contains(profile), "{error}");
+        }
+    }
+}
+
 // `ECON-67`: the flag names the services residents are seen visiting; a home class's rate sums
 // those it buys. The shipped catalog has personal services for every home, and dining, health
 // care, car services and home goods from level 2 on.

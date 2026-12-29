@@ -10,6 +10,7 @@ mod foot_metres;
 pub mod rebuild;
 /// Chunk-based spatial index for fast distance and AABB queries.
 pub mod spatial;
+mod traffic;
 
 pub(crate) use cross_section::{CycleHalf, MAX_LANES_PER_DIRECTION, POCKET_MEDIAN_STUB_M};
 pub use cross_section::{

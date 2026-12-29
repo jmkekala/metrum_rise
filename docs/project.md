@@ -6,6 +6,10 @@ The old monolithic ledger and numbered backlog are archived in [`archive/project
 
 ## Snapshot
 
+The View menu shows [smoke](economy.md#smoke) and [noise](economy.md#noise) over the map with a
+legend (`CIV-02`, 2026-12-29; [landing record](simulation.md#landing-record-of-smoke-and-noise-civ-02-2026-12-29)). Nothing else reads them yet: families react with
+happiness (`CIV-03`). Save format 154.
+
 [Roadside ditches (ROAD-155)](roads.md#roadside-ditches-road-155) now shape the ground beside gravel and paved shoulders, with rain-darkened bottoms and pipe mouths at through junctions.
 
 Rain collects around some [street drains](roads.md#finnish-road-surface-and-markings-road-56).
@@ -70,6 +74,8 @@ The player can drive [the hearse](vehicles.md#the-hearse): two bearers fetch som
 coffin in at the cemetery (`TOOLS-79`).
 [World sounds](sound.md#where-sounds-are-heard) use the active camera for stereo and distance.
 Clock controls have dedicated cues. [Building hums](sound.md#ambience) fade out by 36 m.
+[Music](sound.md#music-player) plays from the main menu on: three bundled songs, the player's own folders and
+playlists, and music packs, with a card at the top right (`SOUND-03`).
 
 Parking (`PARK-01`, `PARK-02`, `PARK-05`, Veeti's `feat/parking`) landed on `dev` on 2026-11-07 at
 save format 118. The user accepted its `PERF-07` miss at 30k 32× (`PERF-17`): the gate fails there, on
@@ -1939,8 +1945,7 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   cached building-render requests and indexed building picks. Live service funding now rejects
   non-finite input, and obsolete random-building/test-fixture code is removed.
   Agent scheduling now uses the live world's saved day length through a shared clock reference.
-  Daily agent updates run in parallel; pollution and noise share their diffusion code while
-  preserving their separate coefficients. Redundant environmental fixture and API state is removed.
+  Daily agent updates run in parallel. Redundant environmental fixture and API state is removed.
   Environmental overlays refresh daily, sample world-space cell centres, and rasterize rows in
   parallel. Single-row/column grids interpolate and clamp correctly; shader intensity and
   world-edge sampling now match those pixels, with unused shader controls removed.
@@ -2135,6 +2140,8 @@ reopening requires a current reproduction, not an assumption that the old geomet
 
 ## Recent Structural Changes
 
+- The game plays music (`SOUND-03`, 2026-12-29; [the player](sound.md#music-player)): three bundled songs under CC BY 4.0, the player's own folders and playlists, and music packs, in MP3, Ogg Vorbis, WAV and FLAC. The `symphonia` crate (MPL-2.0) reads tags and decodes FLAC. Isolated test projects play no sound.
+- No building is left hanging over or under its street by the terrain brush (`TERRAIN-94`, 2026-12-29; [rule](terrain.md#gameplay-terrain-shaping)): where no height gives it a drive of 12 %, it takes one of up to 1:2, and where that fails too the stroke is undone with a notice. No save step.
 - Residents who walk or ride to work and school leave by the time their own way takes, crossings and riding included, so riders no longer come almost an hour early (`ROAD-154`, 2026-12-29; [the plan](traffic.md#cycling-road-153), [landing record](simulation.md#landing-record-of-the-leaving-times-road-154-2026-12-29)). No save step.
 - The economy, with agents, live parking and the save, is a package of its own between the simulation and the bridge (`CODE-44`, 2026-12-29; [crates, rules and numbers](simulation.md#crates-code-43)). An economy edit no longer rebuilds roads, terrain and parcels. City speed is level. No save step.
 - The Rust code is split into packages, the simulation, the Godot bridge and the checks (`CODE-43`, 2026-12-29; [crates, rules and numbers](simulation.md#crates-code-43)). A test build after an edit takes about half the time, city speed and the rendered view are level, and the 30k days end bit for bit as before. No test file reads another, checked by the gate. No save step.

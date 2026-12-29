@@ -337,9 +337,8 @@ fn a_held_flatten_with_roads_follow_reseats_the_houses_on_a_sloping_street() {
     let (moved, over, placed) = outcome[1];
     assert!(placed && moved == 0.0 && over.abs() < 0.01, "house 1: {:?}", outcome[1]);
     // House 2: the street fell under its walk and not under its drive's far end, more than the
-    // ramps' cap spans, so no height is allowed and it keeps its own (`TERRAIN-75` D3; a
-    // generated plot's re-seat has no ladder of setbacks, `TERRAIN-94`): 0.31 m over its
-    // connection.
+    // ramps' cap spans, so no height is allowed; its drives still join the street within 1:2, so
+    // it keeps its own (`TERRAIN-94`): 0.31 m over its connection.
     let (moved, over, _) = outcome[2];
     assert_eq!(fresh_height(&core, houses[2]), None, "house 2 has no allowed height");
     assert!(moved == 0.0 && over > 0.01, "house 2: {:?}", outcome[2]);
@@ -374,46 +373,53 @@ fn a_held_flatten_with_roads_follow_reseats_the_houses_on_a_sloping_street() {
     assert_fresh(&mut core, &houses, "redo");
 }
 
-// A house whose new street and ground leave no allowed height keeps its own, and the stroke
-// stands (`TERRAIN-75`, decision D3): a Strong Raise behind it lifts the ground behind its lot
-// far above the street, which "Roads follow" lifts a little.
+// A house whose new street and ground leave no allowed height, not even by a drive of 1:2, and
+// that would hang at its own, is not left there: the stroke is undone whole, with its reason
+// (`TERRAIN-94`). A Strong Raise behind it lifts the ground behind its lot far above the street,
+// and "Roads follow" lifts the street 2.8 to 3.2 m over the pad at the end of a walk 4.75 m long,
+// where 1:2 reaches 2.4 m. A tenth less of the hold (2.2 s) it still follows.
 #[test]
-fn a_house_with_no_allowed_height_keeps_it_and_the_stroke_stands() {
+fn a_house_with_no_allowed_height_that_would_hang_undoes_the_stroke() {
     let (mut core, houses) = street(along, &[(1.0, 0.5)], None);
     let house = houses[0];
-    let old = support(&core, house);
     let site = core.allocator.building_sites[house].clone();
     let centre = site.lot_footprint_world.iter().copied().sum::<Vector2>() * 0.25;
     // The pad's back rays reach 64 m (the graded cap) at the slope limit: the ground there,
     // about 94 m from the street, is raised past what any height within the driveway's grade of
     // the street can tie into.
     let behind = centre + Vector2::new(0.0, centre.y.signum()) * 69.0;
-    let street = street_bits(&core);
+    let before = products(&core);
     let source = core.heightmap.clone_source_dense();
+    let records = core.undo_stack.len();
     assert!(hold(&mut core, TerrainBrushMode::Raise, behind, 100.0, 2.0, 2.5));
+    let reason = core.game_terrain_rejection.take();
+    assert_eq!(reason, Some("A building can't follow this ground"));
+    assert_eq!(products(&core), before, "the street and the house as they were");
+    assert_eq!(core.heightmap.clone_source_dense(), source);
+    assert_eq!(core.undo_stack.len(), records);
+    assert!(hold(&mut core, TerrainBrushMode::Raise, behind, 100.0, 2.0, 2.2));
     assert_eq!(core.game_terrain_rejection, None, "the stroke stands");
-    assert_ne!(street_bits(&core), street, "the street followed");
-    assert_ne!(core.heightmap.clone_source_dense(), source);
-    assert_eq!(fresh_height(&core, house), None, "no height is allowed");
-    assert_eq!(support(&core, house).to_bits(), old.to_bits());
+    assert_ne!(products(&core), before, "the house followed");
     assert_pads_level(&mut core, &houses, "release");
 }
 
 // The release resolves the ramps of every site in front of the roads it moved, re-seated or
-// not (`TERRAIN-92`): the house above keeps its height, yet its street moved under its ramps,
-// which are a fresh resolve at once, before any roadbed publication.
+// not (`TERRAIN-92`): house 2 of the held Flatten above keeps its height, yet its street moved
+// under its ramps, which are a fresh resolve at once, before any roadbed publication.
 #[test]
 fn a_kept_house_has_fresh_ramps_after_a_roads_follow_release() {
-    let (mut core, houses) = street(along, &[(1.0, 0.5)], None);
-    let house = houses[0];
+    let (mut core, houses) = street(along, &four_houses(), None);
+    let house = houses[2];
     let (old, site) = (support(&core, house), core.allocator.building_sites[house].clone());
     assert!(!site.ramps.is_empty(), "the house has ramps");
-    let centre = site.lot_footprint_world.iter().copied().sum::<Vector2>() * 0.25;
-    let behind = centre + Vector2::new(0.0, centre.y.signum()) * 69.0;
+    let at = pad_centre(&core.allocator.building_sites[houses[1]]);
     let street = street_bits(&core);
-    assert!(hold(&mut core, TerrainBrushMode::Raise, behind, 100.0, 2.0, 2.5));
+    assert!(hold(&mut core, TerrainBrushMode::Flatten, at, 40.0, 1.0, 1.0));
+    assert_eq!(core.game_terrain_rejection, None, "the stroke stands");
     assert_ne!(street_bits(&core), street, "the street followed");
+    assert_eq!(fresh_height(&core, house), None, "no height is allowed");
     assert_eq!(support(&core, house).to_bits(), old.to_bits(), "not re-seated");
+    assert_ne!(core.allocator.building_sites[house].ramps, site.ramps, "its ramps follow");
     assert_eq!(
         core.allocator
             .stale_site_ramps(&core.transit_network.roadbed),

@@ -511,6 +511,9 @@ script is written by hand. A job file names the builds, the pack copy, the light
 - **The Roundabout tool** (`ROAD-149`). A named view's `"roundabout": [X, Z]` holds the tool over that
   ground point: its outline, node markers and label, nothing placed. `capture.json` records the label
   and whether it would build (`tool.label`, `tool.valid`).
+- **Map views** (`CIV-02`). A named view's `"overlay": "smoke"|"noise"|"deposits"` opens that view as
+  the View menu does, with the interface and so its legend, and closes it after the shot.
+  `capture.json` records the legend's words (`tool.legend`, empty for `deposits`).
 - **A forest area before its click** (`ECON-82` round F5). A named view's `"area": {"building": I,
   "polygon": [[X, Z], ...]}` holds the industry tool with that area drawn for building `I`, the pointer on its
   first corner: the area, the gravel roads offered and the price label, nothing built. `capture.json` records

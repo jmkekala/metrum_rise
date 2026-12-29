@@ -176,7 +176,6 @@ pub(super) unsafe fn arrive_in_building(
     i: usize,
     building_id: usize,
     pos: Vector2,
-    sim_time: f32,
     slices: &MovementSlices,
 ) {
     unsafe {
@@ -213,10 +212,6 @@ pub(super) unsafe fn arrive_in_building(
         clear_network_state(i, slices);
         *slices.next_replan_time.get_mut(i) = 0.0;
         *slices.network_replan_failures.get_mut(i) = 0;
-
-        let commute_time = sim_time - *slices.jstart.get(i);
-        *slices.happiness.get_mut(i) =
-            (*slices.happiness.get(i) - commute_time / 60.0).clamp(0.0, 100.0);
     }
 }
 

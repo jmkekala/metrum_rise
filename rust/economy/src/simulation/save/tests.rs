@@ -289,6 +289,8 @@ fn snapshot_test_building(
         daily_electricity: Default::default(),
         recent_electricity: Default::default(),
         hourly_economy_activity: 0.0,
+        daily_activity_hours: 7.25,
+        recent_activity: 0.625,
         daily_power_served_units: 77.0,
         recent_power_service_units: 79.0,
         recent_power_served_units: 76.0,
@@ -521,6 +523,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         map
     };
     let (mut graph, edge_id) = snapshot_test_graph();
+    // As many units on each road that no two are alike (`CIV-02`).
+    for edge in 0..graph.edge_count() {
+        graph.count_traffic(edge, 100 + edge as u32);
+    }
     let n0 = graph.edge(edge_id).start_node;
     let n1 = graph.edge(edge_id).end_node;
     let profiles = crate::simulation::zoning::load_builtin_profile_registry().unwrap();
@@ -906,7 +912,6 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             activity: 1,
             transit: TRANSIT_NETWORK,
             transit_mode: MODE_CAR,
-            happiness: 88.0,
             journey_start_time: 12.5,
             schedule_seed: 1,
             cached_commute_minutes: 12,
@@ -966,7 +971,6 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             activity: 0,
             transit: TRANSIT_NETWORK,
             transit_mode: MODE_WALK,
-            happiness: 77.0,
             journey_start_time: 6.0,
             schedule_seed: 2,
             cached_commute_minutes: 8,
@@ -1638,11 +1642,6 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.noise.back.data, noise.back.data);
     assert_eq!(loaded.scheduler.environment, environment);
     assert_eq!(loaded.demand.saved_snapshot_sweep(), demand_snapshot);
-    // The desirability back is rebuilt from the pollution and noise backs.
-    assert_eq!(
-        loaded.desirability.back.data[1],
-        50.0 - 4.0 * 2.0 - 6.0 * 1.5
-    );
     assert_eq!(loaded.graph.edge_count(), 1);
     assert_eq!(
         loaded.graph.edge(0).vehicle_frontage_access,
@@ -1747,6 +1746,9 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         78.0
     );
     assert_eq!(loaded.allocator.buildings[0].daily_power_served_units, 77.0);
+    assert_eq!(loaded.allocator.buildings[0].daily_activity_hours, 7.25);
+    assert_eq!(loaded.allocator.buildings[0].recent_activity, 0.625);
+    assert!(loaded.graph.traffic_counts().eq((0..graph.edge_count() as u32).map(|edge| 100 + edge)));
     assert_eq!(
         loaded.allocator.buildings[0].recent_power_service_units,
         79.0
@@ -1961,6 +1963,8 @@ fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
         daily_electricity: Default::default(),
         recent_electricity: Default::default(),
         hourly_economy_activity: 0.0,
+        daily_activity_hours: 7.25,
+        recent_activity: 0.625,
         daily_power_served_units: 0.0,
         recent_power_service_units: 0.0,
         recent_power_served_units: 0.0,
@@ -2968,7 +2972,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 153);
+    assert_eq!(SAVE_VERSION, 154);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

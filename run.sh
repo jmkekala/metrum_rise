@@ -649,14 +649,14 @@ godot_main_chain() {
     run_rust_fixture_generator record_terrain_brush_street_fixture || return 1
     for script in \
         economy_machinery_test growth_meter_test field_edit_tool_test building_asset_reload_test \
-        environment_overlay_test terrain_work_area_mask_test surface_patch_debug_test simulation_speed_input_test \
+        environment_overlay_test view_legend_test terrain_work_area_mask_test surface_patch_debug_test simulation_speed_input_test \
         selection_gesture_test inspect_lifecycle_test crosswalk_toggle_test road_lane_edit_test road_cross_section_test road_turn_arrows_test road_pocket_test road_roundabouts_test road_mixed_junction_test ui_settings_test terrain_relief_setting_test \
         network_tool_chunk_renderer_test road_benchmark_metrics_test road_preview_metrics_test \
         stream_benchmark_report_test \
         vegetation_pack_test \
         vegetation_edit_test vegetation_appearance_test vegetation_land_cover_test terrain_brush_tool_test \
         new_game_dialog_test user_data_bootstrap_test menu_back_button_test save_browser_refusal_test asset_menu_icon_test day_cycle_test weather_menu_test camera_save_load_test camera_motion_test wayland_input_test \
-        zoning_stock_test debug_console_test sound_bank_test \
+        zoning_stock_test debug_console_test sound_bank_test music_player_test \
         paint_tool_test parcel_paint_palette_test parcel_paint_rest_test parcel_zoning_face_test \
         junction_debug_overlay_test road_rejection_report_test water_reflection_math_test \
         street_lights_test graded_tile_renderer_test graded_page_publication_test road_render_publication_test parking_test lot_fence_test yard_props_test \

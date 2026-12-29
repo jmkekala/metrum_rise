@@ -166,6 +166,14 @@ pub fn inventory(root: &Path) -> Result<Inventory, String> {
             referenced.insert(path.clone(), root.join(path));
         }
     }
+    // A music pack (`SOUND-03`): its songs, covers and licence texts in music/.
+    if root.join("music.toml").is_file() {
+        super::music_pack::read_music_pack(root)?;
+        referenced.insert("music.toml".to_owned(), root.join("music.toml"));
+        for path in present.iter().filter(|path| path.starts_with("music/")) {
+            referenced.insert(path.clone(), root.join(path));
+        }
+    }
     let mut folded = BTreeSet::new();
     for path in referenced.keys() {
         if !folded.insert(path.to_lowercase()) {
@@ -280,7 +288,8 @@ fn write(contents: &Inventory, destination: &Path) -> Result<Exported, String> {
     let mut zip = ZipWriter::new(file);
     // checksums.sha256 sorts between assets/ and pack.toml, so the files after it are read
     // into memory first; their listed hashes are then of exactly the bytes written. A vegetation
-    // pack's vegetation/ sorts after it too: its export holds the art in memory (144 MB, VEG-54).
+    // pack's vegetation/ sorts after it too: its export holds the art in memory (144 MB, VEG-54),
+    // as a music pack's does its songs.
     let (before, after): (Vec<_>, Vec<_>) = contents
         .files
         .iter()

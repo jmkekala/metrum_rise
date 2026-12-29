@@ -149,7 +149,7 @@ that hands the game over, and nothing of the screen after it.
 | Menu   | Items |
 |--------|-------|
 | File   | New Game, Save `[Ctrl+S]`, Load `[Ctrl+L]`, —, Options, —, Quit |
-| View   | Overlays submenu (None `[7]`, Pollution `[8]`, Noise `[9]`, Desirability `[0]`, Deposits `[-]`), — , Toggle Zoning Overlay |
+| View   | Overlays submenu (None `[7]`, Smoke `[8]`, Noise `[9]`, Deposits `[-]`), — , Toggle Zoning Overlay |
 | City   | City Statistics *(window)*, Economy Overview *(window)*, Demand Overview *(window)* |
 | Tools  | Open Asset Editor |
 | Help   | Keyboard Shortcuts *(window)*, About |
@@ -900,32 +900,32 @@ changes overlapped accepted measurement.
 ### 5. Overlays
 
 Overlays are rendered as shader-driven mesh layers on the terrain. They are toggled via the
-View menu or keyboard shortcuts `7`, `8`, `9`, `0`, and `-` (an open Roads or Zoning palette
+View menu or keyboard shortcuts `7`, `8`, `9` and `-` (an open Roads or Zoning palette
 takes `7`-`9` for its tiles).
 
-Current implementation detail: `terrain.gd` exposes five overlay modes through
-`overlay_mode` — `0=None`, `1=Pollution`, `2=Noise`, `3=Desirability`, `4=Deposits`.
+Current implementation detail: `terrain.gd` exposes four overlay modes through
+`overlay_mode` — `0=None`, `1=Smoke`, `2=Noise`, `4=Deposits`.
 
-Pollution, noise and desirability refresh after each published daily settlement while open.
-The renderer uses the existing snapshot day, caches successful uploads, and retries failures;
-world replacement and resource editing retain explicit invalidation. Updating image pixels
-reuses existing material bindings. Pixel sampling uses world-space texture centres and authored
-environmental cell spacing. `environment_overlay_test.gd` covers cadence/cache lifecycle and real
-RGBA image uploads across world-size changes (`AUDIT-01-F6/G4`).
-Environmental intensity controls the terrain blend through the image's alpha channel, and the
-texture clamps at world edges. `terrain_overlay_shader_test.gd` verifies actual rendered pixels
+Smoke and noise (`CIV-02`, their limits in [`economy.md`](economy.md#noise)) are renewed on the
+first frame of the next day while open. The renderer uses the existing snapshot day and retries
+failures; world replacement and resource editing retain explicit invalidation. A new day's pixels
+reuse existing material bindings, and no image is made or held while no view is open. The image has
+a texel a 40 m cell under a row of the view's colours, from Rust; the shader filters the level
+between the cells and then colours it, and clamps at world edges. A legend below the menu bar on
+the left (`view_legend.gd`) shows the view's name, colours and words, also from Rust.
+`environment_overlay_test.gd` covers cadence/cache lifecycle and real RGBA image uploads across
+world-size changes (`AUDIT-01-F6/G4`), and `view_legend_test.gd` the legend. `terrain_overlay_shader_test.gd` verifies actual rendered pixels
 (`AUDIT-01-G5`). `./run.sh --test` runs this regression in gamescope's headless backend (since
 `ROAD-68-H`; `$DISPLAY` only without gamescope, and the run fails when neither renders). It can also run from a graphical
 session with `godot --path godot --rendering-method gl_compatibility --script res://tests/terrain_overlay_shader_test.gd`.
-Gameplay keyboard shortcuts expose all five values through `input_manager.gd`; WorldEditor also
+Gameplay keyboard shortcuts expose all four values through `input_manager.gd`; WorldEditor also
 selects mode `4` while the coal-resource tools are active.
 
 | Key | Overlay |
 |-----|---------|
 | 7   | None (default) |
-| 8   | Pollution |
+| 8   | Smoke |
 | 9   | Noise |
-| 0   | Desirability |
 | -   | Deposits |
 
 Zoning overlay is a separate mesh toggled with the Zoning tool or `View → Toggle Zoning Overlay`.

@@ -31,4 +31,6 @@ func _ready() -> void:
 		else:
 			get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
 	else:
+		# After the bootstrap, which brings the installed packs up to date.
+		Music.start()
 		get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")

@@ -63,6 +63,7 @@ impl AgentSystem {
         }
 
         let mut slices = MovementSlices::new(&mut self.agents);
+        slices.roads = Some(graph);
         slices.parking = parking;
         #[cfg(any(test, feature = "test-support"))]
         {

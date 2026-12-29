@@ -43,7 +43,6 @@ use crate::simulation::economy::hiring::{
 use crate::simulation::economy::households::HouseholdSystem;
 use crate::simulation::economy::logistics::ShipmentSystem;
 use crate::simulation::extraction::ResourceExtractionSystem;
-use crate::simulation::grid::desirability::DesirabilitySystem;
 use crate::simulation::grid::noise::NoiseSystem;
 use crate::simulation::grid::pollution::PollutionSystem;
 use crate::simulation::grid::sweep::EnvironmentSweep;
@@ -193,8 +192,6 @@ pub struct SimCore {
     pub pollution: PollutionSystem,
     /// Traffic noise grid.
     pub noise: NoiseSystem,
-    /// Composite desirability grid.
-    pub desirability: DesirabilitySystem,
     /// Global R/C/I demand counters.
     pub demand: DemandSystem,
     /// Demand building spawns scheduled across authored minutes to avoid hourly bursts.
@@ -215,7 +212,7 @@ pub struct SimCore {
     /// Rolling sum of the road network's cost-weighted length for daily upkeep (`SIM-02-G`,
     /// `ROAD-101`); saved.
     pub(crate) road_upkeep: RoadUpkeepRoll,
-    /// Rolling day-long sweep of pollution, noise and desirability (`SIM-02-H`); saved.
+    /// Rolling day-long sweep of pollution and noise (`SIM-02-H`); saved.
     pub(crate) environment_sweep: EnvironmentSweep,
     /// Building placement and vacancy index.
     pub allocator: BuildingAllocator,
@@ -478,7 +475,6 @@ impl SimCore {
             ),
             pollution: PollutionSystem::new(&config),
             noise: NoiseSystem::new(&config),
-            desirability: DesirabilitySystem::new(&config),
             demand: DemandSystem::new(),
             pending_demand_spawns: VecDeque::new(),
             next_spawn_id: 0,
@@ -1424,8 +1420,10 @@ impl SimCore {
     }
 
     /// Slot `slot`'s chunk of the rolling environment sweep (`SIM-02-H`): a share of the
-    /// emissions, or of the diffused rows, of pollution, noise and desirability.
+    /// emissions, or of the finished rows, of smoke and noise.
     pub(super) fn advance_environment_sweep(&mut self, slot: u64) {
+        let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog()
+            .expect("validated economy catalog");
         self.allocator
             .building_handles
             .register_appended(self.allocator.buildings.len());
@@ -1433,8 +1431,8 @@ impl SimCore {
             slot,
             &mut self.pollution,
             &mut self.noise,
-            &mut self.desirability,
             &self.allocator,
+            &catalog,
             &self.region_graph,
             &self.config,
         );

@@ -569,7 +569,7 @@ func _unhandled_input(event):
 				_handle_money_and_demand_cheat()
 
 			# Overlay Modes
-			KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS:
+			KEY_7, KEY_8, KEY_9, KEY_MINUS:
 				_handle_overlay_mode(event.keycode)
 
 			# The active height handle, one 0.5 m step (`ROAD-112` round I)
@@ -955,7 +955,6 @@ func _handle_overlay_mode(keycode):
 		KEY_7: mode = 0
 		KEY_8: mode = 1
 		KEY_9: mode = 2
-		KEY_0: mode = 3
 		KEY_MINUS: mode = DEPOSITS_OVERLAY_MODE
 	_set_overlay_mode(mode)
 

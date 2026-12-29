@@ -1,27 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Industrial pollution emission and diffusion system.
+//! Smoke of workplaces (`CIV-02`, `docs/economy.md`, "Smoke"): what each gives off by its profile
+//! and yesterday's output, within its own reach, building up and clearing by a fifth of the
+//! difference a day.
 
 use std::ops::Range;
 
-use super::data_grid::DataGrid;
-use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
+use super::{cells_between, data_grid::DataGrid};
+use crate::simulation::buildings::allocator::Building;
 use crate::simulation::core::config::WorldConfig;
-use crate::simulation::zoning::ZoneType;
+use crate::simulation::economy::definitions::{EmissionSource, RuntimeEconomyCatalog};
 
-/// A grid-based system that simulates industrial pollution.
-///
-/// Pollution is emitted by industrial buildings, then diffuses and decays
-/// across the environment grid using a finite-difference method.
+// Highest smoke of a cell, however many sources reach it.
+const MAX_SMOKE: f32 = 100.0;
+// A cell goes one part in this many of the way to its target a day.
+const PARTS_PER_DAY: f32 = 5.0;
+
+/// The smoke on every environment cell.
 pub struct PollutionSystem {
-    /// The current pollution level grid (0-100), which every reader uses.
+    /// The current smoke grid (0-100), which every reader uses.
     pub grid: DataGrid<f32>,
-    /// The next grid being built (`SIM-02-H`): the emissions folded so far, then diffused rows.
+    /// The next grid being built (`SIM-02-H`): the sources folded so far, then finished rows.
     pub back: DataGrid<f32>,
 }
 
 impl PollutionSystem {
-    /// Creates a new pollution system derived from the world map configuration.
+    /// Creates a smokeless grid for the world's dimensions.
     pub fn new(config: &WorldConfig) -> Self {
         let (w, h) = config.get_env_grid_size();
         Self {
@@ -30,48 +34,65 @@ impl PollutionSystem {
         }
     }
 
-    /// Advances the pollution simulation by one whole step: emits from industrial sources in
-    /// dense order, diffuses every row and swaps the result in. One rolling sweep
-    /// ([`super::sweep`]) produces the same grid.
-    pub fn tick(&mut self, allocator: &BuildingAllocator, config: &WorldConfig) {
-        self.clear_back();
-        // Sequential: the building count is small compared to the grid.
-        for building in &allocator.buildings {
-            self.emit_building(building, config);
-        }
-        self.diffuse_back_rows(0..self.back.height);
-        self.swap_buffers();
-    }
-
-    /// Zeroes the back grid before the first emission of a step. O(grid).
+    /// Zeroes the back grid before the first source of a day. O(grid).
     pub(crate) fn clear_back(&mut self) {
         self.back.data.fill(0.0);
     }
 
-    /// Adds `building`'s emission to the back grid: 5 at its cell when it is industrial. O(1).
-    pub(crate) fn emit_building(&mut self, building: &Building, config: &WorldConfig) {
-        if building.zone_type != ZoneType::Industrial {
-            return;
-        }
-        let w = self.back.width;
-        let h = self.back.height;
-        let (gx_raw, gy_raw) = config.world_to_env_grid(building.center_x, building.center_y);
-        let gx = gx_raw.round() as i32;
-        let gy = gy_raw.round() as i32;
-        if gx >= 0
-            && gx < w as i32
-            && gy >= 0
-            && gy < h as i32
-            && let Some(val) = self.back.get_mut(gx as usize, gy as usize)
+    /// Adds `building`'s smoke to the back grid, if its profile states any and it worked
+    /// yesterday. O(cells within its reach), no allocation.
+    pub(crate) fn emit_building(
+        &mut self,
+        building: &Building,
+        catalog: &RuntimeEconomyCatalog,
+        config: &WorldConfig,
+    ) {
+        if building.recent_activity > 0.0
+            && let Some(source) = catalog
+                .profile_by_runtime_id(building.economy_profile_runtime_id)
+                .and_then(|profile| profile.smoke)
         {
-            *val += 5.0;
+            let at = (building.center_x, building.center_y);
+            self.add_source(at, source, building.recent_activity, config);
         }
     }
 
-    /// Diffuses `rows` of the back grid, which hold their emissions, from the front grid and
-    /// clamps them to 0-100. O(rows × width).
-    pub(crate) fn diffuse_back_rows(&mut self, rows: Range<usize>) {
-        diffuse_emissions!(self.back, self.grid, rows, 0.60, 0.40, 0.995);
+    // Adds `source` at the world point `at`, working at `output` of its full strength: that much
+    // at the source, falling evenly to nothing at its reach. Visits only the cells whose centres
+    // the circle holds, about 2,827 of 40 m at the longest reach.
+    fn add_source(
+        &mut self,
+        (x, z): (f32, f32),
+        source: EmissionSource,
+        output: f32,
+        config: &WorldConfig,
+    ) {
+        let (gx, gz) = config.world_to_env_grid(x, z);
+        let reach = source.reach_m / config.env_cell_m;
+        let at_source = source.strength * output;
+        for row in cells_between(gz - reach, gz + reach, self.back.height) {
+            let dz = row as f32 - gz;
+            let half_width = (reach * reach - dz * dz).max(0.0).sqrt();
+            let columns = cells_between(gx - half_width, gx + half_width, self.back.width);
+            let first = row * self.back.width + columns.start;
+            for (column, cell) in columns.zip(&mut self.back.data[first..]) {
+                let dx = column as f32 - gx;
+                let distance = (dx * dx + dz * dz).sqrt();
+                *cell += at_source * (1.0 - distance / reach).max(0.0);
+            }
+        }
+    }
+
+    /// Turns `rows` of the back grid, which hold the day's sources, into the next day's smoke:
+    /// the front moved a fifth of the way to them. O(rows × width).
+    pub(crate) fn step_back_rows(&mut self, rows: Range<usize>) {
+        let cells = rows.start * self.back.width..rows.end * self.back.width;
+        for (back, &front) in self.back.data[cells.clone()]
+            .iter_mut()
+            .zip(&self.grid.data[cells])
+        {
+            *back = front + (back.min(MAX_SMOKE) - front) / PARTS_PER_DAY;
+        }
     }
 
     /// Makes the finished back grid the front; the old front becomes the next back. O(1).
@@ -83,148 +104,90 @@ impl PollutionSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::simulation::buildings::allocator::LandId;
-    use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
-    use crate::simulation::core::config::WorldConfig;
-    use crate::simulation::zoning::ZoneType;
-    use godot::prelude::Vector2;
+
+    // 21 × 21 cells of 40 m; the middle cell's centre is the world's origin.
+    fn world() -> (WorldConfig, PollutionSystem) {
+        let config = WorldConfig {
+            width_m: 840.0,
+            height_m: 840.0,
+            env_cell_m: 40.0,
+            ..WorldConfig::default()
+        };
+        let smoke = PollutionSystem::new(&config);
+        (config, smoke)
+    }
+
+    const MILL: EmissionSource = EmissionSource {
+        strength: 80.0,
+        reach_m: 240.0,
+    };
+
+    // The day's sources at the world point `(x, z)`, a cell's centre.
+    fn sources(smoke: &PollutionSystem, x: i32, z: i32) -> f32 {
+        *smoke
+            .back
+            .get((x / 40 + 10) as usize, (z / 40 + 10) as usize)
+            .unwrap()
+    }
 
     #[test]
-    fn test_pollution_diffusion_and_decay() {
-        let config = WorldConfig::default();
-        let mut system = PollutionSystem::new(&config);
-        let mut allocator = BuildingAllocator::new();
+    fn a_source_falls_evenly_to_nothing_at_its_reach() {
+        let (config, mut smoke) = world();
+        smoke.add_source((0.0, 0.0), MILL, 1.0, &config);
+        assert_eq!(sources(&smoke, 0, 0), 80.0);
+        for (x, z) in [(120, 0), (-120, 0), (0, 120), (0, -120)] {
+            assert_eq!(sources(&smoke, x, z), 40.0);
+        }
+        for (x, z) in [(240, 0), (-240, 0), (0, 240), (0, -240), (280, 0), (200, 200)] {
+            assert_eq!(sources(&smoke, x, z), 0.0);
+        }
+        // 200 m away along a slant (3-4-5): a sixth of the strength is left.
+        assert!((sources(&smoke, 120, 160) - 80.0 / 6.0).abs() < 1e-4);
 
-        // 1. Add one industrial source at world (0,0)
-        // Default gameplay WorldConfig is 20km x 20km, so (0,0) is at the center of the grid.
-        let source_building = Building {
-            build_generation: 0,
-            center_x: 0.0,
-            center_y: 0.0,
-            support_height_m: 0.0,
-            width_cells: 3,
-            depth_cells: 3,
-            zone_profile_runtime_id: 0,
-            parcel_id: LandId::NONE,
-            applicant_seed: 0,
-            zone_type: ZoneType::Industrial,
-            facing_dir: Vector2::new(0.0, 1.0),
-            frontage_t: 0.5,
-            side_offset: 0.0,
-            front_gap_m: [0.0; 3],
-            budget_distress: false,
-            plot_choice: None,
-            is_deserted: false,
-            edge_idx: 0,
-            side: 1,
-            cell_x: 0,
-            cell_y: 0,
-            occupancy: 0,
-            worker_count: 0,
-            schooled_workers: [0; 2],
-            enrolled: 0,
-            service_funding_override: -1.0,
-            asset_id: String::new(),
-            level: 1,
-            construction_total_hours: 0,
-            construction_complete_slot: 0,
-            broken: false,
-            economy_profile_runtime_id: 0,
-            economy_broken: false,
-            resource_inventory: Vec::new(),
-            revenue: 0.0,
-            operating_budget: 500.0,
-            profit_tax_budget_baseline: 500.0,
-            last_day_profit: 0.0,
-            shipment_cooldown_until_slot: 0,
-            daily_owa_input_value: 0.0,
-            daily_local_input_value: 0.0,
-            daily_city_funded_input_cost: 0.0,
-            daily_household_sales_value: 0.0,
-            daily_power_service_units: 0.0,
-            daily_electricity: Default::default(),
-            recent_electricity: Default::default(),
-            hourly_economy_activity: 0.0,
-            daily_power_served_units: 0.0,
-            recent_power_service_units: 0.0,
-            recent_power_served_units: 0.0,
-            paid_workers_in_window: 0,
-            funded_job_capacity: 0,
-            unpaid_cash_wages_in_window: 0,
-            recent_household_sales_value: 0.0,
-            commercial_activity_floor_scale: 0.0,
-            service_sales_capacity: 0.0,
-            service_sales_profile_runtime_id: 0,
-            funded_activity: 0.0,
-            work_area_scale: 1.0,
-            pending_redevelopment: false,
-            rezone_grace_days_remaining: 0,
-        };
-        allocator.buildings.push(source_building);
-
-        let (gw, gh) = config.get_env_grid_size();
-        let source_gx = gw / 2;
-        let source_gy = gh / 2;
-
-        // 2. Tick 200 times to allow diffusion
-        for _ in 0..200 {
-            system.tick(&allocator, &config);
+        // Half the output is half the smoke everywhere, over the same reach.
+        let (_, mut half) = world();
+        half.add_source((0.0, 0.0), MILL, 0.5, &config);
+        for (half, full) in half.back.data.iter().zip(&smoke.back.data) {
+            assert!((half * 2.0 - full).abs() < 1e-4);
         }
 
-        // 3. Assertions
-        let source_val = *system.grid.get(source_gx, source_gy).unwrap();
-        assert!(
-            source_val > 0.0,
-            "Source cell should have positive pollution. Got: {}",
-            source_val
-        );
+        // A source on the map's edge, or off the map, touches only the cells it reaches.
+        let (_, mut edge) = world();
+        edge.add_source((-400.0, -400.0), MILL, 1.0, &config);
+        assert_eq!(edge.back.data[0], 80.0);
+        let before = edge.back.data.clone();
+        for off in [(2_000.0, 0.0), (-2_000.0, 0.0), (0.0, 2_000.0), (0.0, -2_000.0)] {
+            edge.add_source(off, MILL, 1.0, &config);
+        }
+        assert_eq!(edge.back.data, before);
+    }
 
-        let diffused_val = *system.grid.get(source_gx + 5, source_gy).unwrap();
-        assert!(
-            diffused_val > 0.0,
-            "Cell 5 steps away should have nonzero diffused pollution. Got: {}",
-            diffused_val
-        );
+    #[test]
+    fn sources_add_up_to_the_limit_and_build_up_by_a_fifth_a_day() {
+        let (config, mut smoke) = world();
+        smoke.add_source((-120.0, 0.0), MILL, 1.0, &config);
+        smoke.add_source((120.0, 0.0), MILL, 0.5, &config);
+        assert_eq!(sources(&smoke, 0, 0), 60.0);
+        smoke.add_source((-120.0, 0.0), MILL, 1.0, &config);
+        smoke.step_back_rows(0..21);
+        smoke.swap_buffers();
+        // 100 between them, and 160 over the west source, held at 100: a fifth of the way.
+        assert_eq!(*smoke.grid.get(10, 10).unwrap(), 20.0);
+        assert_eq!(*smoke.grid.get(7, 10).unwrap(), 20.0);
+    }
 
-        // Check for NaN/Inf
-        for y in 0..gh {
-            for x in 0..gw {
-                let val = *system.grid.get(x, y).unwrap();
-                assert!(
-                    val.is_finite(),
-                    "Pollution value at ({}, {}) is not finite: {}",
-                    x,
-                    y,
-                    val
-                );
+    #[test]
+    fn land_clears_by_a_fifth_a_day_once_its_source_is_gone() {
+        let (_, mut smoke) = world();
+        smoke.grid.data.fill(90.0);
+        for day in 1..=20 {
+            smoke.clear_back();
+            smoke.step_back_rows(0..21);
+            smoke.swap_buffers();
+            let expected = 90.0 * 0.8_f64.powi(day);
+            for &cell in &smoke.grid.data {
+                assert!((f64::from(cell) - expected).abs() < 1e-4, "day {day}: {cell}");
             }
         }
-
-        // 4. Test Decay: Remove source and track average
-        allocator.buildings.clear();
-
-        let mut avg_before = 0.0;
-        for &val in &system.grid.data {
-            avg_before += val;
-        }
-        avg_before /= system.grid.data.len() as f32;
-
-        // Tick 50 times more
-        for _ in 0..50 {
-            system.tick(&allocator, &config);
-        }
-
-        let mut avg_after = 0.0;
-        for &val in &system.grid.data {
-            avg_after += val;
-        }
-        avg_after /= system.grid.data.len() as f32;
-
-        assert!(
-            avg_after < avg_before,
-            "Average pollution should decay after source removal. Before: {}, After: {}",
-            avg_before,
-            avg_after
-        );
     }
 }

@@ -10,6 +10,7 @@ use crate::simulation::terrain::graded::{
 use godot::prelude::Vector2;
 use crate::simulation::buildings::allocator::LandId;
 
+mod deep_follow;
 mod flares;
 mod followed_street_save;
 mod hillside_kinds_fixtures;

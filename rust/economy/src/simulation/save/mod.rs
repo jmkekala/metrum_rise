@@ -20,7 +20,6 @@ use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::economy::households::HouseholdSystem;
 use crate::simulation::economy::logistics::ShipmentSystem;
 use crate::simulation::extraction::ResourceExtractionSystem;
-use crate::simulation::grid::desirability::DesirabilitySystem;
 use crate::simulation::grid::noise::NoiseSystem;
 use crate::simulation::grid::pollution::PollutionSystem;
 use crate::simulation::network::TransitNetwork;
@@ -187,8 +186,6 @@ pub struct LoadedSimulation {
     pub pollution: PollutionSystem,
     /// Noise grid.
     pub noise: NoiseSystem,
-    /// Desirability grid.
-    pub desirability: DesirabilitySystem,
     /// Growth state of the three land uses.
     pub demand: DemandSystem,
     /// New buildings chosen but not started.
@@ -979,12 +976,6 @@ pub fn load_from_sqlite(
         &transit_network,
     )?;
 
-    // Desirability is a function of pollution and noise: the front of the fronts, and the back
-    // of the backs, whose rows the sweep has not composed yet are rewritten before they swap in.
-    let mut desirability = DesirabilitySystem::new(&config);
-    desirability.tick(&pollution, &noise);
-    desirability.compose_back_rows(0..desirability.back.height, &pollution, &noise);
-
     let service_policy = conn.query_row(
         "SELECT electricity_funding FROM city_service_policy LIMIT 1",
         [],
@@ -1034,7 +1025,6 @@ pub fn load_from_sqlite(
         parcels: parcel_book,
         pollution,
         noise,
-        desirability,
         demand,
         pending_demand_spawns,
         scheduler,

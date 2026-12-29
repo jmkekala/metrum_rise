@@ -3,7 +3,7 @@
 //! Compilation from authored economy profiles into compact runtime catalog data.
 
 use super::runtime::{
-    EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier,
+    EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, EmissionSource,
     FoodAidProfile, HOME_LEVELS, QuantityUnit, ResourceMeasure,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
     RuntimeServiceNeed, SchoolProfile, VisitedService, WorkTimingProfile,
@@ -729,11 +729,53 @@ fn compile_runtime_profile(
         school,
         // Needs the work schedules: set by catalog compilation.
         food_aid: None,
+        smoke: compile_emission(profile, kind, "smoke", (profile.smoke, profile.smoke_reach_m))?,
+        noise: compile_emission(profile, kind, "noise", (profile.noise, profile.noise_reach_m))?,
         inputs: compiled_inputs,
         outputs: compiled_outputs,
         service_inputs: Vec::new(),
         runtime_supported,
     })
+}
+
+// The smoke or noise (`what`) `profile` states (`CIV-02`): a workplace's, never a shop's or a
+// household demand's. The shortest reach is one environment cell, so that a source always finds
+// one; the longest keeps one source's circle at some 2,800 cells.
+fn compile_emission(
+    profile: &EconomyProfile,
+    kind: EconomyProfileRuntimeKind,
+    what: &str,
+    stated: (Option<f32>, Option<f32>),
+) -> Result<Option<EmissionSource>, String> {
+    let (strength, reach_m) = match stated {
+        (None, None) => return Ok(None),
+        (Some(strength), Some(reach_m)) => (strength, reach_m),
+        _ => {
+            return Err(format!(
+                "profile '{}' {what} and {what}_reach_m must be stated together",
+                profile.id
+            ));
+        }
+    };
+    if matches!(
+        kind,
+        EconomyProfileRuntimeKind::Store
+            | EconomyProfileRuntimeKind::ServiceStore
+            | EconomyProfileRuntimeKind::DemandSink
+    ) {
+        return Err(format!(
+            "profile '{}' states {what}, and a shop or a demand sink gives off none",
+            profile.id
+        ));
+    }
+    validate_range(strength, 0.0, 100.0, &format!("profile '{}'.{what}", profile.id))?;
+    validate_range(
+        reach_m,
+        40.0,
+        1_200.0,
+        &format!("profile '{}'.{what}_reach_m", profile.id),
+    )?;
+    Ok(Some(EmissionSource { strength, reach_m }))
 }
 
 // The food aid `profile` hands out (`ECON-62`) in the hours it states. Only a cemetery's building

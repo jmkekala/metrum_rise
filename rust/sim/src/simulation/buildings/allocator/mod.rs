@@ -366,6 +366,12 @@ pub struct Building {
     pub recent_electricity: crate::simulation::economy::electricity::BuildingElectricityUsage,
     /// Realized production fraction for this hour, rebuilt by the owning production pass.
     pub hourly_economy_activity: f32,
+    /// Hours at full output worked since the building's last daily phase: every hour's production
+    /// fraction, a power plant's delivered share of its capacity, summed (`CIV-02`).
+    pub daily_activity_hours: f32,
+    /// Output of the last completed day as a share of full output, 0 to 1: what the building's
+    /// smoke follows (`CIV-02`). The size of a mine or field is no part of it.
+    pub recent_activity: f32,
     /// Aggregate utility power service units consumed from this building during the current day.
     ///
     /// Daily settlement derives this from citywide power demand and the plant's share of total
@@ -1600,6 +1606,8 @@ impl BuildingAllocator {
         building.recent_electricity = std::mem::take(&mut building.daily_electricity);
         building.recent_power_served_units = building.daily_power_served_units.max(0.0);
         building.daily_power_served_units = 0.0;
+        building.recent_activity = (building.daily_activity_hours / 24.0).clamp(0.0, 1.0);
+        building.daily_activity_hours = 0.0;
         building.paid_workers_in_window = 0;
         building.unpaid_cash_wages_in_window = 0;
     }

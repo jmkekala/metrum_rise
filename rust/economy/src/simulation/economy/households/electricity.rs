@@ -113,11 +113,13 @@ impl<'a> ElectricityProfiles<'a> {
     }
 }
 
-// One building's workplace hour: its demand and, for a power plant, its staffed share, its
-// capacity and the fuel that capacity would burn.
+// One building's workplace hour: its demand, the activity behind it and, for a power plant, its
+// staffed share, its capacity and the fuel that capacity would burn.
 #[derive(Clone, Copy, Debug, Default)]
 struct WorkplaceHour {
     workplace_kwh: f32,
+    // Realized share of full output; a power plant's is its readiness, not what it generates.
+    activity: f32,
     power_plant: bool,
     capacity_kwh: f32,
     staffed_fraction: f32,
@@ -198,6 +200,7 @@ fn workplace_hour(
             0.0
         };
     }
+    hour.activity = activity;
     hour.workplace_kwh =
         profile.electricity_demand_kwh_per_day(building.work_area_scale, activity, 0) / 24.0;
     hour
@@ -235,7 +238,8 @@ impl HouseholdSystem {
     /// sales (`SIM-02-I`): its workplace kWh recorded with the last hour's coverage, and a
     /// power plant's generation at the last hour's dispatch of its capacity, burning its
     /// profile's fuel and consuming staffed upkeep as the hourly dispatch did. Folds its demand,
-    /// capacity and fuel into the hour's totals and resets the hour's activity. O(ports).
+    /// capacity and fuel into the hour's totals, adds the hour's output to the building's day
+    /// (`Building::daily_activity_hours`) and resets the hour's activity. O(ports).
     pub fn run_building_electricity(
         &mut self,
         profiles: &ElectricityProfiles,
@@ -253,6 +257,7 @@ impl HouseholdSystem {
             .record(row.workplace_kwh, hour.coverage);
         hour.demand_kwh += f64::from(row.workplace_kwh);
         if !row.power_plant {
+            building.daily_activity_hours += row.activity;
             return;
         }
         hour.capacity_kwh += f64::from(row.capacity_kwh);
@@ -273,6 +278,10 @@ impl HouseholdSystem {
             }
             building.daily_power_service_units += generated;
             building.daily_power_served_units += generated;
+            // What a plant gives off follows the power it delivers, not its readiness (`CIV-02`).
+            if profile.power_capacity_kw > 0.0 {
+                building.daily_activity_hours += generated / profile.power_capacity_kw;
+            }
             hour.coal_burned_kg += f64::from(row.capacity_fuel_kg) * f64::from(hour.dispatch);
         }
         hour.coal_stock_kg += f64::from(building.inventory_units(fuel).max(0.0));

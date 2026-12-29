@@ -768,6 +768,16 @@ re-saved at format 153 as at 152: its `save_meta` set to 153 and the empty table
 days) and the day totals given the fields, then `record_kuopio_reference_save` with
 `KUOPIO_RESAVE`; a second run writes the same bytes; `placements.json` re-pinned.
 
+Save format 154 (`CIV-02`, 2026-12-29) drops `agents.happiness`, which nothing read. The later
+rounds of `CIV-02` add their columns under the same number. Saves of format 153 and older are
+refused. The Kuopio reference save (no agent) is re-saved at format 154 as at 153: the column
+dropped and its `save_meta` set to 154, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`;
+a second run writes the same bytes; `placements.json` re-pinned. The smoke round adds
+`buildings.daily_activity_hours` and `buildings.recent_activity` ([smoke](economy.md#smoke)), and
+the reference (no building) is re-saved the same way, the two columns added first. The noise round
+adds `road_traffic_day`, one count an edge id ([noise](economy.md#noise)), and the reference is
+re-saved once more, its counts at nothing.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per
@@ -890,7 +900,7 @@ the rolling chunks. The first is `cell lots`, quota 1 ([request queues](#request
   - **Buildings:** recipe production and its input consumption, and farm and mine output.
   - **Households:** consumption, utilities and the hour's ledger entries, and the shopping-leg
     timeout.
-  - **Agents:** the happiness cost of an empty household's pantry.
+  - **Agents:** the job search request.
   - **Kept at the hour:** the passes that decide over a city-wide pool or census, which
     `SIM-02-I` turns into rolling snapshots. These are the funding census and the activity
     floor it sets, service-store sales, electricity dispatch, the employed-adult counts, and
@@ -934,7 +944,7 @@ the rolling chunks. The first is `cell lots`, quota 1 ([request queues](#request
     the ledger window then closes and the next one opens. The household also queues a housing
     review and, if it may leave, claims its share of the day's exit budget.
   - **Agents:** the wage, paid while the workplace has paid fewer than its funded jobs in its
-    own window, and the daily happiness update.
+    own window.
   - **Served by queues:** housing reviews and exits, which need the member links the
     hourly membership census builds (`SIM-02-J` turns them into per-slot queues). Since
     `SIM-02-J` part 2 the `housing requests` queue serves the reviews, and since part 3 the
@@ -1049,31 +1059,33 @@ Readers only ever see a completed snapshot. This replaces the rule that demand n
 half-updated economy state. Front buffer, back buffer and cursor are saved, so a loaded game
 continues bit-identically.
 
-**Implemented in `SIM-02-H`** (`simulation/grid/sweep.rs`): pollution, noise and desirability
-are one rolling sweep per day. Each keeps its front grid, which every reader uses, and a back
-grid. With `E` = 11,520, half the day's slots:
+**Implemented in `SIM-02-H`** (`simulation/grid/sweep.rs`): pollution and noise (and,
+until `CIV-02`, desirability) are one rolling sweep per day. Each keeps its front grid, which
+every reader uses, and a back grid. With `E` = 11,520, half the day's slots:
 
 - **Start:** the day's first slot freezes the building handle capacity `Hb` and the road edge
   count `He`, and zeroes the pollution and noise backs. This memset of two grids is the sweep's
   only O(grid) step.
 - **Emissions:** slot `k < E` folds building handle slots `[k·Hb/E, (k+1)·Hb/E)` and road edges
-  `[k·He/E, (k+1)·He/E)` into the backs, with the old per-building and per-edge rules. A freed
-  handle slot is skipped; a slot reused since the day's start emits its new building.
-- **Diffusion:** slot `E + j` diffuses rows `[j·R/E, (j+1)·R/E)` of the `R`-row backs from the
-  fronts, with the old weights and neighbour order, then composes desirability for the same rows
-  from the pollution and noise backs.
-- **Swap:** the day's last slot swaps all three backs in. Over unchanged buildings and roads one
-  sweep equals one old whole-grid step bit for bit. Emissions are whole numbers, so their order
-  changes neither the sums nor the saturation at 100.
+  `[k·He/E, (k+1)·He/E)` into the backs. A freed handle slot is skipped; a slot reused since the
+  day's start emits its new building. Since `CIV-02` a workplace's smoke is a circle by its profile
+  and yesterday's output ([smoke](economy.md#smoke)); noise is the loudest of the workplaces and
+  of the roads by the traffic the slot takes from each ([noise](economy.md#noise)).
+- **Finished rows:** slot `E + j` finishes rows `[j·R/E, (j+1)·R/E)` of the `R`-row smoke back: a
+  fifth of the way from the front to the day's sources, held at 100. Noise is finished with its
+  last source.
+- **Swap:** the day's last slot swaps both backs in. Over unchanged buildings and roads one
+  sweep equals one whole-grid step bit for bit. The order of noise sources changes no maximum;
+  smoke is summed in handle-slot order, on one thread, so its `f32` sums are the same for any
+  worker count and across a save.
 - **Timing:** readers see the sweep that finished at the end of the previous day, built from the
   buildings and roads of that day's first 12 hours. The midnight pass ran at 00:00 from the
   state at midnight. A sweep starts only at a day's first slot, so a world started mid-day gets
   its first grids at the end of its first full day. A sweep that misses a slot, as when the clock
   is set directly, is abandoned.
 - **Saved:** the pollution and noise fronts and backs, and in `scheduler_state` the frozen
-  counts, the next chunk and the next edge. Loading rebuilds the desirability back from the other
-  backs. Saving drops deleted edges, so the frozen edge count and the edge cursor are saved as
-  indices among the saved edges.
+  counts, the next chunk and the next edge. A save keeps edge ids (`SAVE-11`), so the frozen edge
+  count and the edge cursor are saved as they are.
 
 **Implemented in `SIM-02-I`:** two hourly rolling snapshots (`Rolling { period: Hour }`, after the
 environment grids), each folding building or household handle slots `[k·H/960, (k+1)·H/960)`
@@ -2907,6 +2919,30 @@ three worker threads, and a save and reload in the middle give the same city.
 
 **Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
 the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
+
+### Landing record of smoke and noise (`CIV-02`, 2026-12-29)
+
+[Smoke](economy.md#smoke), [noise](economy.md#noise), their two map views and save format 154. Level L, unprofiled release
+builds, the same boot; the control is `dev` after the package cut (`CODE-44`), its click and contract rows timed that
+morning. Frozen Kuopio city of 30,000 residents:
+
+| Row | Control | Smoke and noise | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 7.44 | 7.97 and 7.62 | limit 8 |
+| 1x mean / agent step, ms | 1.097 / 0.767 | 1.096 / 0.764 | level |
+| 32x worst unpreempted frame, ms | 10.76 and 11.01 | 10.82 and 10.71 | over the limit in both (`PERF-38`, `PERF-48`) |
+| 32x p99.9 / mean, ms | 10.70 / 4.07 | 10.59 / 4.15 | level |
+
+The 1x rows were timed twice: another program ran beside the first set (3,200 to 3,700 interrupted frames against 400 to
+800), so that set was repeated together with its control. The K22 click is acknowledged in 9.47 ms. The economy contract
+passed (10,000: 2.0 ms an hour; 30,000: 5.2 ms).
+
+**City days.** The day record lost the term of the residents' old happiness number, which nothing read. With that term out
+on both sides all 56 `SIM-02` days are the same with and without smoke and noise; they were recorded anew.
+
+**Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`), on its third run: the first found
+a test that still asked for a step in the smoke's colours, the second `RENDER-153`. Not timed: drawing with a view open
+(one small image a day). Not run: the macOS build and the release workflow.
 
 ### Landing record of the leaving times (`ROAD-154`, 2026-12-29)
 

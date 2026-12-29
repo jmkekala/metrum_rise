@@ -1,0 +1,28 @@
+format = 1
+
+[[song]]
+title = "Castles in the Sky"
+artist = "Scott Buckley"
+license = "CC BY 4.0"
+license_url = "https://creativecommons.org/licenses/by/4.0/"
+credit = "'Castles in the Sky' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au"
+source = "https://www.scottbuckley.com.au/library/castles-in-the-sky/"
+file = "castles-in-the-sky.mp3"
+
+[[song]]
+title = "Reverie"
+artist = "Scott Buckley"
+license = "CC BY 4.0"
+license_url = "https://creativecommons.org/licenses/by/4.0/"
+credit = "'Reverie' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au"
+source = "https://www.scottbuckley.com.au/library/reverie/"
+file = "reverie.mp3"
+
+[[song]]
+title = "Growing Up"
+artist = "Scott Buckley"
+license = "CC BY 4.0"
+license_url = "https://creativecommons.org/licenses/by/4.0/"
+credit = "'Growing Up' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au"
+source = "https://www.scottbuckley.com.au/library/growing-up/"
+file = "growing-up.mp3"

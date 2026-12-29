@@ -13,6 +13,7 @@ FpsOverlay="*res://scripts/core/fps_overlay.gd"
 DebugConsole="*res://scripts/ui/debug_console/debug_console.gd"
 WaylandInput="*res://scripts/core/wayland_input.gd"
 Sound="*res://scripts/audio/sound.gd"
+Music="*res://scripts/audio/music.gd"
 
 [display]
 

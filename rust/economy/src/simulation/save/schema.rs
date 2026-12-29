@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 153;
+pub const SAVE_VERSION: i64 = 154;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -265,6 +265,10 @@ CREATE TABLE network_id_counts(
     edge_count INTEGER NOT NULL,
     lane_count INTEGER NOT NULL
 );
+CREATE TABLE road_traffic_day(
+    edge_count INTEGER NOT NULL,
+    units_blob_u32_le BLOB NOT NULL
+);
 CREATE TABLE network_node_aliases(
     node_id INTEGER PRIMARY KEY,
     canonical INTEGER NOT NULL
@@ -383,7 +387,9 @@ CREATE TABLE buildings(
     funded_activity REAL NOT NULL,
     applicant_seed INTEGER NOT NULL,
     daily_owa_input_value REAL NOT NULL,
-    daily_local_input_value REAL NOT NULL
+    daily_local_input_value REAL NOT NULL,
+    daily_activity_hours REAL NOT NULL,
+    recent_activity REAL NOT NULL
 );
 CREATE TABLE building_seed_state(
     singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
@@ -819,7 +825,6 @@ CREATE TABLE agents(
     activity INTEGER NOT NULL,
     transit INTEGER NOT NULL,
     transit_mode INTEGER NOT NULL,
-    happiness REAL NOT NULL,
     journey_start_time REAL NOT NULL,
     schedule_seed INTEGER NOT NULL,
     cached_commute_minutes INTEGER NOT NULL,

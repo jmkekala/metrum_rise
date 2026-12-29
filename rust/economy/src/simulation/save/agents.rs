@@ -68,7 +68,6 @@ pub(super) struct LoadedAgentRecord {
     pub transit: u8,
     pub transit_mode: u8,
     pub cycling: bool,
-    pub happiness: f32,
     pub journey_start_time: f32,
     pub schedule_seed: u32,
     pub cached_commute_minutes: u16,
@@ -101,7 +100,7 @@ pub(super) fn save_agents(
     maps: &SnapshotMaps,
 ) -> SaveLoadResult<()> {
     lanes::save_lane_references(tx, graph, network, maps)?;
-    let mut stmt = tx.prepare("INSERT INTO agents(agent_id, home_building, household_id, age_group, pending_household_size, freight_shipment_id, work_building, current_building, target_building, freight_target_border_node, current_node, planned_attach_node, planned_detach_node, planned_attach_lane_id, planned_detach_lane_id, planned_attach_lane_d, planned_detach_lane_d, access_flags, next_replan_time, current_edge, current_lane_id, lane_distance, pos_x, pos_y, activity, transit, transit_mode, happiness, journey_start_time, schedule_seed, cached_commute_minutes, next_commute_refresh_time, next_departure_day, next_departure_minute, next_departure_origin_building, next_departure_target_building, next_departure_activity, cached_schedule_work_building, cached_work_profile_index, has_car, vehicle_type, current_path_index, pending_household_adults, pending_household_elders, speed, planned_target_building, planned_activity, network_replan_failures, lane_change_from_lane_id, lane_change_start_d, lane_change_length_m, overtake_blocked_time_s, overtake_cooldown_s, job_lock_until_day, consecutive_unpaid_days, parking_trip, birth_day, education, schooling, job_level, pending_household_schooling, school_building, school_asks) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54, ?55, ?56, ?57, ?58, ?59, ?60, ?61, ?62, ?63)")?;
+    let mut stmt = tx.prepare("INSERT INTO agents(agent_id, home_building, household_id, age_group, pending_household_size, freight_shipment_id, work_building, current_building, target_building, freight_target_border_node, current_node, planned_attach_node, planned_detach_node, planned_attach_lane_id, planned_detach_lane_id, planned_attach_lane_d, planned_detach_lane_d, access_flags, next_replan_time, current_edge, current_lane_id, lane_distance, pos_x, pos_y, activity, transit, transit_mode, journey_start_time, schedule_seed, cached_commute_minutes, next_commute_refresh_time, next_departure_day, next_departure_minute, next_departure_origin_building, next_departure_target_building, next_departure_activity, cached_schedule_work_building, cached_work_profile_index, has_car, vehicle_type, current_path_index, pending_household_adults, pending_household_elders, speed, planned_target_building, planned_activity, network_replan_failures, lane_change_from_lane_id, lane_change_start_d, lane_change_length_m, overtake_blocked_time_s, overtake_cooldown_s, job_lock_until_day, consecutive_unpaid_days, parking_trip, birth_day, education, schooling, job_level, pending_household_schooling, school_building, school_asks) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54, ?55, ?56, ?57, ?58, ?59, ?60, ?61, ?62)")?;
     let mut crossing_stmt = tx.prepare(
         "INSERT INTO agent_crossings(agent_id, lane_id, wait_s) VALUES (?1, ?2, ?3)",
     )?;
@@ -172,7 +171,6 @@ pub(super) fn save_agents(
                         0
                     }
             ),
-            agents.happiness[i],
             agents.journey_start_time[i],
             i64::from(agents.schedule_seed[i]),
             i64::from(agents.cached_commute_minutes[i]),
@@ -250,7 +248,7 @@ pub(super) fn load_agents(
     let mut agents = AgentSystem::new();
     agents.sim_time = sim_time;
     {
-        let mut stmt = conn.prepare("SELECT agent_id, home_building, household_id, age_group, pending_household_size, freight_shipment_id, work_building, current_building, target_building, freight_target_border_node, current_node, planned_attach_node, planned_detach_node, planned_attach_lane_id, planned_detach_lane_id, planned_attach_lane_d, planned_detach_lane_d, access_flags, next_replan_time, current_edge, current_lane_id, lane_distance, pos_x, pos_y, activity, transit, transit_mode, happiness, journey_start_time, schedule_seed, cached_commute_minutes, next_commute_refresh_time, next_departure_day, next_departure_minute, next_departure_origin_building, next_departure_target_building, next_departure_activity, cached_schedule_work_building, cached_work_profile_index, has_car, vehicle_type, current_path_index, pending_household_adults, pending_household_elders, speed, planned_target_building, planned_activity, network_replan_failures, lane_change_from_lane_id, lane_change_start_d, lane_change_length_m, overtake_blocked_time_s, overtake_cooldown_s, job_lock_until_day, consecutive_unpaid_days, parking_trip, birth_day, education, schooling, job_level, pending_household_schooling, school_building, school_asks FROM agents ORDER BY agent_id")?;
+        let mut stmt = conn.prepare("SELECT agent_id, home_building, household_id, age_group, pending_household_size, freight_shipment_id, work_building, current_building, target_building, freight_target_border_node, current_node, planned_attach_node, planned_detach_node, planned_attach_lane_id, planned_detach_lane_id, planned_attach_lane_d, planned_detach_lane_d, access_flags, next_replan_time, current_edge, current_lane_id, lane_distance, pos_x, pos_y, activity, transit, transit_mode, journey_start_time, schedule_seed, cached_commute_minutes, next_commute_refresh_time, next_departure_day, next_departure_minute, next_departure_origin_building, next_departure_target_building, next_departure_activity, cached_schedule_work_building, cached_work_profile_index, has_car, vehicle_type, current_path_index, pending_household_adults, pending_household_elders, speed, planned_target_building, planned_activity, network_replan_failures, lane_change_from_lane_id, lane_change_start_d, lane_change_length_m, overtake_blocked_time_s, overtake_cooldown_s, job_lock_until_day, consecutive_unpaid_days, parking_trip, birth_day, education, schooling, job_level, pending_household_schooling, school_building, school_asks FROM agents ORDER BY agent_id")?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let aid = i64_to_usize(row.get(0)?)?;
@@ -259,8 +257,8 @@ pub(super) fn load_agents(
             }
             let pending_size = i64_to_u16(row.get(4)?)?;
             let (pending_adults, pending_elders) =
-                (i64_to_u16(row.get(42)?)?, i64_to_u16(row.get(43)?)?);
-            let pending_schooling = i64_to_u8(row.get(60)?)?;
+                (i64_to_u16(row.get(41)?)?, i64_to_u16(row.get(42)?)?);
+            let pending_schooling = i64_to_u8(row.get(59)?)?;
             if pending_size > 0
                 && (u32::from(pending_adults) + u32::from(pending_elders) > u32::from(pending_size)
                     || pending_adults + pending_elders == 0
@@ -280,18 +278,18 @@ pub(super) fn load_agents(
                     home_building: db_to_optional_usize(row.get(1)?)?,
                     household_id: db_to_optional_usize(row.get(2)?)?,
                     age_group: i64_to_u8(row.get(3)?)?,
-                    birth_day: row.get(56)?,
-                    education: i64_to_u8(row.get(57)?)?,
-                    schooling: i64_to_u8(row.get(58)?)?,
-                    job_level: i64_to_u8(row.get(59)?)?,
+                    birth_day: row.get(55)?,
+                    education: i64_to_u8(row.get(56)?)?,
+                    schooling: i64_to_u8(row.get(57)?)?,
+                    job_level: i64_to_u8(row.get(58)?)?,
                     pending_household_size: pending_size,
                     pending_household_adults: pending_adults,
                     pending_household_elders: pending_elders,
                     pending_household_schooling: pending_schooling,
                     freight_shipment_id: db_to_optional_u64(row.get(5)?)?,
                     work_building: db_to_optional_usize(row.get(6)?)?,
-                    school_building: db_to_optional_usize(row.get(61)?)?,
-                    school_asks: row.get(62)?,
+                    school_building: db_to_optional_usize(row.get(60)?)?,
+                    school_asks: row.get(61)?,
                     current_building: db_to_optional_usize(row.get(7)?)?,
                     target_building: db_to_optional_usize(row.get(8)?)?,
                     freight_target_border_node: db_to_optional_u32(row.get(9)?)?,
@@ -313,38 +311,37 @@ pub(super) fn load_agents(
                     transit: i64_to_u8(row.get(25)?)?,
                     transit_mode: i64_to_u8(row.get(26)?)? & !CYCLING_MODE_BIT,
                     cycling: i64_to_u8(row.get(26)?)? == MODE_WALK | CYCLING_MODE_BIT,
-                    happiness: row.get(27)?,
-                    journey_start_time: row.get(28)?,
-                    schedule_seed: i64_to_u32(row.get(29)?)?,
-                    cached_commute_minutes: i64_to_u16(row.get(30)?)?,
-                    next_commute_refresh_time: row.get(31)?,
-                    next_departure_day: i64_to_u32(row.get(32)?)?,
-                    next_departure_minute: i64_to_u16(row.get(33)?)?,
-                    next_departure_origin_building: db_to_optional_usize(row.get(34)?)?,
-                    next_departure_target_building: db_to_optional_usize(row.get(35)?)?,
-                    next_departure_activity: i64_to_u8(row.get(36)?)?,
-                    cached_schedule_work_building: db_to_optional_usize(row.get(37)?)?,
-                    cached_work_profile_index: i64_to_u16(row.get(38)?)?,
-                    has_car: row.get(39)?,
-                    parking_trip: serde_json::from_str(&row.get::<_, String>(55)?).map_err(|e| SaveLoadError::custom(e.to_string()))?,
-                    vehicle_type: i64_to_u8(row.get(40)?)?,
-                    current_path_index: i64_to_usize(row.get(41)?)?,
+                    journey_start_time: row.get(27)?,
+                    schedule_seed: i64_to_u32(row.get(28)?)?,
+                    cached_commute_minutes: i64_to_u16(row.get(29)?)?,
+                    next_commute_refresh_time: row.get(30)?,
+                    next_departure_day: i64_to_u32(row.get(31)?)?,
+                    next_departure_minute: i64_to_u16(row.get(32)?)?,
+                    next_departure_origin_building: db_to_optional_usize(row.get(33)?)?,
+                    next_departure_target_building: db_to_optional_usize(row.get(34)?)?,
+                    next_departure_activity: i64_to_u8(row.get(35)?)?,
+                    cached_schedule_work_building: db_to_optional_usize(row.get(36)?)?,
+                    cached_work_profile_index: i64_to_u16(row.get(37)?)?,
+                    has_car: row.get(38)?,
+                    parking_trip: serde_json::from_str(&row.get::<_, String>(54)?).map_err(|e| SaveLoadError::custom(e.to_string()))?,
+                    vehicle_type: i64_to_u8(row.get(39)?)?,
+                    current_path_index: i64_to_usize(row.get(40)?)?,
                     current_path: car_paths.remove(&aid).unwrap_or_default(),
-                    pedestrian_type: loaded_pedestrian_type(i64_to_u32(row.get(29)?)?),
+                    pedestrian_type: loaded_pedestrian_type(i64_to_u32(row.get(28)?)?),
                     walk_phase: 0.0,
                 },
             );
-            agents.speed[aid] = row.get(44)?;
-            agents.planned_target_building[aid] = db_to_optional_usize(row.get(45)?)?;
-            agents.planned_activity[aid] = i64_to_u8(row.get(46)?)?;
-            agents.network_replan_failures[aid] = i64_to_u8(row.get(47)?)?;
-            agents.lane_change_from_lane_id[aid] = i64_to_u32(row.get(48)?)?;
-            agents.lane_change_start_d[aid] = row.get(49)?;
-            agents.lane_change_length_m[aid] = row.get(50)?;
-            agents.overtake_blocked_time_s[aid] = row.get(51)?;
-            agents.overtake_cooldown_s[aid] = row.get(52)?;
-            agents.job_lock_until_day[aid] = i64_to_u32(row.get(53)?)?;
-            agents.consecutive_unpaid_days[aid] = i64_to_u8(row.get(54)?)?;
+            agents.speed[aid] = row.get(43)?;
+            agents.planned_target_building[aid] = db_to_optional_usize(row.get(44)?)?;
+            agents.planned_activity[aid] = i64_to_u8(row.get(45)?)?;
+            agents.network_replan_failures[aid] = i64_to_u8(row.get(46)?)?;
+            agents.lane_change_from_lane_id[aid] = i64_to_u32(row.get(47)?)?;
+            agents.lane_change_start_d[aid] = row.get(48)?;
+            agents.lane_change_length_m[aid] = row.get(49)?;
+            agents.overtake_blocked_time_s[aid] = row.get(50)?;
+            agents.overtake_cooldown_s[aid] = row.get(51)?;
+            agents.job_lock_until_day[aid] = i64_to_u32(row.get(52)?)?;
+            agents.consecutive_unpaid_days[aid] = i64_to_u8(row.get(53)?)?;
             for value in [
                 agents.speed[aid],
                 agents.lane_change_start_d[aid],
@@ -400,7 +397,6 @@ pub(super) fn push_loaded_agent(agents: &mut AgentSystem, rec: LoadedAgentRecord
         render_id,
         activity: rec.activity,
         transit: rec.transit,
-        happiness: rec.happiness,
         journey_start_time: rec.journey_start_time,
         schedule_seed: rec.schedule_seed,
         cached_commute_minutes: rec.cached_commute_minutes,

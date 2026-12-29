@@ -44,6 +44,8 @@ mod contest_cases;
 #[cfg(test)]
 mod construction_cases;
 #[cfg(test)]
+mod emission_cases;
+#[cfg(test)]
 mod food_aid_cases;
 #[cfg(test)]
 mod forestry_cases;

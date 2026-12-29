@@ -16,7 +16,9 @@
 //! A drive or walk across a lawn setback (`BUILD-05`, a site surface marked `setback`) gets a ramp
 //! of its own across the surface's extent, from the pad's front edge to the road, eased at both
 //! ends ([`crate::simulation::terrain::graded::eased_fraction`]). Placement holds its steepest
-//! grade within [`setback_ramp_cap`] ([`setback_support_band`]).
+//! grade within [`setback_ramp_cap`] ([`setback_support_band`]); a building whose street moved away
+//! under a terrain stroke may take one up to 1:2 rather than hang over its street
+//! ([`site_hangs`], `TERRAIN-94`).
 
 use super::derive::lot_support_inset_m;
 use super::model::{
@@ -67,6 +69,10 @@ pub const RAMP_SEARCH_REACH_M: f64 = 2.0 + PAD_REACH_M + ROAD_REACH_M + 0.5;
 /// ([`eased_steepest_grade`]), so the ends' easing fits within it. 12 % and 15 % built the same
 /// streets on the hillside fixture and the hill dump.
 const SETBACK_RAMP_CAP: f64 = 0.12;
+
+/// The steepest grade a setback ramp takes when the alternative is a building left hanging over
+/// or under its street (`TERRAIN-94`): the 1:2 every other join of a site keeps.
+pub(crate) const HANGING_RAMP_CAP: f64 = TIE_IN_SLOPE;
 
 // How far a setback ramp reaches past its paving on either side (`BUILD-05`), metres, within
 // the pad's extent: past the diagonal of a `GL0` lattice cell (0.5 m), so every cell under the
@@ -187,7 +193,7 @@ pub(crate) fn resolve_ramps(
 /// The support heights a site's setback ramps allow (`BUILD-05`): on every ruling of each
 /// setback surface's ramp across the paving itself (the rulings [`resolve_ramps`] would lay,
 /// before thinning, less the shoulders, [`SETBACK_SHOULDER_M`]), the eased
-/// profile's steepest grade ([`eased_steepest_grade`]) within [`setback_ramp_cap`], so
+/// profile's steepest grade ([`eased_steepest_grade`]) within `cap`, so
 /// `|H - h| <= cap (L - e)` for its road edge height `h`, length `L` and ease `e`. Between two
 /// rulings the fall and the length are linear, so the steepest grade over the ramp lies on a
 /// ruling. A ruling that meets no road bounds nothing. `(low, high)`, unbounded without a
@@ -196,9 +202,9 @@ pub(crate) fn resolve_ramps(
 pub(crate) fn setback_support_band(
     inputs: RampInputs,
     roadbed: &RoadbedSystem,
+    cap: f64,
     scratch: &mut RampScratch,
 ) -> (f64, f64) {
-    let cap = setback_ramp_cap();
     let (mut low, mut high) = (f64::NEG_INFINITY, f64::INFINITY);
     for surface in inputs.surfaces.iter().filter(|surface| surface.setback) {
         let Some((_, [p0, p1])) =
@@ -225,7 +231,8 @@ pub(crate) fn setback_support_band(
 }
 
 /// [`setback_support_band`] of `site`'s setback surfaces at a placement pose (`BUILD-05`):
-/// its lot centred at `center` facing `facing_dir`, its `lot` corners and support `footprint`.
+/// its lot centred at `center` facing `facing_dir`, its `lot` corners and support `footprint`,
+/// its ramps' grade within `cap`.
 /// Unbounded, with no allocation, for an asset without a setback surface; otherwise
 /// `O(setback surfaces x resolve)` with one small allocation, at placement only.
 pub(crate) fn placement_setback_band(
@@ -235,6 +242,7 @@ pub(crate) fn placement_setback_band(
     lot: &[Vector2; 4],
     footprint: &[Vector2],
     roadbed: &RoadbedSystem,
+    cap: f64,
 ) -> (f32, f32) {
     if !site.surfaces.iter().any(|surface| surface.setback) {
         return (f32::NEG_INFINITY, f32::INFINITY);
@@ -264,7 +272,7 @@ pub(crate) fn placement_setback_band(
         support_height_m: 0.0,
         surfaces: &surfaces,
     };
-    let (low, high) = setback_support_band(inputs, roadbed, &mut RampScratch::default());
+    let (low, high) = setback_support_band(inputs, roadbed, cap, &mut RampScratch::default());
     (low as f32, high as f32)
 }
 
@@ -279,8 +287,20 @@ fn resolve_strip(
     roadbed: &RoadbedSystem,
     scratch: &mut RampScratch,
 ) {
+    if let Some(frame) = strip_rulings(inputs, facing, roadbed, scratch) {
+        emit_ruled_runs(frame, inputs.support_height_m, false, scratch);
+    }
+}
+
+// The rulings of [`resolve_strip`]'s ramps, into `scratch.rulings`, and their frame.
+fn strip_rulings(
+    inputs: RampInputs,
+    facing: Vector2,
+    roadbed: &RoadbedSystem,
+    scratch: &mut RampScratch,
+) -> Option<Frame> {
     if facing.length_squared() <= 1.0e-12 || inputs.footprint.len() < 3 {
-        return;
+        return None;
     }
     let frame = lot_frame(inputs, facing);
     let lot = inputs.lot.map(|p| frame.local(f64v(p)));
@@ -311,9 +331,7 @@ fn resolve_strip(
         depth: [cut, front + ROAD_REACH_M],
         inner: [f64::NAN; 2],
     };
-    if span_rulings(span, |p, _| p[1] >= cut, roadbed, scratch) {
-        emit_ruled_runs(frame, inputs.support_height_m, false, scratch);
-    }
+    span_rulings(span, |p, _| p[1] >= cut, roadbed, scratch).then_some(frame)
 }
 
 // The lot's frame towards `facing` (unit length or not): origin at the lot's centre.
@@ -565,11 +583,7 @@ fn emit_ruled_runs(frame: Frame, support: f32, eased: bool, scratch: &mut RampSc
         out_rulings,
         ..
     } = scratch;
-    let support = f64::from(support);
-    let within = |&(_, pad, road, height): &FrameRuling| {
-        let budget = TIE_IN_SLOPE * (road - pad).max(super::grading::ROAD_TOUCH_M);
-        unruled || (height - support).abs() <= budget + SLOPE_SLACK_M
-    };
+    let within = |ruling: &FrameRuling| unruled || ruling_joins(ruling, support);
     run.clear();
     for ruling in rulings
         .iter()
@@ -593,6 +607,52 @@ fn emit_ruled_runs(frame: Frame, support: f32, eased: bool, scratch: &mut RampSc
             }
         }
     }
+}
+
+// Whether `ruling` joins a pad at height `support` to its road edge within 1:2 of its length
+// (`TERRAIN-82`).
+fn ruling_joins(&(_, pad, road, height): &FrameRuling, support: f32) -> bool {
+    let budget = TIE_IN_SLOPE * (road - pad).max(super::grading::ROAD_TOUCH_M);
+    (height - f64::from(support)).abs() <= budget + SLOPE_SLACK_M
+}
+
+/// Whether a site at its height hangs over or under its street (`TERRAIN-94`): somewhere across
+/// its ramps, the front strip's or a setback drive's or walk's with its shoulders, nothing joins
+/// the pad to `roadbed`'s road edge within 1:2 (`ruling_joins`). `None` when it does not hang,
+/// `Some(true)` when it hung before the road moved as well. That the ramps it still holds from
+/// then (`laid`) say: a road that follows the ground moves in height only, so a part with no
+/// laid ramp was too steep already. No more work than one [`resolve_ramps`].
+pub(crate) fn site_hangs(
+    inputs: RampInputs,
+    laid: &SiteRamps,
+    roadbed: &RoadbedSystem,
+    scratch: &mut RampScratch,
+) -> Option<bool> {
+    let (mut hangs, mut hung) = (false, false);
+    let mut read = |frame: Frame, eased: bool, scratch: &RampScratch| {
+        let across = |p: Vector2| frame.local(f64v(p))[0];
+        // Each part of the pad's edge between two neighbouring rulings that meet a road.
+        for part in scratch.rulings.windows(2) {
+            let [Some(a), Some(b)] = part else { continue };
+            hangs |= [a, b].into_iter().any(|r| !ruling_joins(r, inputs.support_height_m));
+            let middle = 0.5 * (a.0 + b.0);
+            hung |= !laid.iter().filter(|ramp| ramp.eased == eased).any(|ramp| {
+                let ends = [ramp.rulings[0], ramp.rulings[ramp.rulings.len() - 1]];
+                let [from, to] = ends.map(|ruling| across(ruling.pad));
+                from.min(to) <= middle && middle <= from.max(to)
+            });
+        }
+    };
+    if let Some(frame) = strip_rulings(inputs, inputs.front_dir, roadbed, scratch) {
+        read(frame, false, scratch);
+    }
+    for surface in inputs.surfaces.iter().filter(|surface| surface.setback) {
+        if let Some((frame, _)) = setback_rulings(inputs, &surface.vertices_world, roadbed, scratch)
+        {
+            read(frame, true, scratch);
+        }
+    }
+    hangs.then_some(hung)
 }
 
 // The rulings of `run` (at least two, by ascending position across) that its ramp needs, into

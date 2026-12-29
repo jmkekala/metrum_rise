@@ -43,7 +43,7 @@ pub use model::SiteChange;
 pub use query::site_footprint_contains;
 pub use query::{CapturedRamps, RampOverrides, SiteSnapshot};
 pub use ramp::{PoseRamps, RAMP_SEARCH_REACH_M};
-pub(crate) use ramp::placement_setback_band;
+pub(crate) use ramp::{HANGING_RAMP_CAP, RampScratch, placement_setback_band, site_hangs};
 pub(crate) use ramp::{SETBACK_SHOULDER_M, SetbackLayout, setback_layout};
 pub use derive::required_flat_support_footprint_local;
 pub(crate) use derive::ApronFront;

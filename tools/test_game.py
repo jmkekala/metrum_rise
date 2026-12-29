@@ -1303,6 +1303,16 @@ class StillsTests(StillsBase):
             with self.assertRaises(game.Failure, msg=bad):
                 game_stills().load_job(self.job(views=[bad]))
 
+    def test_a_view_opens_a_map_view(self):
+        # CIV-02: a named view's `overlay` reaches the capture; a malformed one is refused.
+        view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0], "overlay": "smoke"}
+        views = game_stills().load_job(self.job(views=[view]))["scenes"][0]["views"]
+        self.assertEqual(views[0]["overlay"], "smoke")
+        for bad in (dict(view, overlay="pollution"), dict(view, overlay=1), dict(view, ui=True),
+                    {"name": "d", "preset": "street", "overlay": "noise"}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
+
     def test_a_view_holds_a_drawn_area(self):
         # ECON-82 F5: a named view's `area` reaches the capture; a malformed one is refused.
         area = {"building": 2, "polygon": [[0, 0], [9, 0], [9, 9.5]]}

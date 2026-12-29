@@ -1736,7 +1736,7 @@ These continue to make sense and should remain after the redesign:
 
 - household/building identity: `home_building`, `household_id`, `work_building`
 - world state: `pos_x`, `pos_y`
-- agent status: `activity`, `planned_activity`, `happiness`, `money`, `journey_start_time`
+- agent status: `activity`, `planned_activity`, `money`, `journey_start_time`
 - location references: `current_building`, `target_building`, `planned_target_building`
 - live network state: `current_edge`, `current_lane_id`, `lane_distance`, `speed`, `transit_mode`
 - route buffer: `current_path`, `current_path_index`

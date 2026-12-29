@@ -4,9 +4,8 @@
 //!
 //! Every building, household and agent runs its operational hour at its own hourly phase
 //! instead of all at once on the hour: building production with farm and mine output,
-//! household consumption, utilities and shopping-leg timeouts, and the happiness cost of an
-//! empty household. Each slot visits the entities of one hourly phase in handle order, about
-//! N / 960 of them.
+//! household consumption, utilities and shopping-leg timeouts, and the agents' job searches.
+//! Each slot visits the entities of one hourly phase in handle order, about N / 960 of them.
 //!
 //! Since `SIM-02-I` the city-wide hourly passes run there too: a building sets its activity
 //! floor from the hour's census before production, then draws its service sales and meters its
@@ -104,7 +103,7 @@ impl SimCore {
         self.household_phase_scratch = phase;
     }
 
-    /// The hour of the agents whose hourly phase is `slot`'s, then their job searches.
+    /// Queues the job searches of the agents whose hourly phase is `slot`'s.
     pub(super) fn run_agent_hours(&mut self, slot: u64) {
         self.agents.handles.register_appended(self.agents.len());
         let mut phase = std::mem::take(&mut self.agent_phase_scratch);
@@ -112,8 +111,6 @@ impl SimCore {
             .handles
             .phases()
             .hourly(hour_phase(slot), &mut phase);
-        self.households
-            .starve_phase_agents(&phase, &mut self.agents);
         self.households
             .queue_job_requests(&phase, slot, &mut self.agents, &mut self.allocator);
         self.agent_phase_scratch = phase;

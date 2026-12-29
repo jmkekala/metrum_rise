@@ -62,7 +62,6 @@ pub(crate) fn semantic_fingerprint(
                 a.age_group[i],
                 a.pending_household_size[i],
                 a.freight_shipment_id[i],
-                a.happiness[i].to_bits(),
             )
                 .hash(h);
         }

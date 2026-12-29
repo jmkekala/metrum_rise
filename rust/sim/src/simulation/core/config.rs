@@ -21,7 +21,7 @@ pub struct WorldConfig {
     pub terrain_cell_m: f32,
     /// Default base terrain elevation for untouched blank-world chunks.
     pub terrain_base_elevation_m: f32,
-    /// Physical size of one environmental grid cell (pollution, noise, desirability) in metres.
+    /// Physical size of one environmental grid cell (pollution, noise) in metres.
     pub env_cell_m: f32,
     /// Physical size of one zoning/building footprint cell in metres.
     pub zone_cell_m: f32,

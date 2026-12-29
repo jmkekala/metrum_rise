@@ -239,6 +239,18 @@ pub fn is_combination(vehicle_type: u8) -> bool {
     matches!(vehicle_type, VEHICLE_FREIGHT_COMBINATION | VEHICLE_FREIGHT_BULK_COMBINATION)
 }
 
+/// What a vehicle type adds to the day's traffic of a road it drives onto, by how loud it is
+/// (`CIV-02`): a car 1, a van or a hearse 3, a box truck 6, a truck and trailer 10.
+#[inline]
+pub fn traffic_weight(vehicle_type: u8) -> u32 {
+    match vehicle_type {
+        VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE => 3,
+        VEHICLE_FREIGHT_DELIVERY => 6,
+        VEHICLE_FREIGHT_COMBINATION | VEHICLE_FREIGHT_BULK_COMBINATION => 10,
+        _ => 1,
+    }
+}
+
 /// Returns whether an age group may hold a workplace.
 pub fn age_group_can_work(age_group: u8) -> bool {
     age_group == AGE_ADULT

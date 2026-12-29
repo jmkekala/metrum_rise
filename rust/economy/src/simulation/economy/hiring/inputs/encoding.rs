@@ -219,6 +219,9 @@ pub(super) fn put_building(out: &mut Writer, building: &Building, edge: &impl Fn
         daily_electricity,
         recent_electricity,
         hourly_economy_activity,
+        // Not saved: only the smoke sweep reads the day's output.
+        daily_activity_hours: _,
+        recent_activity: _,
         daily_power_served_units,
         recent_power_service_units,
         recent_power_served_units,
@@ -475,6 +478,8 @@ pub(super) fn read_building(reader: &mut Reader<'_>) -> Result<Building, String>
         daily_electricity,
         recent_electricity,
         hourly_economy_activity,
+        daily_activity_hours: 0.0,
+        recent_activity: 0.0,
         daily_power_served_units,
         recent_power_service_units,
         recent_power_served_units,

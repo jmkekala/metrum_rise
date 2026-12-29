@@ -20,6 +20,16 @@ func _texture(color: Color) -> ImageTexture:
 	image.fill(color)
 	return ImageTexture.create_from_image(image)
 
+# A smoke or noise image (get_environment_image) of two rows of cells of the levels `row`, west to
+# east, the last of them going on.
+func _cells_texture(colours: PackedByteArray, row: Array) -> ImageTexture:
+	var width := colours.size() / 4
+	var bytes := colours.duplicate()
+	for z in 3:
+		for x in width:
+			bytes.append_array([row[mini(x, row.size() - 1)], 0, 0, 0])
+	return ImageTexture.create_from_image(Image.create_from_data(width, 4, false, Image.FORMAT_RGBA8, bytes))
+
 func _capture(viewport: SubViewport) -> Image:
 	await process_frame
 	await RenderingServer.frame_post_draw
@@ -58,26 +68,38 @@ func _run() -> void:
 	mesh.mesh = PlaneMesh.new()
 	mesh.material_override = material
 	viewport.add_child(mesh)
-	for mode in [1, 2, 3]:
+	# The smoke and noise views (`CIV-02`): the image's first row is the view's colours; the cells,
+	# a metre wide here, lie over the 2 m of ground from its third row on.
+	var simulation := SimulationNode.new()
+	for mode in [1, 2]:
+		var colours: PackedByteArray = simulation.get_environment_legend(mode)["colours"]
+		var limits: Array = simulation.get_environment_legend(mode)["words"].map(func(word: Dictionary) -> int: return roundi(word["at"] * 200.0))
+		material.set_shader_parameter("overlay_mode", 0)
+		var bare := (await _capture(viewport)).get_pixel(32, 32)
 		material.set_shader_parameter("overlay_mode", mode)
-		material.set_shader_parameter("overlay_texture", _texture(Color(1.0, 0.2, 0.2, 0.0)))
-		var base_image := await _capture(viewport)
-		var base := base_image.get_pixel(32, 32)
-		var previous := 0.0
-		for intensity in [0.2, 0.4, 200.0 / 255.0]:
-			material.set_shader_parameter("overlay_texture", _texture(Color(1.0, 0.2, 0.2, intensity)))
-			var image := await _capture(viewport)
-			var color := image.get_pixel(32, 32)
-			var distance := _rgb(color).distance_to(_rgb(base))
-			print("terrain_overlay mode=%d intensity=%.6f color=%s distance=%.6f" % [mode, intensity, color, distance])
-			_expect(distance > previous + 0.01, "higher environmental intensity must visibly strengthen the overlay")
-			previous = distance
+		material.set_shader_parameter("overlay_world_bounds", Vector4(-1.0, -3.0, colours.size() / 4, 4.0))
+		var drawn := {}
+		for level in [0, limits[0] - 1, limits[0] + 20, limits[1] - 1, limits[1], 200]:
+			material.set_shader_parameter("overlay_texture", _cells_texture(colours, [level, level]))
+			drawn[level] = (await _capture(viewport)).get_pixel(32, 32)
+			print("terrain_overlay mode=%d level=%d color=%s luminance=%.4f" % [mode, level, drawn[level], drawn[level].get_luminance()])
+		for level in [0, limits[0] - 1]:
+			_expect(_rgb(drawn[level]).distance_to(_rgb(bare)) < 0.005, "nothing is drawn at level %d of mode %d" % [level, mode])
+		_expect(drawn[limits[0] + 20].get_luminance() > bare.get_luminance() + 0.02, "little must read lighter than the ground")
+		# Noise steps at the level people are bothered from; smoke darkens evenly through its own.
+		var step: float = drawn[limits[1] - 1].get_luminance() - drawn[limits[1]].get_luminance()
+		_expect(step > 0.05 if mode == 2 else absf(step) < 0.02, "noise alone must read as a step at its limit, mode %d: %.4f" % [mode, step])
+		_expect(drawn[limits[1]].get_luminance() > drawn[200].get_luminance() + 0.003, "past the limit more is darker")
+	simulation.free()
 	material.set_shader_parameter("overlay_mode", 1)
-	var edges := Image.create(2, 1, false, Image.FORMAT_RGBA8)
-	edges.set_pixel(0, 0, Color(1.0, 0.0, 0.0, 200.0 / 255.0))
-	edges.set_pixel(1, 0, Color(0.0, 1.0, 0.0, 200.0 / 255.0))
-	material.set_shader_parameter("overlay_texture", ImageTexture.create_from_image(edges))
+	# Red up to level 100, green from it on, and cells of the levels 40 and 180 from west to east.
+	var halves := PackedByteArray()
+	for i in 201:
+		halves.append_array([255, 0, 0, 200] if i < 100 else [0, 255, 0, 200])
+	material.set_shader_parameter("overlay_texture", _cells_texture(halves, [40, 180]))
 	var edge_image := await _capture(viewport)
+	_expect(edge_image.get_pixel(12, 32).r > edge_image.get_pixel(12, 32).g and edge_image.get_pixel(52, 32).g > edge_image.get_pixel(52, 32).r,
+		"each cell must have its own level's colour")
 	# These pairs lie between each world edge and its nearest texture centre.
 	for pair in [Vector2i(7, 15), Vector2i(56, 48)]:
 		var edge := edge_image.get_pixel(pair.x, 32)

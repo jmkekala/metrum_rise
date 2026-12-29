@@ -485,6 +485,15 @@ impl FoodAidProfile {
     }
 }
 
+/// The smoke or the noise a workplace of the profile gives off (`CIV-02`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EmissionSource {
+    /// How much of it there is at the workplace at full output, 0 to 100.
+    pub strength: f32,
+    /// Distance at which it has fallen evenly to nothing, 40 to 1,200 m.
+    pub reach_m: f32,
+}
+
 /// Daily electricity coefficients; operating load is per hectare for field/mine profiles.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -579,6 +588,10 @@ pub struct EconomyProfileRuntime {
     pub school: Option<SchoolProfile>,
     /// The food aid it hands out; `None` for every profile that states none.
     pub food_aid: Option<FoodAidProfile>,
+    /// The smoke it gives off; `None` for every profile that states none.
+    pub smoke: Option<EmissionSource>,
+    /// The noise it makes; `None` for every profile that states none.
+    pub noise: Option<EmissionSource>,
     /// Compiled typed input ports used by the live runtime.
     pub inputs: Vec<RuntimeResourcePort>,
     /// Compiled typed output ports used by the live runtime.

@@ -4,7 +4,6 @@
 
 mod building_refs;
 pub mod cycling;
-mod daily;
 pub mod data;
 mod household_members;
 pub(crate) mod inspection;

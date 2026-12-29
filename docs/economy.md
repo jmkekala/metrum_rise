@@ -100,7 +100,7 @@ crossed:
    agents whose phase falls in it (`SIM-02-F`), then their **daily phases** (`SIM-02-G`), then
    at most one dirty cell-lot region (`SIM-02-H`) and the freight, housing, restock, visit and
    job request queues (`SIM-02-J`), then one chunk of the rolling road-length
-   sum and one of the day's pollution, noise and desirability sweep
+   sum and one of the day's pollution and noise sweep
    ([`simulation.md`](simulation.md#snapshots)). Each entity has one hourly phase per hour,
    about 1/960 of the city per slot, and one daily phase per day, about 1/23,040. Readers see
    the environment grids the previous day's sweep finished at its last slot.
@@ -123,7 +123,7 @@ hour's census, produces and consumes its recipe inputs, and a farm or mine adds 
 service store then draws its sales and the building meters its electricity, a power plant
 generating at the last hour's dispatch. A household recounts its members, buys services, meters
 its electricity, consumes supplies, pays utilities and times out a stalled shopping leg; an
-agent whose household pantry is empty loses happiness. Phases read the city totals of the last
+agent free to look for work queues its job search. Phases read the city totals of the last
 finished hour: power dispatch and coverage, and the residents, store capacity and prices of
 service sales. The hour's last slot folds the hour's own totals for the next hour (`city
 hour`, `SIM-02-I`).
@@ -150,7 +150,7 @@ Daily phases (`nodes/sim/core/entity_days.rs`), each over the entity's own 24-ho
    (affordability, relocation, eviction) and, if it may leave, claims its share of the day's
    exit budget.
 3. **Agent:** the wage, paid while the workplace has paid fewer than its funded jobs in its own
-   window, and the daily happiness update.
+   window.
 
 The `housing requests` queue serves the housing reviews a few per slot, and the `departures` queue
 removes the claimed exits, one a slot in slots 65–479, each walking the household's member list
@@ -895,7 +895,7 @@ A business is run as a shop when its land is commercial, or when its land is ind
 profile's kind is `service_store` (`EconomyProfileRuntime::sells_as_shop`: O(1), no state, nothing
 saved). `car_repair_small` is the shipped one: the service station's twin in volume, crew, parts and
 price, with one trained mechanic (0 / 1 / 3 jobs), 4 + 16 kWh a day idle and operating and the
-industrial land's property tax. No shipped asset is one yet.
+industrial land's property tax. A workshop hall of the Kuopio pack is one.
 - **What reads it:** the hourly capacity and draw of the pool, the active worker slots, the visible
   visits, the planner's committed store capacity, the queued and constructing projects, the open
   shops of the growth bar, the asset editor's profile list and the `stores` query. On commercial
@@ -2536,6 +2536,129 @@ freight.
 - **Electricity funding policy:** the citywide setting sets power-plant staffing; per-plant
   overrides survive citywide changes. Non-finite inputs are rejected.
 
+### Smoke
+
+`CIV-02`. A workplace gives off smoke (dust and smell included) by its profile and by what it
+really made. No rule, price or resident reads the grid yet; the smoke view draws it.
+
+- **View:** drawn from 1. "Light" from 1 and "Heavy" from 60, one smooth change of colour with full
+  red reached at 60 and darker after it, as smoke bothers evenly more up to 60 and no more past it.
+  It is renewed and held as the [noise view](#noise) is, and levels are rounded down the same way.
+
+- **Source:** a profile states `smoke` (0 to 100: the smoke at the workplace at full output) and
+  `smoke_reach_m` (40 to 1,200 m: where it has fallen evenly to nothing). Load failures, each
+  naming the profile: one without the other, a value outside its range, or either on a `store`,
+  `service_store` or `demand_sink`: a shop is no source. A profile that states neither gives off
+  none.
+- **Output:** each hour a workplace adds its share of full output to its day
+  (`Building::daily_activity_hours`, beside its electricity); at its daily phase the sum over 24
+  becomes `recent_activity`, yesterday's output from 0 to 1. A power plant adds the power it
+  delivered over its capacity, not its readiness. The size of a mine or peat field does not scale
+  it. An idle, deserted or unstaffed workplace gives off nothing.
+- **Cell:** each 40 m cell, by the distance `d` of its centre from the building's:
+
+  ```text
+  target = min(100, sum of smoke x output x max(0, 1 - d / reach))
+  smoke += (target - smoke) / 5        once a day, up and down
+  ```
+
+  About half of a change shows after 3 days, nine tenths after 10. A building that is removed or
+  replaced leaves its smoke on the land, which clears by the same fifth a day.
+- **Work:** the day's sweep ([snapshots](simulation.md#snapshots)) visits the cells within each
+  working source's reach once (79 at 200 m, 314 at 400 m, 2,827 at 1,200 m) and every cell of the
+  map once; no allocation. One addition an hour a workplace.
+
+| Profile | `smoke` | `smoke_reach_m` |
+|---|---:|---:|
+| `pulp_mill_basic` | 90 | 1,200 |
+| `power_plant_basic` | 85 | 1,000 |
+| `steel_mill_basic` | 80 | 800 |
+| `peat_power_plant_basic` | 75 | 1,000 |
+| `coal_mine_basic` | 50 | 400 |
+| `wastewater_treatment_basic` | 45 | 400 |
+| `paper_mill_small` | 40 | 500 |
+| `machinery_factory_basic` | 30 | 300 |
+| `peat_field_basic` | 20 | 300 |
+| `sawmill_basic` | 20 | 250 |
+| `food_processor_basic`, `element_factory_basic` | 15 | 200 |
+| `components_factory_basic`, `furniture_factory_basic`, `machine_shop_small`, `print_shop_small` | 10 | 150 |
+| `joinery_small`, `bakery_small` | 5 | 100 |
+
+### Noise
+
+`CIV-02`. A street is as loud as the traffic that really drove on it, and a workplace as its work.
+The loudest source is heard, not the sum, and a source that stops is gone the day after. No rule,
+price or resident reads the grid yet; the noise view draws it.
+
+- **View:** drawn from 20 ("Heard"), with a sharp line at 50 ("Bothers people"), where it begins to
+  bother. Levels are rounded down, so that no cell shows a limit it has not reached. While the view
+  is open it is renewed on the first frame of the next day; with no view open no image is made or
+  held. One texel a 40 m cell, O(cells). Nothing about smoke or noise is shown when a building is
+  placed or zoned.
+
+- **Count:** a vehicle that drives onto a road adds its weight to that road's day
+  (`RegionGraph::count_traffic`): a car 1, a van or a hearse 3, a box truck 6, a truck and trailer
+  10; the city's street sweeper as a van, 3, its garbage truck as a box truck, 6. Each road
+  between two junctions is entered anew; a lane change, a junction's own lanes and a vehicle that
+  a road edit puts back are no entry. Walkers, cyclists and the player's own vehicle add nothing.
+- **Level at the road:** by the day's units and the speed limit, to the nearest whole. Every
+  doubling of the traffic is 10 more:
+
+  ```text
+  U     = units x (limit / 50)^2
+  level = clamp(10 x log2(U / 20), 0, 100)
+  ```
+
+- **Cell:** each 40 m cell has the loudest of what is heard at its centre: a road's level less 10
+  for every 40 m to the road's nearest place, and `noise x output x (1 - d / reach)` of a workplace,
+  with yesterday's output as for [smoke](#smoke). Residents are bothered from 50. A tunnel is not
+  heard; its open ends are.
+- **Workplace:** a profile states `noise` and `noise_reach_m` under the same rules and refusals as
+  `smoke`. A shop makes none: its deliveries are heard on its street.
+- **Day:** the sweep takes each road's count at that road's own slot of the day's first half, so
+  what is heard is always 24 hours of traffic. The count belongs to the edge's id and is saved: a
+  new road and the second half of a split start at nothing, a joined road keeps the count of the
+  one whose id it keeps, and an undo that takes a road away takes its count too.
+- **Work:** one relaxed atomic addition a road entered; no allocation. A quiet road costs the
+  sweep nothing; one of level `L` some `(L / 5 + 1) x (L / 5 + 2)` cells every 40 m of its length
+  (462 at level 100), a workplace the cells of its reach.
+
+| `U` a day | 20 | 40 | 160 | 640 | 1,280 | 2,560 | 5,120 | 20,480 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Level | 0 | 10 | 30 | 50 | 60 | 70 | 80 | 100 |
+
+At 40 km/h a street reaches 50 with 1,000 units a day, at 50 km/h with 640, at 80 km/h with 250.
+
+| Profile | `noise` | `noise_reach_m` |
+|---|---:|---:|
+| `steel_mill_basic` | 95 | 400 |
+| `coal_mine_basic` | 90 | 400 |
+| `sawmill_basic` | 90 | 300 |
+| `pulp_mill_basic` | 80 | 300 |
+| `machinery_factory_basic` | 80 | 250 |
+| `power_plant_basic`, `peat_power_plant_basic`, `paper_mill_small` | 75 | 250 |
+| `element_factory_basic`, `furniture_factory_basic`, `machine_shop_small` | 70 | 150 |
+| `food_processor_basic` | 65 | 150 |
+| `joinery_small` | 65 | 120 |
+| `forestry_basic`, `peat_field_basic` | 60 | 200 |
+| `components_factory_basic`, `print_shop_small` | 60 | 120 |
+| `bakery_small` | 40 | 80 |
+
+**Measured 2026-12-29** (`print_noise_of_the_baseline_cities`, the cities on the frozen Kuopio
+stock, day 12, every street at 50 km/h): units a day and the level at the road.
+
+| | 10,000 residents | 30,000 residents |
+|---|---:|---:|
+| Loudest road, out of the city | 2,088, level 67 | 3,410, level 74 |
+| Tenth loudest road | 611, level 49 | 973, level 56 |
+| Middle home street | 121, level 26 | 136, level 28 |
+| Middle shopping street | 121, level 26 | 121, level 26 |
+| Busiest shopping street | 367, level 42 | 1,100, level 58 |
+| Shopping streets at 50 or more | 0 of 90 | 3 of 300 |
+| Households over 0, 50 and 70 | 100, 35 and 4 % | 100, 31 and 2 % |
+| Households over 50 by streets alone | 0.1 % | 0.1 % |
+
+The largest slot of the sweep visits some 3,700 cells for the loudest road, 529 m long.
 ## Logistics model
 
 `logistics.rs` and `logistics/`:

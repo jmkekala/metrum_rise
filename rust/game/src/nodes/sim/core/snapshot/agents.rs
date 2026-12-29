@@ -24,7 +24,7 @@
 //! correction moves a car back along its lane without rewriting it, by up to one car spacing
 //! per stacked car, and an agent that waits for a replan keeps it until it moves again; a
 //! walker that has just left its door is stored at the curb while its lane distance is already
-//! on the sidewalk. Daily happiness reads the stored position, so the snapshot leaves it alone.
+//! on the sidewalk. The stored position is the simulation's own, so the snapshot leaves it alone.
 //!
 //! The agents' draw distances (`RENDER-28`) cut the same way: an agent whose bounds lie beyond
 //! its kind's reach from the camera eye in the ground plane, its draw distance plus

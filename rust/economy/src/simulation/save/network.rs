@@ -44,6 +44,13 @@ pub(super) fn save_network(
         }
     }
 
+    // The day's traffic of every edge slot since the noise sweep last took it (`CIV-02`).
+    let units: Vec<u8> = graph.traffic_counts().flat_map(u32::to_le_bytes).collect();
+    tx.execute(
+        "INSERT INTO road_traffic_day(edge_count, units_blob_u32_le) VALUES (?1, ?2)",
+        params![usize_to_i64(graph.edge_count())?, units],
+    )?;
+
     // 1. Nodes: every canonical node at its id, including one whose roads were all removed (a
     // new road still snaps to it).
     {
@@ -447,6 +454,16 @@ pub(super) fn load_graph(conn: &Connection) -> SaveLoadResult<RegionGraph> {
             SaveLoadError::custom(format!("edge {eid} is an invalid gravel road ({reason})"))
         })?;
     }
+    let (count, units): (i64, Vec<u8>) = conn.query_row(
+        "SELECT edge_count, units_blob_u32_le FROM road_traffic_day LIMIT 1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let (units, rest) = units.as_chunks::<4>();
+    if i64_to_usize(count)? != graph.edge_count() || units.len() != graph.edge_count() || !rest.is_empty() {
+        return Err(SaveLoadError::custom("the day's traffic is not one count an edge"));
+    }
+    graph.restore_traffic(units.iter().map(|&bytes| u32::from_le_bytes(bytes)));
     // A turning circle loads only where the player could have placed it (`ROAD-149`); a road too
     // short for it fails with its node's piece.
     {

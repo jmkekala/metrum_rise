@@ -4,6 +4,9 @@
 
 use super::trip_failures::FailureSink;
 use crate::simulation::economy::agents::data::AgentVec;
+use crate::simulation::economy::agents::{MODE_CAR, traffic_weight};
+use crate::simulation::network::graph::RegionGraph;
+use crate::simulation::network::lanes::LaneSystem;
 
 // Expand inside the caller's existing unsafe movement scope: no additional raw-pointer
 // access boundary or unsafe helper is needed. Evaluate inputs before borrowing the fields.
@@ -11,6 +14,7 @@ macro_rules! enter_lane {
     ($s:expr, $i:expr, $network:expr, $id:expr, $distance:expr, $node:expr) => {{
         let (s, i, id, distance, node) = ($s, $i, $id, $distance, $node);
         let mode = *s.tmode.get(i);
+        s.count_road_entry(i, &$network.lane_system, id);
         crate::simulation::economy::agents::lane_state::LaneStateMut {
             agent: i,
             lane: s.lane_id.get_mut(i),
@@ -32,6 +36,7 @@ macro_rules! hold_for_lane_attach {
     ($s:expr, $i:expr, $network:expr, $id:expr, $distance:expr, $node:expr) => {{
         let (s, i, id, distance, node) = ($s, $i, $id, $distance, $node);
         let mode = *s.tmode.get(i);
+        s.count_road_entry(i, &$network.lane_system, id);
         crate::simulation::economy::agents::lane_state::LaneHoldMut {
             agent: i,
             lane: s.lane_id.get_mut(i),
@@ -93,6 +98,8 @@ impl<T> RawSlice<T> {
 
 /// Disjoint SoA slices used by `process_agent_movement` for parallel data access.
 pub(crate) struct MovementSlices<'a> {
+    // The roads whose day's traffic the vehicles add to (`CIV-02`).
+    pub(super) roads: Option<&'a RegionGraph>,
     pub(super) parking: Option<&'a crate::simulation::parking::ParkingSystem>,
     pub(super) parking_quotes: Option<&'a super::SharedNetworkQuotes>,
     // The trucks standing in the lines before freight gates, by building, sorted (`PARK-36`,
@@ -118,7 +125,6 @@ pub(crate) struct MovementSlices<'a> {
     pub(super) pos_y: RawSlice<f32>,
     pub(super) activity: RawSlice<u8>,
     pub(super) transit: RawSlice<u8>,
-    pub(super) happiness: RawSlice<f32>,
     pub(super) jstart: RawSlice<f32>,
     pub(super) schedule_seed: RawSlice<u32>,
     pub(super) cached_commute_minutes: RawSlice<u16>,
@@ -180,6 +186,7 @@ impl<'a> MovementSlices<'a> {
     #[inline(always)]
     pub(super) fn new(agents: &mut AgentVec) -> Self {
         Self {
+            roads: None,
             parking: None,
             parking_quotes: None,
             kerb_lines: &[],
@@ -198,7 +205,6 @@ impl<'a> MovementSlices<'a> {
             pos_y: RawSlice::new(&mut agents.pos_y),
             activity: RawSlice::new(&mut agents.activity),
             transit: RawSlice::new(&mut agents.transit),
-            happiness: RawSlice::new(&mut agents.happiness),
             jstart: RawSlice::new(&mut agents.journey_start_time),
             schedule_seed: RawSlice::new(&mut agents.schedule_seed),
             cached_commute_minutes: RawSlice::new(&mut agents.cached_commute_minutes),
@@ -247,6 +253,24 @@ impl<'a> MovementSlices<'a> {
             walk_phase: RawSlice::new(&mut agents.walk_phase),
             cycling: RawSlice::new(&mut agents.cycling),
             failures: FailureSink::default(),
+        }
+    }
+
+    // Counts vehicle `i` in the day's traffic of the road of lane `id`, which it enters or is held
+    // for, before its own columns say so: once a road, so not again when a held vehicle attaches or
+    // one changes its lane. A junction's lane is no road, and a walker or cyclist no traffic.
+    // O(1): one relaxed atomic addition a road entered.
+    #[inline]
+    pub(super) unsafe fn count_road_entry(&self, i: usize, lanes: &LaneSystem, id: usize) {
+        unsafe {
+            if *self.tmode.get(i) == MODE_CAR
+                && let Some(roads) = self.roads
+                && let Some(edge) = lanes.lanes.get(id).map(|lane| lane.edge_id)
+                && edge != usize::MAX
+                && edge != *self.cur_e.get(i)
+            {
+                roads.count_traffic(edge, traffic_weight(*self.vehicle_type.get(i)));
+            }
         }
     }
 }

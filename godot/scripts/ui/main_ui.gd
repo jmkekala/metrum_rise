@@ -3,7 +3,6 @@
 ## Procedurally built HUD — all UI panels, buttons, and overlays constructed at runtime.
 ##
 ## Rust methods called: set_simulation_speed(), undo_action(),
-##   get_pollution_image_data(), get_noise_image_data(), get_desirability_image_data(),
 ##   get_growth_overview(), get_treasury_balance(), get_agent_count()
 ## No scene file for the UI; every control is created in _ready() and helper functions.
 extends CanvasLayer
@@ -16,6 +15,7 @@ const JunctionWindow = preload("res://scripts/ui/junction_window.gd")
 const RoadBuilderWindow = preload("res://scripts/ui/road_builder/road_builder_window.gd")
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
 const CheckIcons = preload("res://scripts/ui/check_icons.gd")
+const ViewLegend = preload("res://scripts/ui/view_legend.gd")
 
 
 ## The bottom menu's distance from the screen's edge.
@@ -33,6 +33,8 @@ var _top_status: TopStatusBar
 ## The city's phone.
 var city_phone: CityPhone
 var _does_deed := false
+## The open map view's legend.
+var view_legend: ViewLegend
 ## The bottom menu.
 var build_menu: BuildMenu
 ## The road builder window (`ROAD-101`).
@@ -67,6 +69,12 @@ func _build_ui():
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	view_legend = ViewLegend.new()
+	view_legend.simulation_node = simulation_node
+	root.add_child(view_legend)
+	var terrain := get_node_or_null("../Terrain")
+	if terrain != null:
+		terrain.overlay_mode_changed.connect(view_legend.show_view)
 	# Under the menu: it comes up from behind it.
 	city_phone = CityPhone.new()
 	city_phone.to_do.simulation_node = simulation_node

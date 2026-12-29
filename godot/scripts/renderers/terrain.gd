@@ -7,8 +7,8 @@
 ##   request_terrain_patch_payloads(), poll_ready_terrain_patch_payloads(),
 ##   get_terrain_border_loop(), get_heightmap_size(), get_terrain_world_size(),
 ##   is_terrain_dirty(), acknowledge_terrain_patches(), intersect_terrain(),
-##   get_pollution_image_data(), get_noise_image_data(), get_current_day(),
-##   get_desirability_image_data(), get_coal_pit_overlay_revision(),
+##   get_environment_image(), get_current_day(),
+##   get_coal_pit_overlay_revision(),
 ##   get_agriculture_field_overlay_revision(), get_peat_field_overlay_strip_table(),
 ##   get_felled_ground_revision(),
 ##   and the masks' own of terrain_work_area_mask.gd
@@ -26,6 +26,8 @@ signal patch_parameters_changed(key: Vector2i, names: Array[StringName])
 # step from these and the signal above, not by walking the built patches.
 signal patch_visibility_changed(key: Vector2i)
 signal patches_will_reset
+# Another map view was opened, or none (the legend, `view_legend.gd`).
+signal overlay_mode_changed(mode: int)
 
 const BEDROCK_SHADER := preload("res://assets/materials/bedrock.gdshader")
 const TERRAIN_SHADER := preload("res://assets/materials/terrain.gdshader")
@@ -155,7 +157,12 @@ const FIELD_OVERLAY_FALLBACK_COLOR := Color(0.86, 0.70, 0.34, 1.0)
 # patch, residency revision and surface commit as it happens, instead of asking each frame.
 @onready var _stream: Node = get_node_or_null("../StreamNode")
 
-var overlay_mode: int = 0
+## The map view drawn on the ground: 0 none, 1 smoke, 2 noise, 4 deposits.
+var overlay_mode: int = 0:
+	set(mode):
+		if mode != overlay_mode:
+			overlay_mode = mode
+			overlay_mode_changed.emit(mode)
 ## Graded terrain tiles drawn as cells over the plain base-terrain patches.
 var graded_tiles: TerrainGradedTiles = null
 # The keys whose material parameters the graded cells copy may have changed since the last frame.
@@ -179,6 +186,8 @@ var _mask_pages: Array[Texture2DArray] = []
 var _mask_layer_size := Vector2i.ZERO
 var patch_span_m: float = 1.0
 var overlay_texture: ImageTexture
+# The world rectangle (min_x, min_z, width, height) the smoke or noise image lies over.
+var overlay_world_bounds := Vector4.ZERO
 var overlay_image: Image
 # The drawn work areas (docs/terrain.md, "Cliffs, coal pits, retaining walls").
 var coal_pit_mask := WorkAreaMask.new(&"get_coal_pit_overlay", Image.FORMAT_L8,
@@ -407,7 +416,6 @@ func rebuild_from_simulation_state() -> void:
 		graded_tiles.dispose()
 		graded_tiles = null
 	_prewarm_regular_terrain_mesh_variants()
-	_ensure_overlay_texture()
 	for mask: WorkAreaMask in [coal_pit_mask, grain_field_mask, peat_field_mask,
 			felled_ground_mask]:
 		mask.dirty = true
@@ -1039,7 +1047,7 @@ func _create_patch(key: Vector2i, initial_lod_step: int, allow_async: bool = tru
 	var node_us := Time.get_ticks_usec() if _build_perf else 0
 	_apply_patch_masks(key, material, _terrain_patch_mask_image(patch_data), texture_width, texture_height)
 	var masks_us := Time.get_ticks_usec() if _build_perf else 0
-	material.set_shader_parameter("overlay_texture", overlay_texture)
+	_bind_overlay(material)
 	_bind_work_areas(material)
 	material.set_shader_parameter("watermap", empty_water_texture)
 	material.set_shader_parameter("terrain_grass_albedo", grass_albedo_texture)
@@ -1047,7 +1055,6 @@ func _create_patch(key: Vector2i, initial_lod_step: int, allow_async: bool = tru
 	material.set_shader_parameter("terrain_coal_albedo", coal_albedo_texture)
 	material.set_shader_parameter("terrain_grain_albedo", grain_albedo_texture)
 	material.set_shader_parameter("peat_ground_texture", peat_ground_texture)
-	material.set_shader_parameter("overlay_mode", overlay_mode)
 	material.set_shader_parameter("world_size", terrain_world_size)
 	material.set_shader_parameter("terrain_debug_patch_key", Vector2(key.x, key.y))
 	material.set_shader_parameter("terrain_debug_lod_step", float(initial_lod_step))
@@ -1773,8 +1780,7 @@ func _apply_constant_patch_parameters(material: ShaderMaterial) -> void:
 # `TerrainBackdrop`'s.
 func _configure_backdrop_material(material: ShaderMaterial) -> void:
 	_apply_constant_patch_parameters(material)
-	material.set_shader_parameter("overlay_texture", overlay_texture)
-	material.set_shader_parameter("overlay_mode", overlay_mode)
+	_bind_overlay(material)
 	_bind_work_areas(material)
 	material.set_shader_parameter("terrain_grass_albedo", grass_albedo_texture)
 	material.set_shader_parameter("terrain_grass_height", grass_height_texture)
@@ -2835,21 +2841,19 @@ func _ensure_overlay_texture() -> bool:
 	overlay_texture = texture
 	return true
 
+# The image of the view that is open; none is made or held while no view is.
 func _update_overlay_texture() -> bool:
+	if overlay_mode == 1 or overlay_mode == 2:
+		return _update_environment_texture()
+	if overlay_mode == 0:
+		overlay_image = null
+		overlay_texture = null
+		return true
 	if not _ensure_overlay_texture():
 		return false
 	var width := overlay_image.get_width()
 	var height := overlay_image.get_height()
-	var overlay_bytes := PackedByteArray()
-	if overlay_mode == 1:
-		overlay_bytes = simulation_node.get_pollution_image_data()
-	elif overlay_mode == 2:
-		overlay_bytes = simulation_node.get_noise_image_data()
-	elif overlay_mode == 3:
-		overlay_bytes = simulation_node.get_desirability_image_data()
-	elif overlay_mode == 4:
-		overlay_bytes = simulation_node.get_world_deposit_overlay_data()
-
+	var overlay_bytes: PackedByteArray = simulation_node.get_world_deposit_overlay_data()
 	if overlay_bytes.is_empty():
 		overlay_image.fill(Color(0.0, 0.0, 0.0, 0.0))
 	else:
@@ -2858,6 +2862,28 @@ func _update_overlay_texture() -> bool:
 		overlay_image.set_data(width, height, false, Image.FORMAT_RGBA8, overlay_bytes)
 	overlay_texture.update(overlay_image)
 	return true
+
+# Smoke or noise (`CIV-02`): a texel a 40 m cell under the view's row of colours, which the shader
+# filters between the cells and then colours.
+func _update_environment_texture() -> bool:
+	var cells: Dictionary = simulation_node.get_environment_image(overlay_mode)
+	if cells.is_empty():
+		return false
+	overlay_image = Image.create_from_data(
+		cells["width"], cells["height"], false, Image.FORMAT_RGBA8, cells["pixels"])
+	# A day's new levels go into the bound texture; another view or world binds its own.
+	if overlay_mode == cached_overlay_mode and overlay_texture != null \
+			and Vector2i(overlay_texture.get_size()) == overlay_image.get_size():
+		overlay_texture.update(overlay_image)
+		return true
+	overlay_texture = ImageTexture.create_from_image(overlay_image)
+	overlay_world_bounds = cells["bounds"]
+	return true
+
+func _bind_overlay(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("overlay_mode", overlay_mode)
+	material.set_shader_parameter("overlay_texture", overlay_texture)
+	material.set_shader_parameter("overlay_world_bounds", overlay_world_bounds)
 
 # Takes the work area masks whose sites changed and binds them everywhere; three revision reads and
 # compares a frame otherwise. Pits and peat fields share the extractors' revision.
@@ -2911,11 +2937,12 @@ func _refresh_peat_day(current_day: int) -> void:
 	RenderingServer.global_shader_parameter_set(&"peat_game_day", current_day)
 
 func _refresh_overlay_texture(current_day: int) -> void:
-	# The three environmental fields change at daily settlement; resource deposits use explicit invalidation.
+	# Smoke and noise are renewed in the day's last slot, so the new day's first frame shows them;
+	# resource deposits use explicit invalidation.
 	var environment_day_changed := (
-		overlay_mode >= 1 and overlay_mode <= 3 and current_day != cached_overlay_day
+		overlay_mode >= 1 and overlay_mode <= 2 and current_day != cached_overlay_day
 	)
-	if overlay_texture != null and overlay_mode == cached_overlay_mode and not environment_day_changed:
+	if overlay_mode == cached_overlay_mode and not environment_day_changed:
 		return
 	var previous_texture := overlay_texture
 	if not _update_overlay_texture():
@@ -2941,12 +2968,9 @@ func _apply_overlay_mode() -> void:
 		for key in graded_tiles.resident_keys():
 			_graded_material_changed(key)
 	for key in patches.keys():
-		var material: ShaderMaterial = patches[key]["material"]
-		material.set_shader_parameter("overlay_mode", overlay_mode)
-		material.set_shader_parameter("overlay_texture", overlay_texture)
+		_bind_overlay(patches[key]["material"])
 	for material in _backdrop.materials:
-		material.set_shader_parameter("overlay_mode", overlay_mode)
-		material.set_shader_parameter("overlay_texture", overlay_texture)
+		_bind_overlay(material)
 
 func _ensure_empty_water_texture() -> void:
 	if empty_water_texture != null:

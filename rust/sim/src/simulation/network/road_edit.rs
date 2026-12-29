@@ -570,6 +570,7 @@ impl RoadTopologyPlan {
             let id = edge.source.unwrap_or_else(|| {
                 let id = graph.edges.len();
                 graph.edges.push(Edge::default());
+                graph.start_traffic(id);
                 id
             });
             edge_ids.push(id);
