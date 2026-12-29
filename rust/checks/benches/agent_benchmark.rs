@@ -2,6 +2,7 @@
 
 //! Isolated movement and building-access workloads, excluding gameplay construction setup.
 
+use metrum_rise::simulation::economy::building_lifecycle::BuildingLifecycle as _;
 use criterion::{BatchSize, BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use godot::prelude::*;
 use metrum_rise::assets::AssetManifest;

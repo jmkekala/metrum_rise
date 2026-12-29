@@ -39,7 +39,7 @@ pub(crate) mod forecourt_tests;
 mod inputs;
 mod layout;
 mod plot;
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 pub(super) mod price_fixtures;
 #[cfg(test)]
 pub(super) mod price;

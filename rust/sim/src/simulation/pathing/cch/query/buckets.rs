@@ -46,7 +46,7 @@ thread_local! {
 pub struct CchBuckets {
     /// Identifies this target numbering so worker caches cannot answer a different set. Targets
     /// that join keep it; dropping targets renews it.
-    pub(crate) id: u64,
+    pub id: u64,
     revision: (u32, u64),
     mask: u8,
     // In joining order: a target keeps its index while the numbering holds.
@@ -84,7 +84,7 @@ fn next_id() -> u64 {
 
 impl CchBuckets {
     /// An empty target set for `mask`'s metric at the hierarchy's current revision.
-    pub(crate) fn new(cch: &CchGraph, mask: u8) -> Self {
+    pub fn new(cch: &CchGraph, mask: u8) -> Self {
         Self {
             id: next_id(),
             revision: (cch.build_generation, cch.metric_revision),
@@ -98,7 +98,7 @@ impl CchBuckets {
     /// Adds the target at road node `node` left on `exit` (`usize::MAX` for none) if it is new,
     /// without searching it, and stamps it with `stamp`; the exit edge is dropped wherever
     /// every arrival may take it. O(1).
-    pub(crate) fn insert(&mut self, cch: &CchGraph, node: u32, exit: usize, stamp: u64) {
+    pub fn insert(&mut self, cch: &CchGraph, node: u32, exit: usize, stamp: u64) {
         debug_assert!(self.is_current(cch));
         let key = (node, cch.target_context(node, exit, self.mask));
         let index = *self.index.entry(key).or_insert_with(|| {
@@ -116,7 +116,7 @@ impl CchBuckets {
     /// Runs the backward searches of at most `limit` targets that have none yet, in joining
     /// order, on Rayon with per-worker scratch; returns how many. O(searches), and O(1) with
     /// every target searched.
-    pub(crate) fn search_next(&mut self, cch: &CchGraph, limit: usize) -> usize {
+    pub fn search_next(&mut self, cch: &CchGraph, limit: usize) -> usize {
         let start = self.next_unsearched;
         let mut searches = 0;
         while searches < limit && self.next_unsearched < self.targets.len() {
@@ -141,7 +141,7 @@ impl CchBuckets {
     /// Makes sure target `target` has its bucket and returns whether this call searched it: a
     /// worker that finds another searching it waits for that one's labels. One upward search
     /// and one allocation of its labels the first time, O(1) afterwards.
-    pub(crate) fn search_target(&self, cch: &CchGraph, target: usize) -> bool {
+    pub fn search_target(&self, cch: &CchGraph, target: usize) -> bool {
         let mut searched = false;
         let target = &self.targets[target];
         target.labels.get_or_init(|| {
@@ -154,13 +154,13 @@ impl CchBuckets {
 
     /// Targets that may still lack a bucket; those a source asked for first are counted until
     /// [`Self::search_next`] passes them. O(1).
-    pub(crate) fn unsearched(&self) -> usize {
+    pub fn unsearched(&self) -> usize {
         self.targets.len() - self.next_unsearched
     }
 
     /// Drops the targets last stamped before `stamp`, once they are more than half of a set of
     /// at least [`Self::RETAINED_TARGETS`], so the kept rows are at most twice those in use. O(targets).
-    pub(crate) fn retain_since(&mut self, stamp: u64) {
+    pub fn retain_since(&mut self, stamp: u64) {
         if self.targets.len() < Self::RETAINED_TARGETS {
             return;
         }
@@ -196,19 +196,19 @@ impl CchBuckets {
     }
 
     /// Whether the topology and customized costs still match this prepared target set.
-    pub(crate) fn is_current(&self, cch: &CchGraph) -> bool {
+    pub fn is_current(&self, cch: &CchGraph) -> bool {
         self.revision == (cch.build_generation, cch.metric_revision)
     }
 
     /// Finds a target of the set in O(1) by road node and the edge left on after it.
-    pub(crate) fn target_index(&self, cch: &CchGraph, node: u32, exit: usize) -> Option<usize> {
+    pub fn target_index(&self, cch: &CchGraph, node: u32, exit: usize) -> Option<usize> {
         self.index
             .get(&(node, cch.target_context(node, exit, self.mask)))
             .map(|&index| index as usize)
     }
 
     /// Number of targets, one more than the largest index.
-    pub(crate) fn len(&self) -> usize {
+    pub fn target_count(&self) -> usize {
         self.targets.len()
     }
 
@@ -303,7 +303,7 @@ impl CchBuckets {
     }
 
     /// Unpacks the identical point-query path for connector validation; no new search runs.
-    pub(crate) fn path_in<'s>(
+    pub fn path_in<'s>(
         &self,
         target: usize,
         cch: &CchGraph,
@@ -411,8 +411,8 @@ impl CchGraph {
 #[cfg(any(test, feature = "test-support"))]
 impl CchBucketSource {
     /// Counts retained buffers for allocation regression tests.
-    #[cfg(test)]
-    pub(crate) fn capacities(&self) -> [usize; 2] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn capacities(&self) -> [usize; 2] {
         [
             self.forward.records.capacity(),
             self.forward.order.capacity(),

@@ -20,7 +20,7 @@ mod order;
 mod query;
 mod sweep;
 mod topology;
-pub(crate) use bounds::CchCarCostBounds;
+pub use bounds::CchCarCostBounds;
 pub use congestion::RouteMetric;
 pub(crate) use congestion::CongestionMetric;
 use congestion::{CustomizeInputs, Selected};

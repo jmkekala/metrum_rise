@@ -455,7 +455,7 @@ fn kept_targets_are_searched_once_and_answer_as_point_queries() {
             })
             .sum();
         searched += ahead + asked;
-        assert_eq!(searched, buckets.len(), "one search per target, whoever ran it");
+        assert_eq!(searched, buckets.target_count(), "one search per target, whoever ran it");
     }
     assert_eq!(buckets.search_next(&cch, usize::MAX), 0);
     assert_eq!(buckets.unsearched(), 0);
@@ -480,12 +480,12 @@ fn targets_no_longer_used_are_dropped_once_they_outnumber_the_rest() {
         buckets.insert(&cch, node, usize::MAX, 2);
     }
     buckets.retain_since(2);
-    assert_eq!((buckets.len(), buckets.id), (nodes as usize, id));
+    assert_eq!((buckets.target_count(), buckets.id), (nodes as usize, id));
     for node in 0..10 {
         buckets.insert(&cch, node, usize::MAX, 3);
     }
     buckets.retain_since(3);
-    assert_eq!(buckets.len(), 10);
+    assert_eq!(buckets.target_count(), 10);
     assert_ne!(buckets.id, id, "a new numbering");
     assert_eq!(buckets.search_next(&cch, usize::MAX), 0, "their searches stay");
     assert!(buckets.target_index(&cch, 10, usize::MAX).is_none());

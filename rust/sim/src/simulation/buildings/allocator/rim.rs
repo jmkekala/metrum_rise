@@ -20,7 +20,7 @@ pub struct RimEnd {
     /// The disc's centre, the road end's node.
     pub centre: Vector2,
     /// Whether the circle lies at the road's start.
-    pub(crate) at_start: bool,
+    pub at_start: bool,
     // The surface's radius, and its walk's or shoulder's outer edge's, the narrower side's.
     radius_m: f32,
     outer_m: f32,
@@ -84,7 +84,7 @@ impl RimEnd {
     }
 
     /// The end's place on its road, `frontage_t` of every building round the circle.
-    pub(crate) fn t(&self) -> f32 {
+    pub fn t(&self) -> f32 {
         if self.at_start { 0.0 } else { 1.0 }
     }
 
@@ -149,13 +149,13 @@ impl RimEnd {
     }
 
     /// The point towards `toward` that lies `inset_m` inside the rim's kerb.
-    pub(crate) fn inside_kerb(&self, toward: Vector2, inset_m: f32) -> Vector2 {
+    pub fn inside_kerb(&self, toward: Vector2, inset_m: f32) -> Vector2 {
         self.on_ray(toward, (self.radius_m - inset_m).max(0.0))
     }
 
     /// Whether a kerb cut `width_m` wide at the rim's point `toward` lies on the rim between the
     /// fillets of the mouth of `edge`, the circle's road: the junction rule of a cut on the rim. O(1).
-    pub(crate) fn cut_is_clear(&self, edge: &Edge, toward: Vector2, width_m: f32) -> bool {
+    pub fn cut_is_clear(&self, edge: &Edge, toward: Vector2, width_m: f32) -> bool {
         let points = &edge.physical_geometry;
         let next = if self.at_start { points.get(1) } else { points.iter().rev().nth(1) };
         let Some(next) = next else {

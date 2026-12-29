@@ -676,7 +676,7 @@ impl LaneSystem {
     /// with it. O(lanes + connections); load only.
     ///
     /// [`Lane::default`]: super::Lane
-    pub(crate) fn place_at_ids(&mut self, target: &[usize], len: usize) {
+    pub fn place_at_ids(&mut self, target: &[usize], len: usize) {
         debug_assert_eq!(target.len(), self.lanes.len());
         self.revision = self.revision.wrapping_add(1);
         let mut lanes = vec![super::Lane::default(); len];

@@ -6,6 +6,7 @@
 use super::*;
 use crate::nodes::sim::core::schedule::slot_calendar;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
+use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
 use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };

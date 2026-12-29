@@ -60,7 +60,7 @@ impl<K> PartialEq for RequestQueue<K> {
 impl<K> RequestQueue<K> {
     /// Rebuilds a saved queue from its requests in order; a repeated entity keeps its first
     /// request. O(requests).
-    pub(crate) fn restore(requests: impl IntoIterator<Item = (u64, Handle<K>)>) -> Self {
+    pub fn restore(requests: impl IntoIterator<Item = (u64, Handle<K>)>) -> Self {
         let mut queue = Self::default();
         for (slot, handle) in requests {
             queue.push(slot, handle);
@@ -86,7 +86,7 @@ impl<K> RequestQueue<K> {
     /// Takes the oldest request: its slot and entity. O(1). A request of an entity that left
     /// can wait before a request of the entity that reused its handle slot; taking it leaves
     /// the newer entity's mark in place.
-    pub(crate) fn pop(&mut self) -> Option<(u64, Handle<K>)> {
+    pub fn pop(&mut self) -> Option<(u64, Handle<K>)> {
         let (slot, handle) = self.requests.pop_front()?;
         let mark = &mut self.queued[handle.index() as usize];
         if *mark == handle.generation() {
@@ -96,7 +96,7 @@ impl<K> RequestQueue<K> {
     }
 
     /// The oldest request, without taking it.
-    pub(crate) fn front(&self) -> Option<(u64, Handle<K>)> {
+    pub fn front(&self) -> Option<(u64, Handle<K>)> {
         self.requests.front().copied()
     }
 
@@ -119,7 +119,7 @@ impl<K> RequestQueue<K> {
     }
 
     /// Requests waiting.
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.requests.len()
     }
 
@@ -129,12 +129,12 @@ impl<K> RequestQueue<K> {
     }
 
     /// The waiting requests, oldest first.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (u64, Handle<K>)> + '_ {
+    pub fn iter(&self) -> impl Iterator<Item = (u64, Handle<K>)> + '_ {
         self.requests.iter().copied()
     }
 
     /// Drops every request, keeping the allocations.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.requests.clear();
         self.queued.fill(NOT_QUEUED);
     }
@@ -144,6 +144,7 @@ impl<K> RequestQueue<K> {
 /// left requests waiting and the longest such backlog.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct QueueStats {
+    /// Requests taken over the hour.
     pub taken: u32,
     busiest_slot: u32,
     carried_slots: u32,

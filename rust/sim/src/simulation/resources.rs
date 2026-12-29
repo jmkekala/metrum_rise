@@ -12,7 +12,7 @@ use crate::utils::point_in_polygon;
 use godot::prelude::Vector2;
 
 /// Resource id used by authored coal deposits and the economy catalog.
-pub(crate) const COAL_RESOURCE_ID: &str = "coal";
+pub const COAL_RESOURCE_ID: &str = "coal";
 /// Resource id used by authored peat deposits and the economy catalog.
 pub(crate) const PEAT_RESOURCE_ID: &str = "peat";
 /// Maximum stored deposit richness. Editor percentages are normalized into this range.
@@ -32,7 +32,7 @@ impl DepositKind {
     pub const ALL: [Self; 2] = [Self::Coal, Self::Peat];
 
     /// The text key of this kind in saves, world files and the editor's calls.
-    pub(crate) fn resource_id(self) -> &'static str {
+    pub fn resource_id(self) -> &'static str {
         match self {
             Self::Coal => COAL_RESOURCE_ID,
             Self::Peat => PEAT_RESOURCE_ID,
@@ -143,7 +143,7 @@ impl ResourceDepositSystem {
     }
 
     /// Returns a dense row-major richness snapshot of `kind` for persistence.
-    pub(crate) fn clone_richness_dense(&self, kind: DepositKind) -> Vec<u16> {
+    pub fn clone_richness_dense(&self, kind: DepositKind) -> Vec<u16> {
         self.grid(kind).clone_dense()
     }
 

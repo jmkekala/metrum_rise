@@ -8,7 +8,7 @@
 
 use crate::simulation::buildings::allocator::{BuildingAllocator, baseline_private_zone_slot};
 use crate::simulation::economy::accessibility::chunk_for_point;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use crate::simulation::economy::agents::household_age_composition;
 use crate::simulation::economy::households::candidate_immigrant_household_size_for_vacancy;
 use crate::simulation::zoning::ZoneType;
@@ -16,7 +16,7 @@ use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Inclusive `(min, max)` 512 m chunk coordinates.
-pub(crate) type ChunkBounds = ((i32, i32), (i32, i32));
+pub type ChunkBounds = ((i32, i32), (i32, i32));
 
 /// Listed homes by 512 m chunk, each set in building order.
 pub(crate) type HomesByChunk = BTreeMap<(i32, i32), BTreeSet<usize>>;
@@ -175,7 +175,7 @@ impl AdmissionOrder {
     /// With it, worker rank 0 needs an adult. Every household of two or more has one, so each
     /// such group's first position is taken; a single is a lone elder one time in five, so the
     /// size-1 walk checks 1.25 positions on average and k positions with probability 5^-(k-1).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn pick(
         &self,
         vacancies: &[usize],
@@ -240,7 +240,7 @@ impl BuildingAllocator {
 
     /// Levels with a listed rehousing home, highest first. O(levels). The caller rebuilds a
     /// stale index first, as for every reader below.
-    pub(crate) fn rehousing_levels_desc(&self) -> impl Iterator<Item = u8> + '_ {
+    pub fn rehousing_levels_desc(&self) -> impl Iterator<Item = u8> + '_ {
         debug_assert!(!self.defer_admission_order);
         self.admission_order
             .by_level
@@ -252,7 +252,7 @@ impl BuildingAllocator {
     }
 
     /// The listed rehousing homes of `level`, in building order.
-    pub(crate) fn rehousing_homes(&self, level: u8) -> impl Iterator<Item = usize> + '_ {
+    pub fn rehousing_homes(&self, level: u8) -> impl Iterator<Item = usize> + '_ {
         debug_assert!(!self.defer_admission_order);
         self.admission_order
             .by_level
@@ -264,7 +264,7 @@ impl BuildingAllocator {
 
     /// The listed rehousing homes of `level` by 512 m chunk (`chunk_for_point`), each set in
     /// building order, and chunk bounds that cover them; `None` for a level without homes.
-    pub(crate) fn rehousing_homes_by_chunk(
+    pub fn rehousing_homes_by_chunk(
         &self,
         level: u8,
     ) -> Option<(&HomesByChunk, ChunkBounds)> {

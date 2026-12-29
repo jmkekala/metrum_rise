@@ -10,18 +10,14 @@ use crate::simulation::buildings::allocator::{
     placed_building_asset, resolve_building_economy_profile_binding_with_catalog,
     zone_class_to_zone_type,
 };
-use crate::simulation::economy::agents::{AgentSystem, HouseholdAgeComposition};
+use crate::simulation::economy::agents::HouseholdAgeComposition;
 use crate::simulation::economy::definitions::{
     RuntimeEconomyCatalog, RuntimeEconomyTuning, SchoolingShares,
 };
-use crate::simulation::economy::demand::{
-    DemandBuildingActionKey, DemandBuildingActionPlan, DemandLevelChangeAction,
-    DemandLevelChangeGuard, DemandSpawnAction,
-};
+use crate::simulation::economy::demand::{DemandBuildingActionKey, DemandSpawnAction};
 use crate::simulation::economy::households::{
-    HouseholdSystem, applicant_offer, applicant_offer_limit,
+    applicant_offer, applicant_offer_limit,
 };
-use crate::simulation::economy::logistics::ShipmentSystem;
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::network::graph::RegionGraph;
@@ -109,7 +105,7 @@ pub enum BuildingRemovalKind {
 
 impl BuildingRemovalKind {
     /// Saved code.
-    pub(crate) fn to_saved(self) -> i64 {
+    pub fn to_saved(self) -> i64 {
         match self {
             Self::Clearance => 0,
             Self::Incompatible => 1,
@@ -117,7 +113,7 @@ impl BuildingRemovalKind {
     }
 
     /// Inverse of [`Self::to_saved`].
-    pub(crate) fn from_saved(code: i64) -> Option<Self> {
+    pub fn from_saved(code: i64) -> Option<Self> {
         match code {
             0 => Some(Self::Clearance),
             1 => Some(Self::Incompatible),
@@ -141,6 +137,109 @@ impl BuildingAllocator {
             self.released_parcels.push(id);
         }
     }
+
+    /// Starts the removal of building `building_idx`: its site's change is recorded, its land
+    /// released and its zone's demand due again. The building itself still stands, so the
+    /// caller can clear and remap every live store that names it or the last building, which
+    /// takes its index, and then ends with [`Self::finish_removal`] or
+    /// [`Self::finish_cleanup_removal`]. `None`, with nothing done, past the last building.
+    /// O(1).
+    pub fn begin_removal(&mut self, building_idx: usize) -> Option<StartedRemoval> {
+        let (land, zone_type) =
+            (self.buildings.get(building_idx)).map(|building| (building.parcel_id, building.zone_type))?;
+        let started = StartedRemoval {
+            entrances_current: !self.entrances_dirty && self.entrances.len() == self.buildings.len(),
+            site: self.site_change(building_idx),
+        };
+        self.record_building_site_change(building_idx, started.site);
+        self.vacate_land(land);
+        self.mark_zone_demand_due(zone_type);
+        Some(started)
+    }
+
+    /// Ends a removal that [`Self::begin_removal`] started, once no live store names the
+    /// building: the last building takes its index, and the zone index and the entrance cache
+    /// follow when they were current. O(1) amortised.
+    pub fn finish_removal(&mut self, building_idx: usize, started: StartedRemoval) {
+        let last_idx = self.buildings.len() - 1;
+        self.swap_out_building(building_idx, true);
+        self.record_building_changes([building_idx, last_idx]);
+        self.dirty = true;
+        self.dirty_index = true;
+        // A kept swap-remove follows the chunk lists, an unkept one does not: a hover's site
+        // refresh (`prepare_site_query_chunks`) is due again either way.
+        self.site_chunks_current = false;
+        if started.entrances_current {
+            // Each entrance is derived from its own building, the network and the asset registry
+            // alone (`SIM-02-K`): the cache follows the swap-remove as `rebuild_entrance_cache`
+            // would leave it, without deriving every entrance again.
+            self.entrances.swap_remove(building_idx);
+            self.walk_ways.swap_remove(building_idx);
+            self.bump_entrance_ref_revision();
+            self.dirty_zones = [true; 3];
+        } else {
+            self.entrances_dirty = true;
+        }
+    }
+
+    /// Ends a removal as [`Self::finish_removal`] does, for the maintenance that removes
+    /// buildings one after another: the zone index and the entrance cache are left stale, and
+    /// the caller bumps the building revision and rebuilds them once. O(1).
+    pub fn finish_cleanup_removal(&mut self, building_idx: usize, started: StartedRemoval) {
+        self.swap_out_building(building_idx, false);
+        if let Some(SiteChange { bounds, .. }) = started.site {
+            debug_log!(
+                "economy",
+                "building site removed by cleanup: building_idx={} bounds=({:.1},{:.1})-({:.1},{:.1})",
+                building_idx,
+                bounds[0],
+                bounds[1],
+                bounds[2],
+                bounds[3]
+            );
+        }
+        self.mark_index_stale();
+        self.entrances_dirty = true;
+    }
+
+    // Takes building `building_idx` out of every list of the allocator; the last building takes
+    // its index. With `keep_index` a current zone index follows. O(1).
+    fn swap_out_building(&mut self, building_idx: usize, keep_index: bool) {
+        let last_idx = self.buildings.len() - 1;
+        if building_idx < last_idx {
+            self.mark_zone_demand_due(self.buildings[last_idx].zone_type);
+        }
+        self.remap_field_clearance(building_idx, last_idx);
+        self.record_production_site_removal(building_idx, last_idx);
+        self.queue_yard_removal(building_idx);
+        crate::debug::money::record_change(
+            crate::debug::money::MoneyFlow::RemovedBuildingCash,
+            self.buildings[building_idx].operating_budget,
+            0.0,
+        );
+        self.building_handles.swap_remove(building_idx, self.buildings.len());
+        if keep_index {
+            self.keep_index_across_swap_remove(building_idx);
+        }
+        self.buildings.swap_remove(building_idx);
+        crate::debug::work::add(crate::debug::work::Work::BuildingsRemoved, 1);
+        self.remove_building_site_client(building_idx);
+    }
+
+    // The demand bars of `zone_type`'s private zone are due again.
+    fn mark_zone_demand_due(&mut self, zone_type: ZoneType) {
+        if let Some(zone_idx) = baseline_private_zone_slot(zone_type) {
+            self.dirty_zones[zone_idx] = true;
+        }
+    }
+}
+
+/// What [`BuildingAllocator::begin_removal`] found, for the call that ends the removal.
+pub struct StartedRemoval {
+    // Whether the entrance cache held an entry for every building.
+    entrances_current: bool,
+    // The removed building's site and its bounds.
+    site: Option<SiteChange>,
 }
 
 // What a level change that fits gives: the target's level, its economy binding and, for a house
@@ -304,44 +403,6 @@ impl DemandSpawnPlacementRejectionCounts {
 }
 
 impl BuildingAllocator {
-    /// Removes invalid attachments and advances incompatible-zoning grace by actual elapsed days.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn cleanup_stale_buildings(
-        &mut self,
-        elapsed_days: u8,
-        profiles: &ZoningProfileRegistry,
-        agents: &mut AgentSystem,
-        households: &mut HouseholdSystem,
-        logistics: &mut ShipmentSystem,
-        treasury_balance: &mut f64,
-        graph: &RegionGraph,
-        lanes: &LaneSystem,
-        day: u32,
-    ) {
-        let mut removed_any = false;
-        let mut i = 0;
-        while i < self.buildings.len() {
-            if self.expire_incompatible_building(
-                i,
-                elapsed_days,
-                profiles,
-                agents,
-                households,
-                logistics,
-                treasury_balance,
-                graph,
-                day,
-            ) {
-                removed_any = true;
-            } else {
-                i += 1;
-            }
-        }
-        if removed_any {
-            self.bump_building_ref_revision();
-            self.rebuild_entrance_cache(graph, lanes);
-        }
-    }
 
     /// The buildings among `candidates` (the whole city with `None`) whose road is gone: their
     /// edge is deleted or no longer exists, the attachment [`Self::compatibility_expired`] removes
@@ -363,42 +424,6 @@ impl BuildingAllocator {
                 .filter(gone)
                 .collect(),
         })
-    }
-
-    /// Checks building `i`'s attachment and zoning compatibility, advancing an incompatible
-    /// building's grace by `elapsed_days`, and swap-removes it when its attachment is gone or
-    /// its grace has run out. Editing paths call it through [`Self::maintain`]; the caller then
-    /// bumps the building revision and rebuilds the entrance cache once. Returns whether the
-    /// building was removed. O(1), plus the removal's reference repairs.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn expire_incompatible_building(
-        &mut self,
-        i: usize,
-        elapsed_days: u8,
-        profiles: &ZoningProfileRegistry,
-        agents: &mut AgentSystem,
-        households: &mut HouseholdSystem,
-        logistics: &mut ShipmentSystem,
-        treasury_balance: &mut f64,
-        graph: &RegionGraph,
-        day: u32,
-    ) -> bool {
-        // Editing paths hold no book: a building on a built parcel keeps its grace state there,
-        // and its building's daily phase reads the paint under it.
-        if !self.compatibility_expired(i, elapsed_days, profiles, graph, None) {
-            return false;
-        }
-        // Editing paths' maintenance (the no-build and zoning-off road edits) take the land
-        // themselves.
-        self.remove_incompatible_building(
-            i,
-            agents,
-            households,
-            logistics,
-            treasury_balance,
-            day,
-        );
-        true
     }
 
     /// Checks building `i`'s attachment and zoning compatibility and advances an incompatible
@@ -517,76 +542,6 @@ impl BuildingAllocator {
         remove
     }
 
-    /// Swap-removes building `i`, whose compatibility expired ([`Self::compatibility_expired`]),
-    /// with every reference repair of a removal. The caller bumps the building revision and
-    /// repairs the derived caches once. O(1) plus the removal's parallel O(A + H) remaps.
-    pub fn remove_incompatible_building(
-        &mut self,
-        i: usize,
-        agents: &mut AgentSystem,
-        households: &mut HouseholdSystem,
-        logistics: &mut ShipmentSystem,
-        treasury_balance: &mut f64,
-        day: u32,
-    ) {
-        let b = &self.buildings[i];
-        let b_parcel_id = b.parcel_id;
-        let b_zone = b.zone_type;
-        let removed_site = self.site_change(i);
-        self.record_building_site_change(i, removed_site);
-        if let Some(zone_idx) = baseline_private_zone_slot(b_zone) {
-            self.dirty_zones[zone_idx] = true;
-        }
-        self.vacate_land(b_parcel_id);
-
-        let referencing = agents.agents_referencing_buildings(i, i);
-        agents.evict_building_unhousing_arrivals(i, &referencing, households, self, day);
-        households.graveyards.give_up_building(i, self.building_handles.handle(i), agents);
-        households.invalidate_building(i, self);
-        logistics.invalidate_building(i, self, agents, treasury_balance);
-        let city_owned = self.is_city_service_building(&self.buildings[i]);
-        households.close_building_electricity(&mut self.buildings[i], city_owned, treasury_balance);
-        let last_idx = self.buildings.len() - 1;
-        if i < last_idx {
-            if let Some(zone_idx) = baseline_private_zone_slot(self.buildings[last_idx].zone_type) {
-                self.dirty_zones[zone_idx] = true;
-            }
-            let mut mapping = std::collections::HashMap::new();
-            mapping.insert(last_idx, i);
-            agents.remap_building_indices(&mapping);
-            households.remap_building_indices(&mapping);
-            // Land of the parcel system has no claim to remap: its building is found by
-            // handle (`parcel_buildings`).
-            logistics.remap_building_indices(&mapping);
-        }
-
-        self.remap_field_clearance(i, last_idx);
-        self.record_production_site_removal(i, last_idx);
-        self.queue_yard_removal(i);
-        crate::debug::money::record_change(
-            crate::debug::money::MoneyFlow::RemovedBuildingCash,
-            self.buildings[i].operating_budget,
-            0.0,
-        );
-        self.building_handles.swap_remove(i, self.buildings.len());
-        self.buildings.swap_remove(i);
-        crate::debug::work::add(crate::debug::work::Work::BuildingsRemoved, 1);
-        self.remove_building_site_client(i);
-        if let Some(SiteChange { bounds, .. }) = removed_site {
-            debug_log!(
-                "economy",
-                "building site removed by cleanup: building_idx={} bounds=({:.1},{:.1})-({:.1},{:.1})",
-                i,
-                bounds[0],
-                bounds[1],
-                bounds[2],
-                bounds[3]
-            );
-        }
-        self.mark_index_stale();
-        self.entrances_dirty = true;
-    }
-
     /// Sweeps admission's border arrival costs for the loaded network (`SIM-02-K`), as the
     /// first admission batch after loading would: the tables are kept per routing revision, so
     /// that batch finds them current. O(1) when current, else O(nodes) plus one CCH sweep a
@@ -603,7 +558,7 @@ impl BuildingAllocator {
     /// each accepted family claims its home's vacancy and is handed to `launch` with its home,
     /// size, composition and arrival border.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn admit_households_from_demand(
+    pub fn admit_households_from_demand(
         &mut self,
         households_to_spawn: usize,
         next_household_id: usize,
@@ -735,143 +690,6 @@ impl BuildingAllocator {
         best.map(|(border_node, _)| border_node)
     }
 
-    /// Proves the hour plan's level changes without applying them (`SIM-02-J`): every zone's
-    /// downgrades and upgrades in plan order, each resolved to its building, proved by
-    /// `level_changes` and checked to fit now. A proved change keeps its claims in the open
-    /// epoch, so the changes after it see them, and joins `proved` with its building for the
-    /// level-change queue, which applies it later. The guard closes after the last change.
-    /// O(changes × proof).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prove_demand_level_changes<'a>(
-        &mut self,
-        plan: &'a DemandBuildingActionPlan,
-        zone_cell_m: f32,
-        profiles: &ZoningProfileRegistry,
-        households: &mut HouseholdSystem,
-        logistics: &mut ShipmentSystem,
-        treasury_balance: f64,
-        graph: &RegionGraph,
-        network: &TransitNetwork,
-        terrain: &TerrainSystem,
-        catalog: &RuntimeEconomyCatalog,
-        parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
-        level_changes: &mut impl DemandLevelChangeGuard,
-        proved: &mut Vec<(usize, &'a DemandLevelChangeAction)>,
-    ) {
-        let uses = [&plan.residential, &plan.commercial, &plan.industrial];
-        if uses
-            .iter()
-            .any(|use_plan| !use_plan.downgrades.is_empty() || !use_plan.upgrades.is_empty())
-            && self.entrances_dirty
-        {
-            self.rebuild_entrance_cache(graph, &network.lane_system);
-        }
-        for use_plan in uses {
-            for action in use_plan.downgrades.iter().chain(&use_plan.upgrades) {
-                let Some(building_idx) =
-                    self.resolve_demand_building_action(&action.building)
-                else {
-                    continue;
-                };
-                let Some(permit) = level_changes.prepare(
-                    building_idx,
-                    action,
-                    self,
-                    households,
-                    logistics,
-                    profiles,
-                    treasury_balance,
-                ) else {
-                    continue;
-                };
-                let fits = self.level_change_fits(
-                    building_idx,
-                    &action.target_asset_id,
-                    catalog,
-                    zone_cell_m,
-                    graph,
-                    super::BuildingSiteEnvironment {
-                        road_surface: &network.roadbed,
-                        terrain,
-                        parcels,
-                    },
-                );
-                level_changes.finish(permit, fits, self);
-                if fits {
-                    proved.push((building_idx, action));
-                }
-            }
-        }
-        level_changes.close(households, self);
-    }
-
-    /// Removes building `building_idx` for planned clearance (`SIM-02-J`) when it may still be
-    /// cleared ([`Self::can_demand_despawn`]): its remaining occupants leave through the street
-    /// handoff first, then the removal repairs every reference. Returns whether it was removed;
-    /// the caller repairs the derived caches once. O(1) plus the removal's parallel remaps.
-    #[allow(clippy::too_many_arguments)]
-    pub fn remove_cleared_building(
-        &mut self,
-        building_idx: usize,
-        agents: &mut AgentSystem,
-        households: &mut HouseholdSystem,
-        logistics: &mut ShipmentSystem,
-        treasury_balance: &mut f64,
-        graph: &RegionGraph,
-        network: &TransitNetwork,
-        day: u32,
-    ) -> bool {
-        if !self.can_demand_despawn(building_idx) {
-            return false;
-        }
-        self.remove_evacuated_building(
-            building_idx,
-            agents,
-            households,
-            logistics,
-            treasury_balance,
-            graph,
-            network,
-            day,
-        )
-    }
-
-    // Removes building `building_idx` after evacuating its remaining occupants through the
-    // street handoff (employment slots can be empty while former employees remain inside, so
-    // a physical route home is kept before deletion invalidates the entrance). One parallel
-    // scan finds the agents naming it or the last building, which its swap-remove moves into
-    // its index; the evacuation, eviction and agent remap visit those alone (`SIM-02-K`).
-    // Returns whether it was removed. O(A/p) plus the removal's other remaps.
-    #[allow(clippy::too_many_arguments)]
-    fn remove_evacuated_building(
-        &mut self,
-        building_idx: usize,
-        agents: &mut AgentSystem,
-        households: &mut HouseholdSystem,
-        logistics: &mut ShipmentSystem,
-        treasury_balance: &mut f64,
-        graph: &RegionGraph,
-        network: &TransitNetwork,
-        day: u32,
-    ) -> bool {
-        if building_idx >= self.buildings.len() {
-            return false;
-        }
-        let candidates =
-            agents.agents_referencing_buildings(building_idx, self.buildings.len() - 1);
-        agents.evacuate_building_among(building_idx, &candidates, households, self, network, graph, day);
-        self.remove_building_at_index(
-            building_idx,
-            agents,
-            households,
-            logistics,
-            treasury_balance,
-            Some(&candidates),
-            None,
-            day,
-        )
-    }
-
     /// Executes one queued demand spawn through the same final placement path as batch demand,
     /// seeding its applicants with `applicant_seed` (its parcel id; the city counter without).
     #[allow(clippy::too_many_arguments)]
@@ -943,12 +761,12 @@ impl BuildingAllocator {
         Ok(())
     }
 
-    /// [`Self::recompute_derived_transforms`] at a load, using the live catalogue before its
+    /// `recompute_derived_transforms` at a load, using the live catalogue before its
     /// ownership is transferred: the loaded store's own registry is empty until then, and a
     /// front verge is measured on the lot front of the building's site
     /// ([`SiteSource::front_gaps_of`](super::SiteSource::front_gaps_of)), which only the
     /// catalogue knows (`PARCEL-52`). `O(B)` road lookups.
-    pub(crate) fn recompute_loaded_transforms(
+    pub fn recompute_loaded_transforms(
         &mut self,
         graph: &RegionGraph,
         zone_cell_m: f32,
@@ -1819,8 +1637,8 @@ impl BuildingAllocator {
     ///
     /// Selection uses the residential vacancy index, prefers the smallest deterministic starter
     /// household currently claimable, and preserves vacancy-index order as the tie-breaker.
-    #[cfg(test)]
-    pub(crate) fn next_household_admission_candidate(&self) -> Option<(usize, u16)> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn next_household_admission_candidate(&self) -> Option<(usize, u16)> {
         self.next_household_admission_candidate_for_household(0, false)
     }
 
@@ -1828,8 +1646,8 @@ impl BuildingAllocator {
     ///
     /// Picks the smallest `(worker rank, offered size, vacancy position)` through the admission
     /// order (`ALLOC-03`). A stale index may list moved buildings, so it is scanned as before.
-    #[cfg(test)]
-    pub(crate) fn next_household_admission_candidate_for_household(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn next_household_admission_candidate_for_household(
         &self,
         next_household_id: usize,
         prefer_worker_capable: bool,
@@ -1854,7 +1672,7 @@ impl BuildingAllocator {
     }
 
     // The admission rule as a walk over every vacancy. O(V).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn scan_household_admission_candidate(
         &self,
         vacancies: &[usize],
@@ -2141,190 +1959,6 @@ impl BuildingAllocator {
         Some(moved)
     }
 
-    // Removes building `building_idx` and repairs every reference to it and to the last
-    // building, which the swap-remove moves into its index. `candidates`, when given, are the
-    // agents `AgentSystem::agents_referencing_buildings` found naming either before anything
-    // else changed agents' references; eviction and the agent remap then visit them alone,
-    // unless a cancelled shipment or fetch removed a carrier meanwhile (the remap then scans every
-    // agent). The households are then `households_among`, found as the agents were, or found
-    // here by `HouseholdSystem::households_referencing_buildings`. Its land goes too.
-    #[allow(clippy::too_many_arguments)]
-    fn remove_building_at_index(
-        &mut self,
-        building_idx: usize,
-        agents: &mut AgentSystem,
-        households: &mut HouseholdSystem,
-        logistics: &mut ShipmentSystem,
-        treasury_balance: &mut f64,
-        candidates: Option<&[usize]>,
-        households_among: Option<&[usize]>,
-        day: u32,
-    ) -> bool {
-        let Some((parcel_id, zone_type)) = self
-            .buildings
-            .get(building_idx)
-            .map(|building| (building.parcel_id, building.zone_type))
-        else {
-            return false;
-        };
-        // A clean entrance cache follows the swap-remove below: each entrance is derived from
-        // its own building, the network and the asset registry alone (`SIM-02-K`).
-        let entrances_clean = !self.entrances_dirty && self.entrances.len() == self.buildings.len();
-        self.record_building_site_change(building_idx, self.site_change(building_idx));
-        self.vacate_land(parcel_id);
-
-        let last_idx = self.buildings.len().saturating_sub(1);
-        // The households naming either building, found as the agents were: the invalidation
-        // and the remap below change no other household.
-        let scanned;
-        let household_candidates = match (candidates, households_among) {
-            (Some(_), Some(among)) => Some(among),
-            (Some(_), None) => {
-                scanned = households.households_referencing_buildings(building_idx, last_idx);
-                Some(scanned.as_slice())
-            }
-            (None, _) => None,
-        };
-        let scanned_agents;
-        let agent_candidates = match candidates {
-            Some(candidates) => candidates,
-            None => {
-                scanned_agents = agents.agents_referencing_buildings(building_idx, building_idx);
-                scanned_agents.as_slice()
-            }
-        };
-        agents.evict_building_unhousing_arrivals(building_idx, agent_candidates, households, self, day);
-        let agent_count = agents.agents.len();
-        let handle = self.building_handles.handle(building_idx);
-        households.graveyards.give_up_building(building_idx, handle, agents);
-        match household_candidates {
-            Some(candidates) => {
-                households.invalidate_building_among(building_idx, candidates, self)
-            }
-            None => households.invalidate_building(building_idx, self),
-        }
-        logistics.invalidate_building(building_idx, self, agents, treasury_balance);
-        let city_owned = self.is_city_service_building(&self.buildings[building_idx]);
-        households.close_building_electricity(
-            &mut self.buildings[building_idx],
-            city_owned,
-            treasury_balance,
-        );
-        if let Some(zone_idx) = baseline_private_zone_slot(zone_type) {
-            self.dirty_zones[zone_idx] = true;
-        }
-
-        if building_idx < last_idx {
-            let moved_building = &self.buildings[last_idx];
-            if let Some(zone_idx) = baseline_private_zone_slot(moved_building.zone_type) {
-                self.dirty_zones[zone_idx] = true;
-            }
-            let mut mapping = std::collections::HashMap::new();
-            mapping.insert(last_idx, building_idx);
-            match candidates {
-                // A removed carrier renumbered agents; the candidates no longer name them.
-                Some(candidates) if agents.agents.len() == agent_count => {
-                    agents.remap_building_among(last_idx, building_idx, candidates)
-                }
-                _ => agents.remap_building_indices(&mapping),
-            }
-            match household_candidates {
-                Some(candidates) => {
-                    households.remap_building_among(last_idx, building_idx, candidates)
-                }
-                None => households.remap_building_indices(&mapping),
-            }
-            // Land of the parcel system has no claim to remap: its building is found by
-            // handle (`parcel_buildings`).
-            logistics.remap_building_indices(&mapping);
-        }
-
-        self.remap_field_clearance(building_idx, last_idx);
-        self.record_production_site_removal(building_idx, last_idx);
-        self.queue_yard_removal(building_idx);
-        crate::debug::money::record_change(
-            crate::debug::money::MoneyFlow::RemovedBuildingCash,
-            self.buildings[building_idx].operating_budget,
-            0.0,
-        );
-        self.building_handles
-            .swap_remove(building_idx, self.buildings.len());
-        self.keep_index_across_swap_remove(building_idx);
-        self.buildings.swap_remove(building_idx);
-        crate::debug::work::add(crate::debug::work::Work::BuildingsRemoved, 1);
-        self.remove_building_site_client(building_idx);
-        self.record_building_changes([building_idx, last_idx]);
-        self.dirty = true;
-        self.dirty_index = true;
-        // A kept swap-remove follows the chunk lists, an unkept one does not: a hover's site
-        // refresh (`prepare_site_query_chunks`) is due again either way.
-        self.site_chunks_current = false;
-        if entrances_clean {
-            // As `rebuild_entrance_cache` leaves it, without deriving every entrance again.
-            self.entrances.swap_remove(building_idx);
-            self.walk_ways.swap_remove(building_idx);
-            self.bump_entrance_ref_revision();
-            self.dirty_zones = [true; 3];
-        } else {
-            self.entrances_dirty = true;
-        }
-        true
-    }
-
-    /// Removes one building a road stroke takes (`ZONE-09`) through the lifecycle hooks of
-    /// [`Self::remove_building_for_bulldoze`], with `candidates` from
-    /// [`AgentSystem::agents_referencing_any_building`] and `households_among` from
-    /// [`HouseholdSystem::households_referencing_any_building`] over the batch, each taken after
-    /// any change that renumbered its store, so eviction, invalidation and the remaps visit
-    /// those alone. The caller evacuated the building first. O(candidates) plus the removal's
-    /// other remaps.
-    #[allow(clippy::too_many_arguments)]
-    pub fn remove_building_for_road(
-        &mut self,
-        building_idx: usize,
-        agents: &mut AgentSystem,
-        households: &mut HouseholdSystem,
-        logistics: &mut ShipmentSystem,
-        treasury_balance: &mut f64,
-        candidates: &[usize],
-        households_among: &[usize],
-        day: u32,
-    ) -> bool {
-        self.remove_building_at_index(
-            building_idx,
-            agents,
-            households,
-            logistics,
-            treasury_balance,
-            Some(candidates),
-            Some(households_among),
-            day,
-        )
-    }
-
-    /// Removes one building through the normal lifecycle hooks used by demand redevelopment;
-    /// a built parcel's land is released. `_zoning` no longer acts (`PARCEL-12` round Z2a2);
-    /// callers outside this module still pass it.
-    pub fn remove_building_for_bulldoze(
-        &mut self,
-        building_idx: usize,
-        agents: &mut AgentSystem,
-        households: &mut HouseholdSystem,
-        logistics: &mut ShipmentSystem,
-        treasury_balance: &mut f64,
-        day: u32,
-    ) -> bool {
-        self.remove_building_at_index(
-            building_idx,
-            agents,
-            households,
-            logistics,
-            treasury_balance,
-            None,
-            None,
-            day,
-        )
-    }
 }
 
 #[cfg(test)]

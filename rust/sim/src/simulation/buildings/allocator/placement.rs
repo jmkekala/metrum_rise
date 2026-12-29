@@ -6,9 +6,10 @@ pub mod feasibility;
 pub mod lot_verdicts;
 pub mod parcel_slot;
 pub use parcel_slot::{
-    ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot, parcel_need,
+    ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot, generated_plot_stands,
+    parcel_need,
 };
-pub(crate) use parcel_slot::{KeptBlockScans, generated_plot_stands};
+pub(crate) use parcel_slot::KeptBlockScans;
 // Round G1b's painted grid town and placement, for the lifecycle tests of the core (round G3).
 // The checks of a building on a generated plot (rounds P13c and P13e2) and the docked shops'
 // junction tally (round P13e2), for the core's scenarios.
@@ -36,7 +37,7 @@ use crate::simulation::economy::definitions::{
 };
 use crate::simulation::economy::demand::{
     DemandSpawnAction, DemandSpawnCandidate, DemandSpawnCandidatesByUse, SpawnSiteAvailability,
-    StoreSizes, private_zone_index,
+    private_zone_index, store_ranks,
 };
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{
@@ -151,7 +152,7 @@ impl BuildingAllocator {
 
     /// The homes of `level` each residential profile may build, for the families waiting for one
     /// (`ECON-52`): the same filter and selection order as the first-level assets'.
-    pub(crate) fn collect_home_candidates_by_profile(
+    pub fn collect_home_candidates_by_profile(
         &self,
         profiles: &ZoningProfileRegistry,
         catalog: &RuntimeEconomyCatalog,
@@ -255,25 +256,17 @@ impl BuildingAllocator {
                 SpawnProfileAssetCandidates { candidates },
             );
         }
-        let sizes = Self::spawn_store_sizes(&by_profile, catalog);
+        let ranks = store_ranks(
+            (by_profile.values().flat_map(|assets| &assets.candidates))
+                .filter_map(|candidate| catalog.profile_by_runtime_id(candidate.economy_profile)),
+        );
         for candidate in by_profile.values_mut().flat_map(|assets| &mut assets.candidates) {
-            candidate.store_rank = sizes.rank(candidate.economy_profile);
+            candidate.store_rank = ranks
+                .iter()
+                .find(|&&(profile, _)| profile == candidate.economy_profile)
+                .map_or(0, |&(_, rank)| rank);
         }
         by_profile
-    }
-
-    /// The store sizes the prepared spawn assets can build (`ECON-32`). O(assets × sizes).
-    pub(crate) fn spawn_store_sizes(
-        assets: &BTreeMap<u16, SpawnProfileAssetCandidates>,
-        catalog: &RuntimeEconomyCatalog,
-    ) -> StoreSizes {
-        let mut sizes = StoreSizes::default();
-        for candidate in assets.values().flat_map(|assets| &assets.candidates) {
-            if let Some(profile) = catalog.profile_by_runtime_id(candidate.economy_profile) {
-                sizes.add(profile);
-            }
-        }
-        sizes
     }
 
     /// Finds a legal alternative on the same lot after the preferred project is rejected.
@@ -596,7 +589,7 @@ impl BuildingAllocator {
 
     /// Whether building `b` is a parking lot, whose places are open to every trip (`PARK-56`): an
     /// explicit building of the service class `parking`. O(1), one registry lookup.
-    pub(crate) fn is_parking_lot(&self, b: usize) -> bool {
+    pub fn is_parking_lot(&self, b: usize) -> bool {
         self.buildings.get(b).is_some_and(|building| self.is_parking_lot_asset(&building.asset_id))
     }
 
@@ -1710,7 +1703,7 @@ impl BuildingAllocator {
 
     /// Frontage's claimed road-side point, shared by placement and parking sweep validation.
     /// O(edge polyline knots); missing, deleted or degenerate frontage returns no connection.
-    pub(crate) fn claimed_road_side_connection_pos(
+    pub fn claimed_road_side_connection_pos(
         graph: &RegionGraph,
         edge_idx: usize,
         side: i8,
@@ -2112,7 +2105,7 @@ fn polygon_bounds(points: &[Vector2]) -> (f32, f32, f32, f32) {
 }
 
 /// Authored operational hours shared by placement and completion-time demand reservations.
-pub(crate) fn construction_duration_hours(
+pub fn construction_duration_hours(
     zone_type: ZoneType,
     level: u8,
     tuning: &RuntimeEconomyTuning,
@@ -2268,7 +2261,7 @@ fn road_collision_half_width_m(edge: &crate::simulation::network::graph::Edge) -
 ///
 /// Including the generation is what lets a demolished plot draw a different valid asset and
 /// colour rather than deterministically repeating the one the player just removed.
-pub(super) fn stable_parcel_selection_hash(
+pub fn stable_parcel_selection_hash(
     profile_runtime_id: u16,
     parcel_id: u64,
     build_generation: u32,
@@ -2340,11 +2333,11 @@ pub struct SpawnAssetCandidate {
     /// The asset as `pack:asset`.
     pub qualified_id: String,
     params: AssetPlacementParams,
-    // Economy profile runtime id; 0 without one.
-    economy_profile: u16,
-    // Larger buildable stores of the same good ([`StoreSizes::rank`]); a lot prefers the
-    // largest store that fits it (`ECON-32`). 0 for every asset that is not a smaller store.
-    store_rank: u32,
+    /// Economy profile runtime id; 0 without one.
+    pub economy_profile: u16,
+    /// Larger buildable stores of the same good (`store_ranks`); a lot prefers the largest store
+    /// that fits it (`ECON-32`). 0 for every asset that is not a smaller store.
+    pub store_rank: u32,
 }
 
 /// Prepared placement parameters shared by all candidate lots of one zoning profile.
@@ -2355,7 +2348,7 @@ pub struct SpawnProfileAssetCandidates {
 
 impl SpawnProfileAssetCandidates {
     /// Every legal authored asset of the profile, in the prepared selection order.
-    pub(crate) fn assets(&self) -> impl Iterator<Item = &str> {
+    pub fn assets(&self) -> impl Iterator<Item = &str> {
         self.candidates
             .iter()
             .map(|candidate| candidate.qualified_id.as_str())

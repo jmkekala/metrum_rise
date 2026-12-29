@@ -439,7 +439,7 @@ pub fn is_forest(resource_id: &str) -> bool {
 }
 
 /// Validates field geometry and returns its unsigned world-space area.
-pub(crate) fn validate_field_polygon_world(polygon_world: &[Vector2]) -> Result<f32, String> {
+pub fn validate_field_polygon_world(polygon_world: &[Vector2]) -> Result<f32, String> {
     validate_player_polygon(polygon_world, "field", MIN_FIELD_POLYGON_AREA_M2)
 }
 

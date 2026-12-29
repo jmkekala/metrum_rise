@@ -705,6 +705,7 @@ fn lines(lines: &[u32]) -> String {
 fn rayon_entries_stay_inside_the_extension_pools() {
     let sim = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut scans = scan_crate(&sim.join("src"));
+    scans.extend(scan_crate(&sim.join("../economy/src")));
     scans.extend(scan_crate(&sim.join("../game/src")));
     let bare = bare_entries(&scans);
     let listed = parse_allowlist();

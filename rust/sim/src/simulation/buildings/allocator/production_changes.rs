@@ -3,7 +3,6 @@
 //! Allocation-free production-input mutations and conservative census change tracking.
 
 use super::{Building, BuildingAllocator};
-use crate::simulation::economy::agents::AgentSystem;
 use crate::simulation::economy::definitions::{
     EDUCATION_TIERS, EconomyProfileRuntime, EducationTier, by_tier,
 };
@@ -30,7 +29,7 @@ impl Building {
 
 impl BuildingAllocator {
     /// Prepares bounded history before staffing work; individual mutations never allocate.
-    pub(crate) fn prepare_production_changes(&mut self) {
+    pub fn prepare_production_changes(&mut self) {
         self.production_changes
             .prepare_recording(self.buildings.len());
     }
@@ -46,7 +45,7 @@ impl BuildingAllocator {
     }
 
     /// Puts one more worker into a job of `level`. O(1).
-    pub(crate) fn add_worker(&mut self, index: usize, level: EducationTier) {
+    pub fn add_worker(&mut self, index: usize, level: EducationTier) {
         if let Some(schooled) = (level as usize).checked_sub(1) {
             self.buildings[index].schooled_workers[schooled] += 1;
         }
@@ -54,35 +53,22 @@ impl BuildingAllocator {
     }
 
     /// Takes one worker out of a job of `level`. O(1).
-    pub(crate) fn remove_worker(&mut self, index: usize, level: EducationTier) {
+    pub fn remove_worker(&mut self, index: usize, level: EducationTier) {
         self.leave_job_level(index, level);
         self.set_worker_count(index, self.buildings[index].worker_count.saturating_sub(1));
     }
 
     /// The level's half of [`Self::remove_worker`], for a caller that sets the count itself.
-    pub(crate) fn leave_job_level(&mut self, index: usize, level: EducationTier) {
+    pub fn leave_job_level(&mut self, index: usize, level: EducationTier) {
         if let Some(schooled) = (level as usize).checked_sub(1) {
             let holders = &mut self.buildings[index].schooled_workers[schooled];
             *holders = holders.saturating_sub(1);
         }
     }
 
-    /// Counts every school's pupils from the agents (`ECON-78`), as a load and an undo do, whose
-    /// agent rows come back as they were. O(agents).
-    pub fn count_pupils(&mut self, agents: &AgentSystem) {
-        for building in &mut self.buildings {
-            building.enrolled = 0;
-        }
-        for &school in &agents.school_building {
-            if let Some(school) = self.buildings.get_mut(school) {
-                school.enrolled += 1;
-            }
-        }
-    }
-
     /// Updates sanitized productive area and records changed owners without allocating.
     /// Missing owners are ignored, matching restoration of detached field/extractor sites.
-    pub(crate) fn set_work_area_scale(&mut self, index: usize, scale: f32) {
+    pub fn set_work_area_scale(&mut self, index: usize, scale: f32) {
         let Some(building) = self.buildings.get_mut(index) else {
             return;
         };
@@ -101,19 +87,19 @@ impl BuildingAllocator {
     }
 
     /// Invalidates history after bulk reconciliation or index changes with unknown owners.
-    pub(crate) fn invalidate_production_changes(&mut self) {
+    pub fn invalidate_production_changes(&mut self) {
         self.production_revision = self.production_revision.wrapping_add(1);
         self.production_changes.clear(self.production_revision);
     }
 
     /// Cursor for production inputs: workers, productive area and operational eligibility.
-    pub(crate) fn production_revision(&self) -> u64 {
+    pub fn production_revision(&self) -> u64 {
         self.production_revision
     }
 
     /// Returns sorted changed owners, or false when a full production-input rebuild is required.
     /// Consumers also validate catalog and road/entrance revisions before reusing derived data.
-    pub(crate) fn production_changes_since(&self, since: u64, out: &mut Vec<usize>) -> bool {
+    pub fn production_changes_since(&self, since: u64, out: &mut Vec<usize>) -> bool {
         self.production_changes
             .changes_since(since, self.production_revision, out)
     }
@@ -121,7 +107,7 @@ impl BuildingAllocator {
     /// Gives a copy of a store (the census input copy, `SIM-02-I`) one production step from
     /// `since` to `revision`: `owners` changed, or `None` when they are unknown, so a consumer at
     /// `since` updates those owners and any other consumer rebuilds. O(owners).
-    pub(crate) fn set_copied_production_step(
+    pub fn set_copied_production_step(
         &mut self,
         since: u64,
         revision: u64,

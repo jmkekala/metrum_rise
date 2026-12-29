@@ -54,7 +54,7 @@ fn movement(incoming: Vector2, outgoing: Vector2) -> u8 {
 
 /// Rank of lane `index` among `count` lanes of one direction: 0 is the leftmost, the innermost
 /// lane when driving on the right (forward lanes `0, 1, ..`, backward lanes `-1, -2, ..`).
-pub(crate) fn lane_rank(index: i8, count: usize) -> usize {
+pub fn lane_rank(index: i8, count: usize) -> usize {
     let center_rank = if index >= 0 {
         index as usize
     } else {
@@ -284,7 +284,7 @@ impl DefaultLaneUse {
 /// run maps 1:1 onto `out_edge`'s lanes (as wide as the exit: a car keeps its rank, plus `first`,
 /// across the node). `None` at a whitelisted node, for a U-turn, or when no lane makes the
 /// movement. O(degree + the node's lane connections), no allocation.
-pub(crate) fn approach_group(
+pub fn approach_group(
     graph: &RegionGraph,
     edge: usize,
     node: u32,
@@ -326,7 +326,7 @@ pub(crate) fn approach_group(
 /// `pocket_edge` or no lane reaches them. The entry-lane walk reads through a transition with it:
 /// a pocket edge is too short to change lanes on, so a car takes the lane that forks into its turn
 /// before the transition. O(degree + lanes), no allocation.
-pub(crate) fn pocket_fork_sources(
+pub fn pocket_fork_sources(
     graph: &RegionGraph,
     edge: usize,
     node: u32,

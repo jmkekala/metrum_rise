@@ -38,7 +38,7 @@ impl DesirabilitySystem {
 
     /// Composes `rows` of the back grid from the same rows of the pollution and noise back
     /// grids. O(rows × width).
-    pub(crate) fn compose_back_rows(
+    pub fn compose_back_rows(
         &mut self,
         rows: Range<usize>,
         pollution: &PollutionSystem,

@@ -105,6 +105,7 @@ use crate::simulation::zoning::{ZoneType};
 use godot::prelude::Vector3;
 use std::collections::HashSet;
 use crate::simulation::buildings::allocator::LandId;
+use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
 
 fn temp_save_path(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!(

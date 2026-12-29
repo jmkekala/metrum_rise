@@ -26,7 +26,7 @@ pub fn validated_simulation_speed(speed: f32) -> Option<f32> {
 }
 
 /// Enforces the authored minimum day duration at both configuration and save boundaries.
-pub(crate) fn validate_day_duration(seconds_per_day: f64) -> Result<(), &'static str> {
+pub fn validate_day_duration(seconds_per_day: f64) -> Result<(), &'static str> {
     if seconds_per_day.is_finite() && seconds_per_day >= 60.0 {
         Ok(())
     } else {
@@ -168,7 +168,7 @@ impl TimeSystem {
     }
 
     /// Slot of the current authored minute that is in progress, in `0..SLOTS_PER_MINUTE`.
-    pub(crate) fn slot_in_minute(&self) -> u64 {
+    pub fn slot_in_minute(&self) -> u64 {
         let seconds_per_minute = self.seconds_per_minute();
         if seconds_per_minute <= 0.0 {
             return 0;
@@ -225,8 +225,8 @@ impl TimeSystem {
 }
 
 /// Creates an isolated one-second-per-minute test clock without loading gameplay tuning.
-#[cfg(test)]
-pub(crate) const fn test_clock(day_index: u32, minute_of_day: u16) -> TimeSystem {
+#[cfg(any(test, feature = "test-support"))]
+pub const fn test_clock(day_index: u32, minute_of_day: u16) -> TimeSystem {
     TimeSystem {
         time_elapsed: 0.0,
         speed_multiplier: 1.0,

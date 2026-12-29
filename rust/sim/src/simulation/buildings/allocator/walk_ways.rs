@@ -42,7 +42,7 @@ pub struct WalkWays {
 /// `facing` whose asset fronts `frontage_forward`, into `out`; returns how many. The one
 /// placement of a way, shared by placed buildings and candidate sites so a quote for an empty
 /// lot walks what the building placed there will. O(way points), no allocation.
-pub(crate) fn place_way(
+pub fn place_way(
     asset_way: &[[f32; 2]],
     center: Vector2,
     facing: Vector2,

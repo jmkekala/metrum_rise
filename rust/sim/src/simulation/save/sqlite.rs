@@ -53,7 +53,7 @@ impl Drop for PendingSqliteFile {
 ///
 /// The adjacent temporary file stays on the destination filesystem. Any schema, callback,
 /// commit, close or rename error leaves the previous destination intact and removes the temp file.
-pub(crate) fn write_sqlite_snapshot<E>(
+pub fn write_sqlite_snapshot<E>(
     path: &Path,
     schema: &str,
     write: impl FnOnce(&Transaction<'_>) -> Result<(), E>,
@@ -75,7 +75,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::simulation::save::SaveLoadError;
 
     #[test]
     fn snapshot_publication_replaces_successes_and_preserves_failures() {
@@ -84,7 +83,7 @@ mod tests {
                 .unwrap();
         let schema = "CREATE TABLE snapshot(value INTEGER NOT NULL);";
         let save = |value: Option<i64>| {
-            write_sqlite_snapshot::<SaveLoadError>(&destination.0, schema, |transaction| {
+            write_sqlite_snapshot::<Box<dyn std::error::Error>>(&destination.0, schema, |transaction| {
                 transaction.execute("INSERT INTO snapshot(value) VALUES (?1)", [value])?;
                 Ok(())
             })

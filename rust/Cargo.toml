@@ -1,12 +1,13 @@
-# The game's Rust code, three packages (docs/simulation.md "Crates"):
-#   sim     the simulation, assets and shared tools; knows nothing of the bridge above it
-#   game    the Godot bridge (`libmetrum_rise`) and the command-line tools
-#   checks  integration tests and benchmarks over the library as it ships
-# A plain cargo command acts on sim and game. `checks` is built by itself (`-p metrum_rise_checks`):
+# The game's Rust code, four packages, each knowing only those above it here (docs/simulation.md "Crates"):
+#   sim      the ground: roads, pathing, terrain, parcels, buildings, assets and shared tools
+#   economy  what lives on it: people, businesses, freight, live parking, the save
+#   game     the Godot bridge (`libmetrum_rise`) and the command-line tools
+#   checks   integration tests and benchmarks over the library as it ships
+# A plain cargo command acts on the first three. `checks` is built by itself (`-p metrum_rise_checks`):
 # beside the unit tests it would get their test hooks too.
 [workspace]
-members = ["sim", "game", "checks"]
-default-members = ["sim", "game"]
+members = ["sim", "economy", "game", "checks"]
+default-members = ["sim", "economy", "game"]
 resolver = "3"
 
 [workspace.package]
@@ -17,6 +18,7 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 metrum_rise = { path = "game" }
 metrum_rise_sim = { path = "sim" }
+metrum_rise_economy = { path = "economy" }
 godot = { version = "0.4.5", features = ["experimental-threads"] }
 rayon = "1.10"
 rusqlite = { version = "0.32", features = ["bundled"] }

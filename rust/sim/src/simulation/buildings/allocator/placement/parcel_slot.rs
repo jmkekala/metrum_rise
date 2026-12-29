@@ -1156,7 +1156,7 @@ impl BuildingAllocator {
 /// (`rect_stands_in`; 21.3, "A recipe's change and standing plots") to the 9 mm within which a
 /// kept leaf holds the lot the rectangle was found on (`PARCEL-99`: the built parcel is then
 /// wider than the lot, whose corners need not be its). `O(v)` for the parcel's `v` vertices.
-pub(crate) fn generated_plot_stands(
+pub fn generated_plot_stands(
     building: &crate::simulation::buildings::allocator::Building,
     book: &ParcelBook,
     id: u64,

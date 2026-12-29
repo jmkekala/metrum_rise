@@ -24,19 +24,19 @@ impl<T> Default for WaitLine<T> {
 
 impl<T: Copy + PartialEq> WaitLine<T> {
     /// Puts `member` at the end at `slot`. O(1) amortised.
-    pub(crate) fn join(&mut self, member: T, slot: u64) {
+    pub fn join(&mut self, member: T, slot: u64) {
         debug_assert!(self.place(member).is_none(), "in the line already");
         debug_assert!(self.members.back().is_none_or(|&(_, joined)| joined <= slot));
         self.members.push_back((member, slot));
     }
 
     /// Who is served next and the slot it joined at. O(1).
-    pub(crate) fn head(&self) -> Option<(T, u64)> {
+    pub fn head(&self) -> Option<(T, u64)> {
         self.members.front().copied()
     }
 
     /// Takes the head out: everybody moves up one place. O(1).
-    pub(crate) fn serve(&mut self) -> Option<T> {
+    pub fn serve(&mut self) -> Option<T> {
         self.members.pop_front().map(|(member, _)| member)
     }
 
@@ -47,13 +47,13 @@ impl<T: Copy + PartialEq> WaitLine<T> {
 
     /// Takes `member` out wherever it stands: those behind it move up. Returns whether it was
     /// there. O(line).
-    pub(crate) fn leave(&mut self, member: T) -> bool {
+    pub fn leave(&mut self, member: T) -> bool {
         let place = self.place(member);
         place.is_some_and(|place| self.members.remove(place).is_some())
     }
 
     /// Keeps only the members `keep` accepts, in their order. O(line).
-    pub(crate) fn retain(&mut self, mut keep: impl FnMut(T) -> bool) {
+    pub fn retain(&mut self, mut keep: impl FnMut(T) -> bool) {
         self.members.retain(|&(member, _)| keep(member));
     }
 

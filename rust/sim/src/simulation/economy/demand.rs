@@ -1,67 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Demand-driven daily growth pass built from authored baseline tuning.
+//! Demand's action types, below the planning that fills them.
 
-mod actions;
-mod admission;
-mod building_actions;
-mod config;
-mod credits;
-mod diagnostics;
-mod display;
-mod execution;
-mod queued;
-mod setup;
-mod snapshot;
-mod spawn_need;
-pub mod supply;
-mod system;
-#[cfg(any(test, feature = "test-support"))]
-pub(crate) mod fixtures;
-#[cfg(test)]
-pub(crate) mod tests;
-mod types;
-mod viability;
-mod workforce;
+pub mod actions;
+pub mod types;
 
-#[cfg(any(test, feature = "test-support"))]
-pub use actions::demand_building_action_key;
-pub use actions::{
-    DemandBuildingActionKey, DemandBuildingActionPlan, DemandLevelChangeAction, DemandSpawnAction,
-    DemandSpawnCandidate, DemandSpawnCandidatesByUse, DemandUseActionPlan, PlanningSlot,
-};
-pub(crate) use actions::{SpawnSiteAvailability, private_zone_index};
-pub use diagnostics::{
-    BuildingActionDiagnosticsByUse, HouseholdAdmissionDiagnostics, HouseholdRemovalDiagnostics,
-};
-pub use execution::{
-    ConstructionPermit, LevelChangeRefusal, QueuedLevelChange, SpawnPermit, StartRefusal,
-};
-pub(crate) use execution::DemandLevelChangeGuard;
-#[cfg(any(test, feature = "test-support"))]
-pub use execution::{door_digest, level_change_permit};
-pub use display::{GrowthDisplay, GrowthDisplayKey};
-pub(crate) use snapshot::SavedDemandSnapshot;
-pub use spawn_need::retain_setup_store_spawns;
-pub(crate) use spawn_need::{StoreSizes, WantedShop};
-#[cfg(any(test, feature = "test-support"))]
-pub use supply::ProjectProof;
-pub use supply::SavedParcelOwners;
-pub use system::DemandSystem;
-pub use system::PlanningPreparation;
-#[cfg(any(test, feature = "test-support"))]
-pub use system::VERIFY_LIVE_PASSES;
-pub(crate) use types::UseTuningF32;
+pub use actions::*;
+pub use types::*;
 
-#[cfg(test)]
-use crate::simulation::economy::definitions::load_runtime_economy_tuning;
-#[cfg(test)]
-use crate::simulation::network::types::NodeType;
-#[cfg(test)]
-use crate::simulation::zoning::ZoneType;
-#[cfg(test)]
-use config::load_builtin_demand_config;
-#[cfg(test)]
-use snapshot::{DailyDemandSnapshot, ResidentialOccupantSnapshot};
-#[cfg(test)]
-use spawn_need::{residential_missing_household_slots, select_residential_spawns};
+use crate::simulation::economy::definitions::{
+    EconomyProfileRuntime, EconomyProfileRuntimeKind, ResourceRuntimeId,
+};
+
+/// The one good a store sells from its shelf and its full daily output of it: a store converts
+/// one input into it. `None` for any other profile.
+pub fn store_volume(profile: &EconomyProfileRuntime) -> Option<(ResourceRuntimeId, f32)> {
+    if profile.kind != EconomyProfileRuntimeKind::Store {
+        return None;
+    }
+    (profile.outputs.iter())
+        .map(|port| (port.resource_runtime_id, profile.net_output_units_per_day(port)))
+        .find(|&(_, units)| units > types::EPSILON)
+}
+
+/// How many of the stores `profiles` that sell the same good are larger than each of them, by
+/// profile (`StoreSizes::rank` of the upper package). O(profiles squared).
+pub fn store_ranks<'a>(profiles: impl Iterator<Item = &'a EconomyProfileRuntime>) -> Vec<(u16, u32)> {
+    let mut sizes = Vec::new();
+    for profile in profiles {
+        if let Some((good, units)) = store_volume(profile)
+            && !sizes.iter().any(|&(id, _, _)| id == profile.runtime_id)
+        {
+            sizes.push((profile.runtime_id, good, units));
+        }
+    }
+    let larger = |good, units| sizes.iter().filter(|size| size.1 == good && size.2 > units).count() as u32;
+    sizes.iter().map(|&(id, good, units)| (id, larger(good, units))).collect()
+}

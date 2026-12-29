@@ -10,30 +10,35 @@ use godot::prelude::Vector2;
 mod drive_lines;
 pub mod editor;
 mod route;
-pub(super) use drive_lines::DriveLines;
+pub use drive_lines::DriveLines;
 pub use editor::{car_route_to_pin, document_mesh_parts, editor_lot_payload, route_arc};
 pub(crate) use editor::{RouteProposal, document_lot, propose_car_route};
 #[cfg(any(test, feature = "test-support"))]
 pub use editor::editor_lot_edges;
-pub(super) use route::{
-    DockWayInput, car_row_path, dock_ways, validate_car_route, validate_dock,
-};
+pub use route::{DockWayInput, car_row_path, dock_ways, validate_car_route, validate_dock};
 #[cfg(any(test, feature = "test-support"))]
 pub use route::arc_waypoints;
 #[cfg(any(test, feature = "test-support"))]
 pub use editor::{editor_params, editor_payload};
 
+/// A bay as an asset's anchor authors it, which the proofs test.
 #[derive(Clone, Copy)]
-pub(super) struct AnchorBay {
+pub struct AnchorBay {
+    /// Centre, in the asset's metres.
     pub pos: Vector2,
+    /// Unit direction from the entry to the head.
     pub forward: Vector2,
+    /// Width, metres.
     pub width: f32,
+    /// Length, metres.
     pub length: f32,
 }
 
 const SUPPORT_TOLERANCE_M: f32 = 0.05;
 
-pub(super) fn driveway_points_inward(forward: Vector2, outward: Vector2) -> bool {
+/// Whether a driveway facing `forward` leads into a lot whose street side faces `outward`, within
+/// about 26 degrees.
+pub fn driveway_points_inward(forward: Vector2, outward: Vector2) -> bool {
     forward.dot(-outward) >= 0.9
 }
 
@@ -151,11 +156,11 @@ pub struct StraightRun {
 
 impl ProofClass {
     /// Every class, in table order.
-    pub(crate) const ALL: [Self; 3] = [Self::Car, Self::Freight, Self::Combination];
+    pub const ALL: [Self; 3] = [Self::Car, Self::Freight, Self::Combination];
 
     /// The class a loading bay is proven for, by its `vehicle_class`: `combination`, else a
     /// truck's. O(1).
-    pub(crate) fn of_dock(class: Option<&str>) -> Self {
+    pub fn of_dock(class: Option<&str>) -> Self {
         if is_combination_class(class) { Self::Combination } else { Self::Freight }
     }
 
@@ -260,10 +265,14 @@ const CLASS_TABLE: [VehicleProof; 3] = [
 /// draw it, or the leg of an authored way the reason names (`PARK-21`: too short, off the bay's
 /// direction, touching its way), and the route a car bay was last tried along: a drive-line
 /// candidate (`PARK-24`) or its own route (`PARK-26`).
-pub(super) struct Rejection {
+pub struct Rejection {
+    /// The reason, for the player.
     pub reason: String,
+    /// The shape that failed.
     pub shape: Option<[Vector2; 4]>,
+    /// The leg of an authored way the reason names.
     pub leg: Option<[Vector2; 2]>,
+    /// The route a car bay was last tried along.
     pub route: Option<Vec<Vector2>>,
 }
 
@@ -297,7 +306,7 @@ fn turns_at(before: Vector2, corner: Vector2, after: Vector2, straight_through_c
 /// Whether a bay, in asset-local coordinates, opens straight onto the street: its entry edge
 /// lies on the lot's frontage edge and it points into the lot. Such a bay needs no Driveway.
 /// `half_extents` are the lot's half width (x) and half depth (z). O(1).
-pub(super) fn opens_onto_street(
+pub fn opens_onto_street(
     entry: Vector2,
     forward: Vector2,
     outward: Vector2,
@@ -308,17 +317,17 @@ pub(super) fn opens_onto_street(
         && (entry.dot(outward) - edge).abs() <= STREET_EDGE_TOLERANCE_M
 }
 
-// O(bays + local polygon/overlay work) per tested sweep; only authoring/edit boundaries.
-// `bays` and `footprints` are the class's own bays (parking spots for cars, loading bays for
-// freight) and `others` the footprints of any other bays its routes may not meet (for freight
-// the parking spots; none for cars). `street` is the road connection for a bay that opens onto
-// the street, if any; `paths` are the class's usable driveways' road connections and approaches.
-// A car bay whose straight path fails through every driveway is routed along `lines` when given
-// (`PARK-24`, `drive_lines`): absent for freight and for a lot pinned to the straight path.
-// Returns the route and the index in `paths` of the driveway it proves through (`None` for a
-// street bay).
+/// O(bays + local polygon/overlay work) per tested sweep; only authoring/edit boundaries.
+/// `bays` and `footprints` are the class's own bays (parking spots for cars, loading bays for
+/// freight) and `others` the footprints of any other bays its routes may not meet (for freight
+/// the parking spots; none for cars). `street` is the road connection for a bay that opens onto
+/// the street, if any; `paths` are the class's usable driveways' road connections and approaches.
+/// A car bay whose straight path fails through every driveway is routed along `lines` when given
+/// (`PARK-24`, `drive_lines`): absent for freight and for a lot pinned to the straight path.
+/// Returns the route and the index in `paths` of the driveway it proves through (`None` for a
+/// street bay).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn validate_bay(
+pub fn validate_bay(
     class: ProofClass,
     slot: usize,
     bays: &[AnchorBay],
@@ -569,7 +578,7 @@ fn sweep_blocked(
 
 /// The ground of every passage of `parts` clear for `class`, without the eaves margins that cut its
 /// walls, as four asset-local corners each. O(passages).
-pub(super) fn lot_passages(
+pub fn lot_passages(
     parts: &[MeshPart],
     class: ProofClass,
 ) -> impl Iterator<Item = [[f32; 2]; 4]> + '_ {
@@ -582,14 +591,14 @@ pub(super) fn lot_passages(
     })
 }
 
-// A Driveway admits freight by its `vehicle_class` alone (owner decision 11). O(1).
-pub(super) fn is_freight_class(class: Option<&str>) -> bool {
+/// A Driveway admits freight by its `vehicle_class` alone (owner decision 11). O(1).
+pub fn is_freight_class(class: Option<&str>) -> bool {
     class.map(str::trim) == Some("freight")
 }
 
 /// Whether a truck may stop at a loading bay: its class is `freight` or absent, or
 /// `combination`, whose dock a truck or a van uses as any other (`PARK-49`). O(1).
-pub(crate) fn is_dock_class(class: Option<&str>) -> bool {
+pub fn is_dock_class(class: Option<&str>) -> bool {
     class.is_none_or(|class| class.trim() == "freight") || is_combination_class(class)
 }
 

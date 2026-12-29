@@ -19,7 +19,8 @@ use godot::prelude::*;
 
 pub mod nodes;
 
-pub use metrum_rise_sim::{assets, config, debug, simulation};
+pub use metrum_rise_economy::simulation;
+pub use metrum_rise_sim::{assets, config, debug};
 pub(crate) use metrum_rise_sim::{debug_log, thread_pools, traffic_log, utils};
 
 struct MetrumRiseExtension;

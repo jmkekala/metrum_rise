@@ -638,7 +638,7 @@ impl RegionGraph {
     }
 
     /// The live edges at a node. `O(1)`.
-    pub(crate) fn incident_edges(&self, node_id: u32) -> &[usize] {
+    pub fn incident_edges(&self, node_id: u32) -> &[usize] {
         &self.adjacency[node_id as usize]
     }
 
@@ -816,7 +816,7 @@ impl RegionGraph {
 
     /// Every merge alias as `(alias, canonical)` in alias order: the alias table a save writes
     /// (`SAVE-11`). O(aliases log aliases).
-    pub(crate) fn node_alias_rows(&self) -> Vec<(u32, u32)> {
+    pub fn node_alias_rows(&self) -> Vec<(u32, u32)> {
         let mut rows: Vec<_> = self
             .node_aliases
             .iter()
@@ -829,7 +829,7 @@ impl RegionGraph {
     /// Appends a node slot that a load recreates as a hole (`SAVE-11`): a merged node's slot,
     /// which the alias table names. It has no position anyone reads, no roads, and is in no
     /// spatial index. `O(1)`.
-    pub(crate) fn push_node_hole(&mut self) -> u32 {
+    pub fn push_node_hole(&mut self) -> u32 {
         let id = self.nodes.len() as u32;
         self.nodes.push(Node {
             pos: Vector3::ZERO,
@@ -845,7 +845,7 @@ impl RegionGraph {
 
     /// Appends an edge slot that a load recreates as a hole (`SAVE-11`): a deleted edge, in no
     /// adjacency list or spatial index. `O(1)`.
-    pub(crate) fn push_edge_hole(&mut self) -> usize {
+    pub fn push_edge_hole(&mut self) -> usize {
         self.edges.push(Edge {
             deleted: true,
             ..Edge::default()
@@ -871,7 +871,7 @@ impl RegionGraph {
 
     /// Restores a saved merge alias (`SAVE-11`). The caller checks both ids and that the
     /// aliases end at canonical nodes. `O(1)`.
-    pub(crate) fn restore_node_alias(&mut self, alias: u32, canonical: u32) {
+    pub fn restore_node_alias(&mut self, alias: u32, canonical: u32) {
         self.node_aliases.insert(alias, canonical);
     }
 

@@ -8,6 +8,7 @@ use crate::nodes::sim::core::{
 };
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::buildings::allocator::LandKind;
+use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
 use crate::simulation::network::graph::RegionGraphUndoDelta;
 use crate::simulation::network::lanes::LaneSystem;
 use crate::simulation::network::roadbed::RebuiltOwners;

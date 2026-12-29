@@ -6,7 +6,7 @@
 /// capacity takes a fresh allocation of the capacity `reserve` would give, where `reserve`
 /// would reallocate and copy the whole old allocation although no row survives. A non-empty
 /// vector reserves as usual. O(1) for an empty vector, plus the allocation.
-pub(crate) fn reserve_cleared<T>(rows: &mut Vec<T>, additional: usize) {
+pub fn reserve_cleared<T>(rows: &mut Vec<T>, additional: usize) {
     if rows.is_empty() && rows.capacity() < additional {
         // `reserve`'s amortized growth for an empty vector: at least double the capacity and
         // at least its smallest non-zero capacity, so capacities stay those `reserve` gives.
@@ -29,7 +29,7 @@ pub(crate) fn reserve_cleared<T>(rows: &mut Vec<T>, additional: usize) {
 /// slot after one building or parcel was appended, every row array of a book at once
 /// (`SIM-02-K`). An empty vector takes a fresh allocation, as [`reserve_cleared`] does.
 /// Capacity never changes a result. O(1) without growth, O(len) to grow.
-pub(crate) fn reserve_rows<T>(rows: &mut Vec<T>, len: usize) {
+pub fn reserve_rows<T>(rows: &mut Vec<T>, len: usize) {
     let capacity = spare_capacity(len, rows.capacity());
     if capacity <= rows.capacity() {
         return;
@@ -47,7 +47,7 @@ pub(crate) fn reserve_rows<T>(rows: &mut Vec<T>, len: usize) {
 /// arenas grown by request (input tranches, receipts), whose capacity also sizes their
 /// journals: requested exactly, the next hour's request a few rows larger doubled the arena and
 /// every journal it sizes in one planning slot (`SIM-02-K`). O(1).
-pub(crate) fn spare_capacity(required: usize, capacity: usize) -> usize {
+pub fn spare_capacity(required: usize, capacity: usize) -> usize {
     if capacity >= required + required / 8 {
         capacity
     } else {
@@ -58,7 +58,7 @@ pub(crate) fn spare_capacity(required: usize, capacity: usize) -> usize {
 /// Reserves at least `capacity` rows in `rows` (`SIM-02-K`): for storage copied from a book a
 /// census filled, which [`Clone`] gives exactly its rows, so that the copy's next census finds
 /// the room the original's held. Capacity never changes a result. O(1) without growth.
-pub(crate) fn reserve_capacity<T>(rows: &mut Vec<T>, capacity: usize) {
+pub fn reserve_capacity<T>(rows: &mut Vec<T>, capacity: usize) {
     rows.reserve_exact(capacity.saturating_sub(rows.len()));
 }
 
@@ -66,7 +66,7 @@ pub(crate) fn reserve_capacity<T>(rows: &mut Vec<T>, capacity: usize) {
 const PARALLEL_FILL_ROWS: usize = 1 << 14;
 
 /// [`Vec::resize`] to `len` rows, with the spare capacity of [`reserve_rows`].
-pub(crate) fn resize_rows<T: Clone + Send>(rows: &mut Vec<T>, len: usize, value: T) {
+pub fn resize_rows<T: Clone + Send>(rows: &mut Vec<T>, len: usize, value: T) {
     reserve_rows(rows, len);
     fill_rows(rows, len, value);
 }
@@ -74,7 +74,7 @@ pub(crate) fn resize_rows<T: Clone + Send>(rows: &mut Vec<T>, len: usize, value:
 /// Grows `rows` to at least `len` rows, never shrinking it, with the spare capacity of
 /// [`reserve_rows`] checked whether or not it grows: storage copied at its length (a loaded
 /// book's copy) takes its spare rows at its next preparation.
-pub(crate) fn grow_rows<T: Clone + Send>(rows: &mut Vec<T>, len: usize, value: T) {
+pub fn grow_rows<T: Clone + Send>(rows: &mut Vec<T>, len: usize, value: T) {
     reserve_rows(rows, len.max(rows.len()));
     if rows.len() < len {
         fill_rows(rows, len, value);

@@ -27,7 +27,7 @@ use godot::prelude::Vector2;
 /// Maximum accepted gap from the mine footprint to its extraction polygon.
 pub const EXTRACTOR_POLYGON_LINK_DISTANCE_M: f32 = 10.0;
 /// Coal units contributed by one square metre of full-richness authored deposit.
-pub(crate) const COAL_UNITS_PER_FULL_RICHNESS_M2: f32 = 480.0;
+pub const COAL_UNITS_PER_FULL_RICHNESS_M2: f32 = 480.0;
 /// Peat units contributed by one square metre of full-richness authored deposit: a usable layer
 /// of about 2 m, 10,000 full-production days of a field (`ECON-51`).
 pub(crate) const PEAT_UNITS_PER_FULL_RICHNESS_M2: f32 = 400.0;
@@ -300,7 +300,7 @@ impl ResourceExtractionSystem {
 
     /// Rebuilds cached productive area and the allocator's extraction-area index from committed
     /// sites; depleted deposits have no capacity.
-    pub(crate) fn apply_work_area_scales(&self, allocator: &mut BuildingAllocator) {
+    pub fn apply_work_area_scales(&self, allocator: &mut BuildingAllocator) {
         allocator.extraction_clearance_mut().clear();
         for site in &self.sites {
             allocator
@@ -312,8 +312,8 @@ impl ResourceExtractionSystem {
 
     /// Produces extractor output of every active site for one operational hour; test driver of
     /// [`Self::produce_for_building`].
-    #[cfg(test)]
-    pub(crate) fn produce_hourly(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn produce_hourly(
         &mut self,
         allocator: &mut BuildingAllocator,
         catalog: &RuntimeEconomyCatalog,
@@ -408,7 +408,7 @@ fn produce_site_hour(
 }
 
 /// Validates authoritative reserve/depletion values before area commit, persistence or restore.
-pub(crate) fn validate_extractor_reserve(total: f32, extracted: f32) -> Result<(), String> {
+pub fn validate_extractor_reserve(total: f32, extracted: f32) -> Result<(), String> {
     if total.is_finite()
         && extracted.is_finite()
         && total >= 0.0
@@ -436,7 +436,7 @@ fn new_site_density_kg_per_m2(kind: DepositKind) -> f32 {
 }
 
 /// Validates extractor geometry and returns its unsigned world-space area.
-pub(crate) fn validate_extractor_polygon_world(polygon_world: &[Vector2]) -> Result<f32, String> {
+pub fn validate_extractor_polygon_world(polygon_world: &[Vector2]) -> Result<f32, String> {
     validate_player_polygon(polygon_world, "extractor", MIN_EXTRACTOR_POLYGON_AREA_M2)
 }
 

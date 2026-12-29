@@ -255,7 +255,7 @@ impl TransitNetwork {
     ///
     /// Rebuilds intersection clips incrementally for the dirty edge set. Returns the set of
     /// edges that were rebuilt so the caller can pass it to
-    /// [`AgentSystem::invalidate_lane_ids_for_edges`](crate::simulation::economy::agents::AgentSystem::invalidate_lane_ids_for_edges).
+    /// `AgentSystem::invalidate_lane_ids_for_edges`.
     ///
     /// **Callers that need agent invalidation** should call
     /// `agent_system.invalidate_lane_ids_for_edges(&dirty, &self.lane_system, graph)` **before**

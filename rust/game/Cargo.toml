@@ -11,6 +11,7 @@ doctest = false
 
 [dependencies]
 metrum_rise_sim.workspace = true
+metrum_rise_economy.workspace = true
 chrono.workspace = true
 foldhash.workspace = true
 glam.workspace = true
@@ -25,6 +26,7 @@ toml.workspace = true
 
 [dev-dependencies]
 metrum_rise_sim = { workspace = true, features = ["test-support"] }
+metrum_rise_economy = { workspace = true, features = ["test-support"] }
 criterion.workspace = true
 rand.workspace = true
 

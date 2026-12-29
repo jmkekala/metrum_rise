@@ -36,7 +36,7 @@ impl PullOver {
     }
 
     /// The ends of its centre line along a front that faces `front` (a cardinal axis). O(1).
-    pub(crate) fn centre_line(&self, front: [f32; 2]) -> [[f32; 2]; 2] {
+    pub fn centre_line(&self, front: [f32; 2]) -> [[f32; 2]; 2] {
         let mid: [f32; 2] = std::array::from_fn(|i| (self.min[i] + self.max[i]) * 0.5);
         if front[0] == 0.0 {
             [[self.min[0], mid[1]], [self.max[0], mid[1]]]

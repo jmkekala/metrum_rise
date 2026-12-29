@@ -13,6 +13,7 @@ use crate::simulation::core::phases::PHASES_PER_DAY;
 use crate::simulation::core::scheduler::day_of_slot;
 use crate::simulation::economy::agents::ages::{age_on, arrival_school_days};
 use crate::simulation::economy::agents::tick::estimate_building_origin_trip_seconds;
+use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
 use crate::simulation::economy::agents::{
     ACTIVITY_SHOPPING, ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, AGE_ELDER, AgentHandle,
 };

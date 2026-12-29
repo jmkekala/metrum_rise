@@ -1,31 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Economic simulation foundations: explicit households, agent movement, and
-//! live economy-pressure counters.
-//!
-//! [`agents::AgentSystem`] owns movement and transit state in Structure-of-Arrays
-//! form. [`households::HouseholdSystem`] owns the first-pass building-centric
-//! household economy loop with explicit household budgets, replenishment, and
-//! work/home planning. [`logistics::ShipmentSystem`] owns batched building-level
-//! freight reservations and delayed deliveries between suppliers, stores, and
-//! `OWA` border terminals.
-//!
-//! [`demand::DemandSystem`] owns growth pressure, household admission and removal,
-//! and private building selection from eligible zoned land and authored assets.
+//! The economy's definitions and rules of one building or person, which roads, buildings
+//! and the asset tools use. The live economy is the package `metrum_rise_economy`.
 
 pub mod accessibility;
 pub mod agents;
-pub mod city_books;
-pub(crate) mod customers;
 pub mod definitions;
 pub mod demand;
 pub mod electricity;
-pub mod fiscal;
 pub mod graveyards;
-pub mod hiring;
-pub mod schools;
 pub mod households;
-pub mod logistics;
-pub(crate) mod operation;
-mod reduction;
-mod resource_totals;
+pub mod reduction;
+pub mod resource_totals;
+pub mod schools;

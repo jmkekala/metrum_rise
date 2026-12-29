@@ -30,11 +30,8 @@ pub mod vehicle_junctions;
 
 pub use bounds::LanePlanarBox;
 pub use identity::LaneIdentity;
-pub use lane_use::approach_lane_lacks_movement;
-pub(crate) use lane_use::{
-    approach_arrow_masks, approach_group, approach_needs_lane_choice, approach_offers_turns,
-    lane_rank, pocket_fork_sources,
-};
+pub use lane_use::{approach_group, approach_lane_lacks_movement, lane_rank, pocket_fork_sources};
+pub(crate) use lane_use::{approach_arrow_masks, approach_needs_lane_choice, approach_offers_turns};
 #[cfg(test)]
 pub(crate) use lane_use::transition_needs_lane_choice;
 pub use successors::LaneSuccessors;
@@ -317,7 +314,7 @@ impl LaneSystem {
     /// a car must be on a lane that makes its turn before the node: its solid approach zone
     /// ([`Lane::solid_zone_m`]) is not empty. `O(1)`.
     #[inline]
-    pub(crate) fn needs_turn_preparation(&self, lane_id: usize) -> bool {
+    pub fn needs_turn_preparation(&self, lane_id: usize) -> bool {
         self.lanes
             .get(lane_id)
             .is_some_and(|lane| lane.solid_zone_m > 0.0)

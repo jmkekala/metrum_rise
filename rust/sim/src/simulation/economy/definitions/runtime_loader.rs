@@ -200,7 +200,7 @@ fn plain_jobs_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
 /// `plain_jobs_source` with the five profiles of `FIXTURE_PROFILES` at their fixture values, for
 /// tests that author recipes on top of it.
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) fn fixture_profiles_source() -> String {
+pub fn fixture_profiles_source() -> String {
     let plain = plain_jobs_source();
     let mut source = String::with_capacity(plain.len());
     let (mut fixture, mut ports, mut resource) = (None, None, "");
@@ -292,8 +292,8 @@ pub fn fixture_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
 /// `fixture_profiles_source`: service `svc` (id 26), office
 /// `svc_office` (service store, 20 workers, 120 a day at 40) and buyer `svc_buyer` (processor,
 /// 24 workers, the steel mill's recipe plus 6 `svc` a day).
-#[cfg(test)]
-pub(crate) fn business_service_town_source() -> String {
+#[cfg(any(test, feature = "test-support"))]
+pub fn business_service_town_source() -> String {
     let shipped = fixture_profiles_source();
     let mill = shipped
         .split("[[profiles]]\n")
@@ -347,7 +347,7 @@ units_per_day = 6.0
 /// `leisure_demand` (0.2 a resident a day = 2.4 of money). The shipped services of better homes
 /// are not visited here, so `leisure` is the town's only second visited service.
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) fn gated_service_town_source() -> String {
+pub fn gated_service_town_source() -> String {
     let mut fixture = fixture_profiles_source().replace("visits_by_car = true\n", "");
     for id in ["dining", "health_care", "car_services", "home_goods"] {
         let service = format!("id = \"{id}\"\nquantity_unit = \"service\"\n");
@@ -423,7 +423,7 @@ fn leisure_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
 /// (80 sales a day at 20) uses 40 kg of packaged food a day at full sale, half a kilogram a sale,
 /// on the kiosk's stock days: it holds at most 160 kg and orders below 80.
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) fn goods_barber_source() -> String {
+pub fn goods_barber_source() -> String {
     let shipped = include_str!("../../../../../../economy/profiles.toml");
     let (before, rest) = shipped.split_once("id = \"personal_service_small\"\n").unwrap();
     let (own, after) = rest.split_once("[[profiles.outputs]]\n").unwrap();

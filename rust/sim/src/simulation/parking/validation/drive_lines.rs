@@ -31,7 +31,7 @@ use godot::prelude::Vector2;
 /// The drive lines a car place may be routed along when its straight path fails (`PARK-24`).
 /// Absent for freight.
 #[derive(Clone, Copy)]
-pub(in crate::simulation::parking) struct DriveLines<'a> {
+pub struct DriveLines<'a> {
     /// The unit inward heading of each gate the straight path was tried through, in its order:
     /// the gate line runs along it through the gate's approach.
     pub inward: &'a [Vector2],

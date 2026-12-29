@@ -3,12 +3,12 @@
 //! Core simulation primitives: time, slots, scheduling, entity handles, request queues, timed
 //! events and weather.
 
-pub(crate) mod change_log;
+pub mod change_log;
 pub mod config;
 pub mod handles;
 pub mod phases;
 pub mod pure_job;
-pub(crate) mod request_queue;
+pub mod request_queue;
 pub mod scheduler;
 pub mod sparse_chunk_grid;
 pub mod time;

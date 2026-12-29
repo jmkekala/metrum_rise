@@ -6,7 +6,7 @@
 use super::definitions::ResourceRuntimeId;
 
 /// Merges resource totals in their existing accumulation order.
-pub(super) fn merge_resource_amounts(
+pub fn merge_resource_amounts(
     target: &mut Vec<(ResourceRuntimeId, f32)>,
     source: Vec<(ResourceRuntimeId, f32)>,
 ) {
@@ -16,7 +16,7 @@ pub(super) fn merge_resource_amounts(
 }
 
 /// Adds a positive contribution, preserving first-seen resource and accumulation order.
-pub(super) fn add_resource_amount(
+pub fn add_resource_amount(
     amounts: &mut Vec<(ResourceRuntimeId, f32)>,
     resource_runtime_id: ResourceRuntimeId,
     amount: f32,
@@ -35,7 +35,7 @@ pub(super) fn add_resource_amount(
 }
 
 /// Reads a resource's accumulated amount, or zero when it has no contributions.
-pub(super) fn resource_amount(
+pub fn resource_amount(
     amounts: &[(ResourceRuntimeId, f32)],
     resource_runtime_id: ResourceRuntimeId,
 ) -> f32 {

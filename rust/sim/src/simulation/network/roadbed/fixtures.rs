@@ -11,7 +11,7 @@ use super::{
 };
 use crate::config;
 use crate::simulation::network::graph::{Edge, RegionGraph, RoadMedian};
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use crate::simulation::network::graph::{RoadParking, RoadPocket, SidewalkSides};
 use crate::simulation::network::lanes::LaneSystem;
 use crate::simulation::network::roundabouts::{
@@ -101,11 +101,11 @@ pub fn t_junction(sloped: bool) -> RegionGraph {
     graph
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// A right-angle bend of two-lane roads with sidewalks at the origin, each arm ending at a road
 /// end: edge 0 leaves the bend eastward for `first_m` (its legacy-first arm, D8), edge 1 arrives
 /// from `second_m` to the north (+z). Then the graph clips.
-pub(crate) fn bend(first_m: f32, second_m: f32, sloped: bool) -> RegionGraph {
+pub fn bend(first_m: f32, second_m: f32, sloped: bool) -> RegionGraph {
     let mut graph = RegionGraph::new();
     let hub = graph.add_node(point(0.0, 0.0, sloped), NodeType::Junction);
     let east = graph.add_node(point(first_m, 0.0, sloped), NodeType::Junction);
@@ -159,7 +159,7 @@ pub(crate) fn mixed_profiles(sloped: bool) -> RegionGraph {
 
 /// `edge` as a two-way road of `fwd` + `bkw` lanes with sidewalks and `median` (`ROAD-80`), at
 /// the width a stroke gives it.
-pub(crate) fn divided(mut edge: Edge, fwd: u8, bkw: u8, median: Option<RoadMedian>) -> Edge {
+pub fn divided(mut edge: Edge, fwd: u8, bkw: u8, median: Option<RoadMedian>) -> Edge {
     edge.fwd_lanes = fwd;
     edge.bkw_lanes = bkw;
     edge.median = median;
@@ -167,7 +167,7 @@ pub(crate) fn divided(mut edge: Edge, fwd: u8, bkw: u8, median: Option<RoadMedia
     edge
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// A kerbed grass median `width_m` wide.
 pub(crate) fn grass(width_m: f32) -> Option<RoadMedian> {
     RoadMedian::from_tool(2, width_m).unwrap()
@@ -202,7 +202,7 @@ pub(crate) fn straight_pair(
     graph
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// A junction at the origin whose west arm ends in a turn pocket (`ROAD-95`): edge 0 the base
 /// road from 150 m west to the lane transition 60 m west of the junction, edge 1 the pocket edge
 /// from there to the junction, both of `fwd` + `bkw` base lanes, edge 1 with `left` and `right`
@@ -220,9 +220,9 @@ pub(crate) fn pocket_junction(
     pocket_junction_at(fwd, bkw, left, right, north, 60.0)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// [`pocket_junction`] with its lane transition `pocket_m` metres west of the junction.
-pub(crate) fn pocket_junction_at(
+pub fn pocket_junction_at(
     fwd: u8,
     bkw: u8,
     left: bool,
@@ -262,9 +262,9 @@ pub(crate) fn pocket_junction_at(
     graph
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// `graph` with kerbside `parking` (`PARK-05`) on `edges`, each widened for it, laid out again.
-pub(crate) fn with_parking(mut graph: RegionGraph, edges: &[(usize, RoadParking)]) -> RegionGraph {
+pub fn with_parking(mut graph: RegionGraph, edges: &[(usize, RoadParking)]) -> RegionGraph {
     for &(id, parking) in edges {
         let edge = graph.edge_mut(id);
         edge.width += parking.width_m();
@@ -274,7 +274,7 @@ pub(crate) fn with_parking(mut graph: RegionGraph, edges: &[(usize, RoadParking)
     graph
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// A four-way junction of two divided 2+2 roads (`ROAD-95` round R5b1) whose west arm ends in a
 /// turn pocket: the [`pocket_junction`] layout (nodes 0 the junction, 1 the transition 60 m west,
 /// then the far ends; edges 0 base, 1 pocket edge, 2 east, 3 south, 4 north) with the west and
@@ -285,11 +285,11 @@ pub(crate) fn divided_pocket_junction(median_m: f32, left: bool, right: bool) ->
     four_way_pocket_junction(2, grass(median_m), left, right)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// [`divided_pocket_junction`]'s four-way with its west and east arms `lanes` + `lanes` on
 /// `median` (none: an undivided road, `ROAD-95` round R5c1, where a left pocket moves the kerb on
 /// the oncoming side); the cross street 1+1 without one.
-pub(crate) fn four_way_pocket_junction(
+pub fn four_way_pocket_junction(
     lanes: u8,
     median: Option<RoadMedian>,
     left: bool,
@@ -323,23 +323,23 @@ pub(crate) fn four_way_pocket_junction(
     graph
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// [`four_way_pocket_junction`]: an undivided 1+1 four-way whose west arm has a left pocket
 /// (`ROAD-95` round R5c1).
-pub(crate) fn four_way_1x1_left_pocket() -> RegionGraph {
+pub fn four_way_1x1_left_pocket() -> RegionGraph {
     four_way_pocket_junction(1, None, true, false)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// [`four_way_pocket_junction`]: an undivided 1+1 four-way whose west arm has a left and a right
 /// pocket.
-pub(crate) fn four_way_1x1_left_right_pocket() -> RegionGraph {
+pub fn four_way_1x1_left_right_pocket() -> RegionGraph {
     four_way_pocket_junction(1, None, true, true)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// [`four_way_pocket_junction`]: an undivided 2+2 four-way whose west arm has a left pocket.
-pub(crate) fn undivided_2x2_left_pocket() -> RegionGraph {
+pub fn undivided_2x2_left_pocket() -> RegionGraph {
     four_way_pocket_junction(2, None, true, false)
 }
 
@@ -350,16 +350,16 @@ pub(crate) fn undivided_2x2_left_right_pocket() -> RegionGraph {
     four_way_pocket_junction(2, None, true, true)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// [`divided_pocket_junction`] on a 5 m grass median with a left pocket.
-pub(crate) fn four_way_2x2_left_pocket() -> RegionGraph {
+pub fn four_way_2x2_left_pocket() -> RegionGraph {
     divided_pocket_junction(5.0, true, false)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// [`divided_pocket_junction`] on a 5 m grass median with a right pocket: its laid-out
 /// transition carries the median through its node piece (`ROAD-95` round R5b1a).
-pub(crate) fn four_way_2x2_right_pocket() -> RegionGraph {
+pub fn four_way_2x2_right_pocket() -> RegionGraph {
     divided_pocket_junction(5.0, false, true)
 }
 
@@ -370,9 +370,9 @@ pub(crate) fn four_way_2x2_left_right_pocket() -> RegionGraph {
     divided_pocket_junction(5.0, true, true)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// [`pocket_junction`]: a T whose 1+1 west arm has a right pocket.
-pub(crate) fn t_right_pocket() -> RegionGraph {
+pub fn t_right_pocket() -> RegionGraph {
     pocket_junction(1, 1, false, true, false)
 }
 
@@ -389,16 +389,16 @@ pub(crate) fn t_right_pocket_one_sided(sides: SidewalkSides) -> RegionGraph {
     graph
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// [`pocket_junction`]: a T whose one-way west arm (one lane towards the junction) has a right
 /// pocket.
-pub(crate) fn one_way_right_pocket() -> RegionGraph {
+pub fn one_way_right_pocket() -> RegionGraph {
     pocket_junction(1, 0, false, true, false)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// [`pocket_junction`]: a T whose 2+1 west arm has a right pocket.
-pub(crate) fn two_plus_one_right_pocket() -> RegionGraph {
+pub fn two_plus_one_right_pocket() -> RegionGraph {
     pocket_junction(2, 1, false, true, false)
 }
 
@@ -422,7 +422,7 @@ pub(crate) fn straight_1x1_to_2x2() -> RegionGraph {
 /// Footpath width in the footpath fixtures.
 pub(crate) const FOOTPATH_M: f32 = 2.5;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 // A node at the origin with arms of `(angle in degrees, footpath)`, each ending at a terminal:
 // two-lane roads with sidewalks of 120 m and footpaths of 80 m. Even arms leave the hub from
 // their edge's start, odd ones from its end.
@@ -460,29 +460,29 @@ fn footpath_star(arms: &[(f32, bool)], sloped: bool) -> RegionGraph {
 
 /// Computes the graph clips and runs the profile finalizer over every node and edge, as an edit
 /// does: attached footpaths are pinned to sidewalk height (D5).
-pub(crate) fn finalize(graph: &mut RegionGraph) {
+pub fn finalize(graph: &mut RegionGraph) {
     graph.rebuild_adjacency_list();
     graph.rebuild_intersection_clips();
     let nodes: HashSet<u32> = (0..graph.node_count() as u32).collect();
     graph.finalize_junction_endpoint_profiles(&nodes, None, &mut HashSet::new());
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// The cross-section of a road with a turning circle (`ROAD-149`): lanes from and to the circle,
 /// median, parking lane, sidewalks, gravel.
 #[derive(Clone, Copy)]
-pub(crate) struct Stem {
-    pub(crate) name: &'static str,
-    pub(crate) lanes: [u8; 2],
-    pub(crate) median: Option<RoadMedian>,
-    pub(crate) parking: RoadParking,
-    pub(crate) sidewalks: SidewalkSides,
-    pub(crate) gravel: bool,
+pub struct Stem {
+    pub name: &'static str,
+    pub lanes: [u8; 2],
+    pub median: Option<RoadMedian>,
+    pub parking: RoadParking,
+    pub sidewalks: SidewalkSides,
+    pub gravel: bool,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// A two-lane street with both sidewalks.
-pub(crate) const STREET: Stem = Stem {
+pub const STREET: Stem = Stem {
     name: "1+1",
     lanes: [1, 1],
     median: None,
@@ -491,10 +491,10 @@ pub(crate) const STREET: Stem = Stem {
     gravel: false,
 };
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// A straight road `length_m` long that leaves node 0 towards `angle_deg` and climbs at `grade`,
 /// with a turning circle at node 0 when `diameter_m` is given; `from_circle`: the edge starts there.
-pub(crate) fn cul_de_sac(
+pub fn cul_de_sac(
     stem: Stem,
     diameter_m: Option<f32>,
     (angle_deg, grade, length_m): (f32, f32, f32),
@@ -523,12 +523,12 @@ pub(crate) fn cul_de_sac(
     graph
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 /// Footpath junction fixtures at node 0 (D5), each with its name: a footpath in a T's corner and
 /// beside one of its arms (at 30 and 20 degrees), at a road end straight on, to the side and on both sides (around angle
 /// 60 degrees, so the cap's sector holds them out of angle order), across a straight road, on
 /// both sides of a bend, and footpaths meeting only footpaths at degree one, two and three.
-pub(crate) fn footpath_fixtures(sloped: bool) -> Vec<(String, RegionGraph)> {
+pub fn footpath_fixtures(sloped: bool) -> Vec<(String, RegionGraph)> {
     let road = |angle: f32| (angle, false);
     let path = |angle: f32| (angle, true);
     [
@@ -565,7 +565,7 @@ pub(crate) fn footpath_fixtures(sloped: bool) -> Vec<(String, RegionGraph)> {
 /// A hub at the origin with one arm 120 m long per angle (degrees), `arm` lanes (leaving, entering)
 /// the hub. Even arms leave the hub from their edge's start, odd ones from its end. Every road has
 /// sidewalks.
-pub(crate) fn hub_graph(
+pub fn hub_graph(
     angles_deg: &[f32],
     (out, into): (u8, u8),
     sloped: bool,
@@ -589,7 +589,7 @@ pub(crate) fn hub_graph(
 
 /// A hub of [`hub_graph`]'s arms converted into a ring of `diameter_m` (`ROAD-62`), laid out as an
 /// edit does: the graph and the plan's ids, or the plan's refusal. The arms keep their ids, 0 up.
-pub(crate) fn converted_ring(
+pub fn converted_ring(
     diameter_m: f32,
     angles_deg: &[f32],
     arm: (u8, u8),
@@ -938,10 +938,10 @@ impl ProductProbe {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     /// Lanes rebuilt on a copy of `graph`, then the roadbed compiled on `graph`: neither reads
     /// the other's products.
-    pub(crate) fn of_graph(graph: &RegionGraph) -> Self {
+    pub fn of_graph(graph: &RegionGraph) -> Self {
         let mut lanes = LaneSystem::new();
         lanes.rebuild(&mut graph.clone());
         let mut roadbed = RoadbedSystem::new(64.0);

@@ -2,8 +2,9 @@
 
 //! Building placement and lifecycle management.
 //!
-//! [`BuildingAllocator::maintain`] validates parcel/road attachments and rebuilds derived indices
-//! and pathing after mutations. Daily maintenance advances rezoning grace; immediate edits do not.
+//! The economy's `BuildingLifecycle::maintain` validates parcel/road attachments and rebuilds
+//! derived indices and pathing after mutations. Daily maintenance advances rezoning grace;
+//! immediate edits do not.
 //!
 //! Household admission and building growth execute separately from demand-owned hourly plans.
 
@@ -28,13 +29,14 @@ pub mod tests;
 #[cfg(any(test, feature = "test-support"))]
 pub use tests::support::indexed_test_building;
 
-pub(crate) use admission_order::ChunkBounds;
-pub use entrance::{building_local_xz_basis, building_local_xz_pos, door_road, main_entrance_anchor};
-pub(crate) use entrance::{
-    BuildingEntranceKey, CROSSING_CLEARANCE_SLACK_M, CROSSING_JUNCTION_CLEARANCE_M,
-    CROSSING_PENALTY_S, DemandSiteEntranceKey, FreightEntranceAccess, tested_crossing,
+pub use admission_order::ChunkBounds;
+pub use entrance::{
+    BuildingEntranceKey, CROSSING_PENALTY_S, DemandSiteEntranceKey, FreightEntranceAccess,
+    building_local_xz_basis, building_local_xz_pos, door_road, main_entrance_anchor,
+    tested_crossing,
 };
-pub(crate) use index::SavedVacancyOrder;
+pub(crate) use entrance::{CROSSING_CLEARANCE_SLACK_M, CROSSING_JUNCTION_CLEARANCE_M};
+pub use index::SavedVacancyOrder;
 pub use parcel_land::{LandId, LandKind};
 pub use parcel_land::placed_need;
 pub use rim::RimEnd;
@@ -43,18 +45,16 @@ pub use placement::{
     ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot, parcel_need,
 };
 #[allow(unused_imports)]
-pub(crate) use placement::generated_plot_stands;
+pub use placement::generated_plot_stands;
 // Growth's scan counts, for round UN2's record on the user's towns (`PARCEL-42`).
 #[cfg(any(test, feature = "test-support"))]
 pub use placement::ScanCounts;
-pub use lifecycle::{BuildingRemovalKind, BuildingRemovalRequest};
+pub use lifecycle::{BuildingRemovalKind, BuildingRemovalRequest, StartedRemoval};
 pub(crate) use lifecycle::{DissolveRow, FrontageRow};
 pub use placement::BuildingSiteEnvironment;
 pub use placement::FitNumbers;
 pub use placement::{ExplicitPlacementKind, ExplicitServicePlacementPreview};
-pub use placement::ExplicitSiteSnapshot;
-pub(crate) use placement::SpawnProfileAssetCandidates;
-pub(crate) use placement::construction_duration_hours;
+pub use placement::{ExplicitSiteSnapshot, SpawnProfileAssetCandidates, construction_duration_hours};
 pub(crate) use placement::BUILDING_SITE_ROAD_SAMPLE_INSET_M;
 #[cfg(test)]
 pub(crate) use site::SiteRoads;
@@ -74,7 +74,6 @@ pub use site_source::{LotRect, Site, SiteSource};
 pub use site::required_flat_support_footprint_local;
 pub(crate) use site::{SETBACK_SHOULDER_M, SetbackLayout, setback_layout};
 
-use crate::simulation::zoning::ZoningProfileRegistry;
 use crate::assets::{AssetEntry, AssetRegistry, ZoneClass};
 use crate::debug_log;
 use crate::simulation::agriculture::FieldClearanceIndex;
@@ -82,7 +81,7 @@ use crate::simulation::core::handles::{Handle, HandleTable};
 use crate::simulation::core::scheduler::{SLOTS_PER_HOUR, SLOTS_PER_MINUTE};
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntime, ResourceRuntimeId, RuntimeEconomyCatalog, SchoolingShares,
-    load_runtime_economy_catalog, load_runtime_economy_tuning,
+    load_runtime_economy_catalog,
 };
 use crate::simulation::economy::households::physical_worker_capacity_for_profile;
 use crate::simulation::network::graph::RegionGraph;
@@ -559,7 +558,7 @@ impl BuildingAllocator {
     /// destination of a freight plan, whose carrier of `vehicle_type` then uses the yard
     /// (`PARK-20`); `None` when no dock there takes it ([`Self::freight_gate_serves`]). O(1) plus
     /// the refresh.
-    pub(crate) fn freight_gate_arrival(
+    pub fn freight_gate_arrival(
         &self,
         index: usize,
         vehicle_type: u8,
@@ -586,7 +585,7 @@ impl BuildingAllocator {
     /// Whether a carrier of `vehicle_type` uses the yard of the building whose stable handle bits
     /// are `handle`: it has a published dock, for a truck and trailer one of its class
     /// (`PARK-49`). O(1).
-    pub(crate) fn freight_gate_serves(&self, handle: u64, vehicle_type: u8) -> bool {
+    pub fn freight_gate_serves(&self, handle: u64, vehicle_type: u8) -> bool {
         self.freight_gates.get(&handle).is_some_and(|gate| {
             !crate::simulation::economy::agents::is_combination(vehicle_type)
                 || gate.combination
@@ -596,7 +595,7 @@ impl BuildingAllocator {
     /// The departure entrance of building `index`'s freight gate (`PARK-20`): the origin of a
     /// carrier's plan out of one of its docks, its lane ids refreshed as
     /// [`Self::freight_gate_entrance`]'s. `None` without a published dock. O(1) plus the refresh.
-    pub(crate) fn freight_gate_departure(
+    pub fn freight_gate_departure(
         &self,
         index: usize,
         graph: &RegionGraph,
@@ -614,7 +613,7 @@ impl BuildingAllocator {
     /// Whether a truck in building `index`'s dock `dock` (handle bits) leaves by another gate
     /// than the building's departure gate (`PARK-21`, [`FreightGate::elsewhere`]); false without
     /// a gate record. O(1) plus O(such rows), none but after an edit under a truck.
-    pub(crate) fn freight_dock_leaves_elsewhere(&self, index: usize, dock: u64) -> bool {
+    pub fn freight_dock_leaves_elsewhere(&self, index: usize, dock: u64) -> bool {
         if self.freight_gates.is_empty() || index >= self.buildings.len() {
             return false;
         }
@@ -630,11 +629,11 @@ impl BuildingAllocator {
 /// kept until its one consumer drains it, so draining never depends on how much history a log
 /// retained. Bounded by the store: more rows than buildings collapse into `all`.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct RowChanges {
+pub struct RowChanges {
     /// Rows changed since the last drain, in recording order, possibly repeated.
-    pub(crate) rows: Vec<usize>,
+    pub rows: Vec<usize>,
     /// Whether some change could not name its rows.
-    pub(crate) all: bool,
+    pub all: bool,
 }
 
 impl RowChanges {
@@ -733,7 +732,7 @@ pub struct BuildingAllocator {
     /// from it.
     pub now_slot: u64,
     /// Next value of the city applicant-seed counter, without [`CITY_APPLICANT_SEEDS`]. Saved.
-    pub(crate) next_applicant_seed: u64,
+    pub next_applicant_seed: u64,
     /// Construction deadlines set since SimCore last scheduled their completion events, in
     /// placement order.
     pub pending_construction: Vec<(Handle<Building>, u64)>,
@@ -744,7 +743,7 @@ pub struct BuildingAllocator {
     /// The `building removals` queue's service this hour, logged at its last slot.
     pub removal_stats: crate::simulation::core::request_queue::QueueStats,
     /// Treasury purchases of city-service inputs during the calendar day so far (`SIM-02-G`).
-    pub(crate) city_input_day: CityInputDay,
+    pub city_input_day: CityInputDay,
     /// Purchases of the last closed calendar day, read by its budget report.
     pub last_city_input_day: CityInputDay,
     /// Yard hedges to lay and remove, in the order the buildings were placed and removed.
@@ -776,7 +775,7 @@ pub struct BuildingAllocator {
     building_changes: crate::simulation::core::change_log::IndexChangeLog,
     /// The same steps for the census input copy (`SIM-02-I`), kept until the copy drains them;
     /// saved with the copy, unlike the bounded log above.
-    pub(crate) census_copy_changes: RowChanges,
+    pub census_copy_changes: RowChanges,
     production_revision: u64,
     production_changes: crate::simulation::core::change_log::IndexChangeLog,
     /// Appearance-only revision; does not invalidate routing or entrance references.
@@ -866,7 +865,7 @@ pub use site::site_footprint_contains;
 
 /// Derived runtime binding from an asset-side `economy_profile` reference.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct EconomyProfileBinding {
+pub struct EconomyProfileBinding {
     /// Compact runtime profile id, or `0` when no runtime profile is bound.
     pub runtime_id: u16,
     /// True when the asset referenced an economy profile that the live runtime cannot execute.
@@ -925,12 +924,12 @@ impl Building {
     }
 
     /// Returns true when the building can participate in household, labor, and economy flows.
-    pub(crate) fn is_operational(&self) -> bool {
+    pub fn is_operational(&self) -> bool {
         !self.is_under_construction()
     }
 
     /// Updates the cached explicit production-area scale used by economy hot paths.
-    pub(crate) fn set_work_area_scale(&mut self, scale: f32) {
+    pub fn set_work_area_scale(&mut self, scale: f32) {
         self.work_area_scale = crate::simulation::work_area::sanitize_work_area_scale(scale);
     }
 
@@ -996,7 +995,7 @@ impl Building {
     }
 
     /// Removes up to one amount from the current inventory for one runtime resource.
-    pub(crate) fn remove_inventory_units(
+    pub fn remove_inventory_units(
         &mut self,
         resource_runtime_id: ResourceRuntimeId,
         amount: f32,
@@ -1028,7 +1027,7 @@ impl Building {
 /// stands on. `None` takes the missing-asset path (the building loads broken and the day's cleanup
 /// clears it): the asset is gone, or it kept its id but its lot is no longer the building's
 /// (`BUILD-08`). O(1).
-pub(crate) fn placed_building_asset<'a>(
+pub fn placed_building_asset<'a>(
     registry: &'a AssetRegistry,
     asset_id: &str,
     width_cells: u16,
@@ -1042,7 +1041,7 @@ pub(crate) fn placed_building_asset<'a>(
 }
 
 /// Resolves the live runtime economy-profile binding for one asset id.
-pub(crate) fn resolve_building_economy_profile_binding(
+pub fn resolve_building_economy_profile_binding(
     registry: &AssetRegistry,
     asset_id: &str,
 ) -> EconomyProfileBinding {
@@ -1069,7 +1068,7 @@ pub(crate) fn resolve_building_economy_profile_binding(
 }
 
 /// Resolves an asset's economy profile using a caller-owned runtime catalog.
-pub(crate) fn resolve_building_economy_profile_binding_with_catalog(
+pub fn resolve_building_economy_profile_binding_with_catalog(
     registry: &AssetRegistry,
     catalog: &RuntimeEconomyCatalog,
     asset_id: &str,
@@ -1293,43 +1292,8 @@ impl BuildingAllocator {
         }
     }
 
-    /// Maintains building legality and derived caches after daily updates or immediate edits.
-    ///
-    /// Pass one elapsed day for daily settlement, or zero for an edit that does not advance time.
-    /// Newly detected incompatible zoning starts its full grace period in either case.
-    #[allow(clippy::too_many_arguments)]
-    pub fn maintain(
-        &mut self,
-        elapsed_days: u8,
-        zone_cell_m: f32,
-        profiles: &ZoningProfileRegistry,
-        agents: &mut crate::simulation::economy::agents::AgentSystem,
-        households: &mut crate::simulation::economy::households::HouseholdSystem,
-        logistics: &mut crate::simulation::economy::logistics::ShipmentSystem,
-        treasury_balance: &mut f64,
-        network: &mut crate::simulation::network::TransitNetwork,
-        graph: &mut RegionGraph,
-        day: u32,
-    ) {
-        // 1. Stale building cleanup.
-        self.cleanup_stale_buildings(
-            elapsed_days,
-            profiles,
-            agents,
-            households,
-            logistics,
-            treasury_balance,
-            graph,
-            &network.lane_system,
-            day,
-        );
-
-        self.repair_derived_caches(zone_cell_m, network, graph);
-        self.dirty = false;
-    }
-
     /// Repairs derived state after daily phases removed buildings (`SIM-02-G`): the building
-    /// revision, then the caches [`Self::maintain`] repairs. O(buildings), only in a slot that
+    /// revision, then the caches `BuildingLifecycle::maintain` repairs. O(buildings), only in a slot that
     /// removed one.
     pub fn finish_phase_removals(
         &mut self,
@@ -1342,7 +1306,9 @@ impl BuildingAllocator {
         self.repair_derived_caches(zone_cell_m, network, graph);
     }
 
-    fn repair_derived_caches(
+    /// Brings the pathing, the entrance cache, the building sites and the zone index up to date, each
+    /// rebuilt only when it is stale. O(buildings) for a stale one, O(1) otherwise.
+    pub fn repair_derived_caches(
         &mut self,
         zone_cell_m: f32,
         network: &mut crate::simulation::network::TransitNetwork,
@@ -1362,63 +1328,7 @@ impl BuildingAllocator {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn execute_demand_household_admission(
-        &mut self,
-        households_to_admit_today: u32,
-        agents: &mut crate::simulation::economy::agents::AgentSystem,
-        transit_network: &crate::simulation::network::TransitNetwork,
-        graph: &RegionGraph,
-    ) -> u32 {
-        self.execute_demand_household_admission_with_income(
-            households_to_admit_today,
-            0,
-            agents,
-            transit_network,
-            graph,
-            |_, _, _| true,
-        )
-    }
-
-    /// Tries a bounded deterministic applicant batch, claiming income before reserving homes.
-    pub fn execute_demand_household_admission_with_income(
-        &mut self,
-        households_to_admit_today: u32,
-        next_household_id: usize,
-        agents: &mut crate::simulation::economy::agents::AgentSystem,
-        transit_network: &crate::simulation::network::TransitNetwork,
-        graph: &RegionGraph,
-        claim_income: impl FnMut(
-            crate::simulation::economy::agents::HouseholdAgeComposition,
-            u16,
-            u8,
-        ) -> bool,
-    ) -> u32 {
-        self.admit_households_from_demand(
-            households_to_admit_today as usize,
-            next_household_id,
-            load_runtime_economy_tuning()
-                .unwrap_or_else(|err| panic!("could not load built-in economy tuning: {err}"))
-                .education
-                .arrivals,
-            transit_network,
-            graph,
-            claim_income,
-            |home, size, composition, border_node| {
-                let border_pos = graph.node(border_node).pos;
-                agents.spawn_household_arrival_carrier(
-                    home,
-                    size,
-                    composition,
-                    border_node,
-                    border_pos.x,
-                    border_pos.z,
-                );
-            },
-        ) as u32
-    }
-
-    /// Decides a bounded applicant batch as [`Self::execute_demand_household_admission_with_income`]
+    /// Decides a bounded applicant batch as `BuildingLifecycle::execute_demand_household_admission_with_income`
     /// does, claiming each accepted family's home, without launching carriers: each decision
     /// joins `admitted` as `(home, size, composition, border)` for the admission queue, which
     /// creates the carriers over the hour (`SIM-02-J`). Returns how many were admitted.
@@ -1635,7 +1545,7 @@ impl BuildingAllocator {
     }
 
     /// Advances the derived entrance-reference revision.
-    pub(crate) fn bump_entrance_ref_revision(&mut self) {
+    pub fn bump_entrance_ref_revision(&mut self) {
         self.entrance_ref_revision = self.entrance_ref_revision.wrapping_add(1);
     }
 
@@ -1670,7 +1580,7 @@ impl BuildingAllocator {
     /// Whether a family of `building_idx` that passes a higher level's test leaves for a better
     /// home (`ECON-52`): its building has more than one home. A one-home building rises in place
     /// with its family instead. O(1).
-    pub(crate) fn families_move_up_from(&self, building_idx: usize) -> bool {
+    pub fn families_move_up_from(&self, building_idx: usize) -> bool {
         self.household_capacity(building_idx) > 1
     }
 
@@ -1694,8 +1604,8 @@ impl BuildingAllocator {
     }
 
     /// Rolls every building's daily accumulators at once, as their daily phases would.
-    #[cfg(test)]
-    pub(crate) fn reset_daily_input_accumulators(&mut self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn reset_daily_input_accumulators(&mut self) {
         for building_idx in 0..self.buildings.len() {
             self.roll_daily_accumulators(building_idx);
         }
@@ -1738,8 +1648,8 @@ impl BuildingAllocator {
 
     /// Test fixtures that push buildings directly: seeds each building's applicants by its
     /// index, as distinct placements would give each home a stream of its own.
-    #[cfg(test)]
-    pub(crate) fn seed_applicants_by_index_for_test(&mut self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn seed_applicants_by_index_for_test(&mut self) {
         for (index, building) in self.buildings.iter_mut().enumerate() {
             building.applicant_seed = index as u64;
         }

@@ -58,7 +58,7 @@ pub(super) const MIN_LEG_M: f32 = 0.1;
 const RADIUS_TOLERANCE_M: f32 = 0.1;
 
 /// A loading bay's authored drive in the proof's frame (`PARK-21`).
-pub(in crate::simulation::parking) struct DockWayInput {
+pub struct DockWayInput {
     /// The class the bay is proven for ([`ProofClass::of_dock`]).
     pub class: ProofClass,
     /// Waypoints between the arrival gate's approach and the stop.
@@ -98,7 +98,7 @@ impl DockWayInput {
 /// A proven dock: the row's four points (gate connection, approach, the point before the stop,
 /// the stop), its whole way in and way out when authored (`PARK-21`; both empty for a stage A
 /// dock, the way out empty for one that backs out), and the gates it arrives and leaves by.
-pub(in crate::simulation::parking) struct ProvenDock {
+pub struct ProvenDock {
     pub path: [Vector2; 4],
     pub route_in: Vec<Vector2>,
     pub route_out: Vec<Vector2>,
@@ -112,7 +112,7 @@ pub(in crate::simulation::parking) struct ProvenDock {
 /// approaches, `widths` their widths, which a `combination` bay's row may refuse. O(gates × (points² + points × local overlay work)), points
 /// at most `MAX_ROUTE_POINTS`; an edit or load boundary.
 #[allow(clippy::too_many_arguments)]
-pub(in crate::simulation::parking) fn validate_dock(
+pub fn validate_dock(
     slot: usize,
     bays: &[AnchorBay],
     footprints: &[[Vector2; 4]],
@@ -293,7 +293,7 @@ pub(in crate::simulation::parking) const OWN_ROUTE_HINT: &str =
 /// O(gates × (points² + points × local overlay work)), points at most `MAX_ROUTE_POINTS`; an
 /// edit or load boundary.
 #[allow(clippy::too_many_arguments)]
-pub(in crate::simulation::parking) fn validate_car_route(
+pub fn validate_car_route(
     slot: usize,
     bays: &[AnchorBay],
     footprints: &[[Vector2; 4]],
@@ -378,7 +378,7 @@ pub(in crate::simulation::parking) fn starts_at(
 /// A proven car route as the place row holds it (`PARK-26`): its four `path` points (the route
 /// itself; for three points, the leg into the spot split at its middle, the same line) and the
 /// whole route when it is longer, for the long-way pool (`PARK-25`). O(points).
-pub(in crate::simulation::parking) fn car_row_path(
+pub fn car_row_path(
     route: &[Vector2],
 ) -> ([Vector2; 4], Option<&[Vector2]>) {
     if let [connection, waypoint, stop] = *route {
@@ -397,7 +397,7 @@ pub(in crate::simulation::parking) fn car_row_path(
 /// proof of dock `slot` through gate `only`, or through the first gate that proves it when
 /// `None`. Shared by the placed lot and the asset editor. O(docks × gates) proofs, two per later
 /// dock that fails.
-pub(in crate::simulation::parking) fn dock_ways(
+pub fn dock_ways(
     docks: usize,
     prove: impl Fn(usize, Option<usize>) -> Result<ProvenDock, Rejection>,
 ) -> Vec<Result<ProvenDock, Rejection>> {

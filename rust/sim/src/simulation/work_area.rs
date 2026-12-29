@@ -78,7 +78,7 @@ pub(crate) fn explicit_work_area_scale(area_m2: f32) -> f32 {
 }
 
 /// Returns a non-negative finite area scale suitable for cached building state.
-pub(crate) fn sanitize_work_area_scale(scale: f32) -> f32 {
+pub fn sanitize_work_area_scale(scale: f32) -> f32 {
     if scale.is_finite() {
         scale.max(0.0)
     } else {
@@ -95,7 +95,7 @@ pub fn profile_kind_uses_explicit_work_area(kind: EconomyProfileRuntimeKind) -> 
 }
 
 /// Returns the field-only staffing floor shared by payroll, production and demand.
-pub(crate) fn minimum_work_area_workers(kind: EconomyProfileRuntimeKind) -> u32 {
+pub fn minimum_work_area_workers(kind: EconomyProfileRuntimeKind) -> u32 {
     if kind == EconomyProfileRuntimeKind::FieldProducer {
         MIN_FIELD_WORKERS
     } else {
@@ -104,7 +104,7 @@ pub(crate) fn minimum_work_area_workers(kind: EconomyProfileRuntimeKind) -> u32 
 }
 
 /// Returns the initial cached area scale for a newly created or loaded building.
-pub(crate) fn initial_work_area_scale(
+pub fn initial_work_area_scale(
     zone_type: ZoneType,
     profile_kind: Option<EconomyProfileRuntimeKind>,
 ) -> f32 {
@@ -117,7 +117,7 @@ pub(crate) fn initial_work_area_scale(
 }
 
 /// Applies staffing bounds to positive production areas; output and costs retain their full area.
-pub(crate) fn work_area_worker_equivalent(
+pub fn work_area_worker_equivalent(
     workers_per_hectare: f32,
     area_scale: f32,
     minimum_workers: u32,
@@ -136,7 +136,7 @@ pub(crate) fn work_area_worker_equivalent(
 }
 
 /// Rounds the workforce equivalent up to whole slots; uncommitted areas still have zero jobs.
-pub(crate) fn scaled_work_area_worker_capacity(
+pub fn scaled_work_area_worker_capacity(
     workers_per_hectare: f32,
     area_scale: f32,
     minimum_workers: u32,
@@ -177,7 +177,7 @@ pub(crate) fn explicit_work_area_startup_budget(
 }
 
 /// Raises a newly committed explicit-area producer to its area-scaled startup runway.
-pub(crate) fn top_up_explicit_work_area_startup_budget(
+pub fn top_up_explicit_work_area_startup_budget(
     building: &mut Building,
     catalog: &RuntimeEconomyCatalog,
     area_scale: f32,

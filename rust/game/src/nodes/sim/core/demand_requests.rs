@@ -28,6 +28,7 @@ use super::frame::EconomyObserver;
 use super::state::SimCore;
 use crate::debug::work::{Work, add as add_work};
 use crate::debug_log;
+use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
 use crate::simulation::buildings::allocator::{
     BuildingRemovalKind, BuildingRemovalRequest, BuildingSiteEnvironment,
 };

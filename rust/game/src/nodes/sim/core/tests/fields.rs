@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
+use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
 use godot::prelude::Vector2;
 use super::fields_fixtures::{add_farm_household, farm_fixture, rectangle};
 

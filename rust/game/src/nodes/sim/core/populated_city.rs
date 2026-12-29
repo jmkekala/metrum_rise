@@ -83,6 +83,7 @@ use super::state::SimCore;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
+use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
 use crate::simulation::economy::demand::{DemandSpawnAction, retain_setup_store_spawns};
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::road_types::RoadAttributes;

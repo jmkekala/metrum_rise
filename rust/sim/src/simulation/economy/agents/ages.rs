@@ -13,13 +13,13 @@ use crate::simulation::economy::definitions::{EducationTier, SchoolingShares};
 pub const NO_BIRTH_DAY: i32 = i32::MIN;
 
 /// First age of a pupil, who asks for a school until it is an adult (`ECON-78`).
-pub(crate) const SCHOOL_AGE: i32 = 7;
+pub const SCHOOL_AGE: i32 = 7;
 /// Age at which a university student is an adult.
-pub(crate) const STUDENT_END_AGE: i32 = 22;
+pub const STUDENT_END_AGE: i32 = 22;
 /// Staffed school days that give a child of 18 secondary schooling.
-pub(crate) const SECONDARY_DAYS: u8 = 9;
+pub const SECONDARY_DAYS: u8 = 9;
 /// Staffed days at a university that give a student higher education.
-pub(crate) const HIGHER_DAYS: u8 = 3;
+pub const HIGHER_DAYS: u8 = 3;
 /// First age of an adult.
 pub const ADULT_AGE: i32 = 18;
 /// First age of an elder.
@@ -54,7 +54,7 @@ pub fn death_age(schedule_seed: u32) -> i32 {
 
 /// Whether an adult born on `birth_day` is due a child on `day`: aged 20 to 39, one day in
 /// twenty by its seed and the day. O(1).
-pub(crate) fn birth_due(schedule_seed: u32, birth_day: i32, day: u32) -> bool {
+pub fn birth_due(schedule_seed: u32, birth_day: i32, day: u32) -> bool {
     let roll = (u64::from(day) << 32) | u64::from(schedule_seed);
     PARENT_AGES.contains(&(day as i32 - birth_day))
         && stable_hash64(roll ^ BIRTH_SALT).is_multiple_of(BIRTH_DAYS)
@@ -64,7 +64,7 @@ pub(crate) fn birth_due(schedule_seed: u32, birth_day: i32, day: u32) -> bool {
 /// 18 to 64, an elder 65 to the day before its [`death_age`], a child an age that makes the
 /// household's youngest adult (`youngest_adult`) at least 18 at its birth and leaves that adult
 /// alive until it is grown. `youngest_adult` is read for a child only. O(1).
-pub(crate) fn arrival_age(age_group: u8, schedule_seed: u32, youngest_adult: i32) -> i32 {
+pub fn arrival_age(age_group: u8, schedule_seed: u32, youngest_adult: i32) -> i32 {
     let (first, last) = match age_group {
         AGE_ADULT => (ADULT_AGE, ELDER_AGE - 1),
         AGE_ELDER => (ELDER_AGE, death_age(schedule_seed) - 1),
@@ -86,7 +86,7 @@ pub fn arrival_school_days(age: i32) -> u8 {
 /// The schooling adult `adult` of an applicant household arrives with, in `shares`, drawn from
 /// its offer (the home's applicant seed and the household seed): admission, the workforce
 /// calendar and the housing need know it before the family exists. O(1).
-pub(crate) fn arrival_schooling(
+pub fn arrival_schooling(
     home_seed: usize,
     household_seed: usize,
     adult: u16,

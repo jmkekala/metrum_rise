@@ -12,6 +12,7 @@ use crate::simulation::agriculture::felling::{Compartment, FellingCalendar};
 use crate::simulation::economy::agents::{VEHICLE_FORWARDER, VEHICLE_HARVESTER};
 use crate::simulation::parking::StandingVehicle;
 use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
+use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
 use crate::simulation::vegetation::edits::pack_patch_key;
 use godot::prelude::Vector2;
 use std::collections::{BTreeMap, BTreeSet};

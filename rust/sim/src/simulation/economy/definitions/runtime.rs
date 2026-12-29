@@ -199,7 +199,7 @@ pub struct FreightTimingProfile {
 }
 
 /// Residential levels the income test tells apart (`ECON-40`); a higher level counts as the last.
-pub(crate) const HOME_LEVELS: usize = 3;
+pub const HOME_LEVELS: usize = 3;
 
 /// Household-side runtime tuning values derived from `economy/profiles.toml`.
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -277,7 +277,7 @@ pub enum EducationTier {
 }
 
 /// Job levels and schooling tiers.
-pub(crate) const EDUCATION_TIERS: usize = 3;
+pub const EDUCATION_TIERS: usize = 3;
 
 impl EducationTier {
     /// Every tier, lowest first; a tier's place is its number.
@@ -290,10 +290,10 @@ impl EducationTier {
 }
 
 /// Jobs by level or people by schooling, lowest first.
-pub(crate) type TierCounts = [u32; EDUCATION_TIERS];
+pub type TierCounts = [u32; EDUCATION_TIERS];
 
 /// `total` by tier, of which `schooled` are secondary and higher ones. O(1).
-pub(crate) fn by_tier(total: u32, schooled: [u32; 2]) -> TierCounts {
+pub fn by_tier(total: u32, schooled: [u32; 2]) -> TierCounts {
     let [secondary, higher] = schooled;
     [total.saturating_sub(secondary.saturating_add(higher)), secondary, higher]
 }
@@ -302,7 +302,7 @@ pub(crate) fn by_tier(total: u32, schooled: [u32; 2]) -> TierCounts {
 /// job it may hold: those left over at a level fall to the one below. Returns the jobs filled;
 /// `jobs` keeps the rest. As a person may hold every job at or below its schooling, no other
 /// order fills more. O(1).
-pub(crate) fn fill_jobs(jobs: &mut TierCounts, people: TierCounts) -> TierCounts {
+pub fn fill_jobs(jobs: &mut TierCounts, people: TierCounts) -> TierCounts {
     let mut filled = [0; EDUCATION_TIERS];
     let mut free = 0_u32;
     for level in (0..EDUCATION_TIERS).rev() {
@@ -332,7 +332,7 @@ impl SchoolingShares {
     }
 
     /// Percent who may hold a job of each level, lowest first: those of its schooling or above.
-    pub(crate) fn may_hold(self) -> TierCounts {
+    pub fn may_hold(self) -> TierCounts {
         [100, u32::from(self.higher) + u32::from(self.secondary), u32::from(self.higher)]
     }
 
@@ -480,7 +480,7 @@ pub struct FoodAidProfile {
 
 impl FoodAidProfile {
     /// Households `workers` serve in an hour; 0 is a closed service. O(1).
-    pub(crate) fn serves_per_hour(&self, workers: u32) -> u32 {
+    pub fn serves_per_hour(&self, workers: u32) -> u32 {
         self.serves_per_worker_hour * workers
     }
 }
@@ -507,7 +507,7 @@ pub struct EconomyProfileRuntime {
     /// Broad runtime behavior kind used by the starter live economy.
     pub kind: EconomyProfileRuntimeKind,
     /// Whether a resident visiting this store must drive, including on the way home.
-    pub(crate) visits_by_car: bool,
+    pub visits_by_car: bool,
     /// Optional authored work schedule profile id.
     pub work_schedule_profile: Option<String>,
     /// Shifts of the work schedule: its arrival windows; 1 without a stated schedule.
@@ -657,7 +657,7 @@ impl EconomyProfileRuntime {
 
     /// The zone whose property tax a business of this profile in `zone` reckons with: a placed
     /// processor's is a factory's ([`Self::runs_placed`]), any other building's its own. O(1).
-    pub(crate) fn property_tax_zone(&self, zone: ZoneType) -> ZoneType {
+    pub fn property_tax_zone(&self, zone: ZoneType) -> ZoneType {
         if self.runs_placed(zone) {
             ZoneType::Industrial
         } else {
@@ -683,7 +683,7 @@ impl EconomyProfileRuntime {
     }
 
     /// Physical demand for a building, independent of its cash or electricity supply.
-    pub(crate) fn electricity_demand_kwh_per_day(
+    pub fn electricity_demand_kwh_per_day(
         &self,
         hectares: f32,
         activity: f32,
@@ -712,7 +712,7 @@ impl EconomyProfileRuntime {
 
     /// The middle of the authored wage band: the daily wage of a job that asks for no schooling,
     /// from which [`Self::daily_wage`] has the others.
-    pub(crate) fn average_daily_wage(&self) -> f32 {
+    pub fn average_daily_wage(&self) -> f32 {
         ((self.wage_min_currency_per_day + self.wage_max_currency_per_day) * 0.5).max(0.0)
     }
 
@@ -738,7 +738,7 @@ impl EconomyProfileRuntime {
 
     /// Daily wages of a full crew of `workers` funded jobs; never falls when `workers` rises,
     /// since the crew's jobs of each level or above do not. O(1).
-    pub(crate) fn daily_payroll(&self, workers: u32) -> f64 {
+    pub fn daily_payroll(&self, workers: u32) -> f64 {
         self.wages_of(self.jobs_by_level(workers))
     }
 
@@ -778,7 +778,7 @@ impl EconomyProfileRuntime {
     }
 
     /// Returns the runtime target units for one tracked inventory port.
-    pub(crate) fn inventory_target_units_for(&self, port: &RuntimeResourcePort) -> f32 {
+    pub fn inventory_target_units_for(&self, port: &RuntimeResourcePort) -> f32 {
         (port.units_per_day.max(0.0) * self.stock_target_days.max(0.0)).max(0.0)
     }
 
@@ -794,7 +794,7 @@ impl EconomyProfileRuntime {
 
     /// Input buffers scale with production area and retain two ordinary shipment batches.
     /// A zero-sized producer or disabled port never requests stock.
-    pub(crate) fn input_inventory_targets(
+    pub fn input_inventory_targets(
         &self,
         port: &RuntimeResourcePort,
         scale: f32,
@@ -816,7 +816,7 @@ impl EconomyProfileRuntime {
     }
 
     /// Funds the initial input buffers at OWA prices without pre-seeding free inventory.
-    pub(crate) fn initial_input_import_cost(
+    pub fn initial_input_import_cost(
         &self,
         catalog: &RuntimeEconomyCatalog,
         scale: f32,
@@ -846,7 +846,7 @@ impl EconomyProfileRuntime {
     }
 
     /// Returns the runtime output buffer cap in units for one output resource.
-    pub(crate) fn output_buffer_capacity_units_for(&self, port: &RuntimeResourcePort) -> f32 {
+    pub fn output_buffer_capacity_units_for(&self, port: &RuntimeResourcePort) -> f32 {
         let capacity = port.units_per_day.max(0.0) * self.stock_target_days.max(0.0);
         if capacity <= 0.0 { f32::MAX } else { capacity }
     }
@@ -854,15 +854,15 @@ impl EconomyProfileRuntime {
 
 /// A service residents are seen visiting: a resource with `visits = true` (`ECON-67`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct VisitedService {
+pub struct VisitedService {
     /// The service.
-    pub(crate) resource: ResourceRuntimeId,
+    pub resource: ResourceRuntimeId,
     /// Only search for a store when the visitor can drive there.
-    pub(crate) by_car: bool,
+    pub by_car: bool,
     /// Lowest home class (level less 1) whose residents visit it.
-    pub(crate) home_class_min: usize,
+    pub home_class_min: usize,
     /// Visits a resident of such a home makes a day: what its demand sinks consume.
-    pub(crate) rate_per_resident: f32,
+    pub rate_per_resident: f32,
 }
 
 /// Cached compiled runtime economy catalog derived from authored `economy_profile` data.
@@ -871,7 +871,8 @@ pub struct RuntimeEconomyCatalog {
     // Compiled catalogs are immutable after construction. Retaining this token prevents
     // address reuse from making a replacement catalog look like the cached one.
     identity: std::sync::Arc<()>,
-    pub(super) profiles: Vec<EconomyProfileRuntime>,
+    /// The profiles in the file's order; a profile's runtime id is its place here plus one.
+    pub profiles: Vec<EconomyProfileRuntime>,
     pub(super) by_id: BTreeMap<String, u16>,
     pub(super) resource_by_id: BTreeMap<String, ResourceRuntimeId>,
     pub(super) resource_id_by_runtime_id: Vec<String>,
@@ -898,7 +899,7 @@ impl RuntimeEconomyCatalog {
     /// This catalog with `profile`'s jobs of the levels in `shares`, all paid alike, so that only
     /// who may hold them differs.
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn with_job_shares(mut self, profile: &str, shares: SchoolingShares) -> Self {
+    pub fn with_job_shares(mut self, profile: &str, shares: SchoolingShares) -> Self {
         self.identity = Default::default();
         let profile = self.profiles.iter_mut().find(|found| found.id == profile).unwrap();
         profile.job_shares = shares;
@@ -907,13 +908,13 @@ impl RuntimeEconomyCatalog {
     }
 
     /// Lifetime-safe identity for derived caches; immutable catalog clones share the token.
-    pub(crate) fn cache_identity(&self) -> &std::sync::Arc<()> {
+    pub fn cache_identity(&self) -> &std::sync::Arc<()> {
         &self.identity
     }
 
     /// Stable local-funding phase; mutually dependent recipes share a phase, while
     /// downstream recipes follow all their suppliers. Invalid/non-economic ids use phase zero.
-    pub(crate) fn funding_phase(&self, runtime_id: u16) -> usize {
+    pub fn funding_phase(&self, runtime_id: u16) -> usize {
         runtime_id
             .checked_sub(1)
             .and_then(|index| self.funding_phases.get(index as usize))
@@ -922,7 +923,7 @@ impl RuntimeEconomyCatalog {
     }
 
     /// Number of authored dependency phases, independent of placed city size.
-    pub(crate) fn funding_phase_count(&self) -> usize {
+    pub fn funding_phase_count(&self) -> usize {
         self.funding_phase_count.max(1)
     }
 
@@ -941,14 +942,14 @@ impl RuntimeEconomyCatalog {
     }
 
     /// Whether the truck and trailer of `resource` is drawn with closed bulk bodies. O(1).
-    pub(crate) fn drawn_as_bulk(&self, resource: ResourceRuntimeId) -> bool {
+    pub fn drawn_as_bulk(&self, resource: ResourceRuntimeId) -> bool {
         self.resource_measure(resource)
             .is_some_and(|measure| measure.drawn_as_bulk)
     }
 
     /// Sets the largest single load of `resource`, on its measure and every port.
-    #[cfg(test)]
-    pub(crate) fn set_payload_kg(&mut self, resource: ResourceRuntimeId, payload_kg: f32) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_payload_kg(&mut self, resource: ResourceRuntimeId, payload_kg: f32) {
         self.resource_measures[resource as usize - 1].payload_kg = payload_kg;
         for profile in &mut self.profiles {
             for port in profile.inputs.iter_mut().chain(&mut profile.outputs) {
@@ -995,7 +996,7 @@ impl RuntimeEconomyCatalog {
     }
 
     /// Returns the default runtime unit price for one resource when `OWA` imports it.
-    pub(crate) fn unit_price_for_resource(&self, resource: ResourceRuntimeId) -> Option<f32> {
+    pub fn unit_price_for_resource(&self, resource: ResourceRuntimeId) -> Option<f32> {
         self.price_by_resource.get(&resource).copied()
     }
 
@@ -1017,7 +1018,7 @@ impl RuntimeEconomyCatalog {
     /// Lowest authored unit price among recipes that output `resource`; infinite when no
     /// recipe sells it. A local purchase never costs less per unit before the buyer's goods
     /// multiplier and carrier fees. O(1).
-    pub(crate) fn cheapest_seller_price(&self, resource: ResourceRuntimeId) -> f32 {
+    pub fn cheapest_seller_price(&self, resource: ResourceRuntimeId) -> f32 {
         self.cheapest_seller_prices
             .get(usize::from(resource))
             .copied()
@@ -1034,19 +1035,19 @@ impl RuntimeEconomyCatalog {
     }
 
     /// The services residents are seen visiting, in runtime id order. O(1).
-    pub(crate) fn visited_services(&self) -> &[VisitedService] {
+    pub fn visited_services(&self) -> &[VisitedService] {
         &self.visited_services
     }
 
     /// Visits a day of one resident of home class `home_class` to all the visited services it
     /// buys. O(1).
-    pub(crate) fn visit_rate(&self, home_class: usize) -> f32 {
+    pub fn visit_rate(&self, home_class: usize) -> f32 {
         self.visit_rate_by_class[home_class]
     }
 
     /// Whether some business needs `resource` as a service input (`ECON-41`); such a resource is
     /// never household demand. O(1).
-    pub(crate) fn business_service(&self, resource: ResourceRuntimeId) -> bool {
+    pub fn business_service(&self, resource: ResourceRuntimeId) -> bool {
         resource
             .checked_sub(1)
             .and_then(|slot| self.business_services.get(usize::from(slot)))
@@ -1056,7 +1057,7 @@ impl RuntimeEconomyCatalog {
 
     /// Whether `profile` is a service store that sells to businesses, not to households: an
     /// office. O(its outputs), one for the shipped offices.
-    pub(crate) fn is_office(&self, profile: &EconomyProfileRuntime) -> bool {
+    pub fn is_office(&self, profile: &EconomyProfileRuntime) -> bool {
         profile.kind == EconomyProfileRuntimeKind::ServiceStore
             && (profile.outputs.iter())
                 .any(|output| self.business_service(output.resource_runtime_id))

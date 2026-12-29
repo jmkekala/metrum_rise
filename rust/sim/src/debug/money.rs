@@ -57,7 +57,7 @@ static LEDGER: std::sync::Mutex<[f64; MONEY_FLOW_COUNT]> =
 
 /// Records `amount` crossing the city boundary; positive enters the city. Test builds only.
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) fn record(flow: MoneyFlow, amount: f64) {
+pub fn record(flow: MoneyFlow, amount: f64) {
     LEDGER
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())[flow as usize] += amount;
@@ -66,12 +66,12 @@ pub(crate) fn record(flow: MoneyFlow, amount: f64) {
 /// Records `amount` crossing the city boundary; positive enters the city. Compiled out.
 #[cfg(not(any(test, feature = "test-support")))]
 #[inline(always)]
-pub(crate) fn record(_flow: MoneyFlow, _amount: f64) {}
+pub fn record(_flow: MoneyFlow, _amount: f64) {}
 
 /// Records the exact change of one `f32` stock from `before` to `after`, so rounding in the
 /// stock's own arithmetic is not mistaken for a leak.
 #[inline(always)]
-pub(crate) fn record_change(flow: MoneyFlow, before: f32, after: f32) {
+pub fn record_change(flow: MoneyFlow, before: f32, after: f32) {
     record(flow, f64::from(after) - f64::from(before));
 }
 

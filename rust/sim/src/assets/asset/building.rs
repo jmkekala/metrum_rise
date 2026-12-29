@@ -150,7 +150,6 @@ impl CornerSide {
         }
     }
 
-
     /// The outward axis of this side's lot edge for a front street whose outward axis is
     /// `front` (`[x, z]`): the frontage turned a quarter right, `[f.z, -f.x]`, for `right`.
     pub fn side_axis(self, front: [f32; 2]) -> [f32; 2] {
@@ -289,7 +288,7 @@ impl AssetManifest {
     /// The lot's front edge, facing the street, in asset-local `[x, z]`: its outward unit
     /// normal (the frontage) and its distance from the lot centre. `None` for a non-building and
     /// for a frontage that is not cardinal. O(1).
-    pub(crate) fn front_edge(&self) -> Option<([f32; 2], f32)> {
+    pub fn front_edge(&self) -> Option<([f32; 2], f32)> {
         let building = self.building.as_ref()?;
         let outward = cardinal_axis(self.building_frontage_forward())?;
         let half = [

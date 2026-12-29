@@ -2,9 +2,9 @@
 
 //! Why the game refuses a save or world file, decided from the file's header (`UI-16`).
 //!
-//! The save loader ([`super::load_from_sqlite`]) and the world loader
+//! The save loader (`load_from_sqlite`) and the world loader
 //! (`world_definition::load_world_definition_from_sqlite`) read their header through the same
-//! function as the Load and New Game lists ([`super::check_save`],
+//! function as the Load and New Game lists (`check_save`,
 //! `world_definition::check_world_definition`), so a list never offers a file its load refuses
 //! for its format or the grid, and never greys out one that loads. A file whose header passes
 //! but whose content is damaged further in is listed and refused at load, as before.
@@ -35,7 +35,7 @@ pub struct Refused {
 
 impl Refused {
     /// A refusal of `kind` with `message`.
-    pub(crate) fn new(kind: RefusalKind, message: impl Into<String>) -> Self {
+    pub fn new(kind: RefusalKind, message: impl Into<String>) -> Self {
         Self {
             kind,
             message: message.into(),

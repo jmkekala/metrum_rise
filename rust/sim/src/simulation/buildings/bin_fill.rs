@@ -48,7 +48,7 @@ pub struct FilledBin {
     /// What is in and beside it.
     pub litres: f32,
     /// The minute it was last emptied, or came there, and since when it is full.
-    pub(crate) emptied: u32,
+    pub emptied: u32,
     /// The minute it became full; before that, when it was last emptied.
     pub full_since: u32,
     /// How it lies, while it is knocked over.
@@ -120,7 +120,7 @@ pub struct BinStore {
     /// One entry a bin, full or not.
     pub bins: Vec<FilledBin>,
     /// Who they were chosen for.
-    pub(crate) who: Household,
+    pub who: Household,
 }
 
 impl BinStore {

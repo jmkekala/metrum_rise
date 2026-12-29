@@ -24,11 +24,16 @@ const OFFSET_STEP_M: f32 = 0.01;
 /// rounded to 1e-4 rad and 1 cm), its interval along the line's direction, the direction and the
 /// segment's own offset along the line's left normal.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct OnLine {
+pub struct OnLine {
+    /// The line: its angle and its offset, rounded.
     pub key: (i64, i64),
+    /// Where the segment starts along the direction, metres.
     pub start: f32,
+    /// Where it ends, metres.
     pub end: f32,
+    /// Unit direction of the line.
     pub direction: [f32; 2],
+    /// The segment's own offset along the left normal, metres.
     pub offset: f32,
 }
 

@@ -8,7 +8,9 @@ use godot::prelude::Vector2;
 use i_overlay::core::{fill_rule::FillRule, overlay_rule::OverlayRule};
 use i_overlay::float::single::SingleFloatOverlay;
 
-pub(super) fn rectangle(
+/// Corners of the rectangle round `center` that is `length` along `forward` and `width` across it,
+/// in order round it.
+pub fn rectangle(
     center: Vector2,
     forward: Vector2,
     width: f32,
@@ -24,7 +26,8 @@ pub(super) fn rectangle(
     ]
 }
 
-pub(super) fn precise(points: &[Vector2]) -> Vec<[f64; 2]> {
+/// `points` in `f64`, for the overlay and distance arithmetic.
+pub fn precise(points: &[Vector2]) -> Vec<[f64; 2]> {
     points
         .iter()
         .map(|p| [f64::from(p.x), f64::from(p.y)])
@@ -103,7 +106,7 @@ pub(super) fn overlaps(a: &[Vector2], b: &[Vector2]) -> bool {
 /// passage opens its part for the classes it is high enough for). O(local structure vertices +
 /// overlapping structures × overlay cost). The existing PolygonFootprint overlap rejects
 /// disjoint AABBs before overlay; site cells bound candidates.
-pub(super) fn structure_collision(
+pub fn structure_collision(
     allocator: &BuildingAllocator,
     class: super::validation::ProofClass,
     points: &[Vector2],

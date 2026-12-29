@@ -168,7 +168,7 @@ pub struct SavedVacancyOrder {
     /// The saved index was stale; its next reader rebuilds it, so no order is kept.
     pub stale: bool,
     /// Each vacancy list's building ids in order, by zone slot.
-    pub(crate) lists: [Vec<usize>; 3],
+    pub lists: [Vec<usize>; 3],
 }
 
 impl BuildingAllocator {
@@ -466,7 +466,7 @@ impl BuildingAllocator {
     }
 
     /// Adds the newest appended building to clean indices without scanning every building.
-    pub(crate) fn index_appended_building(&mut self, building_idx: usize) -> bool {
+    pub fn index_appended_building(&mut self, building_idx: usize) -> bool {
         if building_idx >= self.buildings.len()
             || building_idx + 1 != self.buildings.len()
             || self.vacancy_pos.len() != building_idx

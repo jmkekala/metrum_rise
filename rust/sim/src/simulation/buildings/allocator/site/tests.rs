@@ -16,6 +16,7 @@ use super::model::BuildingSiteSurfaceClient;
 use super::{BuildingSiteClient, building_site_support_tie_in_is_valid};
 use crate::assets::{Anchor, AnchorType, AssetManifest, MeshPart, SiteSurfaceMaterial};
 use crate::simulation::buildings::allocator::SiteRoads;
+use crate::simulation::buildings::allocator::tests::support::remove_building;
 use crate::simulation::buildings::allocator::{BuildingAllocator, indexed_test_building};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
@@ -53,9 +54,6 @@ fn site_radius_is_measured_from_the_indexed_lot_center() {
 
 #[test]
 fn site_radius_tracks_replacement_removal_and_cross_chunk_height_queries() {
-    use crate::simulation::economy::agents::AgentSystem;
-    use crate::simulation::economy::households::HouseholdSystem;
-    use crate::simulation::economy::logistics::ShipmentSystem;
     use crate::simulation::zoning::{ZoneType};
 
     let mut allocator = BuildingAllocator::new();
@@ -104,19 +102,9 @@ fn site_radius_tracks_replacement_removal_and_cross_chunk_height_queries() {
             expected
         );
     }
-    let mut agents = AgentSystem::new();
-    let mut households = HouseholdSystem::new();
-    let mut logistics = ShipmentSystem::new();
     // Remove a smaller site, then the maximum site; the final removal leaves an empty cache.
     for idx in [0, 1, 0] {
-        assert!(allocator.remove_building_for_bulldoze(
-            idx,
-            &mut agents,
-            &mut households,
-            &mut logistics,
-            &mut 0.0,
-            1,
-        ));
+        assert!(remove_building(&mut allocator, idx));
         assert_radius(&allocator);
     }
     assert_eq!(allocator.max_site_radius_m, 0.0);

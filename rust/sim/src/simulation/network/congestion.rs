@@ -163,7 +163,7 @@ impl TransitNetwork {
 
     /// Restores a saved pending customization: customizes `weights` here, to be adopted at
     /// `adopt_slot` as the saved game would have. O(customize).
-    pub(crate) fn restore_pending_congestion(&mut self, weights: Vec<f32>, adopt_slot: u64) {
+    pub fn restore_pending_congestion(&mut self, weights: Vec<f32>, adopt_slot: u64) {
         let Some(customizer) = self.cch_graph.congestion_customizer() else {
             return;
         };
@@ -178,7 +178,7 @@ impl TransitNetwork {
 
     /// Adopts a congestion metric customized here from `weights` (a load's saved metric, or a
     /// refresh's snapshot). O(customize); nothing for a hierarchy without a car metric.
-    pub(crate) fn install_congestion(&mut self, weights: Vec<f32>) {
+    pub fn install_congestion(&mut self, weights: Vec<f32>) {
         if let Some(customizer) = self.cch_graph.congestion_customizer() {
             let metric = customizer.customize(weights, self.congestion.spare.take());
             self.congestion.spare = self.cch_graph.adopt_congestion(metric);

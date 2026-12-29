@@ -297,7 +297,7 @@ impl WeatherSample {
 
 /// Every field of a [`WeatherState`], as a save stores it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct WeatherRecord {
+pub struct WeatherRecord {
     /// Cloud-field origin seed.
     pub seed: u32,
     /// [`WeatherScenario::index`] of the scenario settled on or moved towards.
@@ -534,7 +534,7 @@ impl WeatherState {
     }
 
     /// The state as a save stores it.
-    pub(crate) fn record(&self) -> WeatherRecord {
+    pub fn record(&self) -> WeatherRecord {
         WeatherRecord {
             seed: self.seed,
             target: self.target.index(),
@@ -556,7 +556,7 @@ impl WeatherState {
     /// [`Self::record`]: an unknown scenario, a non-finite value, a negative or overrun
     /// transition, a drift or wind clock outside its wrap period, or a starting profile no blend
     /// of the authored scenarios can reach.
-    pub(crate) fn from_record(record: WeatherRecord) -> Option<Self> {
+    pub fn from_record(record: WeatherRecord) -> Option<Self> {
         let target = WeatherScenario::from_index(record.target)?;
         let authored = profile(target);
         let to = [

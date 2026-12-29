@@ -9,7 +9,7 @@ use rayon::prelude::*;
 /// A metric-scoped lower bound, independent of route availability or turn restrictions.
 /// Preparation/storage are O(nodes + edges)/O(nodes); queries are allocation-free O(1).
 #[derive(Clone, Debug, Default)]
-pub(crate) struct CchCarCostBounds {
+pub struct CchCarCostBounds {
     revision: Option<(u32, u64)>,
     coordinates: Vec<[i32; 2]>,
     unit_cost: [f32; 2],
@@ -23,7 +23,7 @@ const EXACT_UNITS: u32 = 1 << 24;
 impl CchCarCostBounds {
     /// Rebuilds potentials only after CCH topology/customization changes, using its frozen
     /// base weights rather than potentially newer, not-yet-customized graph prices.
-    pub(crate) fn prepare(&mut self, cch: &CchGraph, graph: &RegionGraph) {
+    pub fn prepare(&mut self, cch: &CchGraph, graph: &RegionGraph) {
         let revision = Some((cch.build_generation, cch.metric_revision));
         if self.revision == revision {
             return;
@@ -88,7 +88,7 @@ impl CchCarCostBounds {
     /// Monotone addition preserves capped sums of those exactly representable units; the
     /// triangle inequality then bounds endpoint displacement. Taking either axis or a minimum
     /// over possible entrance endpoints therefore cannot reject a cheaper rounded route.
-    pub(crate) fn cost(&self, from: u32, to: u32, cch: &CchGraph) -> Option<f32> {
+    pub fn cost(&self, from: u32, to: u32, cch: &CchGraph) -> Option<f32> {
         if !self.valid || self.revision != Some((cch.build_generation, cch.metric_revision)) {
             return None;
         }

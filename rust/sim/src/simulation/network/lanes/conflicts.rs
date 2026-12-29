@@ -9,7 +9,7 @@ use std::cmp::Ordering;
 
 /// Distances measured forward along each of two overlapping ribbons.
 #[derive(Clone, Copy)]
-pub(crate) struct Conflict {
+pub struct Conflict {
     /// Other connector at this node.
     pub other: usize,
     /// First and last shared stations on this turn.
@@ -21,7 +21,7 @@ pub(crate) struct Conflict {
 }
 
 /// A connector and the approaches that can cut across it.
-pub(crate) struct Movement {
+pub struct Movement {
     /// Lane at the approach end of this connector.
     pub from: usize,
     /// Only movements with intersecting swept widths.
@@ -50,7 +50,7 @@ impl Movement {
 
 impl LaneSystem {
     /// The lane id indexes a side table so road lanes carry no turn metadata.
-    pub(crate) fn movement(&self, id: usize) -> Option<&Movement> {
+    pub fn movement(&self, id: usize) -> Option<&Movement> {
         self.movements.get(id)?.as_deref()
     }
 }

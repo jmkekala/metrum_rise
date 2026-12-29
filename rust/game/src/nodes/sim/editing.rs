@@ -22,6 +22,7 @@ use crate::nodes::sim::core::{
 use crate::nodes::sim::benchmark::road_edit::RoadEditMetrics;
 use crate::nodes::sim::road_tool::validate_road_candidate_against_water;
 use crate::nodes::simulation_node::vegetation_api::{self, CANOPY_CLEAR_RADIUS_M, ROADSIDE_REACH_M};
+use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
 use crate::simulation::agriculture::{
     FieldArea, FieldGround, ForestGround, PolygonFootprint, Spur, is_forest,
 };
@@ -3654,6 +3655,7 @@ impl<L> RoadEditSite<'_, L> {
 mod tests {
     use crate::simulation::buildings::allocator::LandId;
     use super::{BulldozeTargetKind, SimCore, TerrainBrushMode};
+    use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
     use crate::simulation::economy::city_books::PendingDemandSpawnAction;
 
     use crate::simulation::buildings::allocator::Building;

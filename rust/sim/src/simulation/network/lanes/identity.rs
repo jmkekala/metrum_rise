@@ -114,7 +114,7 @@ impl LaneSystem {
     }
 
     /// Returns the live lane with `identity`, or `None` when the rebuild removed it.
-    pub(crate) fn resolve_lane_identity(&self, identity: LaneIdentity) -> Option<usize> {
+    pub fn resolve_lane_identity(&self, identity: LaneIdentity) -> Option<usize> {
         match identity {
             LaneIdentity::Road(key) => self.resolve_road_lane(key),
             LaneIdentity::Connector { node_id, from, to } => {

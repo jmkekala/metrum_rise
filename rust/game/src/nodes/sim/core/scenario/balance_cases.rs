@@ -3,6 +3,7 @@
 //! Opt-in economic experiments using ordinary placement, production, freight and settlement.
 
 use crate::simulation::core::config::WorldConfig;
+use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
 use super::*;
 use crate::simulation::economy::demand::PlanningSlot;
 use super::balance_fixtures::{

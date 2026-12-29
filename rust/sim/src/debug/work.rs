@@ -437,18 +437,18 @@ pub mod phases {
 /// float-to-text conversion per value. Lengths and `Option` tags are hashed, so a moved value
 /// changes the hash as its moved `Debug` text did.
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) trait ExactHash {
+pub trait ExactHash {
     /// Feeds this value's contents to `state` in `Debug` order.
     fn exact_hash(&self, state: &mut ExactHasher);
 }
 
 /// Fixed-seed foldhash: deterministic across processes, unlike `RandomState`.
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) type ExactHasher = foldhash::quality::FoldHasher<'static>;
+pub type ExactHasher = foldhash::quality::FoldHasher<'static>;
 
 /// One value's [`ExactHash`] under a fixed seed.
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) fn exact_hash(value: &(impl ExactHash + ?Sized)) -> u64 {
+pub fn exact_hash(value: &(impl ExactHash + ?Sized)) -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut state = foldhash::quality::FixedState::with_seed(0).build_hasher();
     value.exact_hash(&mut state);

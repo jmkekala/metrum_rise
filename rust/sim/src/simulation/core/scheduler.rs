@@ -42,7 +42,7 @@ const GOLDEN_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
 
 /// `key`'s place among `span` places, `floor(frac(key/φ) × span)`: consecutive keys follow the
 /// golden-ratio sequence and so spread evenly. O(1).
-pub(crate) fn spread_over(key: u64, span: u64) -> u64 {
+pub fn spread_over(key: u64, span: u64) -> u64 {
     ((u128::from(key.wrapping_mul(GOLDEN_GAMMA)) * u128::from(span)) >> 64) as u64
 }
 
@@ -61,17 +61,17 @@ pub fn spread_slot(slot: u64, key: u64) -> u64 {
 /// `key`'s slot within a minute, `floor(frac(key/φ) × S)` of the minute's `S` slots: the slot
 /// at which a trip due in an authored minute leaves (`SIM-02-K` part 4), so the trips of one
 /// minute leave over its slots instead of all in the frame that crosses into it. O(1).
-pub(crate) fn slot_in_minute_for_key(key: u64) -> u64 {
+pub fn slot_in_minute_for_key(key: u64) -> u64 {
     spread_over(key, SLOTS_PER_MINUTE)
 }
 
 /// Minutes a [`MinuteLeveler`] remembers: the hour a departure may wait plus its window.
-pub(crate) const LEVELER_MINUTES: usize = 128;
+pub const LEVELER_MINUTES: usize = 128;
 /// Minutes on either side of a target a levelled departure may move to.
-pub(crate) const LEVELER_REACH: u64 = 15;
+pub const LEVELER_REACH: u64 = 15;
 /// Minutes after the current one in which a departure with a [`spread_slot`] target leaves at the
 /// latest: the hour of the target and the window after it.
-pub(crate) const LATEST_PACED_MINUTES: u32 = 60 + LEVELER_REACH as u32;
+pub const LATEST_PACED_MINUTES: u32 = 60 + LEVELER_REACH as u32;
 
 /// Departures already placed in each upcoming minute, so a new one can take the least busy
 /// minute near its target. A target's window is the 31 minutes centred on it, moved later to
@@ -139,12 +139,12 @@ impl MinuteLeveler {
     }
 
     /// Saved form: the first minute and the counts in ring order.
-    pub(crate) fn saved(&self) -> (u64, &[u16; LEVELER_MINUTES]) {
+    pub fn saved(&self) -> (u64, &[u16; LEVELER_MINUTES]) {
         (self.first_minute, &self.counts)
     }
 
     /// Inverse of [`Self::saved`]; `None` for a count list of another length.
-    pub(crate) fn restore(first_minute: u64, counts: &[u16]) -> Option<Self> {
+    pub fn restore(first_minute: u64, counts: &[u16]) -> Option<Self> {
         Some(Self {
             first_minute,
             counts: counts.try_into().ok()?,

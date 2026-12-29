@@ -4,52 +4,27 @@
 
 use crate::simulation::zoning::ZoneType;
 
-pub(super) const EPSILON: f32 = 0.0001;
-pub(super) const DEMAND_HOURLY_CADENCE_FRACTION: f32 = 1.0 / 24.0;
-pub(super) const RESIDENTIAL_SPAWN_VACANT_SLOT_RESERVE_RATIO: f32 = 0.10;
+/// Units a day below which demand counts a rate as none.
+pub const EPSILON: f32 = 0.0001;
 
+/// The private land use one demand action builds, changes or removes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum DemandUse {
+pub enum DemandUse {
+    /// Homes.
     Residential,
+    /// Stores and services.
     Commercial,
+    /// Producers.
     Industrial,
 }
 
 impl DemandUse {
-    pub(super) fn zone_type(self) -> ZoneType {
+    /// The zone this use is built on.
+    pub fn zone_type(self) -> ZoneType {
         match self {
             Self::Residential => ZoneType::Residential,
             Self::Commercial => ZoneType::Commercial,
             Self::Industrial => ZoneType::Industrial,
         }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-pub struct UseTuningF32 {
-    pub residential: f32,
-    pub(crate) commercial: f32,
-    pub(crate) industrial: f32,
-}
-
-impl UseTuningF32 {
-    pub(super) fn get(&self, use_kind: DemandUse) -> f32 {
-        match use_kind {
-            DemandUse::Residential => self.residential,
-            DemandUse::Commercial => self.commercial,
-            DemandUse::Industrial => self.industrial,
-        }
-    }
-
-    pub(super) fn get_mut(&mut self, use_kind: DemandUse) -> &mut f32 {
-        match use_kind {
-            DemandUse::Residential => &mut self.residential,
-            DemandUse::Commercial => &mut self.commercial,
-            DemandUse::Industrial => &mut self.industrial,
-        }
-    }
-
-    pub(crate) fn as_array(self) -> [f32; 3] {
-        [self.residential, self.commercial, self.industrial]
     }
 }

@@ -263,7 +263,7 @@ impl FlowField {
 
     /// Follows the same bounded chain into caller-owned storage. Route planners reserve
     /// `max_hops + 1` entries before querying so rejected alternatives allocate nothing.
-    pub(crate) fn build_path_in(
+    pub fn build_path_in(
         &self,
         from_node: u32,
         max_hops: usize,

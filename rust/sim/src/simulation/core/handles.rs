@@ -45,12 +45,12 @@ impl<K> Handle<K> {
     }
 
     /// Handle slot, stable for the entity's lifetime and reused after it leaves.
-    pub(crate) fn index(self) -> u32 {
+    pub fn index(self) -> u32 {
         self.index
     }
 
     /// Times the slot was freed before this entity took it.
-    pub(crate) fn generation(self) -> u32 {
+    pub fn generation(self) -> u32 {
         self.generation
     }
 
@@ -170,9 +170,11 @@ impl<K> Default for HandleTable<K> {
 /// Saved form of a [`HandleTable`]: per slot its generation and dense index (`None` when
 /// free), and the free list in reuse order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct SavedHandleTable {
-    pub(crate) slots: Vec<(u32, Option<u32>)>,
-    pub(crate) free: Vec<u32>,
+pub struct SavedHandleTable {
+    /// Generation and dense index of each slot; no index when it is free.
+    pub slots: Vec<(u32, Option<u32>)>,
+    /// The free slots, in the order they are used again.
+    pub free: Vec<u32>,
 }
 
 impl<K> HandleTable<K> {
@@ -270,7 +272,7 @@ impl<K> HandleTable<K> {
     }
 
     /// Handle slots, live or free: the capacity a rolling snapshot freezes at its period start.
-    pub(crate) fn capacity(&self) -> usize {
+    pub fn capacity(&self) -> usize {
         self.slots.len()
     }
 
@@ -282,13 +284,13 @@ impl<K> HandleTable<K> {
 
     /// Dense index of the entity in handle slot `index`, whatever its generation; `None` while
     /// the slot is free or beyond the capacity.
-    pub(crate) fn dense_at(&self, index: usize) -> Option<usize> {
+    pub fn dense_at(&self, index: usize) -> Option<usize> {
         let slot = self.slots.get(index)?;
         (slot.dense != NONE_INDEX).then_some(slot.dense as usize)
     }
 
     /// Saved form; [`Self::restore`] rebuilds an identical table.
-    pub(crate) fn save(&self) -> SavedHandleTable {
+    pub fn save(&self) -> SavedHandleTable {
         SavedHandleTable {
             slots: self
                 .slots
@@ -305,7 +307,7 @@ impl<K> HandleTable<K> {
     }
 
     /// Rebuilds a table for a store of `len` entities, rejecting inconsistent data.
-    pub(crate) fn restore(saved: &SavedHandleTable, len: usize) -> Result<Self, String> {
+    pub fn restore(saved: &SavedHandleTable, len: usize) -> Result<Self, String> {
         let mut table = Self {
             dense_slots: vec![NONE_INDEX; len],
             ..Self::default()

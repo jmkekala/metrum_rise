@@ -360,7 +360,7 @@ pub enum LandCover {
 
 impl LandCover {
     /// The stored code's land cover; `None` for a code no build wrote.
-    pub(crate) fn from_code(code: i64) -> Option<Self> {
+    pub fn from_code(code: i64) -> Option<Self> {
         match code {
             0 => Some(Self::StandField),
             1 => Some(Self::Surveyed),
@@ -697,7 +697,7 @@ impl BiomeMap {
     }
 
     /// Side of the storage chunks the map is saved in, in samples.
-    pub(crate) fn chunk_size(&self) -> usize {
+    pub fn chunk_size(&self) -> usize {
         self.classes.chunk_size()
     }
 
@@ -731,7 +731,7 @@ impl BiomeMap {
 }
 
 /// One stored chunk of a biome layer: a storage chunk's samples, row-major, one byte each.
-pub(crate) struct BiomeChunkRow {
+pub struct BiomeChunkRow {
     /// Chunk column on the world's storage-chunk grid.
     pub chunk_x: usize,
     /// Chunk row on the world's storage-chunk grid.
@@ -746,7 +746,7 @@ pub(crate) struct BiomeChunkRow {
 
 /// Splits a dense row-major layer into storage-chunk rows, leaving out every chunk wholly
 /// `skip` (the layer's default). Rows come in chunk_z, chunk_x order. O(samples).
-pub(crate) fn biome_chunk_rows(
+pub fn biome_chunk_rows(
     dense: &[u8],
     (width, height): (usize, usize),
     chunk: usize,
@@ -780,7 +780,7 @@ pub(crate) fn biome_chunk_rows(
 
 /// Writes one stored chunk row into a dense row-major layer, refusing a row that does not fit
 /// the chunk grid or the world.
-pub(crate) fn apply_biome_chunk_row(
+pub fn apply_biome_chunk_row(
     dense: &mut [u8],
     (width, height): (usize, usize),
     chunk: usize,

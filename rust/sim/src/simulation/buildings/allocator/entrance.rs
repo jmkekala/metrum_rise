@@ -43,7 +43,7 @@ pub(crate) const CROSSING_CLEARANCE_SLACK_M: f32 = 1e-3;
 
 /// What a far-side access costs in the plan beyond its driven path (`PARK-32`): the expected wait
 /// for a gap, a fixed price since the wait is not known when the trip is planned.
-pub(crate) const CROSSING_PENALTY_S: f32 = 5.0;
+pub const CROSSING_PENALTY_S: f32 = 5.0;
 
 /// What a car or truck on one lane crosses to or from a kerb of that lane's road (`PARK-32`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,7 +77,7 @@ pub(crate) fn lane_crossing(
 /// tests a crossing. The point is computed only where a lane is crossed, and the projection is
 /// the one the clearance test made. O(lanes on the edge × their points) where a lane is crossed,
 /// O(lanes on the edge) otherwise; allocation-free.
-pub(crate) fn tested_crossing(
+pub fn tested_crossing(
     lanes: &LaneSystem,
     lane_id: usize,
     side: i8,
@@ -184,13 +184,13 @@ impl BuildingEntrance {
     /// would drive round the turning circle this entrance lies on: from the circle's own node.
     /// The entrance is left and reached by the road's other end alone. O(1).
     #[inline]
-    pub(crate) fn loops_from(&self, toward_start: bool) -> bool {
+    pub fn loops_from(&self, toward_start: bool) -> bool {
         self.on_rim() && toward_start == (self.entrance_s_m <= 0.0)
     }
 
     /// Moves the entrance to the circle end `rim` of its road: its station that end exactly, both
     /// lanes kept and neither crossed. O(lanes on the edge), allocation-free.
-    pub(crate) fn move_to_rim(&mut self, rim: &RimEnd, graph: &RegionGraph, lanes: &LaneSystem) {
+    pub fn move_to_rim(&mut self, rim: &RimEnd, graph: &RegionGraph, lanes: &LaneSystem) {
         let length_m = graph.get_edge(self.edge_idx).map_or(0.0, |edge| edge.physical_length);
         self.entrance_s_m = if rim.at_start { 0.0 } else { length_m };
         self.vehicle_frontage_access = VehicleFrontageAccess::SameSideOnly;
@@ -201,7 +201,7 @@ impl BuildingEntrance {
 
 /// Exact proposed-door inputs; network generations cover frontage geometry and lane IDs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct DemandSiteEntranceKey {
+pub struct DemandSiteEntranceKey {
     door: Option<[u32; 2]>,
     // Where the door's paved way meets its street (`PARK-40`), the way's last point.
     street_end: Option<[u32; 2]>,
@@ -214,7 +214,7 @@ pub(crate) struct DemandSiteEntranceKey {
 /// Exact entrance inputs for derived geometry/proofs, including every floating-point bit.
 /// Unrelated allocator revisions may retain work only when this key is unchanged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize)]
-pub(crate) struct BuildingEntranceKey {
+pub struct BuildingEntranceKey {
     edge: usize,
     side: i8,
     frontage: VehicleFrontageAccess,
@@ -225,7 +225,7 @@ pub(crate) struct BuildingEntranceKey {
 
 impl BuildingEntranceKey {
     /// Captures the complete current door, lane and access configuration without allocation.
-    pub(crate) fn new(entrance: &BuildingEntrance) -> Self {
+    pub fn new(entrance: &BuildingEntrance) -> Self {
         Self {
             edge: entrance.edge_idx,
             side: entrance.side,
@@ -281,7 +281,7 @@ struct FreightAccessEnd {
 
 impl FreightEntranceAccess {
     /// Projects each usable car lane once; storage is fixed and query-local allocation is absent.
-    pub(crate) fn new(
+    pub fn new(
         entrance: &BuildingEntrance,
         network: &TransitNetwork,
         graph: &RegionGraph,
@@ -347,7 +347,7 @@ impl FreightEntranceAccess {
     }
 
     /// Prices a directed delivery using prepared access and current frontage penalties.
-    pub(crate) fn eta_to(
+    pub fn eta_to(
         &self,
         destination: &Self,
         network: &TransitNetwork,
@@ -381,7 +381,7 @@ impl FreightEntranceAccess {
 
     /// Prices arrivals from a prepared network-cost table, preserving border ETA arithmetic.
     /// The table includes zero at each allowed source, and unreachable nodes return `None`.
-    pub(crate) fn eta_from_network(
+    pub fn eta_from_network(
         &self,
         network: &TransitNetwork,
         graph: &RegionGraph,
@@ -562,7 +562,7 @@ impl BuildingAllocator {
     }
 
     /// Rebuilds saved entrances using the live catalogue before its ownership is transferred.
-    pub(crate) fn rebuild_loaded_entrance_cache(
+    pub fn rebuild_loaded_entrance_cache(
         &mut self,
         graph: &RegionGraph,
         lanes: &LaneSystem,
@@ -584,7 +584,7 @@ impl BuildingAllocator {
     /// Derives the entrances of `buildings` into `out` as [`Self::rebuild_entrance_cache`]
     /// does for the live store: for a copy of the store (the census input copy, `SIM-02-I`).
     /// O(buildings), parallel.
-    pub(crate) fn derive_entrances_of(
+    pub fn derive_entrances_of(
         buildings: &[Building],
         graph: &RegionGraph,
         lanes: &LaneSystem,
@@ -713,7 +713,7 @@ impl BuildingAllocator {
     /// `_zoning` no longer acts (`PARCEL-12` round Z2a2); callers outside this module still
     /// pass it.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn demand_site_entrance_reusing(
+    pub fn demand_site_entrance_reusing(
         &self,
         parcel_id: LandId,
         asset_id: &str,
@@ -1035,8 +1035,8 @@ impl BuildingAllocator {
     }
 
     /// Uncached geometry oracle for the prepared freight quote regressions.
-    #[cfg(test)]
-    pub(crate) fn freight_car_eta_between_buildings(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn freight_car_eta_between_buildings(
         &self,
         source_idx: usize,
         destination_idx: usize,
@@ -1065,8 +1065,8 @@ impl BuildingAllocator {
 
     /// Quotes directed freight between real or proposed doors using the dispatch geometry.
     /// Node costs are caller-cached; no temporary building or index mutation is required.
-    #[cfg(test)]
-    pub(crate) fn freight_car_eta_between_entrances(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn freight_car_eta_between_entrances(
         origin_entrance: &BuildingEntrance,
         destination_entrance: &BuildingEntrance,
         transit_network: &TransitNetwork,
@@ -1101,7 +1101,7 @@ impl BuildingAllocator {
     }
 
     /// Quotes an existing or proposed entrance from a prepared border sweep in O(1).
-    pub(crate) fn freight_car_eta_to_entrance(
+    pub fn freight_car_eta_to_entrance(
         border_node: u32,
         destination_entrance: &BuildingEntrance,
         costs: &CchCostsFrom,

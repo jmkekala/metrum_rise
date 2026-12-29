@@ -4,7 +4,7 @@
 
 use godot::prelude::Vector2;
 
-pub(crate) mod storage;
+pub mod storage;
 
 /// Tests ray-crossing parity for a nonempty polygon, without a boundary tolerance halo.
 /// Near-horizontal crossings retain the production-area predicate's epsilon exclusion.

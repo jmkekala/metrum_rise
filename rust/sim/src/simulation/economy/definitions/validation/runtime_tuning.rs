@@ -194,7 +194,7 @@ pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
     validate_range(
         tuning.food_aid_days as f32,
         0.0,
-        crate::simulation::economy::fiscal::FOOD_AID_DAYS_MAX,
+        crate::simulation::economy::definitions::FOOD_AID_DAYS_MAX,
         "runtime_tuning.food_aid_days",
     )?;
     validate_work_profiles(&tuning.operational_clock)?;

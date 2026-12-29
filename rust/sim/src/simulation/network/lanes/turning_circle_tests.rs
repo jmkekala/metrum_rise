@@ -17,7 +17,6 @@ use super::vehicle_junctions::{
     CirclePath, TurnKind, VehicleTurn, connector_turn, vehicle_lane_end, vehicle_mouth_frame,
 };
 use super::*;
-use crate::simulation::economy::agents::tick::connector_turn_speed;
 use crate::config::{
     CAR_BODY_LENGTH_M, CAR_JUNCTION_LATERAL_ACCEL_MS2, CAR_JUNCTION_SPEED_MS, TRUCK_BODY_LENGTH_M,
     VAN_BODY_LENGTH_M,

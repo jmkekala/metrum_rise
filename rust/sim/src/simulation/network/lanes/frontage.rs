@@ -33,7 +33,7 @@ pub(super) struct FrontageTable {
 impl LaneSystem {
     /// Rebuilds the frontage lanes when the lanes changed since the last build: O(lanes) on the
     /// shared pool, else O(1).
-    pub(crate) fn refresh_frontage_lanes(&mut self, graph: &RegionGraph) {
+    pub fn refresh_frontage_lanes(&mut self, graph: &RegionGraph) {
         let key = (self.revision, self.lanes.len(), graph.edge_count());
         if self.frontage.built_for == Some(key) {
             return;

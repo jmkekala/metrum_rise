@@ -5,7 +5,7 @@
 /// Labels strongly connected groups in topological order using iterative Kosaraju walks.
 /// O(vertices + edges) time and scratch; adjacency and reverse adjacency must describe
 /// the same directed graph. Disconnected vertices receive their own group.
-pub(crate) fn strong_components(
+pub fn strong_components(
     outgoing: &[Vec<usize>],
     incoming: &[Vec<usize>],
 ) -> (Vec<usize>, usize) {

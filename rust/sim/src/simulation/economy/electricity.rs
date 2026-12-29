@@ -56,7 +56,7 @@ impl ElectricityBill {
     }
 
     /// Receives available cash proportionally; returns collected local/OWA payments.
-    pub(crate) fn pay(&mut self, cash: &mut f32) -> Self {
+    pub fn pay(&mut self, cash: &mut f32) -> Self {
         let total = self.total();
         let fraction = if total > 0.0 {
             (cash.max(0.0) / total).min(1.0)

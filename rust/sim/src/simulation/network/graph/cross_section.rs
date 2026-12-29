@@ -148,7 +148,7 @@ pub fn cycle_half_width_m(width_m: f32) -> f32 {
 
 /// The cycling half of a split walkway or sidewalk (`ROAD-153`), in the edge's forward frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct CycleHalf {
+pub struct CycleHalf {
     /// Signed lateral offset of the line between walking and cycling, in metres.
     pub(crate) line_m: f32,
     /// Which way from the line cycling lies: 1 towards the right (positive lateral), -1 left.
@@ -195,7 +195,7 @@ impl SidewalkWidths {
     }
 
     /// Removes dimensions on absent sides, which always carry the default width. O(1).
-    pub(crate) fn for_sides(self, sides: SidewalkSides) -> Self {
+    pub fn for_sides(self, sides: SidewalkSides) -> Self {
         let left = if sides.left() {
             7 | 1 << CYCLING_SHIFT
         } else {
@@ -603,7 +603,7 @@ impl Edge {
     /// width, moved by [`Self::kerb_shift_m`] on a pocket edge, so
     /// each side reaches its own kerb (`ROAD-95`, D17): a 1+1 road's right pocket gives 7.0 m on
     /// the right and 3.5 m on the left. Bit for bit `width / 2` without a pocket. `O(1)`.
-    pub(crate) fn frontage_half_width_m(&self, side: i8) -> f32 {
+    pub fn frontage_half_width_m(&self, side: i8) -> f32 {
         let shift = self.kerb_shift_m();
         if shift == 0.0 {
             return self.width * 0.5;
@@ -876,7 +876,7 @@ impl Edge {
     /// (`FOOT`) exactly when it has a side, and a walkway or other edge without cars has none
     /// (`sidewalks_without_car_road`, `sidewalk_flag_mismatch`). Loads refuse an edge that breaks
     /// it. `O(1)`.
-    pub(crate) fn validate_sidewalks(&self) -> Result<(), &'static str> {
+    pub fn validate_sidewalks(&self) -> Result<(), &'static str> {
         let car_road =
             self.primary_type != TransitType::Foot && self.allowed_types & TransitFlags::CAR != 0;
         if !car_road {
@@ -897,7 +897,7 @@ impl Edge {
     /// `positive_lateral` side; `None` without cycling there. A walkway ignores
     /// `positive_lateral`. On a sidewalk it is the half by the carriageway. `O(1)`,
     /// allocation-free.
-    pub(crate) fn cycle_half(&self, positive_lateral: bool) -> Option<CycleHalf> {
+    pub fn cycle_half(&self, positive_lateral: bool) -> Option<CycleHalf> {
         let cycling = self.sidewalk_widths.cycling();
         if !cycling.any() {
             return None;
@@ -932,7 +932,7 @@ impl Edge {
     /// The signed lateral offset of the middle of the cycling part (`cycling`) or the walking part
     /// beside [`Self::cycle_half`], in metres of the edge's forward frame; `None` without cycling
     /// there. `O(1)`.
-    pub(crate) fn split_middle_m(&self, positive_lateral: bool, cycling: bool) -> Option<f32> {
+    pub fn split_middle_m(&self, positive_lateral: bool, cycling: bool) -> Option<f32> {
         let half = self.cycle_half(positive_lateral)?;
         if cycling {
             return Some(half.line_m + half.towards * half.width_m * 0.5);
@@ -968,7 +968,7 @@ impl Edge {
     /// The median rules alone, for an edge of `allowed_types` with `fwd` + `bkw` lanes: valid
     /// dimensions, a car road, both directions (`ROAD-92`: a walkway has no median). Strokes,
     /// in-place edits and loads share them.
-    pub(crate) fn validate_median(
+    pub fn validate_median(
         allowed_types: u8,
         fwd: u8,
         bkw: u8,
@@ -991,7 +991,7 @@ impl Edge {
     /// `parking` (`PARK-05`): kerbside parking needs a car lane to park from and, side by side,
     /// a sidewalk to walk away on (a bay's access is on its own side, D4). The error is the
     /// stable refusal key. `O(1)`.
-    pub(crate) fn validate_parking(
+    pub fn validate_parking(
         allowed_types: u8,
         fwd: u8,
         bkw: u8,

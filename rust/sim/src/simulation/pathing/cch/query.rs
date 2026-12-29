@@ -229,11 +229,11 @@ pub struct CchPathScratch {
 }
 impl CchPathScratch {
     /// Borrows the last reconstructed road-node path.
-    pub(crate) fn nodes(&self) -> &[u32] {
+    pub fn nodes(&self) -> &[u32] {
         &self.nodes
     }
     /// Reuses the search buffers without changing the last reconstructed path.
-    pub(crate) fn query(&mut self) -> &mut CchQueryScratch {
+    pub fn query(&mut self) -> &mut CchQueryScratch {
         &mut self.query
     }
     /// Reserves O(states + road edges) search and unpacking storage per topology.
@@ -479,7 +479,7 @@ impl CchGraph {
     /// Canonical incoming-edge context for retaining an exact query's costs and witness.
     /// Pedestrian queries ignore vehicle turns; unrestricted origins ignore incoming edges.
     /// Restricted vehicle origins retain the original edge, including nonincident sentinels.
-    pub(crate) fn source_context(&self, start: u32, incoming: usize, mask: u8) -> usize {
+    pub fn source_context(&self, start: u32, incoming: usize, mask: u8) -> usize {
         if mask == TransitFlags::FOOT
             || !self
                 .turns
@@ -498,7 +498,7 @@ impl CchGraph {
     /// some vehicle arrival state at `end` may not turn onto it (a U-turn away from a dead
     /// end, or a whitelist), otherwise `usize::MAX`. Pedestrian queries ignore vehicle turns.
     /// O(arrival states at `end`) with O(log T) whitelist lookups; allocation-free.
-    pub(crate) fn target_context(&self, end: u32, outgoing: usize, mask: u8) -> usize {
+    pub fn target_context(&self, end: u32, outgoing: usize, mask: u8) -> usize {
         let constrained = mask != TransitFlags::FOOT
             && outgoing != usize::MAX
             && self
@@ -529,7 +529,7 @@ impl CchGraph {
 
     /// Whether a vehicle may turn from `incoming` onto `outgoing` at `node`, exactly as routes
     /// do; `usize::MAX` on either side is unconstrained. O(1), or O(log T) at a whitelist.
-    pub(crate) fn vehicle_turn_permitted(
+    pub fn vehicle_turn_permitted(
         &self,
         node: u32,
         incoming: usize,

@@ -28,7 +28,7 @@ impl TurnSpeeds {
 impl LaneSystem {
     /// Rebuilds the turn speeds when the lanes changed since the last build: O(lanes) on the
     /// shared pool, else O(1).
-    pub(crate) fn refresh_turn_speeds(&mut self) {
+    pub fn refresh_turn_speeds(&mut self) {
         let key = (self.revision, self.lanes.len());
         if self.turn_speeds.built_for == Some(key) {
             return;
@@ -53,7 +53,7 @@ impl LaneSystem {
     /// [`connector_turn_speed`] of vehicle lane `id`, the junction speed for an id out of range.
     /// O(1).
     #[inline(always)]
-    pub(crate) fn turn_speed(&self, id: usize) -> f32 {
+    pub fn turn_speed(&self, id: usize) -> f32 {
         if self.turn_speeds.built_for == Some((self.revision, self.lanes.len()))
             && let Some(&speed) = self.turn_speeds.speeds.get(id)
         {

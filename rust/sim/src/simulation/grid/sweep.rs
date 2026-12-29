@@ -28,11 +28,11 @@ const DIFFUSION_CHUNKS: u64 = SLOTS_PER_DAY - EMISSION_CHUNKS;
 
 /// Entity counts frozen at a sweep's first slot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct SweepCapacities {
+pub struct SweepCapacities {
     /// Building handle slots, live or free.
-    pub(crate) building_handles: u64,
+    pub building_handles: u64,
     /// Road edges, deleted ones included.
-    pub(crate) edges: u64,
+    pub edges: u64,
 }
 
 /// Progress of the day's environment sweep; saved with the back grids, so a loaded game
@@ -41,13 +41,13 @@ pub(crate) struct SweepCapacities {
 pub struct EnvironmentSweep {
     /// Capacities of the sweep in progress; `None` between sweeps, from the day's last slot (or
     /// a world's start) to the next day's first.
-    pub(crate) frozen: Option<SweepCapacities>,
+    pub frozen: Option<SweepCapacities>,
     /// Chunk the sweep expects next. A slot that skips a chunk, as when the clock is set
     /// directly, abandons the sweep, so readers never see a partial one.
-    pub(crate) next_chunk: u64,
+    pub next_chunk: u64,
     /// First road edge the next emission chunk folds: the start of the chunk's edge range,
     /// unless a save compacted deleted edges below it.
-    pub(crate) next_edge: u64,
+    pub next_edge: u64,
 }
 
 impl EnvironmentSweep {

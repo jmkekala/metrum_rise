@@ -10,7 +10,7 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::TransitFlags;
 
 /// Sentinel component id for nodes or buildings with no usable access.
-pub(crate) const NO_COMPONENT: u32 = u32::MAX;
+pub const NO_COMPONENT: u32 = u32::MAX;
 
 // Entries from which a bucket index sorts them on the pool (`SIM-02-K`).
 const PARALLEL_SORT_ENTRIES: usize = 4096;
@@ -23,14 +23,14 @@ pub struct ModeComponentIndex {
 
 /// Up to two component labels reachable from a building entrance for one mode.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct BuildingModeComponents {
+pub struct BuildingModeComponents {
     components: [u32; 2],
     count: u8,
 }
 
 /// One candidate entry in a reachability component and routing chunk.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) struct ReachableBucketEntry {
+pub struct ReachableBucketEntry {
     component: u32,
     chunk: (i32, i32),
     item_idx: usize,
@@ -38,7 +38,7 @@ pub(crate) struct ReachableBucketEntry {
 
 /// Event emitted by nearest-chunk candidate scans.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum ReachableBucketScanEvent {
+pub enum ReachableBucketScanEvent {
     /// A candidate item was found in the current chunk ring.
     Item {
         /// Caller-owned candidate index.
@@ -53,7 +53,7 @@ pub(crate) enum ReachableBucketScanEvent {
 
 /// Event emitted by [`ReachableBucketIndex::scan_nearest_bounded`].
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum BoundedScanEvent {
+pub enum BoundedScanEvent {
     /// A candidate item was found; `false` ends the scan.
     Item {
         /// Caller-owned candidate index.
@@ -101,7 +101,7 @@ const UNBOUNDED: [f32; 4] = [
 
 /// Candidate buckets grouped by reachability component and 512 m routing chunk.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct ReachableBucketIndex {
+pub struct ReachableBucketIndex {
     by_component: BTreeMap<u32, usize>,
     components: Vec<ComponentBuckets>,
     buckets: Vec<BucketItems>,
@@ -111,7 +111,7 @@ pub(crate) struct ReachableBucketIndex {
 /// Position in a prepared reservation index. Valid until membership is rebuilt; clones and
 /// indices built from identical entries preserve positions, independently of availability.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ReachableReservation {
+pub struct ReachableReservation {
     // A niche keeps optional positions at two words in per-household access storage.
     bucket: std::num::NonZeroUsize,
     position: usize,
@@ -338,17 +338,17 @@ impl Default for BuildingModeComponents {
 
 impl BuildingModeComponents {
     /// Returns the component labels in deterministic order.
-    pub(crate) fn as_slice(&self) -> &[u32] {
+    pub fn as_slice(&self) -> &[u32] {
         &self.components[..self.count as usize]
     }
 
     /// Returns the fixed backing array and active component count for allocation-free iteration.
-    pub(crate) fn raw_parts(self) -> ([u32; 2], usize) {
+    pub fn raw_parts(self) -> ([u32; 2], usize) {
         (self.components, self.count as usize)
     }
 
     /// Inverse of [`Self::raw_parts`], for saved components; `None` for a count over two.
-    pub(crate) fn from_raw_parts(components: [u32; 2], count: usize) -> Option<Self> {
+    pub fn from_raw_parts(components: [u32; 2], count: usize) -> Option<Self> {
         (count <= components.len()).then_some(Self {
             components,
             count: count as u8,
@@ -356,7 +356,7 @@ impl BuildingModeComponents {
     }
 
     /// Appends this building's reachable components to an existing candidate-index buffer.
-    pub(crate) fn append_bucket_entries(
+    pub fn append_bucket_entries(
         self,
         target: &mut Vec<ReachableBucketEntry>,
         chunk: (i32, i32),
@@ -381,7 +381,7 @@ impl BuildingModeComponents {
 
 impl ReachableBucketEntry {
     /// Creates a candidate entry for a reachability component and routing chunk.
-    pub(crate) fn new(component: u32, chunk: (i32, i32), item_idx: usize) -> Self {
+    pub fn new(component: u32, chunk: (i32, i32), item_idx: usize) -> Self {
         Self {
             component,
             chunk,
@@ -390,14 +390,14 @@ impl ReachableBucketEntry {
     }
 
     /// Component, routing chunk and caller-owned item index.
-    pub(crate) fn parts(self) -> (u32, (i32, i32), usize) {
+    pub fn parts(self) -> (u32, (i32, i32), usize) {
         (self.component, self.chunk, self.item_idx)
     }
 }
 
 impl ReachableBucketIndex {
     /// Builds deterministic component/chunk buckets from caller-owned candidate entries.
-    pub(crate) fn from_entries(mut entries: Vec<ReachableBucketEntry>) -> Self {
+    pub fn from_entries(mut entries: Vec<ReachableBucketEntry>) -> Self {
         entries.retain(|entry| entry.component != NO_COMPONENT);
         // Equal entries are identical, so the parallel sort orders them as the serial one.
         if entries.len() >= PARALLEL_SORT_ENTRIES {
@@ -464,7 +464,7 @@ impl ReachableBucketIndex {
     }
 
     /// Visits every prepared entry in component, chunk and item order, in O(entries).
-    pub(crate) fn visit_entries(&self, mut visit: impl FnMut(ReachableBucketEntry)) {
+    pub fn visit_entries(&self, mut visit: impl FnMut(ReachableBucketEntry)) {
         for (&component, &group) in &self.by_component {
             for (&chunk, &bucket) in &self.components[group].by_chunk {
                 for &item in &self.buckets[bucket].items {
@@ -476,7 +476,7 @@ impl ReachableBucketIndex {
 
     /// Visits all prepared members of one component, including unavailable entries.
     /// Cost is O(log components + component chunks + component entries), without allocation.
-    pub(crate) fn visit_component_members(&self, component: u32, mut visit: impl FnMut(usize)) {
+    pub fn visit_component_members(&self, component: u32, mut visit: impl FnMut(usize)) {
         let Some(&component) = self.by_component.get(&component) else {
             return;
         };
@@ -490,7 +490,7 @@ impl ReachableBucketIndex {
     /// Counts an independent subset over existing membership in O(indexed entries), with
     /// each counted member's units. Reservation updates preserve these counts until the
     /// caller starts another census.
-    pub(crate) fn reset_member_counts(&mut self, counted: impl Fn(usize) -> Option<f64>) {
+    pub fn reset_member_counts(&mut self, counted: impl Fn(usize) -> Option<f64>) {
         for component in &mut self.components {
             component.counted = 0;
             component.counted_units = 0.0;
@@ -507,7 +507,7 @@ impl ReachableBucketIndex {
     }
 
     /// Marks one component's unit total stale in O(log components); true when newly marked.
-    pub(crate) fn mark_member_units(&mut self, component: u32) -> bool {
+    pub fn mark_member_units(&mut self, component: u32) -> bool {
         let Some(&component) = self.by_component.get(&component) else {
             return false;
         };
@@ -516,7 +516,7 @@ impl ReachableBucketIndex {
 
     /// Replaces one component's unit total with a fresh ordered sum, never an incremental
     /// difference. O(log components + component chunks + component entries), no allocation.
-    pub(crate) fn recount_member_units(
+    pub fn recount_member_units(
         &mut self,
         component: u32,
         counted: impl Fn(usize) -> Option<f64>,
@@ -537,7 +537,7 @@ impl ReachableBucketIndex {
     }
 
     /// Counted members and their units in either entrance component, in O(log components).
-    pub(crate) fn counted_units(&self, components: BuildingModeComponents) -> (usize, f64) {
+    pub fn counted_units(&self, components: BuildingModeComponents) -> (usize, f64) {
         components
             .as_slice()
             .iter()
@@ -552,7 +552,7 @@ impl ReachableBucketIndex {
 
     /// Removes one previously counted membership in O(log components), returning true
     /// only when its component becomes empty. The caller owns membership eligibility.
-    pub(crate) fn remove_counted_member(&mut self, component: u32) -> bool {
+    pub fn remove_counted_member(&mut self, component: u32) -> bool {
         let Some(&component) = self.by_component.get(&component) else {
             return false;
         };
@@ -562,7 +562,7 @@ impl ReachableBucketIndex {
     }
 
     /// Whether either entrance component retains counted members, in O(log components).
-    pub(crate) fn has_counted_members(&self, components: BuildingModeComponents) -> bool {
+    pub fn has_counted_members(&self, components: BuildingModeComponents) -> bool {
         components.as_slice().iter().any(|component| {
             self.by_component
                 .get(component)
@@ -572,7 +572,7 @@ impl ReachableBucketIndex {
 
     /// Whether either entrance component has a member whose class mask meets `mask`
     /// (`ECON-36`), available or not, in O(log components). Requires class masks.
-    pub(crate) fn has_class_members(&self, components: BuildingModeComponents, mask: u64) -> bool {
+    pub fn has_class_members(&self, components: BuildingModeComponents, mask: u64) -> bool {
         components.as_slice().iter().any(|component| {
             self.by_component
                 .get(component)
@@ -581,13 +581,13 @@ impl ReachableBucketIndex {
     }
 
     /// Whether any indexed entry remains eligible, in O(1).
-    pub(crate) fn has_available(&self) -> bool {
+    pub fn has_available(&self) -> bool {
         self.available > 0
     }
 
     /// Enables allocation-free availability updates for finite reservation users.
     /// Immutable indices retain their existing flat traversal without tree overhead.
-    pub(crate) fn enable_reservations(&mut self) {
+    pub fn enable_reservations(&mut self) {
         let buckets = &mut self.buckets;
         crate::thread_pools::install(|| {
             buckets
@@ -598,7 +598,7 @@ impl ReachableBucketIndex {
 
     /// Adds door bounds for [`Self::scan_nearest_bounded`] in O(indexed entries). Requires
     /// `enable_reservations`; bounds are geometric, so availability updates keep them valid.
-    pub(crate) fn enable_spatial_bounds(
+    pub fn enable_spatial_bounds(
         &mut self,
         door: impl Fn(usize) -> Option<[f32; 2]> + Sync,
     ) {
@@ -612,7 +612,7 @@ impl ReachableBucketIndex {
 
     /// Prepares caller-defined eligibility classes in O(entries), retaining tree storage.
     /// Requires reservations; class masks remain independent of quantity availability.
-    pub(crate) fn reset_query_masks(&mut self, mask: impl Fn(usize) -> u64) {
+    pub fn reset_query_masks(&mut self, mask: impl Fn(usize) -> u64) {
         for component in &mut self.components {
             component.query_counts.resize(64, 0);
             component.query_counts.fill(0);
@@ -633,8 +633,8 @@ impl ReachableBucketIndex {
     }
 
     /// The class mask of one prepared member, for tests; 0 without class masks.
-    #[cfg(test)]
-    pub(crate) fn query_mask_for_test(&self, entry: ReachableBucketEntry) -> u64 {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn query_mask_for_test(&self, entry: ReachableBucketEntry) -> u64 {
         self.reservation(entry).map_or(0, |reservation| {
             let items = &self.buckets[reservation.bucket.get() - 1];
             items
@@ -646,7 +646,7 @@ impl ReachableBucketIndex {
     }
 
     /// Changes one prepared eligibility mask in O(log chunks + log bucket size).
-    pub(crate) fn set_query_mask(&mut self, entry: ReachableBucketEntry, mask: u64) {
+    pub fn set_query_mask(&mut self, entry: ReachableBucketEntry, mask: u64) {
         let Some(reservation) = self.reservation(entry) else {
             return;
         };
@@ -670,7 +670,7 @@ impl ReachableBucketIndex {
 
     /// Refills a prepared reservation tree in O(indexed entries), retaining all allocations.
     /// The predicate is evaluated once per entry, before dependent parent counts are summed.
-    pub(crate) fn reset_available(&mut self, mut eligible: impl FnMut(usize) -> bool) {
+    pub fn reset_available(&mut self, mut eligible: impl FnMut(usize) -> bool) {
         self.available = 0;
         self.components
             .iter_mut()
@@ -691,7 +691,7 @@ impl ReachableBucketIndex {
 
     /// Toggles one candidate in O(log chunks + log candidates-in-chunk), without allocation.
     /// Requires `enable_reservations`; membership and spatial bounds remain unchanged.
-    pub(crate) fn set_available(&mut self, entry: ReachableBucketEntry, available: bool) {
+    pub fn set_available(&mut self, entry: ReachableBucketEntry, available: bool) {
         if let Some(reservation) = self.reservation(entry) {
             self.set_reserved_available(reservation, available);
         }
@@ -699,7 +699,7 @@ impl ReachableBucketIndex {
 
     /// Resolves immutable membership once in O(log components + log chunks + log bucket size).
     /// Requires a prepared reservation tree; callers rebuild positions with the index.
-    pub(crate) fn reservation(&self, entry: ReachableBucketEntry) -> Option<ReachableReservation> {
+    pub fn reservation(&self, entry: ReachableBucketEntry) -> Option<ReachableReservation> {
         let component = *self.by_component.get(&entry.component)?;
         let bucket = *self.components[component].by_chunk.get(&entry.chunk)?;
         let items = &self.buckets[bucket];
@@ -712,7 +712,7 @@ impl ReachableBucketIndex {
 
     /// Toggles prepared membership with an O(1) lookup and O(log bucket size) tree update.
     /// Unchanged availability returns in O(1); no spatial lookup or allocation is performed.
-    pub(crate) fn set_reserved_available(
+    pub fn set_reserved_available(
         &mut self,
         reservation: ReachableReservation,
         available: bool,
@@ -727,7 +727,7 @@ impl ReachableBucketIndex {
     }
 
     /// Scans reachable chunks outward from an origin without a fixed radius.
-    pub(crate) fn scan_nearest(
+    pub fn scan_nearest(
         &self,
         components: BuildingModeComponents,
         origin_x: f32,
@@ -740,7 +740,7 @@ impl ReachableBucketIndex {
     /// [`Self::scan_nearest`] over the chunk rings `rings` around the origin's chunk only, in
     /// the same order (`ECON-22`: the census claims in rounds of rising ring). A ring is the
     /// Chebyshev chunk distance; `None` as the last ring means no cap.
-    pub(crate) fn scan_nearest_in_rings(
+    pub fn scan_nearest_in_rings(
         &self,
         components: BuildingModeComponents,
         origin_x: f32,
@@ -758,7 +758,7 @@ impl ReachableBucketIndex {
     /// classes counts in each, which can only stop the scan later). Requires
     /// [`Self::reset_query_masks`]; an index without class masks visits nothing. O(visited
     /// chunks + visited members × log bucket size), no allocation.
-    pub(crate) fn scan_class_in_rings(
+    pub fn scan_class_in_rings(
         &self,
         components: BuildingModeComponents,
         origin_x: f32,
@@ -800,7 +800,7 @@ impl ReachableBucketIndex {
     /// The widest member envelope of any component, in chunks along either axis: a ring cap
     /// of at least this covers every member from any origin inside the envelope. Membership,
     /// not availability, so it holds for a whole census. O(components).
-    pub(crate) fn chunk_extent(&self) -> u32 {
+    pub fn chunk_extent(&self) -> u32 {
         self.components
             .iter()
             .map(|group| {
@@ -858,9 +858,9 @@ impl ReachableBucketIndex {
         Self::scan_nearest_masked_over(&[self], components, origin_x, origin_y, mask, visitor);
     }
 
-    /// [`Self::scan_nearest_masked`] over disjoint indices whose item ids ascend from one
+    /// `scan_nearest_masked` over disjoint indices whose item ids ascend from one
     /// index to the next, in the exact event order of one index holding every entry.
-    pub(crate) fn scan_nearest_masked_over(
+    pub fn scan_nearest_masked_over(
         indices: &[&Self],
         components: BuildingModeComponents,
         origin_x: f32,
@@ -925,7 +925,7 @@ impl ReachableBucketIndex {
     /// as a [`BoundedScanEvent::Region`] when `enable_spatial_bounds` prepared it. Items keep
     /// their traversal order; a caller must reject a region only when every member's own
     /// distance test would reject it. Unprepared buckets visit every available item.
-    pub(crate) fn scan_nearest_bounded(
+    pub fn scan_nearest_bounded(
         &self,
         components: BuildingModeComponents,
         origin_x: f32,
@@ -1113,7 +1113,7 @@ impl ReachableBucketIndex {
 
 impl ModeComponentIndex {
     /// Builds undirected reachability labels for the requested transit mode.
-    pub(crate) fn build(graph: &RegionGraph, transit_flag: u8) -> Self {
+    pub fn build(graph: &RegionGraph, transit_flag: u8) -> Self {
         let node_count = graph.node_count();
         let mut parent: Vec<usize> = (0..node_count).collect();
         let mut active = vec![false; node_count];
@@ -1148,7 +1148,7 @@ impl ModeComponentIndex {
     }
 
     /// Returns the component label for a graph node, or [`NO_COMPONENT`].
-    pub(crate) fn node_component(&self, node: u32) -> u32 {
+    pub fn node_component(&self, node: u32) -> u32 {
         self.component_by_node
             .get(node as usize)
             .copied()
@@ -1156,7 +1156,7 @@ impl ModeComponentIndex {
     }
 
     /// Returns the components reachable from a building's entrance for this mode.
-    pub(crate) fn building_components(
+    pub fn building_components(
         &self,
         allocator: &BuildingAllocator,
         graph: &RegionGraph,
@@ -1171,7 +1171,7 @@ impl ModeComponentIndex {
     }
 
     /// Broad-phase components for an actual or proposed door; callers still verify directed routes.
-    pub(crate) fn entrance_components(
+    pub fn entrance_components(
         &self,
         entrance: &crate::simulation::buildings::allocator::BuildingEntrance,
         graph: &RegionGraph,
@@ -1203,7 +1203,7 @@ fn min_distance_sq(bounds: [f32; 4], [x, y]: [f32; 2]) -> f32 {
 }
 
 /// Returns the routing chunk for a building or query point.
-pub(crate) fn chunk_for_point(x: f32, y: f32) -> (i32, i32) {
+pub fn chunk_for_point(x: f32, y: f32) -> (i32, i32) {
     (
         (x / RegionGraph::CHUNK_SIZE).floor() as i32,
         (y / RegionGraph::CHUNK_SIZE).floor() as i32,
@@ -1211,7 +1211,7 @@ pub(crate) fn chunk_for_point(x: f32, y: f32) -> (i32, i32) {
 }
 
 /// Returns a conservative lower-bound travel time for a squared straight-line distance.
-pub(crate) fn lower_bound_travel_seconds(distance_sq: f32, max_speed: f32) -> f32 {
+pub fn lower_bound_travel_seconds(distance_sq: f32, max_speed: f32) -> f32 {
     distance_sq.sqrt() / max_speed.max(1.0)
 }
 
@@ -1244,7 +1244,7 @@ fn entrance_supports_mode(
 }
 
 /// Visits each chunk on one square ring once, in O(ring) time without allocation.
-pub(super) fn scan_ring_chunks(origin_chunk: (i32, i32), ring: i32, visit: impl FnMut((i32, i32))) {
+pub fn scan_ring_chunks(origin_chunk: (i32, i32), ring: i32, visit: impl FnMut((i32, i32))) {
     scan_ring_chunks_in_bounds(
         origin_chunk,
         ring,
@@ -1304,7 +1304,7 @@ fn scan_ring_chunks_in_bounds(
 
 /// Returns the squared distance to the nearest chunk bounds on the requested ring.
 /// O(1) for an origin inside its supplied chunk; unusual external inputs retain the scan.
-pub(super) fn min_possible_ring_distance_sq(
+pub fn min_possible_ring_distance_sq(
     origin_x: f32,
     origin_y: f32,
     origin_chunk: (i32, i32),

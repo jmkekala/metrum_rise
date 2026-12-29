@@ -8,7 +8,7 @@
 /// a full log is cleared, so lagging consumers rebuild once. Record and query are
 /// O(1) amortized and O(log entries + changes) respectively.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct IndexChangeLog {
+pub struct IndexChangeLog {
     // Every revision after `floor` is recorded below, in ascending revision order.
     floor: u64,
     entries: Vec<(u64, usize)>,
@@ -38,7 +38,7 @@ impl IndexChangeLog {
     }
 
     /// Records the indices changed by the owner's step to `revision`.
-    pub(crate) fn record(&mut self, revision: u64, indices: impl IntoIterator<Item = usize>) {
+    pub fn record(&mut self, revision: u64, indices: impl IntoIterator<Item = usize>) {
         if self.entries.len() >= MAX_ENTRIES {
             self.clear(revision.wrapping_sub(1));
         }
@@ -54,7 +54,7 @@ impl IndexChangeLog {
 
     /// Indices changed after `since` up to the current revision, sorted and deduplicated
     /// into `out`. Returns false when the log cannot prove completeness since `since`.
-    pub(crate) fn changes_since(&self, since: u64, current: u64, out: &mut Vec<usize>) -> bool {
+    pub fn changes_since(&self, since: u64, current: u64, out: &mut Vec<usize>) -> bool {
         out.clear();
         if since == current {
             return true;

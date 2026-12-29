@@ -78,7 +78,7 @@ pub struct DemandUseActionPlan {
 /// workforce and scans the lots and existing buildings at the first slot of the slot's minute,
 /// the plan runs this many slots later in the same minute, so each half holds about half the
 /// pass and at 32× (about 8.5 slots a frame) the two halves mostly fall in frames of their own.
-pub(crate) const PLANNING_SETUP_LEAD: u64 = SLOTS_PER_MINUTE / 2;
+pub const PLANNING_SETUP_LEAD: u64 = SLOTS_PER_MINUTE / 2;
 
 /// The hour's demand planning slots, in order (`SIM-02-I`), one a game minute (`SIM-02-K`):
 /// residential, commercial and industrial plan their zone in the hour's minutes 0, 1 and 2;
@@ -108,7 +108,7 @@ impl PlanningSlot {
 
     /// Every planning slot, in order (test drivers of the four slots).
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) const ALL: [Self; 4] = [
+    pub const ALL: [Self; 4] = [
         Self::Residential,
         Self::Commercial,
         Self::Industrial,
@@ -116,7 +116,7 @@ impl PlanningSlot {
     ];
 
     /// The zone a zone slot plans; none for the actions slot.
-    pub(super) fn zone(self) -> Option<DemandUse> {
+    pub fn zone(self) -> Option<DemandUse> {
         match self {
             Self::Residential => Some(DemandUse::Residential),
             Self::Commercial => Some(DemandUse::Commercial),
@@ -131,7 +131,7 @@ impl PlanningSlot {
     }
 
     /// The test-only work counter of this slot's skips.
-    pub(super) fn skip_work(self) -> crate::debug::work::Work {
+    pub fn skip_work(self) -> crate::debug::work::Work {
         use crate::debug::work::Work;
         match self {
             Self::Residential => Work::ResidentialPlanningSkips,
@@ -154,7 +154,8 @@ pub struct DemandBuildingActionPlan {
 }
 
 impl DemandBuildingActionPlan {
-    pub(super) fn use_plan_mut(&mut self, use_kind: DemandUse) -> &mut DemandUseActionPlan {
+    /// The actions of `use_kind`, to add to.
+    pub fn use_plan_mut(&mut self, use_kind: DemandUse) -> &mut DemandUseActionPlan {
         match use_kind {
             DemandUse::Residential => &mut self.residential,
             DemandUse::Commercial => &mut self.commercial,
@@ -205,6 +206,7 @@ impl DemandSpawnCandidatesByUse {
     }
 }
 
+/// The key that finds `building` again when a planned action is carried out.
 pub fn demand_building_action_key(building: &Building) -> DemandBuildingActionKey {
     DemandBuildingActionKey {
         parcel_id: building.parcel_id,
@@ -219,7 +221,7 @@ pub fn demand_building_action_key(building: &Building) -> DemandBuildingActionKe
 }
 
 /// Maps private zone families to the fixed R/C/I reporting order.
-pub(crate) fn private_zone_index(zone: ZoneType) -> Option<usize> {
+pub fn private_zone_index(zone: ZoneType) -> Option<usize> {
     match zone {
         ZoneType::Residential => Some(0),
         ZoneType::Commercial => Some(1),
@@ -232,11 +234,11 @@ pub(crate) fn private_zone_index(zone: ZoneType) -> Option<usize> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SpawnSiteAvailability {
     /// At least one authored initial asset is legal for this use's zoning profiles.
-    pub(crate) has_assets: bool,
+    pub has_assets: bool,
     /// Unoccupied parcels with a known private zoning profile, before site checks.
     pub free_lots: usize,
     /// Free parcels with no eligible initial asset for their particular profile.
-    pub(crate) missing_asset_lots: usize,
+    pub missing_asset_lots: usize,
     /// Free parcels whose roads, size, access or terrain prevent a legal placement.
     pub unusable_lots: usize,
 }

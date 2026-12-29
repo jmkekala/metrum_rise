@@ -5,6 +5,7 @@
 use super::*;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
 use crate::simulation::economy::agents::{TRANSIT_IN_BUILDING, TRANSIT_NETWORK};
+use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
 use crate::simulation::parking::ParkingTripPhase;
 
 // A small built city with no residents and `carriers` arrival carriers at its borders, their
