@@ -1221,8 +1221,11 @@ vertices = [...]
   - An outward corner takes a radius of 0.6 m, an inward one 1 m. An inward corner two surfaces make
     (a drive against a car park) is filled by a small ring of its own, with the earlier surface's
     material. An outward corner two surfaces share stays sharp.
-  - The arc's tangent points take at most half of either run, so a walk 1.2 m wide ends in a half
-    circle. An outward arc keeps every parking place, loading bay, Driveway, low part, wall and the
+  - Two corners share a run by need: a corner's tangent point may lie anywhere on a run that ends
+    square, at a wall for one; on a run with another arc at its far end it leaves that arc what it
+    needs, but takes half of the run when it wants it. So a walk 1.2 m wide ends in a half circle and
+    0.8 m in one of 0.4 m, whatever the order of the corners.
+  - An outward arc keeps every parking place, loading bay, Driveway, low part, wall and the
     entrance walk's 0.6 m on the paving; an inward one stays short of walls, other paving and the lot
     line. Paving that only touches a fill's corner or lies flush along one of its legs, as a pad in
     a drive's line does, bounds nothing: it must reach 5 mm into the fill's ground. A corner left

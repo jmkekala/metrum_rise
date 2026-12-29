@@ -13,9 +13,10 @@
 //! other paving has no such pair and stays sharp. So does one within 0.8 m of where the entrance
 //! walk leaves the paving, and one where a run keeps its raised kerb.
 //!
-//! **Which radius** (`allowed_tangent`): 0.6 m outward, 1.0 m inward, less where the arc's
-//! tangent points would pass the middle of either run or lie farther from the corner than what
-//! stands there. All an outward arc cuts off and all an inward fill adds lies within the tangent
+//! **Which radius**: 0.6 m outward, 1.0 m inward, less where the arc's tangent points would lie
+//! farther from the corner than what stands there (`allowed_tangent`; paving that only touches the
+//! corner or a leg of a fill does not) or where a run is too short (`share_runs`): a corner may
+//! take all of a run but what the corner at its far end needs, and half of it always. All an outward arc cuts off and all an inward fill adds lies within the tangent
 //! points' distance of the corner, so nothing that stands on the paving loses its ground and no
 //! fill touches anything. Under 0.15 m the corner stays sharp.
 //!
@@ -56,7 +57,7 @@ const MOST_TURN_DEG: f64 = 150.0;
 // Things are authored flush with a side, which at a turned lot lies to either side of it by
 // rounding: what touches a corner's wedge within this has its [`Flush`] rule.
 const WEDGE_SLACK_M: f64 = 5.0e-3;
-// Two arcs whose tangent points on one side lie nearer than this meet: a run each took half of.
+// Two arcs whose tangent points on one side lie nearer than this meet: a run they share whole.
 const MEET_M: f64 = 1.0e-3;
 
 // The grass fringe's full width on paving and on a gravel yard, metres.
@@ -229,7 +230,7 @@ enum Sharp {
     Turn,
     /// The entrance walk leaves the paving within 0.8 m.
     Entrance,
-    /// A bare run is too short for an arc of 0.15 m.
+    /// Its share of a bare run is too short for an arc of 0.15 m.
     ShortRun,
     /// Something on the paving, or beside a fill, lies too near for one.
     Standing,
@@ -342,8 +343,8 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
             if let Some(corner) = here {
                 corner.push_arc(&mut ring, &fringe, full(surface));
             }
-            // Two arcs that each took half of the side leave nothing straight between them.
-            let straight = here.is_none() || next.is_none() || last - first > MEET_M;
+            // Arcs that take the whole side leave nothing straight of it.
+            let straight = here.is_none() && next.is_none() || last - first > MEET_M;
             widths.clear();
             while let Some(run) = runs.get(next_run).filter(|r| (r.surface, r.side) == (surface, i))
             {
@@ -482,8 +483,9 @@ fn plan(site: &EdgeSite<'_>, standing: Standing<'_>) -> Plan {
     }
     let mut corners = pair_ends(&mut runs, &ends);
     for corner in &mut corners {
-        corner.tangent = tangent_of(corner, &runs, &doors, site, standing);
+        corner.tangent = wanted_tangent(corner, &runs, &doors, site, standing);
     }
+    share_runs(&mut corners, &runs);
     Plan { runs, corners, hard }
 }
 
@@ -536,9 +538,9 @@ fn pair_ends(runs: &mut [Run], ends: &[RunEnd]) -> Vec<Corner> {
     corners
 }
 
-// The tangent points' distance of `corner`, or why it stays sharp. O(walls, paving and things
-// standing within reach).
-fn tangent_of(
+// The tangent points' distance `corner` wants, whatever its runs leave it, or why it stays sharp.
+// O(walls, paving and things standing within reach).
+fn wanted_tangent(
     corner: &Corner,
     runs: &[Run],
     doors: &[(usize, DVec2)],
@@ -563,24 +565,17 @@ fn tangent_of(
     }
 }
 
-// The module's "Which radius": the aim's tangent, at most half of either run and at most the
-// distance to what stands in the corner's wedge, which is on the paving for an outward corner and
-// on the ground beyond, with the lot's line, for an inward one. O(their sides).
+// The aim's tangent, at most the distance to what stands in the corner's wedge, which is on the
+// paving for an outward corner and on the ground beyond, with the lot's line, for an inward one.
+// O(their sides).
 fn allowed_tangent(
     corner: &Corner,
     runs: &[Run],
     site: &EdgeSite<'_>,
     standing: Standing<'_>,
 ) -> Result<f64, Sharp> {
-    let half_tan = (corner.turn * 0.5).tan();
     let aim = if corner.outward { OUTWARD_RADIUS_M } else { INWARD_RADIUS_M };
-    let [a, b] = corner.runs.map(|run| runs[run].to - runs[run].from);
-    let by_run = (aim * half_tan).min(a.min(b) * 0.5);
-    let least = corner.least_tangent();
-    if by_run < least {
-        return Err(Sharp::ShortRun);
-    }
-    let mut tangent = by_run;
+    let mut tangent = aim * (corner.turn * 0.5).tan();
     let mut keep_off = |polygon: &[Vector2], flush: Flush| {
         tangent = corner.distance_in_wedge(polygon, tangent, flush);
     };
@@ -610,7 +605,34 @@ fn allowed_tangent(
             tangent = line.fold(tangent, f64::min);
         }
     }
-    if tangent < least { Err(Sharp::Standing) } else { Ok(tangent) }
+    if tangent < corner.least_tangent() { Err(Sharp::Standing) } else { Ok(tangent) }
+}
+
+// Cuts what the corners want to what their runs hold (the module's "Which radius"). A corner takes
+// all of a run whose far end has no arc; of one it shares it leaves the other what that needs, but
+// never takes less than half for it. Every share reads what the corners want, never what another
+// got, so nothing depends on an order. O(corners + runs).
+fn share_runs(corners: &mut [Corner], runs: &[Run]) {
+    let length = |run: usize| runs[run].to - runs[run].from;
+    // What the corner at the start and at the end of a run needs of it at most.
+    let mut needs = vec![[0.0; 2]; runs.len()];
+    for corner in corners.iter() {
+        let [first, second] = corner.runs;
+        let need = corner.cut().min(length(first)).min(length(second));
+        needs[first][1] = need;
+        needs[second][0] = need;
+    }
+    for corner in corners {
+        let Ok(want) = corner.tangent else { continue };
+        // Its first run's far end is the run's start, its second's the run's end.
+        let share = |k: usize| {
+            let run = corner.runs[k];
+            (length(run) * 0.5).max(length(run) - needs[run][k])
+        };
+        let tangent = want.min(share(0)).min(share(1));
+        corner.tangent =
+            if tangent < corner.least_tangent() { Err(Sharp::ShortRun) } else { Ok(tangent) };
+    }
 }
 
 // What a polygon that lies along a corner's wedge, or touches its tip, does to the arc there.

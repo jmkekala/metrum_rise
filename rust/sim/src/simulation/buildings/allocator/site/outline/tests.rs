@@ -241,6 +241,12 @@ fn check(site: &EdgeSite<'_>, standing: Standing<'_>, lanes: &[[Vector2; 4]]) ->
             }
             let changed = Changed::of(ring, i);
             for (at, other) in [(i, (i + n - 1) % n), (next, next)] {
+                // An arc that takes a whole side ends at the square corner beyond it.
+                let end = to_f64(ring.points[at]);
+                let square = |p: &Vector2| to_f64(*p).distance(end) < 2.0 * MEET_M;
+                if site.surfaces.iter().flat_map(|s| &s.vertices_world).any(square) {
+                    continue;
+                }
                 let far = if at == i { other } else { (next + 1) % n };
                 let straight = ring.radii[other] == 0.0 && ring.side_length(other) > 0.1;
                 if straight {
@@ -409,6 +415,34 @@ fn a_walk_ends_in_a_half_circle_and_a_jog_is_two_arcs() {
     assert_eq!(step.radii(&[v(5.0, 5.0), v(5.0, 5.6)]), [Some(0.3); 2]);
     let ring = &step.rings()[0];
     assert!(ring.radii.windows(2).any(|r| r[0] < 0.0 && r[1] > 0.0), "{ring:?}");
+}
+
+#[test]
+fn a_corner_takes_what_its_neighbour_does_not_need() {
+    // The end of a walk 0.8 m wide: halves, then all but what a place leaves the other corner.
+    let walk = || Case::new(vec![rect(0.0, 0.0, 0.8, 8.0)]);
+    let ends = [v(0.0, 0.0), v(0.8, 0.0)];
+    assert_eq!(walk().radii(&ends), [Some(0.4); 2]);
+    let place = Case { places: vec![quad(0.0, 0.2, 0.15, 5.0)], ..walk() };
+    assert_eq!(place.radii(&ends), [Some(0.2), Some(0.6)]);
+    // Two fills between two paths 1.5 m apart: halves, then all but what a wall leaves the other.
+    let paths = || {
+        Case::new(vec![rect(0.0, -4.0, 9.0, 0.0), rect(0.0, 0.0, 2.0, 7.0), rect(3.5, 0.0, 6.0, 7.0)])
+    };
+    let feet = [v(2.0, 0.0), v(3.5, 0.0)];
+    assert_eq!(paths().radii(&feet), [Some(0.75); 2]);
+    let walled = Case { walls: vec![rect(2.1, 0.3, 2.2, 0.8)], ..paths() };
+    assert_eq!(walled.radii(&feet), [Some(0.316), Some(1.0)]);
+    // A side that ends at a corner square for the entrance walk is all the other corner's.
+    let mut step = Case::new(vec![vec![v(0.0, 0.0), v(5.0, 0.0), v(5.0, 0.5), v(9.0, 0.5), v(9.0, 6.0), v(0.0, 6.0)]]);
+    step.walk = Some([v(4.6, 3.0), v(4.6, -4.0)]);
+    assert_eq!(step.radii(&[v(5.0, 0.0), v(5.0, 0.5)]), [None, Some(0.5)]);
+    // A run that ends at a wall, 0.7 m on, is all the corner's.
+    let porch = Case {
+        walls: vec![rect(-3.0, 4.7, 9.0, 9.0)],
+        ..Case::new(vec![rect(-3.0, 0.0, 9.0, 4.0), rect(1.0, 4.0, 3.0, 4.7)])
+    };
+    assert_eq!(porch.radii(&[v(1.0, 4.0), v(3.0, 4.0)]), [Some(0.7); 2]);
 }
 
 #[test]
