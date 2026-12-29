@@ -9,7 +9,7 @@ use super::super::Outcome;
 use crate::nodes::sim::core::day_record::{
     day_fingerprint, food_aid_counts, sampled_day_departures, semantic_fingerprint, watch_food_aid,
 };
-use crate::nodes::sim::core::{FRAME_DT_S, PopulatedCity, SimCore};
+use crate::nodes::sim::core::{EconomyObserver, FRAME_DT_S, PopulatedCity, SimCore};
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
 use serde_json::{Map, Value, json};
 
@@ -101,6 +101,16 @@ pub(in super::super) fn day_row(core: &SimCore, departures: u32) -> Value {
 /// (after its sampled departures, as the envelope records a day); the run's report row.
 /// O(frames × the frame's own work).
 pub(in super::super) fn run_to(core: &mut SimCore, clock: &mut Clock, to: &RunTo) -> Outcome<Value> {
+    run_to_observed(core, clock, to, &mut ())
+}
+
+/// [`run_to`] with `observer` told of the slots' economy events: the city goes the same way.
+pub(in super::super) fn run_to_observed(
+    core: &mut SimCore,
+    clock: &mut Clock,
+    to: &RunTo,
+    observer: &mut (impl EconomyObserver + Send),
+) -> Outcome<Value> {
     let start = absolute_minute(core);
     let end = to.until.unwrap_or(start + to.minutes);
     if end < start {
@@ -119,7 +129,7 @@ pub(in super::super) fn run_to(core: &mut SimCore, clock: &mut Clock, to: &RunTo
     let mut frames = 0u64;
     let first = clock.days.len();
     while absolute_minute(core) < end {
-        core.step_frame(FRAME_DT_S);
+        core.step_frame_observed(FRAME_DT_S, observer);
         frames += 1;
         if core.time.day_index != day {
             day = core.time.day_index;

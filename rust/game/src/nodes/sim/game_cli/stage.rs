@@ -39,7 +39,7 @@ use crate::simulation::network::roundabouts::RoundaboutRequest;
 use serde_json::{Value, json};
 
 pub(super) use parcels::land_use_name;
-pub(super) use run::{Clock, RunTo, absolute_minute, clock_text, day_row, run_to};
+pub(super) use run::{Clock, RunTo, absolute_minute, clock_text, day_row, run_to, run_to_observed};
 
 /// The building an operation names: a scene's lot (by its row) or a building by index.
 #[derive(Clone, Copy, Debug)]

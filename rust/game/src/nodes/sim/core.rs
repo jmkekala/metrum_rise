@@ -49,7 +49,7 @@ mod yard_paving;
 
 pub use lot_fences::grave_row_build;
 pub use populated_city::{EconomyHourTimes, PopulatedCity, PopulatedCityBuildTimes};
-pub(crate) use frame::FRAME_DT_S;
+pub(crate) use frame::{EconomyObserver, FRAME_DT_S};
 pub(crate) use populated_city::day_record;
 pub(crate) use graded_edits::{GradedEdit, GradedEditJournal, GradedEditSelection, GradedInstallTiles};
 pub(crate) use graded_stage::{GradedPose, GradedPreview, GradedUndo, ShownChanges};

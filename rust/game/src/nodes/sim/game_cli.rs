@@ -53,6 +53,9 @@ metrum-game <command> [arguments] [--json] [--out FILE] [--quiet]
         [--where FIELD=V|FIELD!=V] [--rows N] [--all-blocks] [--zoned-blocks]
                                           --at runs the save's clock on first (whole frames);
                                           day: the SIM-02 day records it crossed
+  query SAVE happiness [--days D] [--trip A:B:C,...]
+                                          runs D days (14) and measures the causes of each
+                                          household's happiness (CIV-03) by trip limits, minutes
   views SAVE [--packs LIST] [--preset LIST] [--buildings I,J] [--h]
         presets: street, oblique, drive, local:NAME:EX:EZ:EH:TX:TZ:TH, overview, wall@D,
         point:X:Z@D, walkers, yard;

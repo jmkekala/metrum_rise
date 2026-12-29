@@ -468,6 +468,15 @@ impl SimCore {
         })
     }
 
+    /// Garbage beside the bins of building `i`, or none: the whole days since the longest waiting
+    /// of those bins was emptied ([`BinStore::days_overfull`]), and whether one of them has been
+    /// full for `days` ([`FilledBin::is_left`]). O(its bins).
+    pub(crate) fn garbage_waits(&self, i: usize, days: u32) -> Option<(u32, bool)> {
+        let now = self.minutes();
+        let store = self.standing_bins(self.building_key(i))?;
+        Some((store.days_overfull(now)?, store.bins.iter().any(|bin| bin.is_left(days, now))))
+    }
+
     /// How the city's garbage stands. O(buildings), for when somebody asks.
     pub(crate) fn garbage_overview(&self) -> GarbageOverview {
         let now = self.minutes();

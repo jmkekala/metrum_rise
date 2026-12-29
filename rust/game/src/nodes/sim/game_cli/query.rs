@@ -17,11 +17,13 @@
 //! `parcels` (the parcel book: every frontage line, every free parcel of the zoned blocks with its
 //! cut and every built parcel, `PARCEL-08` round G3, `PARCEL-09` round F2); `paving` (what covers
 //! the land of each building on a generated plot and how smooth its ground is, `PARCEL-42`
-//! round YD1); `lamps` (the lots' lamp heads and the fullest lamp cell, `PARCEL-101`).
+//! round YD1); `lamps` (the lots' lamp heads and the fullest lamp cell, `PARCEL-101`);
+//! `happiness` (`CIV-03`: what the causes of a household's happiness measure over days it runs).
 
 mod agents;
 mod day;
 mod ground;
+pub(super) mod happiness;
 mod land;
 pub(super) mod parcels;
 mod paving;
@@ -43,10 +45,10 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The questions this build answers.
-pub(super) const QUERIES: [&str; 21] = [
+pub(super) const QUERIES: [&str; 22] = [
     "summary", "buildings", "lots", "ways", "yards", "tiles", "tiles_gl1", "tiles_gl2", "agents",
     "trips", "day", "plants", "edges", "ground", "parcels", "land", "paving", "stores", "shoppers",
-    "standing", "lamps",
+    "standing", "lamps", "happiness",
 ];
 
 // The side file beside a save (`NAME.side.json`), when there is one.
@@ -137,6 +139,7 @@ pub(super) fn run(
         "shoppers" => Ok(stores::shoppers(core)),
         "standing" => Ok(standing(core)),
         "lamps" => lamps(core),
+        "happiness" => Err("happiness runs days on: ask it of a save by `query`".to_string().into()),
         other => Err(Failure::missing_query(other)),
     }
 }
@@ -487,7 +490,7 @@ pub(super) fn area_arg(args: &Args) -> Outcome<Option<[f32; 4]>> {
 /// `query SAVE KIND [--packs LIST] [--free-lots] [--bulldoze I,J] [--at T] [--speed S]
 /// [--box ..] [--where ..]`.
 pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
-    args.known(&["--packs", "--bulldoze", "--box", "--where", "--rows", "--at", "--speed"])?;
+    args.known(&["--packs", "--bulldoze", "--box", "--where", "--rows", "--at", "--speed", "--days", "--trip"])?;
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let save = resolve(&cwd, args.positional(1, "save")?);
     let kind = args.positional(
@@ -524,7 +527,10 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
     // `--zoned-blocks` (round U1) is a no-op alias since round U2b: the book holds the zoned
     // blocks of open land, and the rows without it list them
     let _ = args.switch("--zoned-blocks");
-    let (rows, summary) = if kind == "parcels" && args.switch("--all-blocks") {
+    let (rows, summary) = if kind == "happiness" {
+        let question = happiness::Question::parse(args.value("--days"), &args.list("--trip"))?;
+        happiness::happiness(&mut core, &mut clock, question)?
+    } else if kind == "parcels" && args.switch("--all-blocks") {
         parcels::parcels(&mut core, area_arg(args)?, true)
     } else {
         run(&mut core, &clock, kind, args.switch("--bits"), area_arg(args)?)?

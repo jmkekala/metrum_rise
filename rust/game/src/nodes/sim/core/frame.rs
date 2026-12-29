@@ -19,7 +19,7 @@ pub(crate) const FRAME_DT_S: f64 = 1.0 / 60.0;
 
 /// Read-only boundaries used by the headless economy report. The live path uses `()`;
 /// monomorphization removes its empty callbacks, without storing telemetry in `SimCore`.
-pub(super) trait EconomyObserver {
+pub(crate) trait EconomyObserver {
     /// The queued spawn of this id is about to start: placed, rejected or left waiting.
     fn construction_starting(&mut self, _core: &SimCore, _id: u64) {}
     fn buildings_changed(&mut self, _core: &SimCore) {}
@@ -236,7 +236,8 @@ impl SimCore {
         self.step_frame_observed(frame_dt_s, &mut ())
     }
 
-    pub(super) fn step_frame_observed(
+    /// [`Self::step_frame`] with `observer` told of the slots' economy events; it changes nothing.
+    pub(crate) fn step_frame_observed(
         &mut self,
         frame_dt_s: f64,
         observer: &mut (impl EconomyObserver + Send),

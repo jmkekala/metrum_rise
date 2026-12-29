@@ -6,6 +6,7 @@
 use super::packs::{is_under, load_packs};
 use super::place::{grades, summarise};
 use super::scene::{SceneSpec, build};
+use super::stage::{RunTo, run_to};
 use super::*;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -451,6 +452,43 @@ fn the_stores_and_shoppers_queries_agree_on_the_census_claims() {
         }
         assert!((claimed - store["claimed"].as_f64().unwrap()).abs() < 1e-9, "{store}");
     }
+}
+
+// `CIV-03` round HAP-M0: a day watched household by household gives each its one sample, with the
+// receipts and distances the shoppers query reads, and leaves the city as an unwatched day does.
+#[test]
+fn the_happiness_query_samples_each_household_once_a_day_and_changes_nothing() {
+    let dir = scratch("happiness");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test"],
+        "lots": [{"asset": "building.residential.house_1", "side": 1, "along": -40},
+                 {"asset": "building.residential.house_1", "side": 1, "along": -20},
+                 {"asset": "building.commercial.kiosk_1", "side": -1, "along": 20}],
+        "ops": ["move_in", {"op": "run", "until": "2:00:10"}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
+    let mut plain = build(&spec, &dir, &entries).unwrap();
+    let households = built.core.households.households.len();
+    assert!(households > 0);
+    let question = query::happiness::Question::parse(Some("2"), &["20:45:75".into(), "1:1:1".into()]).unwrap();
+    let (rows, summary) =
+        query::happiness::happiness(&mut built.core, &mut built.clock, question).unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in &rows {
+        assert_eq!(row["households"], households, "{row}");
+        assert_eq!(row["sets"].as_array().unwrap().len(), 2);
+    }
+    assert_eq!(summary["all_days"]["samples"], 2 * households);
+    assert_eq!(summary["last_day"]["housed"], 1.0, "{summary}");
+    let (shoppers, _) = query::run(&mut built.core, &built.clock, "shoppers", false, None).unwrap();
+    let nearest = shoppers.iter().filter(|row| !row["claimer"].is_null()).count();
+    let none = summary["last_day"]["store"]["none"].as_f64().unwrap();
+    assert!((none - (1.0 - nearest as f64 / households as f64)).abs() < 1e-9, "{summary}");
+    let to = RunTo::at("+48", None).unwrap();
+    run_to(&mut plain.core, &mut plain.clock, &to).unwrap();
+    assert_eq!(plain.clock.days, built.clock.days, "the watched days are the unwatched ones");
 }
 
 // `PARK-41`: a truck each way between two machinery factories, followed through its joins: a row
