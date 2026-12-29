@@ -20,7 +20,7 @@
 
 use super::grade::{may_bind, may_lift};
 use super::paving_edges::{
-    Arc, EdgePiece, NamingReach, push_side_pieces, push_without_joints, ring_holds,
+    Arc, Cover, EdgePiece, NamingReach, cut_under, push_side_pieces, push_without_joints, ring_holds,
 };
 use super::prune::box_distance;
 use super::seams::{Seam, SeamKind};
@@ -298,8 +298,10 @@ pub struct SiteBuffer {
     // The pieces of the material edges, the surface's interior on the left, sorted by key and
     // unique.
     edges: Vec<EdgePiece>,
-    // One site's pieces before its joints are left out.
-    site_pieces: Vec<EdgePiece>,
+    // One site's pieces, each with its surface, before those that draw nothing are left out, and
+    // where one of them crosses a ring.
+    site_pieces: Vec<(EdgePiece, u32)>,
+    cuts: Vec<f64>,
     ring: Vec<[f64; 2]>,
     arcs: Vec<Arc>,
     // Whether the last gather holds every site of its rectangle: a full gather, or a first-pass
@@ -573,9 +575,24 @@ impl SiteBuffer {
                         (self.ring[i], self.ring[(i + 1) % n], radius),
                         class,
                         here.iter().map(|(_, run)| *run),
-                        |piece| pieces.push(piece),
+                        |piece| pieces.push((piece, surface)),
                     );
                 }
+            }
+            for surface in from..to {
+                if to - from < 2 {
+                    break;
+                }
+                let record = self.surfaces[surface as usize];
+                self.surface_ring(&record);
+                let cover = Cover {
+                    surface,
+                    class: material_class(record.material),
+                    ring: &self.ring,
+                    arcs: &self.arcs,
+                    bounds: record.bounds,
+                };
+                cut_under(&mut pieces, &cover, &mut self.cuts);
             }
             push_without_joints(&pieces, |piece| edges.push(piece));
         }
@@ -1489,7 +1506,7 @@ fn for_each_span_point(
 // is the hull of the three parts' chords. Padded for rounding: every point the exact test
 // `segment_at(..).distance < band` accepts lies inside, so the span only bounds the pairs
 // visited. `None` where the row misses the band.
-fn band_span(edge: &[f64; 4], band: f64, z: f64) -> Option<(f64, f64)> {
+pub(super) fn band_span(edge: &[f64; 4], band: f64, z: f64) -> Option<(f64, f64)> {
     let [ax, az, bx, bz] = *edge;
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
     let mut hull = |a: f64, b: f64| {

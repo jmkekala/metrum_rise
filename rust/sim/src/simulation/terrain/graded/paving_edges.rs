@@ -13,12 +13,16 @@ use super::tile::Level;
 
 /// The mark a bare piece's code adds to its paving's class: open ground lies beyond it.
 pub(super) const BARE_BIT: u8 = 8;
-// How far into the paving a `GL0` sample names a soft piece, metres: the worn band's 1.0 m and
-// the 0.5 m square's diagonal.
+// How far into the paving a sample names a soft piece, metres: the worn band's 1.0 m and the
+// 0.5 m square's diagonal. At `GL1` it is more than the band and half the diagonal, and a coarser
+// level's `near` is: some corner of a square the band reaches names a piece at every level, so the
+// shader looks at the square's list (`paving_lists.rs`).
 const SOFT_REACH_M: f64 = 1.75;
 // Pieces of a side shorter than this are not made: a stretch's end this near its side's is the
 // side's own.
 const LEAST_PIECE_M: f64 = 1.0e-3;
+// A fringe narrower than this is none: what the arithmetic leaves of 0.
+const LEAST_SOFT_M: f64 = 1.0e-6;
 
 /// How far from a piece the samples of `level` name it, metres, over a base of `cell_m` cells:
 /// `near` for every piece, one and a half lattice steps, so the four corners of the square a
@@ -33,8 +37,7 @@ pub(super) struct NamingReach {
 impl NamingReach {
     pub(super) fn of(level: Level, cell_m: f64) -> Self {
         let near = 1.5 * level.spacing_m(cell_m);
-        let soft = if level == Level::Gl0 { SOFT_REACH_M } else { near };
-        Self { near, soft }
+        Self { near, soft: near.max(SOFT_REACH_M) }
     }
 }
 
@@ -65,9 +68,14 @@ impl EdgePiece {
         [ax, az, bx, bz, radius, sa, sb, u64::from(self.code)]
     }
 
+    /// Whether open ground lies beyond it.
+    pub(super) fn is_bare(&self) -> bool {
+        self.code & BARE_BIT != 0
+    }
+
     /// Whether grass grows in over it.
     pub(super) fn is_soft(&self) -> bool {
-        self.soft != [0.0; 2]
+        self.soft[0].max(self.soft[1]) > LEAST_SOFT_M
     }
 
     /// How far from it a sample may name it.
@@ -198,45 +206,179 @@ pub(super) fn push_side_pieces(
 // How far from a side's line the other side of a joint may lie, metres: the outlines' `f32`.
 const JOINT_M: f64 = 5.0e-3;
 
-/// Pushes the pieces of one site without its joints: the stretches where two hard straight pieces
-/// of one class lie on each other, their paving on opposite sides. The ground is the same paving
-/// on both, so such a line draws nothing, but it would be the nearest piece to ground beside an
-/// arc and hide it (a corner two surfaces make is filled by a third). What is left of a side keeps
-/// its own ends' bits. O(pieces x hard pieces).
-pub(super) fn push_without_joints(pieces: &[EdgePiece], mut push: impl FnMut(EdgePiece)) {
-    let plain = |piece: &&EdgePiece| piece.radius == 0.0 && piece.code & BARE_BIT == 0;
-    for piece in pieces {
-        if !plain(&piece) {
+/// A surface of a site as its other surfaces' sides see it.
+pub(super) struct Cover<'a> {
+    /// Its number, its class, its ring with the curved sides, and its box.
+    pub(super) surface: u32,
+    pub(super) class: u8,
+    pub(super) ring: &'a [[f64; 2]],
+    pub(super) arcs: &'a [Arc],
+    pub(super) bounds: [f64; 4],
+}
+
+/// Cuts from `pieces`, each with its surface, what lies under `cover`: the stretches of another
+/// surface's straight pieces inside its ring, deeper than a joint's two sides lie apart. Where the
+/// two are of one class the ground there is the same paving on both sides, so such a line draws
+/// nothing, but it would be the nearest piece to that ground and turn it to open; where they are
+/// not, it is no bare edge. Two surfaces that overlap leave such stretches, and so does a bare one
+/// that runs a little under the next surface. `cuts` is a buffer. `O(pieces that meet its box x
+/// sides)`.
+pub(super) fn cut_under(pieces: &mut Vec<(EdgePiece, u32)>, cover: &Cover<'_>, cuts: &mut Vec<f64>) {
+    let n = cover.ring.len();
+    let [x0, z0, x1, z1] = cover.bounds;
+    for k in 0..pieces.len() {
+        let (piece, owner) = pieces[k];
+        let same = cover.class == piece.code & !BARE_BIT;
+        let box_ = piece.bounds();
+        let meets = box_[0] < x1 && box_[2] > x0 && box_[1] < z1 && box_[3] > z0;
+        if piece.radius != 0.0 || owner == cover.surface || !(same || piece.is_bare()) || !meets {
+            continue;
+        }
+        let length = chord(&piece);
+        let d = sub(piece.b, piece.a).map(|v| v / length);
+        // Where its line crosses the ring, metres along it.
+        cuts.clear();
+        cuts.push(0.0);
+        let mut cut = |s: f64| {
+            if s > LEAST_PIECE_M && s < length - LEAST_PIECE_M {
+                cuts.push(s);
+            }
+        };
+        for i in 0..n {
+            let (p, q) = (sub(cover.ring[i], piece.a), sub(cover.ring[(i + 1) % n], piece.a));
+            let [hp, hq] = [p, q].map(|w| d[0] * w[1] - d[1] * w[0]);
+            if (hp > 0.0) != (hq > 0.0) {
+                let [sp, sq] = [p, q].map(|w| w[0] * d[0] + w[1] * d[1]);
+                cut(sp + (sq - sp) * (hp / (hp - hq)));
+            }
+        }
+        for arc in cover.arcs {
+            let w = sub(arc.centre, piece.a);
+            let (along, off) = (w[0] * d[0] + w[1] * d[1], d[0] * w[1] - d[1] * w[0]);
+            let half = (arc.radius * arc.radius - off * off).max(0.0).sqrt();
+            cut(along - half);
+            cut(along + half);
+        }
+        cuts.sort_unstable_by(f64::total_cmp);
+        cuts.push(length);
+        let at = |s: f64| [0, 1].map(|axis| piece.a[axis] + d[axis] * s);
+        let under = |from: f64, to: f64| {
+            let [x, z] = at(0.5 * (from + to));
+            [JOINT_M, -JOINT_M].into_iter().all(|off| {
+                ring_holds(cover.ring, cover.arcs, x - d[1] * off, z + d[0] * off)
+            })
+        };
+        if !cuts.windows(2).any(|w| under(w[0], w[1])) {
+            continue;
+        }
+        // What is left, in runs of one kind: the first takes the piece's place.
+        let soft = |s: f64| piece.soft[0] + (piece.soft[1] - piece.soft[0]) * (s / length);
+        let mut left = 0;
+        let mut start = 0.0;
+        for i in 1..cuts.len() {
+            let (s, last) = (cuts[i], i + 1 == cuts.len());
+            let hidden = under(cuts[i - 1], s);
+            if !last && under(s, cuts[i + 1]) == hidden {
+                continue;
+            }
+            let from = std::mem::replace(&mut start, s);
+            if hidden && same {
+                continue;
+            }
+            let run = EdgePiece {
+                a: if from == 0.0 { piece.a } else { at(from) },
+                b: if last { piece.b } else { at(s) },
+                soft: [soft(from), if last { piece.soft[1] } else { soft(s) }],
+                ..piece
+            };
+            let run = match hidden {
+                true => EdgePiece { soft: [0.0; 2], code: with_paving_beyond(piece.code), ..run },
+                false => run,
+            };
+            if left == 0 {
+                pieces[k].0 = run;
+            } else {
+                pieces.push((run, owner));
+            }
+            left += 1;
+        }
+        if left == 0 {
+            // No length: left out with the joints.
+            pieces[k].0 = EdgePiece { b: piece.a, ..piece };
+        }
+    }
+    pieces.retain(|(piece, _)| piece.a != piece.b);
+}
+
+/// Pushes the pieces of one site without its joints: the stretches of a straight piece another
+/// straight one lies on, their paving on opposite sides. Between two pavings of one class the
+/// ground is the same on both, so such a line draws nothing, but it would be the nearest piece to
+/// ground beside an arc and hide it (a corner two surfaces make is filled by a third). Between two
+/// classes both sides stay, neither of them bare: a bare stretch may run a little past the corner
+/// where the next surface begins. What is left of a side keeps its own ends' bits. O(pieces^2).
+pub(super) fn push_without_joints(pieces: &[(EdgePiece, u32)], mut push: impl FnMut(EdgePiece)) {
+    let class = |piece: &EdgePiece| piece.code & !BARE_BIT;
+    let straight = |piece: &&EdgePiece| piece.radius == 0.0;
+    for (piece, _) in pieces {
+        if !straight(&piece) {
             push(*piece);
             continue;
         }
         let length = chord(piece);
         let d = sub(piece.b, piece.a).map(|v| v / length);
-        // The stretch of `piece` another one lies on, metres along it.
+        // The stretch of `piece` another one lies on, metres along it, and whether that is of its
+        // class. Two hard sides of two classes stay whole.
         let covered = |other: &EdgePiece| {
+            let same = class(other) == class(piece);
+            if !same && !piece.is_bare() {
+                return None;
+            }
             let [from, to] = [other.b, other.a].map(|p| {
                 let w = sub(p, piece.a);
                 (w[0] * d[0] + w[1] * d[1], (d[0] * w[1] - d[1] * w[0]).abs())
             });
-            let on = other.code == piece.code && from.1.max(to.1) <= JOINT_M;
-            (on && from.0 < to.0).then_some([from.0, to.0])
+            let on = from.1.max(to.1) <= JOINT_M && from.0 < to.0;
+            on.then_some((from.0, to.0, same))
         };
-        let at = |s: f64| [0, 1].map(|axis| piece.a[axis] + d[axis] * s);
+        let soft = |s: f64| piece.soft[0] + (piece.soft[1] - piece.soft[0]) * (s / length);
         let mut done = 0.0;
         while length - done > LEAST_PIECE_M {
-            let stretches = pieces.iter().filter(plain).filter_map(covered);
+            let stretches =
+                pieces.iter().map(|(other, _)| other).filter(straight).filter_map(covered);
             let next = stretches
-                .filter(|[from, to]| *to > done + LEAST_PIECE_M && *from < length - LEAST_PIECE_M)
-                .min_by(|p, q| p[0].total_cmp(&q[0]));
-            let [from, to] = next.unwrap_or([length, length]);
+                .filter(|(from, to, _)| {
+                    *to > done + LEAST_PIECE_M && *from < length - LEAST_PIECE_M
+                })
+                .min_by(|p, q| p.0.total_cmp(&q.0));
+            let (from, to, same) = next.unwrap_or((length, length, true));
+            let part = |from: f64, to: f64| {
+                let at = |s: f64| [0, 1].map(|axis| piece.a[axis] + d[axis] * s);
+                let (first, last) = (from <= 0.0, to >= length);
+                EdgePiece {
+                    a: if first { piece.a } else { at(from) },
+                    b: if last { piece.b } else { at(to) },
+                    soft: [
+                        if first { piece.soft[0] } else { soft(from) },
+                        if last { piece.soft[1] } else { soft(to) },
+                    ],
+                    ..*piece
+                }
+            };
             if from - done > LEAST_PIECE_M {
-                let a = if done == 0.0 { piece.a } else { at(done) };
-                let b = if from == length { piece.b } else { at(from) };
-                push(EdgePiece { a, b, ..*piece });
+                push(part(done, from));
+            }
+            if !same {
+                let from = if from - done > LEAST_PIECE_M { from } else { done };
+                push(EdgePiece { soft: [0.0; 2], code: with_paving_beyond(piece.code), ..part(from, to) });
             }
             done = to;
         }
     }
+}
+
+// The code of a piece with paving beyond it.
+fn with_paving_beyond(code: u8) -> u8 {
+    code & !BARE_BIT
 }
 
 /// One curved side of a ring, for [`ring_holds`] and the raster.
@@ -451,7 +593,8 @@ mod tests {
         let long = hard([0.0, 0.0], [10.0, 0.0], 2);
         let kept = |others: &[EdgePiece]| {
             let mut out = Vec::new();
-            let pieces: Vec<_> = std::iter::once(long).chain(others.iter().copied()).collect();
+            let pieces = (0..).zip(std::iter::once(long).chain(others.iter().copied()));
+            let pieces: Vec<_> = pieces.map(|(k, piece)| (piece, k)).collect();
             push_without_joints(&pieces, |piece| out.push(piece));
             out
         };
@@ -460,14 +603,46 @@ mod tests {
         assert_eq!(left, [hard([0.0, 0.0], [4.0, 0.0], 2), hard([7.0, 0.0], [10.0, 0.0], 2)]);
         // all of it, by two that touch
         assert!(kept(&[hard([10.0, 0.0], [4.0, 0.0], 2), hard([4.0, 0.0], [0.0, 0.0], 2)]).is_empty());
-        // another class, the same direction, another line and a bare piece leave it whole
+        // another class, the same direction and another line leave it whole
         for other in [
             hard([7.0, 0.0], [4.0, 0.0], 1),
             hard([4.0, 0.0], [7.0, 0.0], 2),
             hard([7.0, 0.1], [4.0, 0.1], 2),
-            hard([7.0, 0.0], [4.0, 0.0], 2 + BARE_BIT),
         ] {
             assert_eq!(kept(&[other]), [long, other]);
         }
+        // a bare stretch that runs on under another class's side is hard there
+        let bare = |a, b| EdgePiece { soft: [0.2; 2], ..hard(a, b, 1 + BARE_BIT) };
+        assert_eq!(kept(&[bare([14.0, 0.0], [9.0, 0.0])]), [
+            long,
+            bare([14.0, 0.0], [10.0, 0.0]),
+            hard([10.0, 0.0], [9.0, 0.0], 1),
+        ]);
+    }
+
+    // A side's stretch under another surface goes, a side on the other's own edge stays, and so
+    // does all of a surface that lies over another class.
+    #[test]
+    fn a_side_under_another_surface_leaves_no_piece() {
+        let hard = |a, b, code| EdgePiece { a, b, radius: 0.0, soft: [0.0; 2], code };
+        let ring = [[2.0, -1.0], [6.0, -1.0], [6.0, 1.0], [2.0, 1.0]];
+        let cut = |piece: EdgePiece, class: u8, surface: u32| {
+            let mut pieces = vec![(piece, 1)];
+            let bounds = [2.0, -1.0, 6.0, 1.0];
+            let cover = Cover { surface, class, ring: &ring, arcs: &[], bounds };
+            cut_under(&mut pieces, &cover, &mut Vec::new());
+            pieces.into_iter().map(|(piece, _)| piece).collect::<Vec<_>>()
+        };
+        let across = hard([0.0, 0.0], [10.0, 0.0], 1);
+        let left = [hard([0.0, 0.0], [2.0, 0.0], 1), hard([6.0, 0.0], [10.0, 0.0], 1)];
+        assert_eq!(cut(across, 1, 2), left);
+        assert_eq!(cut(across, 2, 2), [across]);
+        assert_eq!(cut(hard([3.0, 0.0], [5.0, 0.0], 1), 1, 2), []);
+        let on_its_edge = hard([3.0, 1.0], [5.0, 1.0], 1);
+        assert_eq!(cut(on_its_edge, 1, 2), [on_its_edge]);
+        let soft = EdgePiece { soft: [0.0, 0.2], code: 1 + BARE_BIT, ..across };
+        assert_eq!(cut(soft, 1, 2)[1].soft, [0.12, 0.2]);
+        let codes: Vec<_> = cut(soft, 2, 2).iter().map(|p| (p.a[0], p.b[0], p.code)).collect();
+        assert_eq!(codes, [(0.0, 2.0, 9), (2.0, 6.0, 1), (6.0, 10.0, 9)]);
     }
 }

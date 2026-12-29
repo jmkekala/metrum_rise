@@ -687,13 +687,21 @@ fn hash_ground(
         // The word's pad mark and pad bit.
         [t[0], t[1], t[2], (t[3] as i32 & !8183) as f32]
     }));
-    for rows in [&payload.seams, &payload.extras, &payload.pad_rows] {
+    for rows in [&payload.seams, &payload.pad_rows] {
         words(&mut rows.iter().flatten().copied());
     }
     words(&mut payload.seam_heights.iter().flatten().copied());
     let faces = payload.walls.iter().chain(&payload.pad_walls);
     words(&mut faces.flat_map(|f| [f.a, f.b, f.bottom, f.top]).flatten());
-    (&payload.square_extras, payload.behind).hash(out);
+    // Of a square's list the seams (its first value counts `seams + 256 x pieces`).
+    for &(point, first) in &payload.square_extras {
+        let value = |k: usize| payload.extras[first as usize + k / 4][k % 4] as usize;
+        let seams = value(0) % 256;
+        if seams > 0 {
+            (point, (1..=seams).map(value).collect::<Vec<_>>()).hash(out);
+        }
+    }
+    payload.behind.hash(out);
 }
 
 // `TERRAIN-07-D` (`T7`): the slot rows of every tile a save's patches list, at every level and
@@ -758,6 +766,8 @@ fn graded_slot_rows_census() {
         let (mut seams_max, mut edges_max, mut failures) = (0usize, 0usize, Vec::new());
         // The extra candidate lists (T48 (a)): row texels, squares and longest list per tile.
         let (mut extras_max, mut squares_max, mut list_max) = (0usize, 0usize, 0usize);
+        // Their texels over all tiles, and the longest list of a paving's pieces.
+        let (mut extras_sum, mut pieces_max) = (0usize, 0usize);
         // Tiles flagged for the behind-the-road variant (T49 (c)).
         let mut behind = Vec::new();
         // Payload row bytes as packed (seams, edges, heights and the extra lists used), and the
@@ -800,9 +810,12 @@ fn graded_slot_rows_census() {
                     edges_max = edges_max.max(out[0].edges.len());
                     extras_max = extras_max.max(out[0].extras.len());
                     squares_max = squares_max.max(out[0].square_extras.len());
-                    let lists = out[0].square_extras.iter();
-                    let longest = lists.map(|&(_, first)| out[0].extras[first as usize][0] as usize);
-                    list_max = list_max.max(longest.max().unwrap_or(0));
+                    extras_sum += out[0].extras.len();
+                    for &(_, first) in &out[0].square_extras {
+                        let count = out[0].extras[first as usize][0] as usize;
+                        list_max = list_max.max(count % 256);
+                        pieces_max = pieces_max.max(count / 256);
+                    }
                     faces.insert(tile, out[0].walls.len());
                     if out[0].behind {
                         behind.push((tile.x, tile.z));
@@ -834,7 +847,9 @@ fn graded_slot_rows_census() {
                 "row_edges_mean": edges_sum as f64 / tiles.len().max(1) as f64,
                 "row_seams_max": seams_max, "row_edges_max": edges_max,
                 "extra_capacity": level.extra_capacity(), "row_extras_max": extras_max,
+                "row_extras_mean": extras_sum as f64 / tiles.len().max(1) as f64,
                 "extra_squares_max": squares_max, "extra_list_max": list_max,
+                "extra_pieces_max": pieces_max,
                 "behind_tiles": behind.len(), "first_behind": &behind[..behind.len().min(12)],
                 "row_bytes_mean": row_bytes / tiles.len().max(1), "bake_ms_mean": 1000.0 * bake_s / tiles.len().max(1) as f64,
                 "patches": patch_lists.len(),

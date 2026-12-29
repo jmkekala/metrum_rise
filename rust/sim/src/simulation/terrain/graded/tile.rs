@@ -17,6 +17,7 @@ use super::edge::{CROSSING_REACH_M, EDGE_STEP_M, Hidden, NEIGHBOURS, hidden_valu
 use super::extras::{ExtraScratch, Named, square_extras};
 use super::grade::{CAP_M, continues_ground, inside, may_lift};
 use super::paving_edges::NamingReach;
+use super::paving_lists::PieceScratch;
 use super::portal::PortalWindow;
 use super::prune::{
     BinGrid, BinLists, Lifted, ListChunk, bin_side, box_distance, finish_second_pass,
@@ -282,9 +283,10 @@ pub struct TilePayload {
     /// plus 8 where open ground lies beyond.
     pub edges: Vec<[[f32; 4]; 2]>,
     /// The exact mask's extra candidates per lattice square (T48 (a)): rows of [`Self::seams`]
-    /// that no corner of the square names and that may be nearest at one of its points. Lists
-    /// back to back as row texels, each from a texel of its own: `(count, row, row, row)`, then
-    /// four rows a texel, zero padded.
+    /// that no corner of the square names and that may be nearest at one of its points, then the
+    /// numbers in [`Self::edges`] of the pieces its corners do not name and that may be needed in
+    /// it. Lists back to back as row texels, each from a texel of its own: `(seams + 256 x pieces,
+    /// row, row, row)`, then four values a texel, zero padded.
     pub extras: Vec<[f32; 4]>,
     /// Per square with extra candidates, in lattice point order: the index of its lower corner
     /// in [`Self::texels`] and its list's first texel in [`Self::extras`].
@@ -437,6 +439,7 @@ pub(super) struct BakeScratch {
     portals: PortalWindow,
     mouth_rows: Vec<bool>,
     extras: ExtraScratch,
+    paving_lists: PieceScratch,
     // The covering triangles that may hold a neighbour the edge rule reads off the lattice
     // (`TERRAIN-79`).
     edge_triangles: Vec<BoxedTriangle>,
@@ -1134,6 +1137,7 @@ fn bake_tile(
         portals,
         mouth_rows,
         extras,
+        paving_lists,
         edge_triangles,
         decks,
         deck_bound,
@@ -1389,7 +1393,14 @@ fn bake_tile(
         walls: &wall_seams[..],
         mouth: &mouth_rows[..],
     };
-    square_extras(&named, (xs, zs), nearest, (&*bins, &*first), band, extras);
+    // Beside them the pieces of the paving's edges a square's corners do not name.
+    let edges = sites.edges();
+    crate::thread_pools::install(|| {
+        rayon::join(
+            || square_extras(&named, (xs, zs), nearest, (&*bins, &*first), band, extras),
+            || paving_lists.list(edges, (xs, zs), (classes, edges_near), level),
+        )
+    });
 
     // The seam row: the named road seams in key order, then the named bridge and tunnel mouth
     // rows; the squares' extra candidates are named rows too.
@@ -1424,8 +1435,8 @@ fn bake_tile(
     }
     extras.pack(row_of, &mut out.extras, &mut out.square_extras);
 
-    // The edge row: the named material edges in key order, and each texel's material word.
-    let edges = sites.edges();
+    // The edge row: the named and listed material edges in key order, and each texel's material
+    // word.
     row_of.clear();
     row_of.resize(edges.len(), NO_SEAM);
     for &(named, _) in edges_near.iter() {
@@ -1433,6 +1444,7 @@ fn bake_tile(
             row_of[named as usize] = 0;
         }
     }
+    paving_lists.mark_rows(row_of);
     out.edges.clear();
     for (index, row) in row_of.iter_mut().enumerate() {
         if *row != NO_SEAM {
@@ -1440,6 +1452,7 @@ fn bake_tile(
             out.edges.push(edges[index].row(origin));
         }
     }
+    paving_lists.pack(row_of, &mut out.extras, &mut out.square_extras);
     let words = classes.iter().zip(edges_near.iter()).zip(pads.iter().zip(road.iter()));
     for (texel, ((&class, &(named, _)), (&site, &covered))) in out.texels.iter_mut().zip(words) {
         let edge = if named == NO_SITE {

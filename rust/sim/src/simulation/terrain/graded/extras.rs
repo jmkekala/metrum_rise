@@ -365,7 +365,7 @@ fn box_distance(area: [f64; 4], seam: &Seam) -> f64 {
 }
 
 // Whether the segment `a`-`b` meets the closed rectangle (Liang-Barsky clipping).
-fn crosses(area: [f64; 4], a: [f64; 2], b: [f64; 2]) -> bool {
+pub(super) fn crosses(area: [f64; 4], a: [f64; 2], b: [f64; 2]) -> bool {
     let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
     for axis in 0..2 {
         let delta = b[axis] - a[axis];

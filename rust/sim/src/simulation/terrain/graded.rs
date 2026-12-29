@@ -23,6 +23,7 @@ mod extras;
 pub mod full_compare;
 mod grade;
 mod paving_edges;
+mod paving_lists;
 mod portal;
 mod prune;
 mod query;

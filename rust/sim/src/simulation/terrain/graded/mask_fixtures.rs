@@ -225,6 +225,20 @@ impl Slot {
         let layer = self.header()[0] as i32 + (i >> 8);
         self.atlas[layer as usize * ATLAS_WIDTH + (i & 255) as usize]
     }
+
+    // The shader's `cell_list_value`.
+    fn list_value(&self, at: i32, k: i32) -> i32 {
+        self.row(at + k / 4)[(k % 4) as usize] as i32
+    }
+
+    // The list the seam channel of a square's lower corner points at: its first row and how many
+    // seams and pieces it holds.
+    fn list(&self, channel: f32) -> (i32, [i32; 2]) {
+        let list = seam_list(channel);
+        let at = self.header()[3] as i32 + list - 1;
+        let counts = if list > 0 { self.list_value(at, 0) } else { 0 };
+        (at, [counts & 255, counts >> 8])
+    }
 }
 
 // The shader's `cell_seam_list` and `cell_seam_row`.
@@ -256,18 +270,13 @@ pub(crate) fn mask_sdf(frame: Frame, slot: &Slot, p: [f32; 2]) -> f32 {
                 best = hit;
             }
         }
-        // The square's extra candidates (T48 (a)), by the same order: (count, row, row, row),
-        // then four rows a texel, from the header's lists offset.
-        let list = seam_list(t[0][2]);
-        if list > 0 {
-            let at = slot.header()[3] as i32 + list - 1;
-            let count = slot.row(at)[0] as i32;
-            for k in 1..=count {
-                let index = slot.row(at + k / 4)[(k % 4) as usize] as i32;
-                let hit = segment_at(slot.row(index), p, index);
-                if nearer(&hit, &best) {
-                    best = hit;
-                }
+        // The square's extra candidates (T48 (a)), by the same order.
+        let (at, [seams, _]) = slot.list(t[0][2]);
+        for k in 1..=seams {
+            let index = slot.list_value(at, k);
+            let hit = segment_at(slot.row(index), p, index);
+            if nearer(&hit, &best) {
+                best = hit;
             }
         }
         if best.index < NO_HIT.index {
@@ -332,19 +341,21 @@ fn segment_crosses(seg: [f32; 4], p: [f32; 2], q: [f32; 2]) -> bool {
     (to[0] * a[1] - to[1] * a[0]) * (to[0] * b[1] - to[1] * b[0]) <= 0.0
 }
 
-// The shader's `CELL_TIE_M`, `cell_piece_nearer` and `cell_as_near`.
+// The shader's `CELL_SAME_M`, `CELL_TIE_M`, `CELL_JOINT_M`, `cell_piece_nearer` and `cell_as_near`.
+const SAME_M: f32 = 2e-5;
 const TIE_M: f32 = 1e-3;
+const JOINT_M: f32 = 1e-2;
 
 fn piece_nearer(a: &Hit, b: &Hit) -> bool {
-    if (a.distance - b.distance).abs() > TIE_M {
+    if (a.distance - b.distance).abs() > SAME_M {
         a.distance < b.distance
     } else {
         a.line_distance > b.line_distance
     }
 }
 
-fn as_near(hit: &Hit, best: &Hit) -> bool {
-    hit.distance <= best.distance + TIE_M && hit.line_distance >= best.line_distance - TIE_M
+fn as_near(hit: &Hit, best: &Hit, tie_m: f32) -> bool {
+    hit.distance <= best.distance + tie_m && hit.line_distance >= best.line_distance - TIE_M
 }
 
 // The shader's `cell_corner_m`, after its distance from `p`.
@@ -371,41 +382,60 @@ pub(crate) struct PavingMask {
 pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2]) -> PavingMask {
     let (ix, fx) = axis_stop(frame, p[0]);
     let (iz, fz) = axis_stop(frame, p[1]);
-    let words: [i32; 4] = std::array::from_fn(|c| {
-        slot.texel(ix + (c & 1) as i32, iz + (c >> 1) as i32)[3] as i32 & 8191
-    });
+    let t: [[f32; 4]; 4] =
+        std::array::from_fn(|c| slot.texel(ix + (c & 1) as i32, iz + (c >> 1) as i32));
+    let words = t.map(|texel| texel[3] as i32 & 8191);
+    let (list_at, [seams, listed]) = slot.list(t[0][2]);
     let classes = words.map(|word| word & 7);
     let nearest = usize::from(fx >= 0.5) + 2 * usize::from(fz >= 0.5);
     let class = classes[nearest];
     let same = classes == [class; 4];
     let mut mask =
         PavingMask { class, edge_m: if class > 0 { 1e30 } else { -1e30 }, soft_m: 0.0 };
-    if (words[0] | words[1] | words[2] | words[3]) < 16 || (same && class == 0) {
+    let settled = same && listed == 0;
+    if (words[0] | words[1] | words[2] | words[3]) < 16 || (settled && class == 0) {
         return mask;
     }
     let at = slot.header()[1] as i32;
     let mut pieces = [None; 4];
     mask.edge_m = 1e30;
     let (mut edge, mut bare, mut own) = (NO_HIT, NO_HIT, NO_HIT);
+    let (mut own_least, mut beyond_d) = (1e30_f32, 1e30_f32);
     let (mut own_side, mut bare_side) = ([0.0; 4], [0.0; 4]);
-    for c in 0..4 {
-        let index = words[c] / 16 - 1;
-        if index < 0 || words[..c].iter().any(|word| word / 16 - 1 == index) {
+    for n in 0..4 + listed as usize {
+        let index = match words.get(n) {
+            Some(word) => word / 16 - 1,
+            None => slot.list_value(list_at, seams + n as i32 - 3),
+        };
+        if n < 4 && (index < 0 || words[..n].iter().any(|word| word / 16 - 1 == index)) {
             continue;
         }
         let piece = [slot.row(at + 2 * index), slot.row(at + 2 * index + 1)];
         let hit = piece_at(piece, p, index);
-        pieces[c] = Some((piece, index, inside_edge(&hit)));
+        let holds = inside_edge(&hit);
+        if n < 4 {
+            pieces[n] = Some((piece, index, holds));
+        }
         if piece_nearer(&hit, &edge) {
             edge = hit;
         }
-        if hit.signed_distance < 0.0 && piece_nearer(&hit, &own) {
-            own = hit;
-            own_side = piece[1];
+        if holds {
+            own_least = own_least.min(hit.distance);
+            if own.distance > own_least + TIE_M
+                || (hit.distance <= own_least + TIE_M && hit.line_distance > own.line_distance)
+            {
+                own = hit;
+                own_side = piece[1];
+            }
         }
-        if piece[1][3] >= 8.0 && piece_nearer(&hit, &bare) {
-            bare = hit;
-            bare_side = piece[1];
+        if piece[1][3] >= 8.0 {
+            if piece_nearer(&hit, &bare) {
+                bare = hit;
+                bare_side = piece[1];
+            }
+            if !holds && hit.along > 0.0 && hit.along < 1.0 {
+                beyond_d = beyond_d.min(hit.distance);
+            }
         }
     }
     let named = |hit: &Hit| hit.index < NO_HIT.index;
@@ -416,12 +446,18 @@ pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2]) -> PavingMask 
             .filter(|&c| classes[c] > 0)
             .map(|c| corner_distance(frame, (ix, iz), c, p).0)
             .fold(1e30, f32::min);
-        if bare.signed_distance >= 0.0 && bare.distance <= paved_d + TIE_M && as_near(&bare, &edge) {
+        let goes_on = beyond_d > bare.distance + SAME_M && as_near(&own, &bare, TIE_M);
+        if !settled
+            && !inside_edge(&bare)
+            && !goes_on
+            && bare.distance <= paved_d.min(edge.distance) + TIE_M
+        {
             mask.class = 0;
             mask.edge_m = -bare.distance;
             return mask;
         }
     }
+    let mut unseen = false;
     if !same && named(&edge) {
         let (mut seen_d, mut side_d, mut side_class) = (1e30, 1e30, mask.class);
         for (c, &class) in classes.iter().enumerate() {
@@ -443,54 +479,16 @@ pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2]) -> PavingMask 
                 side_class = class;
             }
         }
-        if seen_d == 1e30 {
+        unseen = seen_d == 1e30;
+        if unseen {
             mask.class = side_class;
         }
     }
-    if mask.class == 0 && named(&own) && as_near(&own, &edge) {
+    if mask.class == 0 && named(&own) && (unseen || as_near(&own, &edge, JOINT_M)) {
         mask.class = own_side[3] as i32 & 7;
     }
     if mask.class == 0 {
         mask.edge_m = -mask.edge_m;
     }
     mask
-}
-
-// The rows of every piece `source` has within `bounds`, in the frame of a tile at `origin`: what
-// a tile would hold if its samples named every piece.
-pub(crate) fn every_piece(
-    source: &impl SiteSource,
-    bounds: [f64; 4],
-    origin: [f64; 2],
-) -> Vec<[[f32; 4]; 2]> {
-    let mut sites = SiteBuffer::default();
-    sites.gather(source, bounds);
-    sites.edges().iter().map(|piece| piece.row(origin)).collect()
-}
-
-// Whether the square of `p` holds what the exact edge at `p` needs without a list: a corner on
-// paving, and every one of `pieces` as near to `p` as the nearest, within `tie_m`, named by a
-// corner (a joint's two sides lie on each other: either may be the nearest, only one tells which
-// paving it is).
-pub(crate) fn corners_name_nearest(
-    frame: Frame,
-    slot: &Slot,
-    pieces: &[[[f32; 4]; 2]],
-    p: [f32; 2],
-    tie_m: f32,
-) -> bool {
-    let ((ix, _), (iz, _)) = (axis_stop(frame, p[0]), axis_stop(frame, p[1]));
-    let words: [i32; 4] =
-        std::array::from_fn(|c| slot.texel(ix + (c & 1) as i32, iz + (c >> 1) as i32)[3] as i32 & 8191);
-    let at = slot.header()[1] as i32;
-    let named = |piece: &[[f32; 4]; 2]| {
-        words.iter().any(|word| {
-            let row = at + 2 * (word / 16 - 1);
-            *word >= 16 && [slot.row(row), slot.row(row + 1)] == *piece
-        })
-    };
-    let distance = |piece: &[[f32; 4]; 2]| piece_at(*piece, p, 0).distance;
-    let nearest = pieces.iter().map(distance).fold(f32::INFINITY, f32::min);
-    words.iter().any(|word| word & 7 > 0)
-        && pieces.iter().filter(|piece| distance(piece) <= nearest + tie_m).all(named)
 }
