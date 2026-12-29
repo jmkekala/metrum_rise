@@ -1219,8 +1219,11 @@ vertices = [...]
   and turn by 20° to 150°. At a wall, a road or other paving it stays sharp, and so it does where a
   run keeps its raised kerb and within 0.8 m of where the entrance walk leaves the paving.
   - An outward corner takes a radius of 0.6 m, an inward one 1 m. An inward corner two surfaces make
-    (a drive against a car park) is filled by a small ring of its own, with the earlier surface's
-    material. An outward corner two surfaces share stays sharp.
+    (a drive against a car park) is filled with the earlier surface's material. Where the corner is
+    one of that surface's polygon, or of the other's when the two have one material and edge kind,
+    that surface's own ring draws the fill: an arc, and a leg to the corner unless the next side runs
+    on in its line. Else it is a small ring of its own, three sides. An outward corner two surfaces
+    share stays sharp.
   - Two corners share a run by need: a corner's tangent point may lie anywhere on a run that ends
     square, at a wall for one; on a run with another arc at its far end it leaves that arc what it
     needs, but takes half of the run when it wants it. So a walk 1.2 m wide ends in a half circle and

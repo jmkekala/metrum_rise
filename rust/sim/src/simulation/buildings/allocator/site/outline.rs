@@ -9,7 +9,8 @@
 //! **Which corners.** Where two bare runs of the paving's sides (the kerb planner's rules 1 to 3,
 //! [`bare_runs`]) end at one point on lines that turn by 20 to 150 degrees. A corner of one
 //! polygon is replaced by its arc; an inward corner two surfaces make (a drive against a car
-//! park) is filled by a ring of its own, the earlier surface's. A corner at a wall, a road or
+//! park) is filled with the earlier surface's paving, by the ring that has the corner itself where
+//! one of the two does, and else by a ring of its own. A corner at a wall, a road or
 //! other paving has no such pair and stays sharp. So does one within 0.8 m of where the entrance
 //! walk leaves the paving, and one where a run keeps its raised kerb.
 //!
@@ -294,6 +295,9 @@ struct Corner {
     // the surface and the corner of its polygon that both runs reach; none for a corner two
     // surfaces make
     vertex: Option<(usize, usize)>,
+    // of a corner two surfaces make at a corner of the polygon whose ring can draw its fill: which
+    // of its runs is that surface's, and the surface and corner
+    drawn_at: Option<(usize, (usize, usize))>,
     outward: bool,
     // radians
     turn: f64,
@@ -313,7 +317,9 @@ struct Plan {
 /// The drawn rings of `site`'s paving, whose kinds are those the game lays
 /// ([`super::edging::laid_edge`]): every surface's in authored order, then the fills of the
 /// corners two surfaces make. None when no side meets bare ground: the authored polygons are then
-/// the outline and every edge is hard. The rings are the same for either winding of a surface
+/// the outline and every edge is hard. A fill at a corner of its surface's own polygon, or of the
+/// other's of the same material and edge kind, is part of that ring: an arc and, unless its next
+/// side runs on in that line, a leg. What the rings draw is the same for either winding of a surface
 /// and, but for the surface a fill takes, for any order of the surfaces. The module's bound.
 pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Vec<OutlineRing>> {
     let wound = wound(site.surfaces);
@@ -333,6 +339,19 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
     for corner in &corners[..fills] {
         runs[corner.runs[0]].to -= corner.cut(0);
         runs[corner.runs[1]].from += corner.cut(1);
+    }
+    // A fill whose arc takes the whole of its surface's side ends at that side's other corner, where
+    // the next side starts square to it. The surface's own ring keeps that corner, and the fill is a
+    // ring of its own.
+    for corner in &mut corners[..fills] {
+        let whole = corner.drawn_at.is_some_and(|(own, (surface, vertex))| {
+            let polygon = &site.surfaces[surface].vertices_world;
+            let beside = (vertex + [polygon.len() - 1, 1][own]) % polygon.len();
+            to_f64(polygon[vertex]).distance(to_f64(polygon[beside])) - corner.cut(own) < MEET_M
+        });
+        if whole {
+            corner.drawn_at = None;
+        }
     }
     let mut fringe = Fringe { hard: &hard, near: Vec::new(), breaks: Vec::new() };
     let full = |surface: usize| match site.surfaces[surface].material {
@@ -356,6 +375,11 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
             let key = Some((jog, (surface, vertex)));
             corners[..fills].iter().find(|c| c.leans == key)
         };
+        // The fill two surfaces make at this one's corner `vertex` and beside its run `own`.
+        let filled = |own: usize, vertex: usize| {
+            let key = Some((own, (surface, vertex)));
+            corners[..fills].iter().find(|c| c.leans.is_none() && c.drawn_at == key)
+        };
         let mut ring = OutlineRing::new(surface);
         for i in 0..n {
             let next = (i + 1) % n;
@@ -364,13 +388,21 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
             // Such a fill is part of this ring: from the arc on, then along the other paving to
             // its corner, a point of this side.
             let leans = [ends[0].and_then(|_| leaning(0, i)), ends[1].and_then(|_| leaning(1, next))];
-            let taken = |k: usize, end: DVec2| match (leans[k], ends[k]) {
-                (Some(fill), _) => end.distance(fill.at),
-                (None, Some(corner)) => corner.cut(1 - k),
-                (None, None) => 0.0,
+            let own_fills = [filled(1, i), filled(0, next)];
+            // Where the fill's leg at either end runs on straight into this side, the two are one.
+            let along = (q - p).normalize_or_zero();
+            let longer = [filled(0, i), filled(1, next)].map(|fill| fill.filter(|c| c.leg_runs_on(along)));
+            let taken = |k: usize, end: DVec2| match (leans[k], ends[k].or(own_fills[k]), longer[k]) {
+                (Some(fill), ..) => end.distance(fill.at),
+                (None, Some(corner), _) => corner.cut(1 - k),
+                (None, None, Some(fill)) => -fill.cut(1 - k),
+                (None, None, None) => 0.0,
             };
             let (first, last) = (taken(0, p), p.distance(q) - taken(1, q));
-            if let Some(corner) = ends[0] {
+            if own_fills[0].is_some_and(|fill| !fill.leg_runs_on(side_along(polygon, (i + n - 1) % n))) {
+                ring.push_side(polygon[i], 0.0, &[]);
+            }
+            if let Some(corner) = ends[0].or(own_fills[0]) {
                 corner.push_arc(&mut ring, &fringe, full(surface));
             }
             if let Some(fill) = leans[0] {
@@ -378,7 +410,8 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
                 ring.push_side(fill.end(1), 0.0, &[]);
             }
             // Arcs that take the whole side leave nothing straight of it.
-            let straight = ends.iter().all(Option::is_none) || (last - first).abs() > MEET_M;
+            let whole = (0..2).all(|k| ends[k].or(own_fills[k]).is_none());
+            let straight = whole || (last - first).abs() > MEET_M;
             widths.clear();
             while let Some(run) = runs.get(next_run).filter(|r| (r.surface, r.side) == (surface, i))
             {
@@ -393,7 +426,7 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
                     run[0] -= first;
                     run[1] -= first;
                 }
-                let start = match (leans[0], ends[0]) {
+                let start = match (leans[0], ends[0].or(own_fills[0]).or(longer[0])) {
                     (Some(fill), _) => to_f32(fill.at),
                     (None, Some(corner)) => corner.end(1),
                     (None, None) => polygon[i],
@@ -404,10 +437,16 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
                 ring.push_side(to_f32(fill.at), 0.0, &[]);
                 fill.push_arc(&mut ring, &fringe, full(surface));
             }
+            if let Some(fill) = own_fills[1] {
+                fill.push_arc(&mut ring, &fringe, full(surface));
+                if !fill.leg_runs_on(side_along(polygon, next)) {
+                    ring.push_side(fill.end(1), 0.0, &[]);
+                }
+            }
         }
         rings.push(ring);
     }
-    for corner in corners[..fills].iter().filter(|c| c.leans.is_none()) {
+    for corner in corners[..fills].iter().filter(|c| c.leans.is_none() && c.drawn_at.is_none()) {
         let surface = corner.runs.map(|run| runs[run].surface);
         let surface = surface[0].min(surface[1]);
         let mut ring = OutlineRing::new(surface);
@@ -430,6 +469,11 @@ fn wound(surfaces: &[BuildingSiteSurfaceClient]) -> Option<Vec<BuildingSiteSurfa
         }
         turned
     })
+}
+
+// The unit direction of side `i` of `polygon`.
+fn side_along(polygon: &[Vector2], i: usize) -> DVec2 {
+    (to_f64(polygon[(i + 1) % polygon.len()]) - to_f64(polygon[i])).normalize_or_zero()
 }
 
 // Twice the signed area of `polygon`, positive counter-clockwise, summed from its first corner:
@@ -523,7 +567,7 @@ fn plan(site: &EdgeSite<'_>, standing: Standing<'_>) -> Plan {
             reach: [WALL_HARD_M, f64::from(WALL_SOFT_M)],
         }));
     }
-    let mut corners = pair_ends(&mut runs, &ends);
+    let mut corners = pair_ends(site, &mut runs, &ends);
     for corner in &mut corners {
         corner.bend = wanted_tangent(corner, &runs, &doors, site, standing)
             .map(|tangent| corner.plain_bend(tangent));
@@ -542,7 +586,7 @@ fn partner(ends: &[RunEnd], i: usize) -> Option<usize> {
 
 // The corners where exactly two bare runs end, without their radius yet; the runs of a corner two
 // surfaces make then end where their lines cross. Quadratic in the ends.
-fn pair_ends(runs: &mut [Run], ends: &[RunEnd]) -> Vec<Corner> {
+fn pair_ends(site: &EdgeSite<'_>, runs: &mut [Run], ends: &[RunEnd]) -> Vec<Corner> {
     let mut corners = Vec::new();
     for i in (0..ends.len()).filter(|&i| ends[i].arrives) {
         // The outline arrives along one of the two and leaves along the other, or the two runs
@@ -567,12 +611,22 @@ fn pair_ends(runs: &mut [Run], ends: &[RunEnd]) -> Vec<Corner> {
             runs[a.run].to = (at - runs[a.run].start).dot(before);
             runs[b.run].from = (at - runs[b.run].start).dot(after);
         }
+        // The fill is the earlier surface's paving, or the other's where the two look the same. Not
+        // where the lines cross off the polygon's corner: the fill's leg ends in it.
+        let look = |k: usize| (site.surfaces[surfaces[k]].material, site.kinds.get(surfaces[k]));
+        let first = usize::from(surfaces[1] < surfaces[0]);
+        let drawn_at = [first, 1 - first]
+            .into_iter()
+            .filter(|&k| vertex.is_none() && (k == first || look(0) == look(1)))
+            .filter(|&k| at.distance([a, b][k].point) < MEET_M)
+            .find_map(|k| Some((k, (surfaces[k], [a, b][k].vertex?))));
         corners.push(Corner {
             at,
             before,
             after,
             runs: [a.run, b.run],
             vertex: vertex.map(|v| (surfaces[0], v)),
+            drawn_at,
             outward: turn > 0.0,
             turn: turn.abs(),
             bend: Err(Sharp::Turn),
@@ -891,6 +945,16 @@ impl Corner {
             radius: tangent / (self.turn * 0.5).tan(),
             sweep: self.turn,
         }
+    }
+
+    // Whether the leg of a fill drawn by the ring of one of its surfaces ([`Self::drawn_at`]), which
+    // lies on the other's side, runs on in the line of that ring's next side `along`, or the one
+    // before it: it leaves the line by under a millimetre. O(1).
+    fn leg_runs_on(&self, along: DVec2) -> bool {
+        let Some((own, _)) = self.drawn_at else { return false };
+        // From the arc to the corner, or from the corner to the arc.
+        let leg = [-self.after, -self.before][own] * self.cut(1 - own);
+        leg.dot(along) > 0.0 && leg.perp_dot(along).abs() < MEET_M
     }
 
     // The tangent of the smallest arc drawn.

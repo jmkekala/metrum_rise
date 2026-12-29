@@ -434,20 +434,24 @@ fn drive_and_car_park() -> Case {
     }
 }
 
-// The rings as a set: each from its smallest point on, sorted, its stretches to 0.1 mm.
-fn as_set(rings: &[OutlineRing]) -> Vec<Vec<String>> {
-    let mut set: Vec<Vec<String>> = (rings.iter())
-        .map(|ring| {
-            let mut sides: Vec<String> = (0..ring.points.len())
-                .map(|i| format!("{:?} {} {:.4?}", ring.points[i], ring.radii[i], ring.runs(i)))
-                .collect();
-            let first = (0..sides.len()).min_by_key(|&i| &sides[i]).expect("a side");
-            sides.rotate_left(first);
-            sides
-        })
-        .collect();
-    set.sort();
-    set
+// What the rings draw, whichever of them draws a fill: every bare arc and stretch, its ends to a
+// millimetre and the fringe's widths there, and the paving's area.
+fn as_drawn(rings: &[OutlineRing]) -> (Vec<String>, String) {
+    let mm = |p: DVec2| (p * 1000.0).round() / 1000.0 + 0.0;
+    let mut sides = Vec::new();
+    for ring in rings {
+        for i in 0..ring.points.len() {
+            let ends = [i, (i + 1) % ring.points.len()].map(|k| to_f64(ring.points[k]));
+            let at = |s: f64| mm(ends[0].lerp(ends[1], s / ring.side_length(i)));
+            let run = |&[from, to, a, b]: &[f64; 4]| {
+                format!("{} to {}, radius {:.3}, {a:.3} {b:.3}", at(from), at(to), ring.radii[i])
+            };
+            sides.extend(ring.runs(i).iter().map(run));
+        }
+    }
+    sides.sort();
+    let paved: f64 = rings.iter().map(|ring| area(&drawn(ring, 64))).sum();
+    (sides, format!("{paved:.3}"))
 }
 
 #[test]
@@ -581,7 +585,7 @@ fn a_jog_beside_another_paving_is_drawn_by_the_ring_that_owns_it() {
         ..Case::new(vec![rect(0.0, 0.0, 20.0, 10.0), rect(0.6, -6.0, 3.6, 0.0)])
     };
     assert_eq!(park().radii(&[v(0.0, 0.0), v(0.6, 0.0), v(3.6, 0.0)]), [Some(0.6), Some(1.0), Some(1.0)]);
-    assert_eq!(park().rings().len(), 3);
+    assert_eq!(park().rings().len(), 2, "the drive draws the fill at its other corner");
     for case in [stub, park] as [fn() -> Case; 2] {
         same_in_any_order(case);
     }
@@ -726,7 +730,10 @@ fn paving_that_only_touches_a_fill_does_not_bound_it() {
 
 #[test]
 fn a_drive_against_a_car_park_gets_two_fill_rings() {
-    let rings = drive_and_car_park().rings();
+    // The drive, of another edge kind, cannot draw the car park's paving.
+    let mut case = drive_and_car_park();
+    case.kinds[1] = SiteSurfaceEdge::Flush;
+    let rings = case.rings();
     assert_eq!(rings.iter().map(|r| r.surface).collect::<Vec<_>>(), [0, 1, 0, 0]);
     // The drive's own corners lie at the car park and at the road.
     assert_eq!(rings[1].radii, [0.0; 4]);
@@ -741,6 +748,43 @@ fn a_drive_against_a_car_park_gets_two_fill_rings() {
     let [run] = rings[1].runs(side) else { panic!("{rings:?}") };
     assert!(run[0].abs() < 0.06 && (run[1] - 5.0).abs() < 1.0e-6, "{run:?}");
     assert!(rings[1].runs((side + 1) % 4).is_empty());
+}
+
+#[test]
+fn a_fill_at_a_surfaces_own_corner_is_part_of_its_ring() {
+    // Both fills stand at the drive's corners, one side ends there and one starts. It draws them
+    // as the earlier of the two, whatever it looks like, and as the later of two that look alike.
+    for (first, kind) in [(true, SiteSurfaceEdge::Flush), (true, SiteSurfaceEdge::None), (false, SiteSurfaceEdge::None)] {
+        let mut case = drive_and_car_park();
+        case.kinds[1] = kind;
+        if first {
+            case.paving.reverse();
+            case.kinds.reverse();
+        }
+        the_drive_draws_both_fills(case, usize::from(!first));
+    }
+}
+
+fn the_drive_draws_both_fills(case: Case, drive: usize) {
+    let rings = case.rings();
+    assert_eq!(rings.iter().map(|r| r.surface).collect::<Vec<_>>(), [0, 1]);
+    let mut radii = rings[drive].radii.clone();
+    let first = (0..radii.len()).position(|i| radii[i] != 0.0).expect("an arc");
+    radii.rotate_left(first);
+    // The drive's end and the legs on either side of it are one side.
+    assert_eq!(radii, [-1.0, 0.0, -1.0, 0.0, 0.0, 0.0], "one side a fill");
+    let bare = |ring: &OutlineRing| (0..ring.points.len()).filter(|&i| !ring.runs(i).is_empty()).count();
+    assert_eq!(bare(&rings[drive]), 4, "the legs lie on paving: {rings:?}");
+    for turn in 0..TURNS {
+        let at = |p: &Vector2| PackSite::at(turn, *p);
+        let placed = Case {
+            paving: case.paving.iter().map(|p| p.iter().map(at).collect()).collect(),
+            kinds: case.kinds.clone(),
+            road: case.road.map(|road| road.map(|p| at(&p))),
+            ..Case::new(Vec::new())
+        };
+        assert_eq!(placed.rings().len(), 2, "heading {turn}");
+    }
 }
 
 #[test]
@@ -818,7 +862,7 @@ fn winding_and_surface_order_do_not_change_the_rings() {
 
 // Whether the rings are the same for either winding and any order of a case's two surfaces.
 fn same_in_any_order(case: impl Fn() -> Case) {
-    let expected = as_set(&case().rings());
+    let expected = as_drawn(&case().rings());
     for order in [false, true] {
         for reversed in 0..4 {
             let mut turned = case();
@@ -830,7 +874,7 @@ fn same_in_any_order(case: impl Fn() -> Case) {
             if order {
                 turned.paving.reverse();
             }
-            assert_eq!(as_set(&turned.rings()), expected, "{order} {reversed}");
+            assert_eq!(as_drawn(&turned.rings()), expected, "{order} {reversed}");
         }
     }
 }
