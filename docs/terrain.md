@@ -5135,7 +5135,8 @@ seams 242, 244 and 212, edges 102, 108 and 119 at `GL0`-`GL2`; the 100k city's `
 proposed 64 edges failed 1,079 of the save's 1,580 tiles.
 
 **Extra candidates** (T48 (a), `TERRAIN-07-G` round 4). After the seam heights, the squares'
-extra candidate lists of [the exact seam mask](#the-exact-seam-mask). The seams they list are
+extra candidate lists of [the exact seam mask](#the-exact-seam-mask), each with the square's
+[pieces of paving edges](#the-exact-seam-mask) behind its seams (`RENDER-108`). The seams they list are
 rows too, which raised `GL3`'s seam rows past its lattice bound. Round 4 census
 (`graded_slot_rows_census`, every listed tile at every level of the Kuopio reference save, the
 14,000-resident populated save and the 100k city): list texels at most 2,343 (`GL0`, Kuopio), 1,546
@@ -5783,35 +5784,79 @@ texels each: `[ax, az, bx, bz]` in the tile's frame, then `[bend, soft_a, soft_b
 the tangent of a quarter of the arc's angle, 0 for a straight piece, positive with the centre on
 the paving's side; `soft_a` and `soft_b` are the grass fringe's widths at the two ends; `code` is
 the paving's class, plus 8 where open ground lies beyond (a bare piece). A stretch where two
-surfaces of one site and one class lie against each other has no piece: it draws nothing, and it
-would hide the arc of a corner they make together. A sample names its nearest
-piece within one and a half lattice steps, and at `GL0` a sample on paving its nearest soft piece
-up to 1.75 m in, so the worn band has its distance.
+surfaces of one site and one class lie against each other has no piece, and neither has one that
+lies under the other: it draws nothing, and it would hide the arc of a corner they make together or
+turn the ground beside it to open. Where the two are of two classes the stretch stays and is not
+bare. A sample names its nearest piece within one and a half lattice steps, and a sample on paving
+its nearest soft piece up to 1.75 m in, so the worn band has its distance at every level.
 
-- Four samples on open ground: open ground. No sample names a piece: the nearest sample's class.
-- Else the nearest named piece, by its exact curve. Where it is a bare one and the fragment lies
-  beyond it, the ground is open, unless a sample on paving is nearer than the piece: an edge must
-  lie between the two, so the fragment is only past the end of a piece whose neighbour no sample
-  names. Two pieces within 1 mm of each other are as near (a shared
-  corner, a joint's two sides) and the one whose line is farther counts.
+**The squares' lists** (`paving_lists.rs`). A square also lists the pieces some point of it needs
+and no corner names, behind its seams' extra candidates in one list, whose first value counts
+`seams + 4096 x pieces` (a square of `GL3` lists over 255 seams). A point needs the piece nearest to it, and on paving within 1 m of a soft
+edge the nearest bare one. The distance to any piece changes by at most the distance moved, so a
+piece farther from a square's centre than the nearest one by more than the square's diagonal is
+nearest nowhere in it; that bound, taken over the square and over its quarters, holds for arcs and
+segments alike and misses nothing. A square whose four samples agree has a list only where the
+outline passes through it or a worn band reaches a piece no corner names, so the list is also what
+tells the shader to look. `GL3` has none: there a piece is stored only where a sample names it.
+
+- No sample names a piece: the nearest sample's class. Four samples of one class and no listed
+  piece: that class; on paving the named pieces then only give the distance to the edge.
+- Else the nearest of the named and listed pieces, by its exact curve. Where a bare one is as near
+  as any (1 mm) and the fragment lies beyond it, the ground is open, whatever the line of a hard
+  piece that ends at the same corner. Two exceptions. A sample on paving is nearer than the piece:
+  an edge must lie between the two, so the fragment is only past the end of a piece whose neighbour
+  no sample names. Or the piece ends there and another as near holds the fragment: two surfaces
+  meet, and the other's paving goes on. Of two pieces of one distance (a shared corner, 0.02 mm)
+  the one whose line is farther counts.
 - Which paving it is, and what lies beside a wall, a road or other paving, the samples say: the
   nearest one the fragment sees, with no named piece between the two; where a piece hides every
   sample, the nearest on the fragment's side of the nearest piece. Open ground at that sample but
-  paving on the fragment's side of the nearest piece: the piece's own class.
+  paving on the fragment's side of the nearest piece (or of one within 1 cm, a joint's other side),
+  or no sample to go by: the class of the piece that holds the fragment.
 
 `cell_mask` answers the distance to the nearest bare piece (`edge_m`, metres into the paving,
 negative outside) and the fringe's width there (`soft_m`). `yard_edge.gdshaderinc` holds what is
 drawn with them: the grass fringe over the paving's edge and the worn band inside it, both fading
-with the pixel's size on the ground and gone by 230 m. Cost: at most four pieces, eight row reads,
-and 16 side tests where the samples differ. The rule stands in three places that change together:
-`paving_edges.rs` (`f64`), the shader, and its `f32` port `mask_fixtures.rs`.
+with the pixel's size on the ground and gone by 230 m. Cost: ground far from any piece, and lawn
+beside a yard the outline does not cross, four fetches and one or two tests; else the header, two
+row reads a named or listed piece, one a four listed numbers, and 16 side tests where the samples
+differ. The rule stands in three places that change together: `paving_edges.rs` (`f64`), the shader,
+and its `f32` port `mask_fixtures.rs`.
 
-What stays wrong is a square whose corners do not name the piece it needs, or whose four corners
-lie on open ground with the outline between them: 0.005 % of the points within 1.05 m of a bare
-edge at `GL0`, 0.05 % at `GL1` and 0.24 % at `GL2` over the bundled packs at eight headings
-(`the_drawn_paving_is_the_outline_where_a_corner_names_it`, which holds every other point to the
-outline within 1 mm). Lists for the pieces, as the road seams have, take those; a joint of two
-classes needs both of its sides in the list.
+**As built, the lists** (`RENDER-108` round RYS-S2, 2026-12-29, branch `soft-yards`, for review).
+*Why points were wrong though a corner named the nearest piece:* a hard and a bare piece end at one
+corner and the hard one's line is farther, so ground outside was not judged open (most of them); two
+surfaces meet and a bare side ends on the other's line, whose paving goes on; a side lies under
+another surface that overlaps it, or a bare stretch runs a few centimetres along the next surface;
+1 mm was too coarse for two pieces of one corner; pieces hide all four samples; a grass strip one
+lattice step wide has its sides on the lattice's lines, so all samples count as paved. The outline
+and the texel's word stay as they were: the rule above and the pieces' cuts (`cut_under`,
+`push_without_joints`) answer them.
+
+*Points on the wrong side* (`the_drawn_paving_is_the_outline`, eight headings, every point within
+1.05 m of a bare edge or a joint on a 0.05 m raster): bundled packs 6,537,981 points a level, none
+wrong at `GL0`, `GL1` and `GL2` (349, 3,070 and 15,666 as recorded the round before, whose test left
+the points out that no corner served), nor any of 975,673,736 a level over a larger set of packs
+(`the_drawn_paving_on_given_packs`). Within a metre of a soft edge the distance is the outline's
+within 1 mm at every one of them. Beside hard bare edges alone nothing
+grows and nothing is worn, no piece is named past one and a half steps, and the distance there is
+not given (1.7, 0.08 and 0.03 % of the points).
+
+*Census* (`graded_slot_rows_census`; control = the commit before the round; `GL0` / `GL1` / `GL2`):
+30,000 city, 8,220 tiles a level: pieces at most 170 / 175 / 183 of 510 (162 / 141 / 124), list
+texels at most 1,578 / 1,162 / 1,183 (1,260 / 906 / 988; capacities 4,800 / 3,200 / 2,600 stay),
+row bytes a tile 7,088 / 6,216 / 6,319 (5,659 / 5,091 / 5,238), at most 11 / 16 / 19 pieces in one
+list. The tile's joints and hidden sides are no pieces, so `GL3` holds fewer. Heights, pads and
+seams of every tile are bitwise the control's on the city, Kuopio and the dense paving fixture; the
+Kuopio tiles, none with paving, are bitwise the control's whole.
+
+*Bake mean* (30,000 city, control, new, new, control in one slot, test build), the runs in order
+and their means: `GL0` 2.540, 2.710, 2.795, 2.356 ms (+12.4 %, over the 10 % asked for), `GL1` +5.5 %,
+`GL2` +3.7 %, `GL3` -1.3 to +2.2 %. The pieces' lists are made beside the seams' on a second worker.
+
+*The count word.* `seams + 256 x pieces`, as designed, was too small: a `GL3` square of Kuopio lists
+971 seams.
 
 ### Skirts
 
