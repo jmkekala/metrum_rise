@@ -31,6 +31,7 @@ const WorldMaterials := preload("res://scripts/renderers/world_materials.gd")
 const StreetLights := preload("res://scripts/renderers/street_lights.gd")
 const RoadSigns := preload("res://scripts/renderers/road_signs.gd")
 const HelicopterModel := preload("res://scripts/tools/helicopter_model.gd")
+const CarWash := preload("res://scripts/tools/car_wash.gd")
 const TyreMarks := preload("res://scripts/tools/tyre_marks.gd")
 const RainFall := preload("res://scripts/renderers/rain_fall.gd")
 const RotorDust := preload("res://scripts/tools/rotor_dust.gd")
@@ -122,6 +123,12 @@ static func groups() -> Array[Dictionary]:
 		var pairs := StreetLights.pipeline_prewarm_surfaces()
 		pairs.append_array(RoadSigns.pipeline_prewarm_surfaces())
 		return pairs))
+	# The first houses of a new city: their building sites, then the houses. The mirror draws these too,
+	# but at the end of the list.
+	out.append(_group("buildings", func() -> Array:
+		var pairs := BuildingLods.pipeline_prewarm_sites()
+		pairs.append_array(BuildingLods.pipeline_prewarm_surfaces())
+		return pairs))
 	# What the water mirror draws, at its MSAA too (and, with the setting restored, at the game's):
 	# the terrain proxies, the tree impostors, the building tiers and the site batches. Last.
 	var mirror := func() -> Array:
@@ -136,6 +143,8 @@ static func groups() -> Array[Dictionary]:
 	out.append(_group("driven", func() -> Array:
 		var pairs := HelicopterModel.pipeline_prewarm_surfaces()
 		pairs.append_array(TyreMarks.pipeline_prewarm_surfaces())
+		pairs.append_array(CarWash.pipeline_prewarm_surfaces())
+		pairs.append_array(VehicleResources.pipeline_prewarm_driven())
 		pairs.append_array(RotorDust.pipeline_prewarm_surfaces())
 		pairs.append_array(RainFall.pipeline_prewarm_surfaces())
 		pairs.append_array(StreetSpray.pipeline_prewarm_surfaces())

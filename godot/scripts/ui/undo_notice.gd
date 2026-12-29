@@ -3,33 +3,38 @@
 ## The word when Ctrl+Z or Ctrl+Shift+Z is refused (round X1, `docs/parcels.md` 19.27): the input
 ## manager calls `watch` after queuing an undo or a redo; until the simulation thread answers, the
 ## notice reads the answer once a frame (`take_undo_answer`, which never takes the core), then stops.
-## A refusal's line, worded in Rust, shows for `HOLD_S` on the HUD's warning plate (the gridlock
-## notice's, one row under the stranded-walker notice); a done undo, or nothing to undo, shows
-## nothing. A view only: Rust decides whether and why.
+## A refusal's line, worded in Rust, shows for `HOLD_S` in small letters by the pointer, or low on the
+## screen while the mouse steers a view; a done undo, or nothing to undo, shows nothing. Other answers
+## to what the player just did use it too (`show_line`). A view only: Rust decides whether and why.
 ##
 ## Rust methods called: take_undo_answer()
 extends CanvasLayer
 
-const GridlockNotice = preload("res://scripts/ui/gridlock_notice.gd")
+const UIStyle = preload("res://scripts/ui/ui_style.gd")
 ## Seconds a refusal stays on the screen.
 const HOLD_S := 4.0
-## The HUD row: under the gridlock (0) and stranded-walker (1) notices.
-const ROW := 2
+const FROM_POINTER := Vector2(18.0, 20.0)
+const FROM_EDGE := 90.0
 
 var simulation_node: Node
 ## Refusals shown since the start, and the last one's line: for tests.
 var shown_count := 0
 var last_text := ""
 
-var _notice: Control
+var _notice := PanelContainer.new()
+var _label := Label.new()
 var _hold := Timer.new()
 
 func _ready() -> void:
-	_notice = GridlockNotice.new()
-	_notice.row = ROW
+	_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_notice.add_theme_stylebox_override("panel", _ground())
+	_notice.hide()
+	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label.add_theme_color_override("font_color", UIStyle.TEXT_PRIMARY)
+	_notice.add_child(_label)
 	add_child(_notice)
 	_hold.one_shot = true
-	_hold.timeout.connect(func(): _notice.show_text(""))
+	_hold.timeout.connect(_notice.hide)
 	add_child(_hold)
 	set_process(false)
 
@@ -49,9 +54,26 @@ func _process(_delta: float) -> void:
 func show_line(line: String) -> void:
 	last_text = line
 	shown_count += 1
-	_notice.show_text(line)
+	_label.text = line
+	_notice.show()
+	_place()
 	_hold.start(HOLD_S)
 
 ## The line shown now, empty when none.
 func text() -> String:
-	return _notice.text()
+	return _label.text if _notice.visible else ""
+
+# Beside the pointer, inside the screen; low in the middle while the mouse has none.
+func _place() -> void:
+	UIStyle.set_font_size(_label, 15)
+	_notice.reset_size()
+	var screen := get_viewport().get_visible_rect().size
+	var at := get_viewport().get_mouse_position() + FROM_POINTER * UIStyle.ui_scale()
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		at = Vector2((screen.x - _notice.size.x) * 0.5, screen.y - FROM_EDGE * UIStyle.ui_scale() - _notice.size.y)
+	_notice.position = at.clamp(Vector2.ZERO, (screen - _notice.size).max(Vector2.ZERO)).round()
+
+func _ground() -> StyleBoxFlat:
+	var ground := UIStyle.panel_style(Color(0.10, 0.11, 0.13, 0.92), 6, Color.TRANSPARENT, 0)
+	ground.set_content_margin_all(UIStyle.scaled_px(8.0))
+	return ground

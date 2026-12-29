@@ -1,0 +1,985 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! `TERRAIN-07-C` acceptance: pads at their support height bitwise, material classes against the
+//! legacy paving partition, exact pruning with sites and walls, site change selection, and the
+//! conflict walls closing the step at the lower road.
+
+use super::graded_sites::polygon_holds;
+use super::fixtures::{assert_exact_pruning, bake_with};
+use super::tile::{Evaluation, lattice};
+use super::*;
+use crate::assets::SiteSurfaceMaterial;
+use crate::simulation::buildings::allocator::{
+    BuildingSiteSurfaceClient, SiteRamp, TestSiteClient, resolve_ramps,
+    site_footprint_contains,
+};
+use crate::simulation::network::graph::RegionGraph;
+use crate::simulation::network::roadbed::RoadbedSystem;
+use crate::simulation::network::roadbed::fixtures::{SLOPE, road_edge, t_junction};
+use crate::simulation::network::types::NodeType;
+use crate::simulation::terrain::TerrainSystem;
+use godot::prelude::{Vector2, Vector3};
+use super::site_fixtures::{
+    LEVELS, TestSite, TestSites, assert_classes_match_partition, assert_walls_close_the_step,
+    fixture_sites, rectangle, site_stage, structure_mouth,
+};
+
+// A 65 x 65 heightmap of 8 m cells (a legal 512 m world) on the sloped road plane.
+fn sloped_terrain() -> TerrainSystem {
+    let mut terrain = TerrainSystem::with_chunking(65, 65, 8.0, 65, 0.0);
+    for z in 0..65 {
+        for x in 0..65 {
+            let wx = x as f32 * 8.0 - 256.0;
+            terrain.set_height(x, z, SLOPE * wx);
+        }
+    }
+    terrain
+}
+
+fn compiled(graph: &RegionGraph) -> RoadbedSystem {
+    let mut roadbed = RoadbedSystem::new(64.0);
+    roadbed.compile_dirty(graph);
+    assert!(roadbed.failed_nodes().is_empty(), "fixture nodes compile");
+    roadbed
+}
+
+// A house north of the sloped T's trunk at x = -6, its pad 6 x 8 m at `height` with its front
+// edge 2 m behind its lot's front line at z = -5.5, the trunk's outer edge, facing the trunk: its ramp, resolved by the
+// allocator against `roadbed` (`TERRAIN-78`).
+fn ramp_site(roadbed: &RoadbedSystem, height: f32) -> TestSite {
+    let footprint = rectangle([-6.0, -11.5], [3.0, 4.0], 0.0);
+    let lot = rectangle([-6.0, -13.5], [5.0, 8.0], 0.0);
+    let client = TestSiteClient {
+        footprint_world: footprint.clone(),
+        lot_footprint_world: [lot[0], lot[1], lot[2], lot[3]],
+        support_height_m: height,
+        surfaces: Vec::new(),
+        walls: None,
+        planting_world: Vec::new(),
+        front_dir: Vector2::new(0.0, 1.0),
+        ramps: Default::default(),
+        yard: Default::default(),
+        placed: false,
+    };
+    TestSite {
+        footprint,
+        height,
+        surfaces: vec![(
+            SiteSurfaceMaterial::Concrete,
+            rectangle([-6.0, -6.5], [1.5, 1.0], 0.0),
+        )],
+        ramps: resolve_ramps(&client, roadbed)
+            .iter()
+            .map(|ramp| SiteRamp {
+                facing: ramp.facing,
+                rulings: ramp.rulings.to_vec(),
+                eased: ramp.eased,
+            })
+            .collect(),
+    }
+}
+
+// `TERRAIN-78` bars 3 and 4 at the bake: with a ramp among the sites the pruned bake equals the
+// unpruned and scalar ones at any batch, order and worker count; the ramp's samples carry the
+// pad bit and its height; the queries answer from the baked lattice bitwise; the gathered
+// inputs are the bake's and change with the ramp; and a placement, a removal and a ramp that
+// changed with its street select every tile they alter.
+#[test]
+fn ramps_bake_exactly_read_back_and_select_their_tiles() {
+    let (graph, terrain) = (t_junction(true), sloped_terrain());
+    let roadbed = compiled(&graph);
+    let edge = roadbed.exposed_height_at(-6.0, -5.0).expect("the trunk's sidewalk");
+    let ramp = ramp_site(&roadbed, edge + 0.45);
+    assert_eq!(ramp.ramps.len(), 1, "{ramp:?}");
+    let mut sites = fixture_sites();
+    sites.0.push(ramp.clone());
+    let tiles = window_tiles();
+    let (conflicts, _) =
+        assert_exact_pruning(&terrain, &roadbed, &sites, &tiles, &[TileKey { x: -1, z: -1 }], "ramps");
+    assert!(conflicts > 0);
+    let payloads = bake_with(&terrain, &roadbed, &sites, &tiles, Level::Gl0, Evaluation::Lanes);
+    let surface = GradedSurface {
+        terrain: &terrain,
+        roadbed: &roadbed,
+        sites: &sites,
+        query_index: None,
+    };
+    let mut scratch = QueryScratch::default();
+    let mut buffer = SiteBuffer::default();
+    buffer.gather(&sites, [-12.0, -16.0, 0.0, -4.0]);
+    let (mut held, mut moved) = (0, 0);
+    for payload in &payloads {
+        let origin = payload.tile.origin();
+        let width = payload.samples[0];
+        for (k, texel) in payload.texels.iter().enumerate() {
+            let (i, j) = (k % width, k / width);
+            let (x, z) = (
+                origin[0] + (i as f64 - 1.0) * 0.5,
+                origin[1] + (j as f64 - 1.0) * 0.5,
+            );
+            if !(-12.0..=0.0).contains(&x) || !(-16.0..=-4.0).contains(&z) {
+                continue;
+            }
+            let base = surface.base_height_at(x, z, &mut scratch);
+            // A point moved onto a walled pad side (`TERRAIN-83`) holds the height where it
+            // moves to: the query answers the function at the point itself.
+            if texel[3] >= 8192.0 {
+                moved += 1;
+                continue;
+            }
+            assert_eq!(
+                surface.ground_height_at(x, z, &mut scratch).to_bits(),
+                (base + f64::from(texel[0])).to_bits(),
+                "the query reads the baked lattice at ({x}, {z})"
+            );
+            if roadbed.exposed_height_at(x as f32, z as f32).is_some() {
+                continue;
+            }
+            let hold = buffer.hold_at(x, z);
+            assert_eq!(pad_bit(*texel), hold.is_some(), "pad bit at ({x}, {z})");
+            if let Some(height) = hold
+                && buffer.pad_at(x, z) == super::graded_sites::NO_SITE
+            {
+                held += 1;
+                assert_eq!(
+                    texel[0].to_bits(),
+                    ((height - base) as f32).to_bits(),
+                    "ramp height at ({x}, {z})"
+                );
+                // The trunk is straight: the road edge's height is linear across the rulings.
+                let rulings = &ramp.ramps[0].rulings;
+                let (a, b) = (rulings[0], rulings[rulings.len() - 1]);
+                let u = (x - f64::from(a.road.x)) / f64::from(b.road.x - a.road.x);
+                let road = f64::from(a.road_height_m)
+                    + u * f64::from(b.road_height_m - a.road_height_m);
+                let pad = f64::from(ramp.height);
+                let line = pad + (z + 7.5) / (f64::from(a.road.y) + 7.5) * (road - pad);
+                assert!((height - line).abs() < 0.02, "({x}, {z}): {height} against {line}");
+            }
+        }
+    }
+    assert!(held > 20, "ramp samples {held}");
+    eprintln!("TERRAIN-83 ramps fixture: {moved} lattice points moved onto walled pad sides");
+    // The inputs are the bake's, and a ramp that changed changes them.
+    let mut lowered = sites.clone();
+    let last = lowered.0.len() - 1;
+    for ruling in &mut lowered.0[last].ramps[0].rulings {
+        ruling.road_height_m -= 0.3;
+    }
+    let lowered_bake = bake_with(&terrain, &roadbed, &lowered, &tiles, Level::Gl0, Evaluation::Lanes);
+    let mut differ = 0;
+    for (payload, low) in payloads.iter().zip(&lowered_bake) {
+        let mut inputs = TileInputs::default();
+        tile_inputs(&terrain, &roadbed, &sites, payload.tile, Level::Gl0, &mut inputs).unwrap();
+        assert_eq!(inputs, payload.inputs, "{:?}", payload.tile);
+        assert_eq!(low.inputs.sites != inputs.sites, low.inputs != inputs);
+        if low.texels != payload.texels {
+            assert_ne!(low.inputs, inputs, "a changed ramp is never adopted: {:?}", payload.tile);
+        }
+        differ += usize::from(low.inputs != inputs);
+    }
+    assert!(differ > 0);
+    // Selection: the ramp site placed, removed, and its ramp lowered with its street.
+    let mut without = sites.clone();
+    without.0.pop();
+    let edits = [
+        ("ramp placement", without.clone(), sites.clone(), vec![ramp.change()]),
+        ("ramp removal", sites.clone(), without, vec![ramp.change()]),
+        (
+            "ramp change",
+            sites.clone(),
+            lowered.clone(),
+            vec![ramp.change(), lowered.0[last].change()],
+        ),
+    ];
+    let tiles: Vec<TileKey> = (-3..3)
+        .flat_map(|x| (-3..3).map(move |z| TileKey { x, z }))
+        .collect();
+    for (name, before, after, changes) in edits {
+        for level in [Level::Gl0, Level::Gl2] {
+            let old = bake_with(&terrain, &roadbed, &before, &tiles, level, Evaluation::Lanes);
+            let new = bake_with(&terrain, &roadbed, &after, &tiles, level, Evaluation::Lanes);
+            let mut dirty = Vec::new();
+            dirty_tiles_for_site_changes(
+                &terrain,
+                &roadbed,
+                &after,
+                &changes,
+                level,
+                &mut SelectScratch::default(),
+                &mut dirty,
+            );
+            let mut changed = 0;
+            for (old, new) in old.iter().zip(&new) {
+                if old.texels != new.texels || old.edges != new.edges || old.walls != new.walls {
+                    changed += 1;
+                    assert!(dirty.contains(&old.tile), "{name} {level:?}: {:?}", old.tile);
+                }
+            }
+            assert!(changed > 0, "{name} {level:?} changes tiles");
+        }
+    }
+}
+
+fn window_tiles() -> Vec<TileKey> {
+    (-2..2)
+        .flat_map(|x| (-2..2).map(move |z| TileKey { x, z }))
+        .collect()
+}
+
+/// Whether a texel's material word carries the pad bit (`TERRAIN-74`).
+pub(crate) fn pad_bit(texel: [f32; 4]) -> bool {
+    texel[3] as i32 & 8 != 0
+}
+
+fn surface_clients(sites: &TestSites, order: &[usize]) -> Vec<BuildingSiteSurfaceClient> {
+    order
+        .iter()
+        .flat_map(|&i| sites.0[i].surfaces.iter())
+        .map(|(material, polygon)| BuildingSiteSurfaceClient {
+            material: *material,
+            setback: false,
+            name: String::new(),
+            vertices_world: polygon.clone(),
+        })
+        .collect()
+}
+
+#[test]
+fn polygon_holds_is_closed_and_exact_on_lattice_points() {
+    let square = [[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]];
+    let ell = [
+        [0.0, 0.0],
+        [2.0, 0.0],
+        [2.0, 1.0],
+        [1.0, 1.0],
+        [1.0, 2.0],
+        [0.0, 2.0],
+    ];
+    for (x, z, inside_square, inside_ell) in [
+        (1.0, 1.0, true, true),
+        (0.0, 0.0, true, true),
+        (2.0, 1.0, true, true),
+        (1.5, 1.5, true, false),
+        (1.0, 1.5, true, true),
+        (2.5, 1.0, false, false),
+        (-0.5, 0.5, false, false),
+    ] {
+        assert_eq!(
+            polygon_holds(&square, x, z),
+            inside_square,
+            "square ({x}, {z})"
+        );
+        assert_eq!(polygon_holds(&ell, x, z), inside_ell, "ell ({x}, {z})");
+    }
+}
+
+// Samples inside a pad equal its support height bitwise at every level; every lattice point's
+// material class is the partition's; the queries report pads and paving.
+#[test]
+fn pads_hold_their_support_height_and_surfaces_their_partition_class() {
+    let (graph, terrain, sites) = (t_junction(true), sloped_terrain(), fixture_sites());
+    let roadbed = compiled(&graph);
+    let tiles = window_tiles();
+    let surface = GradedSurface {
+        terrain: &terrain,
+        roadbed: &roadbed,
+        sites: &sites,
+        query_index: None,
+    };
+    let mut scratch = QueryScratch::default();
+    let (mut xs, mut zs) = (Vec::new(), Vec::new());
+    for level in LEVELS {
+        let payloads = bake_with(&terrain, &roadbed, &sites, &tiles, level, Evaluation::Lanes);
+        let mut pad_samples = 0;
+        for payload in &payloads {
+            lattice(&terrain, payload.tile, level, &mut xs, &mut zs);
+            for (j, &z) in zs.iter().enumerate() {
+                for (i, &x) in xs.iter().enumerate() {
+                    let texel = payload.texels[j * xs.len() + i];
+                    let point = Vector2::new(x as f32, z as f32);
+                    let Some(site) = sites
+                        .0
+                        .iter()
+                        .find(|site| site_footprint_contains(&site.footprint, point))
+                    else {
+                        // The pad bit marks pad points only (`TERRAIN-74`).
+                        assert!(!pad_bit(texel), "{level:?} off the pads ({x}, {z})");
+                        continue;
+                    };
+                    if texel[1] < 0.0 {
+                        assert!(!pad_bit(texel), "{level:?} under a road ({x}, {z})");
+                        continue; // a road covers it: the road class comes first
+                    }
+                    assert!(pad_bit(texel), "{level:?} pad bit ({x}, {z})");
+                    let base = surface.base_height_at(x, z, &mut scratch);
+                    let want = (f64::from(site.height) - base) as f32;
+                    assert_eq!(
+                        texel[0].to_bits(),
+                        want.to_bits(),
+                        "{level:?} pad sample ({x}, {z})"
+                    );
+                    pad_samples += 1;
+                }
+            }
+        }
+        assert!(pad_samples > 0, "{level:?} has pad samples");
+        // The partition takes the surfaces in site order; the order between sites only matters
+        // where their surfaces overlap, and these do not.
+        let surfaces = surface_clients(&sites, &[0, 1, 2]);
+        let area = sites
+            .0
+            .iter()
+            .flat_map(|site| site.surfaces.iter().flat_map(|(_, p)| p))
+            .fold(
+                [
+                    f32::INFINITY,
+                    f32::INFINITY,
+                    f32::NEG_INFINITY,
+                    f32::NEG_INFINITY,
+                ],
+                |[a, b, c, d], p| [a.min(p.x), b.min(p.y), c.max(p.x), d.max(p.y)],
+            );
+        let (checked, paved) =
+            assert_classes_match_partition(&terrain, &payloads, level, &surfaces, area);
+        // `GL3`'s 20 m lattice may miss the small surfaces altogether.
+        let gl3 = matches!(level, Level::Gl3 { .. });
+        assert!(
+            checked > 0 && (gl3 || paved > 0),
+            "{level:?}: {checked} checked, {paved} paved"
+        );
+        if level == Level::Gl0 {
+            assert!(paved > 400, "GL0 paves the surfaces: {paved}");
+        }
+    }
+    // The queries: a pad inside a footprint, paving on the apron outside it, the walk's overlap
+    // with the apron asphalt (authored first).
+    assert_eq!(surface.mask_at(14.0, -21.0, &mut scratch), GroundClass::Pad);
+    assert_eq!(
+        surface.mask_at(-28.0, -16.0, &mut scratch),
+        GroundClass::Pad
+    );
+    assert_eq!(
+        surface.mask_at(9.0, -10.0, &mut scratch),
+        GroundClass::Paved(SiteSurfaceMaterial::Asphalt)
+    );
+    assert_eq!(
+        surface.mask_at(12.0, -12.0, &mut scratch),
+        GroundClass::Paved(SiteSurfaceMaterial::Asphalt)
+    );
+    let ground = surface.ground_height_at(14.0, -21.0, &mut scratch);
+    assert!(
+        (ground - 0.65).abs() < 1e-5,
+        "the pad renders at its height: {ground}"
+    );
+}
+
+// Every bake with sites stays exact: pruned equals unpruned bitwise, texels, rows, edges, walls
+// and inputs, in any batch, order and worker count.
+#[test]
+fn site_bakes_prune_exactly() {
+    let (graph, terrain, sites) = (t_junction(true), sloped_terrain(), fixture_sites());
+    let roadbed = compiled(&graph);
+    let gl0 = [TileKey { x: 0, z: -1 }, TileKey { x: -1, z: -1 }];
+    let (conflicts, _) =
+        assert_exact_pruning(&terrain, &roadbed, &sites, &window_tiles(), &gl0, "sites");
+    assert!(conflicts > 0, "the high pad conflicts with the road");
+}
+
+// A placement, a removal and a height change select every tile whose bits change, and not all.
+#[test]
+fn site_changes_select_every_tile_they_alter() {
+    let (graph, terrain, sites) = (t_junction(true), sloped_terrain(), fixture_sites());
+    let roadbed = compiled(&graph);
+    let tiles: Vec<TileKey> = (-3..3)
+        .flat_map(|x| (-3..3).map(move |z| TileKey { x, z }))
+        .collect();
+    let placed = TestSite {
+        footprint: rectangle([-18.0, 24.0], [5.0, 6.0], -20.0),
+        height: -0.2,
+        surfaces: vec![(
+            SiteSurfaceMaterial::Asphalt,
+            rectangle([-16.0, 15.0], [2.0, 3.0], 0.0),
+        )],
+        ramps: Vec::new(),
+    };
+    let mut raised = sites.clone();
+    raised.0[0].height = 1.6;
+    let mut with_placed = sites.clone();
+    with_placed.0.push(placed.clone());
+    let mut without_high = sites.clone();
+    let high = without_high.0.remove(2);
+    let edits = [
+        (
+            "placement",
+            sites.clone(),
+            with_placed,
+            vec![placed.change()],
+        ),
+        ("removal", sites.clone(), without_high, vec![high.change()]),
+        (
+            "height",
+            sites.clone(),
+            raised.clone(),
+            vec![sites.0[0].change(), raised.0[0].change()],
+        ),
+    ];
+    for (name, before, after, changes) in edits {
+        for level in [Level::Gl0, Level::Gl2] {
+            let old = bake_with(
+                &terrain,
+                &roadbed,
+                &before,
+                &tiles,
+                level,
+                Evaluation::Lanes,
+            );
+            let new = bake_with(&terrain, &roadbed, &after, &tiles, level, Evaluation::Lanes);
+            let mut dirty = Vec::new();
+            dirty_tiles_for_site_changes(
+                &terrain,
+                &roadbed,
+                &after,
+                &changes,
+                level,
+                &mut SelectScratch::default(),
+                &mut dirty,
+            );
+            let mut changed = 0;
+            for (old, new) in old.iter().zip(&new) {
+                if old.texels != new.texels || old.edges != new.edges || old.walls != new.walls {
+                    changed += 1;
+                    assert!(
+                        dirty.contains(&old.tile),
+                        "{name} {level:?}: {:?}",
+                        old.tile
+                    );
+                }
+            }
+            assert!(changed > 0, "{name} {level:?} changes tiles");
+            assert!(
+                dirty.len() < tiles.len(),
+                "{name} {level:?} selects {}",
+                dirty.len()
+            );
+        }
+    }
+}
+
+// T2's decision case: two grounded roads 10 m apart (between their outer chains) with 9 m
+// between their heights; the lower road's wall stands 9 - 0.5 x 10 = 4 m and closes the step.
+#[test]
+fn walls_close_the_step_at_the_lower_road() {
+    let road = |graph: &mut RegionGraph, z: f32, y: f32| {
+        let a = graph.add_node(Vector3::new(-90.0, y, z), NodeType::Junction);
+        let b = graph.add_node(Vector3::new(90.0, y, z), NodeType::Junction);
+        let points = (0..=9)
+            .map(|i| Vector3::new(-90.0 + 20.0 * i as f32, y, z))
+            .collect();
+        graph.add_edge(road_edge(a, b, points, 7.0));
+    };
+    // The outer chain's half width, from one road alone.
+    let mut single = RegionGraph::new();
+    road(&mut single, 0.0, 0.0);
+    single.rebuild_intersection_clips();
+    let (mut pieces, mut segments) = (Vec::new(), Vec::new());
+    compiled(&single).grounded_seams_in_bounds([-1e4, -1e4, 1e4, 1e4], &mut pieces, &mut segments);
+    let half = segments
+        .iter()
+        .flat_map(|[a, b]| [a.z.abs(), b.z.abs()])
+        .fold(0.0f64, f64::max) as f32;
+    let mut graph = RegionGraph::new();
+    road(&mut graph, 0.0, 0.0);
+    road(&mut graph, 2.0 * half + 10.0, 9.0);
+    graph.rebuild_intersection_clips();
+    let roadbed = compiled(&graph);
+    let mut terrain = TerrainSystem::with_chunking(65, 65, 8.0, 65, 0.0);
+    for z in 0..65 {
+        for x in 0..65 {
+            terrain.set_height(x, z, 3.0);
+        }
+    }
+    let tiles = window_tiles();
+    let payloads = bake_with(
+        &terrain,
+        &roadbed,
+        &NoSites,
+        &tiles,
+        Level::Gl0,
+        Evaluation::Lanes,
+    );
+    let (walled, highest) = assert_walls_close_the_step(&terrain, &roadbed, &NoSites, &payloads);
+    assert!(
+        walled > 1000,
+        "the lower road is walled along its length: {walled}"
+    );
+    assert!(
+        (highest - 4.0).abs() < 1e-3,
+        "the wall stands 4 m: {highest}"
+    );
+    // Pruned walls equal the walls over every seam.
+    let full = bake_with(
+        &terrain,
+        &roadbed,
+        &NoSites,
+        &tiles,
+        Level::Gl0,
+        Evaluation::Unpruned,
+    );
+    for (pruned, full) in payloads.iter().zip(&full) {
+        assert_eq!(pruned.walls, full.walls, "{:?}", pruned.tile);
+    }
+}
+
+// test: a road running into a hill continued by a tunnel, and into a valley by a bridge, both
+// level at the mouth. Along every wall seam of the structure's mouth row, every point sampled
+// each 5 cm where the rendered `GL0` ground differs from the seam is covered by a face of its
+// tile between the seam's height and that ground (1 mm), its lower side on the face's left: at
+// the bridge (`TERRAIN-07-D`, the abutment band) an abutment against the seam from the ground
+// up to the abutment face's bottom edge where the ground stands below that edge, and no face
+// where it stands between the edge and the deck (the roadbed's face closes it); at the tunnel's
+// portal row no face below the collar's top (`ROAD-61` rounds R8, R8f: the roadbed's collar
+// closes the row, with the lining's mouth open in it) and the row wall above it, from the top up
+// to the ground (round R8e). Pruned walls equal the walls over every seam.
+#[test]
+fn structure_mouths_wall_the_graded_ground() {
+    use crate::simulation::network::types::EdgeClass;
+    for (class, slope) in [(EdgeClass::Tunnel, 0.5f32), (EdgeClass::Bridge, -0.5)] {
+        let (graph, terrain) = structure_mouth(class, slope);
+        let roadbed = compiled(&graph);
+        let tiles = window_tiles();
+        let bake =
+            |evaluation| bake_with(&terrain, &roadbed, &NoSites, &tiles, Level::Gl0, evaluation);
+        let payloads = bake(Evaluation::Lanes);
+        let surface = GradedSurface {
+            terrain: &terrain,
+            roadbed: &roadbed,
+            sites: &NoSites,
+            query_index: None,
+        };
+        let mut scratch = QueryScratch::default();
+        let (mut walled, mut highest, mut opened, mut banded) = (0, 0.0f64, 0, 0);
+        for payload in &payloads {
+            let origin = payload.tile.origin();
+            let rect = [origin[0], origin[1], origin[0] + TILE_M, origin[1] + TILE_M];
+            let (mut pieces, mut segments, mut walls) = (Vec::new(), Vec::new(), Vec::new());
+            roadbed.grounded_seams_in_bounds(rect, &mut pieces, &mut segments);
+            roadbed.wall_seams_in_bounds(rect, &pieces, &mut walls);
+            for wall in &walls {
+                let [a, b] = wall.points;
+                assert_eq!(
+                    wall.abutment_bottom.is_some(),
+                    class == EdgeClass::Bridge,
+                    "{class:?}: an abutment bottom exactly at the bridge's mouth"
+                );
+                let steps = ((b.x - a.x).hypot(b.z - a.z) / 0.05).ceil().max(1.0) as usize;
+                for step in 0..=steps {
+                    let t = step as f64 / steps as f64;
+                    let along = |p: f64, q: f64| p + (q - p) * t;
+                    let (x, z, h) = (along(a.x, b.x), along(a.z, b.z), along(a.y, b.y));
+                    // Where the terrain's abutment wall starts: the abutment face's bottom edge
+                    // at a bridge, the seam elsewhere.
+                    let start = wall.abutment_bottom.map_or(h, |[ua, ub]| along(ua, ub));
+                    if TileKey::at(x, z) != payload.tile {
+                        continue;
+                    }
+                    let ground = surface.ground_height_at(x, z, &mut scratch);
+                    if (ground - h).abs() <= 1e-3 {
+                        continue;
+                    }
+                    let (lx, lz) = ((x - origin[0]) as f32, (z - origin[1]) as f32);
+                    // A face on this wall seam: both its ends on the seam's line.
+                    let on_seam = |face: &&WallFace| {
+                        [face.a, face.b].iter().all(|p| {
+                            let (px, pz) =
+                                (f64::from(p[0]) + origin[0], f64::from(p[1]) + origin[1]);
+                            let (dx, dz) = (b.x - a.x, b.z - a.z);
+                            ((px - a.x) * dz - (pz - a.z) * dx).abs() / dx.hypot(dz) < 2e-3
+                        })
+                    };
+                    let covering = |face: &&WallFace| {
+                        let (dx, dz) = (face.b[0] - face.a[0], face.b[1] - face.a[1]);
+                        let s =
+                            ((lx - face.a[0]) * dx + (lz - face.a[1]) * dz) / (dx * dx + dz * dz);
+                        let off = (face.a[0] + dx * s - lx).hypot(face.a[1] + dz * s - lz);
+                        (-1e-4..=1.0 + 1e-4).contains(&s) && off < 2e-3
+                    };
+                    if class == EdgeClass::Tunnel {
+                        let top = h + crate::simulation::network::roadbed::COLLAR_HEIGHT_M;
+                        // Along the row: a trough wall's face ending at the row's corner lies
+                        // across it.
+                        let along = |face: &&WallFace| {
+                            let (fx, fz) = (face.b[0] - face.a[0], face.b[1] - face.a[1]);
+                            let (rx, rz) = ((b.x - a.x) as f32, (b.z - a.z) as f32);
+                            (fx * rz - fz * rx).abs() <= 1e-3 * fx.hypot(fz) * rx.hypot(rz)
+                        };
+                        let faces: Vec<_> = (payload.walls.iter())
+                            .filter(on_seam)
+                            .filter(covering)
+                            .filter(along)
+                            .collect();
+                        // Two faces meet where the row's wall seams join.
+                        if (ground - top).abs() > 1e-3 {
+                            assert_eq!(
+                                !faces.is_empty(),
+                                ground > top,
+                                "{class:?} at ({x}, {z}): the row wall where the ground \
+                                 {ground} stands above the collar's top {top}"
+                            );
+                        }
+                        for face in faces {
+                            // The face's bottom at the point: the collar's top.
+                            let (dx, dz) = (face.b[0] - face.a[0], face.b[1] - face.a[1]);
+                            let s = (((lx - face.a[0]) * dx + (lz - face.a[1]) * dz)
+                                / (dx * dx + dz * dz))
+                                .clamp(0.0, 1.0);
+                            let bottom = face.bottom[0] + (face.bottom[1] - face.bottom[0]) * s;
+                            assert!(
+                                (f64::from(bottom) - top).abs() < 1e-3,
+                                "{class:?}: a terrain face at ({x}, {z}) over the collar: \
+                                 {face:?}"
+                            );
+                        }
+                        opened += 1;
+                        continue;
+                    }
+                    if start <= ground && ground <= h {
+                        // Within 1 mm of the band's ends a face may end at the point.
+                        let inside = start + 1e-3 < ground && ground < h - 1e-3;
+                        assert!(
+                            !inside
+                                || !payload
+                                    .walls
+                                    .iter()
+                                    .filter(on_seam)
+                                    .any(|face| covering(&face)),
+                            "{class:?}: a terrain face at ({x}, {z}) over the abutment face"
+                        );
+                        banded += 1;
+                        continue;
+                    }
+                    let h = if ground < start { start } else { h };
+                    let (face, s) = payload
+                        .walls
+                        .iter()
+                        .find_map(|face| {
+                            let (dx, dz) = (face.b[0] - face.a[0], face.b[1] - face.a[1]);
+                            let s = ((lx - face.a[0]) * dx + (lz - face.a[1]) * dz)
+                                / (dx * dx + dz * dz);
+                            let off = (face.a[0] + dx * s - lx).hypot(face.a[1] + dz * s - lz);
+                            ((-1e-4..=1.0 + 1e-4).contains(&s) && off < 2e-3)
+                                .then_some((face, s.clamp(0.0, 1.0)))
+                        })
+                        .unwrap_or_else(|| {
+                            panic!("{class:?}: no wall face at ({x}, {z}), wall {}", ground - h)
+                        });
+                    let lerp = |pair: [f32; 2]| f64::from(pair[0] + (pair[1] - pair[0]) * s);
+                    let (bottom, top) = (lerp(face.bottom), lerp(face.top));
+                    assert!(
+                        (bottom - h.min(ground)).abs() < 1e-3 && (top - h.max(ground)).abs() < 1e-3,
+                        "{class:?} at ({x}, {z}): face {bottom}..{top}, seam {h}, ground {ground}"
+                    );
+                    let forward = f64::from(face.b[0] - face.a[0]) * (b.x - a.x)
+                        + f64::from(face.b[1] - face.a[1]) * (b.z - a.z)
+                        > 0.0;
+                    assert_eq!(forward, ground > h, "{class:?}: the lower side on the left");
+                    walled += 1;
+                    highest = highest.max((ground - h).abs());
+                }
+            }
+        }
+        // The rendered surface on the row interpolates the samples beside it: the hidden inside
+        // rule's on the road's side, the hill past the tunnel's row (no cone reaches past it),
+        // the cones of the chains' end corners beyond the bridge's (0.47 m below it).
+        match class {
+            EdgeClass::Tunnel => assert!(opened > 50 && walled == 0, "{opened} opened, {walled}"),
+            _ => assert!(
+                walled + banded > 50 && highest > 0.0,
+                "{class:?}: {walled} walled points, {banded} in the band, highest {highest}"
+            ),
+        }
+        for (pruned, full) in payloads.iter().zip(&bake(Evaluation::Unpruned)) {
+            assert_eq!(pruned.walls, full.walls, "{class:?} {:?}", pruned.tile);
+        }
+    }
+}
+
+// test (`TERRAIN-07-D` round 5, the `bridge_t` mouth): a road on a fill continued by a bridge
+// over a valley. The hidden inside rule stands up to the capped fill arm above the road, and
+// before the fix the rendered cut edge along the mouth row and the terrain beyond it rose to it
+// (0.354 m over the carriageway, a dark face above the deck). Along every wall seam, sampled
+// each 5 cm at every level, the rendered surface and the terrain 0.25 m beyond the row stand
+// below the deck, and every face along the row is an abutment, its top the abutment face's
+// bottom edge (`TERRAIN-07-D`, the abutment band), which at the row's corners is the roadbed's
+// abutment face's bottom vertex, bitwise.
+#[test]
+fn a_bridge_mouth_over_a_valley_keeps_the_terrain_below_the_deck() {
+    use crate::simulation::network::types::EdgeClass;
+    let (graph, terrain) = structure_mouth(EdgeClass::Bridge, -0.5);
+    let roadbed = compiled(&graph);
+    let mut bottoms = Vec::new();
+    for (id, _) in roadbed.pieces_in_bounds([-1.0e4, -1.0e4, 1.0e4, 1.0e4]) {
+        if let Some(mesh) = roadbed.piece_mesh(id) {
+            mesh.for_each_abutment_triangle(|points, bottom| {
+                bottoms.extend((0..3).filter(|&k| bottom[k]).map(|k| points[k]));
+            });
+        }
+    }
+    assert!(!bottoms.is_empty(), "the bridge hangs its abutment face");
+    let mut corners = 0;
+    let surface = GradedSurface {
+        terrain: &terrain,
+        roadbed: &roadbed,
+        sites: &NoSites,
+        query_index: None,
+    };
+    let mut scratch = QueryScratch::default();
+    let (mut sampled, mut faces) = (0, 0);
+    for level in LEVELS {
+        let payloads = bake_with(
+            &terrain,
+            &roadbed,
+            &NoSites,
+            &window_tiles(),
+            level,
+            Evaluation::Lanes,
+        );
+        for payload in &payloads {
+            let origin = payload.tile.origin();
+            let rect = [origin[0], origin[1], origin[0] + TILE_M, origin[1] + TILE_M];
+            let (mut pieces, mut segments, mut walls) = (Vec::new(), Vec::new(), Vec::new());
+            roadbed.grounded_seams_in_bounds(rect, &mut pieces, &mut segments);
+            roadbed.wall_seams_in_bounds(rect, &pieces, &mut walls);
+            for wall in &walls {
+                let [a, b] = wall.points;
+                let [ua, ub] = wall
+                    .abutment_bottom
+                    .unwrap_or_else(|| panic!("a bridge mouth's wall seam has its band"));
+                for (end, u) in [(a, ua), (b, ub)] {
+                    for bottom in bottoms.iter().filter(|p| (p.x, p.z) == (end.x, end.z)) {
+                        assert_eq!(u.to_bits(), bottom.y.to_bits(), "at the corner {end:?}");
+                        corners += 1;
+                    }
+                }
+                let (dx, dz) = (b.x - a.x, b.z - a.z);
+                let length = dx.hypot(dz);
+                // Beyond the row: the seam's right, the road being on its left.
+                let (rx, rz) = (dz / length, -dx / length);
+                let steps = (length / 0.05).ceil().max(1.0) as usize;
+                for step in 0..=steps {
+                    let t = step as f64 / steps as f64;
+                    let (x, z, h) = (a.x + dx * t, a.z + dz * t, a.y + (b.y - a.y) * t);
+                    if level == Level::Gl0 && TileKey::at(x, z) == payload.tile {
+                        let edge = surface.ground_height_at(x, z, &mut scratch);
+                        let beyond = surface.ground_height_at(x + 0.25 * rx, z + 0.25 * rz, &mut scratch);
+                        assert!(
+                            edge <= h && beyond < h,
+                            "at ({x}, {z}): cut edge {edge}, beyond {beyond}, deck {h}"
+                        );
+                        sampled += 1;
+                    }
+                }
+                // Where a face's end lies along this wall seam, if on it.
+                let along = |p: [f32; 2]| {
+                    let (px, pz) = (f64::from(p[0]) + origin[0], f64::from(p[1]) + origin[1]);
+                    let s = ((px - a.x) * dx + (pz - a.z) * dz) / (length * length);
+                    let off = ((px - a.x) * dz - (pz - a.z) * dx).abs() / length;
+                    (off < 2e-3 && (-1e-4..=1.0 + 1e-4).contains(&s)).then_some(s)
+                };
+                for face in payload.walls.iter() {
+                    let (Some(sa), Some(sb)) = (along(face.a), along(face.b)) else {
+                        continue;
+                    };
+                    for (s, top) in [(sa, face.top[0]), (sb, face.top[1])] {
+                        let (px, pz) = (a.x + dx * s, a.z + dz * s);
+                        let u = ua + (ub - ua) * s.clamp(0.0, 1.0);
+                        assert!(
+                            (f64::from(top) - u).abs() < 1e-4,
+                            "{level:?}: a face at ({px}, {pz}) tops at {top}, not the abutment face's bottom {u}"
+                        );
+                    }
+                    faces += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        sampled > 100 && faces > 0 && corners > 0,
+        "{sampled} sampled, {faces} faces, {corners} corners"
+    );
+}
+
+// The site fixture's high pad walls the road beside it, closed like a road's.
+#[test]
+fn a_pad_above_a_road_walls_it() {
+    let (graph, terrain, sites) = (t_junction(true), sloped_terrain(), fixture_sites());
+    let roadbed = compiled(&graph);
+    let payloads = bake_with(
+        &terrain,
+        &roadbed,
+        &sites,
+        &window_tiles(),
+        Level::Gl0,
+        Evaluation::Lanes,
+    );
+    let (walled, highest) = assert_walls_close_the_step(&terrain, &roadbed, &sites, &payloads);
+    assert!(
+        walled > 50 && highest > 1.0,
+        "{walled} walled, highest {highest}"
+    );
+}
+
+// Sites on a 25 m grid filling the square `[-half, half]^2` outside `clear` metres of the
+// origin, answered by their grid cells (no scan), as a background city of up to 100k sites.
+struct GridSites {
+    near: TestSites,
+    half: f32,
+    clear: f32,
+}
+
+const GRID_M: f32 = 25.0;
+
+impl SiteSource for GridSites {
+    fn ready(&self) -> bool {
+        true
+    }
+
+    fn sites_in_bounds(&self, rect: [f64; 4], out: &mut SiteBuffer) {
+        self.near.sites_in_bounds(rect, out);
+        let cell = |v: f64| (v as f32 / GRID_M).floor() as i32;
+        let n = (self.half / GRID_M) as i32;
+        for i in cell(rect[0] - 12.0).max(-n)..=cell(rect[2] + 12.0).min(n - 1) {
+            for j in cell(rect[1] - 12.0).max(-n)..=cell(rect[3] + 12.0).min(n - 1) {
+                let centre = [(i as f32 + 0.5) * GRID_M, (j as f32 + 0.5) * GRID_M];
+                if centre[0].abs().max(centre[1].abs()) < self.clear {
+                    continue;
+                }
+                let footprint = rectangle(centre, [8.0, 7.0], 0.0);
+                out.push_site(&footprint, 2.0 + 0.01 * i as f32);
+                out.push_surface(
+                    SiteSurfaceMaterial::Asphalt,
+                    &rectangle([centre[0], centre[1] - 9.0], [3.0, 2.0], 0.0),
+                );
+            }
+        }
+    }
+}
+
+// `TERRAIN-07-C`: a site placement beside the sloped T, the edited neighbourhood fixed, with a
+// background grid of 0 to 100k sites beyond 400 m: the same tiles with bitwise equal texels at
+// every size, and the stage's cost. Set the workers with RAYON_NUM_THREADS.
+#[test]
+#[ignore = "controlled release timing: cargo test --release --lib benchmark_graded_site_placement -- --ignored --nocapture"]
+fn benchmark_graded_site_placement() {
+    let (graph, terrain) = (t_junction(true), sloped_terrain());
+    let roadbed = compiled(&graph);
+    let placed = TestSite {
+        footprint: rectangle([-18.0, 24.0], [5.0, 6.0], -20.0),
+        height: -0.2,
+        surfaces: vec![(
+            SiteSurfaceMaterial::Asphalt,
+            rectangle([-16.0, 15.0], [2.0, 3.0], 0.0),
+        )],
+        ramps: Vec::new(),
+    };
+    let mut near = fixture_sites();
+    near.0.push(placed.clone());
+    let mut reference: Option<serde_json::Value> = None;
+    for background in [0usize, 1_000, 10_000, 100_000] {
+        // Sites per side of the grid square holding `background` sites outside the clearing.
+        let half = if background == 0 {
+            0.0
+        } else {
+            (((background as f32) * GRID_M * GRID_M + 800.0 * 800.0).sqrt() * 0.5 / GRID_M).ceil()
+                * GRID_M
+        };
+        let sites = GridSites {
+            near: near.clone(),
+            half,
+            clear: 400.0,
+        };
+        let mut record = site_stage(&terrain, &roadbed, &sites, &[placed.change()]);
+        if let Some(reference) = &reference {
+            assert_eq!(
+                record["tile_keys"], reference["tile_keys"],
+                "the same tiles"
+            );
+            assert_eq!(record["digest"], reference["digest"], "the same texel bits");
+        } else {
+            reference = Some(record.clone());
+        }
+        let n = (half / GRID_M) as i32;
+        let count = (-n..n)
+            .flat_map(|i| (-n..n).map(move |j| (i, j)))
+            .filter(|&(i, j)| {
+                let centre = [(i as f32 + 0.5) * GRID_M, (j as f32 + 0.5) * GRID_M];
+                centre[0].abs().max(centre[1].abs()) >= 400.0
+            })
+            .count();
+        record["background_sites"] = count.into();
+        eprintln!("GRADED_SITE_PLACEMENT {record}");
+    }
+}
+
+// `BUILD-05`: an eased ramp's profile rises from level at both ends, is symmetric, no steeper
+// than its held middle grade and changes its grade by at most that grade over the ease; its
+// outer rulings' seams run through the profile, and the ground it holds is the eased height.
+#[test]
+fn an_eased_ramp_rises_from_level_at_both_ends() {
+    use super::graded_sites::{eased_fraction, eased_steepest_grade, ramp_ease_m};
+    for length in [1.0, 3.0, 5.0, 8.0, 10.2] {
+        let ease = ramp_ease_m(length);
+        let steepest = eased_steepest_grade(1.0, length);
+        assert_eq!(eased_fraction(0.0, length), 0.0);
+        assert!((eased_fraction(length, length) - 1.0).abs() < 1e-12);
+        let n = 400;
+        let h = length / f64::from(n);
+        let mut last = 0.0;
+        for k in 0..n {
+            let x = f64::from(k) * h;
+            let mirrored = eased_fraction(x, length) + eased_fraction(length - x, length);
+            assert!((mirrored - 1.0).abs() < 1e-12, "{length} {x}");
+            let grade = (eased_fraction(x + h, length) - eased_fraction(x, length)) / h;
+            assert!((0.0..=steepest + 1e-9).contains(&grade), "{length} {x}: {grade}");
+            assert!((grade - last).abs() <= steepest * h / ease + 1e-9, "{length} {x}");
+            last = grade;
+        }
+    }
+    // A pad at 1 m, its eased ramp 4 m wide falling 10 m to a road edge at 0 and 0.4 m.
+    let road = |x: f32, height: f32| crate::simulation::terrain::graded::RampRuling {
+        pad: Vector2::new(x, 4.0),
+        road: Vector2::new(x, 14.0),
+        road_height_m: height,
+    };
+    let sites = TestSites(vec![TestSite {
+        footprint: rectangle([0.0, 0.0], [6.0, 4.0], 0.0),
+        height: 1.0,
+        surfaces: Vec::new(),
+        ramps: vec![SiteRamp {
+            facing: Vector2::new(0.0, 1.0),
+            // By ascending position across, `(-fz, fx)`: from +x to -x.
+            rulings: vec![road(2.0, 0.4), road(-2.0, 0.0)],
+            eased: true,
+        }],
+    }]);
+    let mut buffer = SiteBuffer::default();
+    buffer.gather(&sites, [-20.0, -20.0, 20.0, 20.0]);
+    let eased = |x: f64, z: f64| {
+        let road_height = 0.0 + (x + 2.0) / 4.0 * 0.4;
+        1.0 + eased_fraction(z - 4.0, 10.0) * (road_height - 1.0)
+    };
+    let mut ramp_seams = 0;
+    buffer.for_each_pad_seam(|seam| {
+        for [x, y, z] in [seam.a, seam.b] {
+            if z > 4.0 + 1e-6 {
+                ramp_seams += 1;
+                assert!((y - eased(x, z)).abs() < 1e-5, "{seam:?}");
+            }
+        }
+    });
+    assert_eq!(ramp_seams, 2 * (2 * 9 - 1), "nine segments a side");
+    for (x, z) in [(-1.5, 4.5), (0.0, 6.0), (1.0, 9.0), (1.9, 13.5)] {
+        let held = buffer.hold_at(x, z).expect("the ramp holds it");
+        assert!((held - eased(x, z)).abs() < 1e-5, "{x} {z}: {held}");
+    }
+}

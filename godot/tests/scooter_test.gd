@@ -18,6 +18,7 @@ class Ground:
 	var height := func(_ahead: float) -> float: return 0.0
 	var kind := "road"
 
+	func get_walked_surface(at: Vector2, from_y: float) -> Vector2: return Vector2(get_surface_below(at, from_y), 0.0)
 	func get_surface_below(at: Vector2, _from_y: float) -> float:
 		return height.call(-at.y)
 
@@ -44,12 +45,15 @@ class Open:
 	var sign_post: Shape
 	var knocked := 0
 
-	func hit(at: Vector2, radius: float, _y: float) -> Dictionary:
+	func hit(at: Vector2, radius: float, _y: float, _signs := true, _on_steps := false) -> Dictionary:
 		if sign_post == null or at.distance_to(sign_post.centre) > radius:
 			return {}
 		return {"shape": sign_post, "normal": (at - sign_post.centre).normalized(), "depth": radius - at.distance_to(sign_post.centre)}
 
-	func knock_over(_shape: Shape, _push: Vector2) -> void:
+	var pushed := Vector2.ZERO
+
+	func knock_over(_shape: Shape, push: Vector2) -> void:
+		pushed = push.normalized()
 		sign_post = null
 		knocked += 1
 
@@ -135,6 +139,20 @@ func _run() -> void:
 	_expect(askew.falls == 1, "askew they fall at that pace too: %s" % askew)
 	_expect(hopped.falls == 0 and hopped.slowest > 6.0, "a hop clears it: %s" % hopped)
 	_expect(wall.far < 20.0, "a wall stops it: %s" % wall)
+	# The Country Road's edge: a gravel shoulder up from the asphalt, the ditch and its far bank.
+	var edge: Array[Vector2] = [Vector2(20.0, 0.0), Vector2(20.75, 0.12), Vector2(22.1, -0.46), Vector2(22.4, -0.38),
+		Vector2(22.7, -0.2), Vector2(23.0, 0.05), Vector2(23.3, 0.12)]
+	for gas: float in [0.3, 0.6, 1.0]:
+		ground.height = func(ahead: float) -> float:
+			for i in range(1, edge.size()):
+				if ahead < edge[i].x:
+					return remap(maxf(ahead, edge[i - 1].x), edge[i - 1].x, edge[i].x, edge[i - 1].y, edge[i].y)
+			return edge[-1].y
+		scooter.begin(Vector3.ZERO, 0.0)
+		falls.clear()
+		for i in 400:
+			scooter.advance(1.0 / 30.0, gas, 0.0, 0.0)
+		_expect(falls.is_empty() and -scooter.at.z > 25.0, "a ditch is ridden through at %.1f of the gas: %.1f m, %d falls" % [gas, -scooter.at.z, falls.size()])
 	ground.height = func(_ahead: float) -> float: return 0.0
 
 	# A tap hops a little, a second's crouch more than twice as high, on the spot as well.
@@ -161,6 +179,7 @@ func _run() -> void:
 		for i in 480:
 			scooter.advance(1.0 / 30.0, gas, 0.0)
 		_expect(open.knocked == 1 and falls.size() == int(gas > 0.5) and (falls.is_empty() or falls[0]), "a sign at %.1f: %s" % [gas, falls])
+		_expect(gas < 0.5 or absf(open.pushed.x) > 0.8, "it falls out of the rider's way (%s)" % open.pushed)
 		_expect(not scooter.is_down() and scooter.at.z < -15.0, "and they ride on")
 
 	# The fall keeps the rider on the ground, never leaps, and ends with them on the deck.

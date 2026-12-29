@@ -3,7 +3,7 @@
 // graded texel reads, the exact seam mask and the material class.
 //
 // Positions are integer half-metres (hm) in the tile's frame, 0..128, so every vertex is exact
-// and a border vertex two cells share gets the same bits on both. rust/src/simulation/terrain/
+// and a border vertex two cells share gets the same bits on both. rust/sim/src/simulation/terrain/
 // graded/render_tests.rs ports this arithmetic and checks it against the bake: change both.
 //
 // The lattice codes, 3 bits each: the cell's own (bits 0-2), then the west (x = 0), east
@@ -273,6 +273,14 @@ vec2 cell_delta_gradient(CellFrame frame, ivec2 p) {
 	int wx = cell_index_hm(i.x + 1, frame.spacing.x) - cell_index_hm(i.x - 1, frame.spacing.x);
 	int wz = cell_index_hm(i.y + 1, frame.spacing.y) - cell_index_hm(i.y - 1, frame.spacing.y);
 	return vec2(dx, dz) * 2.0 / vec2(max(ivec2(wx, wz), ivec2(1)));
+}
+
+// Whether a neighbour of the mesh vertex `p` (hm) lies in a roadside ditch: the fraction of its
+// texel's last channel is the ditch's depth there.
+bool cell_beside_ditch(CellFrame frame, ivec2 p) {
+	ivec2 i = ivec2(cell_index_at(p.x, frame.spacing.x), cell_index_at(p.y, frame.spacing.y));
+	return fract(cell_texel(i + ivec2(1, 0), frame.slot).a) + fract(cell_texel(i - ivec2(1, 0), frame.slot).a)
+		+ fract(cell_texel(i + ivec2(0, 1), frame.slot).a) + fract(cell_texel(i - ivec2(0, 1), frame.slot).a) > 0.0;
 }
 
 // The delta's gradient at a vertex moved onto a walled pad side (`TERRAIN-83`), per metre: on an

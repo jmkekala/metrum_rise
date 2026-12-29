@@ -174,7 +174,7 @@ boundary, or final node polygon carrier.
 
 ### RoadbedSystem
 
-`RoadbedSystem` (`rust/src/simulation/network/roadbed.rs`, replacing the legacy
+`RoadbedSystem` (`rust/sim/src/simulation/network/roadbed.rs`, replacing the legacy
 `RoadSurfaceSystem`) owns:
 
 - cross-section profiles and junction layouts derived from the graph
@@ -2361,7 +2361,7 @@ keeps the rest of its families. The crossings, D4 and D5 are now pre-D work.
    - `rust/src/simulation/network/surface/`
    - `rust/benches/surface_benchmark.rs` and its `Cargo.toml` entry
    - legacy-only tests elsewhere, such as `render/test_road_mesh.rs`
-3. Add `rust/src/simulation/network/roadbed.rs` as the API router, with modules under `roadbed/`.
+3. Add `rust/sim/src/simulation/network/roadbed.rs` as the API router, with modules under `roadbed/`.
    It provides:
    - `RoadbedSystem`, owned by `TransitNetwork` in place of `road_surface`: dirty marking,
      `compile_dirty`, the source / compiled generation gate, the chunk index and piece storage
@@ -5343,7 +5343,7 @@ marks one 100 m arm of a T junction dirty and runs `compile_dirty` (closure, sha
 index and chunk update).
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot
 ```
 
@@ -5486,7 +5486,7 @@ Layout timings, measured fresh on 2026-10-23 with `roadbed_layout_benchmark`:
 - **Fixtures:** straight two-lane arms with sidewalks and crosswalks, 6 m knots and 50 m of reach
 
 ```bash
-cargo bench --bench roadbed_layout_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_layout_benchmark --no-run
 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot
 ```
 
@@ -5584,7 +5584,7 @@ with sidewalks and crosswalks, 12 m knots, on a 2.5% slope. `publish/t_closure` 
 dirty and compiles its closure: the node piece and its three spans.
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot
 ```
 
@@ -5835,7 +5835,7 @@ at the gate it had the legacy degree-two crossing.
   background roads add 200,000 terminals.
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot roadbed_junction
 cargo test --release --lib --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $TEST_BINARY --ignored --nocapture \
@@ -6051,7 +6051,7 @@ profile for heights and span stations); the T gains from its straight side's sin
 The profile solve is not in these cases.
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot roadbed_junction
 ```
 
@@ -6151,7 +6151,7 @@ A B B A order gave the same picture (six-way 80.40 / 80.01 against 83.11 / 82.18
 adds about 12 µs to a T: its run search, the ribbon outline check and the ribbon CDT.
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot roadbed_junction
 ```
 
@@ -6317,7 +6317,7 @@ sessions: 91.9–96.0 µs on unchanged code), reads 2.5–5% higher. The validat
 and the sector walks of the lane rebuild are not in these cases.
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot roadbed_junction
 ```
 
@@ -6441,7 +6441,7 @@ the gain is not attributed yet (the grid build and mesh assembly paths changed m
 candidate also carries gate G, which does not touch `roadbed/`.
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot roadbed_junction
 ```
 
@@ -12259,7 +12259,8 @@ controls (Tool mode, Snapping and Structure stay), and the lane and median keys 
   lanes left of forward ones (right-hand traffic), the median between the two directions, at
   least one car lane, at most 4 per direction, a median only on a two-way layout. A layout is
   never auto-sorted. The built-ins are one table (`BUILTIN_ROAD_TYPES`): Walkway, 2-Lane Road
-  (1 + 1), 4-Lane Road (2 + 2), One-Way 1L, One-Way 2L, as the Roads menu's buttons were.
+  (1 + 1), 4-Lane Road (2 + 2), One-Way 1L, One-Way 2L, as the Roads menu's buttons were, then the
+  [Gravel Road](#gravel-roads-road-148) and the [Country Road](#marker-posts-road-152).
 - **Library**: one file per user, shared by every city, `user://road_types.json`
   (`{"format": "metrum-road-types", "version": 2, "next_id", "types": [...]}`, pretty JSON,
   median styles stored by name; version 2 (round RB3a) adds each entry's `speed_kmh` and
@@ -12760,9 +12761,11 @@ and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mou
   centreline and faded out over the last 9 m before a junction. At a junction with a paved arm
   the node piece stays asphalt and pavement, and the gravel begins at its own arm's mouth. A
   bridge deck and a tunnel floor draw paved. `O(1)` a triangle at mesh time, `O(degree)` a node.
-- **The outer edge** is full gravel to 1.3 m outside the lanes and thins raggedly into grass over
-  the last `FR_GRAVEL_THIN_M`, 0.7 m. The terrain ends at the road's edge, so this grass is the road
-  shader's own colour and light. Its mismatch with the bank is tracked by `RENDER-139`.
+- **The outer edge** is full gravel to 1.3 m outside the lanes. Over the last `FR_GRAVEL_THIN_M`,
+  0.7 m, thin dusty grass has come in here and there, never as a closed strip. The terrain ends at
+  the road's edge; beside a ditch it carries the gravel on for up to 0.8 m, thinning raggedly, so
+  the edge is no straight line. Its mismatch with the bank is tracked by
+  `RENDER-147`.
 - **Mouths** (round G4, `allocator/site/edging/mouths.rs`). Where a lot's paving lies just outside
   the road's edge the gravel is full up to it, and thins out to the fringe within 0.6 m past each
   side. A strip of the road's own gravel, 0.85 m deep, lies over the fringe there, as rows of the
@@ -12840,6 +12843,33 @@ and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mou
   `PERF-48`), mean 3.910 ms (3.905); K22 click to acknowledgement 8.72 ms (8.43); economy contract
   passed. All 56 recorded `SIM-02` days are the same. The full gate passed with only the stale tree
   impostor test left out (`VEG-43`). Not timed: a city whose streets are gravel.
+
+#### Roadside ditches (ROAD-155)
+
+The ground drops outside both level walkway bands on gravel and outside each unsidewalked
+shoulder of a paved car road. Span outer chains supply the section. Footpaths, rings, node
+pieces (including turning circles), decks, tunnels and retained approaches supply none.
+A plain joint between matching spans carries the section through. The road mesh, parcel
+line, road width and save format stay as they were.
+
+- The bank rounds over into a 1:2 inner slope and a 0.6 m deep invert 1.7 m from the edge.
+  The back rises at 1:1 after the round, meeting flat ground at 2.7 m and a full cut at 5.4 m.
+  A fill already below the profile stays as it was. See [the grading function](terrain.md#the-grading-function).
+- The cut eases out over 2.5 m at mouths and ends, and over 4 m near other road and path edges, and
+  beside occupied lot reservations and site work. The lot corners come from the live building
+  sites and their preview snapshots. Pad, ramp and paving bounds can stop the cut early.
+  A marker post stands 0.25 m outside the shoulder. Off-band poles use the verge height query.
+- A junction with a unique continuation within 45 degrees of straight and a branch on the
+  drained side gets concrete mouths on the two continuing arms where both have a dip.
+  A connected footpath can supply the branch. The 0.46 m sleeves share a short-range batch
+  in each furniture chunk. They carry no water simulation or sign collision.
+- Plants keep clear of the cut. The grass mask carries depth above one in its red channel.
+  The bottom darkens and gains a glossy film as the existing gutter reservoir fills.
+  This is a surface effect. There is no separate water mesh.
+- Remaining work includes shoreline setbacks, standalone field and drive crossings outside
+  the road graph, independent fence clearance and paired mouths at ambiguous junctions.
+  A bridge mouth stops the cut locally. Only a retained tunnel approach suppresses a whole
+  approach span. Check steep grades, tight bends and coarse terrain transitions in motion.
 
 #### Turning circles (ROAD-149)
 
@@ -13538,7 +13568,7 @@ profile, one thread pinned by `taskset -c 0,2,4,6,8,10,12,14`, under the run and
 locks, nothing else timed:
 
 ```bash
-cd rust && cargo bench --bench road_tool_guide_benchmark --no-run
+cd rust && cargo bench -p metrum_rise_checks --bench road_tool_guide_benchmark --no-run
 taskset -c 0,2,4,6,8,10,12,14 "$BENCH_BINARY" --bench
 ```
 
@@ -13573,7 +13603,7 @@ unrepresentative: the roadbed's region gathers take the owner map instead of the
 while a city has fewer pieces than a query covers cells, which no real city does.
 
 ```bash
-cd rust && cargo bench --bench road_tool_session_benchmark --no-run
+cd rust && cargo bench -p metrum_rise_checks --bench road_tool_session_benchmark --no-run
 METRUM_ROAD_TOOL_LOCALITY=0,1000,10000,30000 METRUM_ROAD_TOOL_ROUNDS=20 \
   taskset -c 0,2,4,6,8,10,12,14 "$BENCH_BINARY" --bench      # three runs
 taskset -c 0,2,4,6,8,10,12,14 "$BENCH_BINARY" --bench        # Criterion, 30k
@@ -20308,6 +20338,23 @@ this material change; unchanged release extension SHA-256:
 
 ## Finnish road surface and markings (`ROAD-56`)
 
+Gutter water uses the asphalt UVs in metres, including the stretch's age offset and the
+shift of the kerbs. Of each 37 m cell's two grate seeds, the first admits a grate up to
+0.65 and a pool up to 0.31 (about one pool per 119 m before exclusions). The second
+chooses the side and length. Only kerbed town asphalt outside zebra strips takes deep
+water. The grate stays visible under the moving film. The wind clock drives the current
+and the existing drop rings. Ground wetness takes 30 s to build and 240 s to dry, while
+`weather_rain.z` takes 150 s to fill and 480 s to empty at full range. Both hold on pause
+and reset to the current weather on a clock jump. After rain holds both at full depth.
+The flow at grates uses `weather_rain.w` so runoff can continue without falling drops.
+
+`SimulationNode.get_gutter` reads the published chunk triangles and their UVs, colour and
+crossing data. It interpolates road metres at a tyre and inverts UVs at grate centres for
+sound, within 25 m. Lookup visits one chunk at a tyre or up to four for sound, linear in
+their local asphalt triangles plus candidate cells, without temporary buffers. The seed
+arithmetic stays in float32. `puddles.gd` evaluates the same mean bank, without the shoreline noise, as `gutter_water` in
+constant time after lookup.
+
 The carriageway draws as Finnish asphalt whose look follows one value per road stretch, its
 condition (`godot/assets/materials/road_asphalt.gdshader`, `fr_asphalt` in
 `godot/scripts/shaders/road_surface_finnish.gdshaderinc`). The stone is packed, 4-16 mm, in a
@@ -20592,10 +20639,10 @@ nearly flat.
 ## Street lights (`ROAD-59`)
 
 Every standard road and footpath gets street lights, placed in Rust with the road mesh
-(`rust/src/simulation/network/render/road/street_lights.rs`) and drawn by
+(`rust/sim/src/simulation/network/render/road/street_lights.rs`) and drawn by
 `godot/scripts/renderers/street_lights.gd`; its camera passes (the lamp grid, the far light map,
 the light pool) and each chunk's instance buffers are built in Rust by `StreetLightBook`
-(`rust/src/nodes/sim/render/street_lights.rs`, `RENDER-32-H`), and the script uploads two
+(`rust/game/src/nodes/sim/render/street_lights.rs`, `RENDER-32-H`), and the script uploads two
 textures and places the pool's lights. The chunks' batches (per 64 m cell and kind three levels of
 detail, per chunk one glow batch) are no nodes since `RENDER-52` round CB3 (2026-11-14): the book
 draws them on the stream backend's pooled `RenderingServer` slots (`street_lights/draw.rs`) with
@@ -20872,6 +20919,8 @@ Country roads have white marker posts (reunapaalut). They have no settings and a
 the signs they are derived from the network at every chunk rebuild
 (`road_signs/marker_posts.rs`, kind `MarkerPost`) and are drawn by the signs' renderer.
 
+- **The road for them.** `builtin:country` "Country Road": one lane each way, 80 km/h, with no
+  sidewalks, street lights or lots. No other built-in type meets the rule below.
 - **Which roads.** Ground roads for cars with no sidewalk on either side and a limit of at least
   80 km/h, on streets of 100 m or more. The Finnish guideline (Väylävirasto 27/2023,
   *Reunapaalujen käyttö ja laatuvaatimukset*) posts roads of 100 km/h and up, and the busier or

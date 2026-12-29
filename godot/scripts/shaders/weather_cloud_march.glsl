@@ -29,7 +29,7 @@ layout(set = 0, binding = 0, std140) uniform Params {
 	vec4 clouds;
 	// xyz: towards the sun. w: 1 by day, 0 by moonlight.
 	vec4 sun;
-	vec4 shade;
+	vec4 shade; // w: break around the sun after rain
 	vec4 light;
 	vec4 horizon; // w: low sun illumination of the high sheet
 	// xy: target size. z: 1 if the history is usable. w: mode.
@@ -466,6 +466,9 @@ vec4 cloud_texel(ivec2 pixel, ivec2 size, bool panorama) {
 	vec4 high = high_clouds(origin, eye, panorama);
 	current.rgb += current.a * high.rgb * high.a;
 	current.a *= 1.0 - high.a;
+	// Thin both layers towards the disk in the view and the water panorama.
+	float gap = params.shade.w * params.sun.w * smoothstep(0.965, 0.999, dot(eye, params.sun.xyz));
+	current = mix(current, vec4(0.0, 0.0, 0.0, 1.0), gap);
 
 	vec2 history_uv = uv;
 	bool history_valid = params.target.z > 0.5;

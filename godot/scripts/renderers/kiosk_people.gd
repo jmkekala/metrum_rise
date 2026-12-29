@@ -5,6 +5,7 @@ extends Node3D
 
 const Gym := preload("res://scripts/renderers/gym_people.gd")
 const Figure := preload("res://scripts/tools/walker_figure.gd")
+const BuildingMeshes := preload("res://scripts/renderers/building_meshes.gd")
 const Windows := preload("res://scripts/renderers/window_materials.gd")
 const Lighting := preload("res://scripts/core/scene_lighting.gd")
 # The kiosk is in the Kuopio pack up to 0.3.6, and in one of its own beside a later one.
@@ -19,6 +20,7 @@ const PAGES := [preload("res://assets/models/kiosk/tex/teletext_1.png"),
 	preload("res://assets/models/kiosk/tex/teletext_2.png"),
 	preload("res://assets/models/kiosk/tex/teletext_3.png"),
 	preload("res://assets/models/kiosk/tex/teletext_4.png")]
+static var _page_masks: Array[Texture2D] = []
 
 
 class Visitor:
@@ -66,6 +68,9 @@ static func shell_path(asset: String, path: String, tier: int) -> String:
 func _init(simulation: Node) -> void:
 	name = "KioskPeople"
 	_sim = simulation
+	if _page_masks.is_empty():
+		for page: Texture2D in PAGES:
+			_page_masks.append(BuildingMeshes.mipmapped(page.get_image(), BuildingMeshes.TextureRole.EMISSION))
 	for scene: PackedScene in [INSIDE, CLOSED, OUTSIDE]:
 		var model := scene.instantiate()
 		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
@@ -92,21 +97,24 @@ func _init(simulation: Node) -> void:
 
 
 func _material(source: BaseMaterial3D, inside: bool) -> ShaderMaterial:
-	if inside and source.resource_name == "kioski":
-		var lining := source.duplicate() as BaseMaterial3D
-		lining.emission_texture = source.albedo_texture
-		_room_light = Windows.create(lining, true, 0.0)
+	var lining := inside and source.resource_name == "kioski"
+	var fixture := source.resource_name in ["tv_screen", "tubes"]
+	var mask := source.albedo_texture if lining else source.emission_texture
+	var paint := source
+	if mask != null or fixture:
+		var image := mask.get_image() if mask != null else Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
+		if mask == null:
+			image.fill(Color.WHITE)
+		paint = source.duplicate() as BaseMaterial3D
+		paint.emission_texture = BuildingMeshes.mipmapped(image, BuildingMeshes.TextureRole.EMISSION)
+	if lining:
+		_room_light = Windows.create(paint, true, 0.0)
 		_room_light.set_shader_parameter("window_preview_clock", Vector2(12, -10))
 		return _room_light
-	if source.resource_name not in ["tv_screen", "tubes"]:
-		return Windows.create(source)
+	if not fixture:
+		return Windows.create(paint)
 	# These are always on while the shop is open.
-	var lamp := source.duplicate() as BaseMaterial3D
-	if lamp.emission_texture == null:
-		var white := Image.create_empty(1, 1, false, Image.FORMAT_RGB8)
-		white.fill(Color.WHITE)
-		lamp.emission_texture = ImageTexture.create_from_image(white)
-	var material := Windows.create(lamp, true, 1.6)
+	var material := Windows.create(paint, true, 1.6)
 	material.set_shader_parameter("window_preview_clock", Vector2(12, -10))
 	if source.resource_name == "tv_screen":
 		_screen = material
@@ -245,7 +253,7 @@ func _teletext(delta: float) -> void:
 	if page != _page:
 		_page = page
 		_screen.set_shader_parameter("texture_albedo", PAGES[page])
-		_screen.set_shader_parameter("texture_emission", PAGES[page])
+		_screen.set_shader_parameter("texture_emission", _page_masks[page])
 	_screen.set_shader_parameter("window_strength", 1.3 + 0.045 * sin(_elapsed * 83.0))
 
 

@@ -6,6 +6,7 @@ extends SceneTree
 
 const DriveTaxi := preload("res://scripts/tools/drive_taxi.gd")
 const TaxiSeat := preload("res://scripts/tools/taxi_seat.gd")
+const GarbageRound := preload("res://scripts/tools/garbage_round.gd")
 const HINGES := Vector4(-0.873, 0.173, 0.873, 0.173)
 # A lorry's cab has only its right door for a passenger.
 const CAB := Vector4(0.0, 0.0, 1.14, -3.6)
@@ -15,6 +16,7 @@ var failures := 0
 
 
 class City extends Node:
+	func get_walked_surface(at: Vector2, from_y: float) -> Vector2: return Vector2(get_surface_below(at, from_y), 0.0)
 	func get_surface_below(_at: Vector2, _from_y: float) -> float: return 0.0
 	func get_delivery_places(_near: Vector3, _radius: float, _most: int) -> Variant: return []
 	func set_taxi_riders(_ids: PackedInt64Array) -> Variant: return PackedInt64Array()
@@ -37,6 +39,7 @@ func _run() -> void:
 		_test_ride(car, from * Vector3(1.0, 1.0, 1.2), CAB, Vector2(1.17, 3.95))
 	_test_driven_off(car)
 	_test_had_enough(car)
+	_test_helper_in_the_seat(car)
 	print("taxi_seat_test: %s" % ("PASS" if failures == 0 else "FAIL"))
 	quit(mini(failures, 1))
 
@@ -139,4 +142,14 @@ func _test_had_enough(car: Transform3D) -> void:
 			taxi._move_seat(STEP)
 	expect(taxi.seat.who == null and taxi._leaving == [person], "and get out when it stands")
 	expect(person.stop.distance_to(taxi._car) < 6.0, "beside where it stopped")
+	taxi.queue_free()
+
+
+# Another car is taken while a garbage truck's helper sits in the cab: no passenger, and nobody walks off.
+func _test_helper_in_the_seat(car: Transform3D) -> void:
+	var taxi := _taxi(car, Vector3(3.0, 0.0, -2.0), CAB)
+	taxi.seat.seat(GarbageRound.Helper.new())
+	taxi.change_car(HINGES)
+	expect(taxi.seat.who == null and taxi._leaving.is_empty(), "the helper is out of the seat")
+	expect(taxi.seat.hinges == HINGES, "and the new car has its own doors")
 	taxi.queue_free()

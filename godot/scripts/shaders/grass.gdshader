@@ -234,6 +234,7 @@ void vertex() {
 	care = 0.0;
 	root_color = vec3(0.0);
 	float maintained_height = 0.0;
+	float drain = 0.0;
 	float tall_shade = 0.0;
 	vec3 state = vec3(1.0, 0.0, 0.0);
 	float edge_growth = 0.0;
@@ -251,6 +252,7 @@ void vertex() {
 		vec3 pm = textureLod(surface_mask, mask_uv + vec2(guard.x, -guard.y), 0.0).rgb;
 		vec3 mp = textureLod(surface_mask, mask_uv + vec2(-guard.x, guard.y), 0.0).rgb;
 		float natural = min(min(pp.r, mm.r), min(pm.r, mp.r));
+		drain = max(natural - 1.0, 0.0);
 		// The graded ground's rise (G) minus cut (B) against the source heightmap, as the terrain
 		// draws it beside roads and building sites. The four taps, 0.8 m apart on each axis, give
 		// its height at the root and its slope; blades on a cut or fill stand on it, not in the air.
@@ -375,6 +377,10 @@ void vertex() {
 			cut += state.y * smoothstep(0.48, 0.80, growth.b) * mix(0.05, 0.22, stem);
 			cut *= smoothstep(0.0, 0.85, density);
 			height = mix(height, cut, smoothstep(0.0, 0.60, care));
+			if (drain > 0.0) {
+				height *= 1.0 + 0.22 * smoothstep(0.0, 0.28, drain)
+					- weather_rain.z * smoothstep(0.36, 0.47, drain);
+			}
 		}
 		float angle = cell_random(cell, 293u + part_salt) * TAU;
 		mat2 turn = mat2(vec2(cos(angle), sin(angle)), vec2(-sin(angle), cos(angle)));

@@ -12,7 +12,7 @@
 ## the camera's distance, the top button opens the car menu, Start leaves. In the menu the pad or
 ## left stick moves and the bottom, right or top button closes it. The right button stops the car and
 ## gets out of it, or in beside it; with a passenger aboard it lets them out first. On foot the left
-## stick walks, the right stick turns the view, the bottom button jogs and a police officer shouts with
+## stick walks, the right stick turns the view, the bottom button jogs and a police officer puts an arm up with
 ## the left stick pressed. The e-scooter (scooter.gd) is steered as the car is, by whoever is on foot. In
 ## the air the left stick
 ## flies ahead, back and turns, the bottom button or right trigger climbs, the left button or left
@@ -23,9 +23,11 @@
 ## Q/E slide aside, Space climbs and Shift descends. Comma and
 ## period keep the simulation's speed controls.
 ##
-## Handling is an arcade model, not tyre physics. The car has a heading and a direction of travel;
-## the angle between them is the slip. With grip the travel snaps to the heading. The handbrake in
-## a bend breaks the grip, and then the stick sets the slip itself while the accelerator holds it.
+## Handling is two axles with tyres, made easy. The car has a heading and a direction of travel; the
+## angle between them is the slip. Each axle's tyres push it aside by how far they slip, up to what the
+## ground holds, less on gravel, and the car's weight takes a moment to turn. The rear lets go for the
+## handbrake, a lifted foot or a swing, the accelerator holds the slide, and the front wheels steer
+## against it by themselves in part.
 ##
 ## The camera stays the game's CameraNode, so the terrain, road and vegetation streaming follow the
 ## drive; its own ground clearance is off meanwhile, because it would snap to every kerb.
@@ -33,7 +35,7 @@
 ## Rust methods called: get_vehicle_catalogue(), intersect_world_surface(), hover_world_surface(),
 ## get_world_surface_height(), get_camera_water_surface_at(), get_hovered_edge(),
 ## get_edge_geometry_3d(), get_edge_width(), get_terrain_world_size(), set_player_vehicle(),
-## clear_player_vehicle(), get_driver_held_up(), set_player_collects_garbage()
+## clear_player_vehicle(), set_player_scene(), get_driver_held_up(), set_player_collects_garbage()
 extends Node3D
 
 const VehicleResources := preload("res://scripts/renderers/vehicle_resources.gd")
@@ -46,12 +48,18 @@ const TaxiHud := preload("res://scripts/ui/taxi_hud.gd")
 const DriveObstacles := preload("res://scripts/tools/drive_obstacles.gd")
 const DriveGround := preload("res://scripts/tools/drive_ground.gd")
 const GrassTracks := preload("res://scripts/tools/grass_tracks.gd")
+const UnderstoryFloor := preload("res://scripts/renderers/understory_floor.gd")
 const StickLook := preload("res://scripts/tools/stick_look.gd")
 const Flying := preload("res://scripts/tools/flying.gd")
 const HelicopterBody := preload("res://scripts/tools/helicopter_body.gd")
 const HelicopterModel := preload("res://scripts/tools/helicopter_model.gd")
 const Scooter := preload("res://scripts/tools/scooter.gd")
+const WaterScooter := preload("res://scripts/tools/water_scooter.gd")
+const CityPeople := preload("res://scripts/tools/city_people.gd")
+const CityCars := preload("res://scripts/tools/city_cars.gd")
 const OnFoot := preload("res://scripts/tools/on_foot.gd")
+const DriveTip := preload("res://scripts/tools/drive_tip.gd")
+const DriveBody := preload("res://scripts/tools/drive_body.gd")
 const WalkerBody := preload("res://scripts/tools/walker_body.gd")
 const TyreMarks := preload("res://scripts/tools/tyre_marks.gd")
 const DriveGears := preload("res://scripts/tools/drive_gears.gd")
@@ -73,8 +81,8 @@ const SkyMark := preload("res://scripts/tools/sky_mark.gd")
 const DriftMeter := preload("res://scripts/tools/drift_meter.gd")
 
 enum State { OFF, PLACING, DRIVING }
-## What the player goes by.
-enum By { CAR, FOOT, AIR }
+## What the player goes by. WATER is only what a click places: its rider is on FOOT, riding.
+enum By { CAR, FOOT, AIR, WATER }
 
 # After the input manager (-300), before the camera settles (-200).
 const PROCESS_PRIORITY := -250
@@ -95,11 +103,18 @@ const CAR_ACCELERATION := 8.5
 const TRUCK_ACCELERATION := 2.4
 const CAR_BRAKING := 15.5
 const TRUCK_BRAKING := 8.0
-# The sideways acceleration a bend can take with grip, and while sliding.
-const CAR_GRIP := 36.0
-const TRUCK_GRIP := 9.0
-const CAR_SLIDE_GRIP := 14.0
-const TRUCK_SLIDE_GRIP := 6.0
+# The sideways grip on a dry road, m/s2, of the front tyres.
+const CAR_GRIP := 27.0
+const TRUCK_GRIP := 8.5
+# What each ground leaves of the grip, of the brakes and of the pull, the slip angle, radians, at which its
+# tyres hold most, the rear tyres' grip against the front ones' and how much of that a hard pull takes:
+# loose ground lets go early and gently, the rear first; a road late. The last is how far the car is steered
+# as a rally car (LOOSE_*).
+const ON_ROAD: Array[float] = [1.0, 1.0, 1.0, 0.13, 1.03, 0.22, 0.0]
+const ON_LOOSE: Array[float] = [0.8, 0.6, 0.8, 0.15, 0.9, 0.3, 1.0]
+const ON_SOFT: Array[float] = [0.52, 0.6, 0.75, 0.2, 0.92, 0.3, 0.0]
+# What is left of the grip far past its peak.
+const SLIDING_GRIP := 0.86
 const ROLLING_DRAG := 1.1
 # The speed a car keeps on soft ground, m/s (get_drive_ground); what is not here is as good as road.
 const GROUND_SPEED_MPS: Dictionary[String, float] = {
@@ -115,33 +130,75 @@ const CAR_DEEPEST_M := 0.9
 # The tightest bend, at low speed.
 const CAR_TURN_RADIUS := 4.5
 const TRUCK_TURN_RADIUS := 9.0
-# The fastest turn with grip, rad/s, and how much tighter it gets off the accelerator.
+# The turn the sounds and the bend's drag take for a hard one, rad/s.
 const MAX_TURN_RATE := 1.9
-const LIFT_BITE := 1.25
 # What a full-lock bend costs, 1/s.
 const BEND_DRAG := 0.12
 const MAX_STEER := 0.6
 const STEER_RATE := 7.0
-# The car's weight about its middle: how fast the turn follows the stick, 1/s, and how much of the
-# swing is damped. Below 1 the tail swings past a little and settles.
-const CAR_YAW_RATE := 11.5
-const TRUCK_YAW_RATE := 6.0
-const YAW_DAMPING := 0.52
-# The travel follows the heading, 1/s: it lags, so the nose points into the bend first, and lags
-# more off the accelerator, when the weight leaves the rear tyres.
-const LIGHT_REAR := 0.65
-const GRIP_RATE := 8.0
-# Drifting: the slip at full stick, with and without the handbrake, the slip kept with the stick
-# let go, and how fast the slip follows the stick, 1/s.
-const DRIFT_SLIP := 0.72
-const HANDBRAKE_SLIP := 0.95
-const DRIFT_HOLD := 0.14
-const DRIFT_RATE := 3.2
+# The car's weight about its middle against its wheel base (1 for all of it at the axles), and the swing
+# the tyres' own damping takes out, 1/s.
+const CAR_TURN_WEIGHT := 1.25
+const TRUCK_TURN_WEIGHT := 1.6
+const TURN_DAMPING := 1.5
+# How far the front wheels turn for the stick at speed: past the slip they hold most at, by this much,
+# and how fast they go there and back, rad/s.
+const PAST_PEAK := 1.35
+const TURN_IN_RATE := 1.9
+const TURN_BACK_RATE := 3.4
+# The share of the slide the front wheels steer against by themselves, and what of that is left with the
+# stick held into the slide.
+const COUNTER_STEER := 0.85
+const HELD_COUNTER := 0.45
+# In a slide the stick, with the accelerator down, aims at a slip angle up to this, radians; the car goes
+# there at the first rate and its turn follows at the second, 1/s, so it neither spins nor snaps back.
+const AIMED_SLIP := 0.62
+const AIM_RATE := 2.6
+const AIM_FOLLOWS := 6.0
+# On loose ground a car turns in by its tyres as on a road, and the more stick and accelerator from
+# LOOSE_GIVES, m/s, on, the more the tail comes round with it: its weight swings towards the slip angle
+# the stick aims at, no faster than LOOSE_SWING, rad/s2. The handbrake throws the tail round, farther and
+# harder, and what it threw stays when it is let go. A tyre digs in as it slides and holds more than at its
+# peak, so a slide pulls the car round the bend.
+const LOOSE_SLIP := 0.5
+const LOOSE_LIFTED := 0.3
+const LOOSE_GIVES := Vector2(7.0, 14.0)
+const LOOSE_AIM_RATE := 2.3
+const LOOSE_SWING := 5.5
+# How fast a slide opens under the accelerator, rad/s; it closes and swings over faster.
+const LOOSE_OPENS := 0.45
+const LOOSE_HAND_SLIP := 1.2
+const LOOSE_HAND_SWING := 8.0
+const LOOSE_HAND_OPENS := 1.5
+const LOOSE_HAND_GRIP := 0.35
+const LOOSE_TURN_IN_RATE := 2.6
+const LOOSE_SLIDING_GRIP := 1.17
+# The grip the accelerator keeps from the rear tyres while they slide: it holds a slide.
+const PULL_HOLDS := 0.22
+# The weight on the front tyres with the brake down and on the rear ones with the accelerator down.
+const WEIGHT_FORWARD := 0.13
+const WEIGHT_BACK := 0.05
+# What the handbrake leaves of the rear tyres' grip.
+const HANDBRAKE_GRIP := 0.2
+# From this slip angle past the tyres' best on, as a share of it, the car slides.
+const SLIDES_FROM := 1.25
 const DRIFT_MIN_SPEED := 6.0
-# How fast the tyres let go and bite again, 1/s.
+# Under the first speed the car goes where its wheels point; from the second on the tyres decide, m/s.
+const TYRES_MPS := Vector2(2.5, 7.0)
+# How fast the tyres are heard and seen to let go and bite again, 1/s.
 const SLIDE_RATE := 9.0
 const BITE_RATE := 2.8
-const HANDBRAKE_BRAKING := 6.0
+const HANDBRAKE_BRAKING := 4.0
+# The share of its weight a slope pulls the car down with.
+const HILL := 0.6
+# A bank an axle runs up, as a ditch's far side: its rise over this many metres of the way, from this slope on
+# (a kerb stays below it), and the share of the speed it takes for each metre and each unit of slope over that.
+const BANK_M := 0.35
+const BANK_FROM := 0.42
+const BANK_COST := 3.0
+const BANK_REST_S := 0.25
+# Ground farther than this under the car is not under its wheels.
+const BANK_BELOW_M := 1.0
 # How fast the camera goes over to watch the car being washed, 1/s, and its view there.
 const WATCH_RATE := 2.2
 const WATCH_DEG := 66.0
@@ -158,23 +215,49 @@ const LOCK_SKID := 0.8
 const LOCK_DIVE := 0.024
 const LOCK_SURGE := 0.14
 const SURGE_RATE := 6.0
-const DRIFT_DRAG := 0.2
+const DRIFT_DRAG := 0.34
 # The body on its springs: how fast they swing, rad/s, how much is damped, how far the body squats
 # and leans for each m/s² and how far at most, radians and metres.
-const CAR_SPRING := 10.5
-const TRUCK_SPRING := 7.0
-const SPRING_DAMPING := 0.35
-const SQUAT := 0.0024
-const BODY_ROLL := 0.06
+const CAR_SPRING := 7.6
+const TRUCK_SPRING := 6.0
+const SPRING_DAMPING := 0.28
+const SQUAT := 0.0042
+const BODY_ROLL := 0.095
 const BODY_ROLL_MPS2 := 20.0
-const SPRING_TRAVEL_M := 0.08
-const SPRING_TILT := 0.09
+const SPRING_TRAVEL_M := 0.11
+const SPRING_TILT := 0.11
+# How far an end of the body may come down on its springs.
+const LOWEST_M := 0.17
+# Over a crest the car flies on as it climbed: its climb is taken over this time, so a kerb throws no one,
+# and the wheels reach this far down for the ground before they leave it. In the air they hang.
+const CLIMB_S := 0.12
+const REACH_M := 0.06
+const FLIES_FROM_MPS := 6.0
+const HANG_M := 0.07
+# In the air the nose follows the flight this slowly, 1/s; a landing's speed as the body's.
+const NOSE_RATE := 1.2
+const LANDS := 0.55
+# A landing this hard is heard and felt, m/s.
+const LANDS_HARD_MPS := 0.8
 # A crash: the share of the speed into a wall that comes back, and the scrape along it, 1/s.
 const BOUNCE := 0.25
 # A hedge gives way and takes the speed instead.
 const HEDGE_BOUNCE := 0.08
 const SCRAPE_DRAG := 0.8
 const SCRAPE_TURN_RATE := 5.0
+# Half the helicopter's width and length on the ground, how far its middle is behind the cabin's, and
+# half the width kept clear of traffic while it is flown.
+const HELI_HALF_M := Vector2(1.5, 6.2)
+const HELI_TAIL_M := 1.6
+const HELI_CLEAR_M := 3.5
+# Half the room a person takes on the road, and how far the medics' way is kept free at most.
+const PERSON_M := 0.6
+const MEDICS_WAY_M := 45.0
+# Seconds between looks at the water plants under the water scooter.
+const BEDS_EVERY_S := 0.1
+# Half the width and length the scooter and its rider part the grass over, and the track they leave.
+const SCOOTER_IN_GRASS_M := Vector2(0.25, 0.6)
+const SCOOTER_TRACK_M := 0.3
 # What a knocked-over sign costs.
 const SIGN_SPEED_LOSS := 0.06
 # A hedge run into sways: how far for each m/s, at most, how fast (rad/s) and how it dies, 1/s.
@@ -182,6 +265,8 @@ const HEDGE_SWAY_M := 0.045
 const HEDGE_MOST_M := 0.42
 const HEDGE_SWAY_RATE := 21.0
 const HEDGE_SWAY_FADE := 2.6
+# Slower than this the city's people take the car for a parked one.
+const STANDS_MPS := 0.4
 const DYNAMICS_STEP := 1.0 / 120.0
 # The farthest the car moves between two looks at what it hits.
 const MOVE_M := 0.6
@@ -195,12 +280,17 @@ const SHAKE_FULL_MPS := 16.0
 const MARK_WIDTH_M := 0.22
 # A groove in sand with its pushed-up rims.
 const GROOVE_WIDTH_M := 0.42
+# In a gravel road: narrower, and faint until the tyres slide.
+const GRAVEL_WIDTH_M := 0.32
+const GRAVEL_ROLLED := 0.35
 const STICK_DEADZONE := 0.15
 # The right stick held all the way looks this far aside and down, and how far up the view of a
 # vehicle goes at all: only someone on foot looks at the sky.
 const STICK_LOOK := Vector2(1.9, 0.5)
 const MOST_LOOK_UP := 0.1
 # How long what a passenger says stays at the bottom.
+# How long the simulation is asked before the player sets out from the city's phone.
+const ASK_CITY_MS := 3000
 const SAID_S := 7.0
 # Held down this long over a place that takes no landing, the player is told why.
 const HELD_DOWN_S := 0.4
@@ -243,8 +333,14 @@ const DOOR_M := 0.5
 const GET_IN_M := 1.6
 # How far the view draws back from the scooter at its top speed.
 const SCOOTER_REACH_M := 1.0
+# And onto one afloat, from the shore.
+const WADING_REACH_M := 5.0
+const SWIMMING_REACH_M := 1.6
+# How far from the player the water scooter is put in.
+const WATER_NEAR_M := 120.0
 const HOP_TRIGGER := 0.3
 const SCOOTER_BACK := Vector2(1.1, 1.5)
+const SAILING_BACK := Vector2(1.5, 2.1)
 const VIEW_EASE_S := 0.7
 # The view turned by the mouse, radians a pixel.
 const MOUSE_LOOK := 0.0026
@@ -294,7 +390,11 @@ var slide := 0.0
 var car_position := Vector3.ZERO
 
 var _resources := VehicleResources.new()
+# Moved by its instance's transform and not the node's. The engine forgets where a moved node stood in
+# the last frame when anything drawn is freed in this one, and a temporal upscaler then smears it.
 var _car: MultiMeshInstance3D
+# Where the car is, with its lamps.
+var _car_place: Node3D
 var _light: SpotLight3D
 # The left and right tail lights, and the halo round their lenses.
 var _tails: Array[SpotLight3D] = []
@@ -320,16 +420,20 @@ var _front_axle := 1.3
 var _rear_axle := 1.3
 var _wheel_base := 2.6
 var _crossings := DriveCrossings.new()
+var _small_crossings := DriveCrossings.new()
+var _splash := preload("res://scripts/tools/puddle_splash.gd").new()
+var _scooter_wheels := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _top_speed := CAR_TOP_SPEED_MPS
 var _acceleration := CAR_ACCELERATION
 var _brake_rate := CAR_BRAKING
 var _grip := CAR_GRIP
-var _slide_grip := CAR_SLIDE_GRIP
 var _turn_radius := CAR_TURN_RADIUS
 var _track := 1.5
 var _wheel_radius := 0.31
 var _look := 0
 var _built_revision := -1
+# The look `_car` holds; `_look` may be picked before it is shown.
+var _shown_look := -1
 var _paint := 0
 var _person := 0
 var _indicators := 0
@@ -349,7 +453,14 @@ var _pad := -1
 var _roll := 0.0
 var _pitch := 0.0
 var _lean := 0.0
-var _fall := 0.0
+var _airborne := false
+var _tip := DriveTip.new()
+var _frame := DriveBody.new()
+# How fast it rises in the air and climbed on the ground, and where it would be had it flown on.
+var _rise := 0.0
+var _climb := 0.0
+var _free_y := 0.0
+var _free_rise := 0.0
 var _braking := false
 var _drifting := false
 var _drift := DriftMeter.new()
@@ -360,8 +471,15 @@ var _wash: CarWash
 var _watching := 0.0
 var _lock := 0.0 # how far the brake has locked the tyres, 0 to 1
 var _surge := 0.0 # how far the view has followed it
-var _yaw_push := 0.0
-var _yaw_weight := CAR_YAW_RATE
+var _turn_weight := CAR_TURN_WEIGHT
+# How far the front wheels are turned, radians.
+var _front := 0.0
+# What the ground leaves of the grip, the brakes and the pull, and its best slip angle.
+var _hold: Array[float] = ON_ROAD.duplicate()
+# Each axle's height, a little behind it on the way, and how long until a bank is felt again.
+var _bank_rest := 0.0
+var _axles_were := Vector2.INF
+var _axles_at := Vector2.ZERO
 # The body's height, pitch and lean on its springs, and how fast each moves.
 var _spring := CAR_SPRING
 var _body := Vector3.ZERO
@@ -369,10 +487,24 @@ var _body_speed := Vector3.ZERO
 var _ground_before := Vector3.ZERO
 var _marks: TyreMarks
 var _grooves: TyreMarks
+var _gravel_tracks: TyreMarks
 var _grass := GrassTracks.new()
+# The water plants under the water scooter and the bottom there, read every BEDS_EVERY_S.
+var _beds := Vector2.ZERO
+var _bottom := "sand"
+var _beds_s := 0.0
+# Where the player stood when they chose the water scooter in the menu that is open; infinite otherwise.
+var _left_land := Vector3.INF
+# What stands in the traffic's way beside the vehicle driven, as set_player_scene takes it.
+var _scene := PackedFloat32Array()
+var _told_scene := PackedFloat32Array()
 var _obstacles := DriveObstacles.new()
+# The city's people as they react to the player.
+var _people: CityPeople
+var _hit_cars: CityCars
 # What the car rolls on, and the speed it allows.
 var _ground_kind := "road"
+var on_gravel := false
 var _ground_speed := INF
 # The camera's own view angle, given back after the drive.
 var _fov_before := 75.0
@@ -391,6 +523,9 @@ var _taxi: DriveTaxi
 var _foot: OnFoot
 # The e-scooter: the player on foot stands on it, or it waits where they stepped off.
 var _scooter: Scooter
+var _water_scooter: WaterScooter
+# The one of the two they ride, or left standing last.
+var _mount: Node3D
 var _rides := false
 var _scooter_waits := false
 var _stepping_off := false
@@ -413,6 +548,10 @@ var _hedge_time := 0.0
 
 
 func _ready() -> void:
+	_steps = [_catalogue, _build_marks, _build_sounds, _build_taxi,
+		_build_foot, _load_people, _load_people, _load_people, _load_people, _build_air, _build_garbage, _build_lights, _build_controls, _fill_menu]
+	PerfDebug.place = func() -> String: return "city" if state == State.OFF else By.find_key(by).to_lower()
+	add_child(_splash)
 	process_priority = PROCESS_PRIORITY
 	Input.add_joy_mapping(PS3_PC_PAD, true)
 	_siren_on = GameSettings.get_value(GameSettings.SECTION_SOUND, GameSettings.KEY_SIREN, true)
@@ -422,6 +561,9 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	# A script's statics outlive the scene.
+	PerfDebug.place = Callable()
+	_resources.drain_loads()
 	if state == State.DRIVING:
 		_dirt.keep()
 
@@ -444,8 +586,9 @@ func is_inside() -> bool:
 func begin(what := By.CAR) -> void:
 	if state == State.OFF:
 		by = what
-		# Now, so the click does not wait for it.
 		_build()
+		_near_pending = true
+		_schedule()
 		state = State.PLACING
 		set_process_input(true)
 		Input.set_default_cursor_shape(Input.CURSOR_CROSS)
@@ -456,6 +599,14 @@ func begin(what := By.CAR) -> void:
 
 ## Another city is loaded, with streets of its own.
 func forget_city() -> void:
+	_obstacles.discard_cuts()
+	if _people != null:
+		_people.let_go()
+		_hit_cars.forget()
+	_read_again()
+	_loading = true
+	if _wash != null:
+		_wash.forget_city()
 	if _sweeper != null:
 		_sweeper.clear()
 		_bins.clear()
@@ -495,6 +646,7 @@ func stop() -> void:
 			node.visible = true
 	_hidden.clear()
 	simulation_node.clear_player_vehicle()
+	simulation_node.set_player_scene(PackedFloat32Array())
 	_waiting.calm()
 	_rest_sweeper()
 	_wash.stop()
@@ -510,9 +662,12 @@ func stop() -> void:
 	_car.visible = false
 	_light.visible = false
 	_hud.visible = false
+	_people.let_go()
+	_hit_cars.let_go()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	SceneLighting.window_spill = true
 	_sounds.end()
+	_sounds.stop_gutter()
 	_grass.lift()
 	_taxi.rest(false)
 	_taxi.end()
@@ -571,7 +726,7 @@ func _driving_input(event: InputEvent) -> void:
 				KEY_E when by == By.CAR: _indicate(INDICATOR_RIGHT)
 				KEY_F: _step_out_or_in()
 				KEY_G when by == By.CAR and _has_beacon: _toggle_siren()
-				KEY_H when by == By.FOOT and not _rides: _foot.body.shout()
+				KEY_H when by == By.FOOT and not _rides: _foot.body.wave()
 				KEY_SPACE when by == By.CAR and _has_brushes: _sweeper.lower(not _sweeper.is_down)
 	elif event is InputEventJoypadButton:
 		if event.button_index == JOY_BUTTON_RIGHT_STICK:
@@ -582,7 +737,7 @@ func _driving_input(event: InputEvent) -> void:
 				JOY_BUTTON_LEFT_SHOULDER: _open_menu(false)
 				JOY_BUTTON_START: stop()
 				JOY_BUTTON_BACK when by == By.CAR and _has_beacon: _toggle_siren()
-				JOY_BUTTON_LEFT_STICK when by == By.FOOT and not _rides: _foot.body.shout()
+				JOY_BUTTON_LEFT_STICK when by == By.FOOT and not _rides: _foot.body.wave()
 				JOY_BUTTON_RIGHT_SHOULDER when by == By.CAR and _has_brushes: _sweeper.lower(not _sweeper.is_down)
 				JOY_BUTTON_B: _step_out_or_in()
 				JOY_BUTTON_DPAD_LEFT: _indicate(INDICATOR_LEFT)
@@ -667,6 +822,16 @@ func _menu_input(event: InputEvent) -> bool:
 func _open_menu(cars: bool) -> void:
 	if not cars and by == By.FOOT:
 		return
+	if cars:
+		_left_land = Vector3.INF
+		_offer_by_place()
+		PerfDebug.step(&"drive.menu_open")
+		_cars.clear()
+		for i in range(_resources.looks.size() - 1, -1, -1):
+			if CarMenu.offered(_resources.looks[i]) and not _resources.prepared(i):
+				_cars.append(i)
+		if not _cars.is_empty():
+			_schedule()
 	_menu.visible = cars
 	if _taxi.phone_open() == cars:
 		_taxi.toggle_phone()
@@ -720,6 +885,13 @@ func _place(mouse: Vector2) -> void:
 		elif input_manager.undo_notice:
 			input_manager.undo_notice.show_line("Click the ground to walk from")
 		return
+	if by == By.WATER:
+		var water := _water_under(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse), hit)
+		if water.is_finite():
+			start_on_water(water, camera.get_view_state()[3])
+		else:
+			_say("Click deeper water to ride from")
+		return
 	if by == By.AIR:
 		var spot := _landing_spot(camera.global_position, hit) if hit != null else Vector3.INF
 		if spot.is_finite():
@@ -756,6 +928,62 @@ func start_on_edge(edge: int, near: Vector3, towards: Vector2) -> void:
 	start(at + Vector3(right.x, 0.0, right.y), atan2(-along.x, -along.y))
 
 
+## Puts the player in the hearse on the road by the cemetery with the job of `dead` (a row of
+## get_waiting_dead()) taken; false when it is the city's hearse that fetches them.
+func fetch_dead(dead: Dictionary) -> bool:
+	if not _has_ready(HearseFacts.LOOK_ID):
+		_say("There is no hearse to drive")
+		return false
+	var got: int = simulation_node.take_dead(dead["home_key"], dead["cemetery_key"])
+	# The simulation may be busy for a few frames.
+	var until := Time.get_ticks_msec() + ASK_CITY_MS
+	while got < 0 and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		got = simulation_node.take_dead(dead["home_key"], dead["cemetery_key"])
+	if got != 1:
+		_say("The city's hearse is on its way there already" if got == 0 else "The city is busy, try again")
+		return false
+	_set_out_in(HearseFacts.LOOK_ID, dead["cemetery"]["stop"], dead["home"]["stop"])
+	_taxi.go_for_dead(dead)
+	return true
+
+
+## Puts the player in the garbage truck on the road by the waste station nearest to `bins`, facing
+## them; false when there is none to start from.
+func collect_garbage(bins: Vector3) -> bool:
+	if not _has_ready(GarbageFacts.LOOK_ID):
+		_say("There is no garbage truck to drive")
+		return false
+	var station: Variant = simulation_node.get_nearest_waste_station(bins)
+	var until := Time.get_ticks_msec() + ASK_CITY_MS
+	while station is bool and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		station = simulation_node.get_nearest_waste_station(bins)
+	if station is bool or station.is_empty():
+		_say("The city is busy, try again" if station is bool else "The city has no waste station by a street")
+		return false
+	_set_out_in(GarbageFacts.LOOK_ID, station["stop"], bins)
+	return true
+
+
+func _look_of(id: String) -> int:
+	return _resources.looks.find_custom(func(entry: Dictionary) -> bool: return entry["id"] == id)
+
+
+func _has_ready(id: String) -> bool:
+	stop()
+	_build()
+	return _look_of(id) >= 0 and _camera() != null
+
+
+# Starts in the vehicle `id` on the road at `at`, facing `towards`.
+func _set_out_in(id: String, at: Vector3, towards: Vector3) -> void:
+	_look = _look_of(id)
+	_paint = 0
+	start_on_edge(simulation_node.get_hovered_edge(at.x, at.z), at, Vector2(towards.x - at.x, towards.z - at.z))
+	_fill_menu()
+
+
 ## Starts the drive at `at`, facing `yaw` (0 is -Z, left turns positive).
 func start(at: Vector3, yaw: float) -> void:
 	if not _enter(at):
@@ -780,6 +1008,27 @@ func start_on_foot(at: Vector3, yaw: float) -> void:
 	car_position = at
 	_getting_out = false
 	_go_on_foot(at, yaw)
+
+
+## Starts a ride on the water scooter at `at` on a lake, its nose to `yaw`.
+func start_on_water(at: Vector3, yaw: float) -> void:
+	start_on_foot(at, yaw)
+	if is_driving():
+		_step_aboard(at, yaw)
+
+
+# Where the ray meets a lake that floats the scooter there; else INF. `bed` is where it meets the
+# ground, which on a lake lies under the water.
+func _water_under(from: Vector3, way: Vector3, bed: Variant) -> Vector3:
+	if bed == null or way.y >= 0.0:
+		return Vector3.INF
+	var level: float = simulation_node.get_camera_water_surface_at(Vector2(bed.x, bed.z))
+	if is_nan(level):
+		return Vector3.INF
+	var at := from + way * ((level - from.y) / way.y)
+	var place := Vector2(at.x, at.z)
+	return at if WaterScooter.floats_at(simulation_node, place) and WaterScooter.floats_at(simulation_node, place, PI * 0.5) \
+		else Vector3.INF
 
 
 ## Starts a flight at `at` on the ground or a roof, nose to `yaw`.
@@ -818,6 +1067,7 @@ func _work_again() -> void:
 
 # Takes the camera and the screen from the city; false without a camera.
 func _enter(at: Vector3) -> bool:
+	PerfDebug.step(&"drive.enter")
 	var camera := _camera()
 	if camera == null:
 		return false
@@ -837,6 +1087,8 @@ func _enter(at: Vector3) -> bool:
 	_car_waits = false
 	_heli_waits = false
 	_leave_standing()
+	_near_pending = false
+	PerfDebug.step(&"drive.obstacles")
 	_obstacles.begin(simulation_node, get_tree(), Vector2(at.x, at.z))
 	state = State.DRIVING
 	_pad_mark.visible = false
@@ -861,7 +1113,7 @@ func _enter(at: Vector3) -> bool:
 
 # Puts the car at `at` with its engine running.
 func _set_car(at: Vector3, yaw: float) -> void:
-	# Built here, not on entering: it takes half a second, which a flight or a walk need not wait.
+	PerfDebug.step(&"drive.place")
 	_show_car(_look, _paint)
 	_car_waits = false
 	_leave_standing()
@@ -873,14 +1125,20 @@ func _set_car(at: Vector3, yaw: float) -> void:
 	slide = 0.0
 	_drifting = false
 	_drift.spoil()
-	_yaw_push = 0.0
+	_front = 0.0
+	_axles_were = Vector2.INF
 	_marks.lift()
 	_grooves.lift()
+	_gravel_tracks.lift()
 	_grass.lift()
 	_gears.reset()
 	SceneLighting.window_spill = false
 	_sounds.begin()
-	_fall = 0.0
+	_airborne = false
+	_tip.reset()
+	_frame.reset()
+	_climb = 0.0
+	_free_y = -INF
 	_lock = 0.0
 	_surge = 0.0
 	_ground_speed = _top_speed
@@ -938,6 +1196,8 @@ func _hear(line: String) -> void:
 
 # The button beside the accelerator: a passenger out first, then the player, or back in.
 func _step_out_or_in() -> void:
+	if by == By.CAR and _tip.angle != 0.0:
+		return
 	if _wash.working:
 		return
 	if _driver.is_busy():
@@ -946,8 +1206,9 @@ func _step_out_or_in() -> void:
 	elif _rides:
 		_stepping_off = true
 	elif by == By.FOOT:
-		if _scooter_waits and _reach_to(_scooter.at, _scooter.heading, Scooter.SIZE_M) < SCOOTER_REACH_M:
-			_step_on(_scooter.at, _scooter.heading)
+		if _scooter_waits and _reach_to(_mount.at, _mount.heading, _mount.SIZE_M) \
+				< _scooter_reach():
+			_step_on_again()
 		elif _car_waits and _reach_to(car_position, heading, Vector2(_size.y, _size.x)) < GET_IN_M:
 			_go_to_door(false)
 		elif _heli_waits and _reach_to(_air.body.at, _air.body.heading, HelicopterModel.CABIN_M) < GET_IN_M:
@@ -977,7 +1238,7 @@ func _face_door(flies: bool) -> void:
 	if flies:
 		_driver.use(DriverSeat.HELICOPTER, _air.body.global_transform, HelicopterModel.CABIN_M)
 	else:
-		_driver.use(_car_door(), _car.global_transform * _on_springs(_springs()), Vector2(_size.y, _size.x))
+		_driver.use(_car_door(), _car_place.global_transform * _on_springs(_springs()), Vector2(_size.y, _size.x))
 
 
 func _car_door() -> Dictionary:
@@ -1139,6 +1400,7 @@ func _leave_car() -> void:
 	_sounds.end()
 	_marks.lift()
 	_grooves.lift()
+	_gravel_tracks.lift()
 	_draw_car()
 	_leave_standing()
 
@@ -1151,7 +1413,7 @@ func _leave_standing() -> void:
 	if _heli_waits:
 		_add_standing(_air.body.at, _air.body.heading, HelicopterModel.CABIN_M)
 	if _scooter_waits:
-		_add_standing(_scooter.at, _scooter.heading, Scooter.SIZE_M)
+		_add_standing(_mount.at, _mount.heading, _mount.SIZE_M)
 
 
 func _add_standing(at: Vector3, yaw: float, size: Vector2) -> void:
@@ -1177,7 +1439,7 @@ func _show_in_menu() -> void:
 	var cars: int = _resources.looks.size()
 	match by:
 		By.CAR: _menu.choose_quietly(_look, _paint)
-		By.FOOT: _menu.choose_quietly(cars + (WalkerBody.PEOPLE.size() + 1 if _rides else _person), 0)
+		By.FOOT: _menu.choose_quietly(cars + (WalkerBody.PEOPLE.size() + (2 if _afloat() else 1) if _rides else _person), 0)
 		By.AIR: _menu.choose_quietly(cars + WalkerBody.PEOPLE.size(), _air.body.paint)
 
 
@@ -1204,7 +1466,7 @@ func _step_on(at: Vector3, yaw: float) -> void:
 	_scooter_waits = false
 	_stepping_off = false
 	_leave_standing()
-	_scooter.begin(at, yaw)
+	_mount.begin(at, yaw)
 	_sounds.begin()
 	_ride(0.0, 0.0, 0.0)
 	_show_in_menu()
@@ -1218,12 +1480,64 @@ func _step_off() -> void:
 	# A helicopter running down near by is heard on.
 	if not _heli_waits:
 		_sounds.end()
-	_scooter.park()
+	_mount.park()
+	_foot.body.dress(false)
 	_leave_standing()
 	_keep_view()
-	if not _stand_beside(_scooter.at, _scooter.heading, Scooter.SIZE_M):
-		_step_on(_scooter.at, _scooter.heading)
-		_say("No room to step off here")
+	var ashore := false
+	for wider: float in ([0.0, 1.5] if _afloat() else [0.0]):
+		ashore = ashore or _stand_beside(_mount.at, _mount.heading, _mount.SIZE_M + Vector2.ONE * wider)
+	if ashore:
+		return
+	if _afloat():
+		var side: Vector2 = Vector2(-cos(_mount.heading), sin(_mount.heading)) * (_mount.SIZE_M.x * 0.5 + DOOR_M)
+		if not _obstacles.hit(Vector2(_mount.at.x, _mount.at.z) + side, WalkerBody.RADIUS_M, _mount.at.y).is_empty():
+			side = -side
+		_swim(_mount.at + Vector3(side.x, 0.0, side.y), _mount.heading)
+		return
+	_step_on(_mount.at, _mount.heading)
+	_say("No room to step off here")
+
+
+# Whoever fell off the water scooter comes up beside it, and swims as the player tells them.
+func _swim_from_scooter() -> void:
+	var place := _water_scooter.swimmer()
+	var yaw := _water_scooter.swimmer_yaw()
+	_rides = false
+	_scooter_waits = true
+	_stepping_off = false
+	if not _heli_waits:
+		_sounds.end()
+	_mount.park()
+	_leave_standing()
+	_swim(place, yaw)
+
+
+# In the water at `place`, in what they wore on the scooter, the view where it was.
+func _swim(place: Vector3, yaw: float) -> void:
+	var view := Vector2(_foot.view_yaw, _foot.view_pitch)
+	_go_on_foot(place, yaw)
+	_foot.body.dress(true)
+	_foot.view_yaw = view.x
+	_foot.view_pitch = view.y
+	_foot.advance(0.0, Vector2.ZERO, false)
+
+
+func _scooter_reach() -> float:
+	if not _afloat():
+		return SCOOTER_REACH_M
+	return SWIMMING_REACH_M if _foot.body.afloat > 0.5 else WADING_REACH_M
+
+
+# Back on it: from the water they climb.
+func _step_on_again() -> void:
+	var swims := _afloat() and _foot.body.afloat > 0.5
+	var from := _foot.body.figure().global_transform
+	_step_on(_mount.at, _mount.heading)
+	if swims:
+		_foot.body.figure().global_transform = from
+		_water_scooter.climb_aboard(_foot.body.figure())
+		_water_scooter.seat(_foot.body.figure())
 
 
 func _drop_scooter() -> void:
@@ -1232,29 +1546,104 @@ func _drop_scooter() -> void:
 	_rides = false
 	_scooter_waits = false
 	_stepping_off = false
-	_scooter.visible = false
+	_mount.visible = false
+	if _foot != null:
+		_foot.body.dress(false)
+
+
+func _afloat() -> bool:
+	return _mount == _water_scooter
+
+
+# Whoever is on foot rides the water scooter from `at`.
+func _step_aboard(at: Vector3, yaw: float) -> void:
+	_mount = _water_scooter
+	_step_on(at, yaw)
+
+
+# The nearest water that floats it, out to WATER_NEAR_M, and the way out from there; else INF.
+func _water_near(from: Vector3) -> Vector3:
+	var here := Vector2(from.x, from.z)
+	var away := 0.0
+	while away <= WATER_NEAR_M:
+		var ways := maxi(1, int(TAU * away / 4.0))
+		for i in ways:
+			var place := here + Vector2.from_angle(TAU * i / ways) * away
+			if WaterScooter.floats_at(simulation_node, place) and WaterScooter.floats_at(simulation_node, place, PI * 0.5) \
+					and _obstacles.hit(place, 1.6, simulation_node.get_camera_water_surface_at(place)).is_empty():
+				return Vector3(place.x, simulation_node.get_camera_water_surface_at(place), place.y)
+		away += 4.0
+	return Vector3.INF
 
 
 func _ride(delta: float, pedal: float, turn: float, look := Vector2.ZERO, leaning := 0.0, handbrake := false,
 		boost := false, hop := false) -> void:
 	if _stepping_off:
-		pedal = -1.0 if _scooter.speed > 0.0 else 0.0
+		pedal = -1.0 if _mount.speed > 0.3 else 0.0
 		hop = false
-		if absf(_scooter.speed) < 0.4 and not _scooter.is_down() and not _scooter.is_airborne():
+		if absf(_mount.speed) < 0.4 and not _mount.is_down() and not _mount.is_airborne():
 			_step_off()
 			return
+	if _afloat():
+		_sail(delta, pedal, turn, look, leaning, handbrake)
+		return
 	var before := _scooter.heading
 	_scooter.advance(delta, pedal, turn, leaning, handbrake, boost and pedal > 0.0, hop)
+	if _scooter.is_down() or _scooter.is_airborne():
+		_small_crossings.lift()
+	else:
+		var axle := Vector3(-sin(_scooter.heading), 0, -cos(_scooter.heading)) * Scooter.AXLE_M
+		_scooter_wheels[0] = _scooter.at + axle
+		_scooter_wheels[1] = _scooter.at - axle
+		_small_crossings.roll_small(delta, simulation_node, _scooter_wheels)
+		if SceneLighting.gutter_fill > 0.0:
+			var way := _scooter.heading - _scooter.slide
+			_splash.pass_through(delta, _scooter_wheels, Vector3(-sin(way), 0, -cos(way)) * _scooter.speed, false)
 	# In the air the wheels are not heard rolling, and a scooter on its side is silent.
 	_sounds.ride(delta, 0.0 if _scooter.is_down() or _scooter.is_airborne() else _scooter.speed, pedal, _scooter.slide,
 		_horn_held())
+	_sounds.rustle("scooter", 0.0 if _scooter.is_down() or _scooter.is_airborne() else _leaves_under(_scooter.at, _scooter.heading, 0.0),
+		absf(_scooter.speed))
 	var body := _foot.body
 	body.at = _scooter.at
 	body.heading = _scooter.heading
 	body.velocity = Vector2.ZERO
 	_scooter.seat(body.figure())
+	_grass.roll(delta, Vector2(_scooter.at.x, _scooter.at.z), Vector2(-sin(_scooter.heading), -cos(_scooter.heading)),
+		SCOOTER_IN_GRASS_M, 0.0, SCOOTER_TRACK_M, not _scooter.is_down() and not _scooter.is_airborne())
 	_foot.carry(delta, angle_difference(before, _scooter.heading),
 		lerpf(SCOOTER_BACK.x, SCOOTER_BACK.y, minf(absf(_scooter.speed) / Scooter.TOP_MPS, 1.5)), look)
+
+
+func _sail(delta: float, pedal: float, turn: float, look: Vector2, leaning: float, handbrake: bool) -> void:
+	var before := _water_scooter.heading
+	_water_scooter.advance(delta, pedal, turn, leaning, handbrake)
+	_small_crossings.lift()
+	_sounds.sail(delta, _water_scooter.speed, _water_scooter.jet, not _water_scooter.is_airborne())
+	var here := Vector2(_water_scooter.at.x, _water_scooter.at.z)
+	var along := Vector2(-sin(_water_scooter.heading), -cos(_water_scooter.heading))
+	var afloat := not _water_scooter.is_airborne()
+	_beds_s -= delta
+	if _beds_s <= 0.0:
+		_beds_s = BEDS_EVERY_S
+		var plants: Dictionary = simulation_node.get_water_plant_grid(Rect2(here - Vector2.ONE * 8.0, Vector2.ONE * 16.0))
+		_beds = UnderstoryFloor.beds_under(plants, here, along, _water_scooter.SIZE_M * 0.5)
+		_bottom = _sounds.GROUND_BEDS.get(simulation_node.get_biome_at(here.x, here.y).get("primary_name", ""), "sand") \
+			if _water_scooter.rubs > 0.0 else "sand"
+	_sounds.brush(delta, _beds if afloat else Vector2.ZERO, _water_scooter.rubs, _bottom, _water_scooter.travels_at())
+	_grass.run_over(delta, here, along, _water_scooter.SIZE_M * 0.5, _water_scooter.keel_y(), afloat)
+	var body := _foot.body
+	body.at = _water_scooter.at
+	body.heading = _water_scooter.heading
+	body.lifted = _water_scooter.water.swell(here)
+	body.velocity = Vector2.ZERO
+	body.dress(true)
+	_water_scooter.seat(body.figure())
+	if _water_scooter.has_swimmer():
+		_swim_from_scooter()
+		return
+	_foot.carry(delta, angle_difference(before, _water_scooter.heading),
+		lerpf(SAILING_BACK.x, SAILING_BACK.y, minf(absf(_water_scooter.speed) / WaterScooter.TOP_MPS, 1.0)), look)
 
 
 # --- Flying ------------------------------------------------------------------------------------
@@ -1391,14 +1780,29 @@ func _choose(look: int, paint: int) -> void:
 	var cars: int = _resources.looks.size()
 	var flying := look == cars + WalkerBody.PEOPLE.size()
 	var riding := look == cars + WalkerBody.PEOPLE.size() + 1
+	var sailing := look == cars + WalkerBody.PEOPLE.size() + 2
 	if by == By.AIR and not flying and (not _air.body.on_ground or _air.body.on_roof()):
 		_say("Land on the ground first")
 		_show_in_menu()
 		return
-	if riding and _rides:
+	if _rides and (riding or sailing) and _afloat() == sailing:
 		return
-	if not riding and _rides:
+	var deep := _in_deep_water()
+	if deep and (look < cars or flying or riding) and not _left_land.is_finite():
+		_say("Go ashore first")
+		_show_in_menu()
+		return
+	var lake := _water_near(_here()) if sailing else Vector3.INF
+	if sailing and not lake.is_finite():
+		_say("No open water near here")
+		_show_in_menu()
+		return
+	if sailing and not deep:
+		_left_land = _here()
+	if _rides or ((riding or sailing) and _scooter_waits):
 		_drop_scooter()
+	if deep and (look < cars or flying or riding):
+		_foot.body.at = _left_land
 	if flying:
 		_air.body.wear(paint)
 		if by != By.AIR:
@@ -1406,6 +1810,7 @@ func _choose(look: int, paint: int) -> void:
 			var yaw := _foot.body.heading if by == By.FOOT else heading
 			_getting_out = false
 			_sounds.end()
+			_rest_sweeper()
 			_go_flying(from, yaw)
 			_air.body.find_room()
 		return
@@ -1425,7 +1830,7 @@ func _choose(look: int, paint: int) -> void:
 			_set_car(_foot.body.at, _foot.body.heading)
 			advance(0.0, 0.0, 0.0)
 		return
-	if not riding:
+	if not riding and not sailing:
 		_person = look - cars
 		if by == By.FOOT:
 			_foot.body.become(_person)
@@ -1433,9 +1838,15 @@ func _choose(look: int, paint: int) -> void:
 	if by != By.FOOT:
 		_getting_out = false
 		_sounds.end()
+		_rest_sweeper()
 		_go_on_foot(car_position, heading)
 	if riding:
+		_mount = _scooter
 		_step_on(_foot.body.at, _foot.body.heading)
+	elif sailing:
+		# Facing out over the water, away from where they stood.
+		var out := lake - _foot.body.at
+		_step_aboard(lake, atan2(-out.x, -out.z) if Vector2(out.x, out.z).length() > 1.0 else _foot.body.heading)
 
 
 func _process(delta: float) -> void:
@@ -1444,6 +1855,8 @@ func _process(delta: float) -> void:
 		return
 	_tend_door(minf(delta, 0.1))
 	_go_on(delta)
+	if state == State.DRIVING:
+		_sounds.gutter(delta, _splash.water, _here(), 0.0 if by == By.AIR else SceneLighting.gutter_rain, by == By.CAR)
 	_ease_view(delta)
 
 
@@ -1451,6 +1864,7 @@ func _go_on(delta: float) -> void:
 	if _city_garbage != null and _camera() != null:
 		_city_garbage.advance(delta, _camera().global_position)
 	_meet_traffic(delta)
+	_meet_people(minf(delta, 0.1))
 	var pedal := 0.0
 	var turn := 0.0
 	var handbrake := false
@@ -1489,11 +1903,12 @@ func _go_on(delta: float) -> void:
 
 # Where the car is, for the traffic to keep clear of it, driven or left standing.
 func _meet_traffic(delta: float) -> void:
+	var heli := by == By.AIR or _heli_waits
 	var driven := by == By.CAR
 	_leave_bins(driven and _has_lifter)
 	if _rides:
-		simulation_node.set_player_vehicle(_scooter.at, _scooter.heading, Scooter.SIZE_M.y * 0.5, Scooter.SIZE_M.x * 0.5,
-			_scooter.speed, false)
+		simulation_node.set_player_vehicle(_mount.at, _mount.heading, _mount.SIZE_M.y * 0.5, _mount.SIZE_M.x * 0.5,
+			_mount.speed, false)
 	elif driven or _car_waits:
 		# Behind a garbage truck the helper tips the bins, and behind a hearse the coffin is carried: its
 		# footprint reaches back over that.
@@ -1505,9 +1920,84 @@ func _meet_traffic(delta: float) -> void:
 		var middle := car_position + Vector3(sin(heading), 0.0, cos(heading)) * room
 		simulation_node.set_player_vehicle(middle, heading, _size.x * 0.5 + room, _size.y * 0.5, speed,
 			driven and _has_beacon and _siren_on and _taxi.on_the_way())
+	elif heli:
+		var place := _helicopter_place()
+		simulation_node.set_player_vehicle(Vector3(place[0], place[1], place[2]), place[3], place[4], place[5], 0.0, false)
 	else:
 		simulation_node.clear_player_vehicle()
+	_scene.clear()
+	if _rides and _car_waits:
+		_scene.append_array([car_position.x, car_position.y, car_position.z, heading, _size.x * 0.5, _size.y * 0.5])
+	if heli and (_rides or driven or _car_waits):
+		_scene.append_array(_helicopter_place())
+	_scene.append_array(_people.off_way(PERSON_M))
+	_hit_cars.watch(car_position if driven else Vector3.INF, Vector2(_size.x, _size.y) * 0.5, _obstacles.parked_cars())
+	_scene.append_array(_hit_cars.in_the_way())
+	for at in _taxi.people_about():
+		_scene.append_array([at.x, at.y, at.z, 0.0, PERSON_M, PERSON_M])
+	var from := _air.body.at if by == By.AIR else car_position
+	var to: Vector3 = _taxi.medics_at_work()
+	if to.is_finite() and to.distance_to(from) < MEDICS_WAY_M:
+		# The whole way between the machine and the patient is theirs.
+		var way := from.lerp(to, 0.5)
+		_scene.append_array([way.x, way.y, way.z, atan2(from.x - to.x, from.z - to.z),
+			from.distance_to(to) * 0.5 + PERSON_M, PERSON_M * 2.0])
+	if _scene != _told_scene:
+		_told_scene = _scene.duplicate()
+		simulation_node.set_player_scene(_scene)
 	_waiting.advance(delta, driven and (_has_lifter or _has_brushes or _has_beacon or (_is_hearse and _taxi.holds_still())))
+
+
+# The city's people see the player come, before they move.
+func _meet_people(delta: float) -> void:
+	_people.standing.clear()
+	if _car_waits or (by == By.CAR and absf(speed) < STANDS_MPS):
+		_people.standing.append(_outline(car_position, heading, Vector2(_size.x, _size.y) * 0.5))
+	if _scooter_waits:
+		_people.standing.append(_outline(_mount.at, _mount.heading, CityPeople.SCOOTER_HALF_M))
+	if _heli_waits:
+		_people.standing.append(_outline(_air.body.at, _air.body.heading, Vector2(HelicopterModel.CABIN_M.y, HelicopterModel.CABIN_M.x) * 0.5))
+	if by == By.CAR:
+		_people.advance(delta, CityPeople.Mover.CAR, car_position, heading,
+			Vector2(-sin(travel), -cos(travel)) * speed, Vector2(_size.x, _size.y) * 0.5)
+	elif _rides:
+		var way: float = _mount.heading - _mount.slide
+		var going: Vector2 = Vector2.ZERO if _mount.is_down() else Vector2(-sin(way), -cos(way)) * float(_mount.speed)
+		_people.advance(delta, CityPeople.Mover.SCOOTER, _mount.at, _mount.heading, going,
+			CityPeople.SCOOTER_HALF_M)
+	elif by == By.FOOT:
+		_people.advance(delta, CityPeople.Mover.FOOT, _foot.body.at, _foot.body.heading, _foot.body.velocity,
+			Vector2.ONE * CityPeople.FOOT_RADIUS_M)
+	else:
+		_people.let_go()
+
+
+# A standing vehicle as city_people.gd reads it: `half` long and wide.
+static func _outline(at: Vector3, yaw: float, half: Vector2) -> PackedVector2Array:
+	var ahead := Vector2(-sin(yaw), -cos(yaw))
+	return PackedVector2Array([Vector2(at.x, at.z), ahead * half.x, ahead.orthogonal() * half.y])
+
+
+func _run_into_somebody(mps: float, way: Vector2) -> void:
+	_shake(mps)
+	if _rides:
+		_mount.run_into(mps, way)
+
+
+# The helicopter as the traffic meets it: the reach of its rotor while somebody flies it, so that
+# nobody squeezes past, and its body once it is left standing.
+func _helicopter_place() -> PackedFloat32Array:
+	var body := _air.body
+	var middle: Vector3 = body.at + Vector3(sin(body.heading), 0.0, cos(body.heading)) * HELI_TAIL_M
+	return PackedFloat32Array([middle.x, middle.y, middle.z, body.heading, HELI_HALF_M.y,
+		HELI_CLEAR_M if by == By.AIR else HELI_HALF_M.x])
+
+
+# The leaves on a square metre under the wheels `aside` metres left and right of `at`; wet ones lie still.
+func _leaves_under(at: Vector3, yaw: float, aside: float) -> float:
+	var right := Vector2(cos(yaw), -sin(yaw)) * aside
+	var here := Vector2(at.x, at.z)
+	return maxf(_sweeper.leaves_at(here - right), _sweeper.leaves_at(here + right)) * (1.0 - 0.8 * SceneLighting.gutter_fill)
 
 
 # Tells the city's garbage trucks whether the bins are the player's.
@@ -1568,6 +2058,12 @@ func _step_on_foot(delta: float, stick: Vector2, jog: bool, look := Vector2.ZERO
 	elif _driver.is_busy():
 		_foot.lead(delta, _driver.way(_foot.body.at), jog, look)
 	else:
+		var body: WalkerBody = _foot.body
+		body.lifted = 0.0
+		if body.afloat > 0.0:
+			var here := Vector2(body.at.x, body.at.z)
+			_water_scooter.water.advance(delta, here)
+			body.lifted = _water_scooter.water.swell(here)
 		_foot.advance(delta, stick, jog, look)
 
 
@@ -1679,6 +2175,10 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 			_taxi.call_back()
 		pedal = 0.0
 		handbrake = true
+	if _tip.is_helpless():
+		pedal = 0.0
+		turn = 0.0
+		handbrake = false
 	_handbrake = handbrake
 	var from := travel
 	var speed_before := speed
@@ -1688,13 +2188,18 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 	var steps := maxi(ceili(delta / DYNAMICS_STEP), 1)
 	var moved := Vector2.ZERO
 	for i in steps:
+		var rolled := speed
 		_advance_speed(delta / steps, pedal)
+		# The wheels only spin in the air.
+		if _airborne:
+			speed = rolled
+		elif _tip.is_helpless():
+			speed = move_toward(rolled, 0.0, DriveTip.SCRAPES_MSS * delta / steps)
+			yaw_rate = move_toward(yaw_rate, 0.0, 2.0 * delta / steps)
 		_advance_turn(delta / steps, pedal, turn)
 		moved += Vector2(-sin(travel), -cos(travel)) * speed * delta / steps
-	# The front wheels follow the stick, and in a drift the way the car really goes.
-	var slip := slip_angle()
-	var wheels := lerpf(turn * MAX_STEER * clampf(1.6 - absf(speed) / 30.0, 0.3, 1.0), turn * 0.2 - slip, slide)
-	steer = move_toward(steer, clampf(wheels, -MAX_STEER, MAX_STEER), STEER_RATE * delta)
+	steer = clampf(_front if absf(speed) > 1.0 else turn * MAX_STEER, -MAX_STEER, MAX_STEER) if delta <= 0.0 \
+		else move_toward(steer, clampf(_front, -MAX_STEER, MAX_STEER), STEER_RATE * delta)
 	_roll = wrapf(_roll + (0.0 if handbrake else speed * delta / _wheel_radius), 0.0, TAU)
 	var sideways := 0.0 if delta <= 0.0 else angle_difference(from, travel) / delta * speed
 	# In short moves, so a fast car does not pass through a wall between two frames.
@@ -1706,29 +2211,33 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 	_soil(delta)
 	_settle(delta, Vector2(-sin(heading), -cos(heading)))
 	_taxi.swayed(delta, 0.0 if delta <= 0.0 else (speed - speed_before) / delta, sideways)
+	_tip_over(delta, sideways)
 	_swing_body(delta, 0.0 if delta <= 0.0 else (speed - speed_before) / delta, sideways)
+	_frame.advance(delta, _body - Vector3(car_position.y, _pitch, _lean), -INF if _off_wheels() else _floor_buried(), absf(speed))
 	_draw_car()
 	_mark_road()
 	_grass.roll(delta, Vector2(car_position.x, car_position.z), Vector2(-sin(heading), -cos(heading)),
-		Vector2(_size.y, _size.x) * 0.5, _rear_axle, _track, _ground_kind != "road" and _fall <= 0.0)
+		Vector2(_size.y, _size.x) * 0.5, _rear_axle, _track, _ground_kind != "road" and not _off_wheels())
 	_follow(delta)
 	_sway_hedge(delta)
 	_drift.advance(delta, slip_angle(), speed)
 	_taxi.top_speed_mps = _top_speed
-	_taxi.van = _car.global_transform
+	_taxi.van = _car_place.global_transform
 	_taxi.advance(delta, car_position, speed)
 	if _said_s > 0.0:
 		_said_s -= delta
 		_landing_line.visible = _said_s > 0.0 and _taxi.on_job()
 	_sounds.follow(delta, self, _gears, _obstacles, _is_truck())
+	_sounds.body(delta, _frame, absf(speed))
 	if _wash.working:
 		_sounds.wash(_wash.turning)
 	if _has_brushes:
-		_sweeper.advance(delta, _car.global_transform)
+		_sweeper.advance(delta, _car_place.global_transform)
 		_sounds.sweep(absf(speed), _sweeper.turning, _sweeper.is_sweeping())
 		VehicleResources.spin_brushes(_car.multimesh.mesh, _sweeper.brush_angle, _sweeper.lift_m)
 	else:
 		_sweeper.follow(delta, car_position)
+	_sounds.rustle("car", _leaves_under(car_position, heading, _track * 0.5) if not _airborne else 0.0, absf(speed))
 	_sounds.warn(delta, "air_horn" if _has_beacon else "truck_horn" if _is_truck() else "car_horn", _horn_held(),
 		_has_beacon and _siren_on and _taxi.on_the_way())
 	_gauge.show_state(roundi(absf(speed) * 3.6), _gears.gear, _gears.rpm)
@@ -1739,36 +2248,101 @@ func slip_angle() -> float:
 	return angle_difference(travel, heading)
 
 
+# The front and rear tyres push the car aside as hard as they slip, up to what the ground holds, and those two
+# pushes turn it about its middle: it takes a moment to begin and to end a turn, and slides when the rear lets go.
 func _advance_turn(delta: float, pedal: float, turn: float) -> void:
-	var slip := slip_angle()
 	var pace := absf(speed)
-	if _handbrake and speed > DRIFT_MIN_SPEED and absf(turn) > 0.2:
-		_drifting = true
-	elif speed < DRIFT_MIN_SPEED * 0.7 or (not _handbrake
-			and (pedal <= 0.0 or (absf(slip) < 0.1 and absf(turn) < 0.3))):
-		_drifting = false
-	slide = move_toward(slide, 1.0 if _drifting else 0.0, (SLIDE_RATE if _drifting else BITE_RATE) * delta)
-	# With grip: the bend the stick asks for, as tight as the tyres hold at this speed.
-	var grip_yaw := turn * signf(speed) * minf(minf(pace / _turn_radius, MAX_TURN_RATE), _grip * (1.0 if pedal > 0.0 else LIFT_BITE) / maxf(pace, 0.1))
-	var grip_travel := GRIP_RATE * slip * (1.0 if pedal > 0.0 else LIGHT_REAR)
-	# Sliding: the stick sets the slip, and the travel bends towards where the nose points.
-	var wanted := turn * (HANDBRAKE_SLIP if _handbrake else DRIFT_SLIP) + signf(slip) * DRIFT_HOLD * minf(absf(slip) / 0.1, 1.0)
-	var slide_travel := _slide_grip * clampf(slip / 0.6, -1.0, 1.0) / maxf(pace, DRIFT_MIN_SPEED)
-	var slide_yaw := slide_travel + DRIFT_RATE * (wanted - slip)
-	_yaw_push += (_yaw_weight * _yaw_weight * (lerpf(grip_yaw, slide_yaw, slide) - yaw_rate)
-		- 2.0 * YAW_DAMPING * _yaw_weight * _yaw_push) * delta
-	yaw_rate += _yaw_push * delta
+	var peak: float = _hold[3]
+	var sliding := -slip_angle() if speed >= 0.0 else 0.0
+	# The wheels: full lock when slow, at speed no further than their grip has use for, and against a slide.
+	var use := peak * PAST_PEAK + _wheel_base * _grip * _hold[0] / maxf(pace * pace, 1.0)
+	var lock := minf(atan(_wheel_base / _turn_radius), use)
+	var counter := COUNTER_STEER * lerpf(1.0, HELD_COUNTER, clampf(-turn * signf(sliding), 0.0, 1.0))
+	var wanted := turn * lock + clampf(sliding, -0.9, 0.9) * counter * smoothstep(TYRES_MPS.x, TYRES_MPS.y, pace)
+	var loose: float = 0.0 if _is_truck() else _hold[6]
+	_front = move_toward(_front, wanted, (lerpf(TURN_IN_RATE, LOOSE_TURN_IN_RATE, loose) if absf(wanted) > absf(_front) else TURN_BACK_RATE) * delta)
+	# Slowly, backwards and in the air: where the wheels point, or on as it was.
+	var tyres := smoothstep(TYRES_MPS.x, TYRES_MPS.y, speed)
+	if _off_wheels():
+		heading = wrapf(heading + yaw_rate * delta, -PI, PI)
+		return
+	var rolling := speed * tan(clampf(_front, -lock, lock)) / _wheel_base
+	if tyres <= 0.0:
+		yaw_rate = lerpf(yaw_rate, rolling, 1.0 - exp(-14.0 * delta))
+		heading = wrapf(heading + yaw_rate * delta, -PI, PI)
+		travel = lerp_angle(travel, heading, 1.0 - exp(-14.0 * delta))
+		_slides(delta, 0.0)
+		return
+	var ahead := maxf(pace * cos(slip_angle()), 1.0)
+	var aside := pace * sin(sliding)
+	var most := _grip * _hold[0]
+	var pull := _gears.load if pedal > 0.0 else 0.0
+	var brake := clampf(-pedal, 0.0, 1.0)
+	var low_gear := 1.0 - 0.6 * clampf((_gears.gear - 1) / 4.0, 0.0, 1.0)
+	var front_grip := most * (1.0 + WEIGHT_FORWARD * brake - WEIGHT_BACK * pull) * (1.0 - 0.35 * _lock)
+	var rear_grip := most * _hold[4] * (1.0 - WEIGHT_FORWARD * brake * 1.3 - WEIGHT_FORWARD * 0.5 * float(pedal <= 0.0)
+		+ WEIGHT_BACK * pull) * (1.0 - _hold[5] * pull * low_gear) * (1.0 - PULL_HOLDS * pull * slide)
+	if _handbrake:
+		rear_grip *= lerpf(HANDBRAKE_GRIP, LOOSE_HAND_GRIP, loose)
+	var front_slip := _front - atan2(aside + _front_axle * yaw_rate, ahead)
+	var rear_slip := -atan2(aside - _rear_axle * yaw_rate, ahead)
+	var past := lerpf(SLIDING_GRIP, LOOSE_SLIDING_GRIP, loose)
+	var front_push := front_grip * _tyre(front_slip / peak, past) * _rear_axle / _wheel_base
+	var rear_push := rear_grip * _tyre(rear_slip / peak, past) * _front_axle / _wheel_base
+	var before := yaw_rate
+	yaw_rate += ((front_push * _front_axle - rear_push * _rear_axle) / (_front_axle * _rear_axle * _turn_weight)
+		- TURN_DAMPING * yaw_rate) * delta
+	var bends := (front_push + rear_push) * cos(slip_angle()) / maxf(pace, 1.0)
+	if not _handbrake:
+		var aim := turn * AIMED_SLIP * clampf(pedal * 1.5, 0.0, 1.0)
+		yaw_rate = lerpf(yaw_rate, bends + AIM_RATE * (aim - slip_angle()),
+			slide * (1.0 - loose) * (1.0 - exp(-AIM_FOLLOWS * delta)))
+	if loose > 0.0:
+		var thrown := _handbrake and absf(turn) > 0.1
+		var gas := lerpf(LOOSE_LIFTED, 1.0, clampf(pedal * 1.5, 0.0, 1.0))
+		var aim := turn * (LOOSE_HAND_SLIP if thrown else LOOSE_SLIP * gas)
+		var gives := maxf(slide, absf(turn) * gas * smoothstep(LOOSE_GIVES.x, LOOSE_GIVES.y, pace))
+		var opens := LOOSE_AIM_RATE * (aim - slip_angle())
+		if thrown:
+			opens = clampf(opens, -LOOSE_HAND_OPENS, LOOSE_HAND_OPENS)
+		elif slip_angle() * signf(opens) > lerpf(-0.15, 0.0, slide):
+			opens = clampf(opens, -LOOSE_OPENS, LOOSE_OPENS)
+		var swung := move_toward(before, bends + opens,
+			(LOOSE_HAND_SWING if thrown else LOOSE_SWING) * delta)
+		yaw_rate = lerpf(yaw_rate, swung, loose * (1.0 if thrown else gives))
+	yaw_rate = lerpf(lerpf(yaw_rate, rolling, 1.0 - exp(-14.0 * delta)), yaw_rate, tyres)
 	heading = wrapf(heading + yaw_rate * delta, -PI, PI)
-	# Squared, so the tyres bite gently out of a drift.
-	var hold := (1.0 - slide) * (1.0 - slide)
-	travel = wrapf(travel + lerpf(slide_travel, grip_travel, hold) * delta, -PI, PI)
+	travel = wrapf(travel + bends * delta, -PI, PI)
+	travel = lerp_angle(travel, heading, (1.0 - tyres) * (1.0 - exp(-14.0 * delta)))
+	_slides(delta, absf(rear_slip) / peak)
+
+
+# The share of its grip a tyre gives at `slip` times its best slip angle, `past` of it far beyond.
+static func _tyre(slip: float, past: float) -> float:
+	var x := absf(slip)
+	var share := sin(x * PI * 0.5) if x < 1.0 else lerpf(1.0, past, smoothstep(1.0, 3.0, x))
+	return share * signf(slip)
+
+
+# Whether the rear tyres slide, for what is heard, seen and counted of it.
+func _slides(delta: float, slip: float) -> void:
+	_drifting = speed > DRIFT_MIN_SPEED * 0.7 and (slip > SLIDES_FROM or (_drifting and slip > 0.8))
+	slide = move_toward(slide, 1.0 if _drifting else 0.0, (SLIDE_RATE if _drifting else BITE_RATE) * delta)
 
 
 # Soft ground lowers the speed the car can hold; in the air it does nothing.
 func _feel_ground(delta: float) -> void:
-	if _fall > 0.0 or not simulation_node.has_method("get_drive_ground"):
+	if _airborne or not simulation_node.has_method("get_drive_ground"):
 		return
-	_ground_kind = simulation_node.get_drive_ground(car_position)
+	_ground_kind = simulation_node.get_step_ground(car_position) if simulation_node.has_method("get_step_ground") \
+		else simulation_node.get_drive_ground(car_position)
+	# A gravel road is a road to everything but the tyres, the dirt and the sounds.
+	on_gravel = _ground_kind == "gravel"
+	if on_gravel:
+		_ground_kind = "road"
+	var hold := ON_LOOSE if on_gravel or _ground_kind in ["yard", "beach"] else ON_ROAD if _ground_kind == "road" else ON_SOFT
+	for i in _hold.size():
+		_hold[i] = lerpf(_hold[i], hold[i], 1.0 - exp(-GROUND_RATE * 2.0 * delta))
 	# The soil is named for the forest it would carry, in the open too.
 	if _ground_kind.ends_with("_forest") and not _obstacles.in_stand(Vector2(car_position.x, car_position.z)):
 		_ground_kind = "meadow"
@@ -1782,24 +2356,26 @@ func _feel_ground(delta: float) -> void:
 
 func _advance_speed(delta: float, pedal: float) -> void:
 	_braking = pedal < 0.0 and speed > 0.1
-	var locked := pedal <= -LOCK_PEDAL and speed > LOCK_SPEED and _fall <= 0.0
+	var locked := pedal <= -LOCK_PEDAL and speed > LOCK_SPEED and not _airborne
 	_lock = move_toward(_lock, 1.0 if locked else 0.0, LOCK_RATE * delta)
 	var pull := _gears.advance(delta, speed, pedal, slide, _handbrake)
 	if pedal > 0.0 and not (_handbrake and not _drifting):
 		if speed < 0.0:
 			_braking = true
-			speed = minf(speed + _brake_rate * delta, 0.0)
+			speed = minf(speed + _brake_rate * _hold[1] * delta, 0.0)
 		else:
-			speed += _acceleration * pull * maxf(1.0 - pow(speed / minf(_top_speed, _ground_speed), 1.5), -0.3) * delta
+			speed += _acceleration * _hold[2] * pull * maxf(1.0 - pow(speed / minf(_top_speed, _ground_speed), 1.5), -0.3) * delta
 	elif pedal < 0.0:
 		if speed > 0.0:
-			speed = maxf(speed + pedal * _brake_rate * delta, 0.0)
+			speed = maxf(speed + pedal * _brake_rate * _hold[1] * delta, 0.0)
 		else:
 			speed = maxf(speed - _acceleration * 0.6 * delta, -REVERSE_SPEED_MPS)
 	else:
 		speed = move_toward(speed, 0.0, (ROLLING_DRAG + absf(speed) * 0.03) * delta)
 	if _handbrake:
-		speed = move_toward(speed, 0.0, (HANDBRAKE_BRAKING if _drifting else HANDBRAKE_STOPPING) * delta)
+		speed = move_toward(speed, 0.0, (HANDBRAKE_BRAKING if _drifting or absf(yaw_rate) > 0.35 else HANDBRAKE_STOPPING) * _hold[1] * delta)
+	if not _airborne and absf(speed) > 0.5:
+		speed -= GRAVITY * HILL * sin(_pitch) * delta
 	speed -= signf(speed) * maxf(absf(speed) - _ground_speed, 0.0) * GROUND_DRAG * delta
 	# Hard bends and tyres dragged sideways cost speed.
 	speed -= speed * BEND_DRAG * minf(absf(yaw_rate) / MAX_TURN_RATE, 1.0) * delta
@@ -1808,44 +2384,49 @@ func _advance_speed(delta: float, pedal: float) -> void:
 
 ## How hard the rear tyres slide, 0 to 1: sideways, or locked by either brake.
 func skid() -> float:
-	if _fall > 0.0 or absf(speed) <= 2.0:
+	if _off_wheels() or absf(speed) <= 2.0:
 		return 0.0
-	var strength := smoothstep(MARK_SLIP, 0.45, absf(slip_angle())) * slide
-	return maxf(strength, 0.6 if _handbrake else _lock * _lock * LOCK_SKID)
+	return maxf(sideways(), 0.6 if _handbrake else _lock * _lock * LOCK_SKID)
+
+
+## How much of that is across the way it points, 0 to 1.
+func sideways() -> float:
+	return smoothstep(MARK_SLIP, 0.45, absf(slip_angle())) * slide if not _off_wheels() and absf(speed) > 2.0 else 0.0
 
 
 # The rear tyres mark the ground while they slide.
 func _mark_road() -> void:
 	# Rubber stays on asphalt and stone only.
-	var strength := skid() if _ground_kind == "road" else 0.0
+	var strength := skid() if _ground_kind == "road" and not on_gravel else 0.0
 	for wheel in 2:
 		_marks.lay(wheel, _wheel_mark(wheel, _rear_axle) if strength > 0.0 else Vector3.ZERO, MARK_WIDTH_M, strength * 0.8)
-	_groove_sand()
+	_groove(_grooves, _ground_kind == "beach", GROOVE_WIDTH_M, 1.0)
+	_groove(_gravel_tracks, on_gravel, GRAVEL_WIDTH_M, lerpf(GRAVEL_ROLLED, 1.0, skid()))
 
 
-# Every wheel presses a groove into dry or wet sand. A sliding one ploughs a wider one. The front
-# wheels' grooves show only where the rear ones do not roll over them.
-func _groove_sand() -> void:
-	if _ground_kind != "beach" or _fall > 0.0:
-		_grooves.lift()
+# Every wheel presses a groove into sand or gravel, where the car is `on_it`. A sliding one ploughs a
+# wider one. The front wheels' grooves show only where the rear ones do not roll over them.
+func _groove(tracks: TyreMarks, on_it: bool, straight_width: float, pressed: float) -> void:
+	if not on_it or _off_wheels():
+		tracks.lift()
 		return
 	if absf(speed) < 0.2:
 		return
 	var reach := _rear_axle + _front_axle
 	var beside := absf(reach * (sin(slip_angle()) + yaw_rate * reach * 0.5 / maxf(absf(speed), 2.0)))
-	var width := GROOVE_WIDTH_M * (1.0 + 1.3 * absf(sin(slip_angle())))
+	var width := straight_width * (1.0 + 1.3 * absf(sin(slip_angle())))
 	for wheel in 4:
 		var front := wheel >= 2
-		var depth := smoothstep(0.16, 0.32, beside) if front else 1.0
+		var depth := pressed * (smoothstep(0.16, 0.32, beside) if front else 1.0)
 		var at := _wheel_mark(wheel % 2, -_front_axle if front else _rear_axle)
 		var water: float = simulation_node.get_camera_water_surface_at(Vector2(at.x, at.z))
 		if is_finite(water):
 			depth *= smoothstep(0.0, 0.04, at.y - water)
-		_grooves.lay(wheel, at, width, depth)
+		tracks.lay(wheel, at, width, depth)
 
 
 func _wheel_mark(side: int, axle: float) -> Vector3:
-	var at := _car.global_transform * Vector3((side - 0.5) * _track, 0.0, axle)
+	var at := _car_place.global_transform * Vector3((side - 0.5) * _track, 0.0, axle)
 	at.y = _ground(Vector2(at.x, at.z), car_position.y)
 	return at
 
@@ -1858,7 +2439,7 @@ func _move(step: Vector2) -> bool:
 	if scraped:
 		var turned := step.angle_to(clear)
 		var into := absf(speed) * absf(sin(turned)) if clear != Vector2.ZERO else absf(speed)
-		_sounds.hit(into)
+		_sounds.hit(into, false, "rock")
 		_sounds.scrape(absf(speed) - into)
 		_shake(into)
 		_taxi.knocked(into)
@@ -1908,7 +2489,7 @@ func _collide(delta: float) -> bool:
 				continue
 		if not contact.shape.sign_at.is_empty():
 			_obstacles.knock_over(contact.shape, velocity if absf(speed) > 0.5 else -contact.normal)
-			_sounds.sign_hit()
+			_sounds.sign_hit(absf(speed))
 			_taxi.knocked(absf(speed) * 0.4)
 			_shake(absf(speed) * 0.4)
 			speed *= 1.0 - SIGN_SPEED_LOSS
@@ -1921,10 +2502,16 @@ func _collide(delta: float) -> bool:
 			continue
 		car_position.x += normal.x * contact.depth
 		car_position.z += normal.y * contact.depth
+		if contact.shape.is_car:
+			_hit_cars.correct(contact.shape)
 		var into: float = (velocity - contact.shape.velocity).dot(normal)
 		if into >= 0.0:
 			continue
 		struck = true
+		# What of the speed is lost: all of it to a wall, less to a lighter car.
+		var lost := 1.0
+		if contact.shape.is_car:
+			lost = _hit_cars.knock(contact.shape, at - normal * radius, normal, -into, _size.x * _size.y * _size.z * CityCars.KG_M3)
 		if contact.shape.is_hedge:
 			_sounds.hedge_hit(-into)
 			_shake(-into * 0.5)
@@ -1937,13 +2524,15 @@ func _collide(delta: float) -> bool:
 			if contact.shape.is_fence:
 				_sounds.fence_hit(-into)
 			else:
-				_sounds.hit(-into)
+				var size: Vector3 = contact.shape.size
+				_sounds.hit(-into, contact.shape.is_car and size.x * size.y * size.z * CityCars.KG_M3 > CityCars.HEAVY_KG,
+					contact.shape.made)
 			_shake(-into)
 			_taxi.knocked(-into)
 			if -into > SPOILING_MPS:
 				_drift.spoil()
 			_sounds.scrape((velocity - normal * into).length())
-		velocity -= normal * into * (1.0 + (HEDGE_BOUNCE if contact.shape.is_hedge else BOUNCE))
+		velocity -= normal * into * (1.0 + (HEDGE_BOUNCE if contact.shape.is_hedge else BOUNCE)) * lost
 		velocity *= exp(-SCRAPE_DRAG * delta)
 		speed = velocity.length()
 		if speed < 0.1:
@@ -1999,7 +2588,7 @@ func _settle(delta: float, ahead: Vector2) -> void:
 	var fr := _ground(at + front + side, car_position.y)
 	var bl := _ground(at - rear - side, car_position.y)
 	var br := _ground(at - rear + side, car_position.y)
-	if _fall > 0.0:
+	if _off_wheels():
 		_crossings.lift()
 	else:
 		var places := PackedVector3Array()
@@ -2007,23 +2596,108 @@ func _settle(delta: float, ahead: Vector2) -> void:
 				Vector3(-rear.x - side.x, bl, -rear.y - side.y), Vector3(-rear.x + side.x, br, -rear.y + side.y)]:
 			places.append(wheel + Vector3(at.x, 0.0, at.y))
 		_crossings.roll(delta, simulation_node, places, ahead, tan(_pitch))
+		if SceneLighting.gutter_fill > 0.0:
+			_splash.pass_through(delta, places, Vector3(-sin(travel), 0, -cos(travel)) * speed, _is_truck())
+	_feel_banks(delta, Vector2((fl + fr) * 0.5, (bl + br) * 0.5))
 	var weight := 1.0 if delta <= 0.0 else 1.0 - exp(-SETTLE_RATE * delta)
 	var ground := lerpf((bl + br) * 0.5, (fl + fr) * 0.5, _rear_axle / _wheel_base)
 	# Over a hump between the wheels the floor rides on it.
 	ground = maxf(ground, _ground(at, car_position.y) - FLOOR_CLEAR_M)
 	# On the slope the height moves with the car, so only the change of slope is smoothed.
 	var y := car_position.y + speed * sin(_pitch) * delta
-	if ground < y - 0.35:
-		_fall += GRAVITY * delta
-		y = maxf(y - _fall * delta, ground)
+	if _airborne:
+		_rise -= GRAVITY * delta
+		y = car_position.y + _rise * delta
+		_pitch = lerpf(_pitch, clampf(atan2(_rise, maxf(absf(speed), 1.0)) * signf(speed), -0.3, 0.3), 1.0 - exp(-NOSE_RATE * delta))
+		if y <= ground:
+			y = ground
+			_land(maxf(speed * (fl + fr - bl - br) * 0.5 / _wheel_base - _rise, 0.0))
+	elif ground < y - 0.35:
+		_take_off(minf(_climb, 0.0))
 	else:
-		if _fall > 0.0:
-			_taxi.knocked(_fall)
-		_fall = 0.0
 		y = lerpf(y, ground, weight)
 		_pitch = lerpf(_pitch, atan2((fl + fr - bl - br) * 0.5, _wheel_base), weight)
-		_lean = lerpf(_lean, atan2((fl + bl - fr - br) * 0.5, _track), weight)
+		var level := (fl + bl - fr - br) * 0.5
+		_tip.trip(_size, _track, speed * sin(slip_angle()), tan(_lean) - level / _track)
+		_lean = lerpf(_lean, atan2(level, _track), weight)
+		if delta > 0.0:
+			_climb = lerpf(_climb, (y - car_position.y) / delta, 1.0 - exp(-delta / CLIMB_S))
+			_free_rise -= GRAVITY * delta
+			_free_y += _free_rise * delta
+			if _free_y <= y or absf(speed) < FLIES_FROM_MPS:
+				_free_y = y
+				_free_rise = _climb
+			elif _free_y > y + REACH_M:
+				_take_off(_free_rise)
 	car_position.y = y
+
+
+# In the air or on its side.
+func _off_wheels() -> bool:
+	return _airborne or _tip.is_helpless()
+
+
+# Over its outer wheels, down on its side, or back up: each is heard and felt.
+func _tip_over(delta: float, sideways: float) -> void:
+	if delta <= 0.0 or (_airborne and _tip.angle == 0.0):
+		return
+	var now := _tip.advance(delta, _size, _track, _lean, 0.0 if _airborne else sideways, speed)
+	if now == DriveTip.Now.NOTHING:
+		return
+	_shake(_tip.fell_mps)
+	_taxi.knocked(_tip.fell_mps)
+	if now == DriveTip.Now.ON_ITS_SIDE:
+		_sounds.hit(_tip.fell_mps, _is_truck())
+	else:
+		_body_speed.x -= _tip.fell_mps * LANDS
+		_sounds.bank(_tip.fell_mps)
+
+
+func _take_off(rise: float) -> void:
+	_airborne = true
+	_rise = rise
+
+
+# Down again, `hard` m/s into the ground.
+func _land(hard: float) -> void:
+	_airborne = false
+	_climb = 0.0
+	_free_y = -INF
+	_taxi.knocked(hard)
+	_body_speed.x -= hard * LANDS
+	if hard > LANDS_HARD_MPS:
+		_sounds.bank(hard)
+		_shake(hard)
+
+
+# The far side of a ditch, or any bank an axle runs up: it takes speed, throws the body up and is felt.
+func _feel_banks(delta: float, axles: Vector2) -> void:
+	_bank_rest = maxf(_bank_rest - delta, 0.0)
+	var before := _axles_at
+	_axles_at = axles
+	if delta <= 0.0 or not _axles_were.is_finite() or minf(axles.x, axles.y) < car_position.y - BANK_BELOW_M:
+		_axles_were = axles
+		return
+	# In short pieces, so a fast car meets the same bank as a slow one.
+	var metres := absf(speed) * delta
+	var pieces := maxi(ceili(metres / 0.1), 1)
+	var most := Vector2.ZERO
+	var pace := absf(speed)
+	for piece in pieces:
+		_axles_were = _axles_were.lerp(before.lerp(axles, float(piece + 1) / pieces), 1.0 - exp(-metres / pieces / BANK_M))
+		var slopes := (before.lerp(axles, float(piece + 1) / pieces) - _axles_were) / BANK_M
+		most = most.max(slopes)
+		var steep := maxf(slopes.x - BANK_FROM, 0.0) + maxf(slopes.y - BANK_FROM, 0.0)
+		speed *= exp(-BANK_COST * steep * metres / pieces)
+	var slope := maxf(most.x, most.y)
+	if slope < BANK_FROM or _bank_rest > 0.0 or pace < 1.5:
+		return
+	_bank_rest = BANK_REST_S
+	var jolt := pace * slope * 0.6
+	_body_speed += Vector3(minf(jolt * 0.16, 1.2), minf(jolt * 0.12, 0.9) * (1.0 if most.x > most.y else -1.0), 0.0)
+	_sounds.bank(jolt)
+	_shake(jolt)
+	_taxi.knocked(jolt)
 
 
 # The body's height, pitch and lean follow the wheels' through springs, pushed by the car's own
@@ -2039,7 +2713,7 @@ func _swing_body(delta: float, ahead: float, sideways: float) -> void:
 	_ground_before = ground
 	# A climb or a jolt this fast is a step in the ground, not a slope.
 	ground_speed = ground_speed.clamp(Vector3(-12.0, -2.0, -2.0), Vector3(12.0, 2.0, 2.0))
-	var rest := ground + Vector3(0.0, clampf(ahead, -14.0, 12.0) * SQUAT - LOCK_DIVE * _lock, BODY_ROLL * tanh(sideways / BODY_ROLL_MPS2))
+	var rest := ground + Vector3(HANG_M * float(_airborne), clampf(ahead, -14.0, 12.0) * SQUAT - LOCK_DIVE * _lock, BODY_ROLL * tanh(sideways / BODY_ROLL_MPS2))
 	var steps := maxi(ceili(delta / DYNAMICS_STEP), 1)
 	var step := delta / steps
 	for i in steps:
@@ -2048,6 +2722,19 @@ func _swing_body(delta: float, ahead: float, sideways: float) -> void:
 		_body += _body_speed * step
 	var most := Vector3(SPRING_TRAVEL_M, SPRING_TILT, SPRING_TILT)
 	_body = _body.clamp(ground - most, ground + most)
+	# Neither end touches the road.
+	most.y = clampf((LOWEST_M + _body.x - ground.x) / (_size.x * 0.5), 0.0, SPRING_TILT)
+	_body.y = clampf(_body.y, ground.y - most.y, ground.y + most.y)
+
+
+# How deep the ground reaches into the car's floor, in metres: at its middle or under either end.
+func _floor_buried() -> float:
+	var ahead := Vector2(-sin(heading), -cos(heading))
+	var at := Vector2(car_position.x, car_position.z)
+	var most := _ground(at, car_position.y) - _body.x - FLOOR_CLEAR_M
+	for end: float in [_size.x * 0.5, -_size.x * 0.5]:
+		most = maxf(most, _ground(at + ahead * end, car_position.y) - _body.x - end * tan(_body.y) - LOWEST_M)
+	return most
 
 
 func _ground(at: Vector2, from_y: float) -> float:
@@ -2080,7 +2767,8 @@ static func _on_springs(body: Vector3) -> Transform3D:
 
 func _draw_car() -> void:
 	var frame := Basis(Vector3.UP, heading) * Basis(Vector3.RIGHT, _pitch) * Basis(Vector3.BACK, -_lean)
-	_car.global_transform = Transform3D(frame, car_position)
+	_car_place.global_transform = _tip.tip(Transform3D(frame, car_position), _size, _track)
+	_car.multimesh.set_instance_transform(0, _car_place.global_transform)
 	if _has_beacon:
 		VehicleResources.open_rear(_car.multimesh.mesh, _taxi.rear_open, _taxi.bay_is_empty)
 		_sounds.door("rear", "door_rear", _taxi.rear_open)
@@ -2097,9 +2785,9 @@ func _draw_car() -> void:
 		VehicleResources.open_back(_car.multimesh.mesh, _taxi.seat.open)
 		_sounds.door("left", "door_car", _taxi.seat.open.x)
 		_sounds.door("right", "door_car", _taxi.seat.open.y)
-		_taxi.seat.draw(_car.global_transform * _on_springs(body))
+		_taxi.seat.draw(_car_place.global_transform * _on_springs(body))
 	if _is_hearse:
-		_draw_hearse(_car.global_transform * _on_springs(body))
+		_draw_hearse(_car_place.global_transform * _on_springs(body))
 	var lamps := DRIVEN | _indicators | (0 if _car_waits else LIGHTS_ON)
 	var flashing := _has_beacon and _taxi.on_job()
 	if flashing or (_has_brushes and _sweeper.is_down and not _car_waits):
@@ -2182,7 +2870,7 @@ func _camera() -> CameraNode:
 	return get_viewport().get_camera_3d() as CameraNode
 
 
-# The car, its headlight and the speed readout: the traffic's own model and materials, one car.
+# Street upkeep is also used before the first drive.
 func _make_sweeper() -> void:
 	if _sweeper == null:
 		_sweeper = StreetSweeper.new(simulation_node)
@@ -2193,103 +2881,305 @@ func _make_sweeper() -> void:
 		add_child(_city_garbage)
 
 
+# Check between indivisible main-thread operations. The car queue runs in menu order.
+const PREPARE_US := 2500
+var _steps: Array[Callable] = []
+var _near_pending := false
+var _loading := false
+var _loops: Array[String] = []
+var _cars: Array[int] = []
+var _menu_revision := -1
+
+
+# Behind the loading screen, a step a frame while the terrain loads; true once nothing is left. Some
+# steps take over a second with the packs' textures. A city loaded again finds them done.
+func prepare_loading() -> bool:
+	if _loading:
+		_loading = not _prepare()
+	return not _loading
+
+
+# The handover schedules what is left for the following frames. No idle polling.
+func prepare() -> void:
+	_read_again()
+	_schedule()
+
+
+func _read_again() -> void:
+	if not _steps.has(_catalogue):
+		_steps.push_front(_catalogue)
+	if not _steps.has(_fill_menu):
+		_steps.append(_fill_menu)
+	_near_pending = true
+
+
+func _schedule() -> void:
+	# A cancelled load has taken the city away.
+	if is_inside_tree() and not get_tree().process_frame.is_connected(_prepare_frame):
+		get_tree().process_frame.connect(_prepare_frame, CONNECT_ONE_SHOT)
+
+
+func _prepare_frame() -> void:
+	if is_inside_tree() and input_manager.is_world_ready() and not _prepare():
+		_schedule()
+
+
+# True when all is ready.
+func _prepare() -> bool:
+	var until := Time.get_ticks_usec() + PREPARE_US
+	if _near_pending and state != State.DRIVING and _camera() != null:
+		_near_pending = false
+		var view := _camera().get_view_state()
+		_obstacles.prepare_near(simulation_node, get_tree(), Vector2(view[0], view[2]))
+	while not _steps.is_empty():
+		if _steps.front() == _build_sounds:
+			PerfDebug.step(&"drive.loops")
+			if not DriveSounds.prepare_loops(get_node_or_null("/root/Sound"), until, _loops):
+				return false
+		_steps.pop_front().call()
+		if Time.get_ticks_usec() >= until:
+			return false
+	while not _cars.is_empty():
+		var index := _cars[-1]
+		_resources.request_car(index)
+		if not _resources.finish_car(index):
+			break
+		_cars.pop_back()
+		if Time.get_ticks_usec() >= until:
+			break
+	var more := false
+	if state != State.DRIVING and _obstacles.has_pending_cuts():
+		PerfDebug.step(&"drive.outlines")
+		more = not _obstacles.prepare_cuts(simulation_node, until)
+	return not more and _cars.is_empty()
+
+
+# Early entry drains exactly the same builders. Only a car placement waits for its mesh.
 func _build() -> void:
-	if _car == null:
-		_car = MultiMeshInstance3D.new()
-		_car.name = "DrivenCar"
-		add_child(_car)
-		_marks = TyreMarks.new()
-		add_child(_marks)
-		_grooves = TyreMarks.new(TyreMarks.SAND, 4, 8192, 120.0)
-		add_child(_grooves)
-		_sounds = DriveSounds.new()
-		_waiting = ImpatientDrivers.new(simulation_node)
-		add_child(_waiting)
-		add_child(_sounds)
-		_taxi = DriveTaxi.new()
-		_taxi.simulation_node = simulation_node
-		add_child(_taxi)
-		_gears.shifted.connect(_sounds.shifted)
-		_crossings.kerb.connect(_sounds.kerb)
-		_crossings.paint.connect(_sounds.paint)
-		_wash = CarWash.new(_obstacles)
-		add_child(_wash)
-		_foot = OnFoot.new(simulation_node, _obstacles)
-		_foot.visible = false
-		add_child(_foot)
-		_scooter = Scooter.new(simulation_node, _obstacles)
-		_scooter.kerb.connect(_sounds.scooter_kerb)
-		_scooter.fell.connect(_sounds.scooter_fall)
-		_scooter.fell_sign.connect(_sounds.sign_hit)
-		add_child(_scooter)
-		_air = Flying.new(simulation_node, _obstacles)
-		_air.visible = false
-		_air.body.bumped.connect(_shake)
-		_air.body.bumped.connect(_sounds.hit)
-		_air.body.tree_cut.connect(_shake)
-		_air.body.tree_cut.connect(_sounds.cut_tree)
-		add_child(_air)
-		_make_sweeper()
-		_taxi.take_garbage(_bins)
-		_taxi.is_swept = func(at: Vector2) -> bool: return _sweeper.dirt_at(at) <= 0.0
-		_pad_mark = SkyMark.new()
-		add_child(_pad_mark)
-		_light = VehicleHeadlights.make_lamp(true)
-		_car.add_child(_light)
-		for i in 2:
-			var tail := SpotLight3D.new()
-			tail.shadow_enabled = false
-			tail.light_volumetric_fog_energy = 0.0
-			tail.light_color = TAIL_COLOR
-			tail.light_specular = 0.4
-			tail.spot_range = TAIL_RANGE_M
-			tail.spot_attenuation = TAIL_DECAY
-			tail.spot_angle = TAIL_ANGLE_DEG
-			tail.spot_angle_attenuation = TAIL_ANGLE_ATTENUATION
-			tail.rotation = Vector3(-deg_to_rad(TAIL_DIP_DEG), PI, 0.0)
-			_car.add_child(tail)
-			_tails.append(tail)
-			var beacon := OmniLight3D.new()
-			beacon.shadow_enabled = false
-			beacon.light_volumetric_fog_energy = 0.0
-			beacon.light_color = BEACON_COLOR
-			beacon.light_specular = 0.4
-			beacon.omni_range = BEACON_RANGE_M
-			beacon.omni_attenuation = TAIL_DECAY
-			_car.add_child(beacon)
-			_beacons.append(beacon)
-		_build_hud()
+	_catalogue()
+	_steps.erase(_catalogue)
+	_steps.erase(_fill_menu)
+	while not _steps.is_empty():
+		_steps.pop_front().call()
+	_loops.clear()
+	_fill_menu()
+
+
+func _build_marks() -> void:
+	PerfDebug.step(&"drive.marks")
+	_car = MultiMeshInstance3D.new()
+	_car.name = "DrivenCar"
+	_car.visible = false
+	_car.top_level = true
+	add_child(_car)
+	_car_place = Node3D.new()
+	_car.add_child(_car_place)
+	_marks = TyreMarks.new()
+	add_child(_marks)
+	_grooves = TyreMarks.new(TyreMarks.SAND, 4, 8192, 120.0)
+	add_child(_grooves)
+	_gravel_tracks = TyreMarks.new(TyreMarks.SAND, 4, 8192, 120.0)
+	_gravel_tracks.name = "GravelTracks"
+	(_gravel_tracks.multimesh.mesh as PlaneMesh).material.set_shader_parameter("gravel", 1.0)
+	add_child(_gravel_tracks)
+	_splash.water.simulation = simulation_node
+
+
+func _build_sounds() -> void:
+	PerfDebug.step(&"drive.sounds")
+	_sounds = DriveSounds.new()
+	_waiting = ImpatientDrivers.new(simulation_node)
+	add_child(_waiting)
+	add_child(_sounds)
+
+
+func _build_taxi() -> void:
+	PerfDebug.step(&"drive.taxi")
+	_taxi = DriveTaxi.new()
+	_taxi.simulation_node = simulation_node
+	add_child(_taxi)
+	_gears.shifted.connect(_sounds.shifted)
+	_crossings.kerb.connect(_sounds.kerb)
+	_crossings.paint.connect(_sounds.paint)
+	_crossings.cover.connect(_sounds.manhole)
+	_small_crossings.cover.connect(_sounds.manhole.bind(true))
+	_splash.splashed.connect(func(_at: Vector3, _side: Vector3, strength: float) -> void:
+		_sounds.splash(strength, _rides))
+	_wash = CarWash.new(_obstacles)
+	add_child(_wash)
+
+
+func _build_foot() -> void:
+	PerfDebug.step(&"drive.foot")
+	_foot = OnFoot.new(simulation_node, _obstacles)
+	_foot.visible = false
+	add_child(_foot)
+	_scooter = Scooter.new(simulation_node, _obstacles)
+	_scooter.kerb.connect(_sounds.scooter_kerb)
+	_scooter.fell.connect(_sounds.scooter_fall)
+	_scooter.fell_sign.connect(_sounds.sign_hit)
+	add_child(_scooter)
+	_mount = _scooter
+	_water_scooter = WaterScooter.new(simulation_node, _obstacles)
+	_water_scooter.landed.connect(_sounds.slap)
+	_water_scooter.landed.connect(_foot.landed)
+	_water_scooter.grounded.connect(_sounds.ground_hull)
+	_water_scooter.fell_in.connect(func(_at: Vector3) -> void: _sounds.plunge())
+	_water_scooter.struck.connect(_shake)
+	_water_scooter.struck.connect(_sounds.hit)
+	add_child(_water_scooter)
+	_foot.body.figure_made.connect(_water_scooter.mirrored.add)
+	# A swimmer leaves rings on the water.
+	_foot.body.stroked.connect(func(at: Vector2) -> void:
+		_water_scooter.wake.follow(at)
+		_water_scooter.wake.splash(at, 0.07))
+	_people = CityPeople.new(simulation_node, _obstacles)
+	_people.struck.connect(_run_into_somebody)
+	add_child(_people)
+	_hit_cars = CityCars.new(simulation_node, _obstacles)
+	_hit_cars.honked.connect(func(at: Vector3, heavy: bool) -> void: _waiting.protest(at, heavy))
+	add_child(_hit_cars)
+
+
+# The clips of one figure a call.
+func _load_people() -> void:
+	PerfDebug.step(&"drive.people")
+	_people.prepare_clips(get_tree().root.find_child("Agents", true, false))
+
+
+func _build_air() -> void:
+	PerfDebug.step(&"drive.air")
+	_air = Flying.new(simulation_node, _obstacles)
+	_air.visible = false
+	_air.body.bumped.connect(_shake)
+	_air.body.bumped.connect(_sounds.hit)
+	_air.body.sign_felled.connect(_sounds.sign_hit)
+	_air.body.tree_cut.connect(_shake)
+	_air.body.tree_cut.connect(_sounds.cut_tree)
+	add_child(_air)
+
+
+func _build_garbage() -> void:
+	PerfDebug.step(&"drive.garbage")
+	_make_sweeper()
+	_taxi.take_garbage(_bins)
+	_taxi.is_swept = func(at: Vector2) -> bool: return _sweeper.dirt_at(at) <= 0.0
+
+
+func _build_lights() -> void:
+	PerfDebug.step(&"drive.lights")
+	_pad_mark = SkyMark.new()
+	add_child(_pad_mark)
+	_light = VehicleHeadlights.make_lamp(true)
+	_car_place.add_child(_light)
+	for i in 2:
+		var tail := SpotLight3D.new()
+		tail.shadow_enabled = false
+		tail.light_volumetric_fog_energy = 0.0
+		tail.light_color = TAIL_COLOR
+		tail.light_specular = 0.4
+		tail.spot_range = TAIL_RANGE_M
+		tail.spot_attenuation = TAIL_DECAY
+		tail.spot_angle = TAIL_ANGLE_DEG
+		tail.spot_angle_attenuation = TAIL_ANGLE_ATTENUATION
+		tail.rotation = Vector3(-deg_to_rad(TAIL_DIP_DEG), PI, 0.0)
+		_car_place.add_child(tail)
+		_tails.append(tail)
+		var beacon := OmniLight3D.new()
+		beacon.shadow_enabled = false
+		beacon.light_volumetric_fog_energy = 0.0
+		beacon.light_color = BEACON_COLOR
+		beacon.light_specular = 0.4
+		beacon.omni_range = BEACON_RANGE_M
+		beacon.omni_attenuation = TAIL_DECAY
+		_car_place.add_child(beacon)
+		_beacons.append(beacon)
+
+
+func _build_controls() -> void:
+	PerfDebug.step(&"drive.controls")
+	_build_hud()
+	_taxi.prepare_hud(_hud)
+
+
+func _catalogue() -> void:
+	PerfDebug.step(&"drive.catalogue")
 	# The packs can change between drives.
-	_resources.refresh(simulation_node)
+	if not _resources.refresh(simulation_node, -1, true):
+		return
+	_cars.clear()
+	if _car != null and state == State.OFF:
+		_car.multimesh = null
+		_glow = null
 	if _look >= _resources.looks.size() or not CarMenu.offered(_resources.looks[_look]):
 		_look = maxi(_resources.looks.find_custom(CarMenu.offered), 0)
 		_paint = 0
+	_resources.request_car(_look)
+	_cars.append(_look)
+	_schedule()
+	_menu_revision = -1
+
+
+func _fill_menu() -> void:
+	if _menu_revision == _resources.revision:
+		if _menu.look != _look or _menu.paint != _paint:
+			_menu.choose_quietly(_look, _paint)
+		return
+	PerfDebug.step(&"drive.menu")
+	_menu_revision = _resources.revision
 	var others: Array[Dictionary] = []
 	for person in WalkerBody.PEOPLE:
 		others.append({"name": person["name"], "palette": PackedColorArray()})
 	others.append({"name": "Helicopter", "palette": HelicopterModel.palette()})
 	others.append({"name": "E-scooter", "palette": PackedColorArray()})
+	others.append({"name": "Water scooter", "palette": PackedColorArray()})
 	_menu.fill(_resources.looks, _look, _paint, others)
+	_offer_by_place()
+
+
+# In deep water the menu holds only the people, who swim, and the water scooter. Whoever came there from land by the
+# open menu's own choice can still choose the rest, and is put back where they stood.
+func _offer_by_place() -> void:
+	var cars: int = _resources.looks.size()
+	if _menu_revision != _resources.revision:
+		return
+	var out := _in_deep_water() and not _left_land.is_finite()
+	_menu.withhold(0, cars - 1, out)
+	_menu.withhold(cars + WalkerBody.PEOPLE.size(), cars + WalkerBody.PEOPLE.size() + 1, out)
+
+
+# Whether they swim, or ride the water scooter, where wheels would stand under water.
+func _in_deep_water() -> bool:
+	if by != By.FOOT:
+		return false
+	var here := _here()
+	var place := Vector2(here.x, here.z)
+	var level: float = simulation_node.get_camera_water_surface_at(place)
+	return is_finite(level) and level - _ground(place, here.y) > Scooter.WADE_M
 
 
 # Draws look `look` in paint `paint` and drives like it.
 func _show_car(look: int, paint: int) -> void:
-	var same := look == _look and _car.multimesh != null and _built_revision == _resources.revision
+	var same := look == _shown_look and _car.multimesh != null and _built_revision == _resources.revision
 	_look = look
 	_paint = paint
 	if same:
 		return
 	_sounds.forget_doors()
+	_shown_look = look
 	_built_revision = _resources.revision
+	PerfDebug.step(&"car.mesh")
 	var mesh := _resources.driven_mesh(look)
+	PerfDebug.step(&"car.install")
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_custom_data = true
 	multimesh.mesh = mesh
 	multimesh.instance_count = 1
-	multimesh.set_instance_transform(0, Transform3D.IDENTITY)
+	multimesh.set_instance_transform(0, _car_place.global_transform)
 	_car.multimesh = multimesh
 	_taxi.has_shutter = mesh.get_meta(VehicleResources.HAS_SHUTTER, false)
+	PerfDebug.step(&"car.seat")
 	_taxi.change_car(mesh.get_meta(VehicleResources.BACK_HINGES, Vector4.ZERO))
 	if mesh.has_meta(VehicleLamps.HEAD_LAMP_META):
 		var lamp: Vector3 = mesh.get_meta(VehicleLamps.HEAD_LAMP_META)
@@ -2321,9 +3211,9 @@ func _soil(delta: float) -> void:
 	if _look >= _resources.looks.size():
 		return
 	var id: String = _resources.looks[_look]["id"]
-	if _fall <= 0.0:
+	if not _airborne:
 		var street := _sweeper.dirt_at(Vector2(car_position.x, car_position.z))
-		_dirt.roll(id, _ground_kind, speed * delta, street)
+		_dirt.roll(id, "gravel" if on_gravel else _ground_kind, speed * delta, street)
 	var washed := _wash.working
 	var line := _wash.advance(delta, Transform3D(Basis(Vector3.UP, heading), car_position), _size, speed, _dirt.level(id))
 	if line:
@@ -2348,14 +3238,13 @@ func _measure(entry: Dictionary) -> void:
 		_beacons[side].position = Vector3((side - 0.5) * (_size.y + 0.6), _size.z + 0.3, -_size.x * 0.25)
 	var truck := _is_truck()
 	_gears.fit(truck)
-	_yaw_weight = TRUCK_YAW_RATE if truck else CAR_YAW_RATE
+	_turn_weight = TRUCK_TURN_WEIGHT if truck else CAR_TURN_WEIGHT
 	_spring = TRUCK_SPRING if truck else CAR_SPRING
 	_gauge.fit(_gears.red_line)
 	_top_speed = SWEEPER_TOP_SPEED_MPS if _has_brushes else TRUCK_TOP_SPEED_MPS if truck else CAR_TOP_SPEED_MPS
 	_acceleration = TRUCK_ACCELERATION if truck or _has_brushes else CAR_ACCELERATION
 	_brake_rate = TRUCK_BRAKING if truck else CAR_BRAKING
 	_grip = TRUCK_GRIP if truck else CAR_GRIP
-	_slide_grip = TRUCK_SLIDE_GRIP if truck else CAR_SLIDE_GRIP
 	_turn_radius = TRUCK_TURN_RADIUS if truck else CAR_TURN_RADIUS
 	var wheels: PackedVector4Array = entry["wheels"]
 	if wheels.size() < 4:

@@ -39,6 +39,8 @@ under `GPL-3.0-or-later`. Each asset folder has a `credits.txt` with the exact t
   made with the Metrum Rise models repository's kits; CC BY 4.0, as its `pack.toml` states.
 - [Street sweeper](godot/bootstrap/mods/upkeep/pack.toml): the bundled `upkeep` pack's vehicle,
   modelled for the game; CC BY 4.0, as its `pack.toml` states.
+- [Water scooter](godot/assets/models/water_scooter) and [people](godot/assets/models/people): built from
+  nothing by `tools/water_scooter_model.py` and `tools/people/`, scripts written with the help of AI models.
 - [Kuopio test pack](godot/tests/mods/kuopio-test/pack.toml): a frozen copy of sixteen Kuopio
   buildings from the Metrum Rise models repository, used by tests only, not in release packages;
   CC BY 4.0, as its `pack.toml` states.
@@ -58,7 +60,7 @@ under `GPL-3.0-or-later`. Each asset folder has a `credits.txt` with the exact t
   was not confirmed from the files themselves. Its peat ground: Topographic Database swamps and
   paludified ground (`suo`, `soistuma`), 11/2026, and `maps/raw/Kuopio/peat_joined.geojson`, areas
   derived from them that join neighbouring swamps. Licence: CC BY 4.0.
-- Parcel test blocks (`rust/tests/data/parcels/`, used by tests only, not in release packages):
+- Parcel test blocks (`rust/sim/tests/data/parcels/`, used by tests only, not in release packages):
   299 block outlines of Kuopio, Tampere, Espoo and Helsinki with their street edges, and results
   derived from them. Contains data from the National Land Survey of Finland Cadastral Index Map,
   12/2026, and Topographic Database, 11/2026. Licence: CC BY 4.0.

@@ -117,6 +117,12 @@ func dirt_at(at: Vector2) -> float:
 	return 0.0 if swept.r > 0.0 and _clock - swept.g < FADE_S else lies
 
 
+## The leaves on the square metre at `at`, none where it is swept.
+func leaves_at(at: Vector2) -> float:
+	var leaves := litter.leaves_at(at)
+	return float(leaves) if leaves > 0 and dirt_at(at) > 0.0 else 0.0
+
+
 ## Whether the brushes are on the ground.
 func is_sweeping() -> bool:
 	return is_down and lift_m < 0.03

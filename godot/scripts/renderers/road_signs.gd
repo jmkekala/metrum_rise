@@ -18,10 +18,11 @@ const MODELS: Array[String] = [
 	"A3.2-8", "A3.2-10", "A3.2-12", "A3.2-14", "A3.2-16", "A3.2-18",
 	"A3.1-8", "A3.1-10", "A3.1-12", "A3.1-14", "A3.1-16", "A3.1-18", "A9", "B5-D2", "E1-B5-D2",
 	"C32-20", "C32-70", "C32-100", "C32-120",
-	MARKER_POST,
+	MARKER_POST, CULVERT,
 ]
 # A country road's marker post (`ROAD-152`): no GLB, built by `_marker_post`.
 const MARKER_POST := "marker-post"
+const CULVERT := "culvert"
 # From here a post is a third of a pixel wide and two high: its chunk's batch ends unseen, measured
 # from the batch's nearest corner.
 const MARKER_POST_RANGE_M := 600.0
@@ -87,7 +88,10 @@ func set_chunk(key: Vector2i, origin: Vector3, signs: PackedFloat32Array) -> voi
 		var instance := MultiMeshInstance3D.new()
 		instance.name = MODELS[kind]
 		instance.multimesh = multimesh
-		if MODELS[kind] == MARKER_POST:
+		if MODELS[kind] == CULVERT:
+			SceneLightingConfig.apply_shadow_policy(instance, SceneLightingConfig.SHADOW_RECEIVER_ONLY, "road_signs")
+			instance.visibility_range_end = 100.0 + 0.5 * multimesh.get_aabb().size.length()
+		elif MODELS[kind] == MARKER_POST:
 			# A post's shadow is a hand's width of the verge's grass.
 			SceneLightingConfig.apply_shadow_policy(instance, SceneLightingConfig.SHADOW_RECEIVER_ONLY, "road_signs")
 			instance.visibility_range_end = MARKER_POST_RANGE_M + 0.5 * multimesh.get_aabb().size.length()
@@ -126,19 +130,23 @@ func clear() -> void:
 
 ## The menu's pipeline prewarm templates (`RENDER-43`): the signs' two-sided variant of the
 ## building shader on the sign models' vertex format (positions, normals, tangents, UVs) and on
-## the roundabout disc's (`_add_roundabout_disc`: no UVs).
+## the roundabout disc's, plus the vertex-coloured pipe.
 static func pipeline_prewarm_surfaces() -> Array:
 	var source := StandardMaterial3D.new()
 	source.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var material := WindowMaterials.create(source, false, 0.0)
 	var disc := Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT
+	var pipe := _culvert()
 	return [[PipelineTemplate.format_mesh(disc | Mesh.ARRAY_FORMAT_TEX_UV), material],
-		[PipelineTemplate.format_mesh(disc), material]]
+		[PipelineTemplate.format_mesh(disc), material], [pipe, pipe.surface_get_material(0)]]
 
 static func _ensure_meshes() -> void:
 	if not _meshes.is_empty():
 		return
 	for model_name in MODELS:
+		if model_name == CULVERT:
+			_meshes.append(_culvert())
+			continue
 		if model_name == MARKER_POST:
 			_meshes.append(_marker_post())
 			continue
@@ -312,3 +320,32 @@ static func _post_triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vect
 	surface.set_normal(normal)
 	for point: Vector3 in ([a, b, c] if forward else [a, c, b]):
 		surface.add_vertex(point)
+
+# A concrete sleeve facing +Z. The back runs into the rising bank.
+static func _culvert() -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var centre := Vector3.UP * 0.09
+	var back := Vector3.FORWARD * 2.4
+	var recess := Vector3.FORWARD * 0.23
+	for i in 16:
+		var a := Vector3(cos(TAU * i / 16.0), sin(TAU * i / 16.0), 0.0)
+		var b := Vector3(cos(TAU * (i + 1) / 16.0), sin(TAU * (i + 1) / 16.0), 0.0)
+		var outside := (a + b).normalized()
+		var p := centre + a * 0.23
+		var q := centre + b * 0.23
+		var u := centre + a * 0.18
+		var v := centre + b * 0.18
+		surface.set_color(Color(0.3, 0.3, 0.27))
+		_post_quad(surface, p, q, q + back, p + back, outside)
+		surface.set_color(Color(0.4, 0.39, 0.35))
+		_post_quad(surface, p, q, v, u, Vector3.BACK)
+		surface.set_color(Color(0.19, 0.18, 0.16))
+		_post_quad(surface, u, v, v + recess, u + recess, -outside)
+		surface.set_color(Color(0.035, 0.036, 0.032))
+		_post_triangle(surface, centre + recess, u + recess, v + recess, Vector3.BACK)
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 0.92
+	surface.set_material(WindowMaterials.create(material, false, 0.0))
+	return surface.commit()

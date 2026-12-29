@@ -707,6 +707,56 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "criterion",
+ "foldhash",
+ "glam",
+ "godot",
+ "imbl",
+ "metrum_rise_economy",
+ "metrum_rise_sim",
+ "rand",
+ "rayon",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml",
+]
+
+[[package]]
+name = "metrum_rise_checks"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "glam",
+ "godot",
+ "metrum_rise",
+ "metrum_rise_sim",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
+name = "metrum_rise_economy"
+version = "0.1.0"
+dependencies = [
+ "foldhash",
+ "glam",
+ "godot",
+ "metrum_rise_sim",
+ "rand",
+ "rayon",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "soa_derive",
+ "toml",
+]
+
+[[package]]
+name = "metrum_rise_sim"
+version = "0.1.0"
+dependencies = [
+ "chrono",
  "flate2",
  "foldhash",
  "glam",
@@ -721,7 +771,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "soa_derive",
  "spade",
  "toml",
  "wide",

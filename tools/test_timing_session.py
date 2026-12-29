@@ -79,36 +79,36 @@ class ReleaseOnlyTests(unittest.TestCase):
 class PathRuleTests(unittest.TestCase):
     def test_docs_tools_and_tests_need_no_timing(self):
         level, _, edit, save = ts.classify(
-            ["docs/simulation.md", "tools/timing_session.py", "CLAUDE.md", "rust/tests/a.rs",
+            ["docs/simulation.md", "tools/timing_session.py", "CLAUDE.md", "rust/checks/tests/a.rs",
              "godot/scripts/x.gd", "run.sh"])
         self.assertEqual((level, edit, save), (None, False, False))
 
     def test_slot_and_edit_paths_are_r(self):
-        for path in ("rust/src/simulation/zoning/system/cell_lots/derivation.rs",
-                     "rust/src/simulation/economy/demand.rs",
-                     "rust/src/simulation/economy/households/employment.rs",
-                     "rust/src/nodes/sim/core/schedule.rs", "rust/src/nodes/sim/zoning.rs"):
+        for path in ("rust/sim/src/simulation/zoning/system/cell_lots/derivation.rs",
+                     "rust/sim/src/simulation/economy/demand.rs",
+                     "rust/economy/src/simulation/economy/households/employment.rs",
+                     "rust/game/src/nodes/sim/core/schedule.rs", "rust/game/src/nodes/sim/zoning.rs"):
             self.assertEqual(ts.classify([path])[0], "R", path)
-        level, _, edit, _ = ts.classify(["rust/src/simulation/network/roadbed/compile.rs"])
+        level, _, edit, _ = ts.classify(["rust/sim/src/simulation/network/roadbed/compile.rs"])
         self.assertEqual((level, edit), ("R", True))
-        self.assertTrue(ts.classify(["rust/src/nodes/sim/core/road_commit.rs"])[2])
-        for path in ("rust/src/simulation/network/guide.rs", "rust/src/simulation/network/guide/arc.rs"):
+        self.assertTrue(ts.classify(["rust/game/src/nodes/sim/core/road_commit.rs"])[2])
+        for path in ("rust/sim/src/simulation/network/guide.rs", "rust/sim/src/simulation/network/guide/arc.rs"):
             self.assertEqual(ts.classify([path])[:3:2], ("R", True), path)
-        self.assertTrue(ts.classify(["rust/src/simulation/save/schema.rs"])[3])
+        self.assertTrue(ts.classify(["rust/economy/src/simulation/save/schema.rs"])[3])
 
     def test_per_frame_and_unlisted_paths_fail_closed_to_f(self):
-        for path in ("rust/src/nodes/sim/core/frame.rs", "rust/src/simulation/economy/agents/tick.rs",
-                     "rust/src/thread_pools.rs", "rust/Cargo.toml", "rust/src/new_system.rs",
-                     "rust/src/nodes/sim/core/populated_city/frame_budget.rs", "rust/build.rs"):
+        for path in ("rust/game/src/nodes/sim/core/frame.rs", "rust/economy/src/simulation/economy/agents/tick.rs",
+                     "rust/sim/src/thread_pools.rs", "rust/Cargo.toml", "rust/sim/src/new_system.rs",
+                     "rust/game/src/nodes/sim/core/populated_city/frame_budget.rs", "rust/build.rs"):
             level, reasons, *_ = ts.classify([path])
             self.assertEqual(level, "F", path)
-        self.assertIn("fails closed", ts.classify(["rust/src/new_system.rs"])[1][0])
-        self.assertIn("per-frame", ts.classify(["rust/src/nodes/sim/core/frame.rs"])[1][0])
+        self.assertIn("fails closed", ts.classify(["rust/sim/src/new_system.rs"])[1][0])
+        self.assertIn("per-frame", ts.classify(["rust/game/src/nodes/sim/core/frame.rs"])[1][0])
 
     def test_one_f_path_makes_the_diff_f(self):
-        level, _, edit, _ = ts.classify(["rust/src/simulation/zoning/a.rs",
-                                            "rust/src/nodes/sim/core/thread.rs",
-                                            "rust/src/nodes/sim/editing.rs"])
+        level, _, edit, _ = ts.classify(["rust/sim/src/simulation/zoning/a.rs",
+                                            "rust/game/src/nodes/sim/core/thread.rs",
+                                            "rust/game/src/nodes/sim/editing.rs"])
         self.assertEqual((level, edit), ("F", True))
 
 

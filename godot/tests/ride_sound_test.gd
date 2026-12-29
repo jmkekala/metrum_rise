@@ -17,14 +17,18 @@ class Car extends Node3D:
 	var car_position := Vector3.ZERO
 	var yaw_rate := 0.0
 	var _braking := false
+	var on_gravel := false
 	var water := -INF
 	var top := 0.0
+	var ground := "meadow"
 
 	func skid() -> float: return 0.0
+	func sideways() -> float: return 0.0
 	func camera_reach() -> float: return 1.0
 	func get_world_surface_height(_at: Vector2) -> float: return top
 	func get_camera_water_surface_at(_at: Vector2) -> float: return water
 	func get_hovered_edge(_x: float, _z: float) -> int: return 1
+	func get_drive_ground(_at: Vector3) -> String: return ground
 
 
 var failures := 0
@@ -86,9 +90,43 @@ func _check() -> void:
 	sounds.cut_tree(2.0)
 	sounds.cut_tree(17.0)
 	_expect(events.has("world.drive.small_kerb") and events.has("world.drive.cut_0") and not events.has("world.drive.cut_3"), "kerb and one cut")
+	_check_wash()
 	sounds.end()
 	sounds.ride(0.02, 4.0, 1.0, 0.0, true)
 	_expect(events.count("world.drive.bell") == 1, "silent after end")
+
+
+# What a low rotor beats, by the ground under it and the height, and what it hides.
+func _check_wash() -> void:
+	car.top = 0.0
+	car.water = -INF
+	var machine := Helicopter.new(car, obstacles)
+	machine.rotor = 1.0
+	machine.load = 1.0
+	machine.blows = 1.0
+	machine.at = Vector3(0.0, 2.0, 0.0)
+	var shares := sounds.wash_shares(1.0, machine)
+	_expect(shares.grass > 0.99 and shares.water == 0.0 and shares.ground == 0.0 and shares.trees == 0.0, "low over a meadow")
+	machine.at.y = 20.0
+	_expect(sounds.wash_shares(0.0, machine).grass < 0.6, "fainter from higher")
+	machine.at.y = 2.0
+	car.water = 0.5
+	for i in Sounds.WASH_WAYS:
+		shares = sounds.wash_shares(1.0, machine)
+	_expect(shares.water > 0.99 and shares.grass == 0.0, "low over a lake")
+	var ambience: Node = sounds._sound.ambience
+	for i in 40:
+		sounds.fly(0.1, machine, 1.0)
+		ambience._mix(0.1)
+	_expect(ambience._drowned > 0.9, "a rotor hides the birds and the shore")
+	sounds.fly(0.1, machine, 1.0)
+	_expect(sounds._beds.heli_rotor.target > 0.9, "the rotor is in front")
+	for i in 40:
+		ambience._mix(0.1)
+	_expect(ambience._drowned < 0.05, "and gives them back")
+	machine.blows = 0.0
+	_expect(sounds.wash_shares(1.0, machine).water == 0.0, "nothing from high up")
+	machine.free()
 
 
 func _run() -> void:

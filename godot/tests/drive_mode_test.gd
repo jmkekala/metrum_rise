@@ -36,6 +36,8 @@ class Ground extends Node:
 	var bore := INF
 	func get_road_paint(_at: Vector2, _radius: float) -> Variant:
 		return false
+	func get_manholes(_at: Vector2, _radius: float) -> PackedVector2Array: return PackedVector2Array()
+	func get_walked_surface(at: Vector2, from_y: float) -> Vector2: return Vector2(get_surface_below(at, from_y), 0.0)
 	func get_surface_below(at: Vector2, from_y: float) -> float:
 		if get_world_surface_height(at) <= from_y: return get_world_surface_height(at)
 		return below if absf(at.x) < bore * 0.5 else NAN
@@ -47,9 +49,12 @@ class Ground extends Node:
 	func set_player_vehicle(at: Vector3, yaw: float, long: float, wide: float, mps: float, siren: bool) -> void:
 		met = [at, yaw, long, wide, mps, siren]
 	func clear_player_vehicle() -> void: met = []
+	var scene := PackedFloat32Array()
+	func set_player_scene(rows: PackedFloat32Array) -> void: scene = rows
 	func set_player_collects_garbage(_collects: bool) -> bool: return true
 	func get_driver_held_up() -> Variant: return held
-	func get_vehicle_catalogue() -> Dictionary: return {"revision": 1, "looks": []}
+	var catalogue := {"revision": 1, "looks": []}
+	func get_vehicle_catalogue() -> Dictionary: return catalogue
 	func get_hovered_edge(_x: float, _z: float) -> int: return 0
 	func pick_building_at(_x: float, _z: float) -> Variant: return null
 	# Trees 25 m to the car's right, when there is a forest.
@@ -75,7 +80,9 @@ class Ground extends Node:
 
 	# What the car rolls on, and the other cars' rows, by bucket.
 	var kind := "road"
+	var loose := false
 	func get_drive_ground(_at: Vector3) -> String: return kind
+	func get_step_ground(_at: Vector3) -> String: return "gravel" if loose else kind
 	func nearest_agent_rows(buffers: Dictionary, _eye: Vector3, _radius: float, _most: int) -> PackedFloat32Array:
 		var rows := PackedFloat32Array()
 		for key: int in buffers:
@@ -172,6 +179,106 @@ func _test_ground(mode: Node3D, ground: Ground) -> void:
 	_drive(mode, 3.0, 1.0)
 	expect(mode.speed > 20.0, "the road gives the speed back, %s" % mode.speed)
 	_test_view(mode)
+	_test_hump(mode, ground)
+	_test_tipping(mode, ground)
+	_test_body_heard(mode, ground)
+
+
+# Over a hump: the car leaves the ground when it is fast enough, lands and settles; a kerb throws no one.
+func _test_hump(mode: Node3D, ground: Ground) -> void:
+	var flown := {}
+	for mps: float in [5.0, 15.0, 28.0]:
+		ground.top = func(at: Vector2) -> float:
+			return 0.6 * (1.0 + cos((at.y + 50.0) * TAU / 24.0)) if absf(at.y + 50.0) < 12.0 else 0.0
+		mode.start(Vector3(0.0, 0.0, -30.0), 0.0)
+		mode.set_process(false)
+		mode.speed = mps
+		var air := 0.0
+		var highest := 0.0
+		for i in 480:
+			mode.speed = maxf(mode.speed, mps)
+			mode.advance(STEP, 0.0, 0.0)
+			air += STEP * float(mode._airborne)
+			highest = maxf(highest, mode.car_position.y)
+			expect(mode.car_position.y >= ground.top.call(Vector2(mode.car_position.x, mode.car_position.z)) - 0.25, "it stays above the hump")
+		flown[mps] = air
+		print("hump at %d km/h: %.2f s in the air, %.2f m up, body at %.3f after" % [mps * 3.6, air, highest, mode._springs().x])
+		expect(not mode._airborne and absf(mode._springs().x) < 0.01, "it lands and settles")
+	expect(flown[5.0] == 0.0 and flown[28.0] > 0.3 and flown[28.0] < 1.5, "a fast car flies off a hump: %s" % flown)
+	ground.top = func(at: Vector2) -> float: return 0.12 if at.y < -50.0 and at.y > -80.0 else 0.0
+	mode.start(Vector3(0.0, 0.0, -30.0), 0.0)
+	mode.set_process(false)
+	mode.speed = 14.0
+	var kerb := 0.0
+	for i in 240:
+		mode.advance(STEP, 0.2, 0.0)
+		kerb += STEP * float(mode._airborne)
+	print("kerb at 50 km/h: %.2f s in the air" % kerb)
+	expect(kerb < 0.15, "a kerb does not throw it (%.2f s)" % kerb)
+	ground.top = func(_at: Vector2) -> float: return 0.0
+
+
+# The car's body is silent on a level road; a bump, a ridge under the floor and a hard landing are each heard.
+func _test_body_heard(mode: Node3D, ground: Ground) -> void:
+	var grounds := {
+		"level": [25.0, func(_at: Vector2) -> float: return 0.0],
+		"kerb": [8.0, func(at: Vector2) -> float: return 0.12 if at.y < -50.0 else 0.0],
+		"ditch": [9.0, func(at: Vector2) -> float: return -0.3 * maxf(1.0 - absf(at.y + 55.0) / 1.2, 0.0)],
+		"ridge": [4.0, func(at: Vector2) -> float: return 0.3 * maxf(1.0 - absf(at.y + 50.0) / 0.5, 0.0)],
+		"hump": [28.0, func(at: Vector2) -> float:
+			return 0.6 * (1.0 + cos((at.y + 50.0) * TAU / 24.0)) if absf(at.y + 50.0) < 12.0 else 0.0]}
+	var heard := {}
+	for name: String in grounds:
+		ground.top = grounds[name][1]
+		mode.start(Vector3(0.0, 0.0, -30.0), 0.0)
+		mode.set_process(false)
+		mode.speed = grounds[name][0]
+		var events := {}
+		var rub := 0.0
+		for i in 480:
+			mode.speed = maxf(mode.speed, grounds[name][0])
+			mode.advance(STEP, 0.0, 0.0)
+			rub = maxf(rub, mode._frame.rub)
+			for event: Array in mode._frame.heard:
+				events[event[0]] = events.get(event[0], 0) + 1
+		heard[name] = events
+		heard[name + " rub"] = rub
+		print("%s: %s, floor drags %.2f" % [name, events, rub])
+	ground.top = func(_at: Vector2) -> float: return 0.0
+	expect(heard["level"].is_empty() and heard["level rub"] == 0.0, "a level road is silent under the car")
+	expect(not heard["kerb"].is_empty(), "a kerb moves the springs")
+	expect(heard["ridge rub"] > 0.2, "the floor drags over a ridge")
+	expect(heard["hump"].has("body_bottom_out"), "the floor strikes the ground after a long flight")
+
+
+# On the level it slides and never tips; sliding sideways into a bank it can, lies there, and rocks back.
+func _test_tipping(mode: Node3D, ground: Ground) -> void:
+	var most := 0.0
+	for turn: float in [1.0, -1.0]:
+		mode.start(Vector3.ZERO, 0.0)
+		mode.set_process(false)
+		mode.speed = 40.0
+		for i in 240:
+			mode.advance(STEP, 1.0, turn, i > 60 and i < 120)
+			most = maxf(most, absf(mode._tip.angle))
+	expect(most == 0.0, "no bend tips it on the level (%.2f)" % most)
+	for side: float in [1.0, -1.0]:
+		ground.top = func(at: Vector2) -> float: return clampf(at.x * side - 1.5, 0.0, 1.2)
+		mode.start(Vector3.ZERO, 0.0)
+		mode.set_process(false)
+		mode.speed = 12.0
+		mode.travel = -side * PI * 0.5
+		var down := 0.0
+		var after := 0.0
+		most = 0.0
+		for i in 600:
+			mode.advance(STEP, 1.0 if mode._tip.angle != 0.0 else 0.0, 0.0)
+			if absf(mode._tip.angle) > absf(most): most = mode._tip.angle
+			down += STEP * float(mode._tip.is_helpless())
+			if down > 0.0 and mode._tip.angle == 0.0: after += STEP
+		print("into a bank sideways: %.2f rad, %.1f s off its wheels" % [most, down])
+		expect(absf(most * side - PI * 0.5) < 0.01 and down > 1.5 and down < 6.0 and after > 1.0, "it falls on its side and comes back up")
+	ground.top = func(_at: Vector2) -> float: return 0.0
 
 
 # The view widens with speed and comes back.
@@ -337,6 +444,67 @@ func _test_traffic(mode: DriveMode, ground: Ground) -> void:
 	ground.held = PackedFloat32Array()
 
 
+func _test_preparation(manager: Manager, ground: Ground) -> void:
+	var simulation := SimulationNode.new()
+	root.add_child(simulation)
+	simulation.load_asset_packs(ProjectSettings.globalize_path("res://bootstrap/mods"), PackedStringArray(["vehicles"]))
+	var old := ground.catalogue
+	ground.catalogue = simulation.get_vehicle_catalogue()
+	var mode := DriveMode.new()
+	mode.simulation_node = ground
+	mode.input_manager = manager
+	manager.add_child(mode)
+	mode.prepare()
+	for frame in 300:
+		await process_frame
+		if mode._steps.is_empty() and mode._cars.is_empty():
+			break
+	var prepared := mode._resources.prepared(mode._look)
+	expect(prepared != null and prepared.has_meta(DriveMode.VehicleResources.HAS_DRIVER_DOOR),
+		"the selected close-up has its door facts before placement")
+	mode.begin()
+	mode.start(Vector3.ZERO, 0.0)
+	mode.set_process(false)
+	expect(mode._car.multimesh.mesh == prepared, "placement shows the prepared close-up")
+	mode._open_menu(true)
+	for frame in 600:
+		await process_frame
+		if mode._cars.is_empty():
+			break
+	expect(not process_frame.is_connected(mode._prepare_frame), "preparation stops when the queue drains")
+	for pass_index in 2:
+		for i in mode._resources.looks.size():
+			var look: Dictionary = mode._resources.looks[i]
+			if not DriveMode.CarMenu.offered(look):
+				continue
+			var ready := mode._resources.prepared(i)
+			mode._show_car(i, 0)
+			expect(ready != null and mode._car.multimesh.mesh == ready, "menu uses prepared look %d" % i)
+			var body := mode._car.multimesh.mesh.surface_get_material(0) as ShaderMaterial
+			expect(body.get_shader_parameter("paint_enabled") == look.paint, "livery keeps its own paint setting")
+	# The phone's jobs pick the vehicle before it is shown.
+	for i in mode._resources.looks.size():
+		if DriveMode.CarMenu.offered(mode._resources.looks[i]) and i != mode._look:
+			mode.stop()
+			mode._look = i
+			mode.start(Vector3.ZERO, 0.0)
+			expect(mode._car.multimesh.mesh == mode._resources.prepared(i), "a vehicle picked for a job is the one driven: %d" % i)
+	# The instance carries the place, so the upscaler never sees a node jump (RENDER-139).
+	expect(mode._car.transform == Transform3D.IDENTITY and mode._car.top_level, "the car's node stands still")
+	var previous := mode._car.multimesh.mesh
+	mode.stop()
+	ground.catalogue.revision += 1
+	mode.begin()
+	mode.start(Vector3.ZERO, 0.0)
+	expect(mode._car.visible and mode._car.multimesh.mesh != previous
+		and mode._car.multimesh.mesh.has_meta(DriveMode.VehicleResources.HAS_DRIVER_DOOR),
+		"an immediate request after a pack change joins the new model")
+	mode.stop()
+	mode.free()
+	ground.catalogue = old
+	simulation.free()
+
+
 func _run() -> void:
 	var ground := Ground.new()
 	var manager := Manager.new()
@@ -347,6 +515,7 @@ func _run() -> void:
 	for node in [ground, manager, camera]:
 		root.add_child(node)
 	camera.current = true
+	await _test_preparation(manager, ground)
 	manager.add_child(mode)
 	await process_frame
 
@@ -454,6 +623,63 @@ func _run() -> void:
 	expect(mode.slip_angle() < -0.2, "the stick swings the drift over")
 	_drive(mode, 1.5, 0.0)
 	expect(absf(mode.slip_angle()) < 0.05 and mode.slide == 0.0, "the tyres bite again")
+	# Gravel gives way under the accelerator alone, holds the slide, takes no rubber and stops a car later.
+	mode.simulation_node.loose = true
+	mode.start(Vector3.ZERO, 0.0)
+	mode.set_process(false)
+	mode._marks.clear()
+	mode.speed = 20.0
+	var fastest := 0.0
+	for i in int(2.5 / STEP):
+		mode.advance(STEP, 1.0, 1.0)
+		fastest = maxf(fastest, mode.yaw_rate)
+		if i == 14:
+			expect(mode.yaw_rate > 0.8 and mode.heading < 0.3, "gravel turns in promptly, with weight (%.2f)" % mode.yaw_rate)
+	expect(fastest < 1.9, "the nose does not leap (%.2f)" % fastest)
+	expect(mode.travel > PI * 0.5, "and the car gets round the bend (%.2f)" % mode.travel)
+	expect(mode.slide > 0.9 and mode.slip_angle() > 0.35 and mode.slip_angle() < 1.0, "gravel slides (%.2f)" % mode.slip_angle())
+	_drive(mode, 2.0, 1.0, 1.0)
+	expect(mode.slip_angle() < 1.0, "it does not spin (%.2f)" % mode.slip_angle())
+	expect(mode._marks.multimesh.visible_instance_count == 0, "gravel takes no rubber")
+	expect(mode._gravel_tracks.multimesh.visible_instance_count > 10, "a slide sweeps tracks in the gravel")
+	mode.start(Vector3.ZERO, 0.0)
+	mode.set_process(false)
+	mode.speed = 20.0
+	for i in int(0.6 / STEP):
+		mode.advance(STEP, 0.0, 1.0, true)
+	expect(mode.slip_angle() > 0.5, "the handbrake throws the tail round (%.2f)" % mode.slip_angle())
+	_drive(mode, 0.4, 1.0, 0.5)
+	expect(mode.slip_angle() > 0.45, "and the accelerator carries it (%.2f)" % mode.slip_angle())
+	_drive(mode, 1.5, 0.0)
+	expect(absf(mode.slip_angle()) < 0.05, "it straightens when let go (%.2f)" % mode.slip_angle())
+	mode.start(Vector3.ZERO, 0.0)
+	mode.set_process(false)
+	_drive(mode, 0.5, 0.0)
+	mode.speed = 100.0 / 3.6
+	var loose_stop := 0.0
+	while mode.speed > 0.5 and loose_stop < 6.0:
+		mode.advance(STEP, -1.0, 0.0)
+		loose_stop += STEP
+	expect(loose_stop > 2.3 and loose_stop < 3.6, "gravel stops a car later (%.2f s)" % loose_stop)
+	mode.simulation_node.loose = false
+	# A ditch across the way takes speed at any pace; a kerb of 12 cm takes none.
+	var level: Callable = mode.simulation_node.top
+	for pace: float in [8.0, 14.0, 22.0]:
+		var left := []
+		for profile: Callable in [
+				func(at: Vector2) -> float: return -0.6 * smoothstep(20.0, 21.45, -at.y) * (1.0 - smoothstep(21.95, 22.8, -at.y)),
+				func(at: Vector2) -> float: return 0.12 * float(-at.y > 20.0), level]:
+			mode.simulation_node.top = profile
+			mode.start(Vector3.ZERO, 0.0)
+			mode.set_process(false)
+			mode.advance(STEP, 0.0, 0.0)
+			mode.speed = pace
+			while mode.car_position.z > -30.0 and mode.speed > 1.0:
+				mode.advance(STEP, 0.15, 0.0)
+			left.append(mode.speed)
+		expect(left[0] < left[2] * 0.88 and left[0] > left[2] * 0.4, "a ditch takes speed (%s)" % [left])
+		expect(left[1] > left[2] * 0.97, "a kerb takes none (%s)" % [left])
+	mode.simulation_node.top = level
 	# On sand the wheels press grooves, sliding or not, and no rubber stays there. In a straight line
 	# the rear wheels roll over the front ones' grooves.
 	mode.simulation_node.kind = "beach"
@@ -482,7 +708,7 @@ func _run() -> void:
 
 	# Full lock turns the car a quarter in a second and a half at town speeds and still bites on a
 	# highway, nose first.
-	for town: Array in [[14.0, 1.1], [28.0, 1.6], [42.0, 2.4]]:
+	for town: Array in [[14.0, 1.6], [28.0, 2.3], [42.0, 3.0]]:
 		mode.start(Vector3.ZERO, 0.0)
 		mode.set_process(false)
 		mode.speed = town[0]
@@ -509,6 +735,9 @@ func _run() -> void:
 			ground.part.append(pose.basis[column][row])
 		ground.part.append(pose.origin[row])
 	ground.part.append_array([0.0, 0.0])
+	mode._obstacles.prepare_near(ground, self, Vector2.ZERO)
+	mode._obstacles.prepare_cuts(ground, Time.get_ticks_usec() + 100000)
+	expect(mode._obstacles._cuts.size() == 1, "the hall's bumper outline is ready before placement")
 	for start_speed: float in [0.0, 49.0]:
 		mode.start(Vector3.ZERO, 0.0)
 		mode.set_process(false)
@@ -566,7 +795,7 @@ func _run() -> void:
 	mode.start(Vector3.ZERO, 0.0)
 	mode.set_process(false)
 	var highest := 0.0
-	for i in 360:
+	for i in 480:
 		mode.advance(STEP, 1.0, 0.0)
 		highest = maxf(highest, mode.car_position.y)
 	expect(mode.car_position.z < -30.0 and highest < 0.2, "a deck overhead lifts nothing (%.2f)" % highest)
@@ -652,6 +881,23 @@ func _run() -> void:
 	mode.set_process(false)
 	_drive(mode, 3.0, 1.0)
 	expect(mode.car_position.z < 1999.5, "the edge stops the way out")
+
+	# In deep water the menu holds no wheels and no helicopter: they would stand on the bed.
+	mode.start_on_foot(Vector3(0.0, 0.0, 0.0), 0.0)
+	mode.set_process(false)
+	mode._fill_menu()
+	var first: int = mode._resources.looks.size() + mode.WalkerBody.PEOPLE.size()
+	mode._open_menu(true)
+	expect(mode._menu._rows[first].visible and mode._menu._rows[first + 1].visible, "on land everything can be chosen")
+	mode._open_menu(true)
+	ground.water = func(_at: Vector2) -> float: return 3.0
+	mode._open_menu(true)
+	expect(not mode._menu._rows[first].visible and not mode._menu._rows[first + 1].visible and mode._menu._rows[first + 2].visible,
+		"in the lake only what floats or swims")
+	mode._choose(first + 1, 0)
+	expect(not mode._rides, "the e-scooter stays ashore")
+	mode._menu.visible = false
+	ground.water = func(_at: Vector2) -> float: return NAN
 
 	# The menu on the top button: down moves to the next car, left and right through its paints,
 	# and the press that closes it does not accelerate.

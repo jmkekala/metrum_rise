@@ -73,10 +73,12 @@ SOFTWARE.
 
 
 def linked_packages(metadata):
-    """The packages reachable from the root crate through normal dependency edges."""
+    """The third-party packages the shipped library links: all that `metrum_rise` reaches through normal
+    dependency edges, less the workspace's own."""
     packages = {package["id"]: package for package in metadata["packages"]}
     nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
-    root = metadata["resolve"]["root"]
+    own = set(metadata["workspace_members"])
+    root = next(i for i in own if packages[i]["name"] == "metrum_rise")
     seen = {root}
     stack = [root]
     while stack:
@@ -85,8 +87,7 @@ def linked_packages(metadata):
             if normal and dep["pkg"] not in seen:
                 seen.add(dep["pkg"])
                 stack.append(dep["pkg"])
-    seen.discard(root)
-    return sorted((packages[i] for i in seen), key=lambda p: (p["name"], p["version"]))
+    return sorted((packages[i] for i in seen - own), key=lambda p: (p["name"], p["version"]))
 
 
 def shipped_texts(package):

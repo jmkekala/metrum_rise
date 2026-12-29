@@ -84,7 +84,8 @@ vec2 vegetation_level_keeps(float impostor_share, float reduced_share) {
 uniform float tree_shadow_handover_m = 60.0;
 
 // Whether this branched level casts a canopy tree's shadow. One level casts, the one the colour
-// pass keeps more of, so a tree inside its detail handover does not cast twice.
+// pass keeps more of, so a tree inside its detail handover does not cast twice. A stand-in that only
+// casts (hands_over 2, layers/vegetation.rs) asks with a reduced share of 1.
 bool vegetation_branched_casts(vec3 tree_origin, vec3 main_camera, float reduced_share) {
 	return distance(tree_origin, main_camera) < tree_shadow_handover_m
 		&& (reduced_share >= 0.5) == reduced_level;

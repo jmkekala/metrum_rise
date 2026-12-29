@@ -123,6 +123,9 @@ func menu_walk() -> void:
 func menu_fly() -> void:
 	input_manager.menu_fly()
 
+func menu_water_scooter() -> void:
+	input_manager.menu_water_scooter()
+
 ## Holds the rendered daylight at one hour of day, or follows the simulation clock again when
 ## `hour` is negative. The clock itself never stops: only the lighting is pinned.
 func menu_set_time_of_day(hour: float, day_choice := "") -> void:

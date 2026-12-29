@@ -93,7 +93,24 @@ func _messages_since(seq: int, channel: String) -> PackedStringArray:
 			out.append(messages[i])
 	return out
 
+func _check_slow_frame() -> void:
+	var enabled := MetrumDebug.is_enabled("perf")
+	MetrumDebug.set_enabled("perf", true)
+	PerfDebug.record("probe", 0.0)
+	var start: int = MetrumDebug.read_since(0, 0)["last_seq"]
+	PerfDebug.step(&"drive.place")
+	PerfDebug.step(&"car.join")
+	PerfDebug._boundary_us -= 90000
+	PerfDebug._frame_boundary()
+	PerfDebug._frame_boundary()
+	var lines := _messages_since(start, "perf")
+	_expect(lines.size() == 1 and lines[0].contains(" ms city last=car.join scripts=") and " heaviest=" in lines[0],
+		"one slow frame names its last step and where its time went: %s" % [lines])
+	MetrumDebug.set_enabled("perf", enabled)
+
+
 func _run() -> void:
+	_check_slow_frame()
 	var names := MetrumDebug.channel_names()
 	_expect(names.has("road") and names.has("events") and names.has("world-editor"), "registry must list the existing tags")
 	_expect(MetrumDebug.is_locked("events") and MetrumDebug.is_enabled("events"), "events must be locked on")

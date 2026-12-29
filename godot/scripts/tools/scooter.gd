@@ -63,8 +63,9 @@ const WHEEL_M := 0.135
 const RADIUS_M := 0.3
 # The ground is read this often under the wheels.
 const MOVE_M := 0.06
-# Steeper than this is a kerb, not a slope.
-const STEEP := 0.4
+# Steeper than this is a kerb, not a slope: a roadside ditch's bank rises 0.8, a kerb's face over 2 in
+# one move.
+const STEEP := 1.3
 # Up to here a kerb is not felt; over the most it is a wall.
 const KERB_FELT_M := 0.045
 const KERB_MOST_M := 0.21
@@ -317,6 +318,17 @@ func _hop(delta: float, held: bool) -> void:
 	_crouch = lerpf(_crouch, wanted, 1.0 - exp(-14.0 * delta))
 
 
+## Somebody was run into at `mps`: from CRASH_MPS on the rider flies off too.
+func run_into(mps: float, way: Vector2) -> void:
+	if _is_down or _airborne:
+		return
+	if mps > CRASH_MPS:
+		_crash(way)
+	else:
+		_jolt(0.12)
+		speed *= 0.45
+
+
 # Throws the rider off, on along `way`.
 func _crash(way: Vector2, by_sign := false) -> void:
 	_down_side = -1.0 if _turning < 0.0 else 1.0
@@ -462,10 +474,16 @@ func _push_out() -> void:
 			return
 		if not contact.shape.sign_at.is_empty():
 			var fast := absf(speed) > SIGN_CRASH_MPS
-			obstacles.knock_over(contact.shape, _way() * speed if absf(speed) > 0.5 else -contact.normal)
+			var way := _way() * signf(speed)
 			if fast:
-				_crash(_way() * signf(speed), true)
+				# It falls to its own side and they go past it on the other, the scooter too.
+				var right := Vector2(-way.y, way.x)
+				var side := -1.0 if right.dot(contact.normal) > 0.0 else 1.0
+				obstacles.knock_over(contact.shape, right * side + way * 0.35)
+				_crash((way - right * side * 0.35).normalized(), true)
+				_down_side = side * signf(speed)
 				return
+			obstacles.knock_over(contact.shape, way if absf(speed) > 0.5 else -contact.normal)
 			fell_sign.emit()
 			continue
 		var into := -_way().dot(contact.normal) * signf(speed)

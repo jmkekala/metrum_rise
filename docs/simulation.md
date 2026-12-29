@@ -66,6 +66,128 @@ The weather and Finnish-road feature merge keeps this scheduler authoritative an
 current-only save format to 107. The committed Kuopio fixture carries deterministic default
 weather in that format.
 
+## Crates (`CODE-43`)
+
+The Rust code is four packages in one workspace (`rust/Cargo.toml`), so that an edit rebuilds only
+what it can change.
+
+| Package | Crate | Holds | May name |
+|---|---|---|---|
+| `rust/sim` | `metrum_rise_sim` | the ground the city stands on: `simulation` (roads, pathing, terrain, parcels, zoning, buildings, vegetation), `assets`, `config`, `debug`, `thread_pools`, `utils` | nothing above it |
+| `rust/economy` | `metrum_rise_economy` | what lives on it: agents, households, customers, demand, hiring, logistics, city money, parking of live cars, the save | `sim` |
+| `rust/game` | `metrum_rise` (`libmetrum_rise`) | the Godot bridge `nodes`, `metrum-game`, `metrum-asset` | `economy`, `sim` |
+| `rust/checks` | `metrum_rise_checks` | integration tests, benchmarks | all, as they ship |
+
+A package re-exports the modules of the one below it, and a module that two packages share
+(`simulation::economy`, `parking`, `save`) also re-exports its lower half, so `crate::simulation::…`
+reads the same in all. `sim`'s half of `economy` is what the ground reads of it: the resource and
+business definitions, the plain data of agents and households, the use demand of a zone, schools and
+power. A path under `rust/sim/src/` in a record from before `CODE-44` may stand under
+`rust/economy/src/` now.
+
+**Rules**
+
+- A package never names one above it; the compiler holds that. What a whole city must run
+  (`SimCore`) to be tested is tested from `game`, in `nodes::sim::city_tests`; what needs buildings
+  and their people together, from `economy`.
+- An item is `pub` only when a package above names it, and then has a doc comment.
+- Removing or replacing a building is one act over two packages: the allocator takes the building
+  out (`begin_removal`, `finish_removal`), the economy settles its people, goods and money between
+  the two (`economy/building_lifecycle.rs`). Callers use only `BuildingLifecycle`.
+- A test module lends to no other module. What tests share stands in fixture modules that hold no
+  tests. `tools/rust_test_modules.py` checks it in the gate: before the split 133 test modules lent
+  to others, which tied the simulation's parts to each other and to the bridge.
+- Fixtures and hooks that the unit tests of a package above use are under
+  `cfg(any(test, feature = "test-support"))`; those only the own tests use stay `cfg(test)`. The
+  upper packages turn the feature on only as a dev-dependency; `metrum_rise_sim::TEST_SUPPORT` says whether a build has it.
+
+**Why `checks` is apart.** Cargo turns a feature on for everything one command builds. Beside the
+unit tests, the benchmarks, the integration tests and the library Godot loads in the gate would
+carry the unit tests' hooks: test economies, and books fingerprinted after every pass. So `checks`
+is no default member, the gate builds it with a command of its own, and an optimised build of it
+with the hooks fails to compile. The other gain: building the unit tests no longer builds the
+Godot library.
+
+**Commands.** `cargo test`, `cargo build` and `cargo clippy` in `rust/` act on `sim`, `economy` and
+`game`; `-p metrum_rise_checks` on the integration tests and benchmarks; `--workspace` on all. While
+iterating, `-p metrum_rise_economy` runs the economy's own tests alone; an economy edit cannot change
+what `sim`'s tests check. A library test build gives three executables; `tools/game.py build --what test` keeps them as `lib-test`
+(the bridge's), `economy-test` and `sim-test`, side by side, and the runners pick by the test's name.
+
+**Build times of the first cut after a one-line edit** (`CODE-43`, 2026-12-29, one crate at `dev` `442ee330c` against the three
+packages; seconds of cargo alone, build folder in RAM, nothing else running; largest `rustc` in GB):
+
+| Built | Edit in | One crate | Three packages | Largest `rustc` |
+|---|---|---|---|---|
+| The edited package's own unit tests | bridge | 58 | 24 | 8.2 → 3.9 |
+| | economy | 72 | 34 | 12.9 → 7.1 |
+| | roads | 65 | 32 | 8.3 → 4.7 |
+| Every test executable | bridge | 65 | 51 | 8.2 → 7.1 |
+| | economy | 76 | 38 | 12.9 → 7.1 |
+| | roads | 67 | 34 | 8.2 → 4.7 |
+| The debug library (`./run.sh`) | bridge | 14 | 5 | |
+| | economy | 13 | 12 | |
+| | roads | 13 | 12 | |
+| Own unit tests, profile `quick` | bridge | 261 | 120 | 23.2 → 11.5 |
+| | economy | 265 | 143 | 22.8 → 12.7 |
+| | roads | 264 | 137 | 22.4 → 12.9 |
+| `cargo check` of the libraries | any | 7 | 7 | 2.3 → 1.5 |
+
+Two runs a row; one for `quick` and, with three packages, for the own unit tests of the bridge and
+the economy, whose other run also built what an earlier row had left stale. The simulation is
+compiled apart for `cargo test` and for `-p metrum_rise_sim`, since the hooks are a feature: the
+first build after a switch takes longer (107 s once, then 34). Release builds from an empty folder: the library 9.3 → 8.3 min, the test
+executables 17.9 → 13.1 min. A warm build folder grew from 17 to 19 GB. The debug library keeps
+line tables only (`rust/Cargo.toml`, `[profile.dev]`): with full debug info a line added above a
+struct of the city's state made the bridge recompile almost whole, and the economy row took 32 s.
+
+**Build times with the economy apart** (`CODE-44`, 2026-12-29, the same edits and commands in seconds;
+the build folder on an SSD, nothing else running; a row is its settled run):
+
+| Built | Edit in | One crate | Three packages | Four packages | Largest `rustc`, GB |
+|---|---|---|---|---|---|
+| The edited package's own unit tests | bridge | 58 | 24 | 24 | 3.9 |
+| | economy | 72 | 34 | 12 | 2.8 |
+| | roads | 65 | 32 | 23 | 3.2 |
+| Every test executable | bridge | 65 | 51 | 26 | 3.9 |
+| | economy | 76 | 38 | 20 | 3.6 |
+| | roads | 67 | 34 | 28 | 3.3 |
+| The debug library (`./run.sh`) | bridge | 14 | 5 | 6 | 1.8 |
+| | economy | 13 | 12 | 8 | 1.9 |
+| | roads | 13 | 12 | 11 | 1.8 |
+
+The first build after a change of package or command takes longer (12 to 71 s): it also compiles what
+the earlier edits left stale. An edit below still rebuilds the packages above it, so the debug library
+gains little. Release builds from an empty folder: the library 8.3 → 7.1 min, the test executables
+13.1 → 11.7 min.
+
+**Speed of the game** is level after each cut: matched release builds, one session, control, split,
+split, control. The first cut:
+
+| | One crate | Three packages |
+|---|---|---|
+| 30k day at 1x: mean / p99 / p99.9 ms | 1.078 / 2.26 / 3.43 | 1.080 / 2.27 / 3.45 |
+| 30k day at 32x: mean / p99 / p99.9 ms | 4.078 / 8.55 / 10.59 | 4.052 / 8.48 / 10.36 |
+| Snapshot part at 1x / 32x, ms | 0.250 / 0.775 | 0.254 / 0.782 |
+| Road edit at 30k, click to answer, ms | 9.40 | 9.32 |
+| Rendered 30k city, median frame, mean of 23 camera phases, ms | 16.85 | 16.87 |
+
+The days end in the same state bit for bit, and so do the road edits. The 32x rows miss the 8 ms bar
+on both sides alike (`PERF-38`). The economy contract passes on both.
+
+The second cut (`CODE-44`):
+
+| | Three packages | Four packages |
+|---|---|---|
+| 30k day at 1x: mean / p99 / p99.9 ms | 1.078 / 2.26 / 3.54 | 1.077 / 2.24 / 3.47 |
+| 30k day at 32x: mean / p99 / p99.9 ms | 4.046 / 8.54 / 10.35 | 4.026 / 8.44 / 10.43 |
+| Snapshot part at 1x / 32x, ms | 0.252 / 0.776 | 0.251 / 0.770 |
+| Road edit at 30k, click to answer, ms | 9.70 | 9.29 |
+| Rendered 30k city, median frame, mean of 23 camera phases, ms | 16.93 | 16.95 |
+
+The generated cities, the ends of the days and the road edits are again the same bit for bit; the 32x
+rows miss the bar on both sides alike (`PERF-38`), and the economy contract passes on both.
+
 ## SIM-02 scheduler refactor
 
 ### Problem
@@ -633,6 +755,18 @@ the way round it are not saved. A vehicle on a lane or edge the city has not is 
 of [yielding](traffic.md) (contests, claims, holds, sirens) is made anew each tick. Saves of format 151
 and older are refused. The Kuopio reference save (no service vehicle) is re-saved at format 152 as at
 150; a second run writes the same bytes; `placements.json` re-pinned.
+
+Save format 153 (`ECON-62`, 2026-12-27) adds `food_aid_days` to `city_fiscal_policy`, `food_aid` to
+`city_budget_history`, `aid_church` and `last_aid_day` (-1 = never) to `households`, the amount
+paid, the families and people served and the unserved by cause to the saved day totals, and two
+tables: `food_aid_churches` (church, `free_from` = the slot it can serve again, `carry` = what the
+whole slots left of the interval, `armed` = its event is pending) and `food_aid_lines` (church,
+position, household, `joined` = the slot it came). Families on their way are counted again from the
+households. The serving is a saved event, `TripEvent::AidServe` (saved kind 13). A line that is out
+of order, without its church or its event, or with a family not bound for it is refused. Saves of format 152 and older are refused. The Kuopio reference save (no household) is
+re-saved at format 153 as at 152: its `save_meta` set to 153 and the empty tables, the policy (3
+days) and the day totals given the fields, then `record_kuopio_reference_save` with
+`KUOPIO_RESAVE`; a second run writes the same bytes; `placements.json` re-pinned.
 
 ## Scheduler
 
@@ -2744,6 +2878,36 @@ deliveries arrive (10,000: 796 to 512; 30,000: 2,084 to 1,611); from the second 
 `vegetation_level_match_test` (`VEG-65`), which need a new bake in the pack's own repository. Not run: the macOS build and
 the release workflow with the plant pack.
 
+### Landing record of the second driving merge (2026-12-28)
+
+It brings the fork's second batch, `TRAFFIC-57`, and what landed on `dev` since the record above without a timing of its
+own: mipmaps (`RENDER-146`), food aid (`ECON-62`), door steps (`RENDER-149`) and students' bicycles (`ROAD-153`). Level L,
+unprofiled release builds, the same boot; the control is the merged build of the record above, and its 1x day, click and
+camera rows are the ones timed then. Frozen Kuopio city of 30,000 residents:
+
+| Row | Control | Merged | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 7.58 | 7.61 and 7.97 | limit 8 |
+| 1x mean / agent step, ms | 1.076 / 0.756 | 1.082 / 0.756 | level |
+| 32x worst unpreempted frame, ms | 10.40 and 10.66 | 10.80 and 11.47 | over the limit in both (`PERF-48`) |
+| 32x mean, ms | 4.03 | 4.06 | level |
+
+The K22 click is acknowledged in 8.90 ms. The economy contract passed (10,000: 2.0 ms an hour; 30,000: 4.7 ms); its
+control row was not timed.
+
+**Moving camera** (31 rows, two runs a side): the graphics card's time is level or up to 0.08 ms better in 29 rows and
+0.03-0.04 ms worse in two. The median frame is 0.3-0.7 ms longer in seven rows (the first half-second turn 11.2 to 11.9,
+the zooms +0.3-0.4, two night turns and one water turn +0.3-0.4), level or shorter in the others. Frames over 33.3 ms: one
+a run in the first turn, on both sides.
+
+**City days.** All 56 recorded `SIM-02` days have new fingerprints and were recorded anew; the cities behave the same.
+Means of the 14 days: employed residents within 0.05 % and deliveries within 0.4 % of the record above; households out
+of food 9.3 to 9.7 a day (30,000), 20.8 to 21.2 (30,000 under stress), 1.1 in both 10,000 cities. A repeat run, one and
+three worker threads, and a save and reload in the middle give the same city.
+
+**Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
+the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
+
 ## GPU compute
 
 Deferred (2026-10-15). The deciding facts were not render contention:
@@ -4604,7 +4768,7 @@ on a fresh `$ARTIFACTS` directory.
 - **Tests:** 2,540 release and 2,540 debug library tests and the 4 growth integration tests pass;
   clippy adds nothing (the 59 warnings in `agents/data.rs` and
   `asset_document.rs` remain); rustfmt adds nothing in the touched lines. The step changes no
-  code under `rust/src/nodes/` or GDScript; the isolated `./run.sh --test` ran anyway, since a
+  code under `rust/game/src/nodes/` or GDScript; the isolated `./run.sh --test` ran anyway, since a
   re-sorted tie can change a later movement: the 2,540 debug library tests, the 4 growth tests
   and every headless bridge, asset and shader test pass with no script errors (run without a
   display, so the rendered vegetation tests skip).

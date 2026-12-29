@@ -238,7 +238,7 @@ Distinction:
 
 Done 2026-11-26 (rounds T17-1 and T17-2). At every start `UserDataBootstrap.run`
 (`godot/scripts/core/user_data_bootstrap.gd`) brings the game's bundled packs and worlds from
-`res://bootstrap/` into the profile; the rules live in Rust (`rust/src/assets/bundled.rs`).
+`res://bootstrap/` into the profile; the rules live in Rust (`rust/sim/src/assets/bundled.rs`).
 
 The player's rule: a bundled pack or world the player has not changed follows the game's
 updates. Once the player changes it (editing a pack in the asset editor, saving over a world),
@@ -448,7 +448,7 @@ Contents — the referenced file set, nothing else:
 - every file those manifests reference: LOD models and the files each `.gltf` loads, colour-scheme textures, the thumbnail and `attribution/`
 - `checksums.sha256`, generated into the archive only; the source pack folder is never modified
 - Derived caches such as `pack.index.bin`, editor drafts, `.blend` sources, Godot `.import` files and any other unreferenced file are excluded. The export dialog lists excluded files.
-- One Rust function, `asset_files` in `rust/src/assets/archive.rs`, derives an asset's referenced file set from its manifest. Publication refuses a staged asset whose files differ from it, export packages exactly it, and import will check against it, so they cannot disagree.
+- One Rust function, `asset_files` in `rust/sim/src/assets/archive.rs`, derives an asset's referenced file set from its manifest. Publication refuses a staged asset whose files differ from it, export packages exactly it, and import will check against it, so they cannot disagree.
 
 Structure, enforced by export and checked by import:
 
@@ -476,7 +476,7 @@ Pack settings:
 
 ### Share archive import — `TOOLS-10`
 
-Entry point: `Import pack…` in Options → Mods (`godot/scripts/ui/pack_import.gd`; Rust side in `rust/src/assets/archive/import.rs`).
+Entry point: `Import pack…` in Options → Mods (`godot/scripts/ui/pack_import.gd`; Rust side in `rust/sim/src/assets/archive/import.rs`).
 
 Flow:
 
@@ -503,7 +503,7 @@ Installing: entries are extracted into a hidden `user://mods/.import-<token>/` s
 
 ### Installed pack actions — `TOOLS-11`
 
-Each row in Options → Mods carries three buttons (`godot/scripts/ui/pack_actions.gd`; Rust side in `rust/src/assets/archive/verify.rs` and `files::removal_target`):
+Each row in Options → Mods carries three buttons (`godot/scripts/ui/pack_actions.gd`; Rust side in `rust/sim/src/assets/archive/verify.rs` and `files::removal_target`):
 
 - `Verify` — shown only for packs that have a `checksums.sha256`, i.e. imported ones. On the `WorkerThreadPool`, every listed file is hashed (in parallel) and compared; the report lists files changed since import, missing files, and files the pack would now export that the checksums do not list (e.g. an added asset), plus the reason if the pack no longer validates. Unreferenced files such as drafts are not reported. Re-importing the archive restores the original files. Read-only; cost is O(listed files + bytes).
 - `Show folder` — opens `user://mods/<pack_id>/` in the system file manager.
@@ -722,6 +722,8 @@ Runtime use in v1:
   nearest `service_door`. The editor keeps it but has no tool for it.
 - A `helipad` anchor, stated in the manifest, says where a helicopter touches down
   ([medical flights](vehicles.md#medical-flights)); the editor keeps it but has no tool for it.
+- `entrance/main` may carry `steps`, the height of the steps before the door, which every export
+  measures from the model ([Steps before a door](#steps-before-a-door-render-149)).
 - `driveway`, `parking`, and `loading_bay` anchors do not create asphalt, concrete, paths, pads, yards, parking markings, loading markings, or other
   visuals by themselves.
 - Building yard polygons are authored explicitly through `[[site_surfaces]]`. Live gameplay treats
@@ -946,11 +948,58 @@ recipe's plot on the five sample parcels of `metrum-asset plot`, drawn on the mo
 call made once a document edit. An asset that still carries an authored site is offered "Drop the
 authored site", one undoable edit. A new house, shop or factory opens on the page.
 
+### Steps before a door (`RENDER-149`)
+
+The steps before a door are part of the building's model, and the game's ground does not know
+them. The main entrance's anchor states them:
+
+```toml
+steps = [[0, 0.68], [0.85, 0.68], [1.97, 0]]   # [metres from the door, metres above the ground]
+```
+
+It is the height of the walked surface by the straight distance from the door: the first point at
+the door, straight lines between the points, the ground from the last one on (its height is 0). 2 to
+16 points, at growing distances, 0 to 1 m high; only an entrance may carry them. A door without
+steps, and every pack made before, has none. Only the drawing of people reads it (walkers off the
+lanes near the door they leave, enter or wait at, those who carry something, the people of a waiting
+line, the inspector's marker) and drive mode: the simulation's ground stays flat, and nothing of it is
+saved. The anchor's own `position` stays on the ground.
+
+In drive mode the player on foot, a taxi's rider and the taker of a parcel are bound to no building:
+`get_walked_surface` gives them the ground with the steps of the nearest door within 6 m, whether it
+has any or not. The doors within 48 m are kept and read again, through the 64 m site cells, after 32 m
+or a changed building; the call never waits for the simulation. Cars and scooters stay on the ground,
+and so does somebody of the city whom the player pushed aside.
+
+Nobody types the value. **Every export measures it** (`authoring/door_steps.rs`, `measured_tomls`)
+from the parts and the door as they stand and replaces what the file held, so a moved door or part
+is never left with an old one: the editor's Validate & export, the model draft, which publishes
+through it, and every `metrum-asset` edit. `metrum-asset door-steps` shows it, and with `--write`
+writes it into one asset or a whole pack, touching only the files whose steps change. The rule:
+
+- The surface is read every 2 cm to 6 m from the door, along the way the game's walkers take: the
+  generated plot's for a building that has one, else its paved way, else straight to the street. It
+  is the highest surface of the parts' nearest tiers at most 1 m up, in the middle and 15 cm to
+  either side, the middle one of the three; so a canopy, a wall, a hand rail or a post is no step.
+- A flight is one slope through the middles of its treads, from half a tread inside its first riser
+  to half a tread past its last (one riser: 30 cm). Somebody on it is at most half a step off the
+  treads. A landing longer than 60 cm between two flights stays level.
+- A door point inside a wall, in a hollow behind the steps or on a threshold over 25 cm takes the
+  height just before it, at most 60 cm out.
+- A surface under 5 cm is the ground. A rise of more than 25 cm at once is not walkable, and a
+  surface that does not come down within 6 m is no flight: no value, and the export's outcome line
+  and the command say why. So it is with a model that cannot be read; the export itself never fails
+  for the steps. A ramp has no risers and gets no value.
+- Only the main entrance is measured. The game's walkers use no other door: a dwelling's own
+  entrance and a service door only shape the generated plot's paths.
+
+A game made before `RENDER-149` refuses an asset with the key, as it does any key it does not know.
+
 ### Asset command-line tool (`TOOLS-52`)
 
 Added 2026-12-01 so agents author assets with the editor's own rules instead of editing
 `asset.toml` blind and checking each change through an isolated Godot editor run. `metrum-asset`
-is a `[[bin]]` of the crate (`rust/src/bin/metrum_asset.rs`, the code in `rust/src/assets/cli*`);
+is a `[[bin]]` of the crate (`rust/game/src/bin/metrum_asset.rs`, the code in `rust/sim/src/assets/cli*`);
 it needs no Godot and works on pack files directly. Its command reference (usage, commands,
 output and exit status) is in [agent tools](agent_tools.md#metrum-asset).
 
@@ -1368,8 +1417,8 @@ variant), and the stream node draws them through a fourth parked-style layer
   call a frame.
 - Bridge: `lot_fences.gd`, made by `parked_cars.gd` at a pack load (the vehicle catalogue's
   revision moves with every registry replaced) only while a family is registered. It loads every
-  tier through the building meshes' loader (`building_meshes.gd`), mipmaps the maps (a model's
-  textures read from a pack's files come without a mip chain), takes each variant's albedo beside
+  tier with [mipmaps](#imported-building-textures--render-138) through `building_meshes.gd`,
+  takes each variant's albedo beside
   the asset (`<material>_albedo_<variant>.png`), builds every surface through
   `WindowMaterials.create` (the cloud shadow, rain, street lamps) with its tier's band and, on a
   cutout surface, the chain link's facts, registers each mesh by RID
@@ -2749,7 +2798,7 @@ V1 inspector and viewport contract:
   takes only that section from disk and writes the rest from memory, so neither save drops the other's state.
 - The asset browser (`TOOLS-34`) presents a searchable, deterministic hierarchy rather than one
   flat list. Rust builds its rows (`SimulationNode.get_asset_browser_rows(query)`, grouping in
-  `rust/src/assets/browser.rs`); GDScript only draws them and parses no manifest. The hierarchy
+  `rust/sim/src/assets/browser.rs`); GDScript only draws them and parses no manifest. The hierarchy
   is pack (by id), then a group read from manifest fields, never from the asset ID text, then one
   row per building. Groups appear in this fixed order:
   1. zoned buildings by `zone_type` (residential, commercial, industrial, office, mixed), then
@@ -4063,13 +4112,13 @@ Branch `model-draft`, 2026-11-20. Where each piece lives:
 
 | Piece | Code |
 | --- | --- |
-| Sidecar and role readers, ledger | `rust/src/assets/authoring/model_draft/sidecar.rs` |
-| R1-R9, free space | `rust/src/assets/authoring/model_draft/rules.rs` |
-| Draft document, no-overwrite check | `rust/src/assets/authoring/model_draft.rs` (`read_inputs`, `derive`, `existing`) |
-| Stale-geometry report | `rust/src/assets/authoring/model_draft/report.rs` |
-| Acceptance check | `rust/src/assets/authoring/model_draft/acceptance.rs` |
-| The one Rust call: copy, publish, ledger, check, real write | `rust/src/nodes/asset_files/model_draft.rs`, `AssetAuthoringFiles.draft_from_model` |
-| Publication, shared with the editor | `publish_state` in `rust/src/nodes/asset_files.rs`, which `publish_document` now calls |
+| Sidecar and role readers, ledger | `rust/sim/src/assets/authoring/model_draft/sidecar.rs` |
+| R1-R9, free space | `rust/sim/src/assets/authoring/model_draft/rules.rs` |
+| Draft document, no-overwrite check | `rust/sim/src/assets/authoring/model_draft.rs` (`read_inputs`, `derive`, `existing`) |
+| Stale-geometry report | `rust/sim/src/assets/authoring/model_draft/report.rs` |
+| Acceptance check | `rust/sim/src/assets/authoring/model_draft/acceptance.rs` |
+| The one Rust call: copy, publish, ledger, check, real write | `rust/game/src/nodes/asset_files/model_draft.rs`, `AssetAuthoringFiles.draft_from_model` |
+| Publication, shared with the editor | `publish_state` in `rust/game/src/nodes/asset_files.rs`, which `publish_document` now calls |
 | Thumbnail (R8) and bounds import | `write_thumbnail` in `asset_files.rs`; `import_asset_bounds` in `nodes/sim/bridge/assets.rs` |
 | Command and script | `tools/model_draft.py`, `godot/scripts/editors/asset_editor/model_draft.gd` |
 | Tests | the modules' unit tests (worked-example fixture, flow without Godot); `tools/test_model_draft.py` (launcher; `GodotDraftTests` end to end in the gate's Godot chain) |
@@ -4279,7 +4328,7 @@ Document undo averages 0.870 / 0.860 µs with 100 entries and 0.900 / 0.890 µs 
 workspace metadata edits take 298.280 / 293.530 µs without model imports. Workload iteration
 counts are logged in `bench-{document,selection,workspace}-{1,2}.log` in the audit directory.
 These are current-build editor CPU measurements, not a matched before/after or city/GPU comparison.
-`RAYON_NUM_THREADS=4 cargo bench --bench asset_lod_benchmark` measures 37.610 ns for projection
+`RAYON_NUM_THREADS=4 cargo bench -p metrum_rise_checks --bench asset_lod_benchmark` measures 37.610 ns for projection
 plus selection and 4.066 ns for selection alone (`lod-benchmark.log`); prior Criterion percentage
 comparisons are not treated as matched baselines. Editor/fixture source SHA-256:
 `4e76b81dbee6d11cfa130c9b542ea4d724ee42c61f8a7e5a75e5f4c89bcd8cf7`
@@ -4746,6 +4795,74 @@ XDG_DATA_HOME="$lod_artifacts/data" XDG_CONFIG_HOME="$lod_artifacts/config" \
 (cd rust && RAYON_NUM_THREADS=4 cargo test --release --lib benchmark_building_lod_locality -- --ignored --nocapture)
 ```
 
+### Pack textures: one a file, read when drawn — RENDER-140
+
+Every tier of a building is a GLB of its own that names the same texture files, and a load reads every tier
+of every asset in the enabled packs, whether the city has one or not. The importer decoded each file for each
+GLB that named it: with the Kuopio pack 13.1 GB of the 17.0 GB of video memory a small city took.
+
+`pack_textures.gd` keeps one texture a file for all models, tiers and schemes. `building_meshes.gd` hands the
+importer the GLB with a one-texel image in the place of each file and then binds the shared textures in those
+slots, so the materials are the importer's. For the building renderer they start as one texel of a neutral
+colour. When a group is first drawn (`_register_look`), its textures' files are asked for: four worker tasks
+read them, and the main thread gives at most 1.5 ms a frame of finished pictures to the same textures. The first
+groups after a load are waited for instead, on every core, behind the loading screen. The other users of
+`building_meshes.gd` (fences, previews) read at once.
+
+### Imported building textures — RENDER-146
+
+Godot 4.8 loads the packs' glTF images without mipmaps at run time. On ribbed walls a distant
+pixel can span several ribs, and sampling only the full-size image produces stripes.
+`pack_textures.gd` `prepared` makes the missing levels of every material map: of a texture file in
+the worker that reads it, of a picture inside a model as `building_meshes.gd` reads the model. It keeps the full-size level, renormalises normals at
+each smaller level and keeps the emission mask's colour channels, including coloured signs
+and grey windows. The material still selects the sampler and the shader still decides what lights up.
+
+Before making the mip chain for an emission map, Rust writes the share of room glass into its
+alpha from the full-size texels. A texel is grey when the span of its linear RGB channels is at
+most 12% of its brightest channel. Its coverage rises to 1 at 0.05 linear light. Coloured texels
+have zero coverage. The mip chain averages coverage across the glass and the bars.
+The shader reads alpha and uses the wall's orientation to keep rooms out of skylights. A material
+without a mask has no room glass.
+
+Tiers, colour schemes and every other reader of a model share one texture a file
+([`RENDER-140`](#pack-textures-one-a-file-read-when-drawn--render-140)). An embedded image shares only within its model, including the three channels
+of a packed ORM map. An image used as both an emission map and another kind of map has a second
+texture to preserve its authored alpha in the other slot. Until an emission file is read its texture
+shows no light and no glass. The editor preview, file picker, comparison ghost, agent meshes and lot
+props use the same scene loader, `load_scene`. The moving car wash takes the standing building's
+materials. The editor's scheme cache and the kiosk's screen pages use the same emission preparation.
+A file changed on disk is another texture, so a comparison ghost that outlives the open document
+keeps its own.
+
+The extra import work is linear in image references, material slots and the texels of new
+maps. Changing tiers adds no work per frame. `building_textures_test` checks all 196 frozen
+Kuopio models and six parking models. It checks sharing across tiers, the renormalised normal
+chain, and glass coverage at level zero and in the first mip. In headless Godot the frozen pack's
+1,120 bindings went from 728 textures (1,923,809,280 bytes) to 191 (645,398,337 bytes) with
+shared mipmaps. Glass coverage brings those same 191 textures to 694,331,872 bytes. Parking's
+12 embedded textures went from 9,437,184 to 12,582,900 bytes and stayed there with coverage.
+These counts sum the images held by distinct textures after loading and exclude temporary
+import buffers and GPU overhead.
+
+A pixel that lies partly on a pane takes the room's light by its coverage. The pane's own grey in
+the mask adds no light there: only a coloured texel, a sign or a lamp, shines by itself. Without
+that rule the bars filled with light at night and dark panes had a warm outline.
+
+The street comparison (2026-12-28, untimed stills) measured how much darker the pharmacy's bars are than the
+panes beside them, against the unfiltered picture before, whose bars break up and flicker:
+
+| View | Before | Mipmaps alone | As built |
+| --- | ---: | ---: | ---: |
+| 60 m, 13:00 | 34.8% | 14.5% | 30.9% |
+| 60 m, 23:00 | 28.3% | 0.2% | 17.5% |
+| 150 m, 13:00 | 32.5% | 6.9% | 14.3% |
+| 150 m, 23:00 | 22.2% | 0.6% | 7.2% |
+
+Three of the four miss the round's tolerance of 25% of the picture before. A bar thinner than a
+pixel cannot be as dark in a filtered picture as where a single sample hits it. Apartment stair
+halls kept their clear glass and the distant walls stayed free of stripes.
+
 ### Gameplay colour scheme selection — RENDER-08
 
 Implemented 2026-09-21. Authored `building.appearance` now reaches the city. The runtime
@@ -4804,7 +4921,9 @@ onto surrounding surfaces, described below.
   every part and tier, independent of allocator ordinals, camera movement and save/load.
 - Residential thresholds span **1–8 degrees above the horizon**, so houses begin lighting
   before sunset. A smooth transition spans 0.7 degrees. Bedtimes span **22:00–02:30**;
-  wake times span **05:00–07:30**, with six-minute fades. Eight percent of residential
+  wake times span **05:00–07:30**, with six-minute fades. In a home for one household
+  (`household_capacity` 1) the rooms go dark in four steps of 24 minutes that end at its bedtime, each at
+  once, for a lamp is heard switched off then (`world.home.lamp_off`). Eight percent of residential
   identities retain an overnight profile. These are deterministic cosmetic schedules,
   not assertions about the household simulation.
 - Shops, clinics, restaurants, factories and utilities retain lights throughout darkness. Their
@@ -5065,7 +5184,7 @@ interior = "office"
 
 - The word decides the look only. When the lights are on stays with the building's use (`RENDER-09`).
 - An unknown word or key, or `[windows]` on anything but a building, is refused with the reason.
-- `rust/src/assets/asset/windows.rs` owns the table. It is checked with the manifest and kept beside
+- `rust/sim/src/assets/asset/windows.rs` owns the table. It is checked with the manifest and kept beside
   it, not in it: the render catalogue and the editor's document read it from the asset's folder.
   Each word is a uniform of the building's materials; two assets that share a model and differ in
   the word get a mesh each, as with `window_brightness`.
@@ -5121,7 +5240,7 @@ The panels are looks only: they make no power and cost nothing.
 
 ### Shared LOD policy and automatic inspection — TOOLS-05
 
-`rust/src/assets/lod_policy.rs` owns the allocation-free projection and selection functions;
+`rust/sim/src/assets/lod_policy.rs` owns the allocation-free projection and selection functions;
 `AssetLodPolicy` is a stateless Godot bridge. `asset_editor/preview_lod.gd` coordinates editor
 nodes, not game state. Gameplay's spatial building renderer calls the same Rust policy.
 
@@ -5163,7 +5282,7 @@ Verification commands:
 ```bash
 cd rust
 cargo test --lib assets:: -- --test-threads=1
-cargo bench --bench asset_lod_benchmark
+cargo bench -p metrum_rise_checks --bench asset_lod_benchmark
 cd ..
 # After deploying the rebuilt GDExtension:
 godot --headless --path godot --script res://tests/asset_editor_preview_test.gd -- --asset-editor --benchmark-asset-preview

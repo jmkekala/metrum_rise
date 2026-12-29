@@ -13,9 +13,9 @@ describes the running game.
 
 ## Authority
 
-- The parcel book (`rust/src/simulation/parcels/`) is the authority for zoned land and for where
+- The parcel book (`rust/sim/src/simulation/parcels/`) is the authority for zoned land and for where
   a private building may grow.
-- The zoning module (`rust/src/simulation/zoning/`) owns the zone profile registry
+- The zoning module (`rust/sim/src/simulation/zoning/`) owns the zone profile registry
   (`profiles.rs`, `profiles/`) and the broad land-use families (`zone_type.rs`), and nothing
   else: no land, no ids, no save table.
 - `WorldConfig::zone_cell_m` (10 m by default) is a unit of measure: an asset's
@@ -70,7 +70,9 @@ sizes, growth) is [`parcels.md`](parcels.md) section 5.
   has a sidewalk.
 - **Placed buildings.** Service buildings, mines, farms and every other explicit site take the
   nearest frontage and are refused there on a side without a sidewalk
-  (`ExplicitServicePlacementRejection::NoSidewalk`), in preview and commit alike. A road with
+  (`ExplicitServicePlacementRejection::NoSidewalk`), in preview and commit alike. So is one whose
+  walls would stand on a road or whose driveway would open into a junction
+  (`validate_site_at_roads`), with the reason beside the price. A road with
   the flag set is skipped in that search.
 - **Removing a sidewalk.** A road-type change or an in-place edit that would take a sidewalk
   from a side with a building's door is refused (`sidewalk_under_door`, "A building's door is on

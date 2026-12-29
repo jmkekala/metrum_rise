@@ -15,6 +15,22 @@ class_name PerfDebug
 const LOG_INTERVAL_S := 0.5
 const FRAME_SPIKE_THRESHOLD_MS := 16.0
 
+## A frame longer than this is a freeze to the player.
+const SLOW_FRAME_US := 80000
+
+## Tells what the player is at, for the slow frame lines; asked only when a frame was slow.
+static var place := Callable()
+static var _step: StringName
+static var _boundary_us := 0
+# For the slow frame lines: when this frame's scripts were done and when it was drawn, the renderer
+# that took longest in it, and the pipelines compiled up to the last slow one.
+static var _scripts_us := 0
+static var _drawn_us := 0
+static var _heaviest := ""
+static var _heaviest_ms := 0.0
+static var _pipelines := 0
+# METRUM_SLOW_FRAMES=1: slow frames go to Godot's log file, with or without the perf channel.
+static var _to_file := false
 static var _current_frame: int = -1
 static var _current_frame_total_ms: float = 0.0
 static var _last_log_us: int = 0
@@ -32,7 +48,7 @@ static var _captured: Dictionary = {}
 static var last_summary: String = ""
 
 static func is_enabled() -> bool:
-	return MetrumDebug.is_enabled("perf")
+	return _to_file or MetrumDebug.is_enabled("perf")
 
 ## Starts keeping every record until the next take_frame, alongside the rolling summary. Records
 ## arrive only while the perf channel is on.
@@ -53,12 +69,92 @@ static func take_frame() -> Dictionary:
 	_captured = {}
 	return frame
 
+## Writes every slow frame to the game's log file when METRUM_SLOW_FRAMES=1 asks for it.
+static func watch_slow_frames() -> void:
+	_to_file = OS.get_environment("METRUM_SLOW_FRAMES") not in ["", "0"]
+	if _to_file:
+		_watch()
+
+
+## Names the last main-thread operation since the previous process_frame, including input.
+static func step(name: StringName) -> void:
+	if _boundary_us != 0:
+		_step = name
+
+
+static func _watch() -> void:
+	if _boundary_us == 0:
+		_boundary_us = Time.get_ticks_usec()
+		_pipelines = _compiled()
+		(Engine.get_main_loop() as SceneTree).process_frame.connect(_frame_boundary)
+		RenderingServer.frame_pre_draw.connect(_scripts_done)
+		RenderingServer.frame_post_draw.connect(_frame_drawn)
+
+
+static func _scripts_done() -> void:
+	_scripts_us = Time.get_ticks_usec()
+
+
+static func _frame_drawn() -> void:
+	_drawn_us = Time.get_ticks_usec()
+
+
+static func _compiled() -> int:
+	var sum := 0.0
+	for monitor in [Performance.PIPELINE_COMPILATIONS_CANVAS, Performance.PIPELINE_COMPILATIONS_MESH,
+			Performance.PIPELINE_COMPILATIONS_SURFACE, Performance.PIPELINE_COMPILATIONS_DRAW,
+			Performance.PIPELINE_COMPILATIONS_SPECIALIZATION]:
+		sum += Performance.get_monitor(monitor)
+	return int(sum)
+
+
+# Where a slow frame's time went: "scripts" to the start of the drawing, "draw" to its end (the wait
+# for the graphics card included), "after" the physics steps, the present and the frame limit.
+static func _parts(now: int) -> String:
+	var scripts := maxi(_scripts_us, _boundary_us)
+	var drawn := maxi(_drawn_us, scripts)
+	return "scripts=%.0f draw=%.0f after=%.0f pipelines=%d video=%.0fMB heaviest=%s:%.0f" % [
+		(scripts - _boundary_us) / 1000.0, (drawn - scripts) / 1000.0, (now - drawn) / 1000.0,
+		_compiled() - _pipelines, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
+		_heaviest if not _heaviest.is_empty() else "-", _heaviest_ms]
+
+
+static func _frame_boundary() -> void:
+	if not _to_file and not is_enabled():
+		(Engine.get_main_loop() as SceneTree).process_frame.disconnect(_frame_boundary)
+		RenderingServer.frame_pre_draw.disconnect(_scripts_done)
+		RenderingServer.frame_post_draw.disconnect(_frame_drawn)
+		_boundary_us = 0
+	else:
+		var now := Time.get_ticks_usec()
+		var elapsed := now - _boundary_us
+		if elapsed > SLOW_FRAME_US:
+			var line := "frame %.1f ms %s last=%s %s" % [elapsed / 1000.0,
+				place.call() if place.is_valid() else "city", _step if _step else &"-", _parts(now)]
+			MetrumDebug.log("perf", line)
+			# A debug channel reaches the terminal only; print is what Godot keeps in its log file.
+			if _to_file:
+				print("[SLOW] %s %s" % [Time.get_time_string_from_system(), line])
+			_pipelines = _compiled()
+		_boundary_us = now
+	_step = &""
+	_heaviest = ""
+	_heaviest_ms = 0.0
+
+
 static func record(renderer_name: String, elapsed_ms: float, details: Dictionary = {}) -> void:
 	if not is_enabled():
+		return
+	if elapsed_ms > _heaviest_ms:
+		_heaviest = renderer_name
+		_heaviest_ms = elapsed_ms
+	if not _capturing and not MetrumDebug.is_enabled("perf"):
+		_watch()
 		return
 	if _capturing:
 		_capture(renderer_name, maxf(0.0, elapsed_ms), details)
 	var now_us := Time.get_ticks_usec()
+	_watch()
 	if _last_log_us == 0:
 		_last_log_us = now_us
 	_advance_frame(Engine.get_process_frames())

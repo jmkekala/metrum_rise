@@ -356,8 +356,8 @@ func _ready() -> void:
 	add_child(hearse)
 
 
-## Opens for business; `hud` is the layer its figures are shown on.
-func begin(hud: CanvasLayer) -> void:
+## Build the controls without starting a shift.
+func prepare_hud(hud: CanvasLayer) -> void:
 	if not simulation_node.has_method("get_taxi_fares"):
 		return
 	if _hud == null:
@@ -372,6 +372,12 @@ func begin(hud: CanvasLayer) -> void:
 		_phone.switched.connect(_switch)
 		_set_work()
 		_show()
+
+
+func begin(hud: CanvasLayer) -> void:
+	prepare_hud(hud)
+	if _phone == null:
+		return
 	_offers_s = INF
 	if _phone.is_on or _work == Work.GARBAGE:
 		_start()
@@ -508,7 +514,7 @@ func end() -> void:
 func _stop_work() -> void:
 	if state == State.OFF:
 		return
-	for person: Person in _waving + _leaving + [rider, _customer, _helper] + ([seat.who] if seat.who != rider else []):
+	for person: Person in _waving + _leaving + [rider, _customer, _helper] + ([seat.who as Person] if seat.who != rider else []):
 		if person != null:
 			_forget(person)
 	_waving.clear()
@@ -848,8 +854,11 @@ func _walk_in(person: Person, step: float) -> bool:
 	return person.off_s >= WALKS_OFF_S + FADES_S
 
 
+# `at` follows the ground of their way; near a door they are drawn on its steps. One surface read.
 func _draw(person: Person) -> void:
-	person.figure.transform = Transform3D(Basis(Vector3.UP, person.facing).scaled(Vector3.ONE * person.size), person.at)
+	var steps := DriveGround.walked(simulation_node, Vector2(person.at.x, person.at.z), person.at.y).y
+	person.figure.transform = Transform3D(Basis(Vector3.UP, person.facing).scaled(Vector3.ONE * person.size),
+		person.at + Vector3.UP * steps)
 	var ache := clampf(-1.0 - person.stance, 0.0, 1.0)
 	person.figure.pose(get_process_delta_time(), person.phase, 1.0 + maxf(person.stance, -1.0), 0.0, person.wave,
 		0.0, 0, ACHE_BOW * ache, ache)
@@ -997,11 +1006,29 @@ func _move_seat(delta: float) -> void:
 	_leaving.append(person)
 
 
+## Who is on foot about the player's work: passengers, whoever waits with someone ill, the medics.
+func people_about() -> PackedVector3Array:
+	var found := PackedVector3Array()
+	for person: Person in _leaving + [rider, _customer, _helper]:
+		var seated: bool = person != null and person == seat.who and seat.is_inside()
+		if person != null and not seated and person.figure != null and person.figure.visible:
+			found.append(person.at)
+	if _crew != null:
+		found.append_array(_crew.people())
+	return found
+
+
+## Where the medics are bound, or fetch someone from; infinite while none is out.
+func medics_at_work() -> Vector3:
+	return rider.at if _crew != null and _crew.visible and rider != null else Vector3.INF
+
+
 ## The car that is driven from now on has its back doors' hinges at `hinges`, zero for none.
 func change_car(hinges: Vector4) -> void:
 	seat.hinges = hinges
 	seat.open = Vector2.ZERO
-	var person: Person = seat.who
+	# A garbage truck's helper sits there too, and is not a passenger.
+	var person := seat.who as Person
 	seat.clear()
 	if person != null and person != rider:
 		_forget(person)
@@ -1565,17 +1592,32 @@ func _offer_dead() -> void:
 	_phone.when_empty = "Nobody is waiting right now" if answer["has_cemetery"] else "The city has no cemetery"
 	var list: Array[Dictionary] = []
 	for dead: Dictionary in answer["dead"]:
-		var home: Dictionary = dead["home"]
-		var who := name_of(home["id"], int(home["id"]) % 4)
-		var there: float = home["stop"].distance_to(_car) * 1.3
-		var on: float = home["stop"].distance_to(dead["cemetery"]["stop"]) * 1.3
-		list.append({"kind": "hearse", "title": "The deceased", "detail": who + "'s home", "name": who,
-			"way": distance_text(there), "fare": _job_fare(there + on), "from": home["stop"], "dead": dead})
+		list.append(_dead_offer(dead, _car))
 	var had_none := _phone.offers.is_empty()
 	_phone.show_offers(list)
 	if not list.is_empty() and (_peek_due or had_none):
 		_peek_due = false
 		_phone.peek()
+
+
+func _dead_offer(dead: Dictionary, car: Vector3) -> Dictionary:
+	var home: Dictionary = dead["home"]
+	var who := name_of(home["id"], int(home["id"]) % 4)
+	var there: float = home["stop"].distance_to(car) * 1.3
+	var on: float = home["stop"].distance_to(dead["cemetery"]["stop"]) * 1.3
+	return {"kind": "hearse", "title": "The deceased", "detail": who + "'s home", "name": who,
+		"way": distance_text(there), "fare": _job_fare(there + on), "from": home["stop"], "dead": dead}
+
+
+## The player sits in the hearse by the cemetery and has taken `dead` from the simulation already.
+func go_for_dead(dead: Dictionary) -> void:
+	if state == State.OFF:
+		# They asked for this job; the setting stays as it is.
+		_phone.is_on = true
+		_start()
+	var offer := _dead_offer(dead, dead["cemetery"]["stop"])
+	_fare = offer["fare"]
+	hearse.set_out(offer)
 
 
 func _pay_hearse(calm: bool) -> void:

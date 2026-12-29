@@ -11,7 +11,8 @@
 ## 23:00 a still, a 1 s turn and, from the settled base pose as by day, a pan (`RENDER-32-I`: the
 ## night pan started where the night turns left the terrain catching up). `post_load` records
 ## the frames from the load call's return until settled, with the hand-over's time (`ready_ms`).
-## METRUM_STREAM_PHASES picks phases (still, turns, pan, zoom, jump, night, water, water_turns, post_load),
+## METRUM_STREAM_PHASES picks phases (still, turns, pan, zoom, jump, night, water, water_turns, post_load;
+## and `wake`, not in the default matrix: a still view while a water scooter's waves run out),
 ## METRUM_STREAM_TURNS the turn durations in seconds, METRUM_STREAM_STILL_S the still's length in
 ## seconds of wall time instead of its frames (a still with the simulation running, `PL1`). Each row
 ## also records the wall clock at its frame's end (`t_unix`), to join a profile's samples to frames.
@@ -551,6 +552,16 @@ func run(bench: Node) -> void:
 				bench._fail("the water pose did not settle")
 				return
 			_report.samples.append(await _capture_frames(bench, "water_still", WATER_FRAMES))
+	if phases.has("wake"):
+		if not await _start_from(bench, base):
+			bench._fail("wake: the base view did not settle")
+			return
+		# A wake with nobody aboard: its waves go on for LASTS_S after a splash.
+		var wake: Node = load("res://scripts/tools/water_wake.gd").new(null)
+		bench.add_child(wake)
+		wake.splash(Vector2.ZERO, 1.0)
+		_report.samples.append(await _capture_frames(bench, "wake_still", WATER_FRAMES))
+		wake.queue_free()
 	if phases.has("water_turns") and not await _water_turns(bench, turns, base, world):
 		return
 	for flight: String in ["flight_low", "flight_high", "flight_jump"]:

@@ -70,7 +70,8 @@ void vertex() {
 		hands_over > 0.5);
 	dither = shadow_pass
 		? (hands_over < 0.5
-			|| vegetation_branched_casts(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz, reduced)
+			|| vegetation_branched_casts(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz,
+				hands_over > 1.5 ? 1.0 : reduced)
 			? vec2(0.0, 2.0) : vec2(1.0, 1.0))
 		: vegetation_level_keeps(crossfade, reduced);
 	if (!shadow_pass && hands_over > 0.5) {

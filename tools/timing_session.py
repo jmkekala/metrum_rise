@@ -31,7 +31,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import sim02_gate as gate  # noqa: E402
-from perf_contract import changed_paths, require_release  # noqa: E402
+from perf_contract import changed_paths, executable_of, require_release, test_executables  # noqa: E402
 
 LEVELS = ("R", "F", "L")
 SIDES = ("ctl", "br")
@@ -58,30 +58,32 @@ def _modules(parent, names):
 
 
 PER_FRAME = (
-    *_modules("rust/src/nodes/sim/core", ("frame", "thread", "snapshot", "parking", "book_adoption",
+    *_modules("rust/game/src/nodes/sim/core", ("frame", "thread", "snapshot", "parking", "book_adoption",
                                          "turnstile", "trips", "budget")),
-    "rust/src/nodes/sim/render/*", "rust/src/simulation/economy/agents/*",
-    "rust/src/simulation/network/*", "rust/src/simulation/pathing/*",
-    *_module("rust/src/simulation/parking"),
-    *_modules("rust/src/simulation/core", ("time", "scheduler")),
-    "rust/src/simulation/buildings/*", "rust/src/thread_pools.rs", "rust/src/debug/*",
-    "rust/Cargo.*", "rust/rust-toolchain*", "rust-toolchain*", "rust/.cargo/*", "rust/src/lib.rs",
+    "rust/game/src/nodes/sim/render/*", "rust/sim/src/simulation/economy/agents/*",
+    "rust/economy/src/simulation/economy/agents/*",
+    "rust/sim/src/simulation/network/*", "rust/sim/src/simulation/pathing/*",
+    *_module("rust/sim/src/simulation/parking"), *_module("rust/economy/src/simulation/parking"),
+    *_modules("rust/sim/src/simulation/core", ("time", "scheduler")),
+    "rust/sim/src/simulation/buildings/*", "rust/sim/src/thread_pools.rs", "rust/sim/src/debug/*",
+    "rust/Cargo.*", "rust/rust-toolchain*", "rust-toolchain*", "rust/.cargo/*", "rust/*/Cargo.toml", "rust/*/src/lib.rs",
 )
 SLOT_ONLY = (
-    *_modules("rust/src/simulation/economy", ("demand", "households", "logistics", "hiring",
-                                              "customers", "fiscal")),
-    *_module("rust/src/simulation/zoning"),
-    *_modules("rust/src/nodes/sim/core", ("schedule", "entity_phases", "entity_days",
+    *_modules("rust/economy/src/simulation/economy", ("demand", "households", "logistics", "hiring",
+                                                      "customers", "fiscal")),
+    *_modules("rust/sim/src/simulation/economy", ("demand", "households")),
+    *_module("rust/sim/src/simulation/zoning"),
+    *_modules("rust/game/src/nodes/sim/core", ("schedule", "entity_phases", "entity_days",
                                          "demand_requests", "household_requests")),
 )
 EDIT_PATHS = (
-    *_modules("rust/src/nodes/sim", ("editing", "undo", "road_tool", "road_pockets", "roundabouts",
+    *_modules("rust/game/src/nodes/sim", ("editing", "undo", "road_tool", "road_pockets", "roundabouts",
                                     "zoning")),
-    "rust/src/nodes/sim/core/road_*", "rust/src/nodes/sim/core/graded_*",
-    "rust/src/simulation/network/roadbed/*", *_module("rust/src/simulation/network/guide"),
+    "rust/game/src/nodes/sim/core/road_*", "rust/game/src/nodes/sim/core/graded_*",
+    "rust/sim/src/simulation/network/roadbed/*", *_module("rust/sim/src/simulation/network/guide"),
 )
-SAVE_PATHS = ("rust/src/simulation/save/*",)
-NEUTRAL = ("docs/*", "tools/*", "godot/*", "rust/tests/*", "rust/benches/*", "*.md", "run.sh", ".gitignore",
+SAVE_PATHS = (*_module("rust/sim/src/simulation/save"), "rust/economy/src/simulation/save/*")
+NEUTRAL = ("docs/*", "tools/*", "godot/*", "rust/checks/*", "*.md", "run.sh", ".gitignore",
            ".gitattributes", "logos/*", "screenshots/*")
 
 
@@ -655,7 +657,7 @@ def tagged(text, tag):
 
 
 def test_command(binary, name):
-    return [binary, name, "--exact", "--ignored", "--nocapture", "--test-threads=1"]
+    return [str(executable_of(binary, name)), name, "--exact", "--ignored", "--nocapture", "--test-threads=1"]
 
 
 def prepare_chains(session, side, out):
@@ -1431,7 +1433,8 @@ def build_session(args, settings):
         warning = f"the brief says {args.level}; the path rule finds no timed path"
     benches = [parse_bench(spec) for spec in args.bench]
     if any("::" not in bench["test"] for bench in benches):
-        listing = subprocess.check_output([str(args.control), "--list", "--ignored"], text=True)
+        listing = "".join(subprocess.check_output([str(file), "--list", "--ignored"], text=True)
+                          for file in test_executables(args.control))
         resolve_benches(benches, listing)
     rows = plan_rows(level, args.merge, benches, k22=args.k22 or edit,
                      contract=args.contract,

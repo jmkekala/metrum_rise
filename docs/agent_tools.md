@@ -27,6 +27,7 @@ saves: work on copies.
 | An asset's generated plot on five sample parcels, as the game lays it out (`PARCEL-13`) | `metrum-asset plot` |
 | Two pack copies' checks side by side (before and after an edit), with each asset's ways | `tools/game.py compare asset-check A B --tag T [--pair OLD=NEW]` |
 | A turned model and its entrance; an asset's upgrade family | `metrum-asset part PART --yaw DEG --carry main`; `metrum-asset asset-set FAMILY` |
+| The steps before a building's door, measured from its model (`RENDER-149`) | `metrum-asset door-steps ASSET\|PACK [--write]` |
 | A pack's version | `metrum-asset pack-version PACK [VERSION\|major\|minor\|patch]` |
 | A fence piece or a back-yard prop drafted from its model's facts into a pack (`PARCEL-13`) | `metrum-asset line-draft PACK MODEL...`; `metrum-asset yard-draft PACK MODEL... [--front] [--use SET:SLOT]...` |
 | Every asset's grade sweep on two pack copies, the cells the new one refuses | `tools/game.py compare place A B --tag T [--pair OLD=NEW]` |
@@ -38,8 +39,8 @@ instead of installing a probe or writing a script.
 
 ## metrum-game
 
-A `[[bin]]` of the crate (`rust/src/bin/metrum_game.rs`, the code in
-`rust/src/nodes/sim/game_cli*`). It drives the simulation only through the mutators the fixtures
+A `[[bin]]` of the crate (`rust/game/src/bin/metrum_game.rs`, the code in
+`rust/game/src/nodes/sim/game_cli*`). It drives the simulation only through the mutators the fixtures
 use and holds no game rule of its own; the street builders are the hillside fixture's
 (`nodes/sim/core/street_scene.rs`), shared with the tests.
 
@@ -93,8 +94,9 @@ a `stage` row:
 | `{"op":"work_area","lot":I,"polygon":[[X,Z],...]}` (or `"building"`) | `ECON-51` round PT-4b: a farm's field, a log landing's forest area or a mine's extraction area through the player's polygon commit; a mine's deposit (coal or peat, by its asset) is painted under it first at full richness; `"roads":true` takes the gravel roads the game offers with a forest area too far from one (`ECON-82` round F5), built with it as by the click. The row: `asset`, `resource`, `area_m2`, with roads built also `roads` (their lengths) and `offer` (the price line); a refusal ends the scene with its reason |
 | `{"op":"place","asset":ID,"at":[X,Z]}` | `ECON-74` round CH-V1: an explicit building (a service or an industry one, a fully qualified id of the scene's packs) put at the ground point by the nearest street through its tool and built at once (`street_scene::place_explicit`), in a `city`, a `save` or a street scene; the row: `verdict` `built` with its `building`, or `refused` with the `reason` |
 | `{"op":"bury","lot":I,"graves":N}` (or `"building"`) | `ECON-74` round CH-V1: `N` more graves of a cemetery in use, in equal numbers for each of the 24 days before, as if their bodies were fetched long ago (`Graveyards::fill`); nobody dies. The row: `used` of `graves`; more than are free ends the scene |
+| `{"op":"out_of_food","families":N}` | `ECON-62` round AID-4: the first `N` families (all when left out) lose their food and money and every grocery is full: the poor of a line for food aid, in a town with a church, after the hour when they shop; the row: `families` of `households` |
 | `"move_in"` | `ECON-36` round B: a family of two adults into every free household place of every home (`street_scene::move_in`, admitted as an immigrant family is, its members housed at the door at once); a street scene has no border, so the game's admission brings nobody. The row gives `families` and `households` |
-| `{"op":"run","hours":H}` (or `days`, `minutes`, `"until":"D:HH:MM"`; `speed`) | whole simulation frames at the core's speed (the fastest when paused); each day entered gives a day record (`query ... day`) |
+| `{"op":"run","hours":H}` (or `days`, `minutes`, `"until":"D:HH:MM"`; `speed`) | whole simulation frames at the core's speed (the fastest when paused); each day entered gives a day record (`query ... day`); its `food_aid` holds the `ECON-62` counts as households and people (need aid: under 1.5 days of food and less cash than a day of food; the split of those; benefit ended; homeless) and the `flows` since the day before (evicted, left, left homeless, left in need), outside the fingerprint; the `SIM-02` envelope test prints the same as `SIM02_AID` with `METRUM_SIM02_AID=1` (days: `METRUM_SIM02_DAYS`) |
 | `{"op":"walk","seconds":S}` | agent movement alone in the walker tests' 0.1 s ticks, the clock standing, until every door leg and yard walk under way has ended (default 600 s); a row per leg: `walked_m` along its way, `way_m`, `quoted_m`, ticks |
 | `{"op":"door_walkers","lot":L,"at":[0.12,0.5],"leaving":"alternate"}` | `PARK-40` W2: walkers on a building's door leg (`lot`, or `building` by index), leaving the door or arriving at the kerb (`true`, `false` or in turn), standing at fractions of the leg |
 | `{"op":"yard_walkers","lot":L,"from":0.15,"step":0.13}` (or `"at":[...]`) | `PARK-40` W3: a dropped-off household member on each place's yard walk to the door, at `from + step × k` (or a fraction per place) |
@@ -192,7 +194,7 @@ varied); a W2 street with 20 walkers 0.1 s.
 
 ## metrum-asset
 
-A `[[bin]]` of the crate (`rust/src/bin/metrum_asset.rs`, the code in `rust/src/assets/cli*`): the
+A `[[bin]]` of the crate (`rust/game/src/bin/metrum_asset.rs`, the code in `rust/sim/src/assets/cli*`): the
 asset editor's checks, operations and a plan image over a pack's files, through the editor's own
 Rust ([how it stays the editor](asset_editor.md#asset-command-line-tool-tools-52)).
 
@@ -234,6 +236,7 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | `yard-hedge` | `yard-hedge $A clipped back left` | the Yard hedge field (`clipped` or `none`; the old `low`, `medium` and `tall` mean `clipped`) and its edges (all four when none is named); refused for a building that is not zoned (`BUILD-06` F3) |
 | `pile-bed` | `pile-bed $A -34.5 8 24 13.5 prop.logs.full prop.logs.low` | the bed a log landing's stock stands on and its full and low stack props (`ECON-82`, [the log pile](asset_editor.md#the-log-pile)); `pile-bed $A none` removes it; only an asset whose profile harvests forest exports with one, and it needs one |
 | `pull-over` | `pull-over $A -34.5 13.6 24 17.1` | the strip in front of that bed a truck is to stand on, at least 25 m along the front and 3.2 m deep; `pull-over $A none` removes it |
+| `door-steps` | `door-steps $PACK --write` | the steps before the main entrance as every export measures them from the model ([steps before a door](asset_editor.md#steps-before-a-door-render-149)), for one asset or every building of a pack: the value, or why a door has none; writes nothing without `--write`. `--json` adds the surface as read, `[distance, height]` every 2 cm, the milliseconds, and `other_lines`: how many lines besides the steps the export changes |
 | `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
 | `pack-version` | `pack-version $PACK minor` | `pack.toml`'s `version` shown, set (`0.2.0`) or one part bumped (`major`, `minor`, `patch`; the later parts zeroed); only that line changes, and the file must still load as a pack manifest |
 | `yard-draft` | `yard-draft $PACK $MODELS/props/yard/grillikatos --front` | each model folder (or folder of models) drafted as a back-yard prop `prop.yard.<model>`, or with `--use SET:SLOT` (repeatable) as a lot prop (`PARCEL-92`). Sets are `shop`, `industry`, `row` or a building's `yard_set`. Use `island` for courts, `dock_side` beside docks and `drive_mouth`, `court_side` or `street_corner` for shops; `--lamp HEIGHT:OFFSET:HEADS` makes it a lamp (`PARCEL-94`) (`PARCEL-13` round P13x, [parcels](parcels.md#2133-as-built-round-p13x)): `[prop.yard]` from the facts' footprint, variants and cutout, `front` from `--front` (the facts state none), the tiers, maps and variant albedos copied with `keep` import files, the sidecar under `model_sources/`, as `line-draft` drafts a fence piece; the models only read; `check` on the result reports the yard contract. Both draft commands report a skipped input folder when no model facts are found |
@@ -324,12 +327,12 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 
 | Command | Example | Does |
 |---|---|---|
-| `build --wt WT --tag T [--what bins,so,test] [--profile release\|quick\|debug]` | `build --wt $ARTIFACTS/wt-ctl --tag ctl --what bins,test` | A release build through the build slot (then the shared `.timing.lock`) copied to `bin/T/`: every `[[bin]]`, `libmetrum_rise.so`, the library test executable as `lib-test`. `bin/T/build.json`: commit, changed `rust/` paths, SHA-256 per file, its `profile` and `needs_worktree`. `--profile quick` (`TOOLS-75`): release code in 16 codegen units, for `SIM-02` runs, scenes, stills, editor jobs and any other city run: a fraction of the build time, the same results bit for bit ([record](simulation.md#quick-builds-tools-75)). Only a release build is timed: `./run.sh --timing`, `perf_contract.py`, `sim02_gate.py perf07`, `stream_benchmark.py run\|series` and `graded_drag_probe.py --timing` read the codegen units from the file and refuse any other. `--profile debug` (or `--debug`) copies the worktree's warm debug profile (`PARCEL-09` round V1: a round's own stills; slower to run) |
+| `build --wt WT --tag T [--what bins,so,test] [--profile release\|quick\|debug]` | `build --wt $ARTIFACTS/wt-ctl --tag ctl --what bins,test` | A release build through the build slot (then the shared `.timing.lock`) copied to `bin/T/`: every `[[bin]]`, `libmetrum_rise.so`, the library test executables: the bridge's as `lib-test`, the economy's as `economy-test`, the simulation's as `sim-test`. `bin/T/build.json`: commit, changed `rust/` paths, SHA-256 per file, its `profile` and `needs_worktree`. `--profile quick` (`TOOLS-75`): release code in 16 codegen units, for `SIM-02` runs, scenes, stills, editor jobs and any other city run: a fraction of the build time, the same results bit for bit ([record](simulation.md#quick-builds-tools-75)). Only a release build is timed: `./run.sh --timing`, `perf_contract.py`, `sim02_gate.py perf07`, `stream_benchmark.py run\|series` and `graded_drag_probe.py --timing` read the codegen units from the file and refuse any other. `--profile debug` (or `--debug`) copies the worktree's warm debug profile (`PARCEL-09` round V1: a round's own stills; slower to run) |
 | `worktree new NAME --from REF [--branch B]` | `worktree new wt-ctl --from dev` | A worktree in the round's folder, LFS files checked out, `godot/.godot` filled by a headless import in a throwaway profile (`TOOLS-51`); `worktree import WT` repeats the import alone |
 | `worktree rebase WT [--onto REF]` | `worktree rebase $ARTIFACTS/wt --onto dev` | The worktree's branch replayed onto REF (default dev) with `git replay`, the branch moved and the worktree reset to it: `git rebase` refuses while the LFS files show as changed (the checkout's noise), and `git stash` is not used. Refused with any other uncommitted change; a conflict changes nothing |
 | `packs copy [NAME...] [--to DIR]` | `packs copy kuopio` | The player's packs copied, read only and without `.git`, to the round's `mods/`; beside each copy `NAME.source.json`, the commit it came from (read with `git --no-optional-locks`) |
 | `compare product --base T --branch T FILE...` | `compare product --base ctl --branch br products/hillside.json` | Each side's `metrum-game product`; lines joined by step, cell, query and key |
-| `compare test NAME --out-env VAR --base T --branch T [--key F,G] [--worse F,G]` | `compare test nodes::sim::...::x --out-env OUT --base ctl --branch br` | The escape hatch: one ignored test of each side's `lib-test`, run in its worktree, writing JSON, JSON lines (one object a line) or a folder to `$VAR`; `--worse` lists first the joined rows whose numeric fields the branch raises (lower is better: a measure of misses, `TERRAIN-87`) |
+| `compare test NAME --out-env VAR --base T --branch T [--key F,G] [--worse F,G]` | `compare test nodes::sim::...::x --out-env OUT --base ctl --branch br` | The escape hatch: one ignored test of each side's `lib-test` (`nodes::…`), or of `economy-test` or `sim-test`, whichever holds it, run in its worktree, writing JSON, JSON lines (one object a line) or a folder to `$VAR`; `--worse` lists first the joined rows whose numeric fields the branch raises (lower is better: a measure of misses, `TERRAIN-87`) |
 | `compare asset-check PACK --base T --branch T` | `compare asset-check $ARTIFACTS/mods/kuopio --base ctl --branch br` | Each side's `metrum-asset check --json` on every asset of a pack copy, times ignored |
 | `compare asset-check A B --tag T [--pair OLD=NEW]...` | `compare asset-check mods-before/kuopio mods-after/kuopio --tag br --pair building.x=building.x_setback` | One build's checks on two pack copies (before and after an edit), joined by asset folder; `ways.txt` is a row per asset with its door ways, spots' and docks' verdicts and every place's walks to the door and the street, A beside B, a removed asset joined to its replacement by `--pair` (`BUILD-07`) |
 | `compare place A B --tag T [--pair OLD=NEW]... [--sweep "ARGS"]` | `compare place mods-before/kuopio mods/kuopio --tag br --pair building.x=building.x_left` | Each asset's `metrum-game place` sweep on both pack copies (climb 0-26 %, level and 10 % across, both sides; or `--sweep`); `place.txt`: cells built, the steepest street and every cell A builds that B refuses with B's reason; one OLD may pair with several NEW. Exit 1 when B refuses a cell A builds (`BUILD-07`) |
@@ -605,10 +608,10 @@ in place of the Kenney pack; the starter town and the tests moved off Kenney in 
 | The city stock | `godot/tests/city_stock.txt` | the packs and named assets the benchmark cities register (TP3: `PopulatedCity`, the `SIM-02` envelope, the timing tiers, K22, the economy contract): a pack folder a line with its asset ids indented under it (twenty-six of the twenty-seven frozen assets: the kiosk left with `TOOLS-74`), the bundled `parking` and `vehicles` whole, the manifests without their parts' bounds (meshless sites, as the Kenney fixture's; the bounds file's are held for `SAVE-19`); an asset frozen later for a unit test enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes this file and the named assets' manifests only (`stock.rs`) |
 
 **Who reads it.** The library embeds the manifests and the bounds file
-(`nodes/sim/core/street_scene/test_pack.rs`): the hillside tests register `test_pack_entries`,
+(`assets/test_pack.rs`): the hillside tests register `test_pack_entries`,
 `metrum-game`'s `test` is the hillside kinds (the nine of the old mirror, `kuopio-test:` ids, the
 small lot `parking:`) and `test:setback` the setback test versions (`_setback3`, `_setback5`,
-test-only manifests in `core/tests/building_site_terrain/setback_versions.json`) followed by the
+test-only manifests in `assets/test_pack/setback_versions.json`) followed by the
 machinery factory, `rowhouse_1` and the food factory; `rowhouse_2` is not frozen (it matched
 `rowhouse_1`). Tests read a frozen manifest with `test_pack_manifest(id)`. The pack folder is an
 ordinary pack for the game, the editor, `metrum-asset` and `metrum-game` (`--packs
@@ -688,7 +691,7 @@ city packs, each once. The synthetic test kiosk (`METRUM_TEST_KIOSK`) is retired
   buildings`): 69 buildings, 50 houses (`house_1` and its left, right and level-2 kinds), 4
   rowhouses, a grocery, a pharmacy, a barber, 5 food and 7 machinery factories; the Kenney town
   had 106: 83 houses, a grocery, a pharmacy, a barber, 4 food plants and 16 milling machines.
-- **Growth, old against new** (`rust/tests/growth_scenario.rs`, release, dev `884428b43` against
+- **Growth, old against new** (`rust/checks/tests/growth_scenario.rs`, release, dev `884428b43` against
   the branch; the town stops changing after its 10th day but for cash):
 
   | Town, day | Households | Residents | Employed / jobs | Vacant places | Firms (food, machinery, grocery, pharmacy, barber; farm, mine) | Treasury |
@@ -760,7 +763,7 @@ city packs, each once. The synthetic test kiosk (`METRUM_TEST_KIOSK`) is retired
 - **One file per query or operation** where it grows past a few lines, each with a unit test on a
   small scene (`game_cli/tests.rs`, `assets/cli/tests.rs`) and a row in the tables above. The
   binaries stay relocatable: data is embedded (`include_str!`) or passed as an argument, never
-  read from the source tree at run time (`rust/tests/metrum_game.rs` runs a copy from another
+  read from the source tree at run time (`rust/checks/tests/metrum_game.rs` runs a copy from another
   folder).
 - **Shapes** carry `"v"`; add fields, do not rename them. A product naming a query an older build
   lacks gets status 3, so the comparison says so instead of failing late.

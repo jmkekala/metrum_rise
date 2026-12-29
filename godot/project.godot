@@ -23,6 +23,14 @@ window/stretch/mode="disabled"
 
 [shader_globals]
 
+taken_people_a={
+"type": "vec4",
+"value": Vector4(-1, -1, -1, -1)
+}
+taken_people_b={
+"type": "vec4",
+"value": Vector4(-1, -1, -1, -1)
+}
 terrain_brush_enabled={
 "type": "bool",
 "value": false
@@ -170,6 +178,14 @@ weather_wind_direction={
 "type": "vec2",
 "value": Vector2(0.936329, 0.351123)
 }
+water_wake_map={
+"type": "sampler2D",
+"value": ""
+}
+water_wake_bounds={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 rotor_wind={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
@@ -218,6 +234,10 @@ street_sand_d={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
+weather_rainbow={
+"type": "float",
+"value": 0.0
+}
 weather_rain={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
@@ -239,6 +259,10 @@ weather_cloud_reflection_soft={
 "value": ""
 }
 water_wave_map={
+"type": "sampler2D",
+"value": ""
+}
+water_swell_map={
 "type": "sampler2D",
 "value": ""
 }
@@ -358,6 +382,10 @@ scene_floor_ambient_light={
 scene_ambient_desaturation={
 "type": "float",
 "value": 0.0
+}
+lattice_hash={
+"type": "sampler2D",
+"value": "res://assets/textures/general/noise/lattice_hash.png"
 }
 grass_world_noise={
 "type": "sampler2D",

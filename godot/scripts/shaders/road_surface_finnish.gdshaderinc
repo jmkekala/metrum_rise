@@ -55,14 +55,17 @@ vec3 fr_sun_specular(vec3 n, vec3 l, vec3 v, float roughness, vec3 light_color, 
 // Manhole covers in the lanes and drain grates in the gutters of road stretches, one candidate
 // of each per cell along the road.
 void fr_street_fittings(bool road_space, float s, float l, float half_width, float lane_width,
-		float aa, inout vec3 albedo, inout float roughness, inout float height_m) {
+		float aa, inout vec3 albedo, inout float roughness, inout float height_m, out vec4 drain) {
+	drain = vec4(0.0, 0.0, 1.0, 0.0);
 	if (!road_space) {
 		return;
 	}
 	// Manholes: a 0.62 m cast-iron cover in a lighter frame, on the centreline or a lane centre.
 	float mc = floor(s / 43.0);
-	float m0 = fr_hash(mc * 7.7 + 3.0);
-	float m1 = fr_hash(mc * 7.7 + 41.0);
+	// Rounded before the adds as the grates' key below: a wheel is heard on it (gutter_api.rs).
+	float mkey = max(0.0, mc * 7.7);
+	float m0 = fr_hash(mkey + 3.0);
+	float m1 = fr_hash(mkey + 41.0);
 	float ml = m1 < 0.35 ? 0.0 : (m1 < 0.68 ? 1.0 : -1.0) * min(lane_width * 0.5, half_width * 0.5);
 	vec2 mq = vec2(s - (mc * 43.0 + 6.0 + m0 * 31.0), l - ml);
 	float mr = length(mq);
@@ -79,10 +82,13 @@ void fr_street_fittings(bool road_space, float s, float l, float half_width, flo
 	height_m += -0.008 * (cover + frame) + 0.002 * boss * cover;
 	// Drain grates: 0.5 m x 0.4 m in the gutter, bars across the flow.
 	float gc = floor(s / 37.0);
-	float g0 = fr_hash(gc * 9.1 + 11.0);
-	float g1 = fr_hash(gc * 9.1 + 83.0);
+	// Road stations are nonnegative. Round the product before either add, as on the CPU.
+	float key = max(0.0, gc * 9.1);
+	float g0 = fr_hash(key + 11.0);
+	float g1 = fr_hash(key + 83.0);
 	float gl = (g1 > 0.5 ? 1.0 : -1.0) * (half_width - 0.24);
 	vec2 gq = vec2(s - (gc * 37.0 + 3.0 + g0 * 31.0), l - gl);
+	drain = vec4(gq, g0, g1);
 	float grate_box = max(abs(gq.x) - 0.25, abs(gq.y) - 0.20);
 	float grate = (1.0 - smoothstep(-aa, aa, grate_box)) * step(g0, 0.65) * step(2.5, half_width);
 	float slot = (1.0 - smoothstep(-aa, aa, max(abs(gq.x) - 0.21, abs(gq.y) - 0.16)))
@@ -159,7 +165,7 @@ float fr_band(float d, float radius_m, float footprint_m) {
 }
 
 // condition is the stretch's one state, 0 worn out to 1 newly surfaced (road_condition in
-// rust/src/simulation/network/render/road/mod.rs). It alone decides how bad the road is; hashes only
+// rust/sim/src/simulation/network/render/road/mod.rs). It alone decides how bad the road is; hashes only
 // place the damage. half_width is half the carriageway, centred on road_m.y = 0, parking lanes and a
 // median included. lane_l is the lateral position across the traffic lanes from their left edge,
 // parking lanes and a median left out, so wheel tracks and paving joints follow the lanes. traffic
@@ -172,7 +178,7 @@ void fr_asphalt(sampler2D grain_map, vec2 world_xz, vec2 road_m, bool road_space
 		float half_width, float lane_l, float lanes, float lane_width, float traffic, float town,
 		float bare, float condition, float stone_hue, float wetness, float dirt, float swept, vec2 footprint_m, vec4 crossing,
 		out vec3 albedo, out float roughness, out float height_m, out vec2 micro_slope,
-		out float water) {
+		out float water, out vec4 drain) {
 	float s = road_m.x;
 	float l = road_m.y;
 	float a = 1.0 - clamp(condition, 0.0, 1.0);
@@ -277,7 +283,7 @@ void fr_asphalt(sampler2D grain_map, vec2 world_xz, vec2 road_m, bool road_space
 	micro_slope = (grain.gb - 0.5) * mix(0.55, 0.95, a) * (1.0 - 0.6 * max(seal, grit));
 	water = 0.0;
 	fr_street_fittings(road_space && town > 0.5, s, l, half_width, lane_width,
-		max(0.002, min(max(px.x, px.y) * 0.5, 0.10)), albedo, roughness, height_m);
+		max(0.002, min(max(px.x, px.y) * 0.5, 0.10)), albedo, roughness, height_m, drain);
 	// Ordinary asphalt takes one cheap branch, with no extra texture samples or paint noise.
 	if (crossing.z > 0.5) {
 		// The paint was tuned on a stone map of mean 0.37 and lower contrast.
@@ -342,10 +348,14 @@ float fr_edge_grass(vec2 world_xz, float tufts, float pebble, float cover, float
 	return 1.0 - smoothstep(-0.07, 0.07 + soft, cover - ragged);
 }
 
-// That grass's colour: the bank's mean under the noon sun, mottled as its turf is; `grain` is the
-// aggregate's red.
-vec3 fr_edge_turf(float tufts, float pebble, float grain) {
-	return vec3(0.110, 0.166, 0.021) * (1.0 + (tufts - 0.5) * 0.6 + (pebble - 0.5) * 0.5 + (grain - 0.34) * 0.8);
+// The mean colour of the grass over a walkway's edge, the bank's under the noon sun, and of the dusty
+// flecks along a gravel road.
+const vec3 FR_WALK_TURF = vec3(0.110, 0.166, 0.021);
+const vec3 FR_GRAVEL_TURF = vec3(0.158, 0.168, 0.068);
+
+// That grass's colour, mottled round its `mean` as the bank's turf is; `grain` is the aggregate's red.
+vec3 fr_edge_turf(vec3 mean, float tufts, float pebble, float grain) {
+	return mean * (1.0 + (tufts - 0.5) * 0.6 + (pebble - 0.5) * 0.5 + (grain - 0.34) * 0.8);
 }
 
 // Where a walkway's paving reads the aggregate whose red is the grain of its edge's grass.
@@ -364,7 +374,7 @@ void fr_walk_edge(vec2 world_xz, float inset_m, float thin_m, float grain, float
 		float pebble = fr_pebbles(world_xz, aa);
 		float tufts = fr_tufts(world_xz, aa);
 		float grass = fr_edge_grass(world_xz, tufts, pebble, cover, soft);
-		albedo = mix(albedo, fr_edge_turf(tufts, pebble, grain), grass);
+		albedo = mix(albedo, fr_edge_turf(FR_WALK_TURF, tufts, pebble, grain), grass);
 		normal_map = mix(normal_map, vec3(0.5, 0.5, 1.0), 0.6 * grass);
 		roughness = mix(roughness, 1.0, grass);
 	}
@@ -396,7 +406,10 @@ void fr_gravel(vec4 d, vec4 fine, vec2 world_xz, bool road_space, float l, float
 	water = rut * smoothstep(0.5, 0.8, mottle);
 	float tufts = fr_tufts(world_xz, aa);
 	float grass = fr_edge_grass(world_xz, tufts, pebble, surface.w / FR_GRAVEL_THIN_M, aa);
-	albedo = mix(albedo, fr_edge_turf(tufts, pebble, d.r), grass);
+	// Only here and there, thin and dusty with the stones showing through: a closed strip of it
+	// draws a green line along the road, since the bare bank outside is paler than any turf.
+	grass *= 0.55 * smoothstep(0.50, 0.78, fr_noise2(world_xz * 0.35 + 23.0));
+	albedo = mix(albedo, fr_edge_turf(FR_GRAVEL_TURF, tufts, pebble, d.r), grass);
 	roughness = mix(roughness, 1.0, grass);
 	micro_slope *= 1.0 - 0.6 * grass;
 	water *= 1.0 - grass;

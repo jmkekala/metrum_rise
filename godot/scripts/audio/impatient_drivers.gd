@@ -85,6 +85,15 @@ func hear(held: PackedFloat32Array) -> void:
 	toots += 1
 
 
+## Somebody at `at` was run into: one long call at once.
+func protest(at: Vector3, heavy: bool) -> void:
+	position = at + Vector3.UP
+	_heavy = heavy
+	if playing:
+		stop()
+	_call = [LONG_S]
+
+
 func _sound(delta: float) -> void:
 	if _call.is_empty():
 		return
