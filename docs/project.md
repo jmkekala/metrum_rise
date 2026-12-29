@@ -1939,8 +1939,7 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   cached building-render requests and indexed building picks. Live service funding now rejects
   non-finite input, and obsolete random-building/test-fixture code is removed.
   Agent scheduling now uses the live world's saved day length through a shared clock reference.
-  Daily agent updates run in parallel; pollution and noise share their diffusion code while
-  preserving their separate coefficients. Redundant environmental fixture and API state is removed.
+  Daily agent updates run in parallel. Redundant environmental fixture and API state is removed.
   Environmental overlays refresh daily, sample world-space cell centres, and rasterize rows in
   parallel. Single-row/column grids interpolate and clamp correctly; shader intensity and
   world-edge sampling now match those pixels, with unused shader controls removed.

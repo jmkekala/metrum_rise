@@ -170,8 +170,24 @@ fn print_noise_of_the_baseline_cities() {
 
         let limit = |edge: usize| RoadAttributes::speed_kmh_of(core.region_graph.edge(edge).speed_limit);
         let level = |edge: usize| traffic_level(units[edge], limit(edge));
+        let live: Vec<usize> =
+            (0..edges).filter(|&edge| !core.region_graph.edge(edge).deleted).collect();
+        // The level of the streets alone at a point: only one of 50 or more can bother there.
+        let loud: Vec<usize> = live.iter().copied().filter(|&edge| level(edge) > 50).collect();
+        let from_streets = |at: Vector2| {
+            let heard = |&edge: &usize| {
+                let line = &core.region_graph.edge(edge).physical_geometry;
+                let off = line.windows(2).map(|ends| {
+                    let [a, b] = [ends[0], ends[1]].map(|point| Vector2::new(point.x, point.z));
+                    let share = (at - a).dot(b - a) / (b - a).length_squared().max(1e-6);
+                    at.distance_to(a + (b - a) * share.clamp(0.0, 1.0))
+                });
+                level(edge) as f32 - off.fold(f32::MAX, f32::min) / 4.0
+            };
+            loud.iter().map(heard).fold(0.0, f32::max)
+        };
         let mut fronts = vec![[0_u32; 3]; edges];
-        let (mut households, mut over) = (0, [0_u32; 3]);
+        let (mut households, mut over, mut streets_over) = (0, [0_u32; 3], 0);
         for building in &core.allocator.buildings {
             let kind = match building.zone_type {
                 ZoneType::Residential => 0,
@@ -184,6 +200,9 @@ fn print_noise_of_the_baseline_cities() {
                 let cell = core.noise.grid.get(gx.round() as usize, gz.round() as usize);
                 let noise = cell.copied().unwrap_or(0.0);
                 households += building.occupancy;
+                if from_streets(Vector2::new(building.center_x, building.center_y)) > 50.0 {
+                    streets_over += building.occupancy;
+                }
                 for (count, level) in over.iter_mut().zip([0.0, 50.0, 70.0]) {
                     if noise > level {
                         *count += building.occupancy;
@@ -191,18 +210,18 @@ fn print_noise_of_the_baseline_cities() {
                 }
             }
         }
-        let live = (0..edges).filter(|&edge| !core.region_graph.edge(edge).deleted);
-        let mut loudest: Vec<usize> = live.collect();
+        let mut loudest = live.clone();
         loudest.sort_by_key(|&edge| (std::cmp::Reverse(level(edge)), std::cmp::Reverse(units[edge]), edge));
         let share = over.map(|count| 100.0 * f64::from(count) / f64::from(households));
         eprintln!(
             "NOISE residents={residents} roads={} units={} households={households} \
-             over_0={:.1}% over_50={:.1}% over_70={:.1}%",
+             over_0={:.1}% over_50={:.1}% over_70={:.1}% by_streets_over_50={:.1}%",
             loudest.len(),
             units.iter().map(|&units| u64::from(units)).sum::<u64>(),
             share[0],
             share[1],
-            share[2]
+            share[2],
+            100.0 * f64::from(streets_over) / f64::from(households)
         );
         for &edge in &loudest[..10] {
             let [homes, shops, works] = fronts[edge];

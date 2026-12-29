@@ -774,7 +774,9 @@ refused. The Kuopio reference save (no agent) is re-saved at format 154 as at 15
 dropped and its `save_meta` set to 154, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`;
 a second run writes the same bytes; `placements.json` re-pinned. The smoke round adds
 `buildings.daily_activity_hours` and `buildings.recent_activity` ([smoke](economy.md#smoke)), and
-the reference (no building) is re-saved the same way, the two columns added first.
+the reference (no building) is re-saved the same way, the two columns added first. The noise round
+adds `road_traffic_day`, one count an edge id ([noise](economy.md#noise)), and the reference is
+re-saved once more, its counts at nothing.
 
 ## Scheduler
 
@@ -1067,15 +1069,15 @@ every reader uses, and a back grid. With `E` = 11,520, half the day's slots:
 - **Emissions:** slot `k < E` folds building handle slots `[k·Hb/E, (k+1)·Hb/E)` and road edges
   `[k·He/E, (k+1)·He/E)` into the backs. A freed handle slot is skipped; a slot reused since the
   day's start emits its new building. Since `CIV-02` a workplace's smoke is a circle by its profile
-  and yesterday's output ([smoke](economy.md#smoke)); noise keeps its old per-building and
-  per-edge rules.
-- **Finished rows:** slot `E + j` finishes rows `[j·R/E, (j+1)·R/E)` of the `R`-row backs from the
-  fronts: noise diffuses with the old weights and neighbour order; smoke goes a fifth of the way
-  from the front to the day's sources, held at 100.
+  and yesterday's output ([smoke](economy.md#smoke)); noise is the loudest of the workplaces and
+  of the roads by the traffic the slot takes from each ([noise](economy.md#noise)).
+- **Finished rows:** slot `E + j` finishes rows `[j·R/E, (j+1)·R/E)` of the `R`-row smoke back: a
+  fifth of the way from the front to the day's sources, held at 100. Noise is finished with its
+  last source.
 - **Swap:** the day's last slot swaps both backs in. Over unchanged buildings and roads one
-  sweep equals one whole-grid step bit for bit. Noise emissions are whole numbers, so their order
-  changes neither the sums nor the saturation at 100; smoke is summed in handle-slot order, on one
-  thread, so its `f32` sums are the same for any worker count and across a save.
+  sweep equals one whole-grid step bit for bit. The order of noise sources changes no maximum;
+  smoke is summed in handle-slot order, on one thread, so its `f32` sums are the same for any
+  worker count and across a save.
 - **Timing:** readers see the sweep that finished at the end of the previous day, built from the
   buildings and roads of that day's first 12 hours. The midnight pass ran at 00:00 from the
   state at midnight. A sweep starts only at a day's first slot, so a world started mid-day gets

@@ -2581,6 +2581,75 @@ to 100.
 | `components_factory_basic`, `furniture_factory_basic`, `machine_shop_small`, `print_shop_small` | 10 | 150 |
 | `joinery_small`, `bakery_small` | 5 | 100 |
 
+### Noise
+
+`CIV-02`. A street is as loud as the traffic that really drove on it, and a workplace as its work.
+The loudest source is heard, not the sum, and a source that stops is gone the day after. No rule,
+price or resident reads the grid yet; the noise overlay draws it from 0 to 100.
+
+- **Count:** a vehicle that drives onto a road adds its weight to that road's day
+  (`RegionGraph::count_traffic`): a car 1, a van or a hearse 3, a box truck 6, a truck and trailer
+  10; the city's street sweeper as a van, 3, its garbage truck as a box truck, 6. Each road
+  between two junctions is entered anew; a lane change, a junction's own lanes and a vehicle that
+  a road edit puts back are no entry. Walkers, cyclists and the player's own vehicle add nothing.
+- **Level at the road:** by the day's units and the speed limit, to the nearest whole. Every
+  doubling of the traffic is 10 more:
+
+  ```text
+  U     = units x (limit / 50)^2
+  level = clamp(10 x log2(U / 20), 0, 100)
+  ```
+
+- **Cell:** each 40 m cell has the loudest of what is heard at its centre: a road's level less 10
+  for every 40 m to the road's nearest place, and `noise x output x (1 - d / reach)` of a workplace,
+  with yesterday's output as for [smoke](#smoke). Residents are bothered from 50. A tunnel is not
+  heard; its open ends are.
+- **Workplace:** a profile states `noise` and `noise_reach_m` under the same rules and refusals as
+  `smoke`. A shop makes none: its deliveries are heard on its street.
+- **Day:** the sweep takes each road's count at that road's own slot of the day's first half, so
+  what is heard is always 24 hours of traffic. The count belongs to the edge's id and is saved: a
+  new road and the second half of a split start at nothing, a joined road keeps the count of the
+  one whose id it keeps, and an undo that takes a road away takes its count too.
+- **Work:** one relaxed atomic addition a road entered; no allocation. A quiet road costs the
+  sweep nothing; one of level `L` some `(L / 5 + 1) x (L / 5 + 2)` cells every 40 m of its length
+  (462 at level 100), a workplace the cells of its reach.
+
+| `U` a day | 20 | 40 | 160 | 640 | 1,280 | 2,560 | 5,120 | 20,480 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Level | 0 | 10 | 30 | 50 | 60 | 70 | 80 | 100 |
+
+At 40 km/h a street reaches 50 with 1,000 units a day, at 50 km/h with 640, at 80 km/h with 250.
+
+| Profile | `noise` | `noise_reach_m` |
+|---|---:|---:|
+| `steel_mill_basic` | 95 | 400 |
+| `coal_mine_basic` | 90 | 400 |
+| `sawmill_basic` | 90 | 300 |
+| `pulp_mill_basic` | 80 | 300 |
+| `machinery_factory_basic` | 80 | 250 |
+| `power_plant_basic`, `peat_power_plant_basic`, `paper_mill_small` | 75 | 250 |
+| `element_factory_basic`, `furniture_factory_basic`, `machine_shop_small` | 70 | 150 |
+| `food_processor_basic` | 65 | 150 |
+| `joinery_small` | 65 | 120 |
+| `forestry_basic`, `peat_field_basic` | 60 | 200 |
+| `components_factory_basic`, `print_shop_small` | 60 | 120 |
+| `bakery_small` | 40 | 80 |
+
+**Measured 2026-12-29** (`print_noise_of_the_baseline_cities`, the cities on the frozen Kuopio
+stock, day 12, every street at 50 km/h): units a day and the level at the road.
+
+| | 10,000 residents | 30,000 residents |
+|---|---:|---:|
+| Loudest road, out of the city | 2,088, level 67 | 3,410, level 74 |
+| Tenth loudest road | 611, level 49 | 973, level 56 |
+| Middle home street | 121, level 26 | 136, level 28 |
+| Middle shopping street | 121, level 26 | 121, level 26 |
+| Busiest shopping street | 367, level 42 | 1,100, level 58 |
+| Shopping streets at 50 or more | 0 of 90 | 3 of 300 |
+| Households over 0, 50 and 70 | 100, 35 and 4 % | 100, 31 and 2 % |
+| Households over 50 by streets alone | @@A@@ % | @@B@@ % |
+
+The largest slot of the sweep visits some 3,700 cells for the loudest road, 529 m long.
 ## Logistics model
 
 `logistics.rs` and `logistics/`:
