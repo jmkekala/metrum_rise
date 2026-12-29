@@ -39,8 +39,8 @@ instead of installing a probe or writing a script.
 
 ## metrum-game
 
-A `[[bin]]` of the crate (`rust/src/bin/metrum_game.rs`, the code in
-`rust/src/nodes/sim/game_cli*`). It drives the simulation only through the mutators the fixtures
+A `[[bin]]` of the crate (`rust/game/src/bin/metrum_game.rs`, the code in
+`rust/game/src/nodes/sim/game_cli*`). It drives the simulation only through the mutators the fixtures
 use and holds no game rule of its own; the street builders are the hillside fixture's
 (`nodes/sim/core/street_scene.rs`), shared with the tests.
 
@@ -194,7 +194,7 @@ varied); a W2 street with 20 walkers 0.1 s.
 
 ## metrum-asset
 
-A `[[bin]]` of the crate (`rust/src/bin/metrum_asset.rs`, the code in `rust/src/assets/cli*`): the
+A `[[bin]]` of the crate (`rust/game/src/bin/metrum_asset.rs`, the code in `rust/sim/src/assets/cli*`): the
 asset editor's checks, operations and a plan image over a pack's files, through the editor's own
 Rust ([how it stays the editor](asset_editor.md#asset-command-line-tool-tools-52)).
 
@@ -327,12 +327,12 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 
 | Command | Example | Does |
 |---|---|---|
-| `build --wt WT --tag T [--what bins,so,test] [--profile release\|quick\|debug]` | `build --wt $ARTIFACTS/wt-ctl --tag ctl --what bins,test` | A release build through the build slot (then the shared `.timing.lock`) copied to `bin/T/`: every `[[bin]]`, `libmetrum_rise.so`, the library test executable as `lib-test`. `bin/T/build.json`: commit, changed `rust/` paths, SHA-256 per file, its `profile` and `needs_worktree`. `--profile quick` (`TOOLS-75`): release code in 16 codegen units, for `SIM-02` runs, scenes, stills, editor jobs and any other city run: a fraction of the build time, the same results bit for bit ([record](simulation.md#quick-builds-tools-75)). Only a release build is timed: `./run.sh --timing`, `perf_contract.py`, `sim02_gate.py perf07`, `stream_benchmark.py run\|series` and `graded_drag_probe.py --timing` read the codegen units from the file and refuse any other. `--profile debug` (or `--debug`) copies the worktree's warm debug profile (`PARCEL-09` round V1: a round's own stills; slower to run) |
+| `build --wt WT --tag T [--what bins,so,test] [--profile release\|quick\|debug]` | `build --wt $ARTIFACTS/wt-ctl --tag ctl --what bins,test` | A release build through the build slot (then the shared `.timing.lock`) copied to `bin/T/`: every `[[bin]]`, `libmetrum_rise.so`, the library test executables: the bridge's as `lib-test`, the economy's as `economy-test`, the simulation's as `sim-test`. `bin/T/build.json`: commit, changed `rust/` paths, SHA-256 per file, its `profile` and `needs_worktree`. `--profile quick` (`TOOLS-75`): release code in 16 codegen units, for `SIM-02` runs, scenes, stills, editor jobs and any other city run: a fraction of the build time, the same results bit for bit ([record](simulation.md#quick-builds-tools-75)). Only a release build is timed: `./run.sh --timing`, `perf_contract.py`, `sim02_gate.py perf07`, `stream_benchmark.py run\|series` and `graded_drag_probe.py --timing` read the codegen units from the file and refuse any other. `--profile debug` (or `--debug`) copies the worktree's warm debug profile (`PARCEL-09` round V1: a round's own stills; slower to run) |
 | `worktree new NAME --from REF [--branch B]` | `worktree new wt-ctl --from dev` | A worktree in the round's folder, LFS files checked out, `godot/.godot` filled by a headless import in a throwaway profile (`TOOLS-51`); `worktree import WT` repeats the import alone |
 | `worktree rebase WT [--onto REF]` | `worktree rebase $ARTIFACTS/wt --onto dev` | The worktree's branch replayed onto REF (default dev) with `git replay`, the branch moved and the worktree reset to it: `git rebase` refuses while the LFS files show as changed (the checkout's noise), and `git stash` is not used. Refused with any other uncommitted change; a conflict changes nothing |
 | `packs copy [NAME...] [--to DIR]` | `packs copy kuopio` | The player's packs copied, read only and without `.git`, to the round's `mods/`; beside each copy `NAME.source.json`, the commit it came from (read with `git --no-optional-locks`) |
 | `compare product --base T --branch T FILE...` | `compare product --base ctl --branch br products/hillside.json` | Each side's `metrum-game product`; lines joined by step, cell, query and key |
-| `compare test NAME --out-env VAR --base T --branch T [--key F,G] [--worse F,G]` | `compare test nodes::sim::...::x --out-env OUT --base ctl --branch br` | The escape hatch: one ignored test of each side's `lib-test`, run in its worktree, writing JSON, JSON lines (one object a line) or a folder to `$VAR`; `--worse` lists first the joined rows whose numeric fields the branch raises (lower is better: a measure of misses, `TERRAIN-87`) |
+| `compare test NAME --out-env VAR --base T --branch T [--key F,G] [--worse F,G]` | `compare test nodes::sim::...::x --out-env OUT --base ctl --branch br` | The escape hatch: one ignored test of each side's `lib-test` (`nodes::…`), or of `economy-test` or `sim-test`, whichever holds it, run in its worktree, writing JSON, JSON lines (one object a line) or a folder to `$VAR`; `--worse` lists first the joined rows whose numeric fields the branch raises (lower is better: a measure of misses, `TERRAIN-87`) |
 | `compare asset-check PACK --base T --branch T` | `compare asset-check $ARTIFACTS/mods/kuopio --base ctl --branch br` | Each side's `metrum-asset check --json` on every asset of a pack copy, times ignored |
 | `compare asset-check A B --tag T [--pair OLD=NEW]...` | `compare asset-check mods-before/kuopio mods-after/kuopio --tag br --pair building.x=building.x_setback` | One build's checks on two pack copies (before and after an edit), joined by asset folder; `ways.txt` is a row per asset with its door ways, spots' and docks' verdicts and every place's walks to the door and the street, A beside B, a removed asset joined to its replacement by `--pair` (`BUILD-07`) |
 | `compare place A B --tag T [--pair OLD=NEW]... [--sweep "ARGS"]` | `compare place mods-before/kuopio mods/kuopio --tag br --pair building.x=building.x_left` | Each asset's `metrum-game place` sweep on both pack copies (climb 0-26 %, level and 10 % across, both sides; or `--sweep`); `place.txt`: cells built, the steepest street and every cell A builds that B refuses with B's reason; one OLD may pair with several NEW. Exit 1 when B refuses a cell A builds (`BUILD-07`) |
@@ -608,10 +608,10 @@ in place of the Kenney pack; the starter town and the tests moved off Kenney in 
 | The city stock | `godot/tests/city_stock.txt` | the packs and named assets the benchmark cities register (TP3: `PopulatedCity`, the `SIM-02` envelope, the timing tiers, K22, the economy contract): a pack folder a line with its asset ids indented under it (twenty-six of the twenty-seven frozen assets: the kiosk left with `TOOLS-74`), the bundled `parking` and `vehicles` whole, the manifests without their parts' bounds (meshless sites, as the Kenney fixture's; the bounds file's are held for `SAVE-19`); an asset frozen later for a unit test enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes this file and the named assets' manifests only (`stock.rs`) |
 
 **Who reads it.** The library embeds the manifests and the bounds file
-(`nodes/sim/core/street_scene/test_pack.rs`): the hillside tests register `test_pack_entries`,
+(`assets/test_pack.rs`): the hillside tests register `test_pack_entries`,
 `metrum-game`'s `test` is the hillside kinds (the nine of the old mirror, `kuopio-test:` ids, the
 small lot `parking:`) and `test:setback` the setback test versions (`_setback3`, `_setback5`,
-test-only manifests in `core/tests/building_site_terrain/setback_versions.json`) followed by the
+test-only manifests in `assets/test_pack/setback_versions.json`) followed by the
 machinery factory, `rowhouse_1` and the food factory; `rowhouse_2` is not frozen (it matched
 `rowhouse_1`). Tests read a frozen manifest with `test_pack_manifest(id)`. The pack folder is an
 ordinary pack for the game, the editor, `metrum-asset` and `metrum-game` (`--packs
@@ -691,7 +691,7 @@ city packs, each once. The synthetic test kiosk (`METRUM_TEST_KIOSK`) is retired
   buildings`): 69 buildings, 50 houses (`house_1` and its left, right and level-2 kinds), 4
   rowhouses, a grocery, a pharmacy, a barber, 5 food and 7 machinery factories; the Kenney town
   had 106: 83 houses, a grocery, a pharmacy, a barber, 4 food plants and 16 milling machines.
-- **Growth, old against new** (`rust/tests/growth_scenario.rs`, release, dev `884428b43` against
+- **Growth, old against new** (`rust/checks/tests/growth_scenario.rs`, release, dev `884428b43` against
   the branch; the town stops changing after its 10th day but for cash):
 
   | Town, day | Households | Residents | Employed / jobs | Vacant places | Firms (food, machinery, grocery, pharmacy, barber; farm, mine) | Treasury |
@@ -763,7 +763,7 @@ city packs, each once. The synthetic test kiosk (`METRUM_TEST_KIOSK`) is retired
 - **One file per query or operation** where it grows past a few lines, each with a unit test on a
   small scene (`game_cli/tests.rs`, `assets/cli/tests.rs`) and a row in the tables above. The
   binaries stay relocatable: data is embedded (`include_str!`) or passed as an argument, never
-  read from the source tree at run time (`rust/tests/metrum_game.rs` runs a copy from another
+  read from the source tree at run time (`rust/checks/tests/metrum_game.rs` runs a copy from another
   folder).
 - **Shapes** carry `"v"`; add fields, do not rename them. A product naming a query an older build
   lacks gets status 3, so the comparison says so instead of failing late.

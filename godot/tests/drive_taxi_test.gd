@@ -33,6 +33,10 @@ class City extends Node:
 		return {"length_m": 400.0 - from.x, "points": PackedVector3Array([from, Vector3(400, 0, 2)])}
 	func get_world_surface_height(_at: Vector2) -> float:
 		return 0.0
+	# The steps before a door at a place, metres over the ground.
+	var steps := func(_at: Vector2) -> float: return 0.0
+	func get_walked_surface(at: Vector2, from_y: float) -> Vector2:
+		return Vector2(get_surface_below(at, from_y) + steps.call(at), steps.call(at))
 	func get_surface_below(_at: Vector2, _from_y: float) -> float:
 		return 0.0
 	# Roads all round, but for a green south of the home at 900.
@@ -625,11 +629,16 @@ func _run() -> void:
 
 	var walker: DriveTaxi.Person = taxi._leaving[0]
 	var off := 0.0
+	city.steps = func(at: Vector2) -> float: return 0.4 if at.y > 6.2 else 0.0
 	while not taxi._leaving.is_empty() and off < 60.0:
 		taxi._process(0.1)
 		off += 0.1
 		if walker.at.z > 6.2:
 			expect(absf(walker.at.x - 404.0) < 0.3, "they keep to the way to the door")
+			expect(absf(walker.figure.position.y - walker.at.y - 0.4) < 0.001, "up its steps")
+		else:
+			expect(walker.figure.position.is_equal_approx(walker.at), "on the ground before them")
+	city.steps = func(_at: Vector2) -> float: return 0.0
 	expect(off < 20.0, "they get there")
 	taxi._told = false
 	taxi._process(0.1)

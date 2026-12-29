@@ -2679,7 +2679,7 @@ customer indices and routing and chunk indices:
 
 ### `ECON-11` balance tests
 
-`rust/src/simulation/economy/definitions/balance_tests.rs` checks the shipped file on paper:
+`rust/economy/src/simulation/economy/balance_tests.rs` checks the shipped file on paper:
 
 - **Solvency:** every business is solvent at full staffing and maximum wages, with local inputs
   where a producer exists and imports otherwise (`shipped_businesses_are_solvent_at_full_staffing`).
@@ -2689,7 +2689,7 @@ customer indices and routing and chunk indices:
 
 These are necessary, not sufficient, because they omit overhead, weak sales and timing. Worksheets
 (`starter_ledger`, `producer_balance_sheet`) are ignored tests run on demand. Run:
-`cargo test --lib economy::definitions::balance_tests`.
+`cargo test -p metrum_rise_economy economy::balance_tests`.
 
 ### `ECON-12` growth scenario
 
@@ -2706,7 +2706,7 @@ player paths:
   with 62 households, 110 residents, 89 employed and 7 vacant places (since `DEM-03`; before,
   50 houses, 4 rowhouses, 60 households and 14 vacant places).
 
-It then runs frame by frame at 32×. `rust/tests/growth_scenario.rs`:
+It then runs frame by frame at 32×. `rust/checks/tests/growth_scenario.rs`:
 
 - `concurrent_runs_record_identical_years`: determinism across concurrent runs.
 - `read_only_observer_preserves_growth`: observers do not change outcomes.
@@ -4345,12 +4345,12 @@ deferred.
   - one `OWA` trunk (a 1 + 1 row street continued to the world edge) per 5,000 residents since
     `TRAFFIC-38` (per 10,000 before), and an effectively unlimited treasury;
   - two warm-up days. It then runs frame by frame, so trips complete.
-- **Benchmark:** `rust/benches/economy_tick_benchmark.rs`. Each `operational_hour` sample is one
+- **Benchmark:** `rust/checks/benches/economy_tick_benchmark.rs`. Each `operational_hour` sample is one
   of 23 demand hours, timed through the hour's fixed slots to its actions slot; each
   `daily_settlement` sample is one of ten days, timed through the calendar close. Since 2026-10-15 only
   the 10k tier runs by default; `ECONOMY_TICK_TIERS=10k,1m` requests the 1M one (the 100k tier
   was removed on 2026-11-09).
-- **Recipe:** run `cargo bench --bench economy_tick_benchmark -- /10k` with
+- **Recipe:** run `cargo bench -p metrum_rise_checks --bench economy_tick_benchmark -- /10k` with
   `RAYON_NUM_THREADS=8` and `taskset -c 0,2,4,6,8,10,12,14`. Alternate builds over four runs each,
   check that `GrowthDayRecord`s are identical, and compare run means with an exact permutation
   test. Record build identity, worker settings, results and artifact paths with the change.

@@ -1,0 +1,608 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Field land reservations, atomic vertex edits and production-site lifecycle regressions.
+
+use super::*;
+use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
+use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
+use godot::prelude::Vector2;
+use super::fields_fixtures::{add_farm_household, farm_fixture, rectangle};
+
+// The parcel side of what a refused field undo must leave as it was (`PARCEL-12` round p12-P1-7,
+// the twin of the cell tool's dependencies): round G1b's whole-building comparison (buildings,
+// sites, entrances and the book's built parcels, taken land and free parcels), after the
+// publication that brings the book up to the fixture's road.
+fn parcel_land(core: &mut SimCore) -> String {
+    use crate::nodes::sim::city_tests::parcel_slot::fixtures::left_behind;
+    core.adopt_book_and_seal_take();
+    core.finalize_network_render_products();
+    format!("{:?}", left_behind(core))
+}
+
+// Zones the fixture's street (its one road) on the farm's side (+z) over `width` metres centred
+// at `x` with `land_use` (a Street stroke, `street_scene::zone_side_at`) and returns the key of
+// the free parcel holding `(x, 8)`: the parcel form of an authored parcel at `(x, 8)`
+// (`PARCEL-12` round p12-P1-7).
+fn zoned_at(
+    core: &mut SimCore,
+    x: f32,
+    width: f32,
+    land_use: crate::simulation::parcels::land_use::LandUse,
+) -> u64 {
+    use crate::nodes::sim::core::street_scene::{free_parcel_at, zone_side_at};
+    let street = (0..core.region_graph.edge_count())
+        .find(|&edge| !core.region_graph.edge(edge).deleted)
+        .expect("the fixture's street");
+    let point = Vector2::new(x, 8.0);
+    zone_side_at(core, street, point, width, land_use);
+    free_parcel_at(core, point).expect("a free parcel at the stroke")
+}
+
+// `ROAD-109`: a farm and a mine stand on a side with a sidewalk, in the industry tool's preview and
+// its commit, as a service building does (`explicit_placement_needs_a_sidewalk_on_its_side`).
+#[test]
+fn farms_and_mines_need_a_sidewalk_on_their_side() {
+    use crate::assets::asset::BuildingExtractorData;
+    use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
+    use crate::simulation::network::graph::SidewalkSides;
+    use crate::simulation::network::road_types::RoadAttributes;
+    let (mut core, farm, _) = farm_fixture();
+    let road = core.allocator.buildings[farm].edge_idx;
+    let farm_id = core.allocator.buildings[farm].asset_id.clone();
+    let mut manifest = core.allocator.registry.get(&farm_id).unwrap().manifest.clone();
+    manifest.asset_id = "mine_test".to_owned();
+    let building = manifest.building.as_mut().unwrap();
+    building.economy_profile = Some("coal_mine_basic".into());
+    building.field = None;
+    building.extractor = Some(BuildingExtractorData {
+        resource: "coal".into(),
+        area_mode: "player_polygon".into(),
+    });
+    core.allocator
+        .registry
+        .register("test", manifest, String::new());
+    // The farm's side keeps its sidewalk; the left, -z on a road running +x, goes.
+    let right = RoadAttributes::new(50, SidewalkSides::RIGHT, true);
+    assert!(core.set_edge_cross_section_internal(road as i32, 1, 1, None, Default::default(), right));
+    core.transit_network
+        .roadbed
+        .compile_dirty(&core.region_graph);
+    for (asset, x) in [(farm_id.as_str(), 150.0), ("test:mine_test", -150.0)] {
+        let preview = core.get_industry_building_placement_preview_internal(asset, x, -8.0);
+        assert_eq!(
+            preview.map_or_else(Some, |hover| hover.preview.rejection),
+            Some(ExplicitServicePlacementRejection::NoSidewalk)
+        );
+        assert_eq!(
+            core.place_industry_building_internal(asset, x, -8.0),
+            Err(ExplicitServicePlacementRejection::NoSidewalk)
+        );
+        core.place_industry_building_internal(asset, x, 8.0)
+            .expect("the sidewalk side builds");
+    }
+}
+
+#[test]
+fn field_resize_is_atomic_and_recalculates_capacity_without_new_startup_money() {
+    let (mut core, farm, polygon) = farm_fixture();
+    let center = Vector2::new(
+        core.allocator.buildings[farm].center_x,
+        core.allocator.buildings[farm].center_y,
+    );
+    core.commit_field_polygon_internal(farm, polygon.clone())
+        .unwrap();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    assert_eq!(
+        core.allocator.worker_capacity_with_catalog(farm, &catalog),
+        2
+    );
+    let budget = core.allocator.buildings[farm].operating_budget;
+    let mut resized = polygon.clone();
+    resized[2].x += 400.0;
+    let result = core
+        .resize_field_polygon_internal(farm, center, &polygon, resized.clone())
+        .unwrap();
+    assert_eq!(result.area_m2, 300_000.0);
+    assert_eq!(
+        core.allocator.worker_capacity_with_catalog(farm, &catalog),
+        3
+    );
+    assert_eq!(core.allocator.buildings[farm].work_area_scale, 30.0);
+    assert_eq!(core.allocator.buildings[farm].operating_budget, budget);
+    let revision = core.agriculture.visual_revision();
+    let mut crossed = resized.clone();
+    crossed[1] = resized[3];
+    assert!(
+        core.resize_field_polygon_internal(farm, center, &resized, crossed)
+            .is_err()
+    );
+    assert!(
+        core.resize_field_polygon_internal(farm, center, &polygon, polygon.clone())
+            .is_err()
+    );
+    assert!(
+        core.resize_field_polygon_internal(farm, center + Vector2::ONE, &resized, polygon.clone())
+            .is_err()
+    );
+    assert_eq!(core.agriculture.visual_revision(), revision);
+    assert_eq!(
+        core.agriculture
+            .site_for_building(farm)
+            .unwrap()
+            .polygon_world,
+        resized
+    );
+    assert_eq!(core.allocator.buildings[farm].work_area_scale, 30.0);
+    let result = core
+        .resize_field_polygon_internal(farm, center, &resized, polygon)
+        .unwrap();
+    assert_eq!(result.area_m2, 200_000.0);
+    assert_eq!(
+        core.allocator.worker_capacity_with_catalog(farm, &catalog),
+        2
+    );
+}
+
+#[test]
+fn grain_field_minimum_rejects_preview_commit_and_shrink_without_spending() {
+    let (mut core, farm, reference) = farm_fixture();
+    let minimum = rectangle(reference[0].x, reference[0].y, 200.0, 200.0);
+    let undersized = rectangle(reference[0].x, reference[0].y, 200.0, 199.5);
+    let initial_cash = core.treasury.balance;
+    let initial_budget = core.allocator.buildings[farm].operating_budget;
+    let revision = core.agriculture.visual_revision();
+    let error = core
+        .validate_field_polygon_internal(farm, &undersized)
+        .unwrap_err();
+    assert!(error.contains("4.0 ha"), "{error}");
+    assert!(core.industry_area_quote_internal(farm, 39_900.0, 39_900.0).is_err());
+    assert!(
+        core.commit_field_polygon_internal(farm, undersized.clone())
+            .is_err()
+    );
+    assert_eq!(core.treasury.balance, initial_cash);
+    assert_eq!(
+        core.allocator.buildings[farm].operating_budget,
+        initial_budget
+    );
+    assert_eq!(core.agriculture.visual_revision(), revision);
+    assert!(core.agriculture.site_for_building(farm).is_none());
+    assert_eq!(
+        core.validate_field_polygon_internal(farm, &minimum)
+            .unwrap(),
+        40_000.0
+    );
+    assert_eq!(
+        core.industry_area_quote_internal(farm, 40_000.0, 40_000.0).unwrap().0,
+        80_000.0
+    );
+    core.commit_field_polygon_internal(farm, minimum.clone())
+        .unwrap();
+    let cash = core.treasury.balance;
+    let budget = core.allocator.buildings[farm].operating_budget;
+    let revision = core.agriculture.visual_revision();
+    let center = Vector2::new(
+        core.allocator.buildings[farm].center_x,
+        core.allocator.buildings[farm].center_y,
+    );
+    assert!(
+        core.resize_field_polygon_internal(farm, center, &minimum, undersized)
+            .is_err()
+    );
+    assert_eq!(core.treasury.balance, cash);
+    assert_eq!(core.allocator.buildings[farm].operating_budget, budget);
+    assert_eq!(core.agriculture.visual_revision(), revision);
+    assert_eq!(
+        core.agriculture
+            .site_for_building(farm)
+            .unwrap()
+            .polygon_world,
+        minimum
+    );
+    assert_eq!(core.allocator.buildings[farm].work_area_scale, 4.0);
+}
+
+#[test]
+fn field_attachment_uses_the_authored_rotated_farm_lot() {
+    let (mut core, farm, _) = farm_fixture();
+    let asset = core.allocator.buildings[farm].asset_id.clone();
+    let mut manifest = core
+        .allocator
+        .registry
+        .get(&asset)
+        .unwrap()
+        .manifest
+        .clone();
+    manifest.building.as_mut().unwrap().frontage_forward = Some([1.0, 0.0, 0.0]);
+    core.allocator
+        .registry
+        .register("test", manifest, String::new());
+    core.allocator.buildings[farm].width_cells = 2;
+    core.allocator.buildings[farm].depth_cells = 12;
+    core.allocator
+        .rebuild_building_site_clients(core.config.zone_cell_m);
+    core.allocator.rebuild_zone_index();
+    let site = &core.allocator.building_sites[farm];
+    let max_x = site
+        .lot_footprint_world
+        .iter()
+        .map(|p| p.x)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let max_z = site
+        .lot_footprint_world
+        .iter()
+        .map(|p| p.y)
+        .fold(f32::NEG_INFINITY, f32::max);
+    // The displayed lot extends along X; the former road-aligned reconstruction extended along Z.
+    let polygon = rectangle(max_x - 9.0, max_z + 1.0, 200.0, 200.0);
+    core.commit_field_polygon_internal(farm, polygon).unwrap();
+}
+
+#[test]
+fn fields_reject_roads_building_sites_and_other_fields() {
+    let (mut core, farm, polygon) = farm_fixture();
+    // A connected, concave field can extend alongside the farm, but cannot cross the street.
+    let road_overlap = vec![
+        polygon[0],
+        Vector2::new(30.0, polygon[0].y),
+        Vector2::new(30.0, -20.0),
+        Vector2::new(100.0, -20.0),
+        Vector2::new(100.0, 80.0),
+        Vector2::new(-8.0, 80.0),
+    ];
+    assert!(
+        core.validate_field_polygon_internal(farm, &road_overlap)
+            .unwrap_err()
+            .contains("road")
+    );
+    let building_overlap = rectangle(-20.0, 8.0, 60.0, 60.0);
+    assert!(
+        core.validate_field_polygon_internal(farm, &building_overlap)
+            .unwrap_err()
+            .contains("building site")
+    );
+    // On parcels (`PARCEL-12` round p12-P1-7): a Street stroke's free parcel in place of the
+    // authored parcel.
+    let parcel = zoned_at(
+        &mut core,
+        120.0,
+        20.0,
+        crate::simulation::parcels::land_use::LandUse::ResidentialLow,
+    );
+    // Zoned land: the field's commit takes it (`ZONE-11`).
+    assert!(core.validate_field_polygon_internal(farm, &polygon).is_ok());
+    erase_test_free_parcel(&mut core, LandId::free(parcel));
+    core.allocator
+        .field_clearance_mut()
+        .set(100, &rectangle(100.0, 100.0, 20.0, 20.0));
+    assert!(
+        core.validate_field_polygon_internal(farm, &polygon)
+            .unwrap_err()
+            .contains("another field")
+    );
+    core.allocator.field_clearance_mut().clear();
+    core.commit_field_polygon_internal(farm, polygon.clone())
+        .unwrap();
+    // Save/load reconstruction restores the same placement reservation from authoritative sites.
+    let restored = AgricultureSystem::from_sites(core.agriculture.sites().to_vec());
+    core.allocator.field_clearance_mut().clear();
+    restored.apply_work_area_scales(&mut core.allocator);
+    assert!(
+        core.allocator
+            .field_clearance
+            .overlaps_polygon(&rectangle(100.0, 100.0, 10.0, 10.0))
+    );
+    assert!(core.validate_field_polygon_internal(farm, &polygon).is_ok());
+}
+
+#[test]
+fn buildings_and_zoning_reject_a_reserved_field_even_after_cached_preview() {
+    let (mut core, _, _) = farm_fixture();
+    let asset = "test:field_test";
+    assert!(
+        core.get_industry_building_placement_preview_internal(asset, 120.0, 8.0)
+            .unwrap()
+            .preview
+            .valid
+    );
+    core.allocator
+        .field_clearance_mut()
+        .set(100, &rectangle(100.0, 7.0, 60.0, 80.0));
+    let preview = core
+        .get_industry_building_placement_preview_internal(asset, 120.0, 8.0)
+        .unwrap()
+        .preview;
+    assert!(!preview.valid);
+    assert_eq!(
+        preview.rejection,
+        Some(ExplicitServicePlacementRejection::FieldOverlap)
+    );
+    assert_eq!(
+        core.place_industry_building_internal(asset, 120.0, 8.0),
+        Err(ExplicitServicePlacementRejection::FieldOverlap)
+    );
+    // Zoning's half (an authored parcel's feasibility refused by the field) went with the old
+    // parcel store (`PARCEL-12` round p12-P1-7); on parcels a field is taken land, no free
+    // parcel inside it (`explicit_sites_fields_and_extraction_areas_are_taken_land`).
+}
+
+#[test]
+fn demolition_undo_preserves_a_newer_resize_of_the_swap_moved_field() {
+    let (mut core, first, polygon) = farm_fixture();
+    let moved_farm = core
+        .place_industry_building_internal("test:field_test", 120.0, 8.0)
+        .unwrap();
+    let polygon: Vec<_> = polygon
+        .into_iter()
+        .map(|p| p + Vector2::new(120.0, 0.0))
+        .collect();
+    core.commit_field_polygon_internal(moved_farm, polygon.clone())
+        .unwrap();
+    assert!(core.push_building_removal_undo(first));
+    assert!(core.allocator.remove_building_for_bulldoze(
+        first,
+        &mut core.agents,
+        &mut core.households,
+        &mut core.logistics,
+        &mut core.treasury.balance,
+        core.time.day_index,
+    ));
+    core.publish_pending_building_site_changes();
+    core.seal_building_removal_undo(0.0);
+    let smaller = rectangle(polygon[0].x, polygon[0].y, 80.0, 500.0);
+    let center = Vector2::new(
+        core.allocator.buildings[first].center_x,
+        core.allocator.buildings[first].center_y,
+    );
+    core.resize_field_polygon_internal(first, center, &polygon, smaller.clone())
+        .unwrap();
+    let land = parcel_land(&mut core);
+    assert!(!core.undo_action_internal());
+    assert_eq!(core.allocator.buildings.len(), 1);
+    assert_eq!(
+        core.agriculture
+            .site_for_building(first)
+            .unwrap()
+            .polygon_world,
+        smaller
+    );
+    assert_eq!(parcel_land(&mut core), land);
+}
+
+#[test]
+fn demolition_undo_rechecks_another_fields_later_expansion() {
+    let (mut core, farm, polygon) = farm_fixture();
+    let neighbor = core
+        .place_industry_building_internal("test:field_test", 480.0, 8.0)
+        .unwrap();
+    let moved = core
+        .place_industry_building_internal("test:field_test", -400.0, 8.0)
+        .unwrap();
+    assert_ne!(neighbor, moved);
+    core.commit_field_polygon_internal(farm, polygon.clone())
+        .unwrap();
+    let original_neighbor = rectangle(432.0, polygon[0].y, 80.0, 500.0);
+    core.commit_field_polygon_internal(neighbor, original_neighbor.clone())
+        .unwrap();
+    assert!(core.push_building_removal_undo(farm));
+    assert!(core.allocator.remove_building_for_bulldoze(
+        farm,
+        &mut core.agents,
+        &mut core.households,
+        &mut core.logistics,
+        &mut core.treasury.balance,
+        core.time.day_index,
+    ));
+    core.publish_pending_building_site_changes();
+    core.seal_building_removal_undo(0.0);
+    let expanded = rectangle(380.0, polygon[0].y, 132.0, 500.0);
+    let center = Vector2::new(
+        core.allocator.buildings[neighbor].center_x,
+        core.allocator.buildings[neighbor].center_y,
+    );
+    core.resize_field_polygon_internal(neighbor, center, &original_neighbor, expanded.clone())
+        .unwrap();
+    let land = parcel_land(&mut core);
+    assert!(
+        !core.undo_action_internal(),
+        "field restoration must recheck changed owners outside the undo's swap pair"
+    );
+    assert_eq!(core.allocator.buildings.len(), 2);
+    assert_eq!(parcel_land(&mut core), land);
+    assert!(core.agriculture.site_for_building(farm).is_none());
+    assert_eq!(
+        core.agriculture
+            .site_for_building(neighbor)
+            .unwrap()
+            .polygon_world,
+        expanded
+    );
+    core.resize_field_polygon_internal(neighbor, center, &expanded, original_neighbor)
+        .unwrap();
+    assert!(core.undo_action_internal());
+    assert_eq!(
+        core.agriculture
+            .site_for_building(farm)
+            .unwrap()
+            .polygon_world,
+        polygon
+    );
+}
+
+// A removal keeps a clean entrance cache in step with its swap-remove, as a rebuild leaves it
+// (`SIM-02-K`), so the removal queue no longer derives every entrance again.
+#[test]
+fn building_removal_keeps_a_clean_entrance_cache_equal_to_a_rebuild() {
+    let (mut core, first, _) = farm_fixture();
+    for x in [120.0, 240.0] {
+        core.place_industry_building_internal("test:field_test", x, 8.0)
+            .unwrap();
+    }
+    let graph = &core.region_graph;
+    core.allocator
+        .rebuild_entrance_cache(graph, &core.transit_network.lane_system);
+    let revision = core.allocator.entrance_ref_revision();
+    assert!(core.allocator.remove_building_for_bulldoze(
+        first,
+        &mut core.agents,
+        &mut core.households,
+        &mut core.logistics,
+        &mut core.treasury.balance,
+        core.time.day_index,
+    ));
+    assert!(!core.allocator.entrances_dirty);
+    assert_ne!(core.allocator.entrance_ref_revision(), revision);
+    let kept = core.allocator.entrances.clone();
+    assert_eq!(kept.len(), core.allocator.buildings.len());
+    core.allocator
+        .rebuild_entrance_cache(&core.region_graph, &core.transit_network.lane_system);
+    assert_eq!(kept, core.allocator.entrances);
+}
+
+#[test]
+fn ordinary_building_removal_remaps_saved_field_owner_and_reservation() {
+    let (mut core, first, polygon) = farm_fixture();
+    let farm = core
+        .place_industry_building_internal("test:field_test", 120.0, 8.0)
+        .unwrap();
+    let polygon: Vec<_> = polygon
+        .into_iter()
+        .map(|p| p + Vector2::new(120.0, 0.0))
+        .collect();
+    core.commit_field_polygon_internal(farm, polygon.clone())
+        .unwrap();
+    let household = add_farm_household(&mut core, farm);
+    assert!(core.allocator.remove_building_for_bulldoze(
+        first,
+        &mut core.agents,
+        &mut core.households,
+        &mut core.logistics,
+        &mut core.treasury.balance,
+        core.time.day_index,
+    ));
+    core.publish_pending_building_site_changes();
+    assert_eq!(
+        core.households.households[household].home_building_id,
+        first
+    );
+    assert!(core.agents.home_building.iter().all(|&home| home == first));
+    assert_eq!(core.agents.work_building[0], first);
+    assert!(core.agriculture.site_for_building(farm).is_none());
+    assert_eq!(
+        core.agriculture
+            .site_for_building(first)
+            .unwrap()
+            .polygon_world,
+        polygon
+    );
+    assert!(
+        core.validate_field_polygon_internal(first, &polygon)
+            .is_ok()
+    );
+    assert!(core.allocator.remove_building_for_bulldoze(
+        first,
+        &mut core.agents,
+        &mut core.households,
+        &mut core.logistics,
+        &mut core.treasury.balance,
+        core.time.day_index,
+    ));
+    core.publish_pending_building_site_changes();
+    assert!(core.agriculture.sites().is_empty());
+    assert!(core.allocator.field_clearance.is_empty());
+    assert_eq!(
+        core.households.households[household].home_building_id,
+        usize::MAX
+    );
+    assert!(core.agents.household_id.iter().all(|&id| id == household));
+    assert_eq!(core.households.households[household].member_count, 4);
+    assert!(
+        core.agents
+            .home_building
+            .iter()
+            .all(|&home| home == usize::MAX)
+    );
+}
+
+#[test]
+fn saved_fields_rebuild_clearance_after_sqlite_load() {
+    let (mut core, farm, polygon) = farm_fixture();
+    core.commit_field_polygon_internal(farm, polygon.clone())
+        .unwrap();
+    let household = add_farm_household(&mut core, farm);
+    let path = temp_save_path("field_clearance");
+    core.save_game_internal(path.to_str().unwrap(), None)
+        .unwrap();
+    let mut loaded = test_core();
+    loaded.allocator.registry = core.allocator.registry.clone();
+    loaded.load_game_internal(path.to_str().unwrap()).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(
+        loaded.households.households[household].home_building_id,
+        farm
+    );
+    assert_eq!(loaded.households.households[household].member_count, 4);
+    assert_eq!(loaded.allocator.household_capacity(farm), 1);
+    assert_eq!(loaded.allocator.buildings[farm].occupancy, 1);
+    assert!(loaded.agents.home_building.iter().all(|&home| home == farm));
+    assert_eq!(loaded.agents.work_building[0], farm);
+    assert_eq!(
+        loaded
+            .agriculture
+            .site_for_building(farm)
+            .unwrap()
+            .polygon_world,
+        polygon
+    );
+    assert!(
+        loaded
+            .allocator
+            .field_clearance
+            .overlaps_polygon(&rectangle(100.0, 100.0, 10.0, 10.0))
+    );
+    assert_eq!(
+        loaded
+            .allocator
+            .worker_capacity_with_catalog(farm, loaded.demand.runtime_catalog()),
+        2
+    );
+}
+
+#[test]
+fn demolition_undo_restores_field_land_and_area() {
+    let (mut core, farm, polygon) = farm_fixture();
+    core.commit_field_polygon_internal(farm, polygon.clone())
+        .unwrap();
+    let household = add_farm_household(&mut core, farm);
+    assert!(core.push_building_removal_undo(farm));
+    assert!(core.allocator.remove_building_for_bulldoze(
+        farm,
+        &mut core.agents,
+        &mut core.households,
+        &mut core.logistics,
+        &mut core.treasury.balance,
+        core.time.day_index,
+    ));
+    core.publish_pending_building_site_changes();
+    core.seal_building_removal_undo(0.0);
+    assert!(core.agriculture.sites().is_empty());
+    assert!(core.allocator.field_clearance.is_empty());
+    assert!(core.undo_action_internal());
+    assert_eq!(core.households.households[household].home_building_id, farm);
+    assert_eq!(core.allocator.buildings[farm].occupancy, 1);
+    assert!(core.agents.home_building.iter().all(|&home| home == farm));
+    assert_eq!(core.agents.work_building[0], farm);
+    assert_eq!(
+        core.agriculture
+            .site_for_building(farm)
+            .unwrap()
+            .polygon_world,
+        polygon
+    );
+    assert!(
+        core.allocator
+            .field_clearance
+            .overlaps_polygon(&rectangle(100.0, 100.0, 10.0, 10.0))
+    );
+    assert_eq!(core.allocator.buildings[farm].work_area_scale, 20.0);
+}

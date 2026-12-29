@@ -3,7 +3,8 @@
 ## Where something the player steers can stand: shared by the car, the walker and the helicopter
 ## (docs/vehicles.md "Drive mode"). Every function is O(1) reads of the published surface.
 ##
-## Rust methods called: get_surface_below(), get_camera_water_surface_at(), get_terrain_world_size()
+## Rust methods called: get_surface_below(), get_walked_surface(), get_camera_water_surface_at(),
+## get_terrain_world_size()
 extends RefCounted
 
 # A surface this far above is a deck or a hillside overhead, not a kerb to climb.
@@ -17,6 +18,13 @@ const EDGE_M := 5.0
 static func height(simulation: Node, at: Vector2, from_y: float) -> float:
 	var y: float = simulation.get_surface_below(at, from_y + STEP_UP_M)
 	return y if is_finite(y) else from_y
+
+
+## What someone on foot stands on at `at`: `x` as height(), with the steps before a door on it, and
+## `y` the steps' part of it.
+static func walked(simulation: Node, at: Vector2, from_y: float) -> Vector2:
+	var found: Vector2 = simulation.get_walked_surface(at, from_y + STEP_UP_M)
+	return found if is_finite(found.x) else Vector2(from_y, 0.0)
 
 
 ## Whether something `reach` wide at `at` is in the rock round a tunnel or behind a road's wall.

@@ -696,19 +696,21 @@ class CompareTests(Temp):
 class BuildTests(Temp):
     def test_build_copies_the_binaries_and_records_the_worktree_a_test_executable_needs(self):
         wt = self.temp / "wt"
-        (wt / "rust/src").mkdir(parents=True)
-        (wt / "rust/Cargo.toml").write_text('[[bin]]\nname = "metrum-asset"\npath = "x"\n\n[[bin]]\nname = "metrum-game"\n')
+        (wt / "rust/game").mkdir(parents=True)
+        (wt / "rust/Cargo.toml").write_text('[workspace]\nmembers = ["sim", "game"]\n')
+        (wt / "rust/game/Cargo.toml").write_text(
+            '[[bin]]\nname = "metrum-asset"\npath = "x"\n\n[[bin]]\nname = "metrum-game"\n')
         subprocess.run(["git", "init", "-q", str(wt)], check=True)
         subprocess.run(["git", "-C", str(wt), "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q",
                         "--allow-empty", "-m", "x"], check=True)
-        exe = wt / "rust/target/release/deps/metrum_rise-0123"
-        # A fake cargo: release bins, and the test executable named in its JSON messages.
+        deps = wt / "rust/target/release/deps"
+        # A fake cargo: release bins, and each crate's test executable named in its JSON messages.
         bin_dir = self.temp / "path"
         script(bin_dir / "cargo", f"""\
             mkdir -p target/release/deps
             if [ "$1" = build ]; then echo game > target/release/metrum-game; echo asset > target/release/metrum-asset; fi
-            if [ "$1" = test ]; then echo test > {exe}
-              echo '{{"reason":"compiler-artifact","executable":"{exe}","profile":{{"test":true}},"target":{{"kind":["cdylib","rlib"]}}}}'; fi
+            if [ "$1" = test ]; then for name in metrum_rise metrum_rise_economy metrum_rise_sim; do echo $name > {deps}/$name-0123
+              echo '{{"reason":"compiler-artifact","executable":"{deps}/'$name'-0123","profile":{{"test":true}},"target":{{"name":"'$name'","kind":["rlib"]}}}}'; done; fi
             """)
         path = os.environ["PATH"]
         os.environ["PATH"] = f"{bin_dir}:{path}"
@@ -719,7 +721,9 @@ class BuildTests(Temp):
             os.environ["PATH"] = path
         self.assertEqual(status, game.OK, err)
         record = json.loads((self.round / "bin/br/build.json").read_text())
-        self.assertEqual(sorted(record["files"]), ["lib-test", "metrum-asset", "metrum-game"])
+        self.assertEqual(sorted(record["files"]), ["economy-test", "lib-test", "metrum-asset", "metrum-game", "sim-test"])
+        self.assertEqual([(self.round / "bin/br" / name).read_text() for name in ("lib-test", "economy-test", "sim-test")],
+                         ["metrum_rise\n", "metrum_rise_economy\n", "metrum_rise_sim\n"])
         self.assertEqual(record["needs_worktree"], str(wt))
         self.assertEqual((self.round / "bin/br/metrum-game").read_text(), "game\n")
         self.assertIn(f"lib-test needs {wt}", out)

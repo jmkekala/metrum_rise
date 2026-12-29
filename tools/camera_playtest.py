@@ -104,8 +104,8 @@ renderer/rendering_method="gl_compatibility"
     env.update({"METRUM_DEBUG": "0", "RAYON_NUM_THREADS": "4"})
     metadata = {
         "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip(),
-        "camera_source_sha256": digest(repo / "rust/src/nodes/camera_node.rs"),
-        "motion_source_sha256": digest(repo / "rust/src/nodes/camera_node/motion.rs"),
+        "camera_source_sha256": digest(repo / "rust/game/src/nodes/camera_node.rs"),
+        "motion_source_sha256": digest(repo / "rust/game/src/nodes/camera_node/motion.rs"),
         "library_sha256": digest(library),
         "library_origin": str(args.library.resolve()),
         "library_build_description": args.build_description,

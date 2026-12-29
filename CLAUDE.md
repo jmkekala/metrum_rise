@@ -20,9 +20,10 @@ Use unmodified upstream Godot. Do not maintain a project-specific engine fork or
 
 ## Project Structure
 
-- `rust/src/simulation/` contains the core simulation systems: network, pathing, buildings, economy, grids, and save/load.
-- `rust/src/nodes/` contains the Godot bridge and runtime-facing APIs.
-- `rust/src/assets/` contains asset packs, registry, and validation.
+- `rust/` holds four packages, each knowing only those before it (`docs/simulation.md`, "Crates"): `sim` is the ground (roads, pathing, terrain, parcels, buildings, assets), `economy` the people, businesses, freight, live parking and saves, `game` is the Godot bridge and the command-line tools, `checks` holds the integration tests and benchmarks.
+- `rust/sim/src/simulation/` contains network, pathing, terrain, parcels, zoning, buildings and grids; `rust/economy/src/simulation/` the economy, agents and save/load.
+- `rust/game/src/nodes/` contains the Godot bridge and runtime-facing APIs.
+- `rust/sim/src/assets/` contains asset packs, registry, and validation.
 - `godot/scripts/` contains thin UI/input/render bridges.
 - `docs/` contains the dashboard, roadmap, reference tables, subsystem specs, and archive.
 - `$HOME/.local/share/godot/app_userdata/Metrum\ Rise/mods/` contains all the user assets
@@ -32,12 +33,12 @@ Use unmodified upstream Godot. Do not maintain a project-specific engine fork or
 ```bash
 ./run.sh              # Debug build, deploys .so, launches Godot
 ./run.sh --headless   # Headless mode
-./run.sh --test       # Full gate: one build, then Rust (nextest) and Godot stages side by side
+./run.sh --test       # Full gate: the builds, then Rust (nextest) and Godot stages side by side
 ./run.sh --test-quick # Lib tests minus slow scenarios, no Godot; for iterating, never a gate
 ./run.sh --benchmark-road-chunks  # Deterministic Rust/Godot road chunk benchmark
 ./run.sh --benchmark-road-chunk-upload  # Godot half without prior Criterion load
 cd rust && cargo build --release   # Release build
-cd rust && cargo bench             # Criterion benchmarks
+cd rust && cargo bench -p metrum_rise_checks  # Criterion benchmarks
 ```
 
 The compiled library must be at `godot/bin/libmetrum_rise.so`. `run.sh` handles this automatically.
@@ -145,7 +146,9 @@ These are the stable, high-level sharp edges worth remembering. Keep detailed su
 
 - Unit tests live alongside source files as `#[cfg(test)]` modules to preserve private access and locality.
 - **Testing Massive Modules:** If inline tests become overwhelmingly large, extract them into a separate same-directory test module and include it through `#[cfg(test)] mod ...;` rather than letting test code bloat the core logic file.
-- Integration tests go in `rust/tests/`.
+- Integration tests go in `rust/checks/tests/`.
+- **A test file lends nothing.** What several test files share stands in a fixture module without tests (`fixtures.rs`, `*_fixtures.rs`); the gate refuses a test file that another module reads.
+- A test that runs a whole city (`SimCore`) belongs above the simulation, in `rust/game/src/nodes/sim/city_tests/`. A hook or fixture that the tests of a package above use is `#[cfg(any(test, feature = "test-support"))]`; one that only the package's own tests use stays `#[cfg(test)]`.
 - Tests must not depend on Godot being present — keep simulation logic fully testable without the engine.
 - For isolated graph, routing, or performance tests, prefer minimal subsystem setup over full gameplay placement/spawn flows unless those side effects are explicitly part of the test.
 - Add targeted tests when a behavior change clearly warrants them, but avoid sprawling unrelated test rewrites or speculative test expansion outside the current task.
@@ -153,7 +156,7 @@ These are the stable, high-level sharp edges worth remembering. Keep detailed su
 ### Verification Workflow
 
 - Implementation and code audits must include relevant correctness tests before handoff. Broaden coverage for cross-system changes; report any checks that could not run.
-- Run `cd rust && cargo clippy --all-targets` (the default `clippy::all` set) on Rust changes. New or changed code must not add warnings. Fix only the warnings your change introduced; existing warnings in untouched code are out of scope. A justified `#[allow(clippy::...)]` on the item is acceptable, matching the existing `too_many_arguments` allows.
+- Run `cd rust && cargo clippy --workspace --all-targets` (the default `clippy::all` set) on Rust changes. New or changed code must not add warnings. Fix only the warnings your change introduced; existing warnings in untouched code are out of scope. A justified `#[allow(clippy::...)]` on the item is acceptable, matching the existing `too_many_arguments` allows.
 - Run targeted benchmarks when changes can affect runtime cost, allocations, copying, or scaling. Economy changes keep the [economy performance contract](docs/economy.md#performance-contract-perf-01perf-05). Reuse the existing benchmark system and fixtures; do not treat passing tests as performance acceptance.
 - Time a round with `./run.sh --timing` at its [level](docs/simulation.md#timing-levels-and-the-session-runner-perf-19): R (slot and edit paths: own benchmarks, 30k 32x C B B C), F (per-frame or unlisted paths: R plus a 30k 1x day), L (landings and merges: the 30k acceptance, K22, the economy contract); the runner prepares snapshots before the locks and reuses a calibrated control.
 - For local road-edit planning changes, include the populated-map locality check: hold the affected neighborhood fixed while increasing background buildings, parcels, agents, and roads. Verify matching local products and that planning cost follows the affected neighborhood, not the whole city. Keep one-time snapshot/setup cost separate from repeated planning cost.
@@ -165,7 +168,7 @@ These are the stable, high-level sharp edges worth remembering. Keep detailed su
 
 ### Rustdoc
 
-Every new **public** item (`pub struct`, `pub enum`, enum variant, `pub fn`, `pub const`) **must** have a `///` doc comment at the time it is written. `#![warn(missing_docs)]` is enabled in `lib.rs` and will produce a compiler warning for any public item that is missing one.
+Every new **public** item (`pub struct`, `pub enum`, enum variant, `pub fn`, `pub const`) **must** have a `///` doc comment at the time it is written. In `rust/sim` and `rust/economy` keep an item `pub(crate)` unless a package above names it. `missing_docs` warnings are enabled in every `lib.rs` and will produce a compiler warning for any public item that is missing one.
 
 Rules:
 - `///` is for public API items. `//` is for implementation detail inside function bodies.

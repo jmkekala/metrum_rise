@@ -50,12 +50,12 @@ class DrawCity extends City:
 class Clear extends DriveObstacles:
 	func read_round(_at: Vector2, _reach: float) -> bool: return true
 	func roof_below(_from: Vector3) -> float: return -INF
-	func hit(_at: Vector2, _radius: float, _y: float, _signs := true) -> Dictionary: return {}
+	func hit(_at: Vector2, _radius: float, _y: float, _signs := true, _on_steps := false) -> Dictionary: return {}
 
 
 # A hedge along x = 5 with the bin's front right against it.
 class Hedge extends Clear:
-	func hit(at: Vector2, radius: float, _y: float, _signs := true) -> Dictionary:
+	func hit(at: Vector2, radius: float, _y: float, _signs := true, _on_steps := false) -> Dictionary:
 		if absf(at.x - 5.0) >= 0.3 + radius or absf(at.y - 4.0) > 4.0:
 			return {}
 		return {"shape": Shape.new(), "normal": Vector2.LEFT, "depth": 0.1}

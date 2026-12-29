@@ -18,6 +18,7 @@ class Ground:
 	var height := func(_ahead: float) -> float: return 0.0
 	var kind := "road"
 
+	func get_walked_surface(at: Vector2, from_y: float) -> Vector2: return Vector2(get_surface_below(at, from_y), 0.0)
 	func get_surface_below(at: Vector2, _from_y: float) -> float:
 		return height.call(-at.y)
 
@@ -44,7 +45,7 @@ class Open:
 	var sign_post: Shape
 	var knocked := 0
 
-	func hit(at: Vector2, radius: float, _y: float, _signs := true) -> Dictionary:
+	func hit(at: Vector2, radius: float, _y: float, _signs := true, _on_steps := false) -> Dictionary:
 		if sign_post == null or at.distance_to(sign_post.centre) > radius:
 			return {}
 		return {"shape": sign_post, "normal": (at - sign_post.centre).normalized(), "depth": radius - at.distance_to(sign_post.centre)}

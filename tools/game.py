@@ -40,6 +40,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import godot_isolated  # noqa: E402
+from perf_contract import TEST_EXECUTABLES, executable_of  # noqa: E402
 
 OK, NO, FAIL, MISSING, GUARD, RUNNING = 0, 1, 2, 3, 4, 5
 DEFAULT_ROWS = 10
@@ -360,14 +361,15 @@ BUILD_PROFILES = {"release": ["--release"], "quick": ["--profile", "quick"], "de
 
 
 def bin_names(wt):
-    """The crate's `[[bin]]` names in `wt`'s Cargo.toml."""
-    text = (Path(wt) / "rust/Cargo.toml").read_text()
+    """The `[[bin]]` names of `wt`'s bridge crate; a worktree from before the crate split has one crate."""
+    split = Path(wt) / "rust/game/Cargo.toml"
+    text = (split if split.is_file() else Path(wt) / "rust/Cargo.toml").read_text()
     return re.findall(r'\[\[bin\]\]\s*\nname\s*=\s*"([^"]+)"', text)
 
 
-def test_executable(messages):
-    """The library test executable in cargo's JSON build messages."""
-    found = None
+def built_test_executables(messages):
+    """The library test executables in cargo's JSON build messages, by the name they are kept under."""
+    found = {}
     for line in messages.splitlines():
         try:
             message = json.loads(line)
@@ -377,7 +379,9 @@ def test_executable(messages):
                 and message.get("profile", {}).get("test")
                 # The library's kinds (["cdylib", "rlib"] here), not a [[bin]], [[test]] or bench.
                 and {"lib", "rlib", "cdylib"} & set(message.get("target", {}).get("kind", []))):
-            found = message["executable"]
+            name = TEST_EXECUTABLES.get(message["target"].get("name"))
+            if name:
+                found[name] = message["executable"]
     return found
 
 
@@ -428,10 +432,10 @@ def command_build(args, machine):
         with messages.open("w") as stdout, log.open("a") as stderr:
             if subprocess.run(command, cwd=wt / "rust", stdout=stdout, stderr=stderr).returncode:
                 raise Failure(f"test build failed; see {log}")
-        executable = test_executable(messages.read_text())
-        if not executable:
+        executables = built_test_executables(messages.read_text())
+        if "lib-test" not in executables:
             raise Failure(f"no library test executable in {messages}")
-        files["lib-test"] = Path(executable)
+        files.update({name: Path(path) for name, path in executables.items()})
     out.mkdir(parents=True, exist_ok=True)
     record = {"v": 1, "tag": args.tag, "worktree": str(wt), "commit": git(wt, "rev-parse", "HEAD").strip(),
               "dirty": rust_changes(wt), "profile": profile, "built": now(),
@@ -611,7 +615,7 @@ def command_packs(args, machine):
 
 
 # The frozen test pack (`TOOLS-57`): its id and folder under godot/, the live Kuopio assets it
-# holds, and the files beside it. The library's embedded list (`street_scene/test_pack.rs`) names
+# holds, and the files beside it. The library's embedded list (`assets/test_pack.rs`) names
 # the same assets; a library test checks the folder against it and against the digests.
 FROZEN_PACK = "kuopio-test"
 FROZEN_FOLDER = "tests/mods/" + FROZEN_PACK
@@ -1065,6 +1069,7 @@ def run_product(rnd, tag, product, out, machine):
 
 def run_test_side(rnd, tag, name, var, out, machine, heavy):
     binary, record = build_file(rnd, tag, "lib-test")
+    binary = executable_of(binary, name)
     wt = Path(record.get("needs_worktree") or record["worktree"])
     if not (wt / "rust").is_dir():
         raise Failure(f"{tag}'s test executable needs its worktree {wt}, which is gone")
@@ -1713,7 +1718,7 @@ class Step:
                                         "--profile", spec.get("profile", "release")), self.rnd, None, False)]
         if kind == "clippy":
             wt = self.path(self.need("wt"))
-            return [("clippy", slot(self.machine, ["clippy", "--all-targets"]), wt / "rust", None, False)]
+            return [("clippy", slot(self.machine, ["clippy", "--workspace", "--all-targets"]), wt / "rust", None, False)]
         if kind == "gate":
             wt = self.path(self.need("wt"))
             steps = []
@@ -2157,8 +2162,9 @@ def command_clean(args, machine):
     for record_path in build_records(roots):
         record = json.loads(record_path.read_text())
         needs = record.get("needs_worktree")
-        if needs and Path(needs).resolve() == wt and (record_path.parent / "lib-test").is_file():
-            blockers.append(record_path.parent / "lib-test")
+        if needs and Path(needs).resolve() == wt:
+            kept = [record_path.parent / name for name in TEST_EXECUTABLES.values()]
+            blockers += [path for path in kept if path.is_file()]
     if blockers:
         return GUARD, {"blockers": [str(b) for b in blockers]}, [
             f"refused: {len(blockers)} kept test executable(s) read fixtures through {wt}:"] + [
@@ -2225,7 +2231,8 @@ build --wt WT --tag T [--what bins,so,test] [--profile release|quick|debug] [--r
   scenes, SIM-02, stills and editor jobs: minutes instead of a quarter of an hour, never timed:
   ./run.sh --timing and the benchmarks refuse it) or in debug (also --debug), through the build
   slot (shared .timing.lock), and copies into <round>/bin/T/: bins (every [[bin]]: metrum-game,
-  metrum-asset), so (libmetrum_rise.so), test (the library test executable, as lib-test).
+  metrum-asset), so (libmetrum_rise.so), test (the library test executables: the
+  bridge's as lib-test, the economy's as economy-test, the simulation's as sim-test).
   build.json records the commit, the profile, the changed rust/ paths, each file's SHA-256 and `needs_worktree` (a test executable reads its fixtures
   through its worktree; `clean` keeps it). A tag built again at the same commit and
   profile keeps its files.
@@ -2262,7 +2269,7 @@ packs freeze --from PACK_COPY --tag T [--add ID[,ID]] [--to GODOT_DIR] [--round 
   --add ID[,ID] leaves the folder and puts only the named assets of the copy into it, by the
   same rules: the version raised, the ids and an [[added]] table in freeze.toml, their bounds
   and the digests written; an id already frozen, or missing from the copy, is refused. Name
-  the ids in FROZEN_ASSETS here and in the library's list (street_scene/test_pack.rs) too.
+  the ids in FROZEN_ASSETS here and in the library's list (assets/test_pack.rs) too.
 Example:
   tools/game.py packs copy kuopio --round $R
   tools/game.py packs freeze --from $R/mods/kuopio --tag br --round $R""",

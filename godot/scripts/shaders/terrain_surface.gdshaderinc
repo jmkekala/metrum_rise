@@ -479,7 +479,7 @@ const float DEEP_BED_M = 2.0;
 #include "res://scripts/shaders/beach_edge.gdshaderinc"
 #include "res://scripts/shaders/beach_sand.gdshaderinc"
 
-// One colour per biome class id, in id order (rust/src/simulation/biome.rs).
+// One colour per biome class id, in id order (rust/sim/src/simulation/biome.rs).
 const vec3 BIOME_DEBUG_COLORS[15] = vec3[15](
 	vec3(0.18, 0.48, 0.18), // mesic forest
 	vec3(0.48, 0.80, 0.22), // herb-rich forest

@@ -854,8 +854,11 @@ func _walk_in(person: Person, step: float) -> bool:
 	return person.off_s >= WALKS_OFF_S + FADES_S
 
 
+# `at` follows the ground of their way; near a door they are drawn on its steps. One surface read.
 func _draw(person: Person) -> void:
-	person.figure.transform = Transform3D(Basis(Vector3.UP, person.facing).scaled(Vector3.ONE * person.size), person.at)
+	var steps := DriveGround.walked(simulation_node, Vector2(person.at.x, person.at.z), person.at.y).y
+	person.figure.transform = Transform3D(Basis(Vector3.UP, person.facing).scaled(Vector3.ONE * person.size),
+		person.at + Vector3.UP * steps)
 	var ache := clampf(-1.0 - person.stance, 0.0, 1.0)
 	person.figure.pose(get_process_delta_time(), person.phase, 1.0 + maxf(person.stance, -1.0), 0.0, person.wave,
 		0.0, 0, ACHE_BOW * ache, ache)

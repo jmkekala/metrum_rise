@@ -106,7 +106,7 @@ installed_files() {
   (cd "$data" 2>/dev/null && find "$@" -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum)
 }
 
-# The digest the game records for an entry (rust/src/assets/bundled.rs): a world's SHA-256, or
+# The digest the game records for an entry (rust/sim/src/assets/bundled.rs): a world's SHA-256, or
 # for a pack folder the SHA-256 of its own sorted `sha256sum` lines over every file not
 # `.`-prefixed (at any level) and not `*.import`, paths relative with `/`.
 digest() {

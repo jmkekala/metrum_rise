@@ -1,0 +1,43 @@
+[package]
+name = "metrum_rise"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+# No doc comment holds a runnable example, so the doc test pass would only cost a build.
+doctest = false
+
+[dependencies]
+metrum_rise_sim.workspace = true
+metrum_rise_economy.workspace = true
+chrono.workspace = true
+foldhash.workspace = true
+glam.workspace = true
+godot.workspace = true
+imbl.workspace = true
+rayon.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+metrum_rise_sim = { workspace = true, features = ["test-support"] }
+metrum_rise_economy = { workspace = true, features = ["test-support"] }
+criterion.workspace = true
+rand.workspace = true
+
+# The asset command-line tool (`TOOLS-52`, docs/asset_editor.md "Asset command-line tool").
+[[bin]]
+name = "metrum-asset"
+path = "src/bin/metrum_asset.rs"
+test = false
+
+# The game command-line tool for agents (`TOOLS-54`, docs/agent_tools.md).
+[[bin]]
+name = "metrum-game"
+path = "src/bin/metrum_game.rs"
+test = false

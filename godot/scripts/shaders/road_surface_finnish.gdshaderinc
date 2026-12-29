@@ -165,7 +165,7 @@ float fr_band(float d, float radius_m, float footprint_m) {
 }
 
 // condition is the stretch's one state, 0 worn out to 1 newly surfaced (road_condition in
-// rust/src/simulation/network/render/road/mod.rs). It alone decides how bad the road is; hashes only
+// rust/sim/src/simulation/network/render/road/mod.rs). It alone decides how bad the road is; hashes only
 // place the damage. half_width is half the carriageway, centred on road_m.y = 0, parking lanes and a
 // median included. lane_l is the lateral position across the traffic lanes from their left edge,
 // parking lanes and a median left out, so wheel tracks and paving joints follow the lanes. traffic

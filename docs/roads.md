@@ -174,7 +174,7 @@ boundary, or final node polygon carrier.
 
 ### RoadbedSystem
 
-`RoadbedSystem` (`rust/src/simulation/network/roadbed.rs`, replacing the legacy
+`RoadbedSystem` (`rust/sim/src/simulation/network/roadbed.rs`, replacing the legacy
 `RoadSurfaceSystem`) owns:
 
 - cross-section profiles and junction layouts derived from the graph
@@ -2361,7 +2361,7 @@ keeps the rest of its families. The crossings, D4 and D5 are now pre-D work.
    - `rust/src/simulation/network/surface/`
    - `rust/benches/surface_benchmark.rs` and its `Cargo.toml` entry
    - legacy-only tests elsewhere, such as `render/test_road_mesh.rs`
-3. Add `rust/src/simulation/network/roadbed.rs` as the API router, with modules under `roadbed/`.
+3. Add `rust/sim/src/simulation/network/roadbed.rs` as the API router, with modules under `roadbed/`.
    It provides:
    - `RoadbedSystem`, owned by `TransitNetwork` in place of `road_surface`: dirty marking,
      `compile_dirty`, the source / compiled generation gate, the chunk index and piece storage
@@ -5343,7 +5343,7 @@ marks one 100 m arm of a T junction dirty and runs `compile_dirty` (closure, sha
 index and chunk update).
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot
 ```
 
@@ -5486,7 +5486,7 @@ Layout timings, measured fresh on 2026-10-23 with `roadbed_layout_benchmark`:
 - **Fixtures:** straight two-lane arms with sidewalks and crosswalks, 6 m knots and 50 m of reach
 
 ```bash
-cargo bench --bench roadbed_layout_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_layout_benchmark --no-run
 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot
 ```
 
@@ -5584,7 +5584,7 @@ with sidewalks and crosswalks, 12 m knots, on a 2.5% slope. `publish/t_closure` 
 dirty and compiles its closure: the node piece and its three spans.
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot
 ```
 
@@ -5835,7 +5835,7 @@ at the gate it had the legacy degree-two crossing.
   background roads add 200,000 terminals.
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot roadbed_junction
 cargo test --release --lib --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $TEST_BINARY --ignored --nocapture \
@@ -6051,7 +6051,7 @@ profile for heights and span stations); the T gains from its straight side's sin
 The profile solve is not in these cases.
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot roadbed_junction
 ```
 
@@ -6151,7 +6151,7 @@ A B B A order gave the same picture (six-way 80.40 / 80.01 against 83.11 / 82.18
 adds about 12 µs to a T: its run search, the ribbon outline check and the ribbon CDT.
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot roadbed_junction
 ```
 
@@ -6317,7 +6317,7 @@ sessions: 91.9–96.0 µs on unchanged code), reads 2.5–5% higher. The validat
 and the sector walks of the lane rebuild are not in these cases.
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot roadbed_junction
 ```
 
@@ -6441,7 +6441,7 @@ the gain is not attributed yet (the grid build and mesh assembly paths changed m
 candidate also carries gate G, which does not touch `roadbed/`.
 
 ```bash
-cargo bench --bench roadbed_benchmark --no-run
+cargo bench -p metrum_rise_checks --bench roadbed_benchmark --no-run
 RAYON_NUM_THREADS=4 METRUM_DEBUG=0 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench --noplot roadbed_junction
 ```
 
@@ -13567,7 +13567,7 @@ profile, one thread pinned by `taskset -c 0,2,4,6,8,10,12,14`, under the run and
 locks, nothing else timed:
 
 ```bash
-cd rust && cargo bench --bench road_tool_guide_benchmark --no-run
+cd rust && cargo bench -p metrum_rise_checks --bench road_tool_guide_benchmark --no-run
 taskset -c 0,2,4,6,8,10,12,14 "$BENCH_BINARY" --bench
 ```
 
@@ -13602,7 +13602,7 @@ unrepresentative: the roadbed's region gathers take the owner map instead of the
 while a city has fewer pieces than a query covers cells, which no real city does.
 
 ```bash
-cd rust && cargo bench --bench road_tool_session_benchmark --no-run
+cd rust && cargo bench -p metrum_rise_checks --bench road_tool_session_benchmark --no-run
 METRUM_ROAD_TOOL_LOCALITY=0,1000,10000,30000 METRUM_ROAD_TOOL_ROUNDS=20 \
   taskset -c 0,2,4,6,8,10,12,14 "$BENCH_BINARY" --bench      # three runs
 taskset -c 0,2,4,6,8,10,12,14 "$BENCH_BINARY" --bench        # Criterion, 30k
@@ -20638,10 +20638,10 @@ nearly flat.
 ## Street lights (`ROAD-59`)
 
 Every standard road and footpath gets street lights, placed in Rust with the road mesh
-(`rust/src/simulation/network/render/road/street_lights.rs`) and drawn by
+(`rust/sim/src/simulation/network/render/road/street_lights.rs`) and drawn by
 `godot/scripts/renderers/street_lights.gd`; its camera passes (the lamp grid, the far light map,
 the light pool) and each chunk's instance buffers are built in Rust by `StreetLightBook`
-(`rust/src/nodes/sim/render/street_lights.rs`, `RENDER-32-H`), and the script uploads two
+(`rust/game/src/nodes/sim/render/street_lights.rs`, `RENDER-32-H`), and the script uploads two
 textures and places the pool's lights. The chunks' batches (per 64 m cell and kind three levels of
 detail, per chunk one glow batch) are no nodes since `RENDER-52` round CB3 (2026-11-14): the book
 draws them on the stream backend's pooled `RenderingServer` slots (`street_lights/draw.rs`) with
