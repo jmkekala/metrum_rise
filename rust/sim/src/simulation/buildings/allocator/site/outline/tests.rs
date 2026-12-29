@@ -298,6 +298,26 @@ fn check(site: &EdgeSite<'_>, standing: Standing<'_>, lanes: &[[Vector2; 4]]) ->
     checked
 }
 
+// Whether an inward corner stays sharp for paving alone although none reaches over the ground the
+// least arc would fill, by points of it. A wall may stand flush with a leg and bound it.
+fn only_touched(corner: &Corner, site: &EdgeSite<'_>, standing: Standing<'_>) -> bool {
+    if corner.outward || corner.tangent != Err(Sharp::Standing) {
+        return false;
+    }
+    let least = corner.least_tangent();
+    if site.walls.iter().any(|wall| corner.distance_in_wedge(wall, least, Flush::Stands) < least) {
+        return false;
+    }
+    let paving = site.surfaces.iter().map(|s| &s.vertices_world[..]);
+    let all: Vec<&[Vector2]> = paving.chain(site.other_paving.iter().copied()).collect();
+    let reach = least * 1.1;
+    let points = (1..12).flat_map(|i| (1..12 - i).map(move |j| (f64::from(i), f64::from(j))));
+    let mut wedge = points.map(|(i, j)| corner.at + (corner.after * i - corner.before * j) * (reach / 12.0));
+    wedge.all(|p| {
+        standing.lot.is_none_or(|lot| holds(&lot, p)) && !all.iter().any(|polygon| holds(polygon, p))
+    })
+}
+
 // Whether `polygon` has a side along one of the triangle's two legs.
 fn touches(polygon: &[Vector2], changed: &Changed) -> bool {
     let [corner, a, b] = changed.triangle;
@@ -477,6 +497,29 @@ fn an_inward_corner_is_filled_up_to_what_stands_beyond() {
 }
 
 #[test]
+fn paving_that_only_touches_a_fill_does_not_bound_it() {
+    // A drive against a court with a pad on in the drive's line: the pad's corner lies on the
+    // fill's, and its sides run on from both legs.
+    let court = || vec![rect(0.0, 0.0, 6.0, 4.0), rect(-3.0, 4.0, 0.0, 12.0), rect(-3.0, 0.0, 0.0, 4.0)];
+    // Paving that reaches 0.4 m along a leg, 1 cm into the wedge or flush with it.
+    let sill = |into: f32| rect(0.4, 3.0, 3.0, 4.0 + into);
+    for turn in 0..TURNS {
+        let at = |p: &Vector2| PackSite::at(turn, *p);
+        let radius = |paving: Vec<Vec<Vector2>>| {
+            let case = Case::new(paving.iter().map(|p| p.iter().map(at).collect()).collect());
+            case.radii(&[at(&v(0.0, 4.0))])
+        };
+        assert_eq!(radius(court()), [Some(1.0)], "heading {turn}");
+        for (into, expected) in [(0.0, 1.0), (0.01, 0.4)] {
+            let mut paving = court();
+            paving.push(sill(into));
+            let [Some(found)] = radius(paving)[..] else { panic!("sharp at heading {turn}") };
+            assert!((found - expected).abs() < 2.0e-3, "{into} m at heading {turn}: {found}");
+        }
+    }
+}
+
+#[test]
 fn a_drive_against_a_car_park_gets_two_fill_rings() {
     let rings = drive_and_car_park().rings();
     assert_eq!(rings.iter().map(|r| r.surface).collect::<Vec<_>>(), [0, 1, 0, 0]);
@@ -627,6 +670,8 @@ struct Census {
     things: usize,
     lanes: usize,
     corners: BTreeMap<String, usize>,
+    // the inward corners sharp for what does not reach into them
+    touched: usize,
     kink: f64,
     stretches: usize,
     sides: usize,
@@ -659,6 +704,7 @@ impl Census {
                         checked.lost,
                         checked.gained
                     ));
+                    self.touched += corners.iter().filter(|c| only_touched(c, edges, standing)).count();
                     for corner in corners.iter().filter(|c| c.turn > 0.02) {
                         let way = if corner.outward { "outward" } else { "inward" };
                         let made = if corner.vertex.is_some() { "" } else { " of two surfaces" };
@@ -707,6 +753,7 @@ impl Census {
         for (what, count) in &self.corners {
             println!("  {count:6} {what}");
         }
+        println!("  {:6} sharp by paving that only touches", self.touched);
         self.ground.iter().for_each(|line| println!("  {line}"));
         self.wrong.iter().take(400).for_each(|line| println!("  WRONG {line}"));
     }
@@ -728,6 +775,7 @@ fn no_ground_is_lost_on_the_bundled_packs() {
     authored.print("bundled");
     assert!(authored.sites >= 8 && authored.things > 0 && authored.lanes > 0, "nothing was read");
     assert!(authored.wrong.is_empty(), "{:?}", authored.wrong);
+    assert_eq!(authored.touched, 0);
 }
 
 #[test]
@@ -738,6 +786,7 @@ fn no_ground_is_lost_on_given_packs() {
     authored.print("authored");
     generated.print("generated");
     assert!(authored.wrong.is_empty() && generated.wrong.is_empty());
+    assert_eq!(authored.touched + generated.touched, 0);
 }
 
 // The kerb rows of every pack site at every turn, on level and on tilted ground, as one hash a

@@ -53,8 +53,8 @@ const TIE_SLACK_M: f64 = 1.0e-3;
 // The turns that are rounded, degrees.
 const LEAST_TURN_DEG: f64 = 20.0;
 const MOST_TURN_DEG: f64 = 150.0;
-// What touches a corner's wedge from outside, within this, counts as standing in it: things are
-// authored flush with a side, which at a turned lot lies to either side of it by rounding.
+// Things are authored flush with a side, which at a turned lot lies to either side of it by
+// rounding: what touches a corner's wedge within this has its [`Flush`] rule.
 const WEDGE_SLACK_M: f64 = 5.0e-3;
 // Two arcs whose tangent points on one side lie nearer than this meet: a run each took half of.
 const MEET_M: f64 = 1.0e-3;
@@ -576,33 +576,33 @@ fn allowed_tangent(
     let aim = if corner.outward { OUTWARD_RADIUS_M } else { INWARD_RADIUS_M };
     let [a, b] = corner.runs.map(|run| runs[run].to - runs[run].from);
     let by_run = (aim * half_tan).min(a.min(b) * 0.5);
-    let least = (LEAST_RADIUS_M - TIE_SLACK_M) * half_tan;
+    let least = corner.least_tangent();
     if by_run < least {
         return Err(Sharp::ShortRun);
     }
     let mut tangent = by_run;
-    let mut keep_off = |polygon: &[Vector2]| {
-        tangent = corner.distance_in_wedge(polygon, tangent);
+    let mut keep_off = |polygon: &[Vector2], flush: Flush| {
+        tangent = corner.distance_in_wedge(polygon, tangent, flush);
     };
     for wall in site.walls {
-        keep_off(wall);
+        keep_off(wall, Flush::Stands);
     }
     if corner.outward {
         for quad in standing.on_paving.iter().chain(site.driveways) {
-            keep_off(quad);
+            keep_off(quad, Flush::Stands);
         }
         if let Some(strip) = site.entrance_walk.and_then(walk_strip) {
-            keep_off(&strip);
+            keep_off(&strip, Flush::Stands);
         }
     } else {
         let own = corner.runs.map(|run| runs[run].surface);
         for (surface, other) in site.surfaces.iter().enumerate() {
             if !own.contains(&surface) {
-                keep_off(&other.vertices_world);
+                keep_off(&other.vertices_world, Flush::Touches);
             }
         }
         for paving in site.other_paving {
-            keep_off(paving);
+            keep_off(paving, Flush::Touches);
         }
         if let Some(lot) = standing.lot {
             let line = (0..4)
@@ -611,6 +611,15 @@ fn allowed_tangent(
         }
     }
     if tangent < least { Err(Sharp::Standing) } else { Ok(tangent) }
+}
+
+// What a polygon that lies along a corner's wedge, or touches its tip, does to the arc there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Flush {
+    // It counts as standing in the wedge: a wall, or a thing that needs the paving under it.
+    Stands,
+    // It bounds nothing until it reaches into the wedge: a fill's legs lie on paving anyway.
+    Touches,
 }
 
 // The strip the entrance walk keeps clear, 0.6 m wide; none for one without a length.
@@ -633,6 +642,11 @@ impl Corner {
         self.cut() / (self.turn * 0.5).tan()
     }
 
+    // The tangent of the smallest arc drawn.
+    fn least_tangent(&self) -> f64 {
+        (LEAST_RADIUS_M - TIE_SLACK_M) * (self.turn * 0.5).tan()
+    }
+
     // Where the outline leaves its first run and joins the second.
     fn tangent_points(&self) -> [Vector2; 2] {
         [-self.before, self.after].map(|away| to_f32(self.at + away * self.cut()))
@@ -651,19 +665,25 @@ impl Corner {
     // on the paving of an outward corner, on the bare ground of an inward one; `most` when that
     // is nearer. The way from that part straight to the corner stays in the wedge, so its nearest
     // point is on a side, or is the corner itself. O(its sides).
-    fn distance_in_wedge(&self, polygon: &[Vector2], most: f64) -> f64 {
+    fn distance_in_wedge(&self, polygon: &[Vector2], most: f64, flush: Flush) -> f64 {
         let side = if self.outward { 1.0 } else { -1.0 };
+        let slack = match flush {
+            Flush::Stands => WEDGE_SLACK_M,
+            Flush::Touches => -WEDGE_SLACK_M,
+        };
         let mut least = most;
         for i in 0..polygon.len() {
             let ends = [polygon[i], polygon[(i + 1) % polygon.len()]].map(to_f64);
             if segment_distance(self.at, ends) < least {
                 let within = [self.before, self.after].into_iter().try_fold(ends, |part, along| {
-                    clip(part, |p| side * along.perp_dot(p - self.at) + WEDGE_SLACK_M)
+                    clip(part, |p| side * along.perp_dot(p - self.at) + slack)
                 });
                 least = within.map_or(least, |part| least.min(segment_distance(self.at, part)));
             }
         }
-        if holds(polygon, self.at) { 0.0 } else { least }
+        // Paving over the wedge's tip would leave no bare run there: what holds the corner itself
+        // only touches it, to one side of it or the other by rounding.
+        if flush == Flush::Stands && holds(polygon, self.at) { 0.0 } else { least }
     }
 }
 

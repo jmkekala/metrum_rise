@@ -1224,7 +1224,9 @@ vertices = [...]
   - The arc's tangent points take at most half of either run, so a walk 1.2 m wide ends in a half
     circle. An outward arc keeps every parking place, loading bay, Driveway, low part, wall and the
     entrance walk's 0.6 m on the paving; an inward one stays short of walls, other paving and the lot
-    line. A corner left with less than 0.15 m stays sharp.
+    line. Paving that only touches a fill's corner or lies flush along one of its legs, as a pad in
+    a drive's line does, bounds nothing: it must reach 5 mm into the fill's ground. A corner left
+    with less than 0.15 m stays sharp.
   - The arcs are true ones: a ring's side is straight or an arc of a signed radius, tangent to its
     neighbours. The graded ground takes them as chords of at most 90° (one cut at a right
     angle) until its shader draws arcs.
