@@ -57,6 +57,15 @@ func previous() -> int:
 		current = _played.pop_back()
 	return current
 
+## Moves to the song `index`, which the player chose. Shuffled, this round does not play it again.
+func go_to(index: int) -> int:
+	if shuffled and index != current:
+		if current >= 0:
+			_played.append(current)
+		_left.erase(index)
+	current = index
+	return current
+
 # Every song but the one playing, in random order.
 func _deal() -> void:
 	for index in _count:

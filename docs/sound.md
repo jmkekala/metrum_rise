@@ -409,9 +409,14 @@ playable song. Below it opens a card with the cover, title, artist and licence
 (the player's own files have none):
 
 - a new song shows the card without buttons for 5 seconds;
-- the pointer on the icon opens it with the progress line, Previous, Play/Pause, Next and Shuffle,
-  until shortly after it leaves;
+- the pointer on the icon opens it with the progress line, Playlist, Previous, Play/Pause, Next
+  and Shuffle, until shortly after it leaves;
 - a click on the icon keeps it open until the next click;
+- a click or drag on the progress line goes to that place in the song when the button is let go,
+  also while paused, and the wheel over it goes 10 seconds forward or back;
+- the Playlist button shows every song in the list's order with the one playing marked, and a click
+  on a song plays it, also when the music was paused (`song_list.gd` draws the
+  rows in view only, so its cost does not grow with the collection);
 - a click on the licence opens the credits, with a button that copies them for video descriptions.
 
 The card hides with the HUD. There are no keyboard shortcuts.

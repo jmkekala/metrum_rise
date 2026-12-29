@@ -9,6 +9,7 @@ extends SceneTree
 const GameSettings := preload("res://scripts/core/game_settings.gd")
 const ModPackConfig := preload("res://scripts/core/mod_pack_config.gd")
 const MusicPanel := preload("res://scripts/ui/music_panel.gd")
+const SongList := preload("res://scripts/ui/song_list.gd")
 const SoundOptions := preload("res://scripts/ui/sound_options.gd")
 const Playlist := preload("res://scripts/audio/playlist.gd")
 
@@ -27,6 +28,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	await process_frame
+	await _test_list_scroll()
 	_write_pack("songs", ["Broken", "Long", "Short"], {"Broken": 0.0, "Long": 20.0, "Short": 1.0})
 	_write_pack("unused", ["Unused"], {"Unused": 1.0})
 	ModPackConfig.save_enabled_pack_ids(["songs"])
@@ -60,11 +62,12 @@ func _run() -> void:
 	_expect(music.position_s() > held, "resuming goes on from there")
 
 	panel._open()
-	for title in ["Previous", "Pause", "Next", "Shuffle"]:
+	for title in ["Playlist", "Previous", "Pause", "Next", "Shuffle"]:
 		_expect(_button(host, title) != null, "the open card has %s" % title)
 	panel._on_pressed()
 	await create_timer(0.6).timeout
 	_expect(_card(host) != null, "a click on the icon keeps the card open")
+	await _test_line(music, host)
 	panel._on_pressed()
 	await process_frame
 	_expect(_card(host) == null, "the next click closes it")
@@ -85,6 +88,9 @@ func _run() -> void:
 	await create_timer(1.8).timeout
 	_expect(music.song().title == "Short" and is_equal_approx(music.position_s(), music.length_s()),
 		"silence after a song: %f of %f" % [music.position_s(), music.length_s()])
+	music.seek(0.2)
+	await create_timer(0.3).timeout
+	_expect(music.song().title == "Short" and music.position_s() < 0.9, "going back out of that silence: %f" % music.position_s())
 	await music.song_changed
 	_expect(music.song().title == "Long", "the list goes round by itself: %s" % music.song().title)
 
@@ -93,6 +99,7 @@ func _run() -> void:
 	music.toggle_shuffled()
 	_expect(music.is_shuffled() and GameSettings.get_music_shuffled(), "shuffle is remembered")
 	music.toggle_shuffled()
+	await _test_list(music, host, panel)
 	await _test_own_music(music, host, panel)
 	host.free()
 	music._exit_tree()
@@ -100,6 +107,70 @@ func _run() -> void:
 	await create_timer(0.3).timeout
 	print("music_player_test: %s" % ("ok" if _failures == 0 else "%d failures" % _failures))
 	quit(1 if _failures > 0 else 0)
+
+# The 20 s song's progress line: a click, a drag that leaves the card, the wheel, all while paused too.
+func _test_line(music: Node, host: Control) -> void:
+	var line: Control = _button(host, "Line")
+	var area := line.get_global_rect()
+	_mouse(MOUSE_BUTTON_LEFT, true, area.position + area.size * Vector2(0.5, 0.5))
+	_mouse(MOUSE_BUTTON_LEFT, false, area.position + area.size * Vector2(0.5, 0.5))
+	await create_timer(0.2).timeout
+	_expect(absf(music.position_s() - 10.2) < 0.4, "a click half way goes there: %f" % music.position_s())
+	music.toggle_paused()
+	await process_frame
+	line = _button(host, "Line")
+	_mouse(MOUSE_BUTTON_LEFT, true, area.position + area.size * Vector2(0.5, 0.5))
+	var drag := InputEventMouseMotion.new()
+	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+	drag.position = area.position + Vector2(area.size.x * 0.25, 300.0)
+	drag.global_position = drag.position
+	root.push_input(drag)
+	await process_frame
+	_expect(absf(music.position_s() - 10.2) < 0.5, "a drag leaves the song alone until the button is up")
+	_mouse(MOUSE_BUTTON_LEFT, false, drag.position)
+	await create_timer(0.2).timeout
+	_expect(absf(music.position_s() - 5.0) < 0.1, "then it goes there and stays paused: %f" % music.position_s())
+	_mouse(MOUSE_BUTTON_WHEEL_UP, true, area.get_center())
+	await create_timer(0.1).timeout
+	_expect(absf(music.position_s() - 15.0) < 0.1, "the wheel goes 10 s forward: %f" % music.position_s())
+	_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, area.get_center())
+	_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, area.get_center())
+	await create_timer(0.1).timeout
+	_expect(music.position_s() < 0.1, "and back, not past the start: %f" % music.position_s())
+	_expect(music.song().title == "Long" and music.is_paused(), "still the same song, paused")
+	music.toggle_paused()
+	await process_frame
+
+# The Playlist button shows every song; a click on one plays it, also when paused.
+func _test_list(music: Node, host: Control, panel: Button) -> void:
+	panel._on_pressed()
+	_expect(_button(host, "Songs") == null, "the card opens without the playlist")
+	_button(host, "Playlist").pressed.emit()
+	await process_frame
+	await process_frame
+	var songs: Control = _button(host, "Songs")
+	_expect(songs != null and songs.count == 3 and songs._title_of.call(2) == "Short", "the playlist names every song")
+	_expect(songs.current == music.song_index(), "with the one playing marked")
+	music.toggle_paused()
+	await process_frame
+	await process_frame
+	songs = _button(host, "Songs")
+	var at: Vector2 = songs.row_rect(2).get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, at)
+	_mouse(MOUSE_BUTTON_LEFT, false, at)
+	await music.song_changed
+	_expect(music.song().title == "Short" and not music.is_paused(), "a click plays that song: %s" % music.song().title)
+	_expect(_button(host, "Songs").current == 2, "and the list, still open, marks it")
+	panel._on_pressed()
+	_expect(_card(host) == null, "closed")
+
+func _mouse(button: MouseButton, pressed: bool, at: Vector2) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	event.position = at
+	event.global_position = at
+	root.push_input(event)
 
 # Options lists a folder and a playlist, Apply saves them and the player starts over with them,
 # the player's own before the packs'.
@@ -148,7 +219,21 @@ func _test_order() -> void:
 	var list := Playlist.new(3)
 	_expect([list.next(), list.next(), list.next(), list.next()] == [0, 1, 2, 0], "in order, round and round")
 	_expect(list.previous() == 2, "back over the start")
+	_expect(list.go_to(1) == 1 and list.next() == 2, "on from a chosen song")
 	_expect(Playlist.new(0).next() == -1, "an empty list has no song")
+
+# The list opens on the song playing, and holds its place while that song stays in view.
+func _test_list_scroll() -> void:
+	for case: Array in [[0, -1, 0], [50, -1, 47], [50, 45, 45], [50, 50, 50], [50, 51, 47], [50, 42, 47], [99, -1, 92]]:
+		var list := SongList.new()
+		list.size = Vector2(200, 176)
+		root.add_child(list)
+		var row := list._row_height()
+		list.setup(100, case[0], func(index: int) -> String: return str(index), int(case[1] * row) if case[1] >= 0 else -1)
+		await process_frame
+		await process_frame
+		_expect(is_equal_approx(list.scroll_vertical / row, case[2]), "song %d from row %d: row %f" % [case[0], case[1], list.scroll_vertical / row])
+		list.free()
 
 func _test_shuffle() -> void:
 	for seed_value in 20:
@@ -163,6 +248,12 @@ func _test_shuffle() -> void:
 		_expect(list.next() != played[4], "no song twice in a row over a new round")
 		_expect(list.previous() == played[4] and list.previous() == played[3], "back through what was played")
 		_expect(list.next() == played[4], "and forward again the same way")
+	var chosen := Playlist.new(4, 2)
+	chosen.set_shuffled(true)
+	var first := chosen.next()
+	var pick := (first + 1) % 4
+	_expect(chosen.go_to(pick) == pick and not chosen.next() in [first, pick] and not chosen.next() in [first, pick],
+		"a chosen song counts as played this round")
 	var single := Playlist.new(1, 1)
 	single.set_shuffled(true)
 	_expect([single.next(), single.next()] == [0, 0], "one song repeats")

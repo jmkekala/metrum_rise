@@ -24,6 +24,8 @@ const BUS := &"Music"
 const GAP_S := 3.0
 ## Previous starts a song over once it has played this long.
 const RESTART_AFTER_S := 3.0
+# The nearest to its end that a song can be moved.
+const END_S := 0.1
 
 ## Where the music packs are.
 var mods_dir := "user://mods/"
@@ -149,6 +151,16 @@ func toggle_shuffled() -> void:
 	GameSettings.save_music_shuffled(_playlist.shuffled)
 	state_changed.emit()
 
+## Goes to `seconds` of the song, also from the silence after it. Paused, it stays paused.
+func seek(seconds: float) -> void:
+	if not available():
+		return
+	_gap.stop()
+	# Not AudioStreamPlayer.seek, which ignores a paused player. An MP3 asked for its very end
+	# would start over.
+	_player.play(clampf(seconds, 0.0, maxf(length_s() - END_S, 0.0)))
+	_player.stream_paused = _paused
+
 func next() -> void:
 	if available():
 		_play(_playlist.next())
@@ -157,6 +169,25 @@ func next() -> void:
 func previous() -> void:
 	if available():
 		_play(_playlist.current if position_s() > RESTART_AFTER_S else _playlist.previous())
+
+## Plays the song `index` of the list from its start, also when the music was paused.
+func play_song(index: int) -> void:
+	if _paused:
+		toggle_paused()
+	_play(_playlist.go_to(index))
+
+## The list's songs in its order, as `song` gives them. Not to be changed.
+func songs() -> Array[Dictionary]:
+	return _songs
+
+## The name of the list's song `entry`. The player's own go by their file names: their tags are
+## read only when they play.
+static func title_of(entry: Dictionary) -> String:
+	return entry.title if entry.has("title") else entry.file.get_file().get_basename()
+
+## The place in the list of the song taken up.
+func song_index() -> int:
+	return _playlist.current if _playlist != null else -1
 
 ## The credit of every pack song in the list, with its licence and source, for the credits window
 ## and for a video's description. The player's own files carry none.

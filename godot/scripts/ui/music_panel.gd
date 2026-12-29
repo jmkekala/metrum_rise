@@ -13,6 +13,7 @@ const Look := preload("res://scripts/ui/build_menu/build_look.gd")
 const HudIcons := preload("res://scripts/ui/hud_icons.gd")
 const Tooltip := preload("res://scripts/ui/hud_tooltip.gd")
 const UIStyle := preload("res://scripts/ui/ui_style.gd")
+const SongList := preload("res://scripts/ui/song_list.gd")
 const NOTE := preload("res://assets/ui/icons/music.svg")
 
 const NEW_SONG_S := 5.0
@@ -22,6 +23,10 @@ const COVER_SIDE := 62.0
 const BUTTON_SIDE := 34.0
 const CARD_GAP := 6.0
 const SCREEN_MARGIN := 12.0
+# The height of the progress line that takes the pointer, and one turn of the wheel on it.
+const LINE_REACH := 16.0
+const KNOB_RADIUS := 5.0
+const WHEEL_S := 10.0
 
 enum Mode { CLOSED, NEW_SONG, OPEN }
 
@@ -34,7 +39,12 @@ var _closes_in := 0.0
 var _card: PanelContainer
 var _elapsed: Label
 var _line: ProgressBar
+# The place in the song under a drag of the line, in seconds; negative without one.
+var _dragged_to := -1.0
 var _play_button: Button
+# Whether the card shows the playlist; every opening starts without it.
+var _listed := false
+var _list: SongList
 var _credits: AcceptDialog
 
 ## `host` covers the screen and carries the card; `side` is the icon's size.
@@ -102,6 +112,7 @@ func _on_pressed() -> void:
 func _close() -> void:
 	_mode = Mode.CLOSED
 	_pinned = false
+	_listed = false
 	_free_card()
 
 func _free_card() -> void:
@@ -109,14 +120,17 @@ func _free_card() -> void:
 	if is_instance_valid(_card):
 		_card.queue_free()
 	_card = null
+	_list = null
+	_dragged_to = -1.0
 
 # Runs only while the card is up.
 func _process(delta: float) -> void:
 	var length: float = _music.length_s()
-	_line.value = _music.position_s() / length if length > 0.0 else 0.0
+	var at: float = _dragged_to if _dragged_to >= 0.0 else _music.position_s()
+	_line.value = at / length if length > 0.0 else 0.0
 	if _elapsed != null:
-		_elapsed.text = time_text(_music.position_s())
-	if _pinned:
+		_elapsed.text = time_text(at)
+	if _pinned or _dragged_to >= 0.0:
 		return
 	if _pointer_on(self) or _pointer_on(_card):
 		if _mode == Mode.NEW_SONG and _pointer_on(_card):
@@ -138,6 +152,8 @@ static func time_text(seconds: float) -> String:
 	return "%d:%02d" % [whole / 60, whole % 60]
 
 func _build_card() -> void:
+	# The list stays where it is under the pointer when a click on it brings the next song's card.
+	var scroll := _list.scroll_vertical if is_instance_valid(_list) else -1
 	_free_card()
 	var whole := _mode == Mode.OPEN
 	var song: Dictionary = _music.song()
@@ -166,6 +182,9 @@ func _build_card() -> void:
 	_play_button = null
 	if whole:
 		column.add_child(_button_row())
+		if _listed:
+			_list = _song_list(scroll)
+			column.add_child(_list)
 
 	_card = Tooltip.panel(column)
 	_card.name = "MusicCard"
@@ -227,16 +246,56 @@ func _progress_row(whole: bool) -> Control:
 	_line.show_percentage = false
 	_line.max_value = 1.0
 	_line.step = 0.0
-	_line.custom_minimum_size.y = UIStyle.scaled_px(3)
-	_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_line.add_theme_stylebox_override("background", UIStyle.panel_style(Look.DARK_CHOSEN, 0, Color.TRANSPARENT, 0))
 	_line.add_theme_stylebox_override("fill", UIStyle.panel_style(UIStyle.HUD_ACCENT, 0, Color.TRANSPARENT, 0))
-	row.add_child(_line)
+	var reach := Control.new()
+	reach.name = "Line"
+	reach.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reach.custom_minimum_size.y = UIStyle.scaled_px(LINE_REACH)
+	reach.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	reach.add_child(_line)
+	_line.set_anchors_preset(Control.PRESET_HCENTER_WIDE)
+	_line.offset_top = -UIStyle.scaled_px(1.5)
+	_line.offset_bottom = UIStyle.scaled_px(1.5)
+	row.add_child(reach)
 	if whole:
+		reach.mouse_filter = Control.MOUSE_FILTER_STOP
+		reach.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		reach.gui_input.connect(_on_line_input.bind(reach))
+		# Not the member: a card on its way out draws once more after the next one is built.
+		var line := _line
+		line.draw.connect(func():
+			line.draw_circle(Vector2(line.size.x * line.value, line.size.y * 0.5),
+				UIStyle.scaled_px(KNOB_RADIUS), UIStyle.HUD_ACCENT, true, -1.0, true))
 		_time(row, time_text(_music.length_s()))
 	return row
+
+# A click or drag on the line goes to that place in the song once the button is up; the wheel goes
+# forward and back.
+func _on_line_input(event: InputEvent, reach: Control) -> void:
+	if event is InputEventMouseButton:
+		match event.button_index:
+			MOUSE_BUTTON_LEFT:
+				if event.pressed:
+					_dragged_to = _time_at(event.position.x, reach)
+				elif _dragged_to >= 0.0:
+					_music.seek(_dragged_to)
+					_dragged_to = -1.0
+			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+				if event.pressed:
+					var step := WHEEL_S if event.button_index == MOUSE_BUTTON_WHEEL_UP else -WHEEL_S
+					_music.seek(_music.position_s() + step)
+			_:
+				return
+	elif event is InputEventMouseMotion and _dragged_to >= 0.0:
+		_dragged_to = _time_at(event.position.x, reach)
+	else:
+		return
+	reach.accept_event()
+
+func _time_at(x: float, reach: Control) -> float:
+	return clampf(x / reach.size.x, 0.0, 1.0) * _music.length_s()
 
 # As wide as its longest text, so the line does not move while the seconds count.
 func _time(row: Control, text: String) -> Label:
@@ -246,13 +305,13 @@ func _time(row: Control, text: String) -> Label:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return label
 
-# Previous, play and next in the middle, shuffle at the right end; the empty left end balances it.
+# The playlist at the left end, previous, play and next in the middle, shuffle at the right end.
 func _button_row() -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", int(UIStyle.scaled_px(10)))
-	var balance := Control.new()
-	balance.custom_minimum_size.x = UIStyle.scaled_px(BUTTON_SIDE)
-	row.add_child(balance)
+	var playlist := _button(row, "playlist", "Playlist", _toggle_list)
+	playlist.toggle_mode = true
+	HudIcons.mark(playlist, _listed)
 	row.add_child(_gap())
 	_button(row, "previous", "Previous", _music.previous)
 	_play_button = _button(row, "play" if _music.is_paused() else "pause",
@@ -263,6 +322,20 @@ func _button_row() -> Control:
 	shuffle.toggle_mode = true
 	HudIcons.mark(shuffle, _music.is_shuffled())
 	return row
+
+func _toggle_list() -> void:
+	_listed = not _listed
+	_build_card()
+
+# Every song in the list's order with the one playing marked; a click plays that song.
+func _song_list(scroll: int) -> SongList:
+	var songs: Array[Dictionary] = _music.songs()
+	var list := SongList.new()
+	list.name = "Songs"
+	list.setup(songs.size(), _music.song_index(), func(index: int) -> String: return _music.title_of(songs[index]), scroll)
+	# The new song's card takes this one's place, so it runs once the press is over.
+	list.picked.connect(func(index: int): _music.play_song.call_deferred(index))
+	return list
 
 func _gap() -> Control:
 	var gap := Control.new()
