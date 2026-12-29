@@ -21,6 +21,7 @@ pub mod browser;
 pub mod bundled;
 pub mod cli;
 pub mod lod_policy;
+pub mod music_pack;
 pub mod outline;
 pub mod pack;
 pub mod registry;

@@ -8,6 +8,7 @@ extends CanvasLayer
 
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
 const EditorTheme = preload("res://scripts/ui/editor_theme.gd")
+const MusicPanel = preload("res://scripts/ui/music_panel.gd")
 const EconomyOverviewWindow = preload("res://scripts/ui/economy_overview.gd")
 const OptionsMenu = preload("res://scripts/ui/options_menu.gd")
 const ConditionsWheel = preload("res://scripts/ui/conditions_wheel.gd")
@@ -16,6 +17,8 @@ const PauseMenu = preload("res://scripts/ui/pause_menu.gd")
 const SaveBrowser = preload("res://scripts/ui/save_browser.gd")
 
 const BAR_HEIGHT := 28
+const BAR_MARGIN_RIGHT := 8
+const MUSIC_ICON_SIDE := 24.0
 
 const SCENE_GAMEPLAY := "gameplay"
 const SCENE_ASSET_EDITOR := "asset_editor"
@@ -109,7 +112,7 @@ func _build_menu_bar() -> void:
 	_bar_margin = MarginContainer.new()
 	_bar_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_bar_margin.add_theme_constant_override("margin_left", 6)
-	_bar_margin.add_theme_constant_override("margin_right", 8)
+	_bar_margin.add_theme_constant_override("margin_right", BAR_MARGIN_RIGHT)
 	_bar_margin.add_theme_constant_override("margin_top", 2)
 	_bar_margin.add_theme_constant_override("margin_bottom", 2)
 	_shell.add_child(_bar_margin)
@@ -128,6 +131,10 @@ func _build_menu_bar() -> void:
 	match scene_kind:
 		SCENE_GAMEPLAY:
 			_build_gameplay_menus(_menu_bar)
+			var music := MusicPanel.new()
+			music.name = "Music"
+			music.setup(root, MUSIC_ICON_SIDE)
+			_bar_row.add_child(music)
 		SCENE_ASSET_EDITOR:
 			_build_asset_editor_menus(_menu_bar)
 		SCENE_WORLD_EDITOR:
@@ -137,6 +144,10 @@ func _build_menu_bar() -> void:
 		_theme_mode = EditorTheme.normalize_mode(str(_scene_root.get_ui_theme_mode()))
 		_build_theme_switch()
 	_apply_theme()
+
+## Keeps `width` free at the bar's right end, for the frame rate drawn over it.
+func reserve_right(width: float) -> void:
+	_bar_margin.add_theme_constant_override("margin_right", BAR_MARGIN_RIGHT + int(width))
 
 func set_editor_theme_mode(mode: String) -> void:
 	_theme_mode = EditorTheme.normalize_mode(mode)

@@ -51,6 +51,9 @@ zip = { version = "8.6", default-features = false, features = ["deflate-flate2-z
 # The asset command-line tool's plan image is a PNG (`TOOLS-52`): zlib through `flate2`, already
 # built for `zip` with the same backend.
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+# The music player's own files (`SOUND-03`): FLAC decoding, which Godot lacks, and the names and
+# covers in the tags of all four formats. Pure Rust; MPL-2.0.
+symphonia = { version = "0.6.1", default-features = false, features = ["flac", "mp3", "ogg", "vorbis", "wav", "pcm", "id3v1", "id3v2"] }
 criterion = { version = "0.5", features = ["html_reports"] }
 rand = "0.8"
 

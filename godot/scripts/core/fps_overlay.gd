@@ -21,6 +21,8 @@ var _elapsed_s := 0.0
 var _frames := 0
 # The menu bar's panel once found; the label takes its height, inside the bar.
 var _bar: Control
+# The width kept free in the bar; only grows, so the icon beside the readout stands still.
+var _reserved := 0.0
 
 func _ready() -> void:
 	layer = 128
@@ -46,6 +48,9 @@ func set_enabled(enabled: bool) -> void:
 	_elapsed_s = 0.0
 	_frames = 0
 	_label.text = ""
+	_reserved = 0.0
+	if not enabled and is_instance_valid(_bar):
+		_bar.get_parent().get_parent().reserve_right(0.0)
 
 func _process(delta: float) -> void:
 	_elapsed_s += delta
@@ -67,8 +72,12 @@ func _follow_bar() -> void:
 			var menu := control.get_parent().get_parent()
 			if menu is TopMenu and menu.scene_kind == TopMenu.SCENE_GAMEPLAY:
 				_bar = control
+				_reserved = 0.0
 				break
 	var in_bar := _bar != null
+	if in_bar and _label.size.x + RIGHT_OFFSET_PX > _reserved:
+		_reserved = _label.size.x + RIGHT_OFFSET_PX
+		_bar.get_parent().get_parent().reserve_right(_reserved)
 	_label.offset_top = 0.0 if in_bar else TOP_OFFSET_PX
 	_label.offset_bottom = _bar.size.y if in_bar else TOP_OFFSET_PX
 	_label.offset_right = -RIGHT_OFFSET_PX - (6.0 if in_bar else 0.0)
