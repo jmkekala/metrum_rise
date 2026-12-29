@@ -26,10 +26,13 @@ impl Clone for EdgeTraffic {
 }
 
 impl RegionGraph {
-    /// Adds `units` to the day's traffic of `edge`. One relaxed atomic addition.
+    /// Adds `units` to the day's traffic of `edge`; nothing for an edge the graph does not hold, as
+    /// where lanes are ticked without their roads. One relaxed atomic addition.
     #[inline]
     pub fn count_traffic(&self, edge: usize, units: u32) {
-        self.traffic.0[edge].fetch_add(units, Ordering::Relaxed);
+        if let Some(count) = self.traffic.0.get(edge) {
+            count.fetch_add(units, Ordering::Relaxed);
+        }
     }
 
     /// The units counted on `edge` since the sweep last took them. O(1).
