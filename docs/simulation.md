@@ -114,9 +114,9 @@ packages; seconds of cargo alone, build folder in RAM, nothing else running; lar
 | Every test executable | bridge | 65 | 51 | 8.2 → 7.1 |
 | | economy | 76 | 38 | 12.9 → 7.1 |
 | | roads | 67 | 34 | 8.2 → 4.7 |
-| The debug library (`./run.sh`) | bridge | 14 | 6 | |
-| | economy | 13 | 32 | |
-| | roads | 13 | 13 | |
+| The debug library (`./run.sh`) | bridge | 14 | 5 | |
+| | economy | 13 | 12 | |
+| | roads | 13 | 12 | |
 | Own unit tests, profile `quick` | bridge | 261 | 120 | 23.2 → 11.5 |
 | | economy | 265 | 143 | 22.8 → 12.7 |
 | | roads | 264 | 137 | 22.4 → 12.9 |
@@ -126,10 +126,9 @@ Two runs a row; one for `quick` and, with three packages, for the own unit tests
 the economy, whose other run also built what an earlier row had left stale. The simulation is
 compiled apart for `cargo test` and for `-p metrum_rise_sim`, since the hooks are a feature: the
 first build after a switch takes longer (107 s once, then 34). Release builds from an empty folder: the library 9.3 → 8.3 min, the test
-executables 17.9 → 13.1 min. A warm build folder grew from 17 to 19 GB. The debug
-library's economy row is slower because full debug info describes every type, with positions that
-are absolute across crates: a line added above a struct of the city's state recompiles most of the
-bridge.
+executables 17.9 → 13.1 min. A warm build folder grew from 17 to 19 GB. The debug library keeps
+line tables only (`rust/Cargo.toml`, `[profile.dev]`): with full debug info a line added above a
+struct of the city's state made the bridge recompile almost whole, and the economy row took 32 s.
 
 **Speed of the game** is level: matched release builds, one session, control, split, split, control.
 

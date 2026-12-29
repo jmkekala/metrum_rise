@@ -52,6 +52,13 @@ flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 criterion = { version = "0.5", features = ["html_reports"] }
 rand = "0.8"
 
+# Line tables only: backtraces keep files and lines, a debugger shows no variables. Full debug info
+# describes every type, with positions that are absolute across crates: a line added above a
+# struct that `SimCore` holds then recompiled 201 of the bridge's 256 codegen units, 27 s
+# instead of 6 (`CODE-43`, 2026-12-29).
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 debug = 1
 # One codegen unit (`CODE-39`, 2026-12-05). With the default 16, how rustc splits the crate
