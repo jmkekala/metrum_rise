@@ -678,6 +678,7 @@ vec3 cliff_masks(vec2 uv) {
 #include "res://scripts/shaders/road_surface_finnish.gdshaderinc"
 #include "res://scripts/shaders/lot_asphalt.gdshaderinc"
 #include "res://scripts/shaders/street_sweep.gdshaderinc"
+#include "res://scripts/shaders/yard_edge.gdshaderinc"
 #endif
 
 void vertex() {
@@ -902,6 +903,16 @@ void fragment() {
 	float cell_pixel_m = max(fwidth(var_cell_local_m.x), fwidth(var_cell_local_m.y));
 	CellMask cell_mask_here = cell_mask(
 		cell_frame_from(var_cell, int(round(terrain_cell_m * 2.0))), var_cell_local_m);
+	// A yard's soft edge: a fleck of grass on the paving is the lawn from here on. The pixel's size is
+	// its two sides' mean, so a flat view does not lose the flecks across it.
+	vec2 yard_dx = dFdx(var_cell_local_m);
+	vec2 yard_dy = dFdy(var_cell_local_m);
+	float yard_pixel_m = sqrt(abs(yard_dx.x * yard_dy.y - yard_dx.y * yard_dy.x));
+	float yard_soft = yard_fade(yard_pixel_m, length(VERTEX));
+	if (cell_mask_here.class_id > 0 && cell_mask_here.soft_m > 0.0 && yard_fleck(var_world_pos.xz,
+			cell_mask_here.edge_m, cell_mask_here.soft_m, yard_soft, yard_pixel_m)) {
+		cell_mask_here.class_id = 0;
+	}
 #ifdef TERRAIN_GRADED_BEHIND
 	// The behind-the-road variant (T49 (c)), drawn only by the cells of tiles whose bake finds the
 	// drawn terrain above the road top along a seam: there ground above the road top within one
@@ -1711,6 +1722,10 @@ void fragment() {
 		// Graded frontage is paving: use the same texture, normal basis and lighting as yards.
 		// On a material edge the grass block ran too: every output it wrote is set again here.
 		// Gravel stays as unswept as the road's, and its wetness is its surface's own.
+		if (cell_mask_here.class_id != 3) {
+			yard_worn(var_world_pos.xz, cell_mask_here.edge_m,
+				yard_soft * cell_mask_here.soft_m / YARD_PAVED_THIN_M, paving.albedo, paving.normal_map);
+		}
 		if (!gravel) {
 			sweep_paving(var_world_pos.xz, 0.45, paving.albedo, paving.roughness);
 		}

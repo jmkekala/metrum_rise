@@ -100,7 +100,7 @@ impl TileStage {
             .iter()
             .map(|held| {
                 let payload = &held.payload;
-                16 * (payload.texels.len() + payload.seams.len() + payload.edges.len())
+                16 * (payload.texels.len() + payload.seams.len() + 2 * payload.edges.len())
             })
             .sum()
     }

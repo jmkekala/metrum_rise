@@ -578,6 +578,11 @@ impl BuildingSiteTerrainClient {
                                 .chain(ring.points.iter().zip(&ring.radii).flat_map(|(p, r)| {
                                     [p.x.to_bits(), p.y.to_bits(), r.to_bits()]
                                 }))
+                                .chain(ring.side_runs().flat_map(|(side, run)| {
+                                    let halves =
+                                        |v: f64| [v.to_bits() as u32, (v.to_bits() >> 32) as u32];
+                                    std::iter::once(side).chain(run.into_iter().flat_map(halves))
+                                }))
                         })
                     }
                     words(self.outline.as_deref().unwrap_or_default())
@@ -625,10 +630,11 @@ fn push_graded_site(site: &BuildingSiteClient, out: &mut SiteBuffer) {
     );
 }
 
-// One site as the graded terrain reads it: its pad, its surfaces in authored order and its ramps.
+// One site as the graded terrain reads it: its pad, its surfaces in authored order (or the rings
+// drawn for them) and its ramps.
 // Inlined into `sites_in_bounds`, the graded queries' per-frame site gather (round R1c).
 #[inline]
-fn push_site_parts(
+pub(super) fn push_site_parts(
     (footprint, support_height_m): (&[Vector2], f32),
     surfaces: &[BuildingSiteSurfaceClient],
     outline: Option<&[OutlineRing]>,
@@ -638,7 +644,11 @@ fn push_site_parts(
     out.push_site(footprint, support_height_m);
     if let Some(rings) = outline.filter(|_| out.draws_outline()) {
         for ring in rings {
-            out.push_surface_points(surfaces[ring.surface].material, ring.chords());
+            let material = surfaces[ring.surface].material;
+            out.push_ring(material, &ring.points, &ring.radii, ring.side_runs());
+        }
+        for surface in surfaces {
+            out.push_authored_box(&surface.vertices_world);
         }
     } else {
         for surface in surfaces {

@@ -22,6 +22,7 @@ mod extras;
 #[cfg(any(test, feature = "test-support"))]
 pub mod full_compare;
 mod grade;
+mod paving_edges;
 mod portal;
 mod prune;
 mod query;
@@ -79,6 +80,8 @@ pub(crate) mod edge_census;
 mod edge_tests;
 #[cfg(test)]
 mod portal_tests;
+#[cfg(test)]
+pub(crate) mod mask_fixtures;
 #[cfg(test)]
 mod render_tests;
 #[cfg(any(test, feature = "test-support"))]

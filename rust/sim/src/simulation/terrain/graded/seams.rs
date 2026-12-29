@@ -182,6 +182,12 @@ pub(super) struct SeamAt {
 }
 
 impl SeamAt {
+    /// A point at `distance` from something whose line there it lies `line` metres off (an arc's
+    /// tangent, `paving_edges.rs`), at height 0.
+    pub(super) fn of_line(distance: f64, line: f64) -> Self {
+        Self { distance, height: 0.0, cross: line, len2: 1.0 }
+    }
+
     // Distance from the point to the seam's line (0 for a seam of zero length): the
     // pseudo-normal tie-break at a shared vertex.
     fn line_distance(&self) -> f64 {

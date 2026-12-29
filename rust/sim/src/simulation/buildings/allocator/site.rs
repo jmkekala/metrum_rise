@@ -13,7 +13,9 @@ mod neighbours;
 pub mod outline;
 pub mod paving;
 #[cfg(test)]
-mod paving_pack;
+mod mask_tests;
+#[cfg(test)]
+mod pack_fixtures;
 mod query;
 mod ramp;
 

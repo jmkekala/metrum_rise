@@ -388,7 +388,7 @@ fn payload_bytes(p: &TilePayload) -> Vec<u8> {
     floats(&mut p.texels.iter().flatten().copied());
     floats(&mut p.seams.iter().flatten().copied());
     floats(&mut p.seam_heights.iter().flatten().copied());
-    floats(&mut p.edges.iter().flatten().copied());
+    floats(&mut p.edges.iter().flatten().flatten().copied());
     floats(&mut p.extras.iter().flatten().copied());
     floats(&mut p.pad_rows.iter().flatten().copied());
     floats(&mut faces(&p.walls).into_iter());

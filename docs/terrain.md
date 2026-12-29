@@ -5127,7 +5127,8 @@ sample is bitwise the base (a half-float delta between 16 m and 32 m rounds to 1
 **Rows.** Per tile and level: the road seams the texels name, tile-local `[ax, az, bx, bz]`
 (`f32`, metres from the tile origin), sorted by key; then the material edges likewise.
 Capacities at least twice the measured maxima ([T7](#terrain-07-open-questions)): 512 seams and
-256 edges at `GL0`, `GL1` and `GL2`, 128/128 at `GL3` (its lattice bound). Measured
+256 edges at `GL0`, `GL1` and `GL2`, 128/128 at `GL3` (its lattice bound); since `RENDER-108`
+510 edges, the texel's field, at `GL0`-`GL2`, two row texels each. Measured
 (`TERRAIN-07-D` round 6, every listed tile of the 14,000-resident populated save at every level):
 seams 242, 244 and 212, edges 102, 108 and 119 at `GL0`-`GL2`; the 100k city's `GL0` 245 seams and
 113 edges. A wider band names more edges, so `GL2`, with the widest, names the most; its
@@ -5777,17 +5778,40 @@ that does not fall, and bounds the push before the division. Ground whose push w
 range is discarded as before; ground the old guard discarded at `0 < ray_fall < 1e-3` with a push
 inside the range is now kept behind the road.
 
-The material class uses the same pattern with the material edges. Where the four samples hold one
-class, that is the fragment's. Otherwise it is the class of the nearest sample the fragment sees: no
-edge the four samples name lies between the two (they are on different sides of the edge's line, and
-the edge's ends on different sides of the line joining them; `RENDER-108`). Where an edge hides
-every sample, it is the class of the nearest sample on the fragment's side of the nearest edge, the
-whole rule before `RENDER-108`: near a paving's corner such a sample may lie round the corner, which
-drew green triangles on the paving and grey ones on the grass. A sample on the edge's line between
-its ends counts as the surface's (`RENDER-103`). A hidden edge inside another surface then has the
-same class on both sides and draws nothing. Cost: at most four row reads, as before, and 16 side
-tests where the samples differ. What stays wrong lies at corners where no sample names the edge
-between; that needs extra candidate lists for the material edges, as the road seams have.
+**The paving's edge** (`RENDER-108`). A paving's outline reaches the shader as pieces, two row
+texels each: `[ax, az, bx, bz]` in the tile's frame, then `[bend, soft_a, soft_b, code]`. `bend` is
+the tangent of a quarter of the arc's angle, 0 for a straight piece, positive with the centre on
+the paving's side; `soft_a` and `soft_b` are the grass fringe's widths at the two ends; `code` is
+the paving's class, plus 8 where open ground lies beyond (a bare piece). A stretch where two
+surfaces of one site and one class lie against each other has no piece: it draws nothing, and it
+would hide the arc of a corner they make together. A sample names its nearest
+piece within one and a half lattice steps, and at `GL0` a sample on paving its nearest soft piece
+up to 1.75 m in, so the worn band has its distance.
+
+- Four samples on open ground: open ground. No sample names a piece: the nearest sample's class.
+- Else the nearest named piece, by its exact curve. Where it is a bare one and the fragment lies
+  beyond it, the ground is open, unless a sample on paving is nearer than the piece: an edge must
+  lie between the two, so the fragment is only past the end of a piece whose neighbour no sample
+  names. Two pieces within 1 mm of each other are as near (a shared
+  corner, a joint's two sides) and the one whose line is farther counts.
+- Which paving it is, and what lies beside a wall, a road or other paving, the samples say: the
+  nearest one the fragment sees, with no named piece between the two; where a piece hides every
+  sample, the nearest on the fragment's side of the nearest piece. Open ground at that sample but
+  paving on the fragment's side of the nearest piece: the piece's own class.
+
+`cell_mask` answers the distance to the nearest bare piece (`edge_m`, metres into the paving,
+negative outside) and the fringe's width there (`soft_m`). `yard_edge.gdshaderinc` holds what is
+drawn with them: the grass fringe over the paving's edge and the worn band inside it, both fading
+with the pixel's size on the ground and gone by 230 m. Cost: at most four pieces, eight row reads,
+and 16 side tests where the samples differ. The rule stands in three places that change together:
+`paving_edges.rs` (`f64`), the shader, and its `f32` port `mask_fixtures.rs`.
+
+What stays wrong is a square whose corners do not name the piece it needs, or whose four corners
+lie on open ground with the outline between them: 0.005 % of the points within 1.05 m of a bare
+edge at `GL0`, 0.05 % at `GL1` and 0.24 % at `GL2` over the bundled packs at eight headings
+(`the_drawn_paving_is_the_outline_where_a_corner_names_it`, which holds every other point to the
+outline within 1 mm). Lists for the pieces, as the road seams have, take those; a joint of two
+classes needs both of its sides in the list.
 
 ### Skirts
 
@@ -6639,7 +6663,7 @@ km.
   sampling of the water texture and the cloud shadow in `light()`.
   The mask and the class read a tile's rows from its page's atlas through the slot's header
   texel (round 8): row `i` at `(i & 255, first + (i >> 8))`, the edges, heights and lists at the
-  header's offsets. `render_tests.rs` ports this addressing over the packed bytes, so
+  header's offsets. `mask_fixtures.rs` ports this addressing over the packed bytes, so
   `the_exact_mask_equals_coverage` and the bend and cap checks run on what the shader reads.
 - **No plain cells** ([T35](#terrain-07-open-questions) (b), built in `TERRAIN-07-D` round 9,
   reverted in round 11). Drawing the tiles whose samples are none covered, named or painted with

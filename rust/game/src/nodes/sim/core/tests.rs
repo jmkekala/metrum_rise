@@ -46,6 +46,7 @@ mod road_stroke_crossings;
 mod road_reference_probe_fixtures;
 mod road_reference_probe;
 mod road_plan_scaling;
+mod road_plan_scaling_fixtures;
 mod road_pockets;
 mod road_roundabouts_fixtures;
 mod road_roundabouts;

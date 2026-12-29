@@ -18,6 +18,7 @@ use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::terrain::graded::fixtures::bake_with;
 use crate::simulation::terrain::graded::grade::{CAP_M, TIE_IN_SLOPE};
 use crate::simulation::terrain::graded::graded_sites::{SiteBuffer, SiteSource, polygon_holds};
+use crate::simulation::terrain::graded::paving_edges::{Arc, ring_holds};
 use crate::simulation::terrain::graded::query::{GradedSurface, QueryScratch};
 use crate::simulation::terrain::graded::seams::Seam;
 use crate::simulation::terrain::graded::select::{SelectScratch, dirty_tiles_for_site_changes};
@@ -189,8 +190,8 @@ fn class_of(material: Option<SiteSurfaceMaterial>) -> u8 {
     }
 }
 
-// A partition ring in the coordinates the lattice tests use.
-type MaterialRing = (SiteSurfaceMaterial, Vec<[f64; 2]>);
+// A partition ring in the coordinates the lattice tests use, with its curved sides.
+type MaterialRing = (SiteSurfaceMaterial, Vec<[f64; 2]>, Vec<Arc>);
 
 fn world_ring(points: &[Vector2]) -> Vec<[f64; 2]> {
     points.iter().map(|p| [f64::from(p.x), f64::from(p.y)]).collect()
@@ -199,8 +200,8 @@ fn world_ring(points: &[Vector2]) -> Vec<[f64; 2]> {
 fn partition_at(rings: &[MaterialRing], x: f64, z: f64) -> Option<SiteSurfaceMaterial> {
     rings
         .iter()
-        .find(|(_, ring)| polygon_holds(ring, x, z))
-        .map(|(material, _)| *material)
+        .find(|(_, ring, arcs)| ring_holds(ring, arcs, x, z))
+        .map(|(material, ..)| *material)
 }
 
 // Each curved side of a primary ring replaces one authored vertex: the triangle of its two ends
@@ -233,20 +234,25 @@ pub fn assert_paving_partitions<'a>(
     let (mut authored, mut drawn, mut patches) = (Vec::new(), Vec::new(), Vec::new());
     for (surfaces, outline) in sites {
         let surfaces_as_rings = || {
-            surfaces.iter().map(|s| (s.material, world_ring(&s.vertices_world)))
+            surfaces.iter().map(|s| (s.material, world_ring(&s.vertices_world), Vec::new()))
         };
         authored.extend(surfaces_as_rings());
         if let Some(rings) = outline {
             for (i, ring) in rings.iter().enumerate() {
                 let surface = &surfaces[ring.surface];
-                let polygon = world_ring(&ring.chords().collect::<Vec<_>>());
+                let polygon = world_ring(&ring.points);
+                let arcs = (0..polygon.len()).filter_map(|k| {
+                    let next = polygon[(k + 1) % polygon.len()];
+                    Arc::new(polygon[k], next, f64::from(ring.radii[k]))
+                });
+                let arcs = arcs.collect();
                 if i < surfaces.len() {
                     assert_eq!(ring.surface, i);
                     corner_patches(&surface.vertices_world, ring, &mut patches);
                 } else {
                     patches.push(polygon.clone());
                 }
-                drawn.push((surface.material, polygon));
+                drawn.push((surface.material, polygon, arcs));
             }
         } else {
             drawn.extend(surfaces_as_rings());

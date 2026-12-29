@@ -3,7 +3,7 @@
 //! The drawn outline's rules on hand-made sites and its properties on packs (`RENDER-108`).
 
 use super::super::geometry::point_in_polygon_slice;
-use super::super::paving_pack::{PackSite, TURNS, pack_sites};
+use super::super::pack_fixtures::{PackSite, TURNS, pack_sites};
 use super::*;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -738,4 +738,36 @@ fn no_ground_is_lost_on_given_packs() {
     authored.print("authored");
     generated.print("generated");
     assert!(authored.wrong.is_empty() && generated.wrong.is_empty());
+}
+
+// The kerb rows of every pack site at every turn, on level and on tilted ground, as one hash a
+// kind of site: a change of the planner that must not move a kerb gives the same two.
+#[test]
+#[ignore = "record: PAVING_MODS=<folder of packs> cargo test --lib record_the_packs_kerb_rows -- --ignored --nocapture"]
+fn record_the_packs_kerb_rows() {
+    use super::super::edging::{STRIDE, edge_rows, plan_edges};
+    use crate::simulation::parcels::hash::fnv1a;
+    let mods = std::env::var_os("PAVING_MODS").expect("PAVING_MODS names a folder of packs");
+    let packs = pack_sites(Path::new(&mods));
+    for generated in [false, true] {
+        let (mut bytes, mut stretches, mut sites) = (Vec::new(), 0, 0);
+        for site in packs.iter().filter(|s| s.generated == generated) {
+            sites += 1;
+            for turn in 0..TURNS {
+                let planned = site.placed(turn).with(|edges, _| plan_edges(edges));
+                stretches += planned.len();
+                for tilt in [0.0, 0.07] {
+                    let mut rows = Vec::new();
+                    let height = |_, x: f32, z: f32| (x * 0.6).sin() * tilt + z * tilt;
+                    edge_rows(&planned, height, |_| false, &mut rows);
+                    bytes.extend(rows.iter().flat_map(|f| f.to_bits().to_le_bytes()));
+                }
+            }
+        }
+        println!(
+            "generated {generated}: {sites} sites, {stretches} stretches, {} rows, hash {:016x}",
+            bytes.len() / 4 / STRIDE,
+            fnv1a(&bytes)
+        );
+    }
 }

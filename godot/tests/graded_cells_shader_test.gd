@@ -64,19 +64,21 @@ func _slot_pools() -> Array[Texture2DArray]:
 
 # One GL0 slot without a seam and with one material edge: paving (class 1) west of and on
 # x = PAVING_EDGE_M, the edge past both tile sides with the paving on its left (from north to
-# south), named by every sample within 2 m of it.
+# south), named by every sample within 0.75 m of it.
 func _paving_pools() -> Array[Texture2DArray]:
 	var texels := Image.create_empty(SIDE, SIDE + 1, false, Image.FORMAT_RGBAF)
 	for j in SIDE:
 		for i in SIDE:
 			var x := float(i - 1) * 0.5
 			var paving := 1.0 if x <= PAVING_EDGE_M else 0.0
-			var edge := 16.0 if absf(x - PAVING_EDGE_M) <= 2.0 else 0.0
+			var edge := 16.0 if absf(x - PAVING_EDGE_M) < 0.75 else 0.0
 			texels.set_pixel(i, j, Color(0.0, 2.0, -1.0, edge + paving))
-	# The run at atlas layer 0: its edges from row 0, no seams, no lists.
-	texels.set_pixel(0, SIDE, Color(0.0, 0.0, 1.0, 1.0))
+	# The run at atlas layer 0: its edges from row 0, two texels a piece, no seams, no lists.
+	texels.set_pixel(0, SIDE, Color(0.0, 0.0, 2.0, 2.0))
 	var rows := Image.create_empty(ATLAS_WIDTH, 1, false, Image.FORMAT_RGBAF)
 	rows.set_pixel(0, 0, Color(PAVING_EDGE_M, -1.5, PAVING_EDGE_M, 59.0))
+	# Straight, no grass fringe, class 1 with open ground beyond (8).
+	rows.set_pixel(1, 0, Color(0.0, 0.0, 0.0, 9.0))
 	var texel_array := Texture2DArray.new()
 	texel_array.create_from_images([texels])
 	var row_array := Texture2DArray.new()

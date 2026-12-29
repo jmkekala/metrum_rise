@@ -4,7 +4,7 @@
 //
 // Positions are integer half-metres (hm) in the tile's frame, 0..128, so every vertex is exact
 // and a border vertex two cells share gets the same bits on both. rust/sim/src/simulation/terrain/
-// graded/render_tests.rs ports this arithmetic and checks it against the bake: change both.
+// graded/mask_fixtures.rs ports this arithmetic and the tests check it against the bake: change both.
 //
 // The lattice codes, 3 bits each: the cell's own (bits 0-2), then the west (x = 0), east
 // (x = 128), south (z = 0) and north (z = 128) sides' coarser neighbour. A code below 3 is
@@ -32,8 +32,8 @@ instance uniform ivec2 cell_lattice_anchor_hm = ivec2(0);
 // row atlas"; one graded material per level and patch, so a draw binds two samplers: the GLES3
 // link of the base set plus eight failed, TERRAIN-07-D round 2): the slot layers, one per tile
 // (the texels with apron, then a header line), and the row atlas, whose layers of 256 texels
-// hold each tile's rows in a run of whole layers (the seams from 0, then the material edges, the
-// seams' end heights and the squares' extra candidate lists, at the header's offsets).
+// hold each tile's rows in a run of whole layers (the seams from 0, then the material edges' pieces,
+// two texels each, the seams' end heights and the squares' extra candidate lists, at the header's offsets).
 uniform sampler2DArray graded_texels : filter_nearest, repeat_disable;
 uniform sampler2DArray graded_atlas : filter_nearest, repeat_disable;
 #endif
@@ -377,9 +377,61 @@ bool cell_segment_crosses(vec4 seg, vec2 p, vec2 q) {
 	return (to.x * a.y - to.y * a.x) * (to.x * b.y - to.y * b.x) <= 0.0;
 }
 
+// A piece of a material edge (`RENDER-108`, paving_edges.rs `EdgePiece`, change both): its two row
+// texels, `seg` the ends as a seam's and `side` = (bend, the grass fringe's width at a and at b, the
+// paving's class plus 8 where open ground lies beyond).
+struct CellPiece {
+	vec4 seg;
+	vec4 side;
+};
+
+CellPiece cell_piece(int index, ivec4 header) {
+	return CellPiece(cell_row(header.y + 2 * index, header), cell_row(header.y + 2 * index + 1, header));
+}
+
+// A piece at a point: a straight one as a seam's segment; an arc (`bend`, the tangent of a quarter
+// of its angle, positive with the centre on the left) by its circle inside its sector, elsewhere
+// from its nearer end, signed by the tangent there, so where two pieces meet without a corner both
+// give one side.
+CellSeamHit cell_piece_at(CellPiece piece, vec2 p, int index) {
+	float bend = piece.side.x;
+	if (bend == 0.0) {
+		return cell_segment_at(piece.seg, p, index);
+	}
+	vec2 a = piece.seg.xy;
+	vec2 b = piece.seg.zw;
+	vec2 ab = b - a;
+	float turn = sign(bend);
+	vec2 c = 0.5 * (a + b) + vec2(-ab.y, ab.x) * ((1.0 - bend * bend) / (4.0 * bend));
+	float radius = length(ab) * (1.0 + bend * bend) / (4.0 * abs(bend));
+	vec2 ca = a - c;
+	vec2 cb = b - c;
+	vec2 v = p - c;
+	if (turn * (ca.x * v.y - ca.y * v.x) >= 0.0 && turn * (v.x * cb.y - v.y * cb.x) >= 0.0) {
+		float reach = length(v);
+		float out_m = turn * (reach - radius);
+		vec2 q = c + v * (radius / max(reach, 1e-6));
+		return CellSeamHit(abs(out_m), abs(out_m), out_m, index,
+			clamp(dot(q - a, ab) / dot(ab, ab), 0.0, 1.0));
+	}
+	vec2 wa = p - a;
+	vec2 wb = p - b;
+	bool first = dot(wa, wa) <= dot(wb, wb);
+	vec2 spoke = first ? ca : cb;
+	vec2 w = first ? wa : wb;
+	float side = -turn * (spoke.y * w.y + spoke.x * w.x);
+	float d = length(w);
+	return CellSeamHit(d, abs(side) / radius, side > 0.0 ? -d : d, index, first ? 0.0 : 1.0);
+}
+
 struct CellMask {
 	float sdf;
 	int class_id;
+	// How far in from the paving's bare edge the fragment lies, metres, and how wide the grass
+	// fringe is at that edge (0 none): 1e30 and 0 where no bare piece is named near, negative on
+	// open ground.
+	float edge_m;
+	float soft_m;
 	// The road top at the nearest seam's nearest point (world metres) where the exact distance
 	// was taken, else -1e30: what the outer-band overlap compares the terrain with (T24 (a)).
 	float road_top;
@@ -388,9 +440,37 @@ struct CellMask {
 // The exact seam mask and the material class at a fragment of a graded cell (docs/terrain.md
 // "The exact seam mask"): bilinear sdf of the four samples around it; within two texels of zero
 // the exact signed distance to the nearest of their seams and their square's extra candidates.
-// The class: the four samples' where they agree; else the nearest sample's with no named material
-// edge between it and the fragment (`RENDER-108`), and where an edge hides every sample, the
-// nearest sample's on the fragment's side of the nearest edge. Without a named edge, the nearest's.
+// The class: the nearest sample's where no sample names a piece of a material edge, and none where
+// all four lie on open ground. Else, where the nearest named piece is a bare one, its exact curve
+// decides between paving and open ground (`RENDER-108`); beside a wall, a road or other paving, and
+// for which paving it is, the samples do: the four's class where they agree, else the nearest's with
+// no named edge between it and the fragment, and where an edge hides every sample, the nearest
+// sample's on the fragment's side of the nearest edge.
+// Corner `c` of the square whose lower corner is `i0`, tile-frame metres.
+vec2 cell_corner_m(CellFrame frame, ivec2 i0, int c) {
+	return vec2(
+		float(cell_index_hm(i0.x + (c & 1), frame.spacing.x)),
+		float(cell_index_hm(i0.y + (c >> 1), frame.spacing.y))
+	) * 0.5;
+}
+
+// How near two pieces' distances are one distance, metres: at a corner two pieces share, and along
+// a joint whose two sides lie on each other, rounding decides which is less.
+const float CELL_TIE_M = 1e-3;
+
+// The order of `cell_nearer` for a paving's pieces: of two as near, the one whose line is farther.
+bool cell_piece_nearer(CellSeamHit a, CellSeamHit b) {
+	return abs(a.distance - b.distance) > CELL_TIE_M
+		? a.distance < b.distance
+		: a.line_distance > b.line_distance;
+}
+
+// Whether `hit` is as near as the nearest hit `best`.
+bool cell_as_near(CellSeamHit hit, CellSeamHit best) {
+	return hit.distance <= best.distance + CELL_TIE_M
+		&& hit.line_distance >= best.line_distance - CELL_TIE_M;
+}
+
 CellMask cell_mask(CellFrame frame, vec2 p) {
 	vec2 sx = cell_axis_stop(frame, p.x, 0);
 	vec2 sz = cell_axis_stop(frame, p.y, 1);
@@ -409,6 +489,8 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 		| cell_material_word(t01.a) | cell_material_word(t11.a);
 	if (abs(mask.sdf) >= 2.0 * spacing_m && words < 16) {
 		mask.class_id = int(sz.y < 0.5 ? (sx.y < 0.5 ? t00.a : t10.a) : (sx.y < 0.5 ? t01.a : t11.a)) & 7;
+		mask.edge_m = mask.class_id > 0 ? 1e30 : -1e30;
+		mask.soft_m = 0.0;
 		return mask;
 	}
 	vec4 t[4] = { t00, t10, t01, t11 };
@@ -455,15 +537,24 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 	int nearest = (sx.y < 0.5 ? 0 : 1) + (sz.y < 0.5 ? 0 : 2);
 	mask.class_id = int(t[nearest].a) & 7;
 	ivec4 classes = ivec4(vec4(t[0].a, t[1].a, t[2].a, t[3].a)) & ivec4(7);
-	if (all(equal(classes, ivec4(mask.class_id)))) {
+	bool same = all(equal(classes, ivec4(mask.class_id)));
+	mask.edge_m = mask.class_id > 0 ? 1e30 : -1e30;
+	mask.soft_m = 0.0;
+	if (words < 16 || (same && mask.class_id == 0)) {
 		return mask;
 	}
-	// The edges the samples name, each once: its row (-1: none, or named before), its segment and
-	// whether the fragment is on its surface's side.
+	mask.edge_m = 1e30;
+	// The pieces the samples name, each once: its row (-1: none, or named before), the piece and
+	// whether the fragment is on its surface's side; the nearest, the nearest bare one, and the
+	// nearest with the fragment on its surface's side.
 	int rows[4];
-	vec4 segs[4];
+	CellPiece pieces[4];
 	bool inside[4];
 	CellSeamHit edge = CellSeamHit(1e30, 0.0, 1e30, 1 << 30, 0.0);
+	CellSeamHit bare = edge;
+	CellSeamHit own = edge;
+	vec4 own_side = vec4(0.0);
+	vec4 bare_side = vec4(0.0);
 	for (int c = 0; c < 4; c++) {
 		int index = cell_material_word(t[c].a) / 16 - 1;
 		for (int k = 0; k < c; k++) {
@@ -479,29 +570,51 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 			header = cell_header(frame.slot);
 			headed = true;
 		}
-		segs[c] = cell_row(header.y + index, header);
-		CellSeamHit hit = cell_segment_at(segs[c], p, index);
+		pieces[c] = cell_piece(index, header);
+		CellSeamHit hit = cell_piece_at(pieces[c], p, index);
 		inside[c] = cell_inside_edge(hit);
-		if (cell_nearer(hit, edge)) {
+		if (cell_piece_nearer(hit, edge)) {
 			edge = hit;
 		}
+		if (hit.signed_distance < 0.0 && cell_piece_nearer(hit, own)) {
+			own = hit;
+			own_side = pieces[c].side;
+		}
+		if (pieces[c].side.w >= 8.0 && cell_piece_nearer(hit, bare)) {
+			bare = hit;
+			bare_side = pieces[c].side;
+		}
 	}
-	if (edge.index < (1 << 30)) {
+	if (bare.index < (1 << 30)) {
+		mask.edge_m = bare.distance;
+		mask.soft_m = mix(bare_side.y, bare_side.z, bare.along);
+		// Open ground has an edge between it and every sample on paving: none so near, and the
+		// fragment only lies past the end of a piece whose neighbour no sample names.
+		float paved_d = 1e30;
+		for (int c = 0; c < 4; c++) {
+			if (classes[c] > 0) {
+				paved_d = min(paved_d, distance(cell_corner_m(frame, i0, c), p));
+			}
+		}
+		if (bare.signed_distance >= 0.0 && bare.distance <= paved_d && cell_as_near(bare, edge)) {
+			mask.class_id = 0;
+			mask.edge_m = -bare.distance;
+			return mask;
+		}
+	}
+	if (!same && edge.index < (1 << 30)) {
 		float seen_d = 1e30;
 		float side_d = 1e30;
 		int side_class = mask.class_id;
 		for (int c = 0; c < 4; c++) {
-			vec2 corner = vec2(
-				float(cell_index_hm(i0.x + (c & 1), frame.spacing.x)),
-				float(cell_index_hm(i0.y + (c >> 1), frame.spacing.y))
-			) * 0.5;
+			vec2 corner = cell_corner_m(frame, i0, c);
 			bool seen = true;
 			bool same_side = true;
 			for (int k = 0; k < 4; k++) {
-				if (rows[k] < 0 || cell_inside_edge(cell_segment_at(segs[k], corner, rows[k])) == inside[k]) {
+				if (rows[k] < 0 || cell_inside_edge(cell_piece_at(pieces[k], corner, rows[k])) == inside[k]) {
 					continue;
 				}
-				seen = seen && !cell_segment_crosses(segs[k], p, corner);
+				seen = seen && !cell_segment_crosses(pieces[k].seg, p, corner);
 				same_side = same_side && rows[k] != edge.index;
 			}
 			float d = distance(corner, p);
@@ -518,6 +631,11 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 			mask.class_id = side_class;
 		}
 	}
+	// On the paving's side of the nearest edge with open ground at the sample taken: the edge's own.
+	if (mask.class_id == 0 && own.index < (1 << 30) && cell_as_near(own, edge)) {
+		mask.class_id = int(own_side.w) & 7;
+	}
+	mask.edge_m = mask.class_id > 0 ? mask.edge_m : -mask.edge_m;
 	return mask;
 }
 #endif

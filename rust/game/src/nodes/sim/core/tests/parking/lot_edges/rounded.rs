@@ -250,7 +250,7 @@ fn the_drawn_cut_keeps_authored_paving_for_point_readers() {
 fn outline_resolves_follow_the_neighbourhood() {
     fn run(remote_buildings: usize) -> ([usize; 3], [Arc<[OutlineRing]>; 3]) {
         use crate::nodes::sim::core::tests::register_test_asset;
-        use crate::nodes::sim::core::tests::road_plan_scaling::insert_populated_site;
+        use crate::nodes::sim::core::tests::road_plan_scaling_fixtures::insert_populated_site;
         let mut core = street_in_world(2.0, WorldConfig::new(4096.0, 4096.0, 16.0, 10.0));
         let id = soft_lot(&mut core);
         let local = place(&mut core, &id, -10.0);

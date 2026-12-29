@@ -792,7 +792,7 @@ fn graded_slot_rows_census() {
                         (&payload.square_extras, payload.behind).hash(digest);
                         hash_ground(payload, &mut ground);
                     }
-                    let rows = 2 * payload.seams.len() + payload.edges.len() + payload.extras.len();
+                    let rows = 2 * (payload.seams.len() + payload.edges.len()) + payload.extras.len();
                     row_bytes += 16 * rows;
                     edges_sum += payload.edges.len();
                     layers += (rows + payload.pad_rows.len()).div_ceil(256);

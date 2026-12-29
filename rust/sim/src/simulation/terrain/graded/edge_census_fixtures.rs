@@ -186,6 +186,7 @@ pub fn edge_census(
                     payload
                         .edges
                         .iter()
+                        .flatten()
                         .map(|s| s.map(f32::to_bits))
                         .collect::<Vec<_>>(),
                     payload

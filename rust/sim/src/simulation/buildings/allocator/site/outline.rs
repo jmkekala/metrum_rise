@@ -133,6 +133,11 @@ impl OutlineRing {
         start as usize..self.run_ends[i] as usize
     }
 
+    /// Every bare stretch in order, each with its side's index: [`Self::runs`] of all sides.
+    pub(super) fn side_runs(&self) -> impl Iterator<Item = (u32, [f64; 4])> + '_ {
+        (0..self.points.len()).flat_map(|i| self.runs(i).iter().map(move |&run| (i as u32, run)))
+    }
+
     /// The length of side `i` in metres, along its arc when it is curved. O(1).
     pub fn side_length(&self, i: usize) -> f64 {
         let next = self.points[(i + 1) % self.points.len()];
@@ -157,7 +162,8 @@ impl OutlineRing {
     }
 
     /// The ring as a polygon, each arc cut into chords of at most 90 degrees whose ends lie on
-    /// it, for what draws polygons alone; without an arc the ring's own points. O(points).
+    /// it; without an arc the ring's own points. O(points).
+    #[cfg(any(test, feature = "test-support"))]
     pub fn chords(&self) -> impl Iterator<Item = Vector2> + '_ {
         (0..self.points.len()).flat_map(move |i| {
             let start = self.points[i];

@@ -340,12 +340,17 @@ float fr_tufts(vec2 world_xz, float aa) {
 	return mix(0.5, fr_noise2(mod(world_xz, 256.0) * 7.0 + 11.0), 1.0 - smoothstep(0.03, 0.09, aa));
 }
 
+// How far in the grass has come over a surface's outer edge, 0..1 of its thinning width: clumps of
+// about half a metre, tufts and the pebbles between them.
+float fr_ragged(vec2 world_xz, float tufts, float pebble) {
+	return fr_noise2(world_xz * 1.7 + 5.0) * 0.35 + tufts * 0.35 + pebble * 0.30;
+}
+
 // How much grass lies at a point `cover` thinning widths in from a surface's outer edge, 0..1:
-// clumps of about half a metre, tufts and the pebbles between them decide where it has come in,
-// so the surface ends in flecks and not along a line. `soft` widens the flecks' rims.
+// `fr_ragged` decides where it has come in, so the surface ends in flecks and not along a line.
+// `soft` widens the flecks' rims.
 float fr_edge_grass(vec2 world_xz, float tufts, float pebble, float cover, float soft) {
-	float ragged = fr_noise2(world_xz * 1.7 + 5.0) * 0.35 + tufts * 0.35 + pebble * 0.30;
-	return 1.0 - smoothstep(-0.07, 0.07 + soft, cover - ragged);
+	return 1.0 - smoothstep(-0.07, 0.07 + soft, cover - fr_ragged(world_xz, tufts, pebble));
 }
 
 // The mottle of that grass about its mean, 1: its tufts, the pebbles among them and `grain`, the

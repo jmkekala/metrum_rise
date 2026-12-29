@@ -16,6 +16,7 @@ use super::deck::DeckWindow;
 use super::edge::{CROSSING_REACH_M, EDGE_STEP_M, Hidden, NEIGHBOURS, hidden_value, may_cross};
 use super::extras::{ExtraScratch, Named, square_extras};
 use super::grade::{CAP_M, continues_ground, inside, may_lift};
+use super::paving_edges::NamingReach;
 use super::portal::PortalWindow;
 use super::prune::{
     BinGrid, BinLists, Lifted, ListChunk, bin_side, box_distance, finish_second_pass,
@@ -133,7 +134,7 @@ impl Level {
         }
     }
 
-    /// How many material edges one slot holds (`T7`, `TERRAIN-07-C`): the most the texel's word
+    /// How many pieces of material edges one slot holds (`T7`, `TERRAIN-07-C`): the most the texel's word
     /// names (nine bits, 0 for none, below the pad mark at 8192), as one lot of a church crosses a
     /// tile with 280 sides (`RENDER-108`); `GL3` takes its lattice bound like its seams (each
     /// lattice point names at most one edge).
@@ -145,7 +146,7 @@ impl Level {
     }
 
     /// The row texels a page sets aside per slot, at its most: the seams with their heights, 256
-    /// texels of material edges and the extra candidates. Its size does not follow the full
+    /// texels of material edges (128 pieces) and the extra candidates. Its size does not follow the full
     /// [`Self::edge_capacity`], which few tiles come near: a tile with more takes a longer run, and
     /// a page grows for it alone.
     pub fn page_row_texels(self) -> usize {
@@ -263,8 +264,8 @@ pub struct TilePayload {
     /// material word `16 (e + 1) + 8 pad + class`: `class` the material class of the first site
     /// surface holding the point (0 none, 1 asphalt, 2 concrete), `pad` 1 where the point takes
     /// a building pad's height (in a pad, under no road; the live terrain brush holds those
-    /// points, `TERRAIN-74`), `e` the nearest material edge's index in [`Self::edges`] within
-    /// the band, else `-1`.
+    /// points, `TERRAIN-74`), `e` the index in [`Self::edges`] of the material edge piece the
+    /// point names (`paving_edges.rs` `NamingReach`), else `-1`.
     pub texels: Vec<[f32; 4]>,
     /// The road seams the texels name, tile-local `[ax, az, bx, bz]` (metres from the tile
     /// origin), road on the left, in key order, then the bridge and tunnel mouth rows they
@@ -274,9 +275,12 @@ pub struct TilePayload {
     /// order: the road top along the seam, which the cells' outer-band overlap compares the
     /// terrain with (T24 (a)).
     pub seam_heights: Vec<[f32; 2]>,
-    /// The material edges the texels name, tile-local `[ax, az, bx, bz]`, the surface on the
-    /// left, in key order.
-    pub edges: Vec<[f32; 4]>,
+    /// The pieces of the material edges the texels name, the surface on the left, in key order:
+    /// tile-local `[ax, az, bx, bz]`, then `[bend, soft_a, soft_b, code]` (`RENDER-108`): the
+    /// tangent of a quarter of an arc's angle, positive with its centre on the left, 0 for a
+    /// straight piece; the grass fringe's width at the two ends, metres; the surface's class,
+    /// plus 8 where open ground lies beyond.
+    pub edges: Vec<[[f32; 4]; 2]>,
     /// The exact mask's extra candidates per lattice square (T48 (a)): rows of [`Self::seams`]
     /// that no corner of the square names and that may be nearest at one of its points. Lists
     /// back to back as row texels, each from a texel of its own: `(count, row, row, row)`, then
@@ -1140,6 +1144,7 @@ fn bake_tile(
     let grid = BaseGrid::of(terrain);
     let band = level.band_m(grid.cell_m);
     let spacing = level.spacing_m(grid.cell_m);
+    let naming = NamingReach::of(level, grid.cell_m);
     let origin = tile.origin();
     let rect = [xs[0], zs[0], xs[xs.len() - 1], zs[zs.len() - 1]];
     // Road seams first (indices `0..road_count`, in key order, the rows the texels name), then
@@ -1240,7 +1245,7 @@ fn bake_tile(
         fine: level == Level::Gl0,
     };
     let chunk = BAND_ROWS * width;
-    let (xs, zs, edge_sites) = (&*xs, &*zs, &*sites);
+    let (xs, zs, edge_sites, classes) = (&*xs, &*zs, &*sites, &*classes);
     rayon::join(
         || {
             out.texels
@@ -1262,7 +1267,10 @@ fn bake_tile(
             edges_near
                 .par_chunks_mut(chunk)
                 .zip(zs.par_chunks(BAND_ROWS))
-                .for_each(|(nearest, zs)| edge_sites.nearest_edges(xs, zs, band, prune, nearest))
+                .zip(classes.par_chunks(chunk))
+                .for_each(|((nearest, zs), classes)| {
+                    edge_sites.nearest_edges((xs, zs), naming, classes, prune, nearest)
+                })
         },
     );
     let mut graded = false;
@@ -1428,13 +1436,7 @@ fn bake_tile(
     for (index, row) in row_of.iter_mut().enumerate() {
         if *row != NO_SEAM {
             *row = out.edges.len() as u32;
-            let [ax, az, bx, bz] = edges[index];
-            out.edges.push([
-                (ax - origin[0]) as f32,
-                (az - origin[1]) as f32,
-                (bx - origin[0]) as f32,
-                (bz - origin[1]) as f32,
-            ]);
+            out.edges.push(edges[index].row(origin));
         }
     }
     let words = classes.iter().zip(edges_near.iter()).zip(pads.iter().zip(road.iter()));

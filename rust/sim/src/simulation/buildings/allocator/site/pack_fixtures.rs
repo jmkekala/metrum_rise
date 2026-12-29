@@ -7,14 +7,13 @@
 
 use super::super::Site;
 use super::BuildingSiteSurfaceClient;
-use super::edging::{EdgeSite, STRIDE, edge_rows, laid_edge, plan_edges};
+use super::edging::{EdgeSite, laid_edge};
 use super::outline::Standing;
 use super::query::site_footprint_contains;
 use crate::assets::asset::validation::site_anchor_footprint;
 use crate::assets::authoring::glb_bounds::glb_bounds;
 use crate::assets::scanner::scan_pack_dir;
 use crate::assets::{AnchorType, AssetRegistry, SiteSurfaceEdge};
-use crate::simulation::parcels::hash::fnv1a;
 use crate::simulation::parcels::plot::PlotChoice;
 use crate::simulation::parking::validation::{ProofClass, editor_lot_payload, editor_params};
 use godot::prelude::Vector2;
@@ -27,6 +26,7 @@ pub(super) const TURNS: usize = 8;
 const ROAD_M: f32 = 20.0;
 
 /// One paved site, asset-local.
+#[derive(Clone)]
 pub(super) struct PackSite {
     /// The asset, and the plot choice of a recipe's site.
     pub(super) name: String,
@@ -284,34 +284,4 @@ pub(super) fn pack_sites(mods: &Path) -> Vec<PackSite> {
         }
     }
     sites
-}
-
-// The kerb rows of every pack site at every turn, on level and on tilted ground, as one hash a
-// kind of site: a change of the planner that must not move a kerb gives the same two.
-#[test]
-#[ignore = "record: PAVING_MODS=<folder of packs> cargo test --lib paving_pack -- --ignored --nocapture"]
-fn record_the_packs_kerb_rows() {
-    let mods = std::env::var_os("PAVING_MODS").expect("PAVING_MODS names a folder of packs");
-    let packs = pack_sites(Path::new(&mods));
-    for generated in [false, true] {
-        let (mut bytes, mut stretches, mut sites) = (Vec::new(), 0, 0);
-        for site in packs.iter().filter(|s| s.generated == generated) {
-            sites += 1;
-            for turn in 0..TURNS {
-                let planned = site.placed(turn).with(|edges, _| plan_edges(edges));
-                stretches += planned.len();
-                for tilt in [0.0, 0.07] {
-                    let mut rows = Vec::new();
-                    let height = |_, x: f32, z: f32| (x * 0.6).sin() * tilt + z * tilt;
-                    edge_rows(&planned, height, |_| false, &mut rows);
-                    bytes.extend(rows.iter().flat_map(|f| f.to_bits().to_le_bytes()));
-                }
-            }
-        }
-        println!(
-            "generated {generated}: {sites} sites, {stretches} stretches, {} rows, hash {:016x}",
-            bytes.len() / 4 / STRIDE,
-            fnv1a(&bytes)
-        );
-    }
 }
