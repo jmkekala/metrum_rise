@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The day-long rolling sweep of pollution, noise and desirability (`SIM-02-H`,
+//! The day-long rolling sweep of pollution and noise (`SIM-02-H`,
 //! `docs/simulation.md#snapshots`).
 //!
 //! Each grid keeps a front, which every reader uses, and a back that the sweep builds over one
@@ -9,12 +9,11 @@
 //! chunk `k < E` folds the emissions of building handle slots `[k·Hb/E, (k+1)·Hb/E)` and of road
 //! edges `[k·He/E, (k+1)·He/E)`; buildings and roads added later count next day. Chunk `E + j`
 //! diffuses rows `[j·R/D, (j+1)·R/D)` of the `R`-row grids from their fronts, with `D` the
-//! remaining slots, and composes desirability for the same rows. The day's last slot swaps every
-//! back in, so one sweep yields the grids of one whole-grid `tick` from the same fronts.
+//! remaining slots. The day's last slot swaps both backs in, so one sweep yields the grids of one
+//! whole-grid `tick` from the same fronts.
 
 use std::ops::Range;
 
-use super::desirability::DesirabilitySystem;
 use super::noise::NoiseSystem;
 use super::pollution::PollutionSystem;
 use crate::simulation::buildings::allocator::BuildingAllocator;
@@ -54,13 +53,11 @@ impl EnvironmentSweep {
     /// Runs chunk `slot mod SLOTS_PER_DAY` of the day's sweep; the caller registers appended
     /// buildings' handles first. O(Hb/E + edges' points in He/E) in the first half and
     /// O(R/D × width) in the second; the first slot also zeroes two back grids, O(grid).
-    #[allow(clippy::too_many_arguments)]
     pub fn advance(
         &mut self,
         slot: u64,
         pollution: &mut PollutionSystem,
         noise: &mut NoiseSystem,
-        desirability: &mut DesirabilitySystem,
         allocator: &BuildingAllocator,
         graph: &RegionGraph,
         config: &WorldConfig,
@@ -107,11 +104,9 @@ impl EnvironmentSweep {
         let diffusion = chunk - EMISSION_CHUNKS;
         pollution.diffuse_back_rows(rows(diffusion, pollution.back.height));
         noise.diffuse_back_rows(rows(diffusion, noise.back.height));
-        desirability.compose_back_rows(rows(diffusion, desirability.back.height), pollution, noise);
         if chunk == SLOTS_PER_DAY - 1 {
             pollution.swap_buffers();
             noise.swap_buffers();
-            desirability.swap_buffers();
             self.frozen = None;
         }
     }
@@ -226,7 +221,6 @@ mod tests {
         let (config, allocator, graph) = small_world();
         let mut pollution = PollutionSystem::new(&config);
         let mut noise = NoiseSystem::new(&config);
-        let mut desirability = DesirabilitySystem::new(&config);
         // Fronts with interior values and values that clamp at 100 after diffusion.
         for (index, cell) in pollution.grid.data.iter_mut().enumerate() {
             *cell = (index * 37 % 101) as f32 * 0.99;
@@ -234,16 +228,10 @@ mod tests {
         for (index, cell) in noise.grid.data.iter_mut().enumerate() {
             *cell = (index * 53 % 101) as f32;
         }
-        desirability.tick(&pollution, &noise);
-        let start = (
-            bits(&pollution.grid),
-            bits(&noise.grid),
-            bits(&desirability.grid),
-        );
+        let start = (bits(&pollution.grid), bits(&noise.grid));
 
         let mut expected_pollution = PollutionSystem::new(&config);
         let mut expected_noise = NoiseSystem::new(&config);
-        let mut expected_desirability = DesirabilitySystem::new(&config);
         expected_pollution
             .grid
             .data
@@ -251,7 +239,6 @@ mod tests {
         expected_noise.grid.data.clone_from(&noise.grid.data);
         expected_pollution.tick(&allocator, &config);
         expected_noise.tick(&allocator, &graph, &config);
-        expected_desirability.tick(&expected_pollution, &expected_noise);
 
         // A sweep that starts mid-day finishes nothing, and readers keep the old fronts until
         // the next day's last slot.
@@ -259,20 +246,12 @@ mod tests {
         let last = 2 * SLOTS_PER_DAY - 1;
         for slot in SLOTS_PER_DAY / 4..=last {
             if slot == last {
-                assert_eq!(
-                    (
-                        bits(&pollution.grid),
-                        bits(&noise.grid),
-                        bits(&desirability.grid)
-                    ),
-                    start
-                );
+                assert_eq!((bits(&pollution.grid), bits(&noise.grid)), start);
             }
             sweep.advance(
                 slot,
                 &mut pollution,
                 &mut noise,
-                &mut desirability,
                 &allocator,
                 &graph,
                 &config,
@@ -281,7 +260,6 @@ mod tests {
         assert_eq!(sweep.frozen, None);
         assert_eq!(bits(&pollution.grid), bits(&expected_pollution.grid));
         assert_eq!(bits(&noise.grid), bits(&expected_noise.grid));
-        assert_eq!(bits(&desirability.grid), bits(&expected_desirability.grid));
         assert!(noise.grid.data.contains(&100.0));
         assert_ne!(bits(&pollution.grid), start.0);
     }

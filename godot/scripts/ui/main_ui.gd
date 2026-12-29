@@ -3,7 +3,7 @@
 ## Procedurally built HUD — all UI panels, buttons, and overlays constructed at runtime.
 ##
 ## Rust methods called: set_simulation_speed(), undo_action(),
-##   get_pollution_image_data(), get_noise_image_data(), get_desirability_image_data(),
+##   get_pollution_image_data(), get_noise_image_data(),
 ##   get_growth_overview(), get_treasury_balance(), get_agent_count()
 ## No scene file for the UI; every control is created in _ready() and helper functions.
 extends CanvasLayer

@@ -1055,9 +1055,9 @@ Readers only ever see a completed snapshot. This replaces the rule that demand n
 half-updated economy state. Front buffer, back buffer and cursor are saved, so a loaded game
 continues bit-identically.
 
-**Implemented in `SIM-02-H`** (`simulation/grid/sweep.rs`): pollution, noise and desirability
-are one rolling sweep per day. Each keeps its front grid, which every reader uses, and a back
-grid. With `E` = 11,520, half the day's slots:
+**Implemented in `SIM-02-H`** (`simulation/grid/sweep.rs`): pollution and noise (and,
+until `CIV-02`, desirability) are one rolling sweep per day. Each keeps its front grid, which
+every reader uses, and a back grid. With `E` = 11,520, half the day's slots:
 
 - **Start:** the day's first slot freezes the building handle capacity `Hb` and the road edge
   count `He`, and zeroes the pollution and noise backs. This memset of two grids is the sweep's
@@ -1066,9 +1066,8 @@ grid. With `E` = 11,520, half the day's slots:
   `[k·He/E, (k+1)·He/E)` into the backs, with the old per-building and per-edge rules. A freed
   handle slot is skipped; a slot reused since the day's start emits its new building.
 - **Diffusion:** slot `E + j` diffuses rows `[j·R/E, (j+1)·R/E)` of the `R`-row backs from the
-  fronts, with the old weights and neighbour order, then composes desirability for the same rows
-  from the pollution and noise backs.
-- **Swap:** the day's last slot swaps all three backs in. Over unchanged buildings and roads one
+  fronts, with the old weights and neighbour order.
+- **Swap:** the day's last slot swaps both backs in. Over unchanged buildings and roads one
   sweep equals one old whole-grid step bit for bit. Emissions are whole numbers, so their order
   changes neither the sums nor the saturation at 100.
 - **Timing:** readers see the sweep that finished at the end of the previous day, built from the
@@ -1077,9 +1076,8 @@ grid. With `E` = 11,520, half the day's slots:
   its first grids at the end of its first full day. A sweep that misses a slot, as when the clock
   is set directly, is abandoned.
 - **Saved:** the pollution and noise fronts and backs, and in `scheduler_state` the frozen
-  counts, the next chunk and the next edge. Loading rebuilds the desirability back from the other
-  backs. Saving drops deleted edges, so the frozen edge count and the edge cursor are saved as
-  indices among the saved edges.
+  counts, the next chunk and the next edge. Saving drops deleted edges, so the frozen edge
+  count and the edge cursor are saved as indices among the saved edges.
 
 **Implemented in `SIM-02-I`:** two hourly rolling snapshots (`Rolling { period: Hour }`, after the
 environment grids), each folding building or household handle slots `[k·H/960, (k+1)·H/960)`

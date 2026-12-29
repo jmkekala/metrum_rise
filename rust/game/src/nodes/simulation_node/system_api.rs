@@ -22,12 +22,6 @@ impl SimulationNode {
         self.lock_core().get_noise_image_data_internal()
     }
 
-    /// Returns the desirability image data as a PackedByteArray (RGBA8).
-    #[func]
-    pub fn get_desirability_image_data(&self) -> PackedByteArray {
-        self.lock_core().get_desirability_image_data_internal()
-    }
-
     // ── System ──
 
     /// Queues the latest authoring action for undo on the simulation thread. Its answer is read

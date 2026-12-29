@@ -48,7 +48,7 @@ Detailed vehicle movement behavior, including junction turn caps and lane change
 ### Key Design Patterns
 
 - **Sparse chunk-backed terrain/water storage**: runtime terrain and water keep only touched chunks resident, with dense row-major buffers materialized only for save/load and renderer upload boundaries.
-- **`DataGrid<T>`**: flat row-major `Vec<T>` with width stride. Used for pollution, noise, and desirability.
+- **`DataGrid<T>`**: flat row-major `Vec<T>` with width stride. Used for pollution and noise.
 - **Environmental diffusion with swap buffers**: `PollutionSystem` and `NoiseSystem` use pre-allocated swap grids and `std::mem::swap()`; no per-tick `grid.clone()` in the hot path.
 - **SoA via `soa_derive`**: `AgentSystem` is generated from `#[derive(StructOfArray)]` on `Agent`, producing `AgentVec` plus explicit scratch buffers around it.
 - **Lane buckets for IDM**: per-lane occupancy / scratch lists are built and cleared incrementally each tick for car-following and overlap correction.
@@ -157,7 +157,7 @@ Benchmark-history rule:
 |----------|------|-------|
 | Terrain visual sparse chunks (`2001²` worst case) | `up to 16 MB` | Full-cost only when the entire runtime terrain is materialized away from the base elevation. |
 | Terrain source sparse chunks (`2001²` worst case) | `up to 16 MB` | Same upper bound as visual terrain; untouched chunks stay implicit. |
-| 3 environmental grids at `500²` | `~3 MB` | Pollution, noise, desirability. |
+| 2 environmental grids at `500²` | `~2 MB` | Pollution and noise. |
 | Zoning parcels | Bounded by authored lots | Stable parcel records plus chunk lookup; no full-map zoning surface. |
 | Road edges (`50k × ~512 B`) | `~25 MB` | Order-of-magnitude planning estimate. |
 | Road nodes (`100k × ~128 B`) | `~12 MB` | Order-of-magnitude planning estimate. |
@@ -222,7 +222,7 @@ lookups. Command: `simulation::save::tests::benchmark_sqlite_graph_loading --exa
 | Building render frame | `VarDictionary` | `try_get_building_render_frame(...)` returns asset-part and zone arrays whose entries are `PackedFloat32Array` buffers with the same `12`-float transform layout; `busy = true` means retain the previous frame and retry without waiting on the simulation mutex. |
 | Building plot transforms | `PackedFloat32Array` | Zone-aligned entries inside the building render frame; used for zoned building footprints or foundation previews, not for a separate parcel system. |
 | Agent path debug | `VarDictionary` | `points: PackedVector3Array`, `colors: PackedColorArray`. |
-| Pollution / Noise / Desirability overlays | `PackedByteArray` | RGBA8, one pixel per heightmap cell, uploaded as shader textures. |
+| Pollution / Noise overlays | `PackedByteArray` | RGBA8, one pixel per heightmap cell, uploaded as shader textures. |
 | Zone texture | `PackedByteArray` | R8, one byte per world-space zone cell. |
 | Occupied texture | `PackedByteArray` | R8, one byte per world-space zone cell. |
 | Distance-to-road texture | `PackedByteArray` | R8, one byte per world-space zone cell. |

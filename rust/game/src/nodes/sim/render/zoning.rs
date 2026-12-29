@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! World-aligned pollution, noise and desirability image buffers for Godot overlays.
+//! World-aligned pollution and noise image buffers for Godot overlays.
 
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::core::config::WorldConfig;
@@ -28,11 +28,6 @@ impl SimCore {
     /// Returns the noise image data as a PackedByteArray (RGBA8).
     pub fn get_noise_image_data_internal(&self) -> PackedByteArray {
         self.environment_image_data(&self.noise.grid, [200, 200, 200])
-    }
-
-    /// Returns the desirability image data as a PackedByteArray (RGBA8).
-    pub fn get_desirability_image_data_internal(&self) -> PackedByteArray {
-        self.environment_image_data(&self.desirability.grid, [50, 255, 50])
     }
 }
 

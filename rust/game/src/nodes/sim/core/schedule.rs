@@ -197,7 +197,7 @@ pub(crate) enum SimSystem {
     RoadUpkeep,
     /// One chunk of the day-long sweep that puts everybody's garbage into the bins.
     Garbage,
-    /// One chunk of the day-long sweep of pollution, noise and desirability (`SIM-02-H`).
+    /// One chunk of the day-long sweep of pollution and noise (`SIM-02-H`).
     EnvironmentGrids,
     /// One chunk of the hour-long sweep of the freight supplier index (`SIM-02-I`).
     FreightSuppliers,

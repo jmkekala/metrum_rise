@@ -58,7 +58,7 @@ func _run() -> void:
 	mesh.mesh = PlaneMesh.new()
 	mesh.material_override = material
 	viewport.add_child(mesh)
-	for mode in [1, 2, 3]:
+	for mode in [1, 2]:
 		material.set_shader_parameter("overlay_mode", mode)
 		material.set_shader_parameter("overlay_texture", _texture(Color(1.0, 0.2, 0.2, 0.0)))
 		var base_image := await _capture(viewport)

@@ -8,7 +8,7 @@
 ##   get_terrain_border_loop(), get_heightmap_size(), get_terrain_world_size(),
 ##   is_terrain_dirty(), acknowledge_terrain_patches(), intersect_terrain(),
 ##   get_pollution_image_data(), get_noise_image_data(), get_current_day(),
-##   get_desirability_image_data(), get_coal_pit_overlay_revision(),
+##   get_coal_pit_overlay_revision(),
 ##   get_agriculture_field_overlay_revision(), get_peat_field_overlay_strip_table(),
 ##   get_felled_ground_revision(),
 ##   and the masks' own of terrain_work_area_mask.gd
@@ -2845,8 +2845,6 @@ func _update_overlay_texture() -> bool:
 		overlay_bytes = simulation_node.get_pollution_image_data()
 	elif overlay_mode == 2:
 		overlay_bytes = simulation_node.get_noise_image_data()
-	elif overlay_mode == 3:
-		overlay_bytes = simulation_node.get_desirability_image_data()
 	elif overlay_mode == 4:
 		overlay_bytes = simulation_node.get_world_deposit_overlay_data()
 
@@ -2911,9 +2909,9 @@ func _refresh_peat_day(current_day: int) -> void:
 	RenderingServer.global_shader_parameter_set(&"peat_game_day", current_day)
 
 func _refresh_overlay_texture(current_day: int) -> void:
-	# The three environmental fields change at daily settlement; resource deposits use explicit invalidation.
+	# Pollution and noise change at daily settlement; resource deposits use explicit invalidation.
 	var environment_day_changed := (
-		overlay_mode >= 1 and overlay_mode <= 3 and current_day != cached_overlay_day
+		overlay_mode >= 1 and overlay_mode <= 2 and current_day != cached_overlay_day
 	)
 	if overlay_texture != null and overlay_mode == cached_overlay_mode and not environment_day_changed:
 		return

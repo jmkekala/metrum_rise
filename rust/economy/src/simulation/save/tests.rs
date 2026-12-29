@@ -1636,11 +1636,6 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.noise.back.data, noise.back.data);
     assert_eq!(loaded.scheduler.environment, environment);
     assert_eq!(loaded.demand.saved_snapshot_sweep(), demand_snapshot);
-    // The desirability back is rebuilt from the pollution and noise backs.
-    assert_eq!(
-        loaded.desirability.back.data[1],
-        50.0 - 4.0 * 2.0 - 6.0 * 1.5
-    );
     assert_eq!(loaded.graph.edge_count(), 1);
     assert_eq!(
         loaded.graph.edge(0).vehicle_frontage_access,

@@ -1495,7 +1495,7 @@ void fragment() {
 			vec3 hillshade_tint = mix(hillshade_shadow_tint, hillshade_light_tint, hillshade);
 			color *= mix(vec3(1.0), hillshade_tint, hillshade_strength);
 
-			// Overlay Heatmaps (Pollution, Noise, Desirability) and authored resource deposits.
+			// Overlay Heatmaps (Pollution, Noise) and authored resource deposits.
 			if (overlay_mode > 0) {
 				vec4 heatmap_col = texture(overlay_texture, world_uv);
 				if (heatmap_col.a > 0.0) {

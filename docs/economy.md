@@ -100,7 +100,7 @@ crossed:
    agents whose phase falls in it (`SIM-02-F`), then their **daily phases** (`SIM-02-G`), then
    at most one dirty cell-lot region (`SIM-02-H`) and the freight, housing, restock, visit and
    job request queues (`SIM-02-J`), then one chunk of the rolling road-length
-   sum and one of the day's pollution, noise and desirability sweep
+   sum and one of the day's pollution and noise sweep
    ([`simulation.md`](simulation.md#snapshots)). Each entity has one hourly phase per hour,
    about 1/960 of the city per slot, and one daily phase per day, about 1/23,040. Readers see
    the environment grids the previous day's sweep finished at its last slot.

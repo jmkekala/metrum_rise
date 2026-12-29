@@ -225,7 +225,6 @@ impl SimCore {
         self.parcels = loaded.parcels;
         self.pollution = loaded.pollution;
         self.noise = loaded.noise;
-        self.desirability = loaded.desirability;
         self.demand = loaded.demand;
         self.pending_demand_spawns = loaded.pending_demand_spawns;
         self.next_spawn_id = loaded.scheduler.next_spawn_id;

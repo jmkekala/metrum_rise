@@ -32,7 +32,7 @@ func _expect(condition: bool, message: String) -> void:
 
 func _run() -> void:
 	var renderer := ObservedRenderer.new()
-	for mode in [1, 2, 3]:
+	for mode in [1, 2]:
 		var before := renderer.uploads
 		renderer.overlay_mode = mode
 		renderer._refresh_overlay_texture(10)
@@ -73,7 +73,7 @@ func _run() -> void:
 	actual.simulation_node = simulation
 	for world_size in [Vector2(256.0, 128.0), Vector2(128.0, 256.0), Vector2(384.0, 128.0)]:
 		_expect(simulation.create_blank_world(world_size.x, world_size.y, 8.0, 0.0), "payload fixture must create a blank world")
-		for mode in [1, 2, 3]:
+		for mode in [1, 2]:
 			actual.overlay_mode = mode
 			_expect(actual._update_overlay_texture(), "native RGBA payload must upload for every environmental mode")
 			var image: Image = actual.overlay_image

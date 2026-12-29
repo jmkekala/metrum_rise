@@ -64,7 +64,6 @@
 //! | | `get_felled_ground_revision` | `terrain.gd` |
 //! | **Environment** | `get_pollution_image_data` | `overlay_manager.gd` |
 //! | | `get_noise_image_data` | `overlay_manager.gd` |
-//! | | `get_desirability_image_data` | `overlay_manager.gd` |
 //! | **Terrain** | `sculpt_terrain` | `terrain_tool.gd` |
 //! | | `smooth_terrain` | `world_editor.gd` |
 //! | | `slope_terrain` | `world_editor.gd` |

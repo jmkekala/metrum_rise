@@ -5,9 +5,8 @@
 //! All grids use [`data_grid::DataGrid<T>`] as their storage primitive — a flat `Vec<T>`
 //! with row-major indexing and `rayon::par_chunks_mut` parallelism for tick updates.
 //!
-//! Tick order within the grid module: pollution → noise → desirability.
-//! Desirability reads from pollution and noise, so it must run last. The simulation runs the
-//! three as one rolling sweep per day ([`sweep`]); `tick` is the same step over the whole grid.
+//! The simulation runs pollution and noise as one rolling sweep per day ([`sweep`]); `tick` is
+//! the same step over the whole grid.
 
 // Expand per field so Rayon closures retain constant coefficients, without runtime weight captures.
 // Neighbor order and arithmetic remain identical for both environmental fields. Diffuses rows
@@ -72,13 +71,11 @@ macro_rules! diffuse_emissions {
 
 /// Generic 2D data grid primitive.
 pub mod data_grid;
-/// Land value and desirability calculation.
-pub mod desirability;
 /// Traffic and industrial noise simulation.
 pub mod noise;
 /// Industrial pollution simulation.
 pub mod pollution;
-/// The day-long rolling sweep of pollution, noise and desirability.
+/// The day-long rolling sweep of pollution and noise.
 pub mod sweep;
 
 #[cfg(test)]

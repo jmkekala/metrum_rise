@@ -25261,11 +25261,10 @@ Implication:
 - terrain, zoning, and environment each use their own cell spacing explicitly
 
 Environmental pollution and noise keep their existing `DataGrid<f32>` buffers. The daily order
-is pollution, noise, then desirability. Their shared four-neighbor diffusion kernel preserves
+is pollution, then noise. Their shared four-neighbor diffusion kernel preserves
 left/right/up/down summation order and adds today's emissions before the existing 0–100 limit.
 Pollution retains own/neighbor weights `0.60/0.40` and retention `0.995`; noise uses `0.50/0.50`
 and `0.90`. The kernel expands separately for each field so Rayon receives constant coefficients.
-Desirability reads the two resulting fields; it has no zoning dependency.
 
 Environmental bilinear sampling clamps to the edge and interpolates along the remaining axis for
 single-row/column grids; a single cell stays constant and an empty grid returns zero
