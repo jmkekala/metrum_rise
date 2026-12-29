@@ -6,8 +6,8 @@
 //! unchanged, and keep the simulation deterministic.
 //!
 //! The pace is simulation state: a walker on a foot lane or an access path moves at the mean
-//! walking speed times its pace ([`walker_speed`]). Trip planning keeps the mean, but a
-//! pupil's departure for school reads its own (`ECON-78`). The side
+//! walking speed times its pace ([`walker_speed`]). Trip planning keeps the mean, but the
+//! departure for work or school on foot reads its own (`ECON-78`, `ROAD-154`). The side
 //! offset, size, stride and step beat are presentation only: the render snapshot draws a walker
 //! beside its lane's centre line at its size (a child's at a child's scale until it is 18),
 //! its legs keep its stride, and the simulation never reads them.

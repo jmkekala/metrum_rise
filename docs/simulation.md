@@ -2908,6 +2908,30 @@ three worker threads, and a save and reload in the middle give the same city.
 **Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
 the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
 
+### Landing record of the leaving times (`ROAD-154`, 2026-12-29)
+
+Residents on foot leave by what their own way takes them. Level L, unprofiled release builds, the same boot; the control
+is `dev` after the package cut (`CODE-44`), and its 1x day, click and contract rows are the ones timed that morning.
+Frozen Kuopio city of 30,000 residents:
+
+| Row | Control | Leaving times | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 7.63 | 7.52 and 7.47 | limit 8 |
+| 1x mean / agent step, ms | 1.078 / 0.752 | 1.096 / 0.765 | level |
+| 32x worst unpreempted frame, ms | 10.72 and 10.69 | 11.83 and 11.54 | over the limit in both, 9 % worse (`PERF-48`) |
+| 32x p99.9 / mean, ms | 10.48 / 4.06 | 10.93 / 4.10 | level |
+
+The worst 32x frame is missed: the slot of 16:55 does 8.5 ms of work, in no control run among the twelve worst; what falls
+into it is not attributed. Frames over 8 ms stay at 49 to 50 a day (44 and 49), and the mean slot work is level. The K22
+click is acknowledged in 9.57 ms. The economy contract passed (10,000: 2.0 ms an hour; 30,000: 4.9 ms).
+
+**City days.** All 56 recorded `SIM-02` days moved, as leaving times do, and were recorded anew. Homes, employed residents
+and deliveries stay within about 1 % on the means. Households out of food go from 9.7 to 13.1 a day (30,000), 21.2 to 27.9
+(30,000 under stress), 1.1 to 0.5 (10,000) and 0.9 to 1.6 (10,000 under stress); accepted, food aid is there for them.
+
+**Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Not timed: a moving camera (no
+drawing code changed). Not run: the macOS build and the release workflow.
+
 ## GPU compute
 
 Deferred (2026-10-15). The deciding facts were not render contention:

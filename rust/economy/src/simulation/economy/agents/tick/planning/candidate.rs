@@ -16,6 +16,8 @@ use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::LaneType;
 use crate::simulation::network::types::TransitFlags;
+use crate::simulation::economy::agents::cycling::FootTrip;
+use crate::simulation::pathing::cch::RouteMetres;
 use crate::simulation::pathing::cost::CostCalculator;
 use crate::simulation::zoning::ZoneType;
 use std::cmp::Ordering as CmpOrdering;
@@ -54,6 +56,8 @@ pub(super) struct PlannedTripCandidate {
     pub(super) planned_detach_lane_id: usize,
     pub(super) planned_attach_lane_d: f32,
     pub(super) planned_detach_lane_d: f32,
+    // What the way is made of when `mode` is on foot; no choice reads it (`ROAD-154`).
+    pub(super) on_foot: FootTrip,
     #[cfg(test)]
     pub(super) network_path: Option<Vec<u32>>,
 }
@@ -143,6 +147,17 @@ pub(crate) struct TripEnd {
     // Lane point to the terminal node for an origin, origin node to the lane point for a
     // destination; needed only when the trip leaves the shared frontage.
     frontage_time_s: Option<f32>,
+    // On foot, this road's half of the metres over the junction at `node` (`RouteMetres`).
+    junction_m: f32,
+}
+
+// Road `edge`'s half of the metres on foot over the junction at `node`; 0 for a car.
+fn end_junction_m(mode: u8, edge: usize, node: u32, graph: &RegionGraph) -> f32 {
+    if mode == MODE_CAR {
+        0.0
+    } else {
+        0.5 * graph.foot_junction_m(edge, node)
+    }
 }
 
 impl TripEnd {
@@ -195,6 +210,7 @@ impl TripEnd {
             lane_d,
             local_time_s,
             frontage_time_s: frontage_time_s(mode, lane_id, lane_d, origin, transit_network, graph),
+            junction_m: end_junction_m(mode, entrance.edge_idx, node, graph),
         })
     }
 
@@ -236,6 +252,7 @@ impl TripEnd {
                     network,
                     graph,
                 ),
+                junction_m: end_junction_m(mode, entrance.edge_idx, node, graph),
                 ..origin
             })
         });
@@ -409,6 +426,7 @@ fn direct_frontage_candidate(
         origin,
         destination,
         origin.local_time_s + direct_frontage_time_s + destination.local_time_s,
+        foot_trip(mode, origin, destination, direct_frontage_time_s, RouteMetres::default()),
     )
 }
 
@@ -475,6 +493,7 @@ pub(super) fn combine_trip_ends(
             + 0.0
             + destination_frontage_time_s
             + destination.local_time_s,
+        network_foot_trip(mode, origin, destination, RouteMetres::default()),
     )
 }
 
@@ -504,6 +523,42 @@ fn lane_edge_id(lane: usize, transit_network: &TransitNetwork) -> usize {
         .map_or(usize::MAX, |lane| lane.edge_id)
 }
 
+// The way on foot between two ends whose lanes meet at a node or through a route of `route`
+// metres: both frontages, the junctions at both ends and the ways to the doors. O(1).
+fn network_foot_trip(
+    mode: u8,
+    origin: &TripEnd,
+    destination: &TripEnd,
+    route: RouteMetres,
+) -> FootTrip {
+    let frontages_s =
+        origin.frontage_time_s.unwrap_or(0.0) + destination.frontage_time_s.unwrap_or(0.0);
+    let ends = RouteMetres {
+        road_m: 0.0,
+        junction_m: origin.junction_m + destination.junction_m,
+    };
+    foot_trip(mode, origin, destination, frontages_s, route + ends)
+}
+
+// The way on foot of `frontage_s` seconds along the ends' own lanes and `route` between them;
+// nothing for a car. O(1).
+fn foot_trip(
+    mode: u8,
+    origin: &TripEnd,
+    destination: &TripEnd,
+    frontage_s: f32,
+    route: RouteMetres,
+) -> FootTrip {
+    if mode == MODE_CAR {
+        return FootTrip::default();
+    }
+    let access_s = origin.local_time_s + destination.local_time_s;
+    FootTrip {
+        sidewalk_m: frontage_s * AGENT_WALK_SPEED_MS + route.road_m,
+        paced_m: access_s * AGENT_WALK_SPEED_MS + route.junction_m,
+    }
+}
+
 fn finish_candidate(
     mode: u8,
     origin_rank: u8,
@@ -511,6 +566,7 @@ fn finish_candidate(
     origin: &TripEnd,
     destination: &TripEnd,
     total_cost_s: f32,
+    on_foot: FootTrip,
 ) -> Option<PlannedTripCandidate> {
     if !total_cost_s.is_finite() {
         return None;
@@ -528,6 +584,7 @@ fn finish_candidate(
         planned_detach_lane_id: destination.lane_id,
         planned_attach_lane_d: origin.lane_d,
         planned_detach_lane_d: destination.lane_d,
+        on_foot,
         #[cfg(test)]
         network_path: None,
     })
@@ -779,6 +836,8 @@ fn visit_pedestrian_successors(
             + conn_lane.length / AGENT_WALK_SPEED_MS;
         visit(PedestrianSearchState {
             cost: state.cost + travel_cost.max(0.001),
+            // As the hierarchy counts the road, so that a trip's ends complete either alike.
+            metres: state.metres + RouteMetres::on_foot(graph, target_lane.edge_id),
             node: next_node,
             incoming_lane: target_lane_id,
         });
@@ -788,6 +847,7 @@ fn visit_pedestrian_successors(
 #[derive(Copy, Clone, PartialEq)]
 struct PedestrianSearchState {
     cost: f32,
+    metres: RouteMetres,
     node: u32,
     incoming_lane: usize,
 }
@@ -1022,7 +1082,7 @@ pub(super) fn parking_candidate(
         }
         let candidate = if mode == MODE_CAR && shares_direct_frontage(&a, &b) {
             let lane = &network.lane_system.lanes[a.lane_id];
-            finish_candidate(mode, from, to, &a, &b, a.local_time_s + b.local_time_s + (b.lane_d-a.lane_d).max(0.0) / graph.edge(lane.edge_id).speed_limit)
+            finish_candidate(mode, from, to, &a, &b, a.local_time_s + b.local_time_s + (b.lane_d-a.lane_d).max(0.0) / graph.edge(lane.edge_id).speed_limit, FootTrip::default())
         } else {
             price_parking_pair(mode, from, to, &a, &b, network, graph, count, shared)
         };
@@ -1098,6 +1158,7 @@ mod tests {
             planned_detach_lane_id: detach_lane,
             planned_attach_lane_d: 50.0,
             planned_detach_lane_d: 50.0,
+            on_foot: FootTrip::default(),
             network_path: None,
         };
         let pathfind_count = AtomicU32::new(0);

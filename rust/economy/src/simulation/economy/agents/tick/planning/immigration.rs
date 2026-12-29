@@ -16,6 +16,7 @@ use super::candidate::{
 };
 use super::types::BuiltTripPlan;
 use crate::simulation::buildings::allocator::BuildingAllocator;
+use crate::simulation::economy::agents::cycling::FootTrip;
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -122,6 +123,7 @@ pub(crate) fn plan_border_arrival(
                 planned_detach_lane_id,
                 planned_attach_lane_d: 0.0,
                 planned_detach_lane_d,
+                on_foot: FootTrip::default(),
                 #[cfg(test)]
                 network_path: None,
             };

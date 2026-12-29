@@ -90,7 +90,7 @@ impl CongestionCustomizer {
         metric.customize(inputs, |base| {
             (
                 weights[2 * base.edge + usize::from(!base.forward)],
-                inputs.lengths[base.edge],
+                along_road(inputs.lengths[base.edge]),
             )
         });
         CongestionMetric {

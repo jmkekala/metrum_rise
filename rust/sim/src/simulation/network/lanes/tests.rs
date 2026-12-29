@@ -1470,6 +1470,32 @@ fn test_incremental_whitelist_matches_full_rebuild() {
     );
 }
 
+/// The metres a route on foot counts are those of the lanes built, whichever rebuild built them.
+#[test]
+fn foot_metres_are_the_same_after_an_incremental_rebuild() {
+    let (mut graph, n_jct, e_w, e_e, e_n) = build_t_junction();
+    let edges = [e_w, e_e, e_n];
+    let read = |graph: &RegionGraph| edges.map(|edge| graph.foot_metres(edge));
+    let unbuilt = read(&graph);
+    for (edge, metres) in edges.into_iter().zip(unbuilt) {
+        assert_eq!(metres.lane_m, graph.edge(edge).physical_length);
+        assert_eq!(metres.junction_m, [0.0; 2]);
+    }
+    let mut lanes = LaneSystem::new();
+    lanes.rebuild(&mut graph);
+    let full = read(&graph);
+    for edge in edges {
+        let at_junction = graph.foot_junction_m(edge, n_jct);
+        assert!((1.0..60.0).contains(&at_junction), "{edge}: {at_junction} m");
+        let far = graph.edge(edge).start_node ^ graph.edge(edge).end_node ^ n_jct;
+        assert_eq!(graph.foot_junction_m(edge, far), 0.0, "{edge}: a dead end");
+    }
+    for changed in edges {
+        lanes.rebuild_edges_incremental(&mut graph, &HashSet::from([changed]));
+        assert_eq!(read(&graph), full, "after {changed}");
+    }
+}
+
 fn add_road_edge(graph: &mut RegionGraph, s: u32, e: u32) -> usize {
     let p0 = graph.nodes[s as usize].pos;
     let p1 = graph.nodes[e as usize].pos;

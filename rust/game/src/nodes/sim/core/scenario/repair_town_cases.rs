@@ -222,11 +222,13 @@ fn digest_records(scenario: &GrowthScenario, records: Vec<GrowthDayRecord>) -> (
 // No repair twin or extra industrial street. The station now receives only drivers (ECON-85).
 // Before that change: 0x7735_5901_b052_ce6f, 56 station visits. Now 32, with the same
 // 82 local, 277 import and 289 export deliveries and no bankruptcies in either run.
+// Commuters leaving by their own way's time (ROAD-154) moved it from 0xe047_e0e9_29b5_7f9d: 44
+// visits, 77 local, 277 import and 290 export deliveries, no bankruptcies.
 #[test]
 fn commercial_town_keeps_its_growth_record_without_repairs() {
     let mut scenario = town(true, true, [2, 2, 3], 1);
     let (last, digest) = digest(&mut scenario, 12);
-    assert_eq!(digest, 0xe047_e0e9_29b5_7f9d, "{last:?}");
+    assert_eq!(digest, 0x7e77_8556_3723_25aa, "{last:?}");
 }
 
 #[test]

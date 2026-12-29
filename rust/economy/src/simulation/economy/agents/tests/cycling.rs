@@ -9,7 +9,9 @@ use crate::simulation::economy::agents::cycling::{
     FOOT_SPEED_MAX_MS, FootWay, OWN_KIND_MAX, foot_speed, foot_way, has_cycle_half, own_kind,
     rider_group, rides_scooter, split_shift_m, takes_bicycle,
 };
-use crate::simulation::economy::agents::tick::agent_arrival_minute;
+use crate::simulation::economy::agents::tick::{
+    agent_arrival_minute, estimate_commute_seconds, estimate_parking_trip_seconds,
+};
 use crate::simulation::economy::agents::walker_gait::walker_speed;
 use crate::simulation::economy::definitions::{
     EducationTier, load_runtime_economy_catalog, load_runtime_economy_tuning,
@@ -163,27 +165,40 @@ fn cyclists_and_walkers_keep_to_their_own_halves() {
     }
 }
 
-// A worker, a pupil and a student (on a scooter, which only adults have) who ride and three who
-// walk leave a home by the schedule for a place 1,100 m down a plain road. All set off as for the
-// walk: nobody is late, and who rides is there earlier than who walks.
-#[test]
-fn riders_set_off_as_walkers_and_are_never_later() {
+// A home (0) at 50 m along a plain road of 1,200 m and a job or school (1) at `work_x` on the same
+// side, with `side_roads` roads off that side evenly between its ends, whose mouths they cross.
+fn way_to_work(
+    work_x: f32,
+    side_roads: usize,
+) -> (BuildingAllocator, TransitNetwork, RegionGraph, ParkingSystem) {
     let (mut network, mut graph) = (TransitNetwork::new(), RegionGraph::new());
     let mut allocator = BuildingAllocator::new();
-    network.add_road(
-        &mut graph,
-        vec![Vector3::new(0.0, 0.0, 0.0), Vector3::new(1_200.0, 0.0, 0.0)],
-        1,
-        1,
-        EdgeClass::Standard,
-        WorldConfig::default().zone_cell_m,
-        &mut allocator,
-    );
+    let mut roads = Vec::new();
+    let step_m = 1_200.0 / (side_roads + 1) as f32;
+    for part in 0..=side_roads {
+        let from = Vector3::new(part as f32 * step_m, 0.0, 0.0);
+        roads.push(vec![from, from + Vector3::new(step_m, 0.0, 0.0)]);
+        if part > 0 {
+            roads.push(vec![from, from + Vector3::new(0.0, 0.0, -200.0)]);
+        }
+    }
+    for points in roads {
+        network.add_road(
+            &mut graph,
+            points,
+            1,
+            1,
+            EdgeClass::Standard,
+            WorldConfig::default().zone_cell_m,
+            &mut allocator,
+        );
+    }
+    assert_eq!(graph.node_count(), 2 + 2 * side_roads, "the side roads join the road");
     network.cch_graph = CchGraph::build(&graph);
     let mut allocator = BuildingAllocator::new();
     for (name, x, zone, class) in [
         ("home", 50.0, ZoneType::Residential, ZoneClass::Residential),
-        ("work", 1_150.0, ZoneType::Commercial, ZoneClass::Commercial),
+        ("work", work_x, ZoneType::Commercial, ZoneClass::Commercial),
     ] {
         let mut building = create_test_building(0, -1);
         (building.center_x, building.center_y) = (x, -12.0);
@@ -196,6 +211,89 @@ fn riders_set_off_as_walkers_and_are_never_later() {
     allocator.rebuild_entrance_cache(&graph, &network.lane_system);
     let mut parking = ParkingSystem::default();
     parking.rebuild_candidates(&[0, 1], &allocator, &network, &graph, None);
+    (allocator, network, graph, parking)
+}
+
+// The seconds a worker on foot plans for its way to work and those it then takes, door to door.
+fn planned_and_taken_s(seed: u32, work_x: f32, side_roads: usize) -> (u16, f32, bool) {
+    const TICK_S: f32 = 0.1;
+    let (allocator, mut network, mut graph, mut parking) = way_to_work(work_x, side_roads);
+    let count = std::sync::atomic::AtomicU32::new(0);
+    let car = crate::simulation::core::handles::Handle::NONE;
+    let planned = estimate_commute_seconds(
+        0, 1, false, seed, AGE_ADULT, &allocator, &network, &graph, &count,
+        Some((&parking, car, None)),
+    )
+    .unwrap();
+    // The live game's estimate and the one without parking time the same way.
+    let plain = estimate_commute_seconds(
+        0, 1, false, seed, AGE_ADULT, &allocator, &network, &graph, &count, None,
+    );
+    assert_eq!(plain, Some(planned));
+    // The very route searches of the price at the mean walk, and that price unchanged by them.
+    let searches = || count.swap(0, std::sync::atomic::Ordering::Relaxed);
+    searches();
+    let price = estimate_parking_trip_seconds(
+        0, 1, car, false, &parking, &allocator, &network, &graph, &count, None,
+    );
+    let priced = searches();
+    estimate_commute_seconds(
+        0, 1, false, seed, AGE_ADULT, &allocator, &network, &graph, &count,
+        Some((&parking, car, None)),
+    );
+    assert_eq!((searches(), price.is_some()), (priced, true));
+    let mut agents = AgentSystem::new();
+    let i = agents.spawn_housed_agent(0, 50.0, -12.0);
+    agents.age_group[i] = AGE_ADULT;
+    agents.schedule_seed[i] = seed;
+    agents.work_building[i] = 1;
+    let (mut taken_s, mut rode) = (0.0, false);
+    for tick in 0..24 * 600_u32 {
+        let clock = test_clock(1, (tick / 10) as u16);
+        agents.tick_with_parking(&allocator, &mut network, &mut graph, TICK_S, &clock, &mut parking);
+        if agents.transit[i] != TRANSIT_IN_BUILDING {
+            taken_s += TICK_S;
+            rode |= agents.cycling[i];
+        } else if agents.current_building[i] == 1 {
+            return (planned, taken_s, rode);
+        }
+    }
+    panic!("the worker gets to its job");
+}
+
+// Whoever leaves for work on foot plans what the way takes it, at its own speed, ridden or walked,
+// over crossings or none; one who has a bicycle walks a short way and plans the walk.
+#[test]
+fn the_way_to_work_is_planned_as_it_is_walked_or_ridden() {
+    let rider = seed_of_a_rider(false);
+    let walker = (0..)
+        .find(|&seed| !takes_bicycle(seed, AGE_ADULT, walk_s(1e4)))
+        .unwrap();
+    for (work_x, side_roads) in [(1_150.0, 0), (1_150.0, 5), (450.0, 0), (450.0, 5)] {
+        for seed in [rider, walker] {
+            let (planned, taken_s, rode) = planned_and_taken_s(seed, work_x, side_roads);
+            assert_eq!(rode, seed == rider && work_x > 550.0, "{work_x} m, seed {seed}");
+            let error_s = f32::from(planned) - taken_s;
+            assert!(
+                error_s.abs() <= 3.0,
+                "to {work_x} m over {side_roads} crossings, ridden {rode}: {planned} s planned, \
+                 {taken_s} s taken"
+            );
+            assert_eq!(
+                (planned, taken_s, rode),
+                planned_and_taken_s(seed, work_x, side_roads),
+                "the same trip again"
+            );
+        }
+    }
+}
+
+// A worker, a pupil and a student (on a scooter, which only adults have) who ride and three who
+// walk leave a home by the schedule for a place 1,100 m down a plain road. Each sets off by the
+// time its own way takes: all are there within the profile's buffer, and who rides leaves later.
+#[test]
+fn riders_set_off_by_the_ride_and_are_there_in_time() {
+    let (allocator, mut network, mut graph, mut parking) = way_to_work(1_150.0, 0);
     let mut agents = AgentSystem::new();
     let commuters: Vec<_> = [
         (AGE_ADULT, EducationTier::None, true),
@@ -229,32 +327,35 @@ fn riders_set_off_as_walkers_and_are_never_later() {
         .collect();
     let tuning = load_runtime_economy_tuning().unwrap();
     let catalog = load_runtime_economy_catalog().unwrap();
-    let mut arrived = [None; 6];
+    let (mut left, mut arrived) = ([None; 6], [None; 6]);
     // Half a second a tick, a half minute of the day.
     for tick in 0..2 * 24 * 60_u32 {
         let clock = test_clock(1, (tick / 2) as u16);
         agents.tick_with_parking(&allocator, &mut network, &mut graph, 0.5, &clock, &mut parking);
         for &(i, rides) in &commuters {
             if agents.transit[i] != TRANSIT_IN_BUILDING {
+                left[i].get_or_insert(tick as f32 / 2.0);
                 assert_eq!(agents.cycling[i], rides, "commuter {i}");
             } else if agents.current_building[i] == 1 {
                 arrived[i].get_or_insert(tick as f32 / 2.0);
             }
         }
     }
-    let early: Vec<f32> = commuters
+    // Minutes before the due one, at leaving and at arriving.
+    let early: Vec<[f32; 2]> = commuters
         .iter()
         .map(|&(i, _)| {
             let clock = &tuning.operational_clock;
             let due = agent_arrival_minute(&agents, i, &allocator, clock, &catalog).unwrap();
-            f32::from(due) - arrived[i].expect("everyone arrives")
+            [left[i], arrived[i]].map(|at| f32::from(due) - at.expect("everyone arrives"))
         })
         .collect();
     for pair in early.chunks(2) {
-        // A walker keeps the profile's buffer but for its pace against the plan's and the slot it
-        // leaves in.
-        assert!((0.0..=30.0).contains(&pair[1]), "walked: {pair:?} minutes early");
-        assert!(pair[0] >= pair[1], "ridden and walked: {pair:?} minutes early");
+        // Everyone keeps the profile's buffer but for the slot it leaves in.
+        for [_, arrival] in pair {
+            assert!((0.0..=30.0).contains(arrival), "ridden and walked: {pair:?} minutes early");
+        }
+        assert!(pair[0][0] < pair[1][0], "who rides leaves later: {pair:?} minutes early");
     }
 }
 
