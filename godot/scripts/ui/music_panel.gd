@@ -329,10 +329,10 @@ func _toggle_list() -> void:
 
 # Every song in the list's order with the one playing marked; a click plays that song.
 func _song_list(scroll: int) -> SongList:
-	var songs: Array[Dictionary] = _music.songs()
 	var list := SongList.new()
 	list.name = "Songs"
-	list.setup(songs.size(), _music.song_index(), func(index: int) -> String: return _music.title_of(songs[index]), scroll)
+	list.setup(_music.song_count(), _music.song_index(), _music.names, scroll)
+	_music.names_read.connect(list.refresh)
 	# The new song's card takes this one's place, so it runs once the press is over.
 	list.picked.connect(func(index: int): _music.play_song.call_deferred(index))
 	return list

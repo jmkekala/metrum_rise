@@ -13,6 +13,8 @@ extends Node
 signal song_changed
 ## The music was paused or resumed, shuffling was switched, or the player became available or not.
 signal state_changed
+## `names` knows more of the player's own songs.
+signal names_read
 
 const BackgroundTask := preload("res://scripts/core/background_task.gd")
 const GameSettings := preload("res://scripts/core/game_settings.gd")
@@ -34,6 +36,10 @@ var _songs: Array[Dictionary] = []
 # The song in the player, from when it is loaded until the next one is.
 var _song := {}
 var _playlist: Playlist
+# What `names` gives for the player's own files by path, and those whose tags are still to be read.
+var _names := {}
+var _unread := PackedStringArray()
+var _reading := false
 var _player: AudioStreamPlayer
 var _gap: Timer
 var _cover: Texture2D
@@ -71,6 +77,7 @@ func start() -> void:
 	if request != _request:
 		return
 	_songs = songs
+	_names = {}
 	_playlist = Playlist.new(_songs.size())
 	_playlist.set_shuffled(GameSettings.get_music_shuffled())
 	_paused = GameSettings.get_music_paused()
@@ -176,14 +183,39 @@ func play_song(index: int) -> void:
 		toggle_paused()
 	_play(_playlist.go_to(index))
 
-## The list's songs in its order, as `song` gives them. Not to be changed.
-func songs() -> Array[Dictionary]:
-	return _songs
+## How many songs the list has.
+func song_count() -> int:
+	return _songs.size()
 
-## The name of the list's song `entry`. The player's own go by their file names: their tags are
-## read only when they play.
-static func title_of(entry: Dictionary) -> String:
-	return entry.title if entry.has("title") else entry.file.get_file().get_basename()
+## `title` and `artist` of the list's song `index`. One of the player's own has its file's name until
+## its tags are read, off the main thread; `names_read` follows. Asked only for the rows in view.
+func names(index: int) -> Dictionary:
+	var entry := _songs[index]
+	if entry.has("title"):
+		return entry
+	if not _names.has(entry.file):
+		_names[entry.file] = {"title": entry.file.get_file().get_basename(), "artist": ""}
+		_unread.append(entry.file)
+		if _unread.size() == 1:
+			_read_names.call_deferred()
+	return _names[entry.file]
+
+# Until no file is left; those asked for meanwhile come in the next turn.
+func _read_names() -> void:
+	if _reading:
+		return
+	_reading = true
+	while not _unread.is_empty():
+		var files := _unread
+		_unread = PackedStringArray()
+		_names.merge(await BackgroundTask.run(get_tree(), func() -> Dictionary:
+			var read := {}
+			for file in files:
+				var tags: Dictionary = MusicFiles.tags(file)
+				read[file] = {"title": tags.title, "artist": tags.artist}
+			return read), true)
+		names_read.emit()
+	_reading = false
 
 ## The place in the list of the song taken up.
 func song_index() -> int:

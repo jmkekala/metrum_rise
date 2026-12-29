@@ -1,35 +1,37 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## The music card's playlist (`SOUND-03`): one row a song, the one playing marked, a click picks one.
+## The music card's playlist (`SOUND-03`): one row a song with its artist, the one playing marked, a click picks one.
 ##
 ## It draws the rows in view only. ItemList lays out every row each time the card is built anew,
 ## a third of a second for the 20,000 songs that a player's own folder may hold.
 extends ScrollContainer
 
 const Look := preload("res://scripts/ui/build_menu/build_look.gd")
+const Tooltip := preload("res://scripts/ui/hud_tooltip.gd")
 const UIStyle := preload("res://scripts/ui/ui_style.gd")
 
 const ROWS_SHOWN := 8
 const ROW_HEIGHT := 22.0
 const FONT_SIZE := 13
 const INDENT := 6.0
+const ARTIST_SHARE := 0.45
 
 signal picked(index: int)
 
 var count := 0
 var current := -1
 
-var _title_of: Callable
+var _names: Callable
 var _rows := Control.new()
 var _hovered := -1
 
-## `title_of` gives the name of the song at an index of the `songs` songs; `playing` is marked.
+## `names` gives `title` and `artist` of the song at an index of the `songs` songs; `playing` is marked.
 ## The list starts scrolled to `scroll`, an earlier list's, unless that leaves the song playing out
 ## of view; it then shows that song with a few before it.
-func setup(songs: int, playing: int, title_of: Callable, scroll: int) -> void:
+func setup(songs: int, playing: int, names: Callable, scroll: int) -> void:
 	count = songs
 	current = playing
-	_title_of = title_of
+	_names = names
 	horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	custom_minimum_size.y = _row_height() * mini(count, ROWS_SHOWN)
 	add_theme_stylebox_override("panel", UIStyle.panel_style(Look.DARK_CHOSEN, 0, Color.TRANSPARENT, 0))
@@ -49,6 +51,10 @@ func setup(songs: int, playing: int, title_of: Callable, scroll: int) -> void:
 	get_v_scroll_bar().max_value = _rows.custom_minimum_size.y
 	scroll_vertical = scroll
 
+## Draws the rows again after `names` has changed.
+func refresh() -> void:
+	_rows.queue_redraw()
+
 ## Where the row of the song `index` is on the screen.
 func row_rect(index: int) -> Rect2:
 	var height := _row_height()
@@ -67,12 +73,26 @@ func _draw_rows() -> void:
 		var row := Rect2(0, height * index, _rows.size.x, height)
 		if index == current or index == _hovered:
 			_rows.draw_rect(row, Look.DARK_HOVER)
-		var line := TextLine.new()
-		line.add_string(_title_of.call(index), font, font_size)
-		line.width = row.size.x - indent * 2.0
-		line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		line.draw(_rows.get_canvas_item(), row.position + Vector2(indent, (height - line.get_size().y) * 0.5),
+		var song: Dictionary = _names.call(index)
+		var room := row.size.x - indent * 2.0
+		# The artist at the right end, in at most the share that leaves the title readable.
+		if not song.artist.is_empty():
+			var artist := _line(song.artist, font, font_size)
+			var width := minf(ceilf(artist.get_line_width()), room * ARTIST_SHARE)
+			_draw_line(artist, row, row.size.x - indent - width, width, Tooltip.DIM)
+			room -= width + indent
+		_draw_line(_line(song.title, font, font_size), row, indent, room,
 			UIStyle.HUD_ACCENT if index == current else Look.DARK_INK)
+
+func _line(text: String, font: Font, font_size: int) -> TextLine:
+	var line := TextLine.new()
+	line.add_string(text, font, font_size)
+	line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	return line
+
+func _draw_line(line: TextLine, row: Rect2, x: float, width: float, ink: Color) -> void:
+	line.width = width
+	line.draw(_rows.get_canvas_item(), row.position + Vector2(x, (row.size.y - line.get_size().y) * 0.5), ink)
 
 func _on_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:

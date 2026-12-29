@@ -149,7 +149,7 @@ func _test_list(music: Node, host: Control, panel: Button) -> void:
 	await process_frame
 	await process_frame
 	var songs: Control = _button(host, "Songs")
-	_expect(songs != null and songs.count == 3 and songs._title_of.call(2) == "Short", "the playlist names every song")
+	_expect(songs != null and songs.count == 3 and songs._names.call(2).title == "Short", "the playlist names every song")
 	_expect(songs.current == music.song_index(), "with the one playing marked")
 	music.toggle_paused()
 	await process_frame
@@ -193,6 +193,10 @@ func _test_own_music(music: Node, host: Control, panel: Button) -> void:
 	_expect(music.song().title == "01 First" and music.song().artist.is_empty(), "a song without tags has its file's name")
 	panel._open()
 	_expect(_card(host).find_child("Licence", true, false) == null, "an own song shows no licence")
+	_expect(music.names(1) == {"title": "02", "artist": ""}, "listed by its file's name at first")
+	await music.names_read
+	_expect(music.names(1) == {"title": "Yö", "artist": "Björk"}, "then by its tags: %s" % music.names(1))
+	_expect(music.names(0).title == "01 First" and music.names(3).artist == "Nobody", "without tags, and a pack's")
 	music.next()
 	await music.song_changed
 	_expect(music.song().title == "Yö" and music.song().artist == "Björk", "a FLAC is named by its tags: %s" % music.song())
@@ -229,7 +233,7 @@ func _test_list_scroll() -> void:
 		list.size = Vector2(200, 176)
 		root.add_child(list)
 		var row := list._row_height()
-		list.setup(100, case[0], func(index: int) -> String: return str(index), int(case[1] * row) if case[1] >= 0 else -1)
+		list.setup(100, case[0], func(index: int) -> Dictionary: return {"title": str(index), "artist": ""}, int(case[1] * row) if case[1] >= 0 else -1)
 		await process_frame
 		await process_frame
 		_expect(is_equal_approx(list.scroll_vertical / row, case[2]), "song %d from row %d: row %f" % [case[0], case[1], list.scroll_vertical / row])
