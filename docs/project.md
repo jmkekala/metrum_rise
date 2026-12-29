@@ -2137,6 +2137,7 @@ reopening requires a current reproduction, not an assumption that the old geomet
 
 ## Recent Structural Changes
 
+- The game plays music (`SOUND-03`, 2026-12-29; [the player](sound.md#music-player)): three bundled songs under CC BY 4.0, the player's own folders and playlists, and music packs, in MP3, Ogg Vorbis, WAV and FLAC. The `symphonia` crate (MPL-2.0) reads tags and decodes FLAC. Isolated test projects play no sound.
 - No building is left hanging over or under its street by the terrain brush (`TERRAIN-94`, 2026-12-29; [rule](terrain.md#gameplay-terrain-shaping)): where no height gives it a drive of 12 %, it takes one of up to 1:2, and where that fails too the stroke is undone with a notice. No save step.
 - Residents who walk or ride to work and school leave by the time their own way takes, crossings and riding included, so riders no longer come almost an hour early (`ROAD-154`, 2026-12-29; [the plan](traffic.md#cycling-road-153), [landing record](simulation.md#landing-record-of-the-leaving-times-road-154-2026-12-29)). No save step.
 - The economy, with agents, live parking and the save, is a package of its own between the simulation and the bridge (`CODE-44`, 2026-12-29; [crates, rules and numbers](simulation.md#crates-code-43)). An economy edit no longer rebuilds roads, terrain and parcels. City speed is level. No save step.
