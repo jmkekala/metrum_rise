@@ -62,13 +62,16 @@ pub const KIND_GRAVEL: f32 = 2.0;
 // it counts as touching: authored paving stops a centimetre or two short of a line by hand, and
 // the lot line meets the sidewalk's back edge to float rounding.
 const PROBE_M: f32 = 0.05;
+// A probe can run along a wall edge. Keep its crossings with the adjoining sides even if
+// world-space roundoff puts them just past the endpoints that bound the covered run.
+const WALL_PROBE_END_SLACK_M: f32 = super::geometry::SITE_POINT_EPS_M;
 // The walkway gap a kerb leaves at the entrance walk: the yard hedge's own.
 const ENTRANCE_GAP_HALF_M: f32 = 0.8;
 // Shortest stretch kept, metres.
-const MIN_STRETCH_M: f32 = 0.3;
+pub(super) const MIN_STRETCH_M: f32 = 0.3;
 // Collinear intervals this close merge; stretch ends this close meet in a corner.
 const MERGE_GAP_M: f32 = 0.01;
-const CORNER_EPS_M: f32 = 0.02;
+pub(super) const CORNER_EPS_M: f32 = 0.02;
 // A Driveway's rectangle, grown by this, holds a side lying on its edge.
 const DRIVEWAY_EPS_M: f32 = 0.01;
 // A mitre longer than this many widths (a corner sharper than about 28 degrees) ends square.
@@ -227,19 +230,22 @@ pub fn plan_edges(site: &EdgeSite<'_>) -> Vec<EdgeStretch> {
     corners(lines)
 }
 
-// The kept intervals (fractions of the side `p`-`q` of surface `index`) after rules 1 to 5.
-#[allow(clippy::too_many_arguments)]
-fn side_intervals(
+/// Fills `runs` with the bare runs of the side `p`-`q` of surface `index` (fractions of it, sorted
+/// and disjoint): the parts left by rules 1 to 3, with no other paving, wall or road just
+/// beyond. The paving lies left of the side when `left`. What the kerb planner cuts its rows from
+/// and the rounded outline ([`super::outline`]) finds its corners by. `cuts` is a buffer.
+/// O(N + W + R) for the N paving sides, W wall sides and R road seam segments within reach, and
+/// again for each stretch they cut the side into.
+pub(super) fn bare_runs(
     site: &EdgeSite<'_>,
     index: usize,
-    kind: SiteSurfaceEdge,
     p: Vector2,
     q: Vector2,
     left: bool,
     cuts: &mut Vec<f32>,
-    kept: &mut Vec<(f32, f32)>,
+    runs: &mut Vec<(f32, f32)>,
 ) {
-    kept.clear();
+    runs.clear();
     let d = q - p;
     let length = d.length();
     if length <= f32::EPSILON {
@@ -265,7 +271,7 @@ fn side_intervals(
         polygon_crossings(pa, pb, polygon, cuts);
     }
     for wall in site.walls {
-        polygon_crossings(pa, pb, wall, cuts);
+        polygon_crossings_with_slack(pa, pb, wall, WALL_PROBE_END_SLACK_M, cuts);
     }
     for &[c, e] in site.road_seams {
         if let Some(t) = crossing(pa, pb, c, e) {
@@ -287,15 +293,31 @@ fn side_intervals(
     };
     for pair in cuts.windows(2) {
         if !beyond((pair[0] + pair[1]) * 0.5) {
-            match kept.last_mut() {
+            match runs.last_mut() {
                 Some(run) if run.1 >= pair[0] => run.1 = pair[1],
-                _ => kept.push((pair[0], pair[1])),
+                _ => runs.push((pair[0], pair[1])),
             }
         }
     }
-    if kind != SiteSurfaceEdge::Kerb {
+}
+
+// The kept intervals (fractions of the side `p`-`q` of surface `index`) after rules 1 to 5.
+#[allow(clippy::too_many_arguments)]
+fn side_intervals(
+    site: &EdgeSite<'_>,
+    index: usize,
+    kind: SiteSurfaceEdge,
+    p: Vector2,
+    q: Vector2,
+    left: bool,
+    cuts: &mut Vec<f32>,
+    kept: &mut Vec<(f32, f32)>,
+) {
+    bare_runs(site, index, p, q, left, cuts, kept);
+    if kind != SiteSurfaceEdge::Kerb || kept.is_empty() {
         return;
     }
+    let length = (q - p).length();
     // A car never drives through a kerb at a Driveway, nor a walker at the entrance walk.
     for driveway in site.driveways {
         if let Some(gap) = clip_convex(p, q, driveway, DRIVEWAY_EPS_M / length) {
@@ -312,8 +334,20 @@ fn side_intervals(
 
 // Pushes the parameters along `a`-`b` where it crosses the closed polygon's sides.
 fn polygon_crossings(a: Vector2, b: Vector2, polygon: &[Vector2], cuts: &mut Vec<f32>) {
+    polygon_crossings_with_slack(a, b, polygon, 0.0, cuts);
+}
+
+fn polygon_crossings_with_slack(
+    a: Vector2,
+    b: Vector2,
+    polygon: &[Vector2],
+    end_slack_m: f32,
+    cuts: &mut Vec<f32>,
+) {
     for i in 0..polygon.len() {
-        if let Some(t) = crossing(a, b, polygon[i], polygon[(i + 1) % polygon.len()]) {
+        if let Some(t) =
+            crossing_with_slack(a, b, polygon[i], polygon[(i + 1) % polygon.len()], end_slack_m)
+        {
             cuts.push(t);
         }
     }
@@ -321,7 +355,17 @@ fn polygon_crossings(a: Vector2, b: Vector2, polygon: &[Vector2], cuts: &mut Vec
 
 // The parameter along `a`-`b` where it crosses the segment `c`-`e`, both closed; none for
 // parallel segments, whose overlap the interval classification handles.
-fn crossing(a: Vector2, b: Vector2, c: Vector2, e: Vector2) -> Option<f32> {
+pub(super) fn crossing(a: Vector2, b: Vector2, c: Vector2, e: Vector2) -> Option<f32> {
+    crossing_with_slack(a, b, c, e, 0.0)
+}
+
+fn crossing_with_slack(
+    a: Vector2,
+    b: Vector2,
+    c: Vector2,
+    e: Vector2,
+    end_slack_m: f32,
+) -> Option<f32> {
     let (r, s) = (b - a, e - c);
     let denominator = r.cross(s);
     if denominator.abs() <= 1.0e-9 {
@@ -329,7 +373,15 @@ fn crossing(a: Vector2, b: Vector2, c: Vector2, e: Vector2) -> Option<f32> {
     }
     let t = (c - a).cross(s) / denominator;
     let u = (c - a).cross(r) / denominator;
-    ((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some(t)
+    if !(0.0..=1.0).contains(&t) {
+        return None;
+    }
+    let on_segment = (0.0..=1.0).contains(&u);
+    let at_end = || {
+        let past = (u - u.clamp(0.0, 1.0)) * s;
+        past.length_squared() <= end_slack_m * end_slack_m
+    };
+    (on_segment || end_slack_m > 0.0 && at_end()).then_some(t)
 }
 
 // The interval of `p`-`q` inside the convex quad `quad` grown by `grow` (a fraction of the

@@ -1975,6 +1975,7 @@ fn an_authored_plant_takes_a_yards_lawn_but_not_its_walls_or_paving() {
         front_dir: Default::default(),
         ramps: Default::default(),
         yard: Default::default(),
+        outline: None,
         placed: false,
         planting_world: Vec::new(),
         footprint_world: lot.clone(),

@@ -288,6 +288,8 @@ pub struct SiteBuffer {
     // Whether the last gather holds every site of its rectangle: a full gather, or a first-pass
     // gather from a source that keeps every site.
     complete: bool,
+    // The two render gathers read the derived outline. Point queries keep authored paving.
+    draw_outline: bool,
 }
 
 impl SiteBuffer {
@@ -386,6 +388,12 @@ impl SiteBuffer {
         self.order.clear();
         self.edges.clear();
         self.complete = false;
+        self.draw_outline = false;
+    }
+
+    /// Whether this gather reads drawn paving, for the bake and tile residency.
+    pub(crate) fn draws_outline(&self) -> bool {
+        self.draw_outline
     }
 
     /// Whether the last gather holds every site of its rectangle, not only a first pass's.
@@ -414,9 +422,16 @@ impl SiteBuffer {
     }
 
     /// Gathers the sites meeting `rect` from a ready `source` in canonical order, with their
-    /// edges. `O(sites log sites + edges log edges)`.
+    /// drawn edges. `O(sites log sites + edges log edges)`.
     pub(super) fn gather(&mut self, source: &(impl SiteSource + ?Sized), rect: [f64; 4]) {
-        self.gather_unordered(source, rect);
+        debug_assert!(
+            source.ready(),
+            "graded terrain sites read from an unready source"
+        );
+        self.clear();
+        self.draw_outline = true;
+        source.sites_in_bounds(rect, self);
+        self.complete = true;
         self.canonicalize();
     }
 
@@ -992,7 +1007,7 @@ impl SiteBuffer {
 }
 
 /// The class word of a material: 1 asphalt, 2 concrete, 3 gravel, 4 a parking lot's asphalt (0 is
-/// no surface). At most 7, the texel's three bits.
+/// no surface). Code 7 is reserved for the last row of a full material edge table.
 pub(super) fn material_class(material: SiteSurfaceMaterial) -> u8 {
     match material {
         SiteSurfaceMaterial::Asphalt => 1,

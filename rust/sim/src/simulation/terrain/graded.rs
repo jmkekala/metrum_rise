@@ -64,6 +64,7 @@ pub use stage::{
     ALL_LEVELS, LevelRule, LevelView, StageScratch, StageStats, StagedTile, TileStage, stage_selected,
     stage_tiles,
 };
+pub use tile::EDGE_INLINE_ROWS;
 pub use tile::{BakeError, Level, TILE_M, TileKey, TilePayload, bake_tiles, bake_window};
 pub use tile::{BakeStats, TileInputs, tile_inputs};
 pub use walls::WallFace;

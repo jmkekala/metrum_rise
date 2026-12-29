@@ -676,20 +676,36 @@ fn edge_census_of_saves() {
 // `TERRAIN-07-D` (`T7`): the slot rows of every tile a save's patches list, at every level and
 // `GL3` step, baked one tile at a time as the residency bakes them: the largest seam and edge
 // rows and every tile a level cannot represent. The save comes from `METRUM_GRADED_ROWS_SAVE`.
+// With `METRUM_GRADED_ROWS_AUTHORED` set, the same save bakes with its authored paving.
 #[test]
 #[ignore = "manual graded slot-row census"]
 fn graded_slot_rows_census() {
     use crate::simulation::terrain::graded::{
-        BakeError, Level, PatchTilesScratch, bake_tiles, graded_tiles_in_rect,
+        ATLAS_WIDTH, BakeError, Level, PatchTilesScratch, bake_tiles, graded_tiles_in_rect,
+        pack_slot, pack_walls, slot_side,
     };
+    use std::hash::{Hash, Hasher};
     let path = std::env::var("METRUM_GRADED_ROWS_SAVE").expect("METRUM_GRADED_ROWS_SAVE");
     let mut core = test_core();
-    // The sites' surfaces come from their assets: the bootstrap packs, as the game loads them.
-    crate::nodes::sim::core::scenario::install_bootstrap_assets(&mut core);
+    // Include the frozen city stock as well as the bundled parking lots.
+    crate::nodes::sim::core::populated_city::install_city_stock(&mut core);
     core.load_game_internal(&path).unwrap();
     core.precompute_road_mesh_data();
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
+    let sites = &mut core.allocator.building_sites;
+    let authored = std::env::var_os("METRUM_GRADED_ROWS_AUTHORED").is_some();
+    eprintln!(
+        "GRADED_ROWS_SITES all={} paved={} rounded={} authored={authored}",
+        sites.len(),
+        sites.iter().filter(|site| !site.surfaces.is_empty()).count(),
+        sites.iter().filter(|site| site.outline.is_some()).count(),
+    );
+    if authored {
+        for site in sites {
+            site.outline = None;
+        }
+    }
     let (terrain, roadbed, sites) = (
         &core.heightmap,
         &core.transit_network.roadbed,
@@ -717,7 +733,9 @@ fn graded_slot_rows_census() {
         Level::Gl3 { step: 8 },
     ];
     let mut out = Vec::new();
+    let (mut slot, mut atlas, mut walls) = (Vec::new(), Vec::new(), Vec::new());
     for level in levels {
+        let side = slot_side(level, f64::from(terrain.cell_size_m()));
         let (mut seams_max, mut edges_max, mut failures) = (0usize, 0usize, Vec::new());
         // The extra candidate lists (T48 (a)): row texels, squares and longest list per tile.
         let (mut extras_max, mut squares_max, mut list_max) = (0usize, 0usize, 0usize);
@@ -726,12 +744,14 @@ fn graded_slot_rows_census() {
         // Payload row bytes as packed (seams, edges, heights and the extra lists used), and the
         // single-tile bake time summed over the tiles (this census's own runs only).
         let (mut row_bytes, mut bake_s) = (0usize, 0.0f64);
+        let (mut large_tiles, mut atlas_layers, mut extra_layers) = (0, 0, 0);
         // Wall faces per tile, then per patch over the tiles it lists (an upper bound of the
         // faces the patch draws: each face draws in the patch holding its midpoint).
         let mut faces = std::collections::HashMap::new();
         // Every product of every tile in tile order, by its bits (`TERRAIN-07-G` round 9: a
         // bake change that must keep every payload bitwise compares this before and after).
         let mut digest = std::collections::hash_map::DefaultHasher::new();
+        let mut small_slots = std::collections::hash_map::DefaultHasher::new();
         for &tile in &tiles {
             let started = std::time::Instant::now();
             let baked = bake_tiles(terrain, roadbed, sites, &[tile], level, &mut out);
@@ -740,7 +760,6 @@ fn graded_slot_rows_census() {
                 Ok(()) => {
                     let payload = &out[0];
                     {
-                        use std::hash::Hash;
                         let words = (payload.seam_heights.iter().flatten())
                             .chain(payload.extras.iter().flatten())
                             .map(|value| value.to_bits());
@@ -749,6 +768,23 @@ fn graded_slot_rows_census() {
                             .hash(digest);
                         words.for_each(|word| word.hash(digest));
                         (&payload.square_extras, payload.behind).hash(digest);
+                    }
+                    pack_slot(payload, side, &mut slot, &mut atlas);
+                    let layers = atlas.len() / (ATLAS_WIDTH * 16);
+                    atlas_layers += layers;
+                    let legacy_rows = payload.seams.len()
+                        + payload.seam_heights.len()
+                        + payload.edges.len().min(256)
+                        + payload.pad_rows.len()
+                        + payload.extras.len();
+                    let added = layers - legacy_rows.div_ceil(ATLAS_WIDTH);
+                    if payload.edges.len() > 128 {
+                        large_tiles += 1;
+                        extra_layers += added;
+                    } else {
+                        assert_eq!(added, 0, "{level:?} {tile:?}");
+                        pack_walls(payload, &mut walls);
+                        (tile, &slot, &atlas, &walls).hash(&mut small_slots);
                     }
                     row_bytes += 16
                         * (2 * payload.seams.len() + payload.edges.len() + payload.extras.len());
@@ -779,11 +815,13 @@ fn graded_slot_rows_census() {
                 Err(error) => panic!("{error:?}"),
             }
         }
-        let digest = format!("{:016x}", std::hash::Hasher::finish(&digest));
+        let digest = format!("{:016x}", digest.finish());
         eprintln!(
             "GRADED_ROWS {}",
             serde_json::json!({
                 "level": format!("{level:?}"), "tiles": tiles.len(), "digest": digest,
+                "small_slots_digest": format!("{:016x}", small_slots.finish()),
+                "large_tiles": large_tiles, "atlas_layers": atlas_layers, "extra_layers": extra_layers,
                 "seam_capacity": level.seam_capacity(), "edge_capacity": level.edge_capacity(),
                 "row_seams_max": seams_max, "row_edges_max": edges_max,
                 "extra_capacity": level.extra_capacity(), "row_extras_max": extras_max,

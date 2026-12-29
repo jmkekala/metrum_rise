@@ -3423,17 +3423,15 @@ impl SimCore {
             self.mark_building_site_terrain_only_boxes(&ramp_boxes, false);
         }
         let patches = self.bump_road_terrain_payload_generations(&changes);
-        self.record_graded_road_edit(&changes, &ramp_changes);
+        self.follow_graded_road_edit(&changes, &ramp_changes);
         // The yards of a street turned into gravel or back turn with it (`RENDER-107`): site
         // changes of their own, in the publication below.
         let laid = (self.allocator).lay_sites_near(&changes.pieces, &self.region_graph);
-        self.last_road_terrain_changes = changes;
-        self.last_road_ramp_changes = ramp_changes;
-        if ramps + laid > 0 {
-            self.publish_pending_building_site_changes();
-        } else {
-            self.publish_pending_yards();
-        }
+        self.publish_sites_with_road(
+            changes,
+            ramp_changes,
+            ramps + laid > 0 || self.allocator.yards_pending(),
+        );
         patches
     }
 

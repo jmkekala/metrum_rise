@@ -61,6 +61,8 @@ pub(crate) fn write_copy(
 mod tests {
     use super::*;
     use crate::nodes::sim::render::stream::backend::recorder::{Command, Recorder};
+    use crate::simulation::terrain::graded::{BakeError, Level, TileKey, pack_slot, slot_side};
+    use crate::simulation::terrain::graded::site_fixtures::{bake_edge_capacity_fixture, material_word};
 
     #[test]
     fn a_copy_writes_its_slot_with_the_run_header_and_one_call_per_atlas_layer() {
@@ -105,6 +107,61 @@ mod tests {
             &backend.textures[&200][&10][..],
             &rows[ATLAS_LAYER_BYTES..],
             "the run's second layer"
+        );
+    }
+
+    #[test]
+    fn a_full_edge_table_bakes_and_reads_back_through_the_atlas_run() {
+        let level = Level::Gl0;
+        let side = slot_side(level, 8.0);
+        for (count, layers) in [(128, 1), (129, 2), (256, 2), (257, 2), (512, 2)] {
+            let payload = bake_edge_capacity_fixture(count).expect("material tile bakes");
+            assert_eq!(payload.edges.len(), count);
+            let mut named = vec![false; count];
+            for &texel in &payload.texels {
+                let (class, index) = material_word(texel);
+                assert!(matches!(class, 0 | 4));
+                if index >= 0 {
+                    named[index as usize] = true;
+                }
+                if index == 511 {
+                    assert_eq!((texel[3] as u32 & 7, texel[3] as u32 >> 13), (7, 0));
+                }
+            }
+            assert!(named.iter().all(|&row| row), "{count} edges are named");
+            let (mut slot, mut rows) = (Vec::new(), Vec::new());
+            pack_slot(&payload, side, &mut slot, &mut rows);
+            assert_eq!(rows.len(), layers as usize * ATLAS_LAYER_BYTES);
+
+            let mut backend = Recorder::new();
+            let copy = Copy { slot: 2, first: 5, layers };
+            write_copy(&mut backend, [100, 200], side as u32, copy, &slot, &rows);
+            let read = &backend.textures[&100][&copy.slot];
+            let at = side * side * 16;
+            let first = f32::from_le_bytes(read[at..at + 4].try_into().unwrap()) as u32;
+            let edges_at = f32::from_le_bytes(read[at + 4..at + 8].try_into().unwrap()) as usize;
+            let heights_at = f32::from_le_bytes(read[at + 8..at + 12].try_into().unwrap()) as usize;
+            assert_eq!((first, edges_at, heights_at - edges_at), (copy.first, 0, count));
+            assert_eq!(&read[..at], &slot[..at]);
+            assert_eq!(&read[at + 4..], &slot[at + 4..]);
+            for (index, expected) in rows.as_chunks::<ATLAS_LAYER_BYTES>().0.iter().enumerate() {
+                assert_eq!(&backend.textures[&200][&(first + index as u32)], expected);
+            }
+            for (index, edge) in payload.edges.iter().enumerate() {
+                let index = edges_at + index;
+                let layer = first + (index as u32 >> 8);
+                let at = (index & 255) * 16;
+                let actual = &backend.textures[&200][&layer][at..at + 16];
+                assert_eq!(
+                    actual,
+                    edge.map(f32::to_le_bytes).as_flattened(),
+                    "row {index} of {count}",
+                );
+            }
+        }
+        assert_eq!(
+            bake_edge_capacity_fixture(513).expect_err("the oversized tile is refused"),
+            BakeError::EdgeCapacity { tile: TileKey::default(), level, count: 513, capacity: 512 },
         );
     }
 }

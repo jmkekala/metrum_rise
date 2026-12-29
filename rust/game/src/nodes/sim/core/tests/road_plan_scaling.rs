@@ -1411,7 +1411,7 @@ fn measure_ring_join(core: &mut SimCore, remote_buildings: usize, remote_roads: 
 // zoning cell wide centred on the building (`PARCEL-12` round Z3a: the rectangle store this
 // seeded is gone), and its residents. The building goes in where it is given and is bound to
 // its parcel as the allocator's placement binds one (`index_built_land`).
-fn insert_populated_site(core: &mut SimCore, mut building: Building) {
+pub(in crate::nodes::sim::core::tests) fn insert_populated_site(core: &mut SimCore, mut building: Building) {
     use crate::simulation::parcels::book::BuiltRecord;
     use crate::simulation::parcels::land_use::LandUse;
     let p = Vector2::new(building.center_x, building.center_y);

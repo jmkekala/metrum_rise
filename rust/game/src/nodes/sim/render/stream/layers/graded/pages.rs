@@ -44,6 +44,15 @@ pub(crate) struct Copy {
     pub layers: u32,
 }
 
+/// Atlas layers requested by a bake, including its material-edge expansion if present.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RowLayers {
+    /// Total contiguous layers requested.
+    pub count: u32,
+    /// The material edge count crossed the extra-layer threshold.
+    pub extra: bool,
+}
+
 /// A level's page shape.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LevelShape {
@@ -171,8 +180,9 @@ impl Page {
     }
 
     /// Places a copy (`can_place` holds): the held slot kept, else a free one, and the held run
-    /// kept while long enough, else a new one (the held run freed after).
-    pub(crate) fn place(&mut self, held: Option<Copy>, layers: u32) -> Copy {
+    /// kept while long enough, else a new one (the held run freed after). A replacement
+    /// without its old extra edge layer returns that layer when the new rows fit without it.
+    pub(crate) fn place(&mut self, held: Option<Copy>, layers: u32, release_extra: bool) -> Copy {
         let mut copy = held.unwrap_or(Copy {
             slot: u32::MAX,
             first: 0,
@@ -187,6 +197,9 @@ impl Page {
             }
             copy.first = first;
             copy.layers = layers;
+        } else if release_extra && copy.layers > layers {
+            copy.layers -= 1;
+            self.free_run(copy.first + copy.layers, 1);
         }
         if held.is_none() {
             copy.slot = self.free.pop().expect("can_place found a free slot");

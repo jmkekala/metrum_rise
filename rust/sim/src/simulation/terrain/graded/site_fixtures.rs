@@ -3,8 +3,8 @@
 //! Helpers of `site_tests` that other test modules use too.
 
 use crate::assets::SiteSurfaceMaterial;
+use crate::simulation::buildings::allocator::outline::OutlineRing;
 use crate::simulation::buildings::allocator::{BuildingSiteSurfaceClient, SiteChange};
-#[cfg(test)]
 use crate::simulation::buildings::allocator::SiteRamp;
 #[cfg(test)]
 use crate::simulation::network::graph::RegionGraph;
@@ -21,14 +21,13 @@ use crate::simulation::terrain::graded::query::{GradedSurface, QueryScratch};
 use crate::simulation::terrain::graded::seams::Seam;
 use crate::simulation::terrain::graded::select::{SelectScratch, dirty_tiles_for_site_changes};
 use crate::simulation::terrain::graded::tile::{
-    Evaluation, Level, TILE_M, TileKey, TilePayload, bake_tiles, lattice,
+    BakeError, Evaluation, Level, TILE_M, TileKey, TilePayload, bake_tiles, lattice,
 };
 use godot::prelude::Vector2;
 #[cfg(test)]
 use godot::prelude::Vector3;
 use std::time::Instant;
 
-#[cfg(test)]
 /// One test site: support footprint, support height, surfaces in authored order and ramps
 /// (`TERRAIN-78`).
 #[derive(Clone, Debug)]
@@ -39,9 +38,7 @@ pub(crate) struct TestSite {
     pub(crate) ramps: Vec<SiteRamp>,
 }
 
-#[cfg(test)]
 impl TestSite {
-    #[cfg(test)]
     fn bounds(&self) -> [f32; 4] {
         let ramps = self
             .ramps
@@ -81,12 +78,10 @@ impl TestSite {
     }
 }
 
-#[cfg(test)]
 /// Test sites, answered by a scan of the list (test-only; the allocator uses its chunk index).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TestSites(pub(crate) Vec<TestSite>);
 
-#[cfg(test)]
 impl SiteSource for TestSites {
     fn ready(&self) -> bool {
         true
@@ -170,12 +165,55 @@ pub(crate) fn fixture_sites() -> TestSites {
 
 pub(super) const LEVELS: [Level; 4] = [Level::Gl0, Level::Gl1, Level::Gl2, Level::Gl3 { step: 2 }];
 
-/// The material class (0 none, 1 asphalt, 2 concrete, 3 gravel) and edge row index of a texel's material
-/// word `16 (e + 1) + 8 pad + class`, under a moved point's pad mark (`TERRAIN-83`), as
-/// `terrain_cells.gdshaderinc` `cell_material_word` reads it.
-pub(crate) fn material_word(texel: [f32; 4]) -> (u8, i32) {
+/// Bakes one GL0 tile with a named row for each of the requested material sides.
+pub fn bake_edge_capacity_fixture(edges: usize) -> Result<TilePayload, BakeError> {
+    let terrain = TerrainSystem::with_chunking(65, 65, 8.0, 65, 0.0);
+    let roadbed = RoadbedSystem::new(64.0);
+    let surfaces = (0..edges / 4)
+        .map(|index| {
+            let x = 1.0 + (index % 12) as f32 * 5.0;
+            let z = 1.0 + (index / 12) as f32 * 5.0;
+            let mut ring = vec![
+                Vector2::new(x, z),
+                Vector2::new(x + 3.0, z),
+                Vector2::new(x + 3.0, z + 3.0),
+                Vector2::new(x, z + 3.0),
+            ];
+            // A single chamfer puts one more named side on the same half-metre lattice.
+            if index == 0 && edges % 4 == 1 {
+                ring[2].y -= 1.0;
+                ring.insert(3, Vector2::new(x + 2.0, z + 3.0));
+            }
+            (SiteSurfaceMaterial::LotAsphalt, ring)
+        })
+        .collect();
+    let sites = TestSites(vec![TestSite {
+        footprint: Vec::new(),
+        height: 0.0,
+        surfaces,
+        ramps: Vec::new(),
+    }]);
+    let mut payloads = Vec::new();
+    bake_tiles(
+        &terrain,
+        &roadbed,
+        &sites,
+        &[TileKey::default()],
+        Level::Gl0,
+        &mut payloads,
+    )?;
+    Ok(payloads.pop().expect("tile with material edges"))
+}
+
+/// The class and edge row index of a texel's material word under its pad mark, as the shader
+/// reads it. Class code 7 carries the actual class in the edge field for the 512th edge.
+pub fn material_word(texel: [f32; 4]) -> (u8, i32) {
     let word = texel[3] as i32 & 8191;
-    ((word & 7) as u8, word / 16 - 1)
+    if word & 7 == 7 {
+        ((word / 16 - 1) as u8, 511)
+    } else {
+        ((word & 7) as u8, word / 16 - 1)
+    }
 }
 
 fn class_of(material: Option<SiteSurfaceMaterial>) -> u8 {
@@ -186,6 +224,112 @@ fn class_of(material: Option<SiteSurfaceMaterial>) -> u8 {
         Some(SiteSurfaceMaterial::Gravel) => 3,
         Some(SiteSurfaceMaterial::LotAsphalt) => 4,
     }
+}
+
+// A partition ring in the coordinates the lattice tests use.
+type MaterialRing = (SiteSurfaceMaterial, Vec<[f64; 2]>);
+
+fn world_ring(points: &[Vector2]) -> Vec<[f64; 2]> {
+    points.iter().map(|p| [f64::from(p.x), f64::from(p.y)]).collect()
+}
+
+fn partition_at(rings: &[MaterialRing], x: f64, z: f64) -> Option<SiteSurfaceMaterial> {
+    rings
+        .iter()
+        .find(|(_, ring)| polygon_holds(ring, x, z))
+        .map(|(material, _)| *material)
+}
+
+// Each primary ring replaces one authored vertex with the points of an arc. Close the arc
+// through that vertex to bound the actual cut or fill. An extra ring is itself a corner fill.
+fn corner_patches(authored: &[Vector2], ring: &OutlineRing, out: &mut Vec<Vec<[f64; 2]>>) {
+    let mut authored = world_ring(authored);
+    let first = authored[0];
+    let area: f64 = authored
+        .windows(2)
+        .map(|p| {
+            (p[0][0] - first[0]) * (p[1][1] - first[1])
+                - (p[0][1] - first[1]) * (p[1][0] - first[0])
+        })
+        .sum();
+    if area < 0.0 {
+        authored.reverse();
+    }
+    let drawn = world_ring(&ring.points);
+    let mut i = 0;
+    for corner in authored {
+        if drawn[i] != corner {
+            let first = i;
+            while ring.radii[i] != 0.0 {
+                i += 1;
+            }
+            assert!(i > first, "replacement of {corner:?} has an arc");
+            let mut patch = vec![corner];
+            patch.extend_from_slice(&drawn[first..=i]);
+            out.push(patch);
+        }
+        i += 1;
+    }
+    assert_eq!(i, drawn.len(), "every drawn point belongs to an authored vertex");
+}
+
+/// Checks the authored point reader and the drawn raster against their respective polygons at
+/// every sample, and proves every class change lies in a corner's cut or fill.
+pub fn assert_paving_partitions<'a>(
+    terrain: &TerrainSystem,
+    payloads: &[TilePayload],
+    level: Level,
+    source: &impl SiteSource,
+    sites: impl IntoIterator<Item = (&'a [BuildingSiteSurfaceClient], Option<&'a [OutlineRing]>)>,
+) -> (usize, usize, usize) {
+    let (mut authored, mut drawn, mut patches) = (Vec::new(), Vec::new(), Vec::new());
+    for (surfaces, outline) in sites {
+        let surfaces_as_rings = || {
+            surfaces.iter().map(|s| (s.material, world_ring(&s.vertices_world)))
+        };
+        authored.extend(surfaces_as_rings());
+        if let Some(rings) = outline {
+            for (i, ring) in rings.iter().enumerate() {
+                let surface = &surfaces[ring.surface];
+                let polygon = world_ring(&ring.points);
+                if i < surfaces.len() {
+                    assert_eq!(ring.surface, i);
+                    corner_patches(&surface.vertices_world, ring, &mut patches);
+                } else {
+                    patches.push(polygon.clone());
+                }
+                drawn.push((surface.material, polygon));
+            }
+        } else {
+            drawn.extend(surfaces_as_rings());
+        }
+    }
+    let (mut xs, mut zs) = (Vec::new(), Vec::new());
+    let mut reader = SiteBuffer::default();
+    let (mut authored_paved, mut drawn_paved, mut changed) = (0, 0, 0);
+    for payload in payloads {
+        lattice(terrain, payload.tile, level, &mut xs, &mut zs);
+        reader.gather_unordered(source, [xs[0], zs[0], xs[xs.len() - 1], zs[zs.len() - 1]]);
+        for (j, &z) in zs.iter().enumerate() {
+            for (i, &x) in xs.iter().enumerate() {
+                let want_authored = partition_at(&authored, x, z);
+                let want_drawn = partition_at(&drawn, x, z);
+                assert_eq!(reader.material_at(x, z), want_authored, "authored class at ({x}, {z})");
+                let (class, _) = material_word(payload.texels[j * xs.len() + i]);
+                assert_eq!(class, class_of(want_drawn), "drawn class at ({x}, {z})");
+                authored_paved += usize::from(want_authored.is_some());
+                drawn_paved += usize::from(class != 0);
+                if want_authored != want_drawn {
+                    assert!(
+                        patches.iter().any(|patch| polygon_holds(patch, x, z)),
+                        "class at ({x}, {z}) changed from {want_authored:?} to {want_drawn:?} outside every corner",
+                    );
+                    changed += 1;
+                }
+            }
+        }
+    }
+    (authored_paved, drawn_paved, changed)
 }
 
 /// Asserts that every lattice point of `payloads` (at `level` over `terrain`) inside `area`
@@ -437,15 +581,14 @@ pub fn site_stage(
 /// `TERRAIN-07-C` on an allocator's placed sites (the Kuopio yard fixture, the hillside houses):
 /// for every site, the tiles within the cap of its bounds bake without errors at every level;
 /// at `GL0` every uncovered lattice point in its support footprint holds its support height
-/// bitwise, and every lattice point of the tiles meeting its surfaces takes the legacy
-/// partition's material (the surfaces the legacy terrain snapshot hands the partition, in
-/// building order). The allocator's site index must be ready. Returns the tiles baked, the pad
-/// samples and the paved samples.
+/// bitwise. Every lattice point of the tiles meeting its surfaces is checked against the
+/// authored and drawn partitions. The allocator's site index must be ready. Returns the tiles
+/// baked, the pad samples and the two partitions' paved samples and differences.
 pub fn assert_allocator_sites_bake(
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,
     allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
-) -> (usize, usize, usize) {
+) -> (usize, usize, [usize; 3]) {
     assert!(allocator.ready(), "the site index is ready");
     let surface = GradedSurface {
         terrain,
@@ -454,7 +597,7 @@ pub fn assert_allocator_sites_bake(
         query_index: None,
     };
     let mut scratch = QueryScratch::default();
-    let (mut baked, mut pad_samples, mut paved) = (0, 0, 0);
+    let (mut baked, mut pad_samples, mut paving) = (0, 0, [0; 3]);
     let (mut xs, mut zs) = (Vec::new(), Vec::new());
     let tiles_of = |b: [f64; 4], grow: f64| {
         let (first, last) = (
@@ -524,25 +667,19 @@ pub fn assert_allocator_sites_bake(
         );
         let snapshot =
             allocator.terrain_site_snapshot_for_world_bounds(rect[0], rect[1], rect[2], rect[3]);
-        let surfaces = snapshot.paving_surfaces();
-        if surfaces.is_empty() {
+        if snapshot.paving_sites().all(|(surfaces, _)| surfaces.is_empty()) {
             continue;
         }
-        let area = surfaces
-            .iter()
-            .flat_map(|surface| &surface.vertices_world)
-            .fold(
-                [
-                    f32::INFINITY,
-                    f32::INFINITY,
-                    f32::NEG_INFINITY,
-                    f32::NEG_INFINITY,
-                ],
-                |[a, b, c, d], p| [a.min(p.x), b.min(p.y), c.max(p.x), d.max(p.y)],
-            );
-        let (_, site_paved) =
-            assert_classes_match_partition(terrain, &payloads, Level::Gl0, &surfaces, area);
-        paved += site_paved;
+        let (authored, drawn, changed) = assert_paving_partitions(
+            terrain,
+            &payloads,
+            Level::Gl0,
+            allocator,
+            snapshot.paving_sites(),
+        );
+        for (total, count) in paving.iter_mut().zip([authored, drawn, changed]) {
+            *total += count;
+        }
     }
-    (baked, pad_samples, paved)
+    (baked, pad_samples, paving)
 }

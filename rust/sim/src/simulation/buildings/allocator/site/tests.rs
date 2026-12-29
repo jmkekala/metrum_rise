@@ -31,6 +31,7 @@ fn site_radius_is_measured_from_the_indexed_lot_center() {
         front_dir: Default::default(),
         ramps: Default::default(),
         yard: Default::default(),
+        outline: None,
         placed: false,
         planting_world: Vec::new(),
         footprint_world: vec![
@@ -382,6 +383,7 @@ fn square_site_with_surface() -> BuildingSiteClient {
         front_dir: Default::default(),
         ramps: Default::default(),
         yard: Default::default(),
+        outline: None,
         placed: false,
         planting_world: Vec::new(),
         footprint_world: vec![
@@ -863,6 +865,7 @@ fn yard_site(footprint: Vec<Vec<[f32; 2]>>) -> BuildingSiteClient {
         front_dir: Default::default(),
         ramps: Default::default(),
         yard: Default::default(),
+        outline: None,
         placed: false,
         planting_world: Vec::new(),
         footprint_world: square(20.0),

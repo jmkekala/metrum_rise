@@ -11,14 +11,22 @@ use crate::simulation::network::road_types::RoadAttributes;
 use godot::prelude::Vector2;
 use super::lot_edges_fixtures::deep_on_pad;
 
+mod rounded;
+
 fn handle(c: &SimCore, index: usize) -> u64 {
     c.allocator.building_handles.handle(index).to_bits()
 }
 
 // A 1+1 street along x at z = 0 with sidewalks `width` metres wide on both sides.
 fn street(width: f32) -> SimCore {
-    let mut c =
-        SimCore::new(WorldConfig::new(512.0, 512.0, 16.0, 10.0).with_terrain_resolution(2.0));
+    street_in_world(
+        width,
+        WorldConfig::new(512.0, 512.0, 16.0, 10.0).with_terrain_resolution(2.0),
+    )
+}
+
+fn street_in_world(width: f32, config: WorldConfig) -> SimCore {
+    let mut c = SimCore::new(config);
     c.treasury.balance = 1_000_000.0;
     c.precompute_road_mesh_data();
     c.allocator

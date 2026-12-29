@@ -10,7 +10,10 @@ mod grading;
 mod gravel;
 mod model;
 mod neighbours;
+pub mod outline;
 pub mod paving;
+#[cfg(test)]
+mod paving_pack;
 mod query;
 mod ramp;
 

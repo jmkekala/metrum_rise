@@ -11,7 +11,7 @@
 //! pages' free runs)`; a block's page size `O(the block's listed tiles)`; a move `O(the moved
 //! pages' holders)`.
 
-use super::pages::Copy;
+use super::pages::{Copy, RowLayers};
 use super::state::{Block, Effect, Entry, Graded, PAGE_LAYERS_PER_SLOT, PageRef, PatchKey, TILE_M, Tile};
 
 /// Why a placement failed.
@@ -191,12 +191,15 @@ impl Graded {
         &mut self,
         tile: Tile,
         code: u8,
-        layers: u32,
+        rows: RowLayers,
         held: &[(u32, Copy)],
         fresh: bool,
         is_preview: bool,
         scratch: &mut Vec<(PageRef, Block)>,
     ) -> Result<Vec<(u32, Copy)>, PlaceFailure> {
+        let layers = rows.count;
+        let entries = if is_preview { &self.preview } else { &self.installed };
+        let release_extra = !rows.extra && entries.get(&tile).is_some_and(|entry| entry.extra_rows);
         self.copy_pages(tile, code, scratch);
         let held_in = |page: u32| held.iter().find(|(at, _)| *at == page).map(|(_, copy)| *copy);
         for &(page, block) in scratch.iter() {
@@ -228,7 +231,8 @@ impl Graded {
                 unreachable!("checked above");
             };
             let before = held_in(page_id);
-            let copy = self.pages.page_mut(page_id).expect("live page").place(before, layers);
+            let copy = self.pages.page_mut(page_id).expect("live page")
+                .place(before, layers, release_extra);
             if !(fresh && Some(copy) == before) {
                 self.effects.push(Effect::Write { tile, page: page_id, copy });
             }

@@ -308,6 +308,7 @@ impl SimCore {
         self.resolve_all_yards();
         // And whether a site lies on a gravel road (`RENDER-107`).
         self.allocator.lay_all_sites(&self.region_graph);
+        self.resolve_all_site_outlines();
         self.terrain_dirty = true;
         self.water_dirty = true;
         self.mark_network_render_dirty();

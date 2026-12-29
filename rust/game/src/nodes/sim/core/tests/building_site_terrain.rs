@@ -711,21 +711,22 @@ fn large_paved_yards_remain_flat_over_hills_and_depressions() {
 
 // `TERRAIN-07-C`: the Kuopio yards as graded terrain clients. Their tiles bake without errors at
 // every level, each pad's samples hold its support height bitwise, and every lattice point
-// near the yards takes the material class the legacy paving partition gives it.
+// near the yards agrees with the authored materials in the point reader and with the resolved
+// rings on the drawn ground. Every difference falls inside a corner's cut or fill.
 #[test]
 fn kuopio_yards_bake_as_pads_with_the_partition_materials() {
     let mut core = kuopio_yard_core(false);
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
     use crate::simulation::terrain::graded::site_fixtures::assert_allocator_sites_bake;
-    let (baked, pads, paved) = assert_allocator_sites_bake(
+    let (baked, pads, [authored, drawn, changed]) = assert_allocator_sites_bake(
         &core.heightmap,
         &core.transit_network.roadbed,
         &core.allocator,
     );
     assert!(
-        baked > 0 && pads > 1_000 && paved > 1_000,
-        "{baked} tiles, {pads} pad and {paved} paved samples"
+        baked > 0 && pads > 1_000 && authored > 1_000 && drawn > 1_000 && changed > 0,
+        "{baked} tiles, {pads} pad samples, {authored} authored and {drawn} drawn paved samples, {changed} differences"
     );
     // Pruned equals unpruned bitwise around the first yard, on the hills.
     use crate::simulation::terrain::graded::TileKey;
@@ -1316,8 +1317,8 @@ fn a_resting_car_keeps_a_fresh_solve_until_the_ground_under_it_changes() {
 
     // Each record of the graded edit journal counts as a change of the ground.
     let generation = core.vehicle_ground_generation;
-    core.record_graded_road_edit(&Default::default(), &[]);
-    core.record_graded_site_edit(&[], false);
+    core.follow_graded_road_edit(&Default::default(), &[]);
+    core.record_graded_site_edit(&[], &[], false);
     assert_eq!(core.vehicle_ground_generation, generation + 2);
     // A terrain edit under the car: it is solved again, against the new ground.
     let at = Vector2::new(point.x, point.y);
