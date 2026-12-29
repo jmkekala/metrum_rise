@@ -802,9 +802,9 @@ impl SimCore {
     /// "Roads follow" on, and then re-seating the buildings on the moved roads
     /// (`TERRAIN-75`): the roads' undo record, the buildings' and the terrain's form one group,
     /// the terrain's on top, so undo restores all three and redo finds the stroke. A move that
-    /// leaves a road steeper than the 1:3 maximum, or a junction without a layout, undoes the
-    /// whole stroke and leaves its reason in `game_terrain_rejection`. Returns whether the
-    /// stroke stands.
+    /// leaves a road steeper than the 1:3 maximum, a junction without a layout or a building
+    /// hanging over or under its street (`TERRAIN-94`) undoes the whole stroke and leaves its
+    /// reason in `game_terrain_rejection`. Returns whether the stroke stands.
     pub(in crate::nodes::sim) fn record_game_terrain_stroke(
         &mut self,
         heights: Box<TerrainStrokeHeights>,
@@ -812,13 +812,9 @@ impl SimCore {
         let group = self.next_undo_group();
         self.undo_batch_group = Some(group);
         let rejection = if heights.roads_follow {
-            match self.follow_roads_to_game_terrain(&heights) {
-                Ok(edges) => {
-                    self.reseat_buildings_on_followed_roads(&edges);
-                    None
-                }
-                Err(reason) => Some(reason),
-            }
+            self.follow_roads_to_game_terrain(&heights)
+                .and_then(|edges| self.reseat_buildings_on_followed_roads(&edges))
+                .err()
         } else {
             None
         };
@@ -916,17 +912,22 @@ impl SimCore {
 
     // Re-seats the buildings fronting the roads a stroke moved (`TERRAIN-75`, decision D1 (b)):
     // each takes the height placement chooses on the moved road and the new ground, as one
-    // group (`reseat_support_heights`); one with no allowed height keeps its own and the stroke
-    // stands (D3). Their old heights go on the stroke's undo group. O(buildings fronting the
-    // moved roads × one support solve) through the 512 m chunks, independent of the city.
+    // group (`reseat_support_heights`); one with no allowed height keeps its own while it joins
+    // its street, and takes a drive of up to 1:2 where it would hang; where none seats it, the
+    // reason to undo the stroke, with no building changed (`TERRAIN-94`). Their
+    // old heights go on the stroke's undo group. O(buildings fronting the moved roads × one
+    // support solve, and one more for each that would hang) through the 512 m chunks, independent of the city.
     // Then the ramps of every site near the moved roads' pieces resolve again (`TERRAIN-92`), a
     // house that kept its height among them: its street moved under its ramps. The same step as
     // the roadbed publication's (`resolve_site_ramps_near` over the pieces it will take), so
     // that publication finds them fresh; O(sites within the ramp reach of the moved pieces ×
     // one ramp resolve) through the 64 m site cells, following the roads the release moved.
-    fn reseat_buildings_on_followed_roads(&mut self, edges: &HashSet<usize>) {
+    fn reseat_buildings_on_followed_roads(
+        &mut self,
+        edges: &HashSet<usize>,
+    ) -> Result<(), &'static str> {
         if edges.is_empty() {
-            return;
+            return Ok(());
         }
         let cell_m = self.config.zone_cell_m;
         let candidates =
@@ -940,12 +941,9 @@ impl SimCore {
                 terrain: &self.heightmap,
                 parcels: None,
             };
-            self.allocator.reseat_support_heights(
-                &candidates,
-                cell_m,
-                &self.region_graph,
-                environment,
-            )
+            self.allocator
+                .reseat_support_heights(&candidates, cell_m, &self.region_graph, environment)
+                .ok_or("A building can't follow this ground")?
         };
         let roadbed = &self.transit_network.roadbed;
         let ramps = self.allocator.resolve_site_ramps_near(
@@ -953,12 +951,13 @@ impl SimCore {
             roadbed,
         );
         if old.is_empty() && ramps == 0 {
-            return;
+            return Ok(());
         }
         self.publish_pending_building_site_changes();
         if !old.is_empty() {
             self.push_building_support_undo(old);
         }
+        Ok(())
     }
 
     // The buildings' old support heights as one undo record, by stable handle: the simulation

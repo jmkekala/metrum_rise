@@ -67,8 +67,8 @@ pub const WHOLE: u8 = 16;
 const EVERY: u8 = FRONT | BACK | SIDE_A | SIDE_B | WHOLE;
 
 /// The steepest slope a paved side may hold between two lattice points 0.5 m apart along an
-/// axis, per mille: the setback ramp's cap (`SETBACK_RAMP_CAP`, 12 %), the steepest paving the
-/// game lays.
+/// axis, per mille: the setback ramp's cap (`SETBACK_RAMP_CAP`, 12 %), the steepest paving
+/// placement lays.
 pub(crate) const SLOPE_PERMILLE: i64 = 120;
 /// The largest bend a paved side may hold, millimetres: how far a lattice point may stand off
 /// the straight line between its neighbours 1 m either side along an axis. An eased setback

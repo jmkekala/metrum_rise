@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A house that does not follow a deep stroke (`TERRAIN-94`): the rendered brush test's street
-//! (a generated street across a 10 % slope, a frozen house on each side) under Raise and Lower
-//! strokes of growing depth with "Roads follow" on. Prints, per building, how it moved, what
-//! each rule of the re-seat's height solve allows, and how its walk and drive then lie.
+//! No building hangs over or under its street after a deep stroke (`TERRAIN-94`): the rendered
+//! brush test's street (a generated street across a 10 % slope, a building of the frozen pack on
+//! each side) under Raise and Lower strokes with "Roads follow" on. Each building follows, by a
+//! drive steeper than 12 % where nothing else seats it, or the stroke is undone with its reason.
+//! The ignored sweeps print, per building, how it moved, what each rule of the re-seat's height
+//! solve allows, and how its walk and drive then lie.
 
 use super::hillside_kinds_fixtures::register_kinds;
 use super::*;
@@ -13,7 +15,7 @@ use crate::nodes::sim::core::tests::road_pockets::buildings_fixtures::register_f
 use crate::nodes::sim::core::tests::{road_edit_order_fixtures, road_reference_probe_fixtures};
 use crate::nodes::sim::editing::TerrainBrushMode;
 use crate::simulation::buildings::allocator::{
-    BuildingSiteEnvironment, SETBACK_RAMP_CAP_OVERRIDE, resolve_ramps_unruled,
+    BuildingSiteEnvironment, resolve_ramps_unruled,
 };
 use crate::simulation::terrain::graded::eased_steepest_grade;
 
@@ -51,21 +53,15 @@ fn street_of(
     (core, placed)
 }
 
-// Runs a release or a redo, which re-seats again. With `METRUM_DIG_UNCAPPED=1` (one test thread)
-// it re-seats without the setback cap: only the 1:2 rules of driveway, road seam and ground hold.
-fn as_released(run: impl FnOnce() -> bool) -> bool {
-    let set = |bits| SETBACK_RAMP_CAP_OVERRIDE.store(bits, std::sync::atomic::Ordering::Relaxed);
-    if std::env::var("METRUM_DIG_UNCAPPED").is_ok() {
-        set(f64::INFINITY.to_bits());
-    }
-    let done = run();
-    set(0);
-    done
-}
-
 // Holds a Normal stroke at `at` until the ground there has moved `depth` metres, or no more.
-// Returns how far it moved and whether the stroke stands.
-fn dig(core: &mut SimCore, mode: TerrainBrushMode, at: Vector2, radius: f32, depth: f32) -> (f32, bool) {
+// Returns how far it moved and why the stroke was undone, if it was.
+fn dig(
+    core: &mut SimCore,
+    mode: TerrainBrushMode,
+    at: Vector2,
+    radius: f32,
+    depth: f32,
+) -> (f32, Option<&'static str>) {
     let start = core.get_height_at_internal(at);
     core.begin_game_terrain_stroke(mode, at, radius, 1.0, Vector3::ZERO, Vector3::ZERO);
     let mut moved = 0.0f32;
@@ -78,8 +74,8 @@ fn dig(core: &mut SimCore, mode: TerrainBrushMode, at: Vector2, radius: f32, dep
             break;
         }
     }
-    as_released(|| core.finish_game_terrain_stroke());
-    (moved, core.game_terrain_rejection.take().is_none())
+    core.finish_game_terrain_stroke();
+    (moved, core.game_terrain_rejection.take())
 }
 
 // The steepest grade the drawn ground takes along `building`'s walk, door to kerb.
@@ -97,18 +93,33 @@ fn walk_grade(core: &SimCore, building: usize) -> f32 {
     steepest
 }
 
-// The steepest of the setback ramps `building` would have with its pad at `height`.
-fn ramp_grade(core: &SimCore, building: usize, height: f32) -> f64 {
+// The steepest of `building`'s setback drives and walks with its pad at `height`: over the
+// paving itself, its lawn shoulders left out. Between two rulings the fall and the run are
+// linear, so the steepest grade lies on a ruling or at the paving's sides.
+fn drive_grade(core: &SimCore, building: usize, height: f32) -> f64 {
     let site = &core.allocator.building_sites[building];
-    resolve_ramps_unruled(site.ramp_inputs(), &core.transit_network.roadbed)
-        .iter()
-        .filter(|ramp| ramp.eased)
-        .flat_map(|ramp| ramp.rulings.iter())
-        .map(|r| {
-            let run = f64::from(r.pad.distance_to(r.road));
-            eased_steepest_grade(f64::from(r.road_height_m - height), run)
-        })
-        .fold(0.0, f64::max)
+    let mut steepest = 0.0f64;
+    let ramps = resolve_ramps_unruled(site.ramp_inputs(), &core.transit_network.roadbed);
+    for ramp in ramps.iter().filter(|ramp| ramp.eased) {
+        let across = |p: Vector2| f64::from(ramp.facing.x * p.y - ramp.facing.y * p.x);
+        for paving in site.surfaces.iter().filter(|surface| surface.setback) {
+            let points = paving.vertices_world.iter().map(|&p| across(p));
+            let (s0, s1) = points
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), s| (a.min(s), b.max(s)));
+            for pair in ramp.rulings.windows(2) {
+                let ends = [across(pair[0].pad), across(pair[1].pad)];
+                let (from, to) = (ends[0].max(s0), ends[1].min(s1));
+                for s in [from, to].into_iter().filter(|_| from < to) {
+                    let u = ((s - ends[0]) / (ends[1] - ends[0])) as f32;
+                    let [a, b] = [pair[0], pair[1]];
+                    let run = f64::from(a.pad.lerp(b.pad, u).distance_to(a.road.lerp(b.road, u)));
+                    let level = a.road_height_m + (b.road_height_m - a.road_height_m) * u;
+                    steepest = steepest.max(eased_steepest_grade(f64::from(level - height), run));
+                }
+            }
+        }
+    }
+    steepest
 }
 
 // The street's heights at the ends of `building`'s setback paving, the lengths of the rulings
@@ -140,6 +151,20 @@ fn supports(core: &SimCore) -> Vec<u32> {
     core.allocator.buildings.iter().map(|b| b.support_height_m.to_bits()).collect()
 }
 
+// What a stroke changes or an undo restores, bit for bit: the ground, the street's profile, the
+// pads with their ramps, and how long the undo list is.
+fn state(core: &SimCore) -> (Vec<u32>, Vec<u32>, Vec<String>, usize) {
+    let edge = core.region_graph.edge(0);
+    let street = edge.geometry.iter().chain(&edge.physical_geometry);
+    let sites = core.allocator.building_sites.iter();
+    (
+        core.heightmap.clone_source_dense().iter().map(|h| h.to_bits()).collect(),
+        street.map(|p| p.y.to_bits()).collect(),
+        sites.map(|s| format!("{} {:?}", s.support_height_m.to_bits(), s.ramps)).collect(),
+        core.undo_stack.len(),
+    )
+}
+
 fn entrances(core: &SimCore) -> Vec<(u8, bool, bool)> {
     core.allocator
         .entrances
@@ -148,8 +173,8 @@ fn entrances(core: &SimCore) -> Vec<(u8, bool, bool)> {
         .collect()
 }
 
-// One stroke on a fresh street, judged; returns, per building, whether it hangs: it kept its
-// height, its street moved by more than 25 cm, and 1:2 no longer joins the two.
+// One stroke, judged; returns why it was undone, if it was, and per building whether it hangs:
+// 1:2 no longer joins it to its street. A stroke undone leaves everything as it was before it.
 fn judge(
     label: &str,
     core: &mut SimCore,
@@ -158,7 +183,8 @@ fn judge(
     at: Vector2,
     radius: f32,
     depth: f32,
-) -> Vec<bool> {
+) -> Verdict {
+    let whole = state(core);
     let (before, doors) = (supports(core), entrances(core));
     let connection = |core: &SimCore, b: usize| {
         core.allocator
@@ -166,37 +192,40 @@ fn judge(
             .unwrap_or(f32::NAN)
     };
     let streets: Vec<f32> = placed.iter().map(|b| b.map_or(f32::NAN, |b| connection(core, b))).collect();
-    let (moved, stands) = dig(core, mode, at, radius, depth);
-    if !stands {
-        eprintln!("DIG {label} | asked {depth:.1} moved {moved:.2} | STROKE UNDONE, a road over 1:3");
-        assert_eq!(supports(core), before);
-        return vec![false; placed.len()];
+    let (moved, undone) = dig(core, mode, at, radius, depth);
+    if let Some(why) = undone {
+        eprintln!("DIG {label} | asked {depth:.1} moved {moved:.2} | STROKE UNDONE: {why}");
+        assert!(state(core) == whole, "{label}: an undone stroke leaves everything as before it");
+        assert_eq!(entrances(core), doors);
+        return Verdict { undone, hangs: vec![false; placed.len()] };
     }
     core.prepare_site_queries();
     let after = supports(core);
+    let made = state(core);
+    let environment = BuildingSiteEnvironment {
+        road_surface: &core.transit_network.roadbed,
+        terrain: &core.heightmap,
+        parcels: None,
+    };
     let mut hung = Vec::new();
     for (&building, &street) in placed.iter().zip(&streets) {
         let Some(b) = building else {
             hung.push(false);
             continue;
         };
-        let d = core.allocator.reseat_diagnosis(
-            b,
-            core.config.zone_cell_m,
-            &core.region_graph,
-            BuildingSiteEnvironment {
-                road_surface: &core.transit_network.roadbed,
-                terrain: &core.heightmap,
-                parcels: None,
-            },
-        );
+        let (cell, graph) = (core.config.zone_cell_m, &core.region_graph);
+        // A building the 12 % rule seats stands at that height, bit for bit.
+        if let Some((height, _)) = core.allocator.reseated_support_height(b, cell, graph, environment) {
+            assert_eq!(after[b], height.to_bits(), "{label}: b{b}");
+        }
+        let d = core.allocator.reseat_diagnosis(b, cell, graph, environment);
         let (old, now) = (f32::from_bits(before[b]), f32::from_bits(after[b]));
         let fell = d.preferred - street;
         let kept = after[b] == before[b] && fell.abs() > 0.25;
         let site = &core.allocator.building_sites[b];
         let dropped = resolve_ramps_unruled(site.ramp_inputs(), &core.transit_network.roadbed) != site.ramps;
         // It hangs when its height no longer meets its street within 1:2: ramp rulings dropped.
-        hung.push(kept && dropped);
+        hung.push(dropped);
         eprintln!(
             "DIG {label} | asked {depth:.1} moved {moved:.2} | b{b} {} | street {fell:+.2} pad {:+.2} over street \
              {:+.2} | {} | band {:.2}..{:.2} (room {:+.2}) ground {:?} | uncapped {:?} its ramp {:.0} % | seamless {:?} | ramp now {:.0} %{} walk {:.0} % | \
@@ -210,9 +239,9 @@ fn judge(
             d.setback.1 - d.setback.0,
             d.ground,
             d.uncapped,
-            d.uncapped.map_or(f64::NAN, |h| ramp_grade(core, b, h) * 100.0),
+            d.uncapped.map_or(f64::NAN, |h| drive_grade(core, b, h) * 100.0),
             d.seamless,
-            ramp_grade(core, b, now) * 100.0,
+            drive_grade(core, b, now) * 100.0,
             if dropped { " DROPPED" } else { "" },
             walk_grade(core, b) * 100.0,
             d.replaceable,
@@ -220,12 +249,23 @@ fn judge(
         );
     }
     assert_eq!(entrances(core), doors, "{label}: every door keeps its lanes");
-    // Undo gives every height back and redo repeats the release, bit for bit.
+    // Undo gives everything back and redo repeats the release, bit for bit, with no ramp stale.
+    let stale = |core: &SimCore| core.allocator.stale_site_ramps(&core.transit_network.roadbed);
     assert!(core.undo_action_internal());
-    assert_eq!(supports(core), before, "{label}: undo");
-    assert!(as_released(|| core.redo_terrain_action_internal()));
-    assert_eq!(supports(core), after, "{label}: redo");
-    hung
+    assert!(state(core) == whole, "{label}: undo");
+    // As the simulation thread does after a command.
+    core.publish_road_tool_view();
+    assert_eq!(stale(core), Vec::<usize>::new(), "{label}: undo");
+    assert!(core.redo_terrain_action_internal());
+    assert!(state(core) == made, "{label}: redo");
+    assert_eq!(stale(core), Vec::<usize>::new(), "{label}: redo");
+    Verdict { undone, hangs: hung }
+}
+
+// How a judged stroke ended: why it was undone, if it was, and per building whether it hangs.
+struct Verdict {
+    undone: Option<&'static str>,
+    hangs: Vec<bool>,
 }
 
 fn name(mode: TerrainBrushMode) -> &'static str {
@@ -239,7 +279,21 @@ fn left(core: &mut SimCore) -> Vec<String> {
     vec![register_frozen_houses(core)]
 }
 
+// The hillside kinds and the frozen pack.
+fn every(core: &mut SimCore) -> Vec<String> {
+    let mut ids = register_kinds(core);
+    ids.extend(register_entries(core, frozen_entries()));
+    ids
+}
+
+// Why a stroke before a building that would come to hang is undone; the label adds ", so the
+// stroke was undone".
+const REASON: &str = "A building can't follow this ground";
 const HOUSE: &str = "kuopio-test:building.residential.house_1_left";
+const BARBER: &str = "kuopio-test:building.commercial.barber_1";
+const GROCERY: &str = "kuopio-test:building.commercial.grocery_store_1";
+const FACTORY: &str = "kuopio-test:building.industrial.machinery_factory_1";
+const ROW_HOUSE: &str = "kuopio-test:building.residential.rowhouse_1";
 
 #[test]
 #[ignore = "TERRAIN-94 sweep: prints which houses follow a deep stroke"]
@@ -278,21 +332,11 @@ fn houses_at_the_edge_of_a_deep_stroke() {
 #[test]
 #[ignore = "TERRAIN-94 sweep: the other building kinds"]
 fn every_kind_under_a_deep_stroke() {
-    let register = |core: &mut SimCore| {
-        let mut ids = register_kinds(core);
-        ids.extend(register_entries(core, frozen_entries()));
-        ids
-    };
-    for asset in [
-        "kuopio-test:building.commercial.barber_1",
-        "kuopio-test:building.commercial.grocery_store_1",
-        "kuopio-test:building.industrial.machinery_factory_1",
-        "kuopio-test:building.residential.rowhouse_1",
-    ] {
+    for asset in [BARBER, GROCERY, FACTORY, ROW_HOUSE] {
         for mode in [TerrainBrushMode::Lower, TerrainBrushMode::Raise] {
             for radius in [30.0, 100.0] {
                 for depth in [2.0, 3.4, 6.0, 12.0] {
-                    let (mut core, placed) = street_of(register, &[(asset, -1.0, 0.0), (asset, 1.0, 0.0)]);
+                    let (mut core, placed) = street_of(every, &[(asset, -1.0, 0.0), (asset, 1.0, 0.0)]);
                     let label = format!("{} {} d{:.0}", asset.rsplit('.').next().unwrap(), name(mode), radius * 2.0);
                     judge(&label, &mut core, &placed, mode, Vector2::ZERO, radius, depth);
                 }
@@ -302,29 +346,18 @@ fn every_kind_under_a_deep_stroke() {
 }
 
 #[test]
-#[ignore = "TERRAIN-94 sweep: the depth at which a house or a shop stops following"]
-fn the_depth_a_building_stops_following_at() {
-    let register = |core: &mut SimCore| {
-        let mut ids = register_kinds(core);
-        ids.extend(register_entries(core, frozen_entries()));
-        ids
-    };
-    for asset in [
-        HOUSE,
-        "kuopio-test:building.commercial.barber_1",
-        "kuopio-test:building.commercial.grocery_store_1",
-        "kuopio-test:building.industrial.machinery_factory_1",
-        "kuopio-test:building.residential.rowhouse_1",
-    ] {
+#[ignore = "TERRAIN-94 sweep: the depth from which the brush refuses before each kind"]
+fn the_depth_a_stroke_is_refused_from() {
+    for asset in [HOUSE, BARBER, GROCERY, FACTORY, ROW_HOUSE] {
         for radius in RADII {
             for side in [-1.0, 1.0] {
                 let first = (1..=48).map(|k| k as f32 * 0.25).find(|&depth| {
-                    let (mut core, placed) = street_of(register, &[(asset, side, 0.0)]);
+                    let (mut core, placed) = street_of(every, &[(asset, side, 0.0)]);
                     let x = core.allocator.buildings[placed[0].unwrap()].center_x;
                     let at = Vector2::new(x, 0.0);
-                    judge("depth", &mut core, &placed, TerrainBrushMode::Lower, at, radius, depth)[0]
+                    judge("depth", &mut core, &placed, TerrainBrushMode::Lower, at, radius, depth).undone.is_some()
                 });
-                eprintln!("DEPTH {asset} side {side} d{:.0}: hangs from {first:?} m", radius * 2.0);
+                eprintln!("DEPTH {asset} side {side} d{:.0}: refused from {first:?} m", radius * 2.0);
             }
         }
     }
@@ -353,11 +386,10 @@ fn a_row_of_houses_under_a_deep_stroke() {
     }
 }
 
-// The refusal reads nothing stale: the hung house's solve answers the same, bit for bit, after a
+// The solves read nothing stale: a deeply sunk house's answer the same, bit for bit, after a
 // save and load, which rebuild the roadbed, the ground and the sites.
 #[test]
-#[ignore = "TERRAIN-94: the refusal after a load"]
-fn a_hung_house_is_refused_the_same_after_a_load() {
+fn a_sunk_house_is_judged_the_same_after_a_load() {
     let (mut core, placed) = street_of(left, &[(HOUSE, -1.0, 0.0), (HOUSE, 1.0, 0.0)]);
     let at = Vector2::new(core.allocator.buildings[placed[0].unwrap()].center_x, 0.0);
     dig(&mut core, TerrainBrushMode::Lower, at, 30.0, 12.0);
@@ -382,35 +414,126 @@ fn a_hung_house_is_refused_the_same_after_a_load() {
     core.precompute_road_mesh_data();
     core.prepare_site_queries();
     let _ = std::fs::remove_file(&path);
-    eprintln!("DIG load {released:#?}");
     assert_eq!(solve(&core), released);
 }
 
-// The red test of the fix round: after a stroke that stands, no building hangs over or under its
-// street. The rendered test's houses under a 12 m Lower, and the default 60 m disc's ordinary
-// strokes before a shop, a factory and a row house.
+// After a stroke that stands, no building hangs over or under its street, and a stroke that
+// would leave one hanging is undone with its reason: every kind, Lower and Raise, the default
+// 60 m disc pressed on the street before the two buildings.
 #[test]
-#[ignore = "TERRAIN-94: red until a building follows a deep stroke or the stroke is refused"]
 fn no_building_hangs_after_a_stroke_that_stands() {
-    let register = |core: &mut SimCore| {
-        let mut ids = register_kinds(core);
-        ids.extend(register_entries(core, frozen_entries()));
-        ids
-    };
-    let mut hanging = Vec::new();
-    for (asset, depth) in [
-        (HOUSE, 12.0),
-        ("kuopio-test:building.commercial.grocery_store_1", 2.0),
-        ("kuopio-test:building.industrial.machinery_factory_1", 2.0),
-        ("kuopio-test:building.residential.rowhouse_1", 3.4),
+    for (asset, depth, stands) in [
+        (HOUSE, 12.0, true),
+        (BARBER, 12.0, true),
+        (GROCERY, 2.0, true),
+        (GROCERY, 12.0, false),
+        (FACTORY, 2.0, true),
+        (FACTORY, 6.0, false),
+        (ROW_HOUSE, 6.0, true),
+        (ROW_HOUSE, 12.0, false),
     ] {
         for mode in [TerrainBrushMode::Lower, TerrainBrushMode::Raise] {
-            let (mut core, placed) = street_of(register, &[(asset, -1.0, 0.0), (asset, 1.0, 0.0)]);
+            let label = format!("{asset} {} {depth} m", name(mode));
+            let (mut core, placed) = street_of(every, &[(asset, -1.0, 0.0), (asset, 1.0, 0.0)]);
             let x = core.allocator.buildings[placed[0].unwrap()].center_x;
-            if judge("red", &mut core, &placed, mode, Vector2::new(x, 0.0), 30.0, depth).contains(&true) {
-                hanging.push(format!("{asset} {} {depth} m", name(mode)));
+            let old = supports(&core);
+            let verdict = judge("kinds", &mut core, &placed, mode, Vector2::new(x, 0.0), 30.0, depth);
+            assert!(!verdict.hangs.contains(&true), "{label}: a building hangs");
+            assert_eq!(verdict.undone, (!stands).then_some(REASON), "{label}");
+            // Where it stands both moved, by a drive over 12 % and within 1:2.
+            for b in placed.iter().flatten().filter(|_| stands) {
+                assert_ne!(supports(&core)[*b], old[*b], "{label}: it follows");
+                let grade = drive_grade(&core, *b, core.allocator.buildings[*b].support_height_m);
+                assert!(grade <= 0.5 + 1.0e-4, "{label}: a drive of {grade}");
             }
         }
     }
-    assert!(hanging.is_empty(), "buildings hang: {hanging:#?}");
+}
+
+// A building that hung before the stroke never blocks one: the factory of a street a 6 m Lower
+// is refused before, set 9 m over its street first (as an older city may hold one), keeps its
+// height and the stroke stands; undo and redo repeat it.
+#[test]
+fn a_building_that_hung_already_blocks_no_stroke() {
+    let (mut core, placed) = street_of(every, &[(FACTORY, -1.0, 0.0)]);
+    let factory = placed[0].unwrap();
+    let at = Vector2::new(core.allocator.buildings[factory].center_x, 0.0);
+    let lower = TerrainBrushMode::Lower;
+    assert_eq!(judge("joined", &mut core, &placed, lower, at, 30.0, 6.0).undone, Some(REASON));
+    let height = core.allocator.buildings[factory].support_height_m + 9.0;
+    core.allocator.set_support_heights(&[(factory, height)], core.config.zone_cell_m);
+    core.publish_pending_building_site_changes();
+    let verdict = judge("hung", &mut core, &placed, lower, at, 30.0, 6.0);
+    assert_eq!((verdict.undone, verdict.hangs), (None, vec![true]));
+    assert_eq!(core.allocator.buildings[factory].support_height_m, height);
+}
+
+// A house on a drive steeper than 12 % loads as it stood, and the next stroke ends the same with
+// and without the save in between.
+#[test]
+fn a_save_after_a_steep_drive_changes_nothing() {
+    let run = |save: bool| {
+        let (mut core, placed) = street_of(left, &[(HOUSE, -1.0, 0.0), (HOUSE, 1.0, 0.0)]);
+        let house = placed[0].unwrap();
+        let at = Vector2::new(core.allocator.buildings[house].center_x, 0.0);
+        let lower = TerrainBrushMode::Lower;
+        assert_eq!(judge("steep", &mut core, &placed, lower, at, 30.0, 12.0).undone, None);
+        let grade = drive_grade(&core, house, core.allocator.buildings[house].support_height_m);
+        assert!(grade > 0.12 + 1.0e-4 && grade <= 0.5, "a drive of {grade}");
+        if save {
+            let before = state(&core);
+            let path = temp_save_path("steep_drive");
+            core.save_game_settled(path.to_str().unwrap(), None).unwrap();
+            core.load_game_internal(path.to_str().unwrap()).unwrap();
+            core.precompute_road_mesh_data();
+            core.prepare_site_queries();
+            let _ = std::fs::remove_file(&path);
+            let loaded = state(&core);
+            assert!((loaded.0, loaded.1, loaded.2) == (before.0, before.1, before.2), "the load");
+            core.game_terrain_roads_follow = true;
+        }
+        let raise = TerrainBrushMode::Raise;
+        assert_eq!(judge("next", &mut core, &placed, raise, at, 30.0, 4.0).undone, None);
+        let end = state(&core);
+        (end.0, end.1, end.2)
+    };
+    assert!(run(true) == run(false), "the next stroke");
+}
+
+// A building its neighbour holds hangs as one with no allowed height does: of two houses side by
+// side whose street sank by 12 m, the one re-seated alone, beside the other at its old height,
+// is refused, and nothing changes; both together follow.
+#[test]
+fn a_building_a_kept_neighbour_holds_does_not_come_to_hang() {
+    let (mut core, placed) = street_of(left, &[(HOUSE, 1.0, -15.5), (HOUSE, 1.0, 15.5)]);
+    let pair = [placed[0].unwrap(), placed[1].unwrap()];
+    let old = supports(&core);
+    let ramps = pair.map(|b| core.allocator.building_sites[b].ramps.clone());
+    dig(&mut core, TerrainBrushMode::Lower, Vector2::ZERO, 100.0, 12.0);
+    let sunk = supports(&core);
+    assert!(pair.iter().all(|&b| sunk[b] != old[b]), "both follow");
+    // The houses as they stood when the street moved: their old heights and ramps.
+    let cell = core.config.zone_cell_m;
+    let heights = pair.map(|b| (b, f32::from_bits(old[b])));
+    core.allocator.set_support_heights(&heights, cell);
+    for (b, ramps) in pair.into_iter().zip(ramps) {
+        core.allocator.building_sites[b].ramps = ramps;
+    }
+    let environment = BuildingSiteEnvironment {
+        road_surface: &core.transit_network.roadbed,
+        terrain: &core.heightmap,
+        parcels: None,
+    };
+    let graph = &core.region_graph;
+    let alone = core.allocator.reseat_support_heights(&pair[..1], cell, graph, environment);
+    assert_eq!(alone, None);
+    assert_eq!(supports(&core), old);
+    let environment = BuildingSiteEnvironment {
+        road_surface: &core.transit_network.roadbed,
+        terrain: &core.heightmap,
+        parcels: None,
+    };
+    let both = core.allocator.reseat_support_heights(&pair, cell, &core.region_graph, environment);
+    assert_eq!(both.map(|moved| moved.len()), Some(2));
+    assert_eq!(supports(&core), sunk);
 }

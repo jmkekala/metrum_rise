@@ -1286,13 +1286,28 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         environment: BuildingSiteEnvironment<'_>,
     ) -> Option<(f32, Vec<Vector2>)> {
+        let cap = super::site::setback_ramp_cap();
+        self.reseated_support_height_within(building_idx, zone_cell_m, graph, environment, cap)
+    }
+
+    /// [`Self::reseated_support_height`] with the setback ramps' grade within `cap`
+    /// (`TERRAIN-94`); every other rule is the same.
+    pub(super) fn reseated_support_height_within(
+        &self,
+        building_idx: usize,
+        zone_cell_m: f32,
+        graph: &RegionGraph,
+        environment: BuildingSiteEnvironment<'_>,
+        cap: f64,
+    ) -> Option<(f32, Vec<Vector2>)> {
         let asset_id = &self.buildings[building_idx].asset_id;
         let mut placement = self.standing_placement(building_idx, asset_id, zone_cell_m, graph)?;
         let (preferred, connections) = self
             .resolve_site_support_connections(&placement, graph, environment.road_surface)
             .ok()?;
         let footprint = self.placement_required_flat_support_footprint(&placement);
-        let setback = self.placement_setback_band(&placement, &footprint, environment.road_surface);
+        let setback =
+            self.placement_setback_band(&placement, &footprint, environment.road_surface, cap);
         // The neighbours are checked after, against the buildings that keep their height.
         placement.support_height_m = super::site::solve_building_site_support_height(
             &footprint,
@@ -1338,7 +1353,9 @@ impl BuildingAllocator {
             .resolve_site_support_connections(&placement, graph, environment.road_surface)
             .expect("a street connection");
         let footprint = self.placement_required_flat_support_footprint(&placement);
-        let setback = self.placement_setback_band(&placement, &footprint, environment.road_surface);
+        let cap = super::site::setback_ramp_cap();
+        let setback =
+            self.placement_setback_band(&placement, &footprint, environment.road_surface, cap);
         let solve = |preferred: f32, meet_roads: bool, setback: (f32, f32)| {
             super::site::solve_building_site_support_height(
                 &footprint,
@@ -1491,7 +1508,8 @@ impl BuildingAllocator {
         read: &mut Option<NeighbourRead>,
     ) -> Result<(), DemandSpawnPlacementRejection> {
         let footprint = self.placement_required_flat_support_footprint(placement);
-        let setback = self.placement_setback_band(placement, &footprint, road_surface);
+        let cap = super::site::setback_ramp_cap();
+        let setback = self.placement_setback_band(placement, &footprint, road_surface, cap);
         let replaced = placement.replaced_building;
         let skip = |idx: usize| Some(idx) == replaced || descending_holds(taken, idx);
         placement.support_height_m = super::site::solve_building_site_support_height(
@@ -1864,13 +1882,14 @@ impl BuildingAllocator {
         Self::support_footprint_world(site.as_ref(), lot, placement.center_2d, placement.facing_dir)
     }
 
-    // The pad heights the placement's setback ramps allow (`BUILD-05`): unbounded for an asset
+    // The pad heights the placement's setback ramps allow within `cap` (`BUILD-05`): unbounded for an asset
     // without a setback surface. `site::placement_setback_band`.
     fn placement_setback_band(
         &self,
         placement: &ResolvedPlacement,
         footprint: &[Vector2],
         road_surface: &RoadbedSystem,
+        cap: f64,
     ) -> (f32, f32) {
         let Some(site) = self.placement_site(placement) else {
             return (f32::NEG_INFINITY, f32::INFINITY);
@@ -1882,6 +1901,7 @@ impl BuildingAllocator {
             &self.placement_site_corners(placement),
             footprint,
             road_surface,
+            cap,
         )
     }
 

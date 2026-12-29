@@ -224,7 +224,8 @@ fn ramps_stay_fresh_through_edits_and_loads() {
     core.prepare_site_queries();
     assert_fresh(&core, "split");
     let before = ramp_bits(&core);
-    // A held Raise with Roads follow over the street between the houses.
+    // A held Raise with Roads follow over the street between the houses, low enough that none of
+    // them comes to hang (`TERRAIN-94`: at twice the hold the stroke is undone).
     core.game_terrain_roads_follow = true;
     let at = Vector2::new(0.0, 0.0);
     assert!(crate::nodes::sim::core::tests::building_site_terrain::street_follow_fixtures::hold(
@@ -233,8 +234,9 @@ fn ramps_stay_fresh_through_edits_and_loads() {
         at,
         30.0,
         1.0,
-        0.5,
+        0.25,
     ));
+    assert_eq!(core.game_terrain_rejection, None, "the stroke stands");
     core.prepare_site_queries();
     assert_fresh(&core, "Roads follow release");
     let released = ramp_bits(&core);
