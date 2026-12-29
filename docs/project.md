@@ -25,7 +25,7 @@ Gravel roads: the rule, cost and save flag (save format 148), the level section 
 the gravel look and the Roads menu's button, and an outer edge that thins into the grass but runs
 full up to a lot's paving. Landed 2026-12-26. [Gravel roads (`ROAD-148`)](roads.md#gravel-roads-road-148).
 The same grass creeps far less over the edges of walkways and sidewalks (`RENDER-106`, landed 2026-12-26),
-in the colour and light of the verge beside them (`RENDER-147`, built 2026-12-29, for review).
+in the colour and light of the verge beside them (`RENDER-147`, landed 2026-12-29).
 A building on a gravel road has a gravel yard, without kerbs or bay lines (`RENDER-107`, landed 2026-12-26).
 
 Two faults that kept a played city from loading are repaired: lots cut beside a placed building's land could

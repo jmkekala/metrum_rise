@@ -20585,6 +20585,11 @@ meet without a change of colour. The unpaved kinds draw as Finnish light-traffic
     colour is more than 0.012 off (0.23 before). It is lighter than its neighbour because the grass
     stands where the tufts and pebbles are high, which the mottle also draws light; the user chose
     this look from pictures.
+  - **Frame cost at the landing** (2026-12-29, two runs a side, one boot, both on one library so only the drawing differs):
+    street-level views 12 m from a sidewalk's and a walkway's edge, and the shipped Kuopio world's still, turning,
+    panning, zooming, night and water views. The graphics card's median time is level everywhere (within 0.04 ms where a run
+    repeats). In the Kuopio world the first half-second turn's median frame goes from 11.7 to 12.2 ms and the first
+    zoom's worst from 23 to 31 ms; the repeats of both are level. The cause was not looked for.
   - **Cost.** A grass fragment reads 16 grass photo samples; on Forward+ also 4 of the baked world noise
     and 12 of the noise lattice, which Compatibility computes. Leaving out any one layer moved the
     grass by more than 3 of 255, so all are kept. The sidewalk and lot edge materials declare 18
