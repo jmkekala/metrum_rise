@@ -3,7 +3,7 @@
 // graded texel reads, the exact seam mask and the material class.
 //
 // Positions are integer half-metres (hm) in the tile's frame, 0..128, so every vertex is exact
-// and a border vertex two cells share gets the same bits on both. rust/src/simulation/terrain/
+// and a border vertex two cells share gets the same bits on both. rust/sim/src/simulation/terrain/
 // graded/render_tests.rs ports this arithmetic and checks it against the bake: change both.
 //
 // The lattice codes, 3 bits each: the cell's own (bits 0-2), then the west (x = 0), east

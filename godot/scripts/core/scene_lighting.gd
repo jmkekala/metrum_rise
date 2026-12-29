@@ -67,7 +67,7 @@ const MIST_SCALE_HEIGHT_M := 14.0
 # In-game hours: mist gathers from the first to the second, holds to the third and burns off by
 # the fourth. An authored envelope, not a meteorological model.
 const MIST_HOURS := [2.0, 5.0, 7.0, 10.0]
-# Must match WIND_PERIOD_S in rust/src/simulation/core/weather.rs and weather_wind.gdshaderinc.
+# Must match WIND_PERIOD_S in rust/sim/src/simulation/core/weather.rs and weather_wind.gdshaderinc.
 const WIND_PERIOD_S := 16384.0
 
 const SKY_SUN_CURVE := 0.12

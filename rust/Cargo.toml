@@ -1,13 +1,24 @@
-[package]
-name = "metrum_rise"
+# The game's Rust code, four packages, each knowing only those above it here (docs/simulation.md "Crates"):
+#   sim      the ground: roads, pathing, terrain, parcels, buildings, assets and shared tools
+#   economy  what lives on it: people, businesses, freight, live parking, the save
+#   game     the Godot bridge (`libmetrum_rise`) and the command-line tools
+#   checks   integration tests and benchmarks over the library as it ships
+# A plain cargo command acts on the first three. `checks` is built by itself (`-p metrum_rise_checks`):
+# beside the unit tests it would get their test hooks too.
+[workspace]
+members = ["sim", "economy", "game", "checks"]
+default-members = ["sim", "economy", "game"]
+resolver = "3"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
-[lib]
-crate-type = ["cdylib", "rlib"]
-
-[dependencies]
+[workspace.dependencies]
+metrum_rise = { path = "game" }
+metrum_rise_sim = { path = "sim" }
+metrum_rise_economy = { path = "economy" }
 godot = { version = "0.4.5", features = ["experimental-threads"] }
 rayon = "1.10"
 rusqlite = { version = "0.32", features = ["bundled"] }
@@ -40,10 +51,15 @@ zip = { version = "8.6", default-features = false, features = ["deflate-flate2-z
 # The asset command-line tool's plan image is a PNG (`TOOLS-52`): zlib through `flate2`, already
 # built for `zip` with the same backend.
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
-
-[dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
 rand = "0.8"
+
+# Line tables only: backtraces keep files and lines, a debugger shows no variables. Full debug info
+# describes every type, with positions that are absolute across crates: a line added above a
+# struct that `SimCore` holds then recompiled 201 of the bridge's 256 codegen units, 27 s
+# instead of 6 (`CODE-43`, 2026-12-29).
+[profile.dev]
+debug = "line-tables-only"
 
 [profile.release]
 debug = 1
@@ -83,53 +99,3 @@ debug = "line-tables-only"
 lto = "off"
 debug-assertions = true
 overflow-checks = true
-
-# The asset command-line tool (`TOOLS-52`, docs/asset_editor.md "Asset command-line tool").
-[[bin]]
-name = "metrum-asset"
-path = "src/bin/metrum_asset.rs"
-
-# The game command-line tool for agents (`TOOLS-54`, docs/agent_tools.md).
-[[bin]]
-name = "metrum-game"
-path = "src/bin/metrum_game.rs"
-
-[[bench]]
-name = "agent_benchmark"
-harness = false
-
-[[bench]]
-name = "road_chunk_benchmark"
-harness = false
-
-[[bench]]
-name = "roadbed_benchmark"
-harness = false
-
-[[bench]]
-name = "asset_lod_benchmark"
-harness = false
-
-[[bench]]
-name = "economy_tick_benchmark"
-harness = false
-
-[[bench]]
-name = "roadbed_layout_benchmark"
-harness = false
-
-[[bench]]
-name = "road_tool_guide_benchmark"
-harness = false
-
-[[bench]]
-name = "road_tool_session_benchmark"
-harness = false
-
-[[bench]]
-name = "parcel_split_benchmark"
-harness = false
-
-[[bench]]
-name = "parcel_blocks_benchmark"
-harness = false

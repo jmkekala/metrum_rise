@@ -134,7 +134,7 @@ def main():
         "source_hashes": {},
     }
     sources = subprocess.check_output(
-        ["git", "ls-files", "-co", "--exclude-standard", "--", "rust/src", "rust/Cargo.toml", "rust/Cargo.lock", "benchmarks/zoning_memory.py"],
+        ["git", "ls-files", "-co", "--exclude-standard", "--", "rust/sim", "rust/economy", "rust/game", "rust/Cargo.toml", "rust/Cargo.lock", "benchmarks/zoning_memory.py"],
         cwd=ROOT, text=True).splitlines()
     metadata["source_hashes"] = {p: sha(ROOT / p) for p in sorted(set(sources))}
     rows = []

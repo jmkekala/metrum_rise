@@ -1,0 +1,769 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Helpers of `graded::tests` that other test modules use too.
+
+#[cfg(test)]
+use crate::simulation::network::graph::RegionGraph;
+use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
+#[cfg(test)]
+use crate::simulation::network::roadbed::fixtures::{SLOPE, connect, point, road_edge, t_junction};
+#[cfg(test)]
+use crate::simulation::network::roadbed::fixtures::bend;
+#[cfg(test)]
+use crate::simulation::network::types::NodeType;
+use crate::simulation::terrain::TerrainSystem;
+use crate::simulation::terrain::graded::grade::{CAP_M, TIE_IN_SLOPE};
+use crate::simulation::terrain::graded::graded_sites::{NoSites, SiteSource};
+use crate::simulation::terrain::graded::query::{GradedSurface, QueryScratch};
+use crate::simulation::terrain::graded::select::{SelectScratch, dirty_tiles_for_road_changes};
+use crate::simulation::terrain::graded::tile::{
+    Evaluation, Level, TILE_M, TileKey, TilePayload, bake_tiles, bake_tiles_with, lattice,
+};
+#[cfg(test)]
+use godot::prelude::Vector3;
+use std::time::Instant;
+
+#[cfg(test)]
+pub(super) const LEVELS: [Level; 4] = [Level::Gl0, Level::Gl1, Level::Gl2, Level::Gl3 { step: 2 }];
+
+#[cfg(test)]
+pub(super) fn compiled(graph: &RegionGraph) -> RoadbedSystem {
+    let mut roadbed = RoadbedSystem::new(64.0);
+    roadbed.compile_dirty(graph);
+    assert!(roadbed.failed_nodes().is_empty(), "fixture nodes compile");
+    roadbed
+}
+
+#[cfg(test)]
+// A junction hub with arms at `arms` degrees, 60 m long.
+pub(super) fn hub(arms: &[f32], sloped: bool) -> RegionGraph {
+    let mut graph = RegionGraph::new();
+    let centre = graph.add_node(point(0.0, 0.0, sloped), NodeType::Junction);
+    for (index, angle) in arms.iter().enumerate() {
+        let (s, c) = angle.to_radians().sin_cos();
+        let end = graph.add_node(point(60.0 * c, 60.0 * s, sloped), NodeType::Junction);
+        if index == 0 {
+            connect(&mut graph, end, centre, 7.0, sloped);
+        } else {
+            connect(&mut graph, centre, end, 7.0, sloped);
+        }
+    }
+    graph.rebuild_intersection_clips();
+    graph
+}
+
+#[cfg(test)]
+// Two parallel straight roads 30 m apart and 12 m apart in height: their footprints are closer
+// than 1:2 allows, so the cones conflict between them.
+pub(super) fn conflict() -> RegionGraph {
+    let mut graph = RegionGraph::new();
+    for (z, y) in [(0.0, 0.0), (30.0, 12.0)] {
+        let a = graph.add_node(Vector3::new(-90.0, y, z), NodeType::Junction);
+        let b = graph.add_node(Vector3::new(90.0, y, z), NodeType::Junction);
+        let points = (0..=9)
+            .map(|i| Vector3::new(-90.0 + 20.0 * i as f32, y, z))
+            .collect();
+        graph.add_edge(road_edge(a, b, points, 7.0));
+    }
+    graph.rebuild_intersection_clips();
+    graph
+}
+
+#[cfg(test)]
+// A 65 x 65 heightmap of 8 m cells centred on the origin (a legal 512 m world, so the `GL3`
+// lattice is in phase with the tiles), heights from `height(x, z)`.
+pub(super) fn terrain(height: impl Fn(f32, f32) -> f32) -> TerrainSystem {
+    let mut terrain = TerrainSystem::with_chunking(65, 65, 8.0, 65, 0.0);
+    for z in 0..65 {
+        for x in 0..65 {
+            let (wx, wz) = (x as f32 * 8.0 - 256.0, z as f32 * 8.0 - 256.0);
+            terrain.set_height(x, z, height(wx, wz));
+        }
+    }
+    terrain
+}
+
+#[cfg(test)]
+// The reference fixtures with their terrain: on the road plane, the conflict pair on an 8%
+// slope across it, and a mound under a T.
+pub(super) fn fixtures() -> Vec<(&'static str, RegionGraph, TerrainSystem)> {
+    let plane = |sloped: bool| terrain(move |x, _| if sloped { SLOPE * x } else { 0.0 });
+    vec![
+        ("t_slope", t_junction(true), plane(true)),
+        ("t_flat", t_junction(false), plane(false)),
+        (
+            "four_way_slope",
+            hub(&[180.0, 0.0, 90.0, 270.0], true),
+            plane(true),
+        ),
+        ("y_25_slope", hub(&[180.0, 12.5, -12.5], true), plane(true)),
+        ("bend_slope", bend(60.0, 60.0, true), plane(true)),
+        ("conflict_8", conflict(), terrain(|_, z| 0.08 * z)),
+        (
+            "t_mound",
+            t_junction(false),
+            terrain(|x, z| 3.0 * (1.0 - ((x * x + (z - 30.0).powi(2)) / 900.0)).max(0.0)),
+        ),
+    ]
+}
+
+#[cfg(test)]
+// The 16 tiles of the 256 m window around the origin.
+pub(super) fn window_tiles() -> Vec<TileKey> {
+    let mut tiles = Vec::new();
+    for x in -2..2 {
+        for z in -2..2 {
+            tiles.push(TileKey { x, z });
+        }
+    }
+    tiles
+}
+
+pub(super) fn bake(
+    terrain: &TerrainSystem,
+    roadbed: &RoadbedSystem,
+    tiles: &[TileKey],
+    level: Level,
+    evaluation: Evaluation,
+) -> Vec<TilePayload> {
+    bake_with(terrain, roadbed, &NoSites, tiles, level, evaluation)
+}
+
+pub(super) fn bake_with(
+    terrain: &TerrainSystem,
+    roadbed: &RoadbedSystem,
+    sites: &impl SiteSource,
+    tiles: &[TileKey],
+    level: Level,
+    evaluation: Evaluation,
+) -> Vec<TilePayload> {
+    let mut out = Vec::new();
+    bake_tiles_with(terrain, roadbed, sites, tiles, level, evaluation, &mut out)
+        .expect("tiles bake");
+    out
+}
+
+pub(super) fn texel_bits(payload: &TilePayload) -> Vec<[u32; 4]> {
+    payload
+        .texels
+        .iter()
+        .map(|texel| texel.map(f32::to_bits))
+        .collect()
+}
+
+/// A digest of every product of `payloads` in order (texels, rows, walls, the graded flag,
+/// inputs and stats, by their bits), to compare builds bitwise (`TERRAIN-07-E`). Untimed.
+pub fn payload_digest<'a>(payloads: impl IntoIterator<Item = &'a TilePayload>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let words = |values: &[f32], hasher: &mut std::collections::hash_map::DefaultHasher| {
+        for value in values {
+            value.to_bits().hash(hasher);
+        }
+    };
+    for payload in payloads {
+        (payload.tile, payload.level, payload.samples, payload.graded).hash(&mut hasher);
+        for texel in &payload.texels {
+            words(texel, &mut hasher);
+        }
+        for row in payload.seams.iter().chain(&payload.edges).chain(&payload.pad_rows) {
+            words(row, &mut hasher);
+        }
+        for wall in payload.walls.iter().chain(&payload.pad_walls) {
+            words(&[wall.a, wall.b, wall.bottom, wall.top].concat(), &mut hasher);
+        }
+        let inputs = &payload.inputs;
+        (&inputs.seams, &inputs.triangles, &inputs.base_revisions, &inputs.sites).hash(&mut hasher);
+        let stats = &payload.stats;
+        (stats.window_seams, stats.listed, stats.candidates).hash(&mut hasher);
+        (stats.reach_sum_m.to_bits(), stats.reach_max_m.to_bits()).hash(&mut hasher);
+        (stats.second_pass_samples, stats.second_pass_candidates).hash(&mut hasher);
+        (stats.conflicts, stats.seam_conflicts).hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+pub(super) fn assert_same(a: &TilePayload, b: &TilePayload, what: &str) {
+    assert_eq!(a.tile, b.tile, "{what}");
+    assert!(
+        texel_bits(a) == texel_bits(b),
+        "{what}: texels of {:?}",
+        a.tile
+    );
+    let rows = |p: &TilePayload| -> Vec<[u32; 4]> {
+        p.seams.iter().map(|r| r.map(f32::to_bits)).collect()
+    };
+    assert!(rows(a) == rows(b), "{what}: seam rows of {:?}", a.tile);
+    let edges = |p: &TilePayload| -> Vec<[u32; 4]> {
+        p.edges.iter().map(|r| r.map(f32::to_bits)).collect()
+    };
+    assert!(edges(a) == edges(b), "{what}: edge rows of {:?}", a.tile);
+    let pads = |p: &TilePayload| -> Vec<[u32; 4]> {
+        p.pad_rows.iter().map(|r| r.map(f32::to_bits)).collect()
+    };
+    assert!(pads(a) == pads(b), "{what}: pad rows of {:?}", a.tile);
+    let walls = |p: &TilePayload| -> Vec<[u32; 8]> {
+        p.walls
+            .iter()
+            .map(|w| {
+                [w.a, w.b, w.bottom, w.top]
+                    .concat()
+                    .try_into()
+                    .map(|w: [f32; 8]| w.map(f32::to_bits))
+                    .expect("eight words")
+            })
+            .collect()
+    };
+    assert!(walls(a) == walls(b), "{what}: walls of {:?}", a.tile);
+    let pad_walls = |p: &TilePayload| -> Vec<[u32; 8]> {
+        p.pad_walls
+            .iter()
+            .map(|w| [w.a, w.b, w.bottom, w.top].concat().try_into().map(|w: [f32; 8]| w.map(f32::to_bits)).expect("eight words"))
+            .collect()
+    };
+    assert!(pad_walls(a) == pad_walls(b), "{what}: pad walls of {:?}", a.tile);
+    assert_eq!(a.inputs, b.inputs, "{what}: inputs of {:?}", a.tile);
+}
+
+fn on_workers<R: Send>(workers: usize, op: impl FnOnce() -> R + Send) -> R {
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(workers)
+        .build()
+        .expect("test pool")
+        .install(op)
+}
+
+/// The exact pruning (`TERRAIN-07-A`, `T18` (a)) on `tiles` at `GL0`, `GL2` and `GL3` (step 2,
+/// bins at its spacing): texels, rows and inputs of the pruned bake equal the evaluation over
+/// every seam within the cap bitwise (every tile at `GL2` and `GL3`, `gl0_reference` at `GL0`),
+/// and do not depend on the batch (all tiles,
+/// or one at a time), the tile order or the worker count (1, 4 and 8). Returns the pruned bakes'
+/// conflict samples and second-pass samples.
+pub fn assert_exact_pruning(
+    terrain: &TerrainSystem,
+    roadbed: &RoadbedSystem,
+    sites: &impl SiteSource,
+    tiles: &[TileKey],
+    gl0_reference: &[TileKey],
+    name: &str,
+) -> (u32, u32) {
+    let (mut conflicts, mut second_pass) = (0, 0);
+    for level in [Level::Gl0, Level::Gl2, Level::Gl3 { step: 2 }] {
+        let reference = bake_with(terrain, roadbed, sites, tiles, level, Evaluation::Lanes);
+        conflicts += reference.iter().map(|p| p.stats.conflicts).sum::<u32>();
+        second_pass += reference
+            .iter()
+            .map(|p| p.stats.second_pass_samples)
+            .sum::<u32>();
+        let full_tiles = match level {
+            Level::Gl0 => gl0_reference,
+            _ => tiles,
+        };
+        assert_lanes_equal_scalar(terrain, roadbed, sites, tiles, level, &reference, name);
+        let full = bake_with(terrain, roadbed, sites, full_tiles, level, Evaluation::Unpruned);
+        for unpruned in &full {
+            let pruned = reference
+                .iter()
+                .find(|p| p.tile == unpruned.tile)
+                .expect("baked");
+            assert_same(pruned, unpruned, &format!("{name} {level:?} unpruned"));
+        }
+        for workers in [1, 4, 8] {
+            let batch = on_workers(workers, || {
+                bake_with(terrain, roadbed, sites, tiles, level, Evaluation::Lanes)
+            });
+            for (pruned, reference) in batch.iter().zip(&reference) {
+                assert_same(
+                    pruned,
+                    reference,
+                    &format!("{name} {level:?} {workers} workers"),
+                );
+            }
+        }
+        let mut reversed = tiles.to_vec();
+        reversed.reverse();
+        let backwards = bake_with(terrain, roadbed, sites, &reversed, level, Evaluation::Lanes);
+        for (pruned, reference) in backwards.iter().rev().zip(&reference) {
+            assert_same(pruned, reference, &format!("{name} {level:?} reversed"));
+        }
+        for (index, &tile) in tiles.iter().enumerate() {
+            let alone = bake_with(terrain, roadbed, sites, &[tile], level, Evaluation::Lanes);
+            assert_same(
+                &alone[0],
+                &reference[index],
+                &format!("{name} {level:?} alone"),
+            );
+        }
+    }
+    (conflicts, second_pass)
+}
+
+/// The lanes (`TERRAIN-07-A` round 3) against one point at a time: `lanes`, the bake of
+/// `tiles` at `level`, equals the scalar pruned bake bitwise, its measurements included (each
+/// lane stops where the scalar evaluation stops).
+pub(crate) fn assert_lanes_equal_scalar(
+    terrain: &TerrainSystem,
+    roadbed: &RoadbedSystem,
+    sites: &impl SiteSource,
+    tiles: &[TileKey],
+    level: Level,
+    lanes: &[TilePayload],
+    name: &str,
+) {
+    let scalar = bake_with(terrain, roadbed, sites, tiles, level, Evaluation::Scalar);
+    for (lanes, scalar) in lanes.iter().zip(&scalar) {
+        assert_same(lanes, scalar, &format!("{name} {level:?} lanes"));
+        assert_eq!(lanes.stats, scalar.stats, "{name} {level:?} lanes stats");
+    }
+}
+
+/// [`assert_lanes_equal_scalar`] on every tile within the cap of a grounded road seam at
+/// `level`; returns how many.
+pub fn assert_lanes_equal_scalar_on_road_tiles(
+    terrain: &TerrainSystem,
+    roadbed: &RoadbedSystem,
+    level: Level,
+    name: &str,
+) -> usize {
+    let (_, tiles) = road_tiles(roadbed);
+    let lanes = bake(terrain, roadbed, &tiles, level, Evaluation::Lanes);
+    assert_lanes_equal_scalar(terrain, roadbed, &NoSites, &tiles, level, &lanes, name);
+    tiles.len()
+}
+
+/// The graded terrain stage of one road edit (`TERRAIN-07-A`; no commit runs it yet): dirty
+/// tile selection from the edit's terrain changes between `before` and `after`, then the `GL0`
+/// bake of those tiles on the shared pool. Median of 7 warm runs, as JSON with the tiles, their
+/// measurements, the undo record's slots under T20 (a) and a digest of the texel bits (to
+/// compare builds and backgrounds).
+pub fn graded_stage(
+    terrain: &TerrainSystem,
+    before: &RoadbedSystem,
+    after: &RoadbedSystem,
+    sites: &impl SiteSource,
+    changes: &crate::simulation::network::roadbed::TerrainChanges,
+) -> serde_json::Value {
+    let (mut tiles, mut payloads, mut scratch) = (Vec::new(), Vec::new(), SelectScratch::default());
+    let mut runs = Vec::new();
+    for _ in 0..7 {
+        let begin = Instant::now();
+        dirty_tiles_for_road_changes(
+            terrain,
+            before,
+            after,
+            sites,
+            changes,
+            Level::Gl0,
+            &mut scratch,
+            &mut tiles,
+        );
+        let selected = begin.elapsed().as_secs_f64() * 1e3;
+        bake_tiles(terrain, after, sites, &tiles, Level::Gl0, &mut payloads)
+            .expect("the edit's tiles bake");
+        runs.push((begin.elapsed().as_secs_f64() * 1e3, selected));
+    }
+    runs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (stage_ms, select_ms) = runs[3];
+    let changed_tiles = assert_selection_covers(terrain, before, after, sites, changes, &tiles);
+    // T20 (a): an undo record keeps the tiles the edit replaces, one `GL0` slot (the texels with
+    // apron and the tile's rows, terrain.md "Data") per selected tile graded before it.
+    let replaced = bake_with(terrain, before, sites, &tiles, Level::Gl0, Evaluation::Lanes);
+    let replaced = replaced.iter().filter(|payload| payload.graded);
+    let undo_bytes: usize = replaced
+        .clone()
+        .map(|payload| {
+            let rows = 2 * payload.seams.len() + payload.edges.len() + payload.extras.len();
+            16 * (payload.texels.len() + rows)
+        })
+        .sum();
+    let bits: Vec<Vec<[u32; 4]>> = payloads.iter().map(texel_bits).collect();
+    let stats = payloads.iter().map(|p| p.stats);
+    let samples = payloads
+        .iter()
+        .map(|p| p.texels.len())
+        .sum::<usize>()
+        .max(1) as f64;
+    serde_json::json!({
+        "workers": crate::thread_pools::install(rayon::current_num_threads),
+        "stage_ms": stage_ms, "select_ms": select_ms, "bake_ms": stage_ms - select_ms,
+        "changed_segments": changes.segments.len(), "changed_pieces": changes.pieces.len(),
+        "tiles": tiles.len(), "tile_keys": tiles.iter().map(|t| (t.x, t.z)).collect::<Vec<_>>(),
+        "changed_tiles": changed_tiles,
+        "graded": payloads.iter().filter(|p| p.graded).count(),
+        "undo_tiles": replaced.count(), "undo_mb": undo_bytes as f64 / 1e6,
+        "window_seams_max": stats.clone().map(|s| s.window_seams).max(),
+        "reach_max_m": stats.clone().map(|s| s.reach_max_m).fold(0.0, f64::max),
+        "seams_per_sample": stats.clone().map(|s| s.candidates).sum::<u64>() as f64 / samples,
+        "listed_per_sample": stats.clone().map(|s| s.listed).sum::<u64>() as f64 / samples,
+        "second_pass_share": stats.clone().map(|s| u64::from(s.second_pass_samples)).sum::<u64>() as f64 / samples,
+        "row_seams_max": payloads.iter().map(|p| p.seams.len()).max(),
+        "row_edges_max": payloads.iter().map(|p| p.edges.len()).max(),
+        "wall_faces": payloads.iter().map(|p| p.walls.len()).sum::<usize>(),
+        "conflicts": stats.clone().map(|s| s.conflicts).sum::<u32>(),
+        "seam_conflicts": stats.map(|s| s.seam_conflicts).sum::<u32>(),
+        "digest": format!("{:016x}", crate::debug::work::debug_hash(&bits)),
+    })
+}
+
+/// Asserts that dirty tile selection covers an edit: every `GL0` tile within the cap and band of
+/// the edit's changed segments and pieces whose texel bits differ between `before` and `after`
+/// is in `selected`. Returns how many changed. Diagnostics, never timed.
+fn assert_selection_covers(
+    terrain: &TerrainSystem,
+    before: &RoadbedSystem,
+    after: &RoadbedSystem,
+    sites: &impl SiteSource,
+    changes: &crate::simulation::network::roadbed::TerrainChanges,
+    selected: &[TileKey],
+) -> usize {
+    let mut area = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    let boxes = changes.pieces.iter().copied().chain(
+        changes
+            .segments
+            .iter()
+            .map(|[a, b]| super::seams::road_seam(*a, *b).box_xz()),
+    );
+    for b in boxes {
+        area = [
+            area[0].min(b[0]),
+            area[1].min(b[1]),
+            area[2].max(b[2]),
+            area[3].max(b[3]),
+        ];
+    }
+    if area[0] > area[2] {
+        return 0;
+    }
+    let grow = CAP_M + Level::Gl0.band_m(f64::from(terrain.cell_size_m())) + 1.0;
+    let (first, last) = (
+        TileKey::at(area[0] - grow, area[1] - grow),
+        TileKey::at(area[2] + grow, area[3] + grow),
+    );
+    let tiles: Vec<TileKey> = (first.x..=last.x)
+        .flat_map(|x| (first.z..=last.z).map(move |z| TileKey { x, z }))
+        .collect();
+    let old = bake_with(terrain, before, sites, &tiles, Level::Gl0, Evaluation::Lanes);
+    let new = bake_with(terrain, after, sites, &tiles, Level::Gl0, Evaluation::Lanes);
+    let mut changed = 0;
+    for (old, new) in old.iter().zip(&new) {
+        if texel_bits(old) != texel_bits(new) {
+            changed += 1;
+            assert!(
+                selected.contains(&old.tile),
+                "{:?} changed unselected",
+                old.tile
+            );
+        }
+    }
+    changed
+}
+
+/// Whole-world graded tile census for `T2` and `T7` (diagnostics, never timed as a stage):
+/// every tile within the cap of a grounded road seam baked at `level`, in batches of 64, as a
+/// JSON record of the tiles, graded tiles, conflict samples, conflict samples within one
+/// lattice spacing of a road seam, and the largest seam row and window.
+pub fn graded_census(
+    terrain: &TerrainSystem,
+    roadbed: &RoadbedSystem,
+    sites: &impl SiteSource,
+    level: Level,
+) -> serde_json::Value {
+    let (seams, tiles) = road_tiles(roadbed);
+    let mut out = Vec::new();
+    let (mut graded, mut conflicts, mut seam_conflicts) = (0usize, 0u64, 0u64);
+    let (mut row_max, mut window_max, mut reach_max) = (0usize, 0usize, 0.0f64);
+    let (mut edge_max, mut wall_faces) = (0usize, 0usize);
+    let (mut candidates, mut samples, mut reach_sum, mut window_sum) = (0u64, 0u64, 0.0, 0usize);
+    let (mut second_samples, mut second_candidates, mut listed) = (0u64, 0u64, 0u64);
+    // The tiles with the most second-pass samples, for the exactness test's Kuopio block.
+    let mut busiest: Vec<(u32, TileKey)> = Vec::new();
+    let mut overflow = 0usize;
+    let start = Instant::now();
+    for batch in tiles.chunks(64) {
+        if let Err(error) = bake_tiles(terrain, roadbed, sites, batch, level, &mut out) {
+            overflow += 1;
+            eprintln!("graded census: {error:?}");
+        }
+        for payload in &out {
+            let stats = &payload.stats;
+            graded += usize::from(payload.graded);
+            conflicts += u64::from(stats.conflicts);
+            seam_conflicts += u64::from(stats.seam_conflicts);
+            row_max = row_max.max(payload.seams.len());
+            edge_max = edge_max.max(payload.edges.len());
+            wall_faces += payload.walls.len();
+            window_max = window_max.max(stats.window_seams);
+            reach_max = reach_max.max(stats.reach_max_m);
+            reach_sum += stats.reach_sum_m;
+            window_sum += stats.window_seams;
+            candidates += stats.candidates;
+            listed += stats.listed;
+            samples += payload.texels.len() as u64;
+            second_samples += u64::from(stats.second_pass_samples);
+            second_candidates += stats.second_pass_candidates;
+            busiest.push((stats.second_pass_samples, payload.tile));
+        }
+    }
+    let bake_s = start.elapsed().as_secs_f64();
+    busiest.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    serde_json::json!({
+        "level": format!("{level:?}"), "seams": seams, "tiles": tiles.len(),
+        "graded": graded, "conflicts": conflicts, "seam_conflicts": seam_conflicts,
+        "row_seams_max": row_max, "row_edges_max": edge_max, "wall_faces": wall_faces,
+        "window_seams_max": window_max, "reach_max_m": reach_max,
+        "reach_mean_m": reach_sum / window_sum.max(1) as f64,
+        "seams_per_sample": candidates as f64 / samples.max(1) as f64,
+        "listed_per_sample": listed as f64 / samples.max(1) as f64,
+        "second_pass_samples": second_samples,
+        "second_pass_share": second_samples as f64 / samples.max(1) as f64,
+        "second_pass_seams_per_sample": second_candidates as f64 / second_samples.max(1) as f64,
+        "busiest_tiles": busiest.iter().take(3).map(|(n, t)| (t.x, t.z, *n)).collect::<Vec<_>>(),
+        "workers": crate::thread_pools::install(rayon::current_num_threads),
+        "capacity_errors": overflow, "bake_s": bake_s,
+        "ms_per_tile_per_worker": bake_s * 1e3 * crate::thread_pools::install(rayon::current_num_threads) as f64 / tiles.len().max(1) as f64,
+    })
+}
+
+// The tiles within the cap of a grounded road seam, sorted.
+fn road_tiles(roadbed: &RoadbedSystem) -> (usize, Vec<TileKey>) {
+    let (mut pieces, mut segments) = (Vec::new(), Vec::new());
+    roadbed.grounded_seams_in_bounds([-1.0e7, -1.0e7, 1.0e7, 1.0e7], &mut pieces, &mut segments);
+    let mut tiles = Vec::new();
+    for [a, b] in &segments {
+        let grow = CAP_M + 1.0;
+        let first = TileKey::at(a.x.min(b.x) - grow, a.z.min(b.z) - grow);
+        let last = TileKey::at(a.x.max(b.x) + grow, a.z.max(b.z) + grow);
+        for x in first.x..=last.x {
+            for z in first.z..=last.z {
+                tiles.push(TileKey { x, z });
+            }
+        }
+    }
+    tiles.sort_unstable();
+    tiles.dedup();
+    (segments.len(), tiles)
+}
+
+// One seam sample where the graded ground stands above the seam: where, the wall's height and
+// length, and the seam's piece and the piece of the seam that sets `L` there.
+struct WallSample {
+    pub(super) x: f64,
+    pub(super) z: f64,
+    pub(super) height: f64,
+    length: f64,
+    pub(super) near: PieceId,
+    pub(super) other: PieceId,
+    height_difference: f64,
+    pub(super) distance: f64,
+}
+
+// The wall samples of one tile: every road seam sampled every 0.5 m (each point counted in the
+// tile holding it), with `L` over every seam within the cap there.
+fn tile_walls(terrain: &TerrainSystem, roadbed: &RoadbedSystem, tile: TileKey) -> Vec<WallSample> {
+    use super::seams::{SeamScratch, gather_road_seams};
+    let band = Level::Gl0.band_m(f64::from(terrain.cell_size_m()));
+    let origin = tile.origin();
+    let rect = [origin[0], origin[1], origin[0] + TILE_M, origin[1] + TILE_M];
+    let window = super::tile::window(rect, band);
+    let (mut scratch, mut seams, mut ids) = (SeamScratch::default(), Vec::new(), Vec::new());
+    gather_road_seams(roadbed, window, &mut scratch, &mut seams);
+    let mut owner = std::collections::BTreeMap::new();
+    roadbed.grounded_pieces_in_bounds(window, &mut ids);
+    for &id in &ids {
+        let mesh = roadbed.piece_mesh(id).expect("published");
+        for chain in mesh.outer_chains() {
+            for pair in chain.vertices().windows(2) {
+                let [a, b] = [pair[0], pair[1]].map(|v| mesh.positions()[v as usize]);
+                owner.insert([a.x, a.y, a.z, b.x, b.y, b.z].map(f64::to_bits), id);
+            }
+        }
+    }
+    let piece = |index: usize| owner[&seams[index].key()];
+    let mut walls = Vec::new();
+    for (index, seam) in seams.iter().enumerate() {
+        let length = (seam.b[0] - seam.a[0]).hypot(seam.b[2] - seam.a[2]);
+        let parts = (length / 0.5).ceil().max(1.0) as usize;
+        for part in 0..parts {
+            let t = (part as f64 + 0.5) / parts as f64;
+            let (x, z) = (
+                seam.a[0] + (seam.b[0] - seam.a[0]) * t,
+                seam.a[2] + (seam.b[2] - seam.a[2]) * t,
+            );
+            if TileKey::at(x, z) != tile {
+                continue;
+            }
+            let height = seam.at(x, z).height;
+            let (mut lower, mut setter) = (f64::NEG_INFINITY, index);
+            for (other, candidate) in seams.iter().enumerate() {
+                let at = candidate.at(x, z);
+                let bound = at.height - TIE_IN_SLOPE * at.distance;
+                if at.distance <= CAP_M && bound > lower {
+                    (lower, setter) = (bound, other);
+                }
+            }
+            if lower > height {
+                let at = seams[setter].at(x, z);
+                walls.push(WallSample {
+                    x,
+                    z,
+                    height: lower - height,
+                    length: length / parts as f64,
+                    near: piece(index),
+                    other: piece(setter),
+                    height_difference: at.height - height,
+                    distance: at.distance,
+                });
+            }
+        }
+    }
+    walls
+}
+
+/// Conflict walls (`T2` (c), the user's decision): the graded ground stands above a seam, by
+/// `g - h = L - h`, wherever another seam's lower bound passes over it. As JSON: the seam
+/// samples (every 0.5 m along every road seam) with a wall, the total wall length, a histogram
+/// and the largest wall height, and the `sites` worst sites by wall height, grouped by the two
+/// pieces (the walled seam's and the one setting `L`; a span is its edge): the worst sample's
+/// world x/z, the seams' height difference and the distance between them there, the largest wall
+/// at each piece's edge and the number of walled samples. Diagnostics, never timed.
+pub fn wall_sites(
+    terrain: &TerrainSystem,
+    roadbed: &RoadbedSystem,
+    sites: usize,
+) -> serde_json::Value {
+    use rayon::prelude::*;
+    use std::collections::BTreeMap;
+    let (seams, tiles) = road_tiles(roadbed);
+    let walls: Vec<WallSample> = crate::thread_pools::install(|| {
+        tiles
+            .par_iter()
+            .map(|&tile| tile_walls(terrain, roadbed, tile))
+            .collect::<Vec<_>>()
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    let bins = [0.01, 0.1, 0.5, 1.0, 2.0, 5.0, f64::INFINITY];
+    let mut histogram = [0usize; 7];
+    for wall in &walls {
+        histogram[bins.iter().position(|&top| wall.height <= top).unwrap()] += 1;
+    }
+    // Per pair of pieces: walled samples, the worst sample, the largest wall at each piece.
+    type Site = (usize, usize, BTreeMap<PieceId, f64>);
+    let mut grouped: BTreeMap<(PieceId, PieceId), Site> = BTreeMap::new();
+    for (index, wall) in walls.iter().enumerate() {
+        let pair = (wall.near.min(wall.other), wall.near.max(wall.other));
+        let site = grouped.entry(pair).or_insert((0, index, BTreeMap::new()));
+        site.0 += 1;
+        if wall.height > walls[site.1].height {
+            site.1 = index;
+        }
+        let edge = site.2.entry(wall.near).or_insert(0.0);
+        *edge = edge.max(wall.height);
+    }
+    let mut ranked: Vec<_> = grouped.into_iter().collect();
+    ranked.sort_by(|a, b| walls[b.1.1].height.total_cmp(&walls[a.1.1].height));
+    let rows: Vec<_> = ranked
+        .iter()
+        .take(sites)
+        .map(|((a, b), (samples, worst, edges))| {
+            let worst = &walls[*worst];
+            serde_json::json!({
+                "x": worst.x, "z": worst.z, "pieces": [format!("{a:?}"), format!("{b:?}")],
+                "wall_m": worst.height, "walled_piece": format!("{:?}", worst.near),
+                "height_difference_m": worst.height_difference, "distance_m": worst.distance,
+                "edge_walls_m": edges
+                    .iter()
+                    .map(|(piece, height)| (format!("{piece:?}"), *height))
+                    .collect::<BTreeMap<_, _>>(),
+                "walled_samples": samples,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "seams": seams, "tiles": tiles.len(), "walled_samples": walls.len(),
+        "wall_length_m": walls.iter().map(|w| w.length).sum::<f64>(),
+        "wall_max_m": walls.iter().map(|w| w.height).fold(0.0, f64::max),
+        "histogram_upto_m": bins.iter().map(|b| if b.is_finite() { b.to_string() } else { "more".into() }).zip(histogram).collect::<Vec<_>>(),
+        "sites": rows,
+    })
+}
+
+/// Writes one wall site's graded `GL0` samples for renders as JSON to `path`: every lattice
+/// point of the 64 m square centred on `(x, z)` with its base, delta and footprint distance, the
+/// road seams meeting the square and the grounded top triangles meeting it.
+pub fn dump_site(
+    terrain: &TerrainSystem,
+    roadbed: &RoadbedSystem,
+    x: f64,
+    z: f64,
+    path: &std::path::Path,
+) {
+    let square = [x - 32.0, z - 32.0, x + 32.0, z + 32.0];
+    let (first, last) = (
+        TileKey::at(square[0], square[1]),
+        TileKey::at(square[2], square[3]),
+    );
+    let tiles: Vec<TileKey> = (first.x..=last.x)
+        .flat_map(|tx| (first.z..=last.z).map(move |tz| TileKey { x: tx, z: tz }))
+        .collect();
+    let mut out = Vec::new();
+    bake_tiles(terrain, roadbed, &NoSites, &tiles, Level::Gl0, &mut out).expect("tiles bake");
+    let surface = GradedSurface {
+        terrain,
+        roadbed,
+        sites: &NoSites,
+        query_index: None,
+    };
+    let mut scratch = QueryScratch::default();
+    let mut samples = Vec::new();
+    let (mut xs, mut zs) = (Vec::new(), Vec::new());
+    for payload in &out {
+        lattice(terrain, payload.tile, Level::Gl0, &mut xs, &mut zs);
+        let origin = payload.tile.origin();
+        for (j, &pz) in zs.iter().enumerate() {
+            for (i, &px) in xs.iter().enumerate() {
+                // Each point once: the tile's own lattice, not its apron or far sides.
+                let own = px >= origin[0]
+                    && px < origin[0] + TILE_M
+                    && pz >= origin[1]
+                    && pz < origin[1] + TILE_M;
+                if own && px >= square[0] && px <= square[2] && pz >= square[1] && pz <= square[3] {
+                    let texel = payload.texels[j * xs.len() + i];
+                    samples.push([
+                        px,
+                        pz,
+                        surface.base_height_at(px, pz, &mut scratch),
+                        f64::from(texel[0]),
+                        f64::from(texel[1]),
+                    ]);
+                }
+            }
+        }
+    }
+    let (mut pieces, mut segments) = (Vec::new(), Vec::new());
+    roadbed.grounded_seams_in_bounds(square, &mut pieces, &mut segments);
+    let seams: Vec<[f64; 6]> = segments
+        .iter()
+        .map(|[a, b]| [a.x, a.y, a.z, b.x, b.y, b.z])
+        .collect();
+    let mut triangles = Vec::new();
+    roadbed.for_each_grounded_top_triangle_in_bounds(square, &mut pieces, |t| {
+        triangles.push(t.map(|p| [p.x, p.y, p.z]));
+    });
+    triangles.sort_by(|a, b| {
+        a.map(|p| p.map(f64::to_bits))
+            .cmp(&b.map(|p| p.map(f64::to_bits)))
+    });
+    triangles.dedup();
+    let json = serde_json::json!({
+        "centre": [x, z], "spacing_m": 0.5,
+        "samples_x_z_base_delta_sdf": samples, "seams_a_b": seams, "top_triangles": triangles,
+    });
+    std::fs::write(path, json.to_string()).expect("site dump written");
+}

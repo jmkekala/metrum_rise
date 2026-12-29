@@ -13,6 +13,7 @@ var failures := 0
 
 
 class City extends Node:
+	func get_walked_surface(at: Vector2, from_y: float) -> Vector2: return Vector2(get_surface_below(at, from_y), 0.0)
 	func get_surface_below(_at: Vector2, _from_y: float) -> float: return 0.0
 	func get_camera_water_surface_at(_at: Vector2) -> float: return -INF
 	func set_taxi_riders(_ids: PackedInt64Array) -> Variant: return PackedInt64Array()
@@ -22,7 +23,7 @@ class Clear extends DriveObstacles:
 	var wall_from_z := INF
 	func read_round(_at: Vector2, _reach: float) -> bool: return true
 	func roof_below(_from: Vector3) -> float: return -INF
-	func hit(at: Vector2, _radius: float, _y: float, _signs := true) -> Dictionary:
+	func hit(at: Vector2, _radius: float, _y: float, _signs := true, _on_steps := false) -> Dictionary:
 		if at.y < wall_from_z:
 			return {}
 		return {"shape": {"is_car": false}, "normal": Vector2.UP, "depth": 0.1}

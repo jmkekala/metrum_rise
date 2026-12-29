@@ -878,7 +878,7 @@ the game's walkers follow it between door and kerb ([below](#walkers-follow-the-
 Round W3 (2026-12-02, branch `park-40-w3`, for review) lets walkers from parked cars cross the
 yard straight to the door ([below](#walkers-from-parked-cars-cross-the-yard-round-w3)).
 
-**Contract** (`rust/src/simulation/buildings/walk_plan.rs`). One plan per plot; today a plot is
+**Contract** (`rust/sim/src/simulation/buildings/walk_plan.rs`). One plan per plot; today a plot is
 one asset, so per asset, in asset-local metres, derived from the asset alone and never saved.
 - **Inputs**, named so later rounds only add to them: `areas` (each asphalt or concrete
   `[[site_surfaces]]` polygon; planting is not walked), `walls` (each mesh part's footprint, or
@@ -2857,7 +2857,7 @@ release, i9-12900K, `RAYON_NUM_THREADS=8`, `taskset -c 0,2,4,6,8,10,12,14`, no c
 builds/tests/benchmarks. The baseline adds only the identical populated-query measurement harness.
 Both builds use Rust 1.98.1 and Cargo from the repository root with
 `--manifest-path rust/Cargo.toml`: `cargo test --release --lib --test growth_scenario --no-run`,
-`cargo bench --bench economy_tick_benchmark --no-run` and `cargo build --release`, with that
+`cargo bench -p metrum_rise_checks --bench economy_tick_benchmark --no-run` and `cargo build --release`, with that
 manifest option on each command. `CARGO_TARGET_DIR` and `TMPDIR` point to local build storage.
 This root invocation uses the default target CPU, not the nested Cargo configuration's
 `x86-64-v2` override; the two measured builds have identical compiler settings.

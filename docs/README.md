@@ -35,7 +35,7 @@ This directory stays intentionally flat for now. Each file should have one clear
 - Use stable IDs from [`roadmap.md`](roadmap.md) for active work.
 - Keep detailed subsystem behavior in the owning spec, not in [`project.md`](project.md).
 - Put retired plans or superseded ledgers in [`archive/`](archive/) instead of leaving them half-live.
-- Do not cite local-only paths: `/tmp`, `rust/target/` artifact folders or personal home directories. Record lasting evidence in the owning doc itself. In commands, `$ARTIFACTS` is a caller-chosen local output directory, `$TEST_BINARY` the release library test executable printed by `cargo test --release --lib --no-run`, `$BENCH_BINARY` the benchmark executable printed by `cargo bench --no-run`, and `$HOME` the user's home.
+- Do not cite local-only paths: `/tmp`, `rust/target/` artifact folders or personal home directories. Record lasting evidence in the owning doc itself. In commands, `$ARTIFACTS` is a caller-chosen local output directory, `$TEST_BINARY` the bridge's release library test executable printed by `cargo test --release --lib --no-run` (`metrum_rise-…`), `$ECONOMY_TEST_BINARY` and `$SIM_TEST_BINARY` the economy's and the simulation's from the same command (`metrum_rise_economy-…`, `metrum_rise_sim-…`), which between them hold every test whose path does not begin with `nodes::`, also where a record from before the crate split (`CODE-43`, `CODE-44`) writes `$TEST_BINARY` or `$SIM_TEST_BINARY`, `$BENCH_BINARY` the benchmark executable printed by `cargo bench -p metrum_rise_checks --no-run`, and `$HOME` the user's home.
 
 ## Archive
 

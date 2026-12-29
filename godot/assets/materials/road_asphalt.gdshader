@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode cull_back, depth_draw_opaque;
 
 // Carriageway asphalt (`ROAD-56`). Road stretches carry road-space UVs and a packed road
-// description in COLOR (road_space_color in rust/src/simulation/network/render/road/mod.rs);
+// description in COLOR (road_space_color in rust/sim/src/simulation/network/render/road/mod.rs);
 // junction asphalt carries world UVs and the condition alone (no lanes). Blue's bit 7 marks a gravel
 // road, carriageway and walking room alike, and a junction where only gravel meets (`ROAD-148`).
 
@@ -16,7 +16,7 @@ uniform sampler2D grain_texture : filter_linear_mipmap_anisotropic, repeat_enabl
 uniform sampler2D detail_texture : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float wetness : hint_range(0.0, 1.0) = 0.0;
 uniform float lane_width_m = 3.5;
-// PARKING_LANE_WIDTH_M in rust/src/simulation/network/graph/cross_section.rs (`PARK-05`).
+// PARKING_LANE_WIDTH_M in rust/sim/src/simulation/network/graph/cross_section.rs (`PARK-05`).
 const float PARKING_LANE_WIDTH_M = 2.5;
 
 varying vec3 world_pos;

@@ -37,6 +37,7 @@ class Ground extends Node:
 	func get_road_paint(_at: Vector2, _radius: float) -> Variant:
 		return false
 	func get_manholes(_at: Vector2, _radius: float) -> PackedVector2Array: return PackedVector2Array()
+	func get_walked_surface(at: Vector2, from_y: float) -> Vector2: return Vector2(get_surface_below(at, from_y), 0.0)
 	func get_surface_below(at: Vector2, from_y: float) -> float:
 		if get_world_surface_height(at) <= from_y: return get_world_surface_height(at)
 		return below if absf(at.x) < bore * 0.5 else NAN

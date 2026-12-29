@@ -7,7 +7,7 @@ takes the room it needs. Update it when any of that changes.
 **Status (2026-12-05): planned; accepted by the user as the contract for the rounds
 `PARCEL-02` onward. Nothing here is called by the running game.** The foundation of `PARCEL-02`
 (the shared types, the exact tests, the two checks, the test blocks) is built in
-`rust/src/simulation/parcels/`, with `PARCEL-03` the building rectangle and the box split, and
+`rust/sim/src/simulation/parcels/`, with `PARCEL-03` the building rectangle and the box split, and
 with `PARCEL-04` the strips (their check on the release platforms is open). The system is to
 replace the whole of today's zoning ([`zoning.md`](zoning.md)): both the parcel workflow of its
 sections 1 to 10 and the road-generated cells of its section 11, and the paint tool with them.
@@ -38,7 +38,7 @@ the rules needs the user's word.
   for bit, on every platform the game is built for ([section 12](#12-determinism)).
 - All parcel geometry is in whole millimetres, relative to an origin per block.
 
-The owning Rust module is `rust/src/simulation/parcels/` (router `simulation/parcels.rs`). Built
+The owning Rust module is `rust/sim/src/simulation/parcels/` (router `simulation/parcels.rs`). Built
 so far (`PARCEL-02`, `PARCEL-03`), all of it called by nothing in the game:
 
 | File | Holds |
@@ -172,7 +172,7 @@ derived, carries no state and needs no paint. It is never a park.
 
 ### As built (`PARCEL-09` part 1)
 
-Round P9a (2026-12-06) built the paint in Rust in `rust/src/simulation/parcels/paint.rs` and
+Round P9a (2026-12-06) built the paint in Rust in `rust/sim/src/simulation/parcels/paint.rs` and
 `paint/`, with tests only: nothing in the game calls it, nothing draws it and the raster is not
 saved (the wiring round, `PARCEL-09` part 2, adds the bridge, the tool, the drawing and the
 save with its `SAVE_VERSION` step).
@@ -423,7 +423,7 @@ whether it is a closed block or a part of large land.
 Blocks, street sides, keys and dead ends are made from the road graph and the roadbed's outer
 chains ([`roads.md`](roads.md)) by the rules of sections 3.1 to 3.13. They were designed in
 `PARCEL-06` round B1 (2026-12-05) by reading the game's code. Round B2 (2026-12-05) built the
-pure function of sections 3.2 to 3.9 in `rust/src/simulation/parcels/blocks/` and tested it on
+pure function of sections 3.2 to 3.9 in `rust/sim/src/simulation/parcels/blocks/` and tested it on
 hand-made layouts and one benchmark city ([section 3.15](#315-build-plan)). Round B3
 (2026-12-06) added holes and islands in closed blocks
 ([3.6](#36-land-that-is-no-simple-polygon)) and ran the box split on every block. Round B4
@@ -470,7 +470,7 @@ outside the land (the inside test of [section 11](#11-exact-geometry)).
 
 ### 3.1 What the roads give
 
-Every rule below stands on these facts of today's code. Paths are under `rust/src/simulation/`.
+Every rule below stands on these facts of today's code. Paths are under `rust/sim/src/simulation/`.
 
 | Fact | Read from |
 | --- | --- |
@@ -916,7 +916,7 @@ line; its end is read at the side's crossing of the line, so it keeps the line's
 next cell's side begins at the same edge with the key of the same line.
 
 **Worked examples.** Metres; `x` east, `y` is world z; a two-lane road with 1.5 m sidewalks,
-whose chains run 5 m from its centre line (`rust/src/config.rs` `LANE_WIDTH`,
+whose chains run 5 m from its centre line (`rust/sim/src/config.rs` `LANE_WIDTH`,
 `SIDEWALK_WIDTH`); cell lines at multiples of 512. Examples 1 to 8 are tests with these
 coordinates (`parcels/blocks/tests/large.rs`; examples 1, 2, 7 and 8 exactly as written, 3 and 4
 moved into the first cell, 5 and 6 on a corner of four cells); example 9 is the town of
@@ -1799,7 +1799,7 @@ the store benchmark's and were not run in that session.
 **The record of round B5** (2026-12-06; nothing in the game calls the store, so every time is a
 record of the block work alone and no frame budget).
 
-*How it was measured.* `rust/benches/parcel_blocks_benchmark.rs` drives the store through
+*How it was measured.* `rust/checks/benches/parcel_blocks_benchmark.rs` drives the store through
 `parcels::blocks::bench`, a fixture the store's tests share: the edits the benchmark times are
 the edits the tests compare with blocks from nothing. The populated city is built once and its
 road graph written to a file (`CityRoads`: every node and edge record with the turn rules and
@@ -1808,7 +1808,7 @@ of the graph read are round B4b's 630 hashes and list hash). Every timed or prof
 the file, so no run holds the city's build.
 
 ```bash
-cd rust && cargo bench --bench parcel_blocks_benchmark --no-run
+cd rust && cargo bench -p metrum_rise_checks --bench parcel_blocks_benchmark --no-run
 export PARCEL_BLOCKS_CITY=$ARTIFACTS/city30k.roads
 $BENCH_BINARY --prepare 30000         # once, under the run lock: builds the city, writes its roads
 PIN="taskset -c 0,2,4,6,8,10,12,14"
@@ -2364,7 +2364,7 @@ Open:
 
 ### 3.15 Build plan
 
-Rounds of about three hours for one agent, in `rust/src/simulation/parcels/blocks.rs` and
+Rounds of about three hours for one agent, in `rust/sim/src/simulation/parcels/blocks.rs` and
 `parcels/blocks/`. Nothing is called by the running game before round B6.
 
 | Round | Content | Tests and bars |
@@ -2380,7 +2380,7 @@ Rounds of about three hours for one agent, in `rust/src/simulation/parcels/block
 
 **Round B2 as built (2026-12-05, branch `parcel-06`; called by nothing).** The pure function
 is `parcels::blocks::blocks_from_roads(graph, roadbed, world)`. Files, all under
-`rust/src/simulation/parcels/`: `blocks.rs` (the entry and the types it gives out),
+`rust/sim/src/simulation/parcels/`: `blocks.rs` (the entry and the types it gives out),
 `blocks/chains.rs` (chains on the lattice, edge kinds), `blocks/loops.rs` (links, loops, the
 thinning), `blocks/closed.rs` and `blocks/keys.rs` (closed blocks, sides, keys),
 `blocks/large.rs` and `blocks/overlay.rs` (large land). The roadbed is read through its public
@@ -2645,7 +2645,7 @@ block. Times were not taken: they are round B5's.
 ```bash
 cd rust && cargo test --release --lib --no-run
 taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 $TEST_BINARY \
-  simulation::parcels::blocks::tests::store::a_street_through_a_block_of_the_benchmark_city_is_local \
+  nodes::sim::city_tests::parcels::blocks_store::a_street_through_a_block_of_the_benchmark_city_is_local \
   --ignored --nocapture --test-threads=1
 ```
 
@@ -2676,9 +2676,9 @@ PIN="taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8"
 T=simulation::parcels::blocks::tests
 $PIN $TEST_BINARY $T::split::the_town_with_bends_split_and_timed \
   --ignored --nocapture --test-threads=1
-$PIN $TEST_BINARY $T::split::the_benchmark_citys_blocks_split_and_timed \
+$PIN $TEST_BINARY $nodes::sim::city_tests::parcels::blocks_split::the_benchmark_citys_blocks_split_and_timed \
   --ignored --nocapture --test-threads=1
-$PIN $TEST_BINARY $T::city::the_benchmark_citys_blocks_from_nothing \
+$PIN $TEST_BINARY $nodes::sim::city_tests::parcels::blocks_city::the_benchmark_citys_blocks_from_nothing \
   --ignored --nocapture --test-threads=1
 ```
 
@@ -2701,7 +2701,7 @@ has no span (smallest layout: two streets 18 m apart joined by a bridge), left f
 round; the side end that was neither a node's nor a cell line's cannot be made again, and is
 closed. Then large land was made a function of the chains near each cell
 ([3.11](#311-which-blocks-an-edit-touches), "Large land by place, as built"). Files, under
-`rust/src/simulation/parcels/blocks/`: `curb.rs` is new (a cell's curb: `cell_curb`, the
+`rust/sim/src/simulation/parcels/blocks/`: `curb.rs` is new (a cell's curb: `cell_curb`, the
 stretch); `large.rs` reads a cell from the curb of its neighbourhood (`cell_blocks`: the
 closing of the stretches, the winding at one known point); `loops.rs` mends one chain
 (`mend_chain`), names the chains of large land's curb and no longer thins a loop wider than
@@ -2792,14 +2792,14 @@ no cell). Times were not taken: they are round B5's.
 cd rust && cargo test --release --lib --no-run
 PIN="taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8"
 T=simulation::parcels::blocks::tests
-$PIN $TEST_BINARY $T::store::a_street_out_of_the_benchmark_citys_edge_is_local \
+$PIN $TEST_BINARY $nodes::sim::city_tests::parcels::blocks_store::a_street_out_of_the_benchmark_citys_edge_is_local \
   --ignored --nocapture --test-threads=1
-$PIN $TEST_BINARY $T::store::a_street_through_a_block_of_the_benchmark_city_is_local \
+$PIN $TEST_BINARY $nodes::sim::city_tests::parcels::blocks_store::a_street_through_a_block_of_the_benchmark_city_is_local \
   --ignored --nocapture --test-threads=1
 # the products record, before and after a change that must move nothing
 PARCEL06_RECORD=$ARTIFACTS/after.txt PARCEL06_RECORD_FULL=1 $TEST_BINARY $T
 PARCEL06_RECORD=$ARTIFACTS/city.txt $PIN $TEST_BINARY \
-  $T::city::the_benchmark_citys_blocks_from_nothing --ignored --test-threads=1
+  $nodes::sim::city_tests::parcels::blocks_city::the_benchmark_citys_blocks_from_nothing --ignored --test-threads=1
 ```
 
 The first prints one `PARCEL06_STORE_EDGE` line per size with the store's counters. The
@@ -2820,7 +2820,7 @@ the test profile for their checks; their times were not taken.
 contract was measured clause by clause; the numbers, the commands and the build identity
 stand in [3.12](#312-performance-contract). What was built for it:
 
-- **A benchmark**, `rust/benches/parcel_blocks_benchmark.rs` (Criterion for the block work of
+- **A benchmark**, `rust/checks/benches/parcel_blocks_benchmark.rs` (Criterion for the block work of
   both edits on the three backgrounds; a `--record` mode that prints the record of 3.12; modes
   for heap captures and profiles), and **its fixture**, `parcels/blocks/bench.rs`, public so
   the benchmark can reach it, as the road tool's benchmark fixture is. The fixture holds what
@@ -2896,7 +2896,7 @@ rear.
 ```bash
 cd rust && cargo test --release --lib --no-run
 taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 $TEST_BINARY \
-  simulation::parcels::blocks::tests::split::the_kuopio_reference_saves_blocks_split_and_timed \
+  nodes::sim::city_tests::parcels::blocks_split::the_kuopio_reference_saves_blocks_split_and_timed \
   --ignored --nocapture --test-threads=1
 ```
 
@@ -2919,7 +2919,7 @@ roads, the backgrounds and the edits from the fixture.
 user decided on 2026-12-06 ([3.14](#314-decided-for-review-and-open), 37 to 39), with the
 detail written into [3.5](#35-large-land) (steps 2 and 3, worked examples 5 to 7),
 [3.9](#39-street-sides-dead-ends-and-keys) and [3.11](#311-which-blocks-an-edit-touches).
-Files, under `rust/src/simulation/parcels/blocks/`: `large.rs` (the quarter circle; the walk
+Files, under `rust/sim/src/simulation/parcels/blocks/`: `large.rs` (the quarter circle; the walk
 past a curb return to what the curb does next, across the stretches of the cells round a
 cell; the cut of a curb return beside a land edge; a cell's land in itself and in the cells
 round it; the seam); `curb.rs` (the kind of the curb edge past a stretch's end); `store.rs`
@@ -3041,10 +3041,10 @@ cd rust && cargo test --release --lib --no-run
 T=simulation::parcels::blocks::tests
 PARCEL06_RECORD=$ARTIFACTS/after.txt PARCEL06_RECORD_FULL=1 $TEST_BINARY $T
 for t in split::the_town_with_bends_split_and_timed \
-    split::the_kuopio_reference_saves_blocks_split_and_timed \
-    split::the_benchmark_citys_blocks_split_and_timed city::the_benchmark_citys_blocks_from_nothing \
-    store::a_street_out_of_the_benchmark_citys_edge_is_local \
-    store::a_street_through_a_block_of_the_benchmark_city_is_local; do
+    nodes::sim::city_tests::parcels::blocks_split::the_kuopio_reference_saves_blocks_split_and_timed \
+    nodes::sim::city_tests::parcels::blocks_split::the_benchmark_citys_blocks_split_and_timed nodes::sim::city_tests::parcels::blocks_city::the_benchmark_citys_blocks_from_nothing \
+    nodes::sim::city_tests::parcels::blocks_store::a_street_out_of_the_benchmark_citys_edge_is_local \
+    nodes::sim::city_tests::parcels::blocks_store::a_street_through_a_block_of_the_benchmark_city_is_local; do
   PARCEL06_RECORD=$ARTIFACTS/$t.txt PARCEL06_RECORD_FULL=1 RAYON_NUM_THREADS=8 \
     $TEST_BINARY $T::$t --exact --ignored --nocapture --test-threads=1
 done
@@ -3058,7 +3058,7 @@ test profile); run on 2026-12-06 under the run lock and the shared timing lock, 
 user decided on 2026-12-06, as [3.10](#310-deep-blocks-under-the-box-split) states it, with
 the detail written there, in [3.5](#35-large-land) (step 2, step 6), [3.13](#313-what-paint-reads),
 [3.14](#314-decided-for-review-and-open) (1, and 44 to 50, one open row) and
-[section 9](#9-built-parcels). Files, under `rust/src/simulation/parcels/`: `blocks/reach.rs`
+[section 9](#9-built-parcels). Files, under `rust/sim/src/simulation/parcels/`: `blocks/reach.rs`
 (new: the early exit, the shapes of a ring, the roots, built parcels; `split_input` and
 `split_road_block`, exported from `blocks.rs`); `blocks/keys.rs` (the root key);
 `blocks/large.rs` and `blocks/closed.rs` (large land's curb return cut, seam hull, labels and a
@@ -3139,8 +3139,8 @@ cd rust && cargo test --release --lib --no-run
 T=simulation::parcels::blocks::tests
 PARCEL06_RECORD=$ARTIFACTS/after-module.txt PARCEL06_RECORD_FULL=1 $TEST_BINARY $T
 for t in split::the_town_with_bends_split_and_timed \
-    split::the_kuopio_reference_saves_blocks_split_and_timed \
-    split::the_benchmark_citys_blocks_split_and_timed; do
+    nodes::sim::city_tests::parcels::blocks_split::the_kuopio_reference_saves_blocks_split_and_timed \
+    nodes::sim::city_tests::parcels::blocks_split::the_benchmark_citys_blocks_split_and_timed; do
   PARCEL06_RECORD=$ARTIFACTS/$t.txt PARCEL06_RECORD_FULL=1 RAYON_NUM_THREADS=8 \
     $TEST_BINARY $T::$t --exact --ignored --nocapture --test-threads=1
 done
@@ -3166,11 +3166,11 @@ records above take them.
 ```bash
 P="taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0"
 T=simulation::parcels::blocks::tests
-for t in split::the_town_with_bends_split_and_timed split::the_benchmark_citys_blocks_split_and_timed \
-    split::the_kuopio_reference_saves_blocks_split_and_timed; do
+for t in split::the_town_with_bends_split_and_timed nodes::sim::city_tests::parcels::blocks_split::the_benchmark_citys_blocks_split_and_timed \
+    nodes::sim::city_tests::parcels::blocks_split::the_kuopio_reference_saves_blocks_split_and_timed; do
   PARCEL06_RECORD=$ARTIFACTS/$t.txt PARCEL06_RECORD_FULL=1 $P $TEST_BINARY --exact --ignored --nocapture --test-threads=1 $T::$t
 done
-$P $TEST_BINARY --exact --ignored --nocapture $T::city::the_benchmark_citys_blocks_from_nothing
+$P $TEST_BINARY --exact --ignored --nocapture $nodes::sim::city_tests::parcels::blocks_city::the_benchmark_citys_blocks_from_nothing
 $P $TEST_BINARY --exact --ignored --nocapture --test-threads=1 $T::reach::the_reach_rule_on_the_deep_blocks_timed
 ```
 
@@ -3696,8 +3696,8 @@ The list (names under `simulation::parcels::` unless written longer; T: holds a 
 - *Pinned sweeps:* `box_split::tests::generated_sweep_full`, `strips::tests::generated_sweep_full`,
   `joined::tests::generated_sweep_full_box`, `joined::tests::generated_sweep_full_strips`,
   `rect_audit::rectangle_audit_full`, `tests::audit_sweep_full`.
-- *Property records:* `frontage::tests::records::every_block_zoned_whole_is_todays_block`,
-  `frontage::tests::sweeps::the_sweeps_of_section_20_12`, `..::the_reach_rule_with_a_third_built`,
+- *Property records:* `nodes::sim::city_tests::parcels::frontage_records::every_block_zoned_whole_is_todays_block`,
+  `nodes::sim::city_tests::parcels::frontage_sweeps::the_sweeps_of_section_20_12`, `..::the_reach_rule_with_a_third_built`,
   `price_list::the_shipped_assets_sites_alone_and_joined`, the four recipe price lists
   (`plot::price`, `plot::shops::price`, `plot::industry::price`, `plot::rows::price`), the store's
   `a_street_through_a_block_of_the_benchmark_city_is_local`,
@@ -3706,22 +3706,22 @@ The list (names under `simulation::parcels::` unless written longer; T: holds a 
   and `..::a_painted_town_lives_for_weeks`.
 - *Timed records (T):* `cost_record::cost_on_large_generated_blocks`; `blocks::tests::split::`
   `the_town_with_bends_split_and_timed`, `the_benchmark_citys_blocks_split_and_timed`,
-  `the_kuopio_reference_saves_blocks_split_and_timed`; `blocks::tests::city::the_benchmark_citys_blocks_from_nothing`;
+  `the_kuopio_reference_saves_blocks_split_and_timed`; `nodes::sim::city_tests::parcels::blocks_city::the_benchmark_citys_blocks_from_nothing`;
   `blocks::tests::reach::the_reach_rule_on_the_deep_blocks_timed`;
-  `frontage::tests::records::the_cost_of_one_two_and_three_cuts`;
-  `book::tests::free_parcels_record_on_the_benchmark_city`; `parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city`;
-  `parcel_slot::tests::parcel_placement_record_on_the_benchmark_city`;
-  `simulation::save::parcels::tests::parcel_save_record_on_the_benchmark_city`;
+  `nodes::sim::city_tests::parcels::frontage_records::the_cost_of_one_two_and_three_cuts`;
+  `book::tests::free_parcels_record_on_the_benchmark_city`; `nodes::sim::city_tests::parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city`;
+  `nodes::sim::city_tests::parcel_slot::tests::parcel_placement_record_on_the_benchmark_city`;
+  `nodes::sim::city_tests::save::parcels::parcel_save_record_on_the_benchmark_city`;
   `nodes::sim::core::scenario::parcel_road_cases::take_cost::parcel_take_record_on_the_benchmark_city`;
   `nodes::sim::core::lot_adoption::tests::parcel_book_record_on_the_benchmark_city`; beside them the
   split benchmark (`benches/parcel_split_benchmark.rs`).
 - *Records that only print:* `price_list::the_shipped_assets_price_list`,
-  `plot::realism::generated_house_plot_realism_record`, `blocks::tests::reach::the_reach_rules_products_recorded`,
+  `plot::realism::generated_house_plot_realism_record`, `nodes::sim::city_tests::parcels::blocks_reach::the_reach_rules_products_recorded`,
   `parcel_slot::growth_tests::generated_{plot,shop,factory,row}_scan_record_on_the_benchmark_city`,
-  `parcel_slot::plot_tests::generated_plot_slope_record`, `parcel_slot::shop_tests::generated_shop_slope_record`
+  `nodes::sim::city_tests::parcel_slot::plot_tests::generated_plot_slope_record`, `parcel_slot::shop_tests::generated_shop_slope_record`
   and `shop_form_record`, `parcel_slot::industry_tests::generated_factory_slope_record` and
-  `factory_form_record`, `parcel_slot::row_tests::generated_row_slope_record`,
-  `parcel_slot::tests::lots_and_parcels_on_the_same_ground_record`,
+  `factory_form_record`, `nodes::sim::city_tests::parcel_slot::row_tests::generated_row_slope_record`,
+  `nodes::sim::city_tests::parcel_slot::tests::lots_and_parcels_on_the_same_ground_record`,
   `nodes::sim::core::scenario::site_source_cases::site_source_products`,
   `nodes::sim::core::populated_city::land_record::land_record`.
 - *Writers for the prototype:* `write_the_built_cases_for_the_prototype` and
@@ -3752,7 +3752,7 @@ the timed records are the coordinator's).
 
 Failing, not re-recorded, reported (3, none in a rule of the split or a recipe):
 
-- `frontage::tests::sweeps::the_reach_rule_with_a_third_built`: 4 test blocks given whole with a
+- `nodes::sim::city_tests::parcels::frontage_sweeps::the_reach_rule_with_a_third_built`: 4 test blocks given whole with a
   third of their houses built, where its assertion wants none. Round F1c's open finding (20.14,
   F1c-3 and F1d step 4): it failed on 2 blocks (`8557aaee4b181fb3`, `8c01c0b3091e7234`, pinned by
   `two_test_blocks_are_given_whole_with_a_third_built`, which passes) and the 14 x 18 m build
@@ -4943,7 +4943,7 @@ order; per list, FNV-1a over the blocks' hashes in list order. The line is writt
 
 ### 13.1 As built (`PARCEL-02`)
 
-All of this is in `rust/src/simulation/parcels/` and `rust/tests/data/parcels/`. Records are of
+All of this is in `rust/sim/src/simulation/parcels/` and `rust/sim/tests/data/parcels/`. Records are of
 2026-12-05, branch `parcel-02`.
 
 **The geometry hash.** One line per parcel:
@@ -5255,14 +5255,14 @@ each of `k` candidates against the outline of `N` vertices (`O(n N)`) and agains
 parcels whose boxes meet its own. The buffers of the cut, the rectangle and the shape tests are
 kept for the whole block; the pieces themselves are new lists.
 
-`rust/benches/parcel_split_benchmark.rs` cuts the 299 test blocks on one thread. A plain pass
+`rust/checks/benches/parcel_split_benchmark.rs` cuts the 299 test blocks on one thread. A plain pass
 prints the time per block, each block's time being the best of five runs of twenty repetitions,
 as the prototype measured it; the block is in normal form before the clock starts. Criterion
 then times one pass over all blocks. Recorded 2026-12-05 on the release bench build, pinned to
 the performance cores, alone under the machine's timing lock:
 
 ```bash
-cd rust && cargo bench --bench parcel_split_benchmark --no-run
+cd rust && cargo bench -p metrum_rise_checks --bench parcel_split_benchmark --no-run
 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench
 ```
 
@@ -5518,7 +5518,7 @@ frontage flags and the curb chain are kept for a cut; the mesh, the side lines a
 polygon are new lists per block, as in the prototype. No index: a side line and the inside test
 follow the block's size, which is what the worst block shows.
 
-`rust/benches/parcel_split_benchmark.rs` now cuts the 299 test blocks by the strips too, prepared
+`rust/checks/benches/parcel_split_benchmark.rs` now cuts the 299 test blocks by the strips too, prepared
 as the prototype cut them (its keys and its guessed dead ends; 3,348 parcels). Recorded
 2026-12-06 on the release bench build, pinned to the performance cores, alone under the
 machine's timing lock, with the commands of [section 13.2](#132-as-built-parcel-03):
@@ -5789,7 +5789,7 @@ union, `O(V log V + V^2)` for its `V` vertices, and the same two tests on it: fo
 `O(k (V s + f V log V + V^2))`. The union's and the rectangle's buffers are kept for a call;
 each group found is one new polygon.
 
-`rust/benches/parcel_split_benchmark.rs` now also finds the joined plots of the 299 test blocks,
+`rust/checks/benches/parcel_split_benchmark.rs` now also finds the joined plots of the 299 test blocks,
 each block cut before the clock starts. Recorded 2026-12-06 on the release bench build, pinned
 to the performance cores, alone under the machine's timing lock, with the commands of
 [section 13.2](#132-as-built-parcel-03); Criterion, one pass over all blocks:
@@ -5864,7 +5864,7 @@ rows of `expected_joined_built.txt` (the joined plots' tests), and the stored pa
 `outputs.txt`. The generated sweeps were run once more at the end (the run record closes this
 section).
 
-**How it was measured.** `rust/benches/parcel_split_benchmark.rs` got the same cuts with a
+**How it was measured.** `rust/checks/benches/parcel_split_benchmark.rs` got the same cuts with a
 third of each block's parcels built (the parcels whose `mix(block key ^ mix(number))` is a
 multiple of three, from the block's own free cut; 1,148, 1,016, 837 and 2,316 free parcels are
 left for city, industry, shops and houses) and two modes that leave Criterion out: `--per-block`
@@ -5875,7 +5875,7 @@ to 1,853 vertices, 406 at the mean), cut free and again with a third built and t
 edit applied.
 
 ```bash
-cd rust && cargo bench --bench parcel_split_benchmark --no-run
+cd rust && cargo bench -p metrum_rise_checks --bench parcel_split_benchmark --no-run
 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench        # the times of this section
 $BENCH_BINARY --per-block                                  # time against a block's size
 heaptrack --record-only -o $ARTIFACTS/houses-1 $BENCH_BINARY --passes houses 1
@@ -6517,7 +6517,7 @@ re-trimmed; these rows are rectangle sizes that were run, not sizes of trimmed a
 
 Designed in round D11; steps 1, 2, 3 and 5 built in round 11a (as built, at the end of this
 section). The facts in sections 18.1 to 18.5 were read on 2026-12-06. Paths in
-them leave out `rust/src/simulation/` (`rust/src/` for paths that begin with `nodes/` or
+them leave out `rust/sim/src/simulation/` (`rust/sim/src/` for paths that begin with `nodes/` or
 `assets/`; `godot/` is the repository's). A path that begins with `placement`, `site/`,
 `lifecycle`, `entrance`, `yard` or `geometry` is under `buildings/allocator/`, one that begins
 with `vegetation_api` under `nodes/simulation_node/`.
@@ -7076,7 +7076,7 @@ on painted land were re-recorded ([section 5.3](#53-as-built-the-houses-rectangl
 parcels and growth enter the running game: where each thing lives, who owns it, the order of
 the rounds and which of them run side by side. It is read with sections 2, 3.11 to 3.13, 9, 10
 and 17. Every statement about today's code names the file and routine it was read from (paths
-under `rust/src/` unless they start with `godot/`). Choices made without the user are in
+under `rust/sim/src/` unless they start with `godot/`). Choices made without the user are in
 [19.11](#1911-risks-open-and-decided-for-review); the user's questions in
 [19.12](#1912-questions-for-the-user). The paint's parts of this plan (its gestures in 19.3 and
 19.7, and rounds T1, T2, X0 and X1) give way to zoning by frontage once the user accepts it
@@ -8064,7 +8064,7 @@ is not a zoning lot is stated in a comment at the site). N: "0 means placed by t
 `is_none()`). O: order (depends on zoning storage order or on ids along a frontage). Hot: the site
 runs in a per-frame, per-agent, per-building-per-hour or per-candidate loop.
 
-| File (under `rust/src/`) | Routine: class |
+| File (under `rust/sim/src/`) | Routine: class |
 | --- | --- |
 | `simulation/buildings/allocator/mod.rs` | the field; `appearance_key`: N, I (seed), hot (render rebuilds); `level_change_key`: I |
 | `simulation/buildings/allocator/index.rs` | `indexed_building`: N; `index_appended_building`: N |
@@ -8115,7 +8115,7 @@ own comment, the yard key's two saved casts in `save/vegetation.rs`, one test fi
 
 ```bash
 grep -rnE 'parcel_id( as |\s*[!=]= 0\b)|parcel_by_raw_id\([^)]*\.parcel_id' rust/src --include=*.rs \
-  | grep -v '^rust/src/simulation/zoning/'
+  | grep -v '^rust/sim/src/simulation/zoning/'
 ```
 
 **Hot paths** (G1a-3). Each hot site above changed by its type only, or by `zoning_lot()`'s mask
@@ -8845,7 +8845,7 @@ this test's timed release; its two removal rows printed under the earlier labels
 
 ```bash
 taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 \
-  $TEST_BINARY simulation::buildings::allocator::placement::parcel_slot::tests::parcel_placement_record_on_the_benchmark_city --exact --ignored --nocapture
+  $TEST_BINARY nodes::sim::city_tests::parcel_slot::tests::parcel_placement_record_on_the_benchmark_city --exact --ignored --nocapture
 ```
 
 | 30 samples, ms | Median | Worst |
@@ -9251,7 +9251,7 @@ round F2) in 487 ms:
 
 ```bash
 taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_SCAN_SAMPLES=15 $TEST_BINARY \
-  --exact --ignored --nocapture simulation::buildings::allocator::placement::parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city
+  --exact --ignored --nocapture nodes::sim::city_tests::parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city
 ```
 
 | Zone slot | Cell scan alone | Book with no paint | Painted, first scan | Painted, warm |
@@ -9424,7 +9424,7 @@ samples a row, medians; one run; the binary of `5e7dc6a6f` less a test's `mut`):
 ```bash
 taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_SAVE_SAMPLES=5 \
   $TEST_BINARY --exact --ignored --nocapture \
-  simulation::save::parcels::tests::parcel_save_record_on_the_benchmark_city
+  nodes::sim::city_tests::save::parcels::parcel_save_record_on_the_benchmark_city
 ```
 
 | | Unpainted | Every block painted with houses (630 blocks, 113 chunks) |
@@ -9459,7 +9459,7 @@ this machine. Since round F2 the city is zoned by lines (630 blocks, 2,366 lines
 
 ```bash
 taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_SAVE_SAMPLES=5 TMPDIR=$ARTIFACTS/tmp \
-  $TEST_BINARY --exact --ignored --nocapture simulation::save::parcels::tests::parcel_save_record_on_the_benchmark_city
+  $TEST_BINARY --exact --ignored --nocapture nodes::sim::city_tests::save::parcels::parcel_save_record_on_the_benchmark_city
 ```
 
 | | Bare | Zoned with houses (630 blocks, 2,366 lines) | Round S1: unpainted; painted |
@@ -10839,7 +10839,7 @@ section replaces the paint's three gestures for land uses with zoning by street 
 the user accepts it, sections 2, 18.4, 18.5 and the paint's parts of 19 are marked as superseded
 by it; until a round builds it they describe the game on the branch. The kernel (sections 6 to 12)
 is not changed: this section chooses what it is given. Statements about today's code name the
-file and routine (paths under `rust/src/` unless they start with `godot/`). What was tried on the
+file and routine (paths under `rust/sim/src/` unless they start with `godot/`). What was tried on the
 kernel is in [20.12](#2012-tried-on-the-kernel); choices made without the user, risks and the
 user's questions in [20.13](#2013-risks-decided-for-review-and-questions).
 
@@ -12376,7 +12376,7 @@ cut for 18 x 22 m (section 5.3):
 
 ```bash
 taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads \
-  PARCEL_KUOPIO=1 $TEST_BINARY --exact --ignored --nocapture simulation::parcels::frontage::tests::records::the_cost_of_one_two_and_three_cuts
+  PARCEL_KUOPIO=1 $TEST_BINARY --exact --ignored --nocapture nodes::sim::city_tests::parcels::frontage_records::the_cost_of_one_two_and_three_cuts
 ```
 
 | Blocks, median / worst | Today houses | Today shops | One cut | Two cuts | Three cuts | Before (F1's today; F1c-6, F6's two-cut medians) |
@@ -13171,7 +13171,7 @@ the performance cores (03:13 to 03:42, each record alone):
 taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads \
   $TEST_BINARY simulation::parcels::book::tests::free_parcels_record_on_the_benchmark_city --exact --ignored --nocapture
 taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_SCAN_SAMPLES=15 \
-  $TEST_BINARY simulation::buildings::allocator::placement::parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city --exact --ignored --nocapture
+  $TEST_BINARY nodes::sim::city_tests::parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city --exact --ignored --nocapture
 taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 \
   $TEST_BINARY nodes::sim::render::paint_mask::tests::drawing_record_on_the_benchmark_city --exact --ignored --nocapture
 ```
@@ -13897,7 +13897,7 @@ Block click, or the Block click's words):
    ("the line step zoned" failed). The block's zoning is erased first with the Block control
    (unchanged), as part of the town before the steps; the line step then zones it whole, as it
    did.
-2. `growth_tests::a_queued_spawn_reads_its_land_again_after_a_repaint`: its Block click on a
+2. `nodes::sim::city_tests::parcel_slot::growth_tests::a_queued_spawn_reads_its_land_again_after_a_repaint`: its Block click on a
    house parcel's block wrote nothing; a Block erase first, then the click zones the block whole
    with shops or keep empty, as before.
 3. `face_tests::the_tool_says_what_it_does`: the Block click's words ("4 sides of this block",
@@ -15281,7 +15281,7 @@ free parcels one or two more on the branch are `PARCEL-23`'s tight-turn rule.
 
 - *The merge.* `parcel` at `32e04506c` (round S3, `PARCEL-24` fix C) merged; conflicts in the
   docs only, both sides kept. The record's new counts are in the table on round S3's cut above.
-  One expectation of this round's moved, by S3's cut: `landing_flow::a_kiosk_on_every_shop_parcel_of_the_town_with_bends`
+  One expectation of this round's moved, by S3's cut: `nodes::sim::city_tests::parcels::frontage_landing_flow::a_kiosk_on_every_shop_parcel_of_the_town_with_bends`
   (171 shop parcels, not 173: no room 118 to 116, not square 6 to 7, the rest no parcel 12 to
   11; lots 33 as before), re-pinned in the merge commit. No pin of the split failed.
 - *The clip into scratch.* `box_split/cut.rs`: one walk, `walk_loops` (steps 1 to 5 of the
@@ -15297,7 +15297,7 @@ free parcels one or two more on the branch are `PARCEL-23`'s tight-turn rule.
   `landing_lot`, `lot_at_end`, `from_smallest`, `cut_in_two`, `walk_loops`, `rect_fit`,
   `rect_fit_room` or `frontage_flags` (only `clear`, `extend`, `resize`, `reserve` and `push`
   on the scratch's buffers, and `sort_unstable`); and the test
-  `landing_flow::the_lot_function_allocates_nothing_once_its_scratch_has_grown` runs the lot
+  `nodes::sim::city_tests::parcels::frontage_landing_flow::the_lot_function_allocates_nothing_once_its_scratch_has_grown` runs the lot
   function for a kiosk and a pharmacy on every shop parcel of the town with bends twice, and
   every buffer of the scratch (the fits', the clip's, the two halves', the lot's and the rest's:
   25 address and capacity pairs, test-only `buffer_marks` on `LotScratch`, `CutScratch` and
@@ -15519,7 +15519,7 @@ round the bend: what the player sees is a run that ends at the corner, as at any
 corner); `take_cost::a_takes_entrance_work_follows_its_neighbourhood` (its premise kept by its
 fixture: the background zones the grid's far corner block for shops and places two more, so
 the grown town has 17 buildings to the town's 8; the locality assertions unchanged);
-`lot_tests::a_kiosk_lands_on_a_lot_cut_of_its_parcel` (`PARCEL-28`'s pin: the shop block's wide
+`nodes::sim::city_tests::parcel_slot::lot_tests::a_kiosk_lands_on_a_lot_cut_of_its_parcel` (`PARCEL-28`'s pin: the shop block's wide
 parcel is cut otherwise at its outer corner, 60.4 x 62.4 m, was 65.7 x 59.8 m; the lot 23.352 m
 as before). The corner hedge (`border_cases`): the corner parcel at the 60-degree corner steps
 0.82 m from its side line to its rear; the rows meet across it (`plot/border.rs` `step`, 21.3
@@ -15553,8 +15553,8 @@ lock and the run lock, `METRUM_DEBUG=0`:
 ```bash
 P="taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0"
 T=simulation::parcels::blocks::tests
-for t in split::the_town_with_bends_split_and_timed split::the_benchmark_citys_blocks_split_and_timed \
-    city::the_benchmark_citys_blocks_from_nothing; do
+for t in split::the_town_with_bends_split_and_timed nodes::sim::city_tests::parcels::blocks_split::the_benchmark_citys_blocks_split_and_timed \
+    nodes::sim::city_tests::parcels::blocks_city::the_benchmark_citys_blocks_from_nothing; do
   $P $TEST_BINARY --exact --ignored --nocapture --test-threads=1 $T::$t
 done
 ```
@@ -17562,7 +17562,7 @@ set, every previewed chunk equal to the commit's); `zoned_record.rs`, `press_cop
 *Timed rows owed at the landing* (not run by the round; release, alone, under the run lock):
 
 ```bash
-cd rust && cargo bench --bench parcel_blocks_benchmark --no-run
+cd rust && cargo bench -p metrum_rise_checks --bench parcel_blocks_benchmark --no-run
 export PARCEL_BLOCKS_CITY=$ARTIFACTS/city30k.roads
 taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY 'blocks_(edit|from_nothing)'  # the store's load and edits, U3 against U4
 PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads $TEST_BINARY --ignored --exact \
@@ -17972,13 +17972,13 @@ $P PARCEL_BLOCKS_CITY=$ARTIFACTS/city30k.roads $BENCH_BINARY --bench --noplot 'b
 #   (the splits with PARCEL06_RECORD=$ARTIFACTS/<row>.txt PARCEL06_RECORD_FULL=1)
 #   simulation::parcels::book::tests::free_parcels_record_on_the_benchmark_city
 #   nodes::sim::core::lot_adoption::tests::parcel_book_record_on_the_benchmark_city
-#   simulation::buildings::allocator::placement::parcel_slot::tests::parcel_placement_record_on_the_benchmark_city
+#   nodes::sim::city_tests::parcel_slot::tests::parcel_placement_record_on_the_benchmark_city
 #   nodes::sim::core::scenario::parcel_road_cases::take_cost::parcel_take_record_on_the_benchmark_city  (METRUM_R1B_SAMPLES=5)
 #   simulation::parcels::blocks::tests::split::{the_town_with_bends,the_benchmark_citys_blocks,the_kuopio_reference_saves_blocks}_split_and_timed
 #   nodes::sim::paint::drag::tests::drag_record_on_the_benchmark_city
 #   nodes::sim::render::paint_mask::tests::drawing_record_on_the_benchmark_city
-#   simulation::buildings::allocator::placement::parcel_slot::growth_tests::landing_scan_timed_record_on_the_benchmark_city  (PARCEL_SCAN_SAMPLES=7)
-#   simulation::buildings::allocator::placement::parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city
+#   nodes::sim::city_tests::parcel_slot::growth_tests::landing_scan_timed_record_on_the_benchmark_city  (PARCEL_SCAN_SAMPLES=7)
+#   nodes::sim::city_tests::parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city
 #   branch only: nodes::sim::game_cli::tests::zoned_record::press_copy_record
 #   branch only: nodes::sim::game_cli::tests::zoned_record::zoned_blocks_record  (U1_OUT, U1_TOWNS: the two towns' copies)
 ```
@@ -18125,9 +18125,9 @@ P="taskset -c 0,2,4,6,8,10,12,14 env METRUM_DEBUG=0 PARCEL_CITY_ROADS=$ARTIFACTS
 # each: $P RAYON_NUM_THREADS={8,1} [ENV] $TEST_BINARY --exact --ignored --nocapture --test-threads=1 TEST
 #   nodes::sim::game_cli::tests::zoned_record::pf1_record   (U1_OUT, U1_TOWNS: the two towns' copies)
 #   nodes::sim::paint::drag::tests::drag_record_on_the_benchmark_city
-#   simulation::buildings::allocator::placement::parcel_slot::tests::parcel_placement_record_on_the_benchmark_city
+#   nodes::sim::city_tests::parcel_slot::tests::parcel_placement_record_on_the_benchmark_city
 #   nodes::sim::core::scenario::parcel_road_cases::take_cost::parcel_take_record_on_the_benchmark_city  (METRUM_R1B_SAMPLES=3)
-#   simulation::buildings::allocator::placement::parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city  (PARCEL_SCAN_SAMPLES=3)
+#   nodes::sim::city_tests::parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city  (PARCEL_SCAN_SAMPLES=3)
 #   session's binary: the drag, placement and press_copy records
 perf record -e cpu_core/cycles/ -F 3999 --call-graph lbr -- $TEST_BINARY ... pf1_record   # one worker
 ```
@@ -18512,7 +18512,7 @@ edges held 2,742 (43.5); no building's window grew; the book is from nothing aft
 
 ```bash
 $TEST_BINARY --exact nodes::sim::paint::drag::open_tests::lines_that_zone_no_open_curb_run_no_window
-$TEST_BINARY --exact simulation::parcels::book::open_tests::every_free_parcel_built_and_released_keeps_the_book_from_nothing
+$TEST_BINARY --exact nodes::sim::city_tests::parcel_book::open_tests::every_free_parcel_built_and_released_keeps_the_book_from_nothing
 ```
 
 *Checks* (on the round's final tree): `cargo test --lib` whole in the debug test build, 4,338
@@ -20085,7 +20085,7 @@ test or round here makes a recipe work on a lot of whole cells, and no constrain
 cell lots. A cell lot is a rectangle with one street edge, so the house recipe would run on it
 unchanged; that is a side effect, promised and tested nowhere.
 
-Facts were read on 2026-12-08 at `f533d6cb3`. Paths are under `rust/src/` unless they begin with
+Facts were read on 2026-12-08 at `f533d6cb3`. Paths are under `rust/sim/src/` unless they begin with
 `godot/` or `docs/`. Choices made without the user are marked *(for review)*; where this design
 departs from the coordinator's recommendations or from section 18.9 it says so in
 [21.8](#218-risks-measurements-questions-and-disagreements).
@@ -20913,7 +20913,9 @@ their mirrors).
 2. *The main door*: the shop recipe's input 2 (on the front face, else `SideDoor`; the walk test,
    `NoWalk`).
 3. *The places* `m` = one shift's crew, the shop recipe's input 3 (three shifts: machinery 6 of
-   16 workers, food processing 8 of 24; *for review*); 1 to 255, else `Workers`.
+   16 workers, food processing 8 of 24; *for review*); 1 to 255, else `Workers`. **A factory whose
+   own yard has one to four car places gets that many** (`parking` anchors of class `car` or none),
+   at most the crew (`PARCEL-105`, below); with none, or five and more, the crew's.
 4. *The loading doors*: each `loading_bay` anchor a truck may stop at is a door at its far end,
    facing back along it (the shop recipe's input 4), at most 3,500 wide. Its face by its outward
    direction `(fa, fb)`: front when `-fb >= |fa|`, back when `fb >= |fa|` (the 45 degree ties go
@@ -21061,6 +21063,24 @@ industry profile's grain is sized by, are as before. The limits with the ladder
 now holds; 12 at 7.75 m before).
 A factory in a save made before stands from its saved street line by the new layout, 2.5 m nearer
 the street.
+
+*A factory's own few places (`PARCEL-105`, 2026-12-28; the user: three or four places in one row
+beside the truck's lane, who does not fit parks on the street or in a car park).* The rule is input
+3's, in `BuildingAllocator::staff_places_of` alone (`AssetManifest::car_places` counts the asset's
+own): the plot, its site's `parking` anchors and so the workers' places all follow it. Shops keep a
+place a worker. Of the user's pack two factories change, both with six workers and four places of
+their own; every other factory of that pack and of the two test packs keeps its plot to the
+millimetre:
+
+| Factory | Places before, after | Court `c x r` | `R` before, after |
+| --- | --- | --- | --- |
+| `machine_shop_1` | 6, 4 | 2 x 3, 1 x 4 | 27.838 x 33.432, 23.788 x 33.432 |
+| `joinery_1` | 6, 4 | 2 x 3, 1 x 4 | 27.751 x 33.431, 23.602 x 33.431 |
+| `bakery_1` (three workers a shift, four places) | 3, 3 | 1 x 3 | 24.150 x 30.956 |
+
+A machine shop or a joinery in a save made before keeps its built parcel and its saved street
+corner and stands by the new layout: the building about 2 m along the street, the freed 4 m of the
+parcel grass; cars parked on the old places are put back at home by the load.
 
 **Industry's yard, generated or authored.** Decided by the user on 2026-12-08: generated, the last
 stage, with no intermediate stage that places an authored yard by recipe; with it no spawned asset
@@ -21655,7 +21675,7 @@ lays them and hands a shared stretch over at removal.
 
 **Status (round P13b, 2026-12-08): built, for review.** One accessor through which every game
 reader takes a building's site; behaviour unchanged, every product equal to the bit with 1 and 8
-workers. Paths are under `rust/src/`.
+workers. Paths are under `rust/sim/src/`.
 
 **The inventory.** Searched with `grep` over the crate's non-test code for every read of a
 manifest's `anchors`, `site_surfaces`, `building.yard_hedge`, `building.yard_planting`,
@@ -21777,7 +21797,7 @@ walk and ways the recipe's, read by every consumer through round P13b's `Site`. 
 lots, explicit sites and land uses without a recipe (row houses, shops, industry) keep their
 authored sites to the bit. A house on a generated plot has no hedge and no yard planting of its
 asset; the land left over takes the open planting (18.4); the border is round P13d's. Paths are
-under `rust/src/`.
+under `rust/sim/src/`.
 
 **What was wired.**
 
@@ -21891,7 +21911,7 @@ climbing road at heights some 8 m apart along it, which one pad must serve; the 
 have one ramp (their walk ends on the band) and gain. Across, every house gains.
 
 **Counts** (by counters, no timing; `generated_plot_scan_record_on_the_benchmark_city`, `$TEST_BINARY
---ignored --exact --nocapture ...parcel_slot::growth_tests::generated_plot_scan_record_on_the_benchmark_city`,
+--ignored --exact --nocapture ...nodes::sim::city_tests::parcel_slot::growth_tests::generated_plot_scan_record_on_the_benchmark_city`,
 debug, 3 min 46 s; 19.21's method: the 30,000-resident benchmark city, every one of its 630 blocks
 filled with houses, one residential zone slot's scan; on the 18 x 22 m house cut). Free parcels
 4,406; house candidates offered (the houses growth would place, one a parcel) 3,259 on the 14 x 18 m
@@ -22358,7 +22378,7 @@ row; one hedge stands on a line two built parcels share, built and removed in an
 state beyond today's yard records; the walk is unchanged. Measured only: the slope limits of each
 house of the pack at front gaps of 6, 8, 10 and 12 m, and with the front walk joined to the
 drive; the realism record of generated house plots in the benchmark city. Paths are under
-`rust/src/`. No save format change.
+`rust/sim/src/`. No save format change.
 
 **The walk (the user, 2026-12-08).** First decided: "yeah, walk should should join drive. it
 makes no sense to have two entries". Then, after playing round P13c's build, reversed: "having
@@ -22572,7 +22592,7 @@ commercial-low building that grows on a parcel stands on a generated plot: its c
 aisles, dock lane and bay where it has a loading door, paving, walk and ways made by
 `plot/shops.rs` (21.4), read by every consumer through `Site`. Houses stand as round P13c built
 them; cell lots, explicit sites and land uses without a recipe (row houses, industry) keep their
-authored sites to the bit; the save stays format 137. Paths are under `rust/src/`.
+authored sites to the bit; the save stays format 137. Paths are under `rust/sim/src/`.
 
 **What was made general** (one place for every recipe; industry is one more row):
 
@@ -22802,7 +22822,7 @@ truck lane and turning yard on its loading door's side, the bay, paving, walk an
 `plot/industry.rs` (21.4), read by every consumer through `Site`. Both factories of the frozen
 pack take joined plots of industrial land (the profile in force is unchanged). Houses and shops
 stand as built; cell lots and explicit sites keep their authored sites to the bit; the save stays
-format 137. Paths are under `rust/src/`.
+format 137. Paths are under `rust/sim/src/`.
 
 **The row** (round P13e2's path, nothing of it copied):
 
@@ -22982,7 +23002,7 @@ the game (`dock_ways`, above).
 **Status (round P13s, 2026-12-08, branch `parcel-13s`, for review).** Houses on generated plots
 stand at their street side's line, further back where the slope needs it, with their walk's
 form chosen by the grade and a paved court between drive and door; what is chosen is kept for a
-standing house and read back from the drive side's byte. Paths are under `rust/src/`.
+standing house and read back from the drive side's byte. Paths are under `rust/sim/src/`.
 
 **The user's decisions (2026-12-08).** On the distance from the street: "the closer the building
 is to the road the less grading it probably supports"; "street line 6 / 8 / 10 m, sides
@@ -23267,7 +23287,7 @@ contract for generated plots (21.5): doors come from the model's facts, a loadin
 anchor, a building of several dwellings states one entrance a dwelling, and `metrum-asset plot`
 shows an asset's recipe on sample parcels through the game's Rust. Additions only: nothing of an
 authored site is removed from a type or a shipped asset (the cell lots read it until
-`PARCEL-12`). Paths are under `rust/src/`.
+`PARCEL-12`). Paths are under `rust/sim/src/`.
 
 **The contract's two additions** (`assets/asset/model.rs`, `doors.rs`, `validation.rs`).
 
@@ -23375,7 +23395,7 @@ models.
 generated plots climb a ladder of forms at placement, as houses do (21.18): on a street that
 climbs, a docked building's cars join the truck's gate and the setback run grows in 2 m steps; an
 undocked shop keeps its own Driveway and lengthens its run. The form is kept in the building's
-byte. 21.4's "Forms on a slope" states the rule; paths are under `rust/src/`.
+byte. 21.4's "Forms on a slope" states the rule; paths are under `rust/sim/src/`.
 
 **The user's words (2026-12-08).** "the closer the building is to the road the less grading it
 probably supports"; "if the grading is high then we could unify the entry and the drive. in low
@@ -23552,7 +23572,7 @@ own. The demand pass's supply rows propose the first rung's door (as for houses)
 designed with numbers and built as pure code (numbered after round P13f's 21.19; the coordinator
 renumbers at the merge if needed): nothing the running game calls reads it, no save format, no
 manifest, no other recipe changed. The recipe is [21.4a](#214a-the-row-house-recipe-residential-medium).
-Paths are under `rust/src/`.
+Paths are under `rust/sim/src/`.
 
 **The two row houses, as read.** `rowhouse_1`: box 36.78 by 15.13 m (the model's bounds, its
 back gardens and their fences inside, 4.7 m deep), six dwellings 6 m apart, each door 2.0 m behind
@@ -23879,7 +23899,7 @@ along the row to every door, the low hedge on the plot's border. With it **every
 the packs stands on generated plots** (21.5, 21.7). Houses, shops and factories stand as built;
 cell lots and explicit sites keep their authored sites to the bit; the save stays format 137.
 Numbered after round P13r1's 21.21; the coordinator renumbers at the merge if needed. Paths are
-under `rust/src/`.
+under `rust/sim/src/`.
 
 **The row** (round P13e2's path, nothing of it copied):
 
@@ -24078,7 +24098,7 @@ the border hedge that rounds P13d, P13e2 and P13t recorded are closed, each repr
 that fails on the branch point (`parcel` at `e323c5c74`) and passes after. Authored yards keep
 their rows to the bit (the joint rule below applies to border rows only; the other two paths do
 nothing where no generated plot stands); the save's format is unchanged (only the yard records,
-as saved today). Paths are under `rust/src/`.
+as saved today). Paths are under `rust/sim/src/`.
 
 **The defects, their causes and fixes.**
 
@@ -24196,7 +24216,7 @@ walked door of a house or a shop has paving to it, as one Kuopio house showed it
 2026-12-09: "if there is a door there should be a path to each door"; the turned houses' second
 door stood in grass). The manifest states a building's other walked doors, the draft and the
 asset tool write them from the model's facts, and the three recipes pave to them. Every manifest
-that states one door gives the plot it gave, to the bit. Paths are under `rust/src/`.
+that states one door gives the plot it gave, to the bit. Paths are under `rust/sim/src/`.
 
 **The door kinds** (21.5). A new anchor type, `service_door`, beside the main entrance and the
 dwellings' entrances: a walked door of the ground storey that is not an entrance (a house's back
@@ -24393,7 +24413,7 @@ back: one rectangle of asphalt from the court's rows over the building to a back
 across the box with a 2 m apron on each side face, the court, the lane and the turning yard; every
 paved surface of the plot one connected area reaching the street at the gate. 21.4's industry
 recipe states the rule (the user's two decisions of 2026-12-09, step 7). Paths are under
-`rust/src/`.
+`rust/sim/src/`.
 
 **The user's words (2026-12-09, after playing the build):** "also, the asphalt yard of the
 industrial should be larger. there is lot open green space and i think the asphalt should be on
@@ -24599,7 +24619,7 @@ its corners: at a street corner the two street rows meet or are joined by a cham
 curb return, and the food factory's joined plot (round P13n) keeps its border whole at its 5 mm
 seam corner, so round P13n's three failing town tests pass unchanged. 21.3 step 8 states the
 rules. Authored yards keep their rows to the bit (every change is on a border row's path); the
-save's format is unchanged (only the yard records, as saved today). Paths are under `rust/src/`.
+save's format is unchanged (only the yard records, as saved today). Paths are under `rust/sim/src/`.
 
 **The user's words (2026-12-09, after playing the build):** "also, some minor thing it the
 hedge. in the corners (especially in the corners next to the sidewalks) there are caps at the
@@ -24737,7 +24757,7 @@ and gave two rules: in a shop's front yard "unnecessary green caps" between the 
 pharmacy: a strip of grass about half a metre wide between its truck bay and its parking court,
 the bay's whole length), and of every kind "no asphalt should be island in any building". Both
 are one rule, stated once in 21.2 (**one paved area**) and held by every recipe but the
-factory's, whose yard is its own round's (`P13n`, not landed here). Paths are under `rust/src/`.
+factory's, whose yard is its own round's (`P13n`, not landed here). Paths are under `rust/sim/src/`.
 
 **The rule in integers** (`simulation/parcels/plot/paved.rs`, a test module; the width
 `GROUND_STRIP_MM` = 2,000 in `plot.rs`). On a layout's surfaces in `R`'s frame, the recipe's own
@@ -26329,7 +26349,7 @@ frontage, on none of the 75 sloped lots within the bar.
 3. The factory's fence: on the paving's edge, on the land's lines, as today (recommended), or
    gone as the shops' hedge went.
 
-**The tool** (`rust/src/nodes/sim/game_cli/query/paving.rs`, [agent tools](agent_tools.md)):
+**The tool** (`rust/game/src/nodes/sim/game_cli/query/paving.rs`, [agent tools](agent_tools.md)):
 `metrum-game query SAVE paving` gives a row per building on a generated plot's built parcel:
 the land's areas (building, paved, the rest by its ground, the level ground joined to the pad
 and the share the rule would pave), the three zones' ground as drawn and before grading, the
@@ -26831,7 +26851,7 @@ section says what is left of it today and in which round it goes.
 | Agent tools | `street_scene.rs` `kind_lot` puts a zoned asset on a rectangle of the old parcel tool; through it `metrum-game scene` (`lots`), `place`, `query lots` and `--free-lots`, the operations `free_lots` and `bulldoze:I`; `tools/game.py` `compare place` and `record sim02`; 30 files, 8,734 lines, 37 tests through the scenes | Ported onto the `zone` and `place_parcel` operations (round G3). `metrum-asset` `set-lot` stays (explicit assets); `plot-needs` and `check` lose their cell-lot columns | F3; the asset tool in ZA |
 | Asset fields and the editor (21.5, 21.6) | `lot_width_cells` and `lot_depth_cells`: 218 and 214 references in 124 files. `min_zone_width_cells`, `min_zone_depth_cells`: 71 in 21. `corner_side` and the corner machinery: 302 references in 58 files outside tests (parking lots, docks and kerbs, walk plans, the site model, a save table), 159 in 38 test files. Editor: `yard_preview.gd` (72), `street_panel.gd` (61), `authoring/corner.rs` (194), `vegetation_api/yard_preview.rs` (314) | Decision 3: the two lot fields stay read; the others are no longer read. The four editor files go; `export_issues.rs` and `asset_export.rs` write and check no cell lot of a spawned asset; the site panels hide for every spawned asset | ZA |
 | Fixtures | The populated city: 32 files, 14,892 lines, 85 tests of its own, 86 tests in 41 files call it. Scenario towns: 30 files, 19,205 lines, 180 tests; `starter_town` 80 uses, `producer_town` 7, `painted_town` 17 (on parcels already). Recorded: `tools/sim02_fingerprints.json`, nine golden files under `nodes/` (two named for the 30k city), the snapshot key (`FIXTURE_ALGORITHM_REVISION` v15), eight graded traces in `godot/tests/fixtures/` | Rebuilt on parcels, baselines recorded once (22.3). The frozen pack and `city_stock.txt` do not change: their hash stays | F1, F2 |
-| Benches and integration tests | 10 benches: `agent_benchmark.rs` holds a `ZoningSystem`; `rust/tests/growth_scenario.rs`, `populated_city_scaling.rs` (its `zoning_s` column) | The parameter goes; the tests follow their fixtures | F1, F2, Z2b |
+| Benches and integration tests | 10 benches: `agent_benchmark.rs` holds a `ZoningSystem`; `rust/checks/tests/growth_scenario.rs`, `populated_city_scaling.rs` (its `zoning_s` column) | The parameter goes; the tests follow their fixtures | F1, F2, Z2b |
 | Docs | `zoning.md`: 5,013 lines, 11 sections, 59 subsections; 133 links to it from 15 docs and `CLAUDE.md` (roadmap 45, dashboard 29, this document 17, `roads.md` 12); 19 of 28 docs name zoning or cell lots | Sections 9 to 11 and the cell parts of 1 to 7 move to `docs/archive/`; `zoning.md` stays as the short contract of land uses, profiles and the no-build flag, pointing here | DOC |
 | Roadmap rows | 11 open `ZONE-` rows; `PERF-16`, `PERF-21`, `PERF-35`, `CODE-34`, `ROAD-110` | Table in 22.4 | DOC |
 
@@ -26857,7 +26877,7 @@ the 512 m chunk span and the zoning ring of the outlines.
 
 | Fixture | Built today by | Rebuilt by | Recorded values that change once |
 | --- | --- | --- | --- |
-| Starter town (`GrowthScenario::starter_town`) and the producer town | Cell paint six rows deep | Round G2's painted town becomes the starter town (same roads, border and stock; Street strokes 12 m off each centreline, 19.21); `painted_town` is then its alias and goes. The producer town by the same strokes. `starter_town_with_kiosk` stays on cells until its `ZONE-28` test goes (Z1) | The day records of `rust/tests/growth_scenario.rs`; the numbers of the scenario cases that call the towns (64 tests in 17 files); parking digests and engine fingerprints read on them. The painted town's own hashes do not change |
+| Starter town (`GrowthScenario::starter_town`) and the producer town | Cell paint six rows deep | Round G2's painted town becomes the starter town (same roads, border and stock; Street strokes 12 m off each centreline, 19.21); `painted_town` is then its alias and goes. The producer town by the same strokes. `starter_town_with_kiosk` stays on cells until its `ZONE-28` test goes (Z1) | The day records of `rust/checks/tests/growth_scenario.rs`; the numbers of the scenario cases that call the towns (64 tests in 17 files); parking digests and engine fingerprints read on them. The painted town's own hashes do not change |
 | Benchmark city (`PopulatedCity::build`; 10k and 30k timed) | `paint_districts`, the brush over bands of six and ten cells; `fill_lots` through the demand spawn path with no book | The same street pattern and district order. Each band is zoned by Street strokes on both sides of its row streets with the band's land use; the row spacing comes from that land use's profile depth, so plots meet back to back. `fill_lots` passes the book (`parcels: Some`) and adopts it before each pass; the store rule stays. The tier is still a count of residents and the map's side follows | `tools/sim02_fingerprints.json` (recorded again, which moves the snapshot key); the two 30k golden files and any of the other seven the suite shows reading the city; the envelope; the economy contract's rows (`PERF-01` to `PERF-05`); the 30k acceptance (`PERF-07`, with the known frames of `PERF-38` and `PERF-35` read again); K22's commit rows; the tier table of `populated_city_scaling` |
 | Locality fixtures (`commit_locality.rs`, K22's commit city) | The cells' lot plan in the commit | The parcel city; the commit's block job | K22's rows; `PERF-21` closes with its subject |
 | Street scenes | `kind_lot`'s rectangle | A Street stroke of the asset's land use across the station, then `place_on_free_parcel` at the station's point | Expected rows in `game_cli/tests` and `tools/test_game.py`; products of before and after are not comparable |
@@ -26891,7 +26911,7 @@ reviewable in one sitting. Files, lines and test counts are estimates from 22.1.
 
 | Round | Scope | Rests on | Bars | Stops when | Size |
 | --- | --- | --- | --- | --- | --- |
-| F1 | Scenario towns on parcels: `core/scenario.rs`, the case files that call the towns, `rust/tests/growth_scenario.rs` | The painted town is the starter town | No test deleted; every changed expected value listed before and after; the painted town's hashes equal | A town no longer settles (homes, jobs, treasury) under the same strokes: hand back, do not tune | 25 files, 600 lines |
+| F1 | Scenario towns on parcels: `core/scenario.rs`, the case files that call the towns, `rust/checks/tests/growth_scenario.rs` | The painted town is the starter town | No test deleted; every changed expected value listed before and after; the painted town's hashes equal | A town no longer settles (homes, jobs, treasury) under the same strokes: hand back, do not tune | 25 files, 600 lines |
 | F2 | The benchmark city on parcels beside the cells' one: `core/populated_city.rs` and its 31 files, the snapshot key, `tools/sim02_fingerprints.json`, the runner's choice of city, the golden files | The band rule of 22.3; decision 8 (`PARCEL-43`) | Both cities build at 10k and 30k; residents within 2 % of the tier; record (b)'s hashes written; counts of buildings, parcels, agents and cars of both in the doc | The fill cannot house the tier, or a commit through built parcels trips the book's check | 25 files, 900 lines |
 | F3 | Street scenes and agent tools on parcels: `core/street_scene.rs`, `game_cli/`, `tools/game.py`, `tools/test_game.py`, `agent_tools.md`; `query lots` answers for free parcels through `free_parcel_refusal` (round X1 of 19.27) | A station names the free parcel that holds it | The 37 scene tests pass with their changes listed; `tools/test_game.py` passes | A scene needs an authored site of a spawned asset | 30 files, 700 lines |
 | T | Records (a) and (b) timed in one session by the coordinator; the published baselines moved to (b) | F2 landed, a quiet machine | Level L rows of both cities; `PERF-07` on (b) met or its misses attributed | | no agent |
@@ -27149,7 +27169,7 @@ p12-F1b after the first attempt stopped at a third of the cells' town).
   the first rung of the fixed ladder 325, 400, 475, 550 m at which the town settles at the cells'
   town's size. A building takes more land on parcels (the plot rule, 20.33) and a stroke zones
   60 m deep where the 70 m brush zoned both sides, so at 250 m the town settled at half. Each rung
-  ran the towns' 189 tests and `rust/tests/growth_scenario.rs` (households/residents/jobs/factories
+  ran the towns' 189 tests and `rust/checks/tests/growth_scenario.rs` (households/residents/jobs/factories
   of the starter town on day 365, flat from day 9):
 
   | Rung | Town | Failures other than pins |
@@ -28174,7 +28194,7 @@ Tests: deleted `side_street_anchors_need_a_corner_asset` with `core/tests/road_o
 
 **As built: round ZA1b (2026-12-17).** `PARCEL-12`, an anchor's street (`ZONE-15`). With no corner side every street is the front, and each two-way choice of street keeps its front arm as it was. Gone: `Anchor::on_side_street`, `AnchorStreet::name`, `AssetManifest::lot_edge_street` and the street argument of `street_edge` (now `front_edge`, with `on_front_edge`); `Site::street_edge` and `Site::driveway_street`; `LotProof.side_street` and the side-street arguments of `kerb_blockers`, `replace_building`, `replace_docks` and `publish_docks`; `ParkingSystem::dock_streets` with the dock exit's switch to the other street; the freight gate's per-street roads; the walk plan's street tags (`EntryPoint.street`, `WalkStreet.street`, `Portal.street`; `WalkInputs.streets` is the one optional `street`, `StopWays.street` the way alone, `lot_streets` is `lot_street`); the sites' `corner_side` (`BuildingSiteClient`, the terrain client, `corner_side_dir`) and `RampInputs.side_dir`; the anchors' street check (`validate_anchor_street`); and the asset editor lot check's side street (its `side` axis, the junction stretch rejection and the `corner` preview payload).
 Decision D2: an anchor's `street` key still parses on any anchor and is read by nothing. A Driveway on a corner asset's side edge is now refused at load as off the frontage edge; no pack declares one. D7: the walk plan document's `"street"` keys (entry points, stops, portals) read `"front"`.
-Kept for files of other rounds: `AnchorStreet` and the `Anchor.street` field (a literal in `rust/benches/agent_benchmark.rs`), and test-only `parking::driveway_street` and `Building::street_road` (the `ZONE-19` count `junction_kerb_cuts`, `populated_city/parking_supply.rs`). A parking place's saved `side_street` flag stays (the save's format): set only by a save holding it, read only by the save and the place hash.
+Kept for files of other rounds: `AnchorStreet` and the `Anchor.street` field (a literal in `rust/checks/benches/agent_benchmark.rs`), and test-only `parking::driveway_street` and `Building::street_road` (the `ZONE-19` count `junction_kerb_cuts`, `populated_city/parking_supply.rs`). A parking place's saved `side_street` flag stays (the save's format): set only by a save holding it, read only by the save and the place hash.
 Tests: deleted `the_corner_grocerys_side_driveway_reaches_every_spot_and_the_preview_draws_its_corner` and `a_corner_assets_driveway_at_its_street_corner_is_rejected_once_and_not_warned_of` (`parking/validation/editor/tests.rs`); added `an_old_manifests_anchor_street_loads_and_is_read_by_nothing`.
 
 **As built: round Z2b3 (2026-12-17).** `PARCEL-12`, the last store readers outside the save and `zoning/`, about 340 lines out. The moved-road follow of the old rectangle parcels goes: `set_parcel_geometries` (`terrain_brush.rs`), `follow_parcel_geometries` (`lifecycle.rs`), `zoning/system/profile_follow.rs`, the snapshot's `ParcelGeometries` undo variant and the undo's arm for it; check: a built parcel's building follows a moved road by `rederive_parcel_attachments` (`book_adoption.rs`, `repair_commit_entrances`), reached from the stroke's `rebuild_in_place_edit_locally` through `place_doors_on_lifted_lanes`, and the follow read only the old store (always empty). The undo's two `overlaps_reservation` tests go (the guarded side was a plain refusal) with `overlaps_reservation` itself; `parcel_geometry_overlaps_explicit_site` goes with its test `zoning_reserves_full_explicit_lot_across_chunk_boundaries` (whole, as briefed). The benchmarks' cell and lot reads go: the `lots_digest`, `generated_digest` and `cell_entries` keys of the commit and populated-city records and the `parcels` key of the scale record (no reader in `tools/`), `batch_commit.rs`'s two network products (`[u64; 4]` to `[u64; 2]`), `parking_supply.rs`'s lot term and the old-store hashes of `book_adoption/tests.rs` `products`; no recorded constant moved. Not ported, nothing to port: the seeders of `allocator/tests/lifecycle.rs` and `demand/tests/alternatives.rs` and the three references of `benches/agent_benchmark.rs` read no old store any more (an earlier round ported them). Stopped: `insert_populated_site` (`core/tests/road_plan_scaling.rs`) still seeds a rectangle parcel through `ParcelStore::insert_new`, its only caller outside `zoning/`; no helper for a built parcel is in reach of that file. Dead after this round, in `zoning/` (a later round): `ids_on_edge`, `overlaps_polygon`, `replace_geometry` (two), `unindex_edge`, `project_point_to_edge`, `ProjectedRoadPoint`.

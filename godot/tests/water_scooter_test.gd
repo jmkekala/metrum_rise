@@ -53,7 +53,7 @@ class Open:
 	func follow(_at: Vector2, _velocity: Vector2, _near_ground := true) -> void:
 		pass
 
-	func hit(_at: Vector2, _radius: float, _y: float, _signs := true) -> Dictionary:
+	func hit(_at: Vector2, _radius: float, _y: float, _signs := true, _on_steps := false) -> Dictionary:
 		return {}
 
 

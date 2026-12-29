@@ -290,8 +290,9 @@ func read_round(at: Vector2, reach: float) -> bool:
 
 
 ## The first shape a circle at `at` (height `y`) overlaps: `{shape, normal, depth}`, or empty.
-## Without `signs` it sees past road signs and marker posts.
-func hit(at: Vector2, radius: float, y: float, signs := true) -> Dictionary:
+## Without `signs` it sees past road signs and marker posts. For someone `on_steps`, their feet at
+## `y`, a wall that ends below their knees is the side of a landing, and no wall to them.
+func hit(at: Vector2, radius: float, y: float, signs := true, on_steps := false) -> Dictionary:
 	var walls: PackedVector3Array = _walls.get(Vector2i((at / WALL_CELL_M).floor()), PackedVector3Array())
 	var beside := Vector2.ZERO
 	var least := radius
@@ -300,7 +301,7 @@ func hit(at: Vector2, radius: float, y: float, signs := true) -> Dictionary:
 		var b := walls[i + 1]
 		var on_wall := Geometry2D.get_closest_point_to_segment(at, Vector2(a.x, a.z), Vector2(b.x, b.z))
 		var far := at.distance_to(on_wall)
-		if far < least and far > 0.001 and absf(a.y - y) < LEVEL_M:
+		if far < least and far > 0.001 and absf(a.y - y) < LEVEL_M and not (on_steps and _is_low(at, on_wall, y)):
 			least = far
 			beside = on_wall
 	if least < radius:
@@ -347,6 +348,13 @@ func hit(at: Vector2, radius: float, y: float, signs := true) -> Dictionary:
 		if not contact.is_empty():
 			return contact
 	return {}
+
+
+# Whether nothing of a building stands at `on_wall`, seen from `at`, BUMPER_M over feet at `y`. As
+# `clear_share`.
+func _is_low(at: Vector2, on_wall: Vector2, y: float) -> bool:
+	var past := on_wall + (on_wall - at).normalized() * 0.05
+	return clear_share(Vector3(at.x, y + BUMPER_M, at.y), Vector3(past.x, y + BUMPER_M, past.y)) >= 1.0
 
 
 func _bin(place: Vector3, turned: Vector2) -> Shape:

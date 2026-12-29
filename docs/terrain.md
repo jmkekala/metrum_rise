@@ -3980,7 +3980,7 @@ Fresh Rust verification (`cargo ... --manifest-path rust/Cargo.toml`): `fmt --ch
 out; finished in 74.99s` (and an empty passing doc-test target). `doc --no-deps` exits 0 with **0**
 matches for `warning: missing documentation`. `clippy --release` exits **101**, with 494 warnings
 and the pre-existing `clippy::mut_from_ref` error at
-`rust/src/simulation/economy/agents/tick/slices.rs:37` (`get_mut(&self) -> &mut T`). That file is
+`rust/economy/src/simulation/economy/agents/tick/slices.rs:37` (`get_mut(&self) -> &mut T`). That file is
 identical to parent `9ccc236b`; this task does not change its unsafe storage contract.
 
 Fresh, unprofiled release timing on the Intel i5-3350P (four cores), rustc 1.93.1,
@@ -4008,7 +4008,7 @@ launch or GPU capture is part of this task; **on-screen appearance is unverified
 ### The generator became the saved population (2026-09-12)
 
 The scatter's stand layout, density and arrangement were four constants in
-`vegetation_api.rs`. They are now `VegetationConfig` in `rust/src/simulation/vegetation.rs`,
+`vegetation_api.rs`. They are now `VegetationConfig` in `rust/sim/src/simulation/vegetation.rs`,
 chosen per world and persisted in the save at format version 60. That is the whole vegetation
 population: a Finnish stand density over the default world is around `10^10` stems, so storing
 the trees is not an option, while storing the parameters that generate them costs sixteen bytes.
@@ -4378,7 +4378,7 @@ seed always stays at `VegetationConfig::default().seed`. The emitted dictionary 
 Three versions of a forest-floor ground mask shipped in one day and all three were wrong for
 the same reason, which is not a colour reason. The shader decided where forest floor was drawn
 by evaluating `woodland_field`, a hand-maintained GLSL copy of `woodland()` in
-`rust/src/nodes/simulation_node/vegetation_api.rs`. Nothing linked the two at runtime, so the
+`rust/game/src/nodes/simulation_node/vegetation_api.rs`. Nothing linked the two at runtime, so the
 ground was not being coloured by trees. It was being coloured by a sine wave that the scatter
 happens to consult as well.
 
@@ -10370,7 +10370,7 @@ library 1,978 passed, 0 failed, 179 ignored, `tests/growth_scenario.rs` 4 passed
 passed (`graded_tile_renderer_test.gd` with the fixed hole check, 0 failures;
 `road_junction_preview_test.gd` 13 fixtures, 52 tiles bitwise); skipped: the rendered vegetation
 tests (Forward+ display) and the shader global probe (headless). Lines: `graded/` and `roadbed/`
-unchanged (no change under `rust/src/`).
+unchanged (no change under `rust/sim/src/`).
 
 **The real-display probe on `b6546173`** (the coordinator, 19:49, `windowed-20261027T185026`,
 no screenshots taken): success, 39 strokes, 0 failures, every log check 0, 0 holes in 13 loads and
@@ -10445,7 +10445,7 @@ library 1,978 passed, 0 failed, 179 ignored, `tests/growth_scenario.rs` 4 passed
 suite passed (`graded_tile_renderer_test.gd` 0 failures, `road_junction_preview_test.gd` 13
 fixtures, 52 tiles bitwise); skipped: the rendered vegetation tests (Forward+ display) and the
 shader global probe (headless). Lines: `graded/` 6,087 and `roadbed/` 9,617 (round 5's count,
-unchanged since: rounds 6-7 changed nothing under `rust/src/simulation/`);
+unchanged since: rounds 6-7 changed nothing under `rust/sim/src/simulation/`);
 `terrain_graded_tiles.gd` 1,859 (1,372 on `road`: the preview layer, the staged installs, the
 cell sets built off the frame paths). The gate commit is rebased onto `road` `48de2212` (a roadmap
 row) with the WIP commits; the hashes in this record are the rebased ones, and the round's
@@ -14144,7 +14144,7 @@ line goes; per-instance calls and object churn do.
 
 ### Design
 
-- **Shared pieces**, in one module (`rust/src/nodes/sim/render/stream/`), each built in the
+- **Shared pieces**, in one module (`rust/game/src/nodes/sim/render/stream/`), each built in the
   round of its first consumer: `StreamView` (one camera sample a frame, after the camera moved:
   eye, pivot, yaw, pitch, distance, height above ground, frustum, travel); `RingSet` (membership
   of a chunk grid in distance tiers with hysteresis, kept incrementally: a cell crossing emits
@@ -14539,7 +14539,7 @@ C B B C level on every metric (mean +0.2%, p99 -0.6%), the `PERF-17` known excep
 
 ### Graded levels and the request queue in Rust (`RENDER-32-B`, 2026-11-11)
 
-G1, `TERRAIN-13`'s first part. What moved, in `rust/src/nodes/sim/render/stream/`:
+G1, `TERRAIN-13`'s first part. What moved, in `rust/game/src/nodes/sim/render/stream/`:
 
 - `levels.rs`: the level rule (`GL0` to 64 m, `GL1` to 128 m, `GL2` to 2 km, `GL3` beyond at
   steps 2, 4 and 8, 32 m of hysteresis around the held level) and T26's travel buckets, as the
@@ -14722,7 +14722,7 @@ exception on both sides.
 ### Vegetation patch product in Rust (`RENDER-32-C`, 2026-11-11)
 
 V1a. Every instance buffer a vegetation patch draws is built in Rust:
-`rust/src/nodes/sim/render/vegetation_product.rs`, through one static, lock-free bridge call,
+`rust/game/src/nodes/sim/render/vegetation_product.rs`, through one static, lock-free bridge call,
 `SimulationNode.build_vegetation_product(placements, stand_cover, hedge_runs, origin, near_band,
 caster, settings, catalogue)`. Its inputs are what the three existing queries return for the
 patch (still fetched synchronously on the main thread; `RENDER-32-D` moves them to the background
@@ -14912,7 +14912,7 @@ identical: met.
 
 ### Street lights' camera passes in Rust (`RENDER-32-H`, 2026-11-11)
 
-L1 (`RENDER-33`). `StreetLightBook` (`rust/src/nodes/sim/render/street_lights.rs`, a `RefCounted`
+L1 (`RENDER-33`). `StreetLightBook` (`rust/game/src/nodes/sim/render/street_lights.rs`, a `RefCounted`
 the street light renderer owns, beside `GradedTileLevels`) keeps the lamps of every road chunk
 as `street_lights.gd` hands them over (the five floats a light Rust placed with the chunk) and
 builds what the night passes built in GDScript: the lamp grid (128 x 128 cells of 16 m, 16 slots
@@ -15355,7 +15355,7 @@ poses) and Kuopio's `kuopio_08` swing with its fast click and undo (303,732 line
 in for it. Every trace replays bit for bit through the recorder's own renderer (the harness's
 proof); Kuopio's swing fails only the probe's fast-commit check, as `dev` does (`TERRAIN-23`).
 
-**The allocator in Rust.** `rust/src/nodes/sim/render/stream/layers/graded/pages.rs` holds what
+**The allocator in Rust.** `rust/game/src/nodes/sim/render/stream/layers/graded/pages.rs` holds what
 `terrain_graded_pages.gd` allocated: per level the slot side, the most slots a page holds and the
 most atlas layers a tile takes; pages created within the 1,024 MB budget (pooled pages dropped
 first, from the size class first released into); freed pages pooled per level and size (four a
@@ -20569,7 +20569,7 @@ probe; not a running `expand_to`); `uv_scale` is zero.
 Round CB2 (`ROAD-112` lane Y), on `dev` `5b790031`, for review. A load's road chunks no longer
 build in GDScript one whole chunk a unit:
 
-- **Encoder** (`rust/src/nodes/sim/render/stream/layers/roads/surfaces.rs`): a chunk's layers in
+- **Encoder** (`rust/game/src/nodes/sim/render/stream/layers/roads/surfaces.rs`): a chunk's layers in
   the `RenderingServer`'s own surface layout (above), bitwise equal to
   `ArrayMesh.add_surface_from_arrays`: positions, the octahedral normal and the engine's generated
   tangent (`Vector3(n.z, -n.x, n.y).cross(n.normalized()).normalized()`, sign folded into `y`),
@@ -30336,7 +30336,7 @@ cover placement reads it (the understory work), the terrain debug view `biome` s
 gameplay may later (building cost on mire or bedrock). It describes the authored land, not what
 stands on it: a road or building grades the ground and the class under it stays.
 
-Classes (`rust/src/simulation/biome.rs`; the ids are save data, appended, never renumbered): 0
+Classes (`rust/sim/src/simulation/biome.rs`; the ids are save data, appended, never renumbered): 0
 mesic forest (MT, OMT), 1 herb-rich forest (lehto), 2 dry heath forest (VT, CT), 3 rocky forest
 (bedrock, thin soil), 4 spruce mire (korpi), 5 pine mire (räme), 6 open mire (neva, letto), 7
 lakeshore, 8 meadow (field, pasture, park), 9 esker, 10 clearcut (young regrowth), 11 water, 12
@@ -30542,7 +30542,7 @@ class's mix and density. One undo entry holds a stroke (`BiomeEditUndo`: each wr
 resolved class and authored byte before the stroke); an undo writes them back byte for byte,
 moves the revision once and restales the same trees. The world editor has no undo for any tool.
 
-Tests: `rust/src/nodes/sim/core/tests/biome_paint.rs` (a stroke writes exactly its discs' samples,
+Tests: `rust/game/src/nodes/sim/core/tests/biome_paint.rs` (a stroke writes exactly its discs' samples,
 one revision, one undo entry, undo byte for byte; water stays; the save and the world definition
 keep the painting, which does not make a world surveyed), `godot/tests/biome_map_api_test.gd`
 (the texels inside the disc and none outside, the generations, the refusals, the view follows a
@@ -30609,7 +30609,7 @@ Left out so far: shaping the ground into a beach's gentle slope, larger stones, 
 #### Trees by biome (`VEG-03`)
 
 The generator reads the map at every candidate (`generated_candidate`, the rates and mixes in
-`rust/src/simulation/vegetation/site.rs`). Whether a candidate stands in a forest is the map's
+`rust/sim/src/simulation/vegetation/site.rs`). Whether a candidate stands in a forest is the map's
 **land cover**, saved with it (`biome_state`, save format 135): `stand_field` on a world without
 surveyed biomes, where the stand field decides as before; `surveyed` on a world with them, where
 every class but meadow, open mire and water is forest and the stand field is not read, so the

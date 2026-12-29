@@ -52,7 +52,7 @@ costs.
 1. **Second-mix year (`DEM-02-A`).** A second `GrowthScenario` constructor builds a
    producer-led town modelled on a pre-zoned player city: residential, commercial and industrial
    paint plus a placed farm, coal mine and coal power plant, with no households at the start. A
-   test in `rust/tests/growth_scenario.rs` runs it for 365 days and asserts, as the starter-town
+   test in `rust/checks/tests/growth_scenario.rs` runs it for 365 days and asserts, as the starter-town
    test does:
    - two concurrent runs record identical days and accounting;
    - city, business and household cash residuals stay below 0.1;
@@ -67,7 +67,7 @@ costs.
    The mine is sized within what the `producer_balance_matrix` found to stay supplied for a year.
    Mine depletion and contraction are outside `DEM-02`.
 2. **10k time budget (`DEM-02-B`).** The [`ECON-13` recipe](economy.md#econ-13-economy-tick-baseline)
-   (`cargo bench --bench economy_tick_benchmark -- /10k`, `RAYON_NUM_THREADS=8`, pinned CPUs,
+   (`cargo bench -p metrum_rise_checks --bench economy_tick_benchmark -- /10k`, `RAYON_NUM_THREADS=8`, pinned CPUs,
    unprofiled release) measures at most **40 ms** per mean hour and **10 ms** per mean day. The
    2026-10-10 baseline is 34.45 ms and 8.73 ms; the budget leaves about 15% for noise.
 3. **No housing overbuild (`DEM-02-C`).** One home per net open job overbuilt housing, because
@@ -166,7 +166,7 @@ Fresh results; release build.
   proposals off a waiting store's crew held industry at 110 jobs and still left the grocery
   2 workers short.
 
-**The two towns with `ECON-44`'s crews (2026-12-23, test build, `rust/tests/growth_scenario.rs`).** The
+**The two towns with `ECON-44`'s crews (2026-12-23, test build, `rust/checks/tests/growth_scenario.rs`).** The
 figures above are of their dates; with four food factories of 24 and eight machinery factories of 16
 the same land now holds about three times the people:
 

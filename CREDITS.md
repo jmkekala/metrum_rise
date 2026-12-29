@@ -60,7 +60,7 @@ under `GPL-3.0-or-later`. Each asset folder has a `credits.txt` with the exact t
   was not confirmed from the files themselves. Its peat ground: Topographic Database swamps and
   paludified ground (`suo`, `soistuma`), 11/2026, and `maps/raw/Kuopio/peat_joined.geojson`, areas
   derived from them that join neighbouring swamps. Licence: CC BY 4.0.
-- Parcel test blocks (`rust/tests/data/parcels/`, used by tests only, not in release packages):
+- Parcel test blocks (`rust/sim/tests/data/parcels/`, used by tests only, not in release packages):
   299 block outlines of Kuopio, Tampere, Espoo and Helsinki with their street edges, and results
   derived from them. Contains data from the National Land Survey of Finland Cadastral Index Map,
   12/2026, and Topographic Database, 11/2026. Licence: CC BY 4.0.

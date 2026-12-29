@@ -11,7 +11,7 @@ the extension's threads stop before Godot unloads it, and the `run.sh` launch fl
 The debug system has one set of channels, shared by Rust and GDScript:
 
 - Rust owns the channel state, the visual modes and the log
-  ([`rust/src/debug.rs`](../rust/src/debug.rs) and its `channel`, `visual` and `log`
+  ([`rust/sim/src/debug.rs`](../rust/sim/src/debug.rs) and its `channel`, `visual` and `log`
   submodules).
 - GDScript reads and switches channels and visual modes, and logs lines, through the stateless
   `MetrumDebug` class. It never parses `METRUM_DEBUG*` variables itself.
@@ -59,7 +59,7 @@ hours prints only what a channel asks for.
 
 ### Startup state
 
-[`init`](../rust/src/debug.rs) applies these rules once, from the GDExtension core init:
+[`init`](../rust/sim/src/debug.rs) applies these rules once, from the GDExtension core init:
 
 | Variable | Channels turned on |
 |----------|--------------------|
@@ -101,7 +101,7 @@ Rust road-commit code still reads its own road-geometry dump size and full-valid
 
 ## Visual Modes
 
-Visual modes change what a renderer draws. [`debug::visual`](../rust/src/debug/visual.rs) holds
+Visual modes change what a renderer draws. [`debug::visual`](../rust/sim/src/debug/visual.rs) holds
 each mode's selected value as an index into its fixed value list; `off` is always index 0. A
 launch variable sets only the starting value, and the console switches every mode at runtime.
 
@@ -246,7 +246,7 @@ field and no per-tick work.
 
 ## Shared Log
 
-[`debug::log`](../rust/src/debug/log.rs) keeps up to 4096 lines in a ring buffer and drops the
+[`debug::log`](../rust/sim/src/debug/log.rs) keeps up to 4096 lines in a ring buffer and drops the
 oldest line first. Each line stores:
 
 - a sequence number, starting at 1 and never reused;
@@ -473,9 +473,9 @@ Cost:
 
 Code: [`agent_inspector.gd`](../godot/scripts/renderers/agent_inspector.gd) (controller),
 [`agent_inspector_panel.gd`](../godot/scripts/ui/agent_inspector_panel.gd) (view),
-[`agent_inspection.rs`](../rust/src/nodes/sim/render/agent_inspection.rs) (picking, details,
-lines), [`route_preview.rs`](../rust/src/simulation/economy/agents/tick/route_preview.rs) (the
-route walk) and [`inspection.rs`](../rust/src/simulation/economy/agents/inspection.rs) (the
+[`agent_inspection.rs`](../rust/game/src/nodes/sim/render/agent_inspection.rs) (picking, details,
+lines), [`route_preview.rs`](../rust/economy/src/simulation/economy/agents/tick/route_preview.rs) (the
+route walk) and [`inspection.rs`](../rust/economy/src/simulation/economy/agents/inspection.rs) (the
 selection).
 
 | Method | Contract |
@@ -576,14 +576,14 @@ Cost:
 - The `traffic` channel lines (`[NETWORK_REPLAN_FAILED]`, `[NETWORK_REPLAN_WATCHDOG]`,
   `[JUNCTION_MISSING_*]`, `[REPLAN_DIAG]`) are unchanged.
 
-Code: [`trip_failures.rs`](../rust/src/simulation/economy/agents/tick/trip_failures.rs)
-(records), [`trip_failures/report.rs`](../rust/src/simulation/economy/agents/tick/trip_failures/report.rs)
-(flood control) and [`trip_failures/text.rs`](../rust/src/simulation/economy/agents/tick/trip_failures/text.rs)
+Code: [`trip_failures.rs`](../rust/economy/src/simulation/economy/agents/tick/trip_failures.rs)
+(records), [`trip_failures/report.rs`](../rust/economy/src/simulation/economy/agents/tick/trip_failures/report.rs)
+(flood control) and [`trip_failures/text.rs`](../rust/economy/src/simulation/economy/agents/tick/trip_failures/text.rs)
 (the words).
 
 ## Godot Bridge
 
-`MetrumDebug` ([`debug_bridge.rs`](../rust/src/nodes/debug_bridge.rs)) is a stateless
+`MetrumDebug` ([`debug_bridge.rs`](../rust/game/src/nodes/debug_bridge.rs)) is a stateless
 `RefCounted` class with static methods only. The game, the world editor and the asset editor all
 share it. It does not depend on `SimulationNode`.
 
@@ -704,7 +704,7 @@ the player's profile: at its Scene initialisation stage (before Godot creates a 
 `--benchmark`, `--generate-benchmark`), the project keeps its own name and Godot's data directory
 is the platform's default one (`OS.get_data_dir()` against `$HOME/.local/share`, `$HOME/Library/Application
 Support` or `%APPDATA%`; no home directory counts as the player's), it logs the reason and exits
-with status 3 before anything writes to user:// (`rust/src/debug/profile_guard.rs`). The exit is
+with status 3 before anything writes to user:// (`rust/sim/src/debug/profile_guard.rs`). The exit is
 the C runtime's `_exit` (`TOOLS-22`, an `unsafe` call the owner approved): `std::process::exit`
 calls the C runtime's `exit`, whose atexit handlers and C++ static destructors tore Godot down
 while its threads still ran and under load crashed (`pure virtual method called`, exit 134
@@ -872,7 +872,7 @@ Rayon's global pool cannot be stopped or joined: after one full `run.sh --test` 
 above, `growth_meter_test` still crashed on a global-pool worker caught in Rayon's idle spin
 (`yield_now`, round 13 of 32) when the library unmapped. The extension therefore never uses it.
 All of its Rayon work runs in two pools
-([`thread_pools.rs`](../rust/src/thread_pools.rs)), each sized like the global pool
+([`thread_pools.rs`](../rust/sim/src/thread_pools.rs)), each sized like the global pool
 (`RAYON_NUM_THREADS`, else one thread per logical CPU) and built on first use, in the game and in
 test binaries alike:
 
@@ -921,7 +921,7 @@ suite of `./run.sh --test`, under 0.1 s) reads all of the crate's non-test sourc
   `thread_pools::install`, `install_background` or `spawn`, or of the wrappers that run their work
   in a pool (`PureJob::spawn`, `PureJob::unstarted`, `async_jobs.spawn`).
 - Other entries are bare and counted per function (`file::Type::function`, under `rust/src`).
-  [`bare_entries.txt`](../rust/src/thread_pools/bare_entries.txt) lists the functions that had
+  [`bare_entries.txt`](../rust/sim/src/thread_pools/bare_entries.txt) lists the functions that had
   them when the gate landed (127 functions, 210 entries; 103 and 175 after round P3, 21 and 46
   after round P4, every remaining line one of the in-pool-only kind below); each
   relies on every caller already being in a pool. Three sites that branch on whether they run in a pool by design are counted

@@ -238,7 +238,7 @@ Distinction:
 
 Done 2026-11-26 (rounds T17-1 and T17-2). At every start `UserDataBootstrap.run`
 (`godot/scripts/core/user_data_bootstrap.gd`) brings the game's bundled packs and worlds from
-`res://bootstrap/` into the profile; the rules live in Rust (`rust/src/assets/bundled.rs`).
+`res://bootstrap/` into the profile; the rules live in Rust (`rust/sim/src/assets/bundled.rs`).
 
 The player's rule: a bundled pack or world the player has not changed follows the game's
 updates. Once the player changes it (editing a pack in the asset editor, saving over a world),
@@ -448,7 +448,7 @@ Contents — the referenced file set, nothing else:
 - every file those manifests reference: LOD models and the files each `.gltf` loads, colour-scheme textures, the thumbnail and `attribution/`
 - `checksums.sha256`, generated into the archive only; the source pack folder is never modified
 - Derived caches such as `pack.index.bin`, editor drafts, `.blend` sources, Godot `.import` files and any other unreferenced file are excluded. The export dialog lists excluded files.
-- One Rust function, `asset_files` in `rust/src/assets/archive.rs`, derives an asset's referenced file set from its manifest. Publication refuses a staged asset whose files differ from it, export packages exactly it, and import will check against it, so they cannot disagree.
+- One Rust function, `asset_files` in `rust/sim/src/assets/archive.rs`, derives an asset's referenced file set from its manifest. Publication refuses a staged asset whose files differ from it, export packages exactly it, and import will check against it, so they cannot disagree.
 
 Structure, enforced by export and checked by import:
 
@@ -476,7 +476,7 @@ Pack settings:
 
 ### Share archive import — `TOOLS-10`
 
-Entry point: `Import pack…` in Options → Mods (`godot/scripts/ui/pack_import.gd`; Rust side in `rust/src/assets/archive/import.rs`).
+Entry point: `Import pack…` in Options → Mods (`godot/scripts/ui/pack_import.gd`; Rust side in `rust/sim/src/assets/archive/import.rs`).
 
 Flow:
 
@@ -503,7 +503,7 @@ Installing: entries are extracted into a hidden `user://mods/.import-<token>/` s
 
 ### Installed pack actions — `TOOLS-11`
 
-Each row in Options → Mods carries three buttons (`godot/scripts/ui/pack_actions.gd`; Rust side in `rust/src/assets/archive/verify.rs` and `files::removal_target`):
+Each row in Options → Mods carries three buttons (`godot/scripts/ui/pack_actions.gd`; Rust side in `rust/sim/src/assets/archive/verify.rs` and `files::removal_target`):
 
 - `Verify` — shown only for packs that have a `checksums.sha256`, i.e. imported ones. On the `WorkerThreadPool`, every listed file is hashed (in parallel) and compared; the report lists files changed since import, missing files, and files the pack would now export that the checksums do not list (e.g. an added asset), plus the reason if the pack no longer validates. Unreferenced files such as drafts are not reported. Re-importing the archive restores the original files. Read-only; cost is O(listed files + bytes).
 - `Show folder` — opens `user://mods/<pack_id>/` in the system file manager.
@@ -962,8 +962,14 @@ the door, straight lines between the points, the ground from the last one on (it
 16 points, at growing distances, 0 to 1 m high; only an entrance may carry them. A door without
 steps, and every pack made before, has none. Only the drawing of people reads it (walkers off the
 lanes near the door they leave, enter or wait at, those who carry something, the people of a waiting
-line, the inspector's marker): the simulation's ground stays flat, and nothing of it is saved. The
-anchor's own `position` stays on the ground.
+line, the inspector's marker) and drive mode: the simulation's ground stays flat, and nothing of it is
+saved. The anchor's own `position` stays on the ground.
+
+In drive mode the player on foot, a taxi's rider and the taker of a parcel are bound to no building:
+`get_walked_surface` gives them the ground with the steps of the nearest door within 6 m, whether it
+has any or not. The doors within 48 m are kept and read again, through the 64 m site cells, after 32 m
+or a changed building; the call never waits for the simulation. Cars and scooters stay on the ground,
+and so does somebody of the city whom the player pushed aside.
 
 Nobody types the value. **Every export measures it** (`authoring/door_steps.rs`, `measured_tomls`)
 from the parts and the door as they stand and replaces what the file held, so a moved door or part
@@ -993,7 +999,7 @@ A game made before `RENDER-149` refuses an asset with the key, as it does any ke
 
 Added 2026-12-01 so agents author assets with the editor's own rules instead of editing
 `asset.toml` blind and checking each change through an isolated Godot editor run. `metrum-asset`
-is a `[[bin]]` of the crate (`rust/src/bin/metrum_asset.rs`, the code in `rust/src/assets/cli*`);
+is a `[[bin]]` of the crate (`rust/game/src/bin/metrum_asset.rs`, the code in `rust/sim/src/assets/cli*`);
 it needs no Godot and works on pack files directly. Its command reference (usage, commands,
 output and exit status) is in [agent tools](agent_tools.md#metrum-asset).
 
@@ -2792,7 +2798,7 @@ V1 inspector and viewport contract:
   takes only that section from disk and writes the rest from memory, so neither save drops the other's state.
 - The asset browser (`TOOLS-34`) presents a searchable, deterministic hierarchy rather than one
   flat list. Rust builds its rows (`SimulationNode.get_asset_browser_rows(query)`, grouping in
-  `rust/src/assets/browser.rs`); GDScript only draws them and parses no manifest. The hierarchy
+  `rust/sim/src/assets/browser.rs`); GDScript only draws them and parses no manifest. The hierarchy
   is pack (by id), then a group read from manifest fields, never from the asset ID text, then one
   row per building. Groups appear in this fixed order:
   1. zoned buildings by `zone_type` (residential, commercial, industrial, office, mixed), then
@@ -4106,13 +4112,13 @@ Branch `model-draft`, 2026-11-20. Where each piece lives:
 
 | Piece | Code |
 | --- | --- |
-| Sidecar and role readers, ledger | `rust/src/assets/authoring/model_draft/sidecar.rs` |
-| R1-R9, free space | `rust/src/assets/authoring/model_draft/rules.rs` |
-| Draft document, no-overwrite check | `rust/src/assets/authoring/model_draft.rs` (`read_inputs`, `derive`, `existing`) |
-| Stale-geometry report | `rust/src/assets/authoring/model_draft/report.rs` |
-| Acceptance check | `rust/src/assets/authoring/model_draft/acceptance.rs` |
-| The one Rust call: copy, publish, ledger, check, real write | `rust/src/nodes/asset_files/model_draft.rs`, `AssetAuthoringFiles.draft_from_model` |
-| Publication, shared with the editor | `publish_state` in `rust/src/nodes/asset_files.rs`, which `publish_document` now calls |
+| Sidecar and role readers, ledger | `rust/sim/src/assets/authoring/model_draft/sidecar.rs` |
+| R1-R9, free space | `rust/sim/src/assets/authoring/model_draft/rules.rs` |
+| Draft document, no-overwrite check | `rust/sim/src/assets/authoring/model_draft.rs` (`read_inputs`, `derive`, `existing`) |
+| Stale-geometry report | `rust/sim/src/assets/authoring/model_draft/report.rs` |
+| Acceptance check | `rust/sim/src/assets/authoring/model_draft/acceptance.rs` |
+| The one Rust call: copy, publish, ledger, check, real write | `rust/game/src/nodes/asset_files/model_draft.rs`, `AssetAuthoringFiles.draft_from_model` |
+| Publication, shared with the editor | `publish_state` in `rust/game/src/nodes/asset_files.rs`, which `publish_document` now calls |
 | Thumbnail (R8) and bounds import | `write_thumbnail` in `asset_files.rs`; `import_asset_bounds` in `nodes/sim/bridge/assets.rs` |
 | Command and script | `tools/model_draft.py`, `godot/scripts/editors/asset_editor/model_draft.gd` |
 | Tests | the modules' unit tests (worked-example fixture, flow without Godot); `tools/test_model_draft.py` (launcher; `GodotDraftTests` end to end in the gate's Godot chain) |
@@ -4322,7 +4328,7 @@ Document undo averages 0.870 / 0.860 µs with 100 entries and 0.900 / 0.890 µs 
 workspace metadata edits take 298.280 / 293.530 µs without model imports. Workload iteration
 counts are logged in `bench-{document,selection,workspace}-{1,2}.log` in the audit directory.
 These are current-build editor CPU measurements, not a matched before/after or city/GPU comparison.
-`RAYON_NUM_THREADS=4 cargo bench --bench asset_lod_benchmark` measures 37.610 ns for projection
+`RAYON_NUM_THREADS=4 cargo bench -p metrum_rise_checks --bench asset_lod_benchmark` measures 37.610 ns for projection
 plus selection and 4.066 ns for selection alone (`lod-benchmark.log`); prior Criterion percentage
 comparisons are not treated as matched baselines. Editor/fixture source SHA-256:
 `4e76b81dbee6d11cfa130c9b542ea4d724ee42c61f8a7e5a75e5f4c89bcd8cf7`
@@ -5178,7 +5184,7 @@ interior = "office"
 
 - The word decides the look only. When the lights are on stays with the building's use (`RENDER-09`).
 - An unknown word or key, or `[windows]` on anything but a building, is refused with the reason.
-- `rust/src/assets/asset/windows.rs` owns the table. It is checked with the manifest and kept beside
+- `rust/sim/src/assets/asset/windows.rs` owns the table. It is checked with the manifest and kept beside
   it, not in it: the render catalogue and the editor's document read it from the asset's folder.
   Each word is a uniform of the building's materials; two assets that share a model and differ in
   the word get a mesh each, as with `window_brightness`.
@@ -5234,7 +5240,7 @@ The panels are looks only: they make no power and cost nothing.
 
 ### Shared LOD policy and automatic inspection — TOOLS-05
 
-`rust/src/assets/lod_policy.rs` owns the allocation-free projection and selection functions;
+`rust/sim/src/assets/lod_policy.rs` owns the allocation-free projection and selection functions;
 `AssetLodPolicy` is a stateless Godot bridge. `asset_editor/preview_lod.gd` coordinates editor
 nodes, not game state. Gameplay's spatial building renderer calls the same Rust policy.
 
@@ -5276,7 +5282,7 @@ Verification commands:
 ```bash
 cd rust
 cargo test --lib assets:: -- --test-threads=1
-cargo bench --bench asset_lod_benchmark
+cargo bench -p metrum_rise_checks --bench asset_lod_benchmark
 cd ..
 # After deploying the rebuilt GDExtension:
 godot --headless --path godot --script res://tests/asset_editor_preview_test.gd -- --asset-editor --benchmark-asset-preview

@@ -77,7 +77,7 @@ results.
 the three timber units and the two peat units. A timber or peat truck draws a truck and trailer's agent with its towed units behind it
 ([below](#as-built-the-drawn-train-render-101)). It holds the two forest machines too, drawn standing in a
 forest area's newest cut ([forest machines](#forest-machines-econ-82)); nothing draws or simulates the others. One table, `CLASS_RULES` in
-`rust/src/assets/asset/vehicle.rs`, drives the sidecar reader and the pack check; the first four
+`rust/sim/src/assets/asset/vehicle.rs`, drives the sidecar reader and the pack check; the first four
 classes keep their rules.
 
 | Class | `coupling` | `cargo` | `doors`, just these | Lamp groups required | `seats` |
@@ -535,15 +535,15 @@ placeholder cars (`CAR_LENGTH`) in a lane.
 
 | What | Value | Where |
 | --- | --- | --- |
-| Length a vehicle takes in a lane, by body class | car 4.5 m (`CAR_BODY_LENGTH_M`), van 6.0 m (`VAN_BODY_LENGTH_M`), truck 8.0 m (`TRUCK_BODY_LENGTH_M`); bus 12.0 m has no simulated vehicle yet | `rust/src/config.rs`, read through `lane_half_length` |
-| Length a walker takes in a foot lane | 0.5 m (`WALKER_BODY_LENGTH_M`) | `rust/src/config.rs` |
-| Standstill gap | 0.1 m (`IDM_S_MIN`) | `rust/src/config.rs` |
-| Time headway | 0.5 s (`IDM_T_HEAD`) | `rust/src/config.rs` |
-| Car body for lot proofs | 1.8 × 4.5 m (the length is `CAR_BODY_LENGTH_M`), turn square 4.85 m, clear height 2.0 m, smallest bay 1.8 × 4.5 m | `CLASS_TABLE` in `rust/src/simulation/parking/validation.rs` |
+| Length a vehicle takes in a lane, by body class | car 4.5 m (`CAR_BODY_LENGTH_M`), van 6.0 m (`VAN_BODY_LENGTH_M`), truck 8.0 m (`TRUCK_BODY_LENGTH_M`); bus 12.0 m has no simulated vehicle yet | `rust/sim/src/config.rs`, read through `lane_half_length` |
+| Length a walker takes in a foot lane | 0.5 m (`WALKER_BODY_LENGTH_M`) | `rust/sim/src/config.rs` |
+| Standstill gap | 0.1 m (`IDM_S_MIN`) | `rust/sim/src/config.rs` |
+| Time headway | 0.5 s (`IDM_T_HEAD`) | `rust/sim/src/config.rs` |
+| Car body for lot proofs | 1.8 × 4.5 m (the length is `CAR_BODY_LENGTH_M`), turn square 4.85 m, clear height 2.0 m, smallest bay 1.8 × 4.5 m | `CLASS_TABLE` in `rust/sim/src/simulation/parking/validation.rs` |
 | Truck body for lot proofs | 2.6 × 8.0 m (the length is `TRUCK_BODY_LENGTH_M`), turn square 8.45 m, bay 3.0 × 8.0 m, gate 4.0 m, clear height 4.0 m | the same table |
-| Kerbside bay | 6.0 m long in a 2.5 m parking lane | `KERB_BAY_LENGTH_M` in `rust/src/simulation/parking/kerb.rs`, `PARKING_LANE_WIDTH_M` in `rust/src/simulation/network/graph/cross_section.rs` |
+| Kerbside bay | 6.0 m long in a 2.5 m parking lane | `KERB_BAY_LENGTH_M` in `rust/economy/src/simulation/parking/kerb.rs`, `PARKING_LANE_WIDTH_M` in `rust/sim/src/simulation/network/graph/cross_section.rs` |
 | Bays of the bundled lots | 2.5 × 5.0 m | `godot/bootstrap/mods/parking/assets/` |
-| Driving lane | 3.5 m (`LANE_WIDTH`) | `rust/src/config.rs` |
+| Driving lane | 3.5 m (`LANE_WIDTH`) | `rust/sim/src/config.rs` |
 | Walker | 1.80 m tall | `godot/assets/models/people/crowd/` |
 
 Which tests read the lengths, and how two bodies of different classes are spaced, is specified
@@ -782,8 +782,8 @@ junction, queue heads hold half a body length before the lane end, compared agai
 
 - Moving cars: one `MultiMeshInstance3D` per bucket in `godot/scripts/renderers/agents.gd`, made
   when the bucket is first drawn and remade when packs load. The simulation thread poses the
-  cars in view into a snapshot (`rust/src/nodes/sim/core/snapshot/agents.rs`); a background job
-  smooths the poses and grounds off-lane cars (`rust/src/nodes/sim/render/car_visual.rs`,
+  cars in view into a snapshot (`rust/game/src/nodes/sim/core/snapshot/agents.rs`); a background job
+  smooths the poses and grounds off-lane cars (`rust/game/src/nodes/sim/render/car_visual.rs`,
   `agent_frame.rs`); only buckets that changed are uploaded, and a car at rest is not uploaded
   again. See [Render Movement](traffic.md#render-movement).
 - A car or truck pulling into or out of a lot place or a dock is posed on arcs round its route's
@@ -791,9 +791,9 @@ junction, queue heads hold half a body length before the lane end, compared agai
   ([Drawn turns](traffic.md#drawn-turns-park-29-as-built), `PARK-29`); it still turns on the spot
   where it joins or leaves its lane (`PARK-31`).
 - Cars draw out to 2,500 m, fading over 2,000 to 2,500 m (`CAR_FADE_START_M`,
-  `CAR_DRAW_DISTANCE_M` in `rust/src/config.rs`); the tiers switch within that.
+  `CAR_DRAW_DISTANCE_M` in `rust/sim/src/config.rs`); the tiers switch within that.
 - The exact ground solve runs within 250 m of the camera and a cheaper one beyond
-  (`rust/src/nodes/sim/render/vehicle_ground.rs`), now on each model's support from its wheels.
+  (`rust/game/src/nodes/sim/render/vehicle_ground.rs`), now on each model's support from its wheels.
 - Parked cars are drawn by `godot/scripts/renderers/parked_cars.gd` through the streaming core
   with the same meshes and shader and no lamps; see
   [Parked-car rendering](traffic.md#parked-car-rendering-park-01-park-02).
@@ -893,7 +893,7 @@ Frame cost was not measurable apart from the street-light change it shipped with
 
 ### The `[vehicle]` pack class
 
-A vehicle is a pack asset (`rust/src/assets/asset/vehicle.rs`). Its `asset.toml` holds the
+A vehicle is a pack asset (`rust/sim/src/assets/asset/vehicle.rs`). Its `asset.toml` holds the
 model contract's facts, copied from the facts sidecar by the vehicle draft, plus the values only
 the pack decides:
 
@@ -988,7 +988,7 @@ it has a `tow`, and the two heights agree within 0.02 m. A leader that fails is 
 warning; its followers stay.
 
 **Doors in the game.** The asset's doors are for drawing and tooling. The simulation keeps its
-own door points per body class (`rust/src/simulation/parking/doors.rs`): a simulated car has no
+own door points per body class (`rust/sim/src/simulation/parking/doors.rs`): a simulated car has no
 asset, and the look the catalogue picks for it changes with the loaded packs, so it never decides
 where a person stands. The car class's points are the bundled estate's (a test holds them equal).
 The drive side is the game setting `config::LEFT_HAND_DRIVE` (default left-hand drive: the
@@ -1005,8 +1005,8 @@ switches at 30 / 100 / 398 m, the truck at 53 / 176 / 702 m.
 ### Vehicle drafts
 
 `tools/model_draft.py` takes a version 2, 3 or 5 `kind: "vehicle"` sidecar
-(`rust/src/assets/authoring/model_draft/vehicle.rs`, the draft's flow in
-`rust/src/nodes/asset_files/model_draft.rs`); see
+(`rust/sim/src/assets/authoring/model_draft/vehicle.rs`, the draft's flow in
+`rust/game/src/nodes/asset_files/model_draft.rs`); see
 [the draft command](asset_editor.md#draft-command):
 
 - the reader is as strict as version 1's: unknown keys, another schema, version or kind, a
@@ -1113,7 +1113,7 @@ only fill values.
 
 ### Catalogue
 
-`rust/src/nodes/sim/render/vehicle_catalogue.rs`, rebuilt whenever packs load
+`rust/game/src/nodes/sim/render/vehicle_catalogue.rs`, rebuilt whenever packs load
 (`SimCore::rebuild_vehicle_catalogue`, O(vehicle assets)): the models sorted by qualified asset
 id, and the **looks**, one per model and albedo variant. A car's bucket key is `look * 4 + tier`
 (a `u8` holds 64 looks). Per model: tier files and switch distances (the `[[lods]]` starts),
@@ -1295,7 +1295,7 @@ buried, the lowest 0.3 mm under the 2 cm the solve lifts its support points (19.
 from the simulation's state, drawn only: nothing is saved, nothing is written back, and no speed,
 route or position reads them. The lamp bits and the steer target are a pure function of the state
 the snapshot reads, so two runs draw the same bits and angles for the same tick
-(`rust/src/nodes/sim/render/vehicle_signals.rs`); the drawn steer and the wheel roll are the frame
+(`rust/game/src/nodes/sim/render/vehicle_signals.rs`); the drawn steer and the wheel roll are the frame
 job's, like the smoothed pose (`car_visual.rs`).
 
 | Value | Rule | Computed in | Bound per posed car |
@@ -1396,7 +1396,7 @@ forward without it).
 **As built (2026-12-23).** A truck and trailer
 ([`TRAFFIC-50`](#truck-and-trailer-in-its-lane-traffic-50)) is one agent at its truck's centre. Its
 dolly and trailer are presentation only: the agents' frame job keeps two points a drawn train
-(`rust/src/nodes/sim/render/train_follow.rs`), never saved and never read by the simulation. The
+(`rust/game/src/nodes/sim/render/train_follow.rs`), never saved and never read by the simulation. The
 bundled pack's timber truck, dolly and trailer draw it, and for a bulk load (type 7) the peat truck and
 trailer on the same dolly, 24.805 m coupled.
 
@@ -1986,8 +1986,10 @@ woman and a police officer after the cars, so the player can change to either at
 - **Ground** (`drive_ground.gd`, shared with the car). They step up what the ground does within a
   step, slide along walls and rock, fall off an edge, wade to 0.75 m and swim where it is deeper
   (1.2 m/s, 2 m/s when jogging; `WalkerFigure.swim`): a breast stroke on the way, upright when they stop.
+  Before a door they stand on its steps (`get_walked_surface`,
+  [steps before a door](asset_editor.md#steps-before-a-door-render-149)).
 - **Solid things** are the car's (`drive_obstacles.gd`): buildings, fences, hedges, rocks, trunks,
-  lamp posts and cars. The view shortens in front of a building or a tunnel's rock.
+  lamp posts and cars. On the steps before a door the side of their landing is none. The view shortens in front of a building or a tunnel's rock.
 
 ### E-scooter
 

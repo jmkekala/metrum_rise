@@ -15,14 +15,14 @@ It does not own:
 
 Implementation lives mainly in:
 
-- `rust/src/simulation/economy/agents/tick.rs`
-- `rust/src/simulation/economy/agents/data.rs`
-- `rust/src/simulation/network/lanes/vehicle_junctions.rs`
-- `rust/src/nodes/sim/render/lane_pose.rs`
-- `rust/src/nodes/sim/core/snapshot.rs`
-- `rust/src/nodes/sim/render/agents.rs`
+- `rust/economy/src/simulation/economy/agents/tick.rs`
+- `rust/economy/src/simulation/economy/agents/data.rs`
+- `rust/sim/src/simulation/network/lanes/vehicle_junctions.rs`
+- `rust/game/src/nodes/sim/render/lane_pose.rs`
+- `rust/game/src/nodes/sim/core/snapshot.rs`
+- `rust/game/src/nodes/sim/render/agents.rs`
 - `godot/scripts/renderers/agents.gd`
-- `rust/src/simulation/parking.rs` and `rust/src/simulation/parking/`, see [Parking](#parking)
+- `rust/sim/src/simulation/parking.rs` and `rust/sim/src/simulation/parking/`, see [Parking](#parking)
 
 ## Current Scope
 
@@ -78,7 +78,7 @@ there. Behind a vehicle that stopped right before it, it steers out of the tight
 ### Service vehicles
 
 A depot (`katuvarikko`) keeps two street sweepers out and a waste station (`jateasema`) two garbage
-trucks, day and night (`rust/src/nodes/sim/core/service_fleet.rs`). They are no agents and cost
+trucks, day and night (`rust/game/src/nodes/sim/core/service_fleet.rs`). They are no agents and cost
 nothing, but cars brake for them and they empty the bins, so they are a part of the day (`SAVE-21`):
 they step with the agents by the simulation's time, read nothing of what is drawn or looked at, and are
 [saved](simulation.md#save-bytes-road-68-k16) where they drive, with the cars on their way past one.
