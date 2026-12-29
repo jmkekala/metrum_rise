@@ -2647,7 +2647,7 @@ stock, day 12, every street at 50 km/h): units a day and the level at the road.
 | Busiest shopping street | 367, level 42 | 1,100, level 58 |
 | Shopping streets at 50 or more | 0 of 90 | 3 of 300 |
 | Households over 0, 50 and 70 | 100, 35 and 4 % | 100, 31 and 2 % |
-| Households over 50 by streets alone | @@A@@ % | @@B@@ % |
+| Households over 50 by streets alone | 0.1 % | 0.1 % |
 
 The largest slot of the sweep visits some 3,700 cells for the loudest road, 529 m long.
 ## Logistics model
