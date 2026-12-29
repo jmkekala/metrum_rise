@@ -141,7 +141,7 @@ fn a_road_edge_moves_onto_the_corners_and_undo_moves_it_back() {
 }
 
 #[test]
-fn kerbed_paving_stays_sharp_and_exports_the_authored_words() {
+fn kerbed_paving_stays_sharp_and_exports_its_ring() {
     let mut core = street(2.0);
     let id = register_lot(&mut core);
     let index = place(&mut core, &id, 0.0);
@@ -164,8 +164,17 @@ fn kerbed_paving_stays_sharp_and_exports_the_authored_words() {
     let ramps = site.ramps.iter().count() as u32;
     assert!(ramps > 0, "the fixture also exercises ramp words");
     expected.push(1 | (1 << 31)); // One surface plus the marker for ramp words.
-    expected.push(4); // LotAsphalt, the parking lot's material word.
+    expected.push(4 | (1 << 31)); // LotAsphalt plus the marker of a drawn ring.
     corners(&mut expected, &site.surfaces[0].vertices_world);
+    // The ring's straight sides, then its bare stretches, each by its side.
+    expected.extend([0.0f32.to_bits(); 4]);
+    expected.push(runs.len() as u32);
+    for side in 0..4 {
+        for run in rings[0].runs(side) {
+            expected.push(side as u32);
+            expected.extend(run.iter().flat_map(|v| [v.to_bits() as u32, (v.to_bits() >> 32) as u32]));
+        }
+    }
     expected.push(ramps);
     for ramp in site.ramps.iter() {
         expected.extend([

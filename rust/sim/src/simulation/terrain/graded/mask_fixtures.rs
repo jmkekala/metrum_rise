@@ -416,7 +416,7 @@ pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2]) -> PavingMask 
             .filter(|&c| classes[c] > 0)
             .map(|c| corner_distance(frame, (ix, iz), c, p).0)
             .fold(1e30, f32::min);
-        if bare.signed_distance >= 0.0 && bare.distance <= paved_d && as_near(&bare, &edge) {
+        if bare.signed_distance >= 0.0 && bare.distance <= paved_d + TIE_M && as_near(&bare, &edge) {
             mask.class = 0;
             mask.edge_m = -bare.distance;
             return mask;

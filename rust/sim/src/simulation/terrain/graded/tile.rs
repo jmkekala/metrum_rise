@@ -1267,8 +1267,9 @@ fn bake_tile(
             edges_near
                 .par_chunks_mut(chunk)
                 .zip(zs.par_chunks(BAND_ROWS))
-                .zip(classes.par_chunks(chunk))
-                .for_each(|((nearest, zs), classes)| {
+                .enumerate()
+                .for_each(|(index, (nearest, zs))| {
+                    let classes = &classes[index * chunk..][..nearest.len()];
                     edge_sites.nearest_edges((xs, zs), naming, classes, prune, nearest)
                 })
         },

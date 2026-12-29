@@ -596,7 +596,7 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 				paved_d = min(paved_d, distance(cell_corner_m(frame, i0, c), p));
 			}
 		}
-		if (bare.signed_distance >= 0.0 && bare.distance <= paved_d && cell_as_near(bare, edge)) {
+		if (bare.signed_distance >= 0.0 && bare.distance <= paved_d + CELL_TIE_M && cell_as_near(bare, edge)) {
 			mask.class_id = 0;
 			mask.edge_m = -bare.distance;
 			return mask;
