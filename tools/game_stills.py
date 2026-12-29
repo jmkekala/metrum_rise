@@ -126,6 +126,7 @@ def load_job(path):
             check_roundabout_view(path, view)
             check_area_view(path, view)
             check_play_view(path, view)
+            check_overlay_view(path, view)
             check_stood_vehicles(path, view)
     if not names:
         raise Failure(f"{path}: no scenes")
@@ -145,6 +146,20 @@ def check_roundabout_view(path, view):
     point = view["roundabout"]
     if not (isinstance(point, list) and len(point) == 2 and all(isinstance(v, (int, float)) for v in point)):
         raise Failure(f"{where}: roundabout is a ground point [x, z]")
+
+
+def check_overlay_view(path, view):
+    """A view with one of the View menu's map views open (`overlay`: smoke, noise or deposits), the
+    interface and its legend with it: a named camera, without a tool or a window."""
+    if "overlay" not in view:
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    if "preset" in view or not view.get("name"):
+        raise Failure(f"{where}: a view with overlay is a named camera")
+    if any(key in view for key in ("pointer", "ui", "tooltip", "window", "roundabout", "area")):
+        raise Failure(f"{where}: overlay goes without pointer, ui, tooltip, window, roundabout and area")
+    if view["overlay"] not in ("smoke", "noise", "deposits"):
+        raise Failure(f"{where}: overlay is smoke, noise or deposits")
 
 
 def check_area_view(path, view):

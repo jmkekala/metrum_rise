@@ -76,6 +76,8 @@ const COST_FRAMES := 30
 # Pixel stride each way of a view's `measure` regions.
 const MEASURE_STRIDE := 3
 const EconomyOverview = preload("res://scripts/ui/economy_overview.gd")
+# A view's `overlay`: the map views of the View menu, as `terrain.gd`'s modes.
+const OVERLAY_MODES := {"smoke": 1, "noise": 2, "deposits": 4}
 const VehicleResources = preload("res://scripts/renderers/vehicle_resources.gd")
 const WorldMaterials = preload("res://scripts/renderers/world_materials.gd")
 # The lamp byte's bit that hides a model's load (`vehicle_body.gdshader`).
@@ -631,6 +633,15 @@ func _pose(view: Dictionary) -> Dictionary:
 		return {"label": tool._label.text, "valid": tool.is_valid}
 	if view.has("area"):
 		return await _hold_area(view["area"])
+	if view.has("overlay"):
+		# As the View menu opens it, with the interface and so its legend.
+		_scene.get_node("InputManager").menu_set_overlay_mode(OVERLAY_MODES[view["overlay"]])
+		_ui.visible = true
+		await process_frame
+		var legend: Variant = _ui.get("view_legend")
+		if legend == null or not legend.visible:
+			return {"legend": []}
+		return {"legend": legend.find_children("*", "Label", true, false).map(func(label: Label) -> String: return label.text)}
 	var pointer: Dictionary = view.get("pointer", {})
 	var ui := bool(view.get("ui", false)) or view.has("tooltip")
 	if pointer.is_empty() and not ui:
@@ -724,6 +735,11 @@ func _unpose(view: Dictionary) -> void:
 			_economy.queue_free()
 			_economy = null
 		_show_notices(false)
+		await process_frame
+		return
+	if view.has("overlay"):
+		_scene.get_node("InputManager").menu_set_overlay_mode(0)
+		_ui.visible = false
 		await process_frame
 		return
 	if view.has("roundabout"):

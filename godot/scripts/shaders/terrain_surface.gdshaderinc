@@ -71,6 +71,7 @@ uniform float site_concrete_brightness = 1.0;
 uniform vec3 site_concrete_albedo_floor = vec3(0.0);
 uniform float site_concrete_floor_influence = 0.0;
 uniform int overlay_mode = 0;
+uniform vec4 overlay_world_bounds = vec4(0.0, 0.0, 1.0, 1.0);
 uniform vec2 world_size = vec2(256.0, 256.0);
 uniform vec4 coal_pit_overlay_world_bounds = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec4 field_overlay_world_bounds = vec4(0.0, 0.0, 0.0, 0.0);
@@ -1495,21 +1496,29 @@ void fragment() {
 			vec3 hillshade_tint = mix(hillshade_shadow_tint, hillshade_light_tint, hillshade);
 			color *= mix(vec3(1.0), hillshade_tint, hillshade_strength);
 
-			// Overlay Heatmaps (Pollution, Noise) and authored resource deposits.
-			if (overlay_mode > 0) {
+			// The map views: authored resource deposits, smoke and noise.
+			if (overlay_mode == 4) {
 				vec4 heatmap_col = texture(overlay_texture, world_uv);
 				if (heatmap_col.a > 0.0) {
-					if (overlay_mode == 4) {
-						float richness = clamp(heatmap_col.a, 0.0, 1.0);
-						vec3 coal_color = mix(vec3(0.16, 0.135, 0.105), vec3(0.025, 0.023, 0.021), richness);
-						// Alpha is the shown deposit's richness, red the coal's: red below alpha is peat.
-						vec3 peat_color = mix(vec3(0.36, 0.22, 0.12), vec3(0.20, 0.105, 0.045), richness);
-						float peat_share = clamp((heatmap_col.a - heatmap_col.r) / heatmap_col.a, 0.0, 1.0);
-						color = mix(color, mix(coal_color, peat_color, peat_share), richness * 0.78);
-					} else {
-						color = mix(color, heatmap_col.rgb, heatmap_col.a * 0.6);
-					}
+					float richness = clamp(heatmap_col.a, 0.0, 1.0);
+					vec3 coal_color = mix(vec3(0.16, 0.135, 0.105), vec3(0.025, 0.023, 0.021), richness);
+					// Alpha is the shown deposit's richness, red the coal's: red below alpha is peat.
+					vec3 peat_color = mix(vec3(0.36, 0.22, 0.12), vec3(0.20, 0.105, 0.045), richness);
+					float peat_share = clamp((heatmap_col.a - heatmap_col.r) / heatmap_col.a, 0.0, 1.0);
+					color = mix(color, mix(coal_color, peat_color, peat_share), richness * 0.78);
 				}
+			} else if (overlay_mode > 0) {
+				// Smoke and noise (get_environment_image): the level between the cells first, then
+				// its colour, so that a limit is a sharp line. The colours are the image's row 0, as
+				// one more sampler does not link in Compatibility; no cell is read above row 1.
+				vec2 texels = vec2(textureSize(overlay_texture, 0));
+				vec2 cell_uv = (var_world_pos.xz - overlay_world_bounds.xy) / overlay_world_bounds.zw;
+				cell_uv.y = max(cell_uv.y, 1.5 / texels.y);
+				float level = textureLod(overlay_texture, cell_uv, 0.0).r * 255.0;
+				vec4 level_color = textureLod(overlay_texture, vec2(level + 0.5, 0.5) / texels, 0.0);
+				vec3 level_linear = mix(level_color.rgb / 12.92,
+					pow((level_color.rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, level_color.rgb));
+				color = mix(color, level_linear, level_color.a);
 			}
 
 			float major_contour = contour_mask(

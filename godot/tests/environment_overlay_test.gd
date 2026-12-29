@@ -76,10 +76,16 @@ func _run() -> void:
 		for mode in [1, 2]:
 			actual.overlay_mode = mode
 			_expect(actual._update_overlay_texture(), "native RGBA payload must upload for every environmental mode")
+			# A row of 201 colours and the first row again, over a texel a 40 m cell.
 			var image: Image = actual.overlay_image
-			_expect(image.get_width() == roundi(world_size.x / 8.0) + 1 and image.get_height() == roundi(world_size.y / 8.0) + 1, "world replacement must resize the uploaded image")
+			_expect(image.get_size() == Vector2i(201, roundi(world_size.y / 40.0) + 2), "world replacement must resize the uploaded image: %s" % image.get_size())
+			_expect(actual.overlay_world_bounds == Vector4(-world_size.x * 0.5, -world_size.y * 0.5 - 80.0, 201 * 40.0, image.get_height() * 40.0), "the image lies on the world's cells")
 			var bytes := image.get_data()
-			_expect(bytes.size() == image.get_width() * image.get_height() * 4 and bytes.count(0) == bytes.size(), "blank world must upload transparent RGBA pixels")
+			_expect(bytes.slice(0, 201 * 4) == simulation.get_environment_legend(mode)["colours"], "the first row is the legend's colours")
+			_expect(image.get_pixel(0, 0).a == 0.0, "nothing must be drawn at level 0")
+			_expect(bytes.slice(201 * 4).count(0) == bytes.size() - 201 * 4, "a blank world's cells are at level 0")
+	actual.overlay_mode = 0
+	_expect(actual._update_overlay_texture() and actual.overlay_image == null and actual.overlay_texture == null, "no image is held while no view is open")
 	actual.free()
 	simulation.queue_free()
 	await process_frame

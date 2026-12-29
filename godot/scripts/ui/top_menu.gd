@@ -36,7 +36,7 @@ enum ActionId {
 	FILE_MAIN_MENU = 72,
 	VIEW_TOGGLE_ZONING = 10,
 	VIEW_OVERLAY_NONE = 11,
-	VIEW_OVERLAY_POLLUTION = 12,
+	VIEW_OVERLAY_SMOKE = 12,
 	VIEW_OVERLAY_NOISE = 13,
 	VIEW_OVERLAY_DEPOSITS = 15,
 	CITY_STATS = 20,
@@ -195,7 +195,7 @@ func _build_gameplay_menus(menu_bar: MenuBar) -> void:
 	view_popup.add_item("Toggle Zoning Overlay", ActionId.VIEW_TOGGLE_ZONING)
 	view_popup.id_pressed.connect(_on_view_menu_pressed)
 	overlays_popup.add_item("None [7]", ActionId.VIEW_OVERLAY_NONE)
-	overlays_popup.add_item("Pollution [8]", ActionId.VIEW_OVERLAY_POLLUTION)
+	overlays_popup.add_item("Smoke [8]", ActionId.VIEW_OVERLAY_SMOKE)
 	overlays_popup.add_item("Noise [9]", ActionId.VIEW_OVERLAY_NOISE)
 	overlays_popup.add_item("Deposits [-]", ActionId.VIEW_OVERLAY_DEPOSITS)
 	overlays_popup.id_pressed.connect(_on_view_menu_pressed)
@@ -328,7 +328,7 @@ func _on_view_menu_pressed(id: int) -> void:
 				_scene_root.menu_toggle_zoning_overlay()
 		ActionId.VIEW_OVERLAY_NONE:
 			_set_overlay_mode(0)
-		ActionId.VIEW_OVERLAY_POLLUTION:
+		ActionId.VIEW_OVERLAY_SMOKE:
 			_set_overlay_mode(1)
 		ActionId.VIEW_OVERLAY_NOISE:
 			_set_overlay_mode(2)
