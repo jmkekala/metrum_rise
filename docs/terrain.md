@@ -3980,7 +3980,7 @@ Fresh Rust verification (`cargo ... --manifest-path rust/Cargo.toml`): `fmt --ch
 out; finished in 74.99s` (and an empty passing doc-test target). `doc --no-deps` exits 0 with **0**
 matches for `warning: missing documentation`. `clippy --release` exits **101**, with 494 warnings
 and the pre-existing `clippy::mut_from_ref` error at
-`rust/sim/src/simulation/economy/agents/tick/slices.rs:37` (`get_mut(&self) -> &mut T`). That file is
+`rust/economy/src/simulation/economy/agents/tick/slices.rs:37` (`get_mut(&self) -> &mut T`). That file is
 identical to parent `9ccc236b`; this task does not change its unsafe storage contract.
 
 Fresh, unprofiled release timing on the Intel i5-3350P (four cores), rustc 1.93.1,

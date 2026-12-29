@@ -474,8 +474,8 @@ Cost:
 Code: [`agent_inspector.gd`](../godot/scripts/renderers/agent_inspector.gd) (controller),
 [`agent_inspector_panel.gd`](../godot/scripts/ui/agent_inspector_panel.gd) (view),
 [`agent_inspection.rs`](../rust/game/src/nodes/sim/render/agent_inspection.rs) (picking, details,
-lines), [`route_preview.rs`](../rust/sim/src/simulation/economy/agents/tick/route_preview.rs) (the
-route walk) and [`inspection.rs`](../rust/sim/src/simulation/economy/agents/inspection.rs) (the
+lines), [`route_preview.rs`](../rust/economy/src/simulation/economy/agents/tick/route_preview.rs) (the
+route walk) and [`inspection.rs`](../rust/economy/src/simulation/economy/agents/inspection.rs) (the
 selection).
 
 | Method | Contract |
@@ -576,9 +576,9 @@ Cost:
 - The `traffic` channel lines (`[NETWORK_REPLAN_FAILED]`, `[NETWORK_REPLAN_WATCHDOG]`,
   `[JUNCTION_MISSING_*]`, `[REPLAN_DIAG]`) are unchanged.
 
-Code: [`trip_failures.rs`](../rust/sim/src/simulation/economy/agents/tick/trip_failures.rs)
-(records), [`trip_failures/report.rs`](../rust/sim/src/simulation/economy/agents/tick/trip_failures/report.rs)
-(flood control) and [`trip_failures/text.rs`](../rust/sim/src/simulation/economy/agents/tick/trip_failures/text.rs)
+Code: [`trip_failures.rs`](../rust/economy/src/simulation/economy/agents/tick/trip_failures.rs)
+(records), [`trip_failures/report.rs`](../rust/economy/src/simulation/economy/agents/tick/trip_failures/report.rs)
+(flood control) and [`trip_failures/text.rs`](../rust/economy/src/simulation/economy/agents/tick/trip_failures/text.rs)
 (the words).
 
 ## Godot Bridge

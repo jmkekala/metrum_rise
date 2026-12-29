@@ -20,8 +20,8 @@ Use unmodified upstream Godot. Do not maintain a project-specific engine fork or
 
 ## Project Structure
 
-- `rust/` holds three packages (`docs/simulation.md`, "Crates"): `sim` is the simulation and knows nothing of the bridge, `game` is the Godot bridge and the command-line tools, `checks` holds the integration tests and benchmarks.
-- `rust/sim/src/simulation/` contains the core simulation systems: network, pathing, buildings, economy, grids, and save/load.
+- `rust/` holds four packages, each knowing only those before it (`docs/simulation.md`, "Crates"): `sim` is the ground (roads, pathing, terrain, parcels, buildings, assets), `economy` the people, businesses, freight, live parking and saves, `game` is the Godot bridge and the command-line tools, `checks` holds the integration tests and benchmarks.
+- `rust/sim/src/simulation/` contains network, pathing, terrain, parcels, zoning, buildings and grids; `rust/economy/src/simulation/` the economy, agents and save/load.
 - `rust/game/src/nodes/` contains the Godot bridge and runtime-facing APIs.
 - `rust/sim/src/assets/` contains asset packs, registry, and validation.
 - `godot/scripts/` contains thin UI/input/render bridges.
@@ -148,7 +148,7 @@ These are the stable, high-level sharp edges worth remembering. Keep detailed su
 - **Testing Massive Modules:** If inline tests become overwhelmingly large, extract them into a separate same-directory test module and include it through `#[cfg(test)] mod ...;` rather than letting test code bloat the core logic file.
 - Integration tests go in `rust/checks/tests/`.
 - **A test file lends nothing.** What several test files share stands in a fixture module without tests (`fixtures.rs`, `*_fixtures.rs`); the gate refuses a test file that another module reads.
-- A test that runs a whole city (`SimCore`) belongs above the simulation, in `rust/game/src/nodes/sim/city_tests/`. A hook or fixture of `sim` that `game`'s tests use is `#[cfg(any(test, feature = "test-support"))]`; one that only `sim`'s own tests use stays `#[cfg(test)]`.
+- A test that runs a whole city (`SimCore`) belongs above the simulation, in `rust/game/src/nodes/sim/city_tests/`. A hook or fixture that the tests of a package above use is `#[cfg(any(test, feature = "test-support"))]`; one that only the package's own tests use stays `#[cfg(test)]`.
 - Tests must not depend on Godot being present — keep simulation logic fully testable without the engine.
 - For isolated graph, routing, or performance tests, prefer minimal subsystem setup over full gameplay placement/spawn flows unless those side effects are explicitly part of the test.
 - Add targeted tests when a behavior change clearly warrants them, but avoid sprawling unrelated test rewrites or speculative test expansion outside the current task.
@@ -168,7 +168,7 @@ These are the stable, high-level sharp edges worth remembering. Keep detailed su
 
 ### Rustdoc
 
-Every new **public** item (`pub struct`, `pub enum`, enum variant, `pub fn`, `pub const`) **must** have a `///` doc comment at the time it is written. In `rust/sim` keep an item `pub(crate)` unless `rust/game` names it. `missing_docs` warnings are enabled in both `lib.rs` files and will produce a compiler warning for any public item that is missing one.
+Every new **public** item (`pub struct`, `pub enum`, enum variant, `pub fn`, `pub const`) **must** have a `///` doc comment at the time it is written. In `rust/sim` and `rust/economy` keep an item `pub(crate)` unless a package above names it. `missing_docs` warnings are enabled in every `lib.rs` and will produce a compiler warning for any public item that is missing one.
 
 Rules:
 - `///` is for public API items. `//` is for implementation detail inside function bodies.

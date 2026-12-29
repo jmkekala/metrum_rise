@@ -15,8 +15,8 @@ It does not own:
 
 Implementation lives mainly in:
 
-- `rust/sim/src/simulation/economy/agents/tick.rs`
-- `rust/sim/src/simulation/economy/agents/data.rs`
+- `rust/economy/src/simulation/economy/agents/tick.rs`
+- `rust/economy/src/simulation/economy/agents/data.rs`
 - `rust/sim/src/simulation/network/lanes/vehicle_junctions.rs`
 - `rust/game/src/nodes/sim/render/lane_pose.rs`
 - `rust/game/src/nodes/sim/core/snapshot.rs`

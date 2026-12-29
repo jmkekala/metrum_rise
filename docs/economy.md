@@ -2679,7 +2679,7 @@ customer indices and routing and chunk indices:
 
 ### `ECON-11` balance tests
 
-`rust/sim/src/simulation/economy/definitions/balance_tests.rs` checks the shipped file on paper:
+`rust/economy/src/simulation/economy/balance_tests.rs` checks the shipped file on paper:
 
 - **Solvency:** every business is solvent at full staffing and maximum wages, with local inputs
   where a producer exists and imports otherwise (`shipped_businesses_are_solvent_at_full_staffing`).
@@ -2689,7 +2689,7 @@ customer indices and routing and chunk indices:
 
 These are necessary, not sufficient, because they omit overhead, weak sales and timing. Worksheets
 (`starter_ledger`, `producer_balance_sheet`) are ignored tests run on demand. Run:
-`cargo test --lib economy::definitions::balance_tests`.
+`cargo test -p metrum_rise_economy economy::balance_tests`.
 
 ### `ECON-12` growth scenario
 

@@ -68,28 +68,38 @@ weather in that format.
 
 ## Crates (`CODE-43`)
 
-The Rust code is three packages in one workspace (`rust/Cargo.toml`), so that an edit rebuilds only
+The Rust code is four packages in one workspace (`rust/Cargo.toml`), so that an edit rebuilds only
 what it can change.
 
 | Package | Crate | Holds | May name |
 |---|---|---|---|
-| `rust/sim` | `metrum_rise_sim` | `simulation`, `assets`, `config`, `debug`, `thread_pools`, `utils` | nothing above it |
-| `rust/game` | `metrum_rise` (`libmetrum_rise`) | the Godot bridge `nodes`, `metrum-game`, `metrum-asset` | `sim` |
-| `rust/checks` | `metrum_rise_checks` | integration tests, benchmarks | both, as they ship |
+| `rust/sim` | `metrum_rise_sim` | the ground the city stands on: `simulation` (roads, pathing, terrain, parcels, zoning, buildings, vegetation), `assets`, `config`, `debug`, `thread_pools`, `utils` | nothing above it |
+| `rust/economy` | `metrum_rise_economy` | what lives on it: agents, households, customers, demand, hiring, logistics, city money, parking of live cars, the save | `sim` |
+| `rust/game` | `metrum_rise` (`libmetrum_rise`) | the Godot bridge `nodes`, `metrum-game`, `metrum-asset` | `economy`, `sim` |
+| `rust/checks` | `metrum_rise_checks` | integration tests, benchmarks | all, as they ship |
 
-`game` re-exports `sim`'s modules at its root, so `crate::simulation::…` reads the same in both.
+A package re-exports the modules of the one below it, and a module that two packages share
+(`simulation::economy`, `parking`, `save`) also re-exports its lower half, so `crate::simulation::…`
+reads the same in all. `sim`'s half of `economy` is what the ground reads of it: the resource and
+business definitions, the plain data of agents and households, the use demand of a zone, schools and
+power. A path under `rust/sim/src/` in a record from before `CODE-44` may stand under
+`rust/economy/src/` now.
 
 **Rules**
 
-- `sim` never names the bridge; the compiler holds that. What a whole city must run (`SimCore`)
-  to be tested is tested from `game`, in `nodes::sim::city_tests`.
-- An item of `sim` is `pub` only when `game` or `checks` names it, and then has a doc comment.
+- A package never names one above it; the compiler holds that. What a whole city must run
+  (`SimCore`) to be tested is tested from `game`, in `nodes::sim::city_tests`; what needs buildings
+  and their people together, from `economy`.
+- An item is `pub` only when a package above names it, and then has a doc comment.
+- Removing or replacing a building is one act over two packages: the allocator takes the building
+  out (`begin_removal`, `finish_removal`), the economy settles its people, goods and money between
+  the two (`economy/building_lifecycle.rs`). Callers use only `BuildingLifecycle`.
 - A test module lends to no other module. What tests share stands in fixture modules that hold no
   tests. `tools/rust_test_modules.py` checks it in the gate: before the split 133 test modules lent
   to others, which tied the simulation's parts to each other and to the bridge.
-- `sim`'s fixtures and hooks that `game`'s unit tests use are under
-  `cfg(any(test, feature = "test-support"))`. `game` turns the feature on only as a
-  dev-dependency; `metrum_rise_sim::TEST_SUPPORT` says whether a build has it.
+- Fixtures and hooks that the unit tests of a package above use are under
+  `cfg(any(test, feature = "test-support"))`; those only the own tests use stay `cfg(test)`. The
+  upper packages turn the feature on only as a dev-dependency; `metrum_rise_sim::TEST_SUPPORT` says whether a build has it.
 
 **Why `checks` is apart.** Cargo turns a feature on for everything one command builds. Beside the
 unit tests, the benchmarks, the integration tests and the library Godot loads in the gate would
@@ -98,12 +108,13 @@ is no default member, the gate builds it with a command of its own, and an optim
 with the hooks fails to compile. The other gain: building the unit tests no longer builds the
 Godot library.
 
-**Commands.** `cargo test`, `cargo build` and `cargo clippy` in `rust/` act on `sim` and `game`;
-`-p metrum_rise_checks` on the integration tests and benchmarks; `--workspace` on all. A library
-test build now gives two executables; `tools/game.py build --what test` keeps them as `lib-test`
-(the bridge's) and `sim-test`, side by side, and the runners pick by the test's name.
+**Commands.** `cargo test`, `cargo build` and `cargo clippy` in `rust/` act on `sim`, `economy` and
+`game`; `-p metrum_rise_checks` on the integration tests and benchmarks; `--workspace` on all. While
+iterating, `-p metrum_rise_economy` runs the economy's own tests alone; an economy edit cannot change
+what `sim`'s tests check. A library test build gives three executables; `tools/game.py build --what test` keeps them as `lib-test`
+(the bridge's), `economy-test` and `sim-test`, side by side, and the runners pick by the test's name.
 
-**Build times after a one-line edit** (2026-12-29, one crate at `dev` `442ee330c` against the three
+**Build times of the first cut after a one-line edit** (`CODE-43`, 2026-12-29, one crate at `dev` `442ee330c` against the three
 packages; seconds of cargo alone, build folder in RAM, nothing else running; largest `rustc` in GB):
 
 | Built | Edit in | One crate | Three packages | Largest `rustc` |
@@ -130,7 +141,28 @@ executables 17.9 → 13.1 min. A warm build folder grew from 17 to 19 GB. The de
 line tables only (`rust/Cargo.toml`, `[profile.dev]`): with full debug info a line added above a
 struct of the city's state made the bridge recompile almost whole, and the economy row took 32 s.
 
-**Speed of the game** is level: matched release builds, one session, control, split, split, control.
+**Build times with the economy apart** (`CODE-44`, 2026-12-29, the same edits and commands in seconds;
+the build folder on an SSD, nothing else running; a row is its settled run):
+
+| Built | Edit in | One crate | Three packages | Four packages | Largest `rustc`, GB |
+|---|---|---|---|---|---|
+| The edited package's own unit tests | bridge | 58 | 24 | 24 | 3.9 |
+| | economy | 72 | 34 | 12 | 2.8 |
+| | roads | 65 | 32 | 23 | 3.2 |
+| Every test executable | bridge | 65 | 51 | 26 | 3.9 |
+| | economy | 76 | 38 | 20 | 3.6 |
+| | roads | 67 | 34 | 28 | 3.3 |
+| The debug library (`./run.sh`) | bridge | 14 | 5 | 6 | 1.8 |
+| | economy | 13 | 12 | 8 | 1.9 |
+| | roads | 13 | 12 | 11 | 1.8 |
+
+The first build after a change of package or command takes longer (12 to 71 s): it also compiles what
+the earlier edits left stale. An edit below still rebuilds the packages above it, so the debug library
+gains little. Release builds from an empty folder: the library 8.3 → 7.1 min, the test executables
+13.1 → 11.7 min.
+
+**Speed of the game** is level after each cut: matched release builds, one session, control, split,
+split, control. The first cut:
 
 | | One crate | Three packages |
 |---|---|---|
@@ -142,6 +174,19 @@ struct of the city's state made the bridge recompile almost whole, and the econo
 
 The days end in the same state bit for bit, and so do the road edits. The 32x rows miss the 8 ms bar
 on both sides alike (`PERF-38`). The economy contract passes on both.
+
+The second cut (`CODE-44`):
+
+| | Three packages | Four packages |
+|---|---|---|
+| 30k day at 1x: mean / p99 / p99.9 ms | 1.078 / 2.26 / 3.54 | 1.077 / 2.24 / 3.47 |
+| 30k day at 32x: mean / p99 / p99.9 ms | 4.046 / 8.54 / 10.35 | 4.026 / 8.44 / 10.43 |
+| Snapshot part at 1x / 32x, ms | 0.252 / 0.776 | 0.251 / 0.770 |
+| Road edit at 30k, click to answer, ms | 9.70 | 9.29 |
+| Rendered 30k city, median frame, mean of 23 camera phases, ms | 16.93 | 16.95 |
+
+The generated cities, the ends of the days and the road edits are again the same bit for bit; the 32x
+rows miss the bar on both sides alike (`PERF-38`), and the economy contract passes on both.
 
 ## SIM-02 scheduler refactor
 

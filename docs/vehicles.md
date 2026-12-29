@@ -541,7 +541,7 @@ placeholder cars (`CAR_LENGTH`) in a lane.
 | Time headway | 0.5 s (`IDM_T_HEAD`) | `rust/sim/src/config.rs` |
 | Car body for lot proofs | 1.8 × 4.5 m (the length is `CAR_BODY_LENGTH_M`), turn square 4.85 m, clear height 2.0 m, smallest bay 1.8 × 4.5 m | `CLASS_TABLE` in `rust/sim/src/simulation/parking/validation.rs` |
 | Truck body for lot proofs | 2.6 × 8.0 m (the length is `TRUCK_BODY_LENGTH_M`), turn square 8.45 m, bay 3.0 × 8.0 m, gate 4.0 m, clear height 4.0 m | the same table |
-| Kerbside bay | 6.0 m long in a 2.5 m parking lane | `KERB_BAY_LENGTH_M` in `rust/sim/src/simulation/parking/kerb.rs`, `PARKING_LANE_WIDTH_M` in `rust/sim/src/simulation/network/graph/cross_section.rs` |
+| Kerbside bay | 6.0 m long in a 2.5 m parking lane | `KERB_BAY_LENGTH_M` in `rust/economy/src/simulation/parking/kerb.rs`, `PARKING_LANE_WIDTH_M` in `rust/sim/src/simulation/network/graph/cross_section.rs` |
 | Bays of the bundled lots | 2.5 × 5.0 m | `godot/bootstrap/mods/parking/assets/` |
 | Driving lane | 3.5 m (`LANE_WIDTH`) | `rust/sim/src/config.rs` |
 | Walker | 1.80 m tall | `godot/assets/models/people/crowd/` |
