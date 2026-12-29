@@ -670,7 +670,7 @@ fn check_packs(mods: &Path) -> [Census; 2] {
 
 #[test]
 fn every_property_holds_on_the_bundled_packs() {
-    let bundled = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/bootstrap/mods");
+    let bundled = concat!(env!("CARGO_MANIFEST_DIR"), "/../../godot/bootstrap/mods");
     let [authored, _] = check_packs(Path::new(bundled));
     for site in &authored.edges {
         assert_eq!(site.gained > 0, site.rounded, "{}", site.name);

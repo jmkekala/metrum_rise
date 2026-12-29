@@ -144,7 +144,7 @@ mod tests {
             assert_eq!((first, edges_at, heights_at - edges_at), (copy.first, 0, count));
             assert_eq!(&read[..at], &slot[..at]);
             assert_eq!(&read[at + 4..], &slot[at + 4..]);
-            for (index, expected) in rows.chunks_exact(ATLAS_LAYER_BYTES).enumerate() {
+            for (index, expected) in rows.as_chunks::<ATLAS_LAYER_BYTES>().0.iter().enumerate() {
                 assert_eq!(&backend.textures[&200][&(first + index as u32)], expected);
             }
             for (index, edge) in payload.edges.iter().enumerate() {
