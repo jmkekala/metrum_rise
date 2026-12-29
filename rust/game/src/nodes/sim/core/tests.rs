@@ -275,7 +275,11 @@ fn agent_commute_estimate_uses_active_world_clock() {
     .expect("the clock fixture must have a feasible walking commute");
     assert!(physical_seconds > 1);
     let tuning = core.demand.runtime_tuning().operational_clock.clone();
-    for duration in [tuning.seconds_per_day * 0.5, tuning.seconds_per_day * 2.0] {
+    // The first clock's minute is a second, so its commute reads the seconds of the resident's own
+    // walk (`ROAD-154`), near those of the mean walk priced above.
+    let mut own_seconds = 0;
+    let real_minutes = f64::from(crate::simulation::core::time::MINUTES_PER_DAY);
+    for duration in [real_minutes, tuning.seconds_per_day * 0.5, tuning.seconds_per_day * 2.0] {
         // This is the live clock retained by save/load, independently of current tuning.
         core.time.seconds_per_day = duration;
         core.agents = AgentSystem::new();
@@ -292,7 +296,12 @@ fn agent_commute_estimate_uses_active_world_clock() {
             0.1,
             &core.time,
         );
-        let expected_minutes = (f64::from(physical_seconds) / core.time.seconds_per_minute())
+        if own_seconds == 0 {
+            own_seconds = core.agents.cached_commute_minutes[agent];
+            let pace = f64::from(own_seconds) / f64::from(physical_seconds);
+            assert!((0.75..1.35).contains(&pace), "{own_seconds} s for {physical_seconds} s");
+        }
+        let expected_minutes = (f64::from(own_seconds) / core.time.seconds_per_minute())
             .ceil()
             .clamp(1.0, f64::from(u16::MAX)) as u16;
         assert_eq!(core.agents.cached_commute_minutes[agent], expected_minutes);
