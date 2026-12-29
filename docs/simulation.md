@@ -2920,6 +2920,30 @@ three worker threads, and a save and reload in the middle give the same city.
 **Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
 the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
 
+### Landing record of smoke and noise (`CIV-02`, 2026-12-29)
+
+[Smoke](economy.md#smoke), [noise](economy.md#noise), their two map views and save format 154. Level L, unprofiled release
+builds, the same boot; the control is `dev` after the package cut (`CODE-44`), its click and contract rows timed that
+morning. Frozen Kuopio city of 30,000 residents:
+
+| Row | Control | Smoke and noise | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 7.44 | 7.97 and 7.62 | limit 8 |
+| 1x mean / agent step, ms | 1.097 / 0.767 | 1.096 / 0.764 | level |
+| 32x worst unpreempted frame, ms | 10.76 and 11.01 | 10.82 and 10.71 | over the limit in both (`PERF-38`, `PERF-48`) |
+| 32x p99.9 / mean, ms | 10.70 / 4.07 | 10.59 / 4.15 | level |
+
+The 1x rows were timed twice: another program ran beside the first set (3,200 to 3,700 interrupted frames against 400 to
+800), so that set was repeated together with its control. The K22 click is acknowledged in 9.47 ms. The economy contract
+passed (10,000: 2.0 ms an hour; 30,000: 5.2 ms).
+
+**City days.** The day record lost the term of the residents' old happiness number, which nothing read. With that term out
+on both sides all 56 `SIM-02` days are the same with and without smoke and noise; they were recorded anew.
+
+**Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`), on its third run: the first found
+a test that still asked for a step in the smoke's colours, the second `RENDER-153`. Not timed: drawing with a view open
+(one small image a day). Not run: the macOS build and the release workflow.
+
 ### Landing record of the leaving times (`ROAD-154`, 2026-12-29)
 
 Residents on foot leave by what their own way takes them. Level L, unprofiled release builds, the same boot; the control

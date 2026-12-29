@@ -895,7 +895,7 @@ A business is run as a shop when its land is commercial, or when its land is ind
 profile's kind is `service_store` (`EconomyProfileRuntime::sells_as_shop`: O(1), no state, nothing
 saved). `car_repair_small` is the shipped one: the service station's twin in volume, crew, parts and
 price, with one trained mechanic (0 / 1 / 3 jobs), 4 + 16 kWh a day idle and operating and the
-industrial land's property tax. No shipped asset is one yet.
+industrial land's property tax. A workshop hall of the Kuopio pack is one.
 - **What reads it:** the hourly capacity and draw of the pool, the active worker slots, the visible
   visits, the planner's committed store capacity, the queued and constructing projects, the open
   shops of the growth bar, the asset editor's profile list and the `stores` query. On commercial

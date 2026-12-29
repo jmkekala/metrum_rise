@@ -7,7 +7,8 @@ The old monolithic ledger and numbered backlog are archived in [`archive/project
 ## Snapshot
 
 The View menu shows [smoke](economy.md#smoke) and [noise](economy.md#noise) over the map with a
-legend (`CIV-02`, built 2026-12-29, not yet landed).
+legend (`CIV-02`, 2026-12-29; [landing record](simulation.md#landing-record-of-smoke-and-noise-civ-02-2026-12-29)). Nothing else reads them yet: families react with
+happiness (`CIV-03`). Save format 154.
 
 [Roadside ditches (ROAD-155)](roads.md#roadside-ditches-road-155) now shape the ground beside gravel and paved shoulders, with rain-darkened bottoms and pipe mouths at through junctions.
 
