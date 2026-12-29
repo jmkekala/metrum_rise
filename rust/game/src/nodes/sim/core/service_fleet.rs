@@ -49,6 +49,8 @@ struct Trade {
     // What the traffic leaves free behind it in a lane, where the helper tips the bins.
     rear_room: f32,
     cruise_ms: f32,
+    // What it adds to a road's day of traffic, as the nearest of `traffic_weight`'s vehicles.
+    traffic: u32,
 }
 
 const TRADES: [Trade; 2] = [
@@ -60,6 +62,7 @@ const TRADES: [Trade; 2] = [
         half_width: 0.93,
         rear_room: 0.0,
         cruise_ms: 3.0,
+        traffic: 3,
     },
     Trade {
         base: "building.government.jateasema",
@@ -69,6 +72,7 @@ const TRADES: [Trade; 2] = [
         half_width: 1.28,
         rear_room: 2.5,
         cruise_ms: 9.0,
+        traffic: 6,
     },
 ];
 
@@ -692,6 +696,10 @@ impl SimCore {
         }
         if last {
             if let Some((lane, at)) = join {
+                // One that turned round is on its street already.
+                if !v.turns {
+                    self.count_entry(v.duty, lane);
+                }
                 v.place = Place::Lane { lane, d: at };
                 v.turns = false;
                 v.next = usize::MAX;
@@ -709,6 +717,14 @@ impl SimCore {
         v.speed = 0.0;
         legs.remove(0);
         *d = 0.0;
+    }
+
+    // Counts a vehicle on `duty` in the day's traffic of the road of `lane`, if it is one's.
+    fn count_entry(&self, duty: Duty, lane: usize) {
+        let edge = self.transit_network.lane_system.lanes[lane].edge_id;
+        if edge != usize::MAX {
+            self.region_graph.count_traffic(edge, TRADES[duty as usize].traffic);
+        }
     }
 
     // Whether a vehicle of half length `half` can join `lane` at `d`.
@@ -878,6 +894,9 @@ impl SimCore {
         if d >= lane.length && v.next != usize::MAX {
             d -= lane.length;
             now = v.next;
+            if lanes.lanes[now].edge_id != lane.edge_id {
+                self.count_entry(v.duty, now);
+            }
             v.pass = None;
             v.looked_m = f32::MIN;
             // A connector leads to one lane.

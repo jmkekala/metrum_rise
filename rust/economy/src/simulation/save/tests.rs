@@ -523,6 +523,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         map
     };
     let (mut graph, edge_id) = snapshot_test_graph();
+    // As many units on each road that no two are alike (`CIV-02`).
+    for edge in 0..graph.edge_count() {
+        graph.count_traffic(edge, 100 + edge as u32);
+    }
     let n0 = graph.edge(edge_id).start_node;
     let n1 = graph.edge(edge_id).end_node;
     let profiles = crate::simulation::zoning::load_builtin_profile_registry().unwrap();
@@ -1744,6 +1748,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.allocator.buildings[0].daily_power_served_units, 77.0);
     assert_eq!(loaded.allocator.buildings[0].daily_activity_hours, 7.25);
     assert_eq!(loaded.allocator.buildings[0].recent_activity, 0.625);
+    assert!(loaded.graph.traffic_counts().eq((0..graph.edge_count() as u32).map(|edge| 100 + edge)));
     assert_eq!(
         loaded.allocator.buildings[0].recent_power_service_units,
         79.0

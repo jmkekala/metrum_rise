@@ -378,6 +378,7 @@ impl RegionGraph {
         let end = edge.end_node;
         let id = self.edge_count();
         self.edges.push(edge);
+        self.start_traffic(id);
         self.add_to_spatial_index(id);
 
         // Update Adjacency
@@ -1770,6 +1771,7 @@ pub fn split_edge_graph(
         Some(slot) => {
             debug_assert!(graph.edges[slot].deleted, "only a deleted slot is reused");
             graph.edges[slot] = new_edge;
+            graph.start_traffic(slot);
             // A reused slot can be lower than arms already listed: keep each node's arms in
             // ascending order, as a load rebuilds them and the road tool's replica restores them.
             for node in [junction_node_id, old_end_node] {

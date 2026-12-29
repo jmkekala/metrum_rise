@@ -869,14 +869,18 @@ units_per_day = 1.0
     assert!(super::compile_test_catalog(&sink("leisure", 2)).is_ok(), "equal levels agree");
 }
 
-// `CIV-02`: a profile states its smoke with a reach, inside their ranges, and no shop is a source.
+// `CIV-02`: a profile states its smoke and its noise each with a reach, inside their ranges, and
+// no shop is a source.
 #[test]
-fn a_smoke_source_fails_the_load_where_the_rules_refuse_it() {
+fn a_smoke_or_noise_source_fails_the_load_where_the_rules_refuse_it() {
     let shipped = include_str!("../../../../../../economy/profiles.toml");
     let catalog = super::compile_test_catalog(shipped).unwrap();
     let mill = catalog.profile_for_id("pulp_mill_basic").unwrap().smoke.unwrap();
     assert_eq!((mill.strength, mill.reach_m), (90.0, 1_200.0));
-    assert_eq!(catalog.profile_for_id("electronics_plant_basic").unwrap().smoke, None);
+    let mill = catalog.profile_for_id("pulp_mill_basic").unwrap().noise.unwrap();
+    assert_eq!((mill.strength, mill.reach_m), (80.0, 300.0));
+    let clean = catalog.profile_for_id("electronics_plant_basic").unwrap();
+    assert_eq!((clean.smoke, clean.noise), (None, None));
 
     let stated = |profile: &str, lines: &str| {
         let id = format!("id = \"{profile}\"\n");
@@ -898,10 +902,13 @@ fn a_smoke_source_fails_the_load_where_the_rules_refuse_it() {
         (plant, "smoke = 5\nsmoke_reach_m = 39\n", "'.smoke_reach_m must be"),
         (plant, "smoke = 5\nsmoke_reach_m = 1201\n", "'.smoke_reach_m must be"),
     ] {
-        let Err(error) = stated(profile, lines) else {
-            panic!("must fail the load: {profile} {lines}");
-        };
-        assert!(error.contains(expected) && error.contains(profile), "{error}");
+        for what in ["smoke", "noise"] {
+            let (lines, expected) = (lines.replace("smoke", what), expected.replace("smoke", what));
+            let Err(error) = stated(profile, &lines) else {
+                panic!("must fail the load: {profile} {lines}");
+            };
+            assert!(error.contains(&expected) && error.contains(profile), "{error}");
+        }
     }
 }
 

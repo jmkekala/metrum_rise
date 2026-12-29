@@ -125,9 +125,6 @@ pub const DEFAULT_URBAN_ROAD_SPEED_MS: f32 = 50.0 * KMH_TO_MPS;
 /// `no_building_spawn` decides, never its speed.
 pub const HIGH_SPEED_ROAD_THRESHOLD_MS: f32 = 80.0 * KMH_TO_MPS;
 
-/// Speed threshold where road traffic emits higher environmental noise: 60 km/h.
-pub const HIGH_NOISE_ROAD_THRESHOLD_MS: f32 = 60.0 * KMH_TO_MPS;
-
 /// Maximum car speed while traversing a junction connector lane, about 22 km/h.
 pub const CAR_JUNCTION_SPEED_MS: f32 = 6.0;
 

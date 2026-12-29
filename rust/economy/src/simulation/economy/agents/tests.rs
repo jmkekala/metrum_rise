@@ -29,6 +29,7 @@ mod junctions;
 mod lane_dynamics;
 mod route_preview;
 mod support;
+mod traffic_count;
 mod trip_failures;
 mod trips;
 mod turn_lanes;

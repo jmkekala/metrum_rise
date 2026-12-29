@@ -6,10 +6,10 @@
 
 use std::ops::Range;
 
-use super::data_grid::DataGrid;
+use super::{cells_between, data_grid::DataGrid};
 use crate::simulation::buildings::allocator::Building;
 use crate::simulation::core::config::WorldConfig;
-use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, SmokeSource};
+use crate::simulation::economy::definitions::{EmissionSource, RuntimeEconomyCatalog};
 
 // Highest smoke of a cell, however many sources reach it.
 const MAX_SMOKE: f32 = 100.0;
@@ -63,23 +63,17 @@ impl PollutionSystem {
     fn add_source(
         &mut self,
         (x, z): (f32, f32),
-        source: SmokeSource,
+        source: EmissionSource,
         output: f32,
         config: &WorldConfig,
     ) {
         let (gx, gz) = config.world_to_env_grid(x, z);
         let reach = source.reach_m / config.env_cell_m;
         let at_source = source.strength * output;
-        // Cells whose centres lie within `radius` of `centre`, on an axis of `cells`.
-        let span = |centre: f32, radius: f32, cells: usize| {
-            let first = (centre - radius).ceil().max(0.0) as usize;
-            let end = ((centre + radius).floor() + 1.0).max(0.0) as usize;
-            first.min(cells)..end.min(cells)
-        };
-        for row in span(gz, reach, self.back.height) {
+        for row in cells_between(gz - reach, gz + reach, self.back.height) {
             let dz = row as f32 - gz;
             let half_width = (reach * reach - dz * dz).max(0.0).sqrt();
-            let columns = span(gx, half_width, self.back.width);
+            let columns = cells_between(gx - half_width, gx + half_width, self.back.width);
             let first = row * self.back.width + columns.start;
             for (column, cell) in columns.zip(&mut self.back.data[first..]) {
                 let dx = column as f32 - gx;
@@ -123,7 +117,7 @@ mod tests {
         (config, smoke)
     }
 
-    const MILL: SmokeSource = SmokeSource {
+    const MILL: EmissionSource = EmissionSource {
         strength: 80.0,
         reach_m: 240.0,
     };

@@ -196,6 +196,8 @@ units_per_day = 0.1
 id = "food_processor_basic"
 smoke = 15
 smoke_reach_m = 200
+noise = 65
+noise_reach_m = 150
 electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 84.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Food Processing Plant"
 kind = "processor"
@@ -385,6 +387,8 @@ units_per_day = 1.0
 id = "coal_mine_basic"
 smoke = 50
 smoke_reach_m = 400
+noise = 90
+noise_reach_m = 400
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 540.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Coal Mine"
 kind = "extractor"
@@ -416,6 +420,8 @@ units_per_day = 4.0
 id = "power_plant_basic"
 smoke = 85
 smoke_reach_m = 1000
+noise = 75
+noise_reach_m = 250
 electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Coal Power Plant"
 kind = "utility_producer"
@@ -507,6 +513,8 @@ units_per_day = 0.5
 id = "machinery_factory_basic"
 smoke = 30
 smoke_reach_m = 300
+noise = 80
+noise_reach_m = 250
 electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 104.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Small Machinery Factory"
 kind = "processor"
@@ -591,6 +599,8 @@ units_per_day = 0.5
 id = "steel_mill_basic"
 smoke = 80
 smoke_reach_m = 800
+noise = 95
+noise_reach_m = 400
 # A blast furnace and rolling line: heavy against the machinery factory's 104 kWh.
 electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 240.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Steel Mill"
@@ -707,6 +717,8 @@ units_per_day = 0.75
 id = "sawmill_basic"
 smoke = 20
 smoke_reach_m = 250
+noise = 90
+noise_reach_m = 300
 electricity = { idle_kwh_per_day = 20.0, operating_kwh_per_day = 120.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Sawmill"
 kind = "processor"
@@ -745,6 +757,8 @@ units_per_day = 6.0
 id = "pulp_mill_basic"
 smoke = 90
 smoke_reach_m = 1200
+noise = 80
+noise_reach_m = 300
 electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 80.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Pulp Mill"
 kind = "processor"
@@ -783,6 +797,8 @@ units_per_day = 9.0
 id = "paper_mill_small"
 smoke = 40
 smoke_reach_m = 500
+noise = 75
+noise_reach_m = 250
 electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Paper Mill"
 kind = "processor"
@@ -821,6 +837,8 @@ units_per_day = 4.0
 id = "furniture_factory_basic"
 smoke = 10
 smoke_reach_m = 150
+noise = 70
+noise_reach_m = 150
 electricity = { idle_kwh_per_day = 5.0, operating_kwh_per_day = 30.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Furniture Factory"
 kind = "processor"
@@ -887,6 +905,8 @@ units_per_day = 125.0
 id = "components_factory_basic"
 smoke = 10
 smoke_reach_m = 150
+noise = 60
+noise_reach_m = 120
 electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 60.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Components Factory"
 kind = "processor"
@@ -930,6 +950,8 @@ units_per_day = 4.0
 id = "peat_field_basic"
 smoke = 20
 smoke_reach_m = 300
+noise = 60
+noise_reach_m = 200
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 0.33, per_resident_kwh_per_day = 0.0 }
 display_name = "Peat Works"
 kind = "extractor"
@@ -962,6 +984,8 @@ units_per_day = 0.05
 id = "peat_power_plant_basic"
 smoke = 75
 smoke_reach_m = 1000
+noise = 75
+noise_reach_m = 250
 electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Peat Power Plant"
 kind = "utility_producer"
@@ -1265,6 +1289,8 @@ work_schedule_profile = "daytime_work"
 # of forest too: four days of 25 ha are the one full truck and trailer the logs travel by. The
 # price is what logs cost before a landing sold them, so a city without one buys them as before.
 id = "forestry_basic"
+noise = 60
+noise_reach_m = 200
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 0.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Log Landing"
 kind = "field_producer"
@@ -1299,6 +1325,8 @@ units_per_day = 0.05
 id = "print_shop_small"
 smoke = 10
 smoke_reach_m = 150
+noise = 60
+noise_reach_m = 120
 electricity = { idle_kwh_per_day = 5.0, operating_kwh_per_day = 40.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Print Shop"
 kind = "processor"
@@ -1337,6 +1365,8 @@ units_per_day = 3.0
 id = "element_factory_basic"
 smoke = 15
 smoke_reach_m = 200
+noise = 70
+noise_reach_m = 150
 electricity = { idle_kwh_per_day = 5.0, operating_kwh_per_day = 40.0, per_resident_kwh_per_day = 0.0 }
 display_name = "House Element Factory"
 kind = "processor"
@@ -1375,6 +1405,8 @@ units_per_day = 4.0
 id = "machine_shop_small"
 smoke = 10
 smoke_reach_m = 150
+noise = 70
+noise_reach_m = 150
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 39.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Machine Shop"
 kind = "processor"
@@ -1417,6 +1449,8 @@ units_per_day = 1.5
 id = "joinery_small"
 smoke = 5
 smoke_reach_m = 100
+noise = 65
+noise_reach_m = 120
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 13.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Joinery"
 kind = "processor"
@@ -1455,6 +1489,8 @@ units_per_day = 1.5
 id = "bakery_small"
 smoke = 5
 smoke_reach_m = 100
+noise = 40
+noise_reach_m = 80
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 28.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Bakery"
 kind = "processor"

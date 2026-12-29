@@ -265,6 +265,10 @@ CREATE TABLE network_id_counts(
     edge_count INTEGER NOT NULL,
     lane_count INTEGER NOT NULL
 );
+CREATE TABLE road_traffic_day(
+    edge_count INTEGER NOT NULL,
+    units_blob_u32_le BLOB NOT NULL
+);
 CREATE TABLE network_node_aliases(
     node_id INTEGER PRIMARY KEY,
     canonical INTEGER NOT NULL

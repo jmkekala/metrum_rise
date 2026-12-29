@@ -16,7 +16,7 @@ use crate::simulation::economy::agents::remap::nearest_sidewalk;
 use crate::simulation::economy::agents::walker_gait::walker_speed;
 use crate::simulation::economy::agents::{
     ACCESS_LANE_ATTACH_PENDING, ACCESS_WALK_TO_SIDEWALK, ACTIVITY_HOME, TRANSIT_ACCESS_INGRESS,
-    TRANSIT_NETWORK,
+    TRANSIT_NETWORK, traffic_weight,
 };
 use crate::simulation::network::lanes::LaneType;
 use crate::simulation::parking::Place;
@@ -1050,6 +1050,8 @@ impl AgentSystem {
             let node = a.current_node[i];
             match nearest_lane_out(node, (a.pos_x[i], a.pos_y[i]), network, graph) {
                 Some(out) => {
+                    let edge = network.lane_system.lanes[out].edge_id;
+                    graph.count_traffic(edge, traffic_weight(a.vehicle_type[i]));
                     a.hold_for_lane_attach(i, &network.lane_system, out, 0.0, node);
                     (out, false)
                 }
