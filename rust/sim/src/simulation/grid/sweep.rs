@@ -96,8 +96,9 @@ impl EnvironmentSweep {
             let end = part(chunk, EMISSION_CHUNKS, frozen.edges).end;
             let edges = graph.edges();
             let live_end = (end as usize).min(edges.len());
-            for index in self.next_edge as usize..live_end {
-                noise.emit_edge(&edges[index], graph.take_traffic(index), config);
+            let todo = edges[..live_end].iter().enumerate().skip(self.next_edge as usize);
+            for (index, edge) in todo {
+                noise.emit_edge(edge, graph.take_traffic(index), config);
             }
             self.next_edge = self.next_edge.max(end);
             return;
