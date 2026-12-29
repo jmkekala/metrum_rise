@@ -76,10 +76,42 @@ impl Default for Witness {
         }
     }
 }
+/// The metres of a route: what it adds up beside its cost, and never chooses by.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RouteMetres {
+    /// Along the roads: a vehicle's whole way, a walker's along the walking lanes.
+    pub road_m: f32,
+    /// On foot, over the junctions (`ROAD-154`): half of each road's at both its ends, so a route
+    /// lacks the halves of the roads it comes from and leaves on. 0 for vehicles.
+    pub junction_m: f32,
+}
+
+impl RouteMetres {
+    /// A walker's metres on road `edge`. O(1).
+    pub fn on_foot(graph: &RegionGraph, edge: usize) -> Self {
+        let metres = graph.foot_metres(edge);
+        Self {
+            road_m: metres.lane_m,
+            junction_m: 0.5 * (metres.junction_m[0] + metres.junction_m[1]),
+        }
+    }
+}
+
+impl std::ops::Add for RouteMetres {
+    type Output = Self;
+    #[inline(always)]
+    fn add(self, other: Self) -> Self {
+        Self {
+            road_m: self.road_m + other.road_m,
+            junction_m: self.junction_m + other.junction_m,
+        }
+    }
+}
+
 struct Metric {
     mask: u8,
     costs: Vec<f32>,
-    distances: Vec<f32>,
+    metres: Vec<RouteMetres>,
     witnesses: Vec<Witness>,
 }
 impl Metric {
@@ -87,27 +119,31 @@ impl Metric {
         Self {
             mask,
             costs: vec![f32::INFINITY; arcs],
-            distances: vec![0.0; arcs],
+            metres: vec![RouteMetres::default(); arcs],
             witnesses: vec![Witness::default(); arcs],
         }
     }
 
     // Base transitions, then lower triangles in their fixed order: every metric, free flow or
     // congested, customizes through here, so equal base costs give equal bits. `base` gives a
-    // transition's cost and physical distance. O(base arcs + triangles); allocation-free.
-    fn customize(&mut self, inputs: &CustomizeInputs, base: impl Fn(&BaseArc) -> (f32, f32)) {
+    // transition's cost and metres. O(base arcs + triangles); allocation-free.
+    fn customize(
+        &mut self,
+        inputs: &CustomizeInputs,
+        base: impl Fn(&BaseArc) -> (f32, RouteMetres),
+    ) {
         self.costs.fill(f32::INFINITY);
-        self.distances.fill(0.0);
+        self.metres.fill(RouteMetres::default());
         self.witnesses.fill(Witness::default());
         for arc in &inputs.base_arcs {
             if arc.flags & self.mask == 0 || (!arc.vehicle_turn && self.mask != TransitFlags::FOOT)
             {
                 continue;
             }
-            let (cost, distance) = base(arc);
+            let (cost, metres) = base(arc);
             if cost < self.costs[arc.arc] {
                 self.costs[arc.arc] = cost;
-                self.distances[arc.arc] = distance;
+                self.metres[arc.arc] = metres;
                 self.witnesses[arc.arc].edge = arc.edge;
             }
         }
@@ -121,7 +157,7 @@ impl Metric {
                 let cost = self.costs[left] + self.costs[right];
                 if cost < self.costs[target] {
                     self.costs[target] = cost;
-                    self.distances[target] = self.distances[left] + self.distances[right];
+                    self.metres[target] = self.metres[left] + self.metres[right];
                     self.witnesses[target] = Witness {
                         left,
                         right,
@@ -130,6 +166,14 @@ impl Metric {
                 }
             }
         }
+    }
+}
+
+// A vehicle's metres on a road of `length_m`.
+fn along_road(length_m: f32) -> RouteMetres {
+    RouteMetres {
+        road_m: length_m,
+        junction_m: 0.0,
     }
 }
 
@@ -156,9 +200,11 @@ pub struct CchGraph {
     retained_chain: usize,
     turns: VehicleTurns,
     inputs: std::sync::Arc<CustomizeInputs>,
-    base_metric: Vec<(f32, f32)>,
-    // Walking-pace cost per base edge, for walkers' departures from restricted junctions.
-    base_walk: Vec<f32>,
+    // Cost and metres per base edge, for vehicles.
+    base_metric: Vec<(f32, RouteMetres)>,
+    // The same for walkers: walking-pace cost, and metres along the walking lanes and over the
+    // junctions (`RegionGraph::foot_metres`).
+    base_walk: Vec<(f32, RouteMetres)>,
     profiles: Vec<Metric>,
     // The adopted car-congestion metric (`TRAFFIC-17`, `congestion`), if any.
     congested: Option<CongestionMetric>,
@@ -207,24 +253,20 @@ impl CchGraph {
         self.base_metric
             .par_iter_mut()
             .zip(self.base_walk.par_iter_mut())
-            .zip(graph.edges().par_iter())
-            .for_each(|((metric, walk), edge)| {
-                *metric = (edge.base_cost, edge.physical_length);
-                *walk = CostCalculator::walk_cost_s(edge);
+            .zip(graph.edges().par_iter().enumerate())
+            .for_each(|((metric, walk), (id, edge))| {
+                *metric = (edge.base_cost, along_road(edge.physical_length));
+                *walk = (
+                    CostCalculator::walk_cost_s(edge),
+                    RouteMetres::on_foot(graph, id),
+                );
             });
-        let (inputs, base_walk) = (&*self.inputs, &self.base_walk);
+        let (inputs, base_metric, base_walk) = (&*self.inputs, &self.base_metric, &self.base_walk);
         self.profiles.par_iter_mut().for_each(|metric| {
             // Walkers go at walking pace whatever the road's speed limit (TRAFFIC-05).
             let walk = metric.mask == TransitFlags::FOOT;
-            metric.customize(inputs, |base| {
-                let edge = graph.edge(base.edge);
-                let cost = if walk {
-                    base_walk[base.edge]
-                } else {
-                    edge.base_cost
-                };
-                (cost, edge.physical_length)
-            });
+            let edges = if walk { base_walk } else { base_metric };
+            metric.customize(inputs, |base| edges[base.edge]);
         });
     }
 

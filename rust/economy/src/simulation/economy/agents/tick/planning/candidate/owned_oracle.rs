@@ -99,6 +99,7 @@ pub(super) fn combine_trip_ends(
             + network_path_time_s
             + destination_frontage_time_s
             + destination.local_time_s,
+        FootTrip::default(),
     )?;
     candidate.network_path = network_path;
     Some(candidate)
@@ -368,6 +369,7 @@ pub(super) fn pedestrian_lane_connector_path_from_node(
             previous.insert(key, (start_node, usize::MAX));
             heap.push(PedestrianSearchState {
                 cost,
+                metres: RouteMetres::default(),
                 node: next_node,
                 incoming_lane: start_lane_id,
             });
@@ -411,6 +413,7 @@ fn pedestrian_lane_connector_path_from_start_lanes(
         best.insert(start_key, 0.0);
         heap.push(PedestrianSearchState {
             cost: 0.0,
+            metres: RouteMetres::default(),
             node: start_node,
             incoming_lane: start_lane_id,
         });
@@ -501,6 +504,7 @@ fn visit_pedestrian_successors(
             + conn_lane.length / AGENT_WALK_SPEED_MS;
         visit(PedestrianSearchState {
             cost: state.cost + travel_cost.max(0.001),
+            metres: RouteMetres::default(),
             node: next_node,
             incoming_lane: target_lane_id,
         });

@@ -20,6 +20,7 @@ use super::candidate::{
 use super::candidate::{SharedNetworkQuotes, TripQueryScratch};
 use super::types::BuiltTripPlan;
 use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
+use crate::simulation::economy::agents::cycling::{FootTrip, takes_bicycle};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -298,6 +299,7 @@ pub(crate) fn plan_entrance_to_border_trip(
                 planned_detach_lane_id: usize::MAX,
                 planned_attach_lane_d,
                 planned_detach_lane_d: 0.0,
+                on_foot: FootTrip::default(),
                 #[cfg(test)]
                 network_path: None,
             };
@@ -745,6 +747,125 @@ pub(crate) fn estimate_trip_seconds_with_scratch(
     shared: Option<&SharedNetworkQuotes>,
     scratch: &mut TripQueryScratch,
 ) -> TripEstimate {
+    match choose_trip_with_scratch(
+        origin,
+        destination,
+        has_car,
+        transit_network,
+        graph,
+        pathfind_count,
+        network_speed_bound_ms,
+        budget_s,
+        shared,
+        scratch,
+    ) {
+        Ok(best) => TripEstimate::Seconds(best.map(|candidate| {
+            candidate.total_cost_s.ceil().clamp(1.0, u16::MAX as f32) as u16
+        })),
+        Err(OverBudget) => TripEstimate::OverBudget,
+    }
+}
+
+/// Every way to make the trip is over its budget.
+pub(super) struct OverBudget;
+
+/// A trip as the mode choice left it: its price, and what a way on foot is made of.
+pub(super) struct ChosenTrip {
+    /// Physical seconds at the mean walking speed, or driving.
+    pub(super) seconds: f32,
+    /// The way when it goes on foot; `None` for a drive.
+    pub(super) on_foot: Option<FootTrip>,
+}
+
+impl ChosenTrip {
+    // The seconds from leaving to being there for the resident of `schedule_seed` and
+    // `rider_group` (`ROAD-154`): on foot what the way takes at its own speeds, walked or ridden
+    // by the very rule it sets off by. O(1).
+    fn commute_seconds(&self, schedule_seed: u32, rider_group: u8) -> u16 {
+        let seconds = self.on_foot.map_or(self.seconds, |way| {
+            way.seconds(schedule_seed, takes_bicycle(schedule_seed, rider_group, self.seconds))
+        });
+        seconds.ceil().clamp(1.0, f32::from(u16::MAX)) as u16
+    }
+}
+
+/// The seconds a resident's commute from `home` to `work` takes from leaving to being there, by
+/// the mode it will choose: the choice and its route queries are those of the estimates that price
+/// at the mean walk, and only the chosen way on foot is timed as it is walked or ridden
+/// (`ROAD-154`). With `parking` the car starts and ends at its bays. O(k + Q), no allocation.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn estimate_commute_seconds(
+    home: usize,
+    work: usize,
+    has_car: bool,
+    schedule_seed: u32,
+    rider_group: u8,
+    allocator: &BuildingAllocator,
+    transit_network: &TransitNetwork,
+    graph: &RegionGraph,
+    pathfind_count: &AtomicU32,
+    parking: Option<(
+        &crate::simulation::parking::ParkingSystem,
+        crate::simulation::core::handles::Handle<crate::simulation::parking::Vehicle>,
+        Option<&SharedNetworkQuotes>,
+    )>,
+) -> Option<u16> {
+    let chosen = if let Some((parking, car, shared)) = parking {
+        super::parking::choose_parking_trip(
+            home,
+            work,
+            car,
+            has_car,
+            parking,
+            allocator,
+            transit_network,
+            graph,
+            pathfind_count,
+            f32::INFINITY,
+            shared,
+        )
+    } else {
+        let origin = BuildingTripEnds::origin(home, allocator, transit_network, graph);
+        let destination = BuildingTripEnds::destination(work, allocator, transit_network, graph);
+        TripQueryScratch::with(transit_network, graph, |scratch| {
+            choose_trip_with_scratch(
+                &origin,
+                &destination,
+                has_car,
+                transit_network,
+                graph,
+                pathfind_count,
+                f32::INFINITY,
+                f32::INFINITY,
+                None,
+                scratch,
+            )
+        })
+        .map(|best| {
+            best.map(|best| ChosenTrip {
+                seconds: best.total_cost_s,
+                on_foot: (best.mode != MODE_CAR).then_some(best.on_foot),
+            })
+        })
+    };
+    let chosen = chosen.ok().flatten()?;
+    Some(chosen.commute_seconds(schedule_seed, rider_group))
+}
+
+// The candidate `estimate_trip_seconds_with_scratch` prices.
+#[allow(clippy::too_many_arguments)]
+fn choose_trip_with_scratch(
+    origin: &BuildingTripEnds,
+    destination: &BuildingTripEnds,
+    has_car: bool,
+    transit_network: &TransitNetwork,
+    graph: &RegionGraph,
+    pathfind_count: &AtomicU32,
+    network_speed_bound_ms: f32,
+    budget_s: f32,
+    shared: Option<&SharedNetworkQuotes>,
+    scratch: &mut TripQueryScratch,
+) -> Result<Option<PlannedTripCandidate>, OverBudget> {
     let mut best: Option<PlannedTripCandidate> = None;
     let mut networked = [(0.0_f32, MODE_WALK, 0_u8, 0_u8); 8];
     let mut networked_count = 0;
@@ -794,7 +915,7 @@ pub(crate) fn estimate_trip_seconds_with_scratch(
         }
     }
     if min_bound_s.is_finite() && exceeds_with_margin(min_bound_s, budget_s) {
-        return TripEstimate::OverBudget;
+        return Err(OverBudget);
     }
 
     let networked = &mut networked[..networked_count];
@@ -830,9 +951,7 @@ pub(crate) fn estimate_trip_seconds_with_scratch(
             best = Some(candidate);
         }
     }
-    TripEstimate::Seconds(
-        best.map(|candidate| candidate.total_cost_s.ceil().clamp(1.0, u16::MAX as f32) as u16),
-    )
+    Ok(best)
 }
 
 // Route costs are f32 sums over many edges; a bound must clear the threshold by more than their

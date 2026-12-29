@@ -2,14 +2,13 @@
 
 //! Work schedule timing helpers for building-origin agent trips.
 
-use super::planning::estimate_building_origin_trip_seconds;
+use super::planning::estimate_commute_seconds;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::scheduler::{SLOTS_PER_MINUTE, slot_in_minute_for_key};
 use crate::simulation::core::time::{MINUTES_PER_DAY, TimeSystem};
 use crate::simulation::economy::agents::{
     ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK,
 };
-use crate::simulation::economy::agents::walker_gait::walker_pace;
 use crate::simulation::economy::definitions::{
     MinuteWindow, OperationalClockRuntimeTuning, RuntimeEconomyCatalog, SCHOOL_DAY_WORK_PROFILE,
     WorkTimingProfile,
@@ -79,7 +78,8 @@ impl ScheduleCacheMut<'_> {
 /// Returns a scheduled work/home trip target when the current simulation minute reaches a window.
 /// A pupil's work is its school (`ECON-78`): `work_building` is the school then and
 /// `work_activity` [`ACTIVITY_SCHOOL`], which takes the school day's profile; else
-/// [`ACTIVITY_WORK`].
+/// [`ACTIVITY_WORK`]. `rider_group` (`cycling::rider_group`) decides with the seed whether it
+/// rides a commute on foot.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn maybe_schedule_work_trip(
     current_building: usize,
@@ -89,6 +89,7 @@ pub(super) fn maybe_schedule_work_trip(
     work_activity: u8,
     has_car: bool,
     schedule_seed: u32,
+    rider_group: u8,
     cache: &mut ScheduleCacheMut<'_>,
     sim_time: f32,
     time: &TimeSystem,
@@ -181,18 +182,19 @@ pub(super) fn maybe_schedule_work_trip(
     }
 
     if (*cache.cached_commute_minutes == 0 || sim_time >= *cache.next_commute_refresh_time)
-        && let Some(estimate) = if let Some((parking, car, quotes)) = parking {
-            super::planning::estimate_parking_trip_seconds(home_building, work_building, car, has_car, parking, allocator, transit_network, graph, pathfind_count, quotes)
-        } else {
-            estimate_building_origin_trip_seconds(home_building, work_building, has_car, allocator, transit_network, graph, pathfind_count, None)
-        }
+        && let Some(estimate) = estimate_commute_seconds(
+            home_building,
+            work_building,
+            has_car,
+            schedule_seed,
+            rider_group,
+            allocator,
+            transit_network,
+            graph,
+            pathfind_count,
+            parking,
+        )
     {
-        // The estimate walks at the mean pace. A pupil, who always walks, leaves by its own.
-        let estimate = if work_activity == ACTIVITY_SCHOOL {
-            seconds_at_own_pace(estimate, schedule_seed)
-        } else {
-            estimate
-        };
         cache.record_commute_estimate(estimate, sim_time, time, operational_clock);
     }
     let commute_minutes = (*cache.cached_commute_minutes).max(1);
@@ -239,11 +241,6 @@ pub(super) fn maybe_schedule_work_trip(
     }
 
     None
-}
-
-// The seconds a walk of `mean_seconds` at the mean pace takes the walker of `schedule_seed`. O(1).
-fn seconds_at_own_pace(mean_seconds: u16, schedule_seed: u32) -> u16 {
-    (f32::from(mean_seconds) / walker_pace(schedule_seed)).round() as u16
 }
 
 // Whether the clock has reached the departure slot of an agent due to leave in authored minute
@@ -659,6 +656,7 @@ fn stable_minute_in_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simulation::economy::agents::AGE_ADULT;
     use crate::simulation::core::time::test_clock;
 
     fn with_schedule_cache(run: impl FnOnce(&mut ScheduleCacheMut<'_>)) {
@@ -703,6 +701,7 @@ mod tests {
                     ACTIVITY_WORK,
                     false,
                     0,
+                    AGE_ADULT,
                     cache,
                     0.0,
                     &test_clock(1, 0),
@@ -725,6 +724,7 @@ mod tests {
                     ACTIVITY_WORK,
                     false,
                     0,
+                    AGE_ADULT,
                     cache,
                     0.0,
                     &test_clock(1, 0),
@@ -771,6 +771,7 @@ mod tests {
                         ACTIVITY_WORK,
                         false,
                         0,
+                        AGE_ADULT,
                         cache,
                         0.0,
                         &test_clock(1, 480),
@@ -836,6 +837,7 @@ mod tests {
                         ACTIVITY_WORK,
                         false,
                         0,
+                        AGE_ADULT,
                         cache,
                         100.0,
                         &time,
@@ -860,6 +862,7 @@ mod tests {
                         ACTIVITY_WORK,
                         false,
                         0,
+                        AGE_ADULT,
                         cache,
                         100.0,
                         &time,
@@ -918,6 +921,7 @@ mod tests {
             ACTIVITY_WORK,
             false,
             0,
+            AGE_ADULT,
             cache,
             0.0,
             &time,
@@ -1142,6 +1146,7 @@ mod tests {
                     ACTIVITY_WORK,
                     false,
                     seed,
+                    AGE_ADULT,
                     cache,
                     0.0,
                     &time,

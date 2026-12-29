@@ -348,36 +348,18 @@ float fr_edge_grass(vec2 world_xz, float tufts, float pebble, float cover, float
 	return 1.0 - smoothstep(-0.07, 0.07 + soft, cover - ragged);
 }
 
-// The mean colour of the grass over a walkway's edge, the bank's under the noon sun, and of the dusty
-// flecks along a gravel road.
-const vec3 FR_WALK_TURF = vec3(0.110, 0.166, 0.021);
-const vec3 FR_GRAVEL_TURF = vec3(0.158, 0.168, 0.068);
-
-// That grass's colour, mottled round its `mean` as the bank's turf is; `grain` is the aggregate's red.
-vec3 fr_edge_turf(vec3 mean, float tufts, float pebble, float grain) {
-	return mean * (1.0 + (tufts - 0.5) * 0.6 + (pebble - 0.5) * 0.5 + (grain - 0.34) * 0.8);
+// The mottle of that grass about its mean, 1: its tufts, the pebbles among them and `grain`, the
+// aggregate's red.
+float fr_turf_mottle(float tufts, float pebble, float grain) {
+	return 1.0 + (tufts - 0.5) * 0.6 + (pebble - 0.5) * 0.5 + (grain - 0.34) * 0.8;
 }
+
+// The mean colour of the dusty flecks along a gravel road.
+const vec3 FR_GRAVEL_TURF = vec3(0.158, 0.168, 0.068);
 
 // Where a walkway's paving reads the aggregate whose red is the grain of its edge's grass.
 vec2 fr_walk_grain_uv(vec2 world_xz) {
 	return (world_xz + vec2(7.3, 3.1)) / 1.6;
-}
-
-// The grass over the outer `thin_m` of a walkway's or sidewalk's own look, `inset_m` in from its
-// outer edge; past the last fleck nothing is computed. No texture read and no derivative.
-void fr_walk_edge(vec2 world_xz, float inset_m, float thin_m, float grain, float footprint_m,
-		inout vec3 albedo, inout vec3 normal_map, inout float roughness) {
-	float aa = max(0.002, min(footprint_m * 0.5, 0.10));
-	float soft = aa / thin_m;
-	float cover = inset_m / thin_m;
-	if (cover < 1.07 + soft) {
-		float pebble = fr_pebbles(world_xz, aa);
-		float tufts = fr_tufts(world_xz, aa);
-		float grass = fr_edge_grass(world_xz, tufts, pebble, cover, soft);
-		albedo = mix(albedo, fr_edge_turf(FR_WALK_TURF, tufts, pebble, grain), grass);
-		normal_map = mix(normal_map, vec3(0.5, 0.5, 1.0), 0.6 * grass);
-		roughness = mix(roughness, 1.0, grass);
-	}
 }
 
 // A gravel road (`ROAD-148`), one surface from edge to edge: loose crushed rock packed in faint
@@ -409,7 +391,7 @@ void fr_gravel(vec4 d, vec4 fine, vec2 world_xz, bool road_space, float l, float
 	// Only here and there, thin and dusty with the stones showing through: a closed strip of it
 	// draws a green line along the road, since the bare bank outside is paler than any turf.
 	grass *= 0.55 * smoothstep(0.50, 0.78, fr_noise2(world_xz * 0.35 + 23.0));
-	albedo = mix(albedo, fr_edge_turf(FR_GRAVEL_TURF, tufts, pebble, d.r), grass);
+	albedo = mix(albedo, FR_GRAVEL_TURF * fr_turf_mottle(tufts, pebble, d.r), grass);
 	roughness = mix(roughness, 1.0, grass);
 	micro_slope *= 1.0 - 0.6 * grass;
 	water *= 1.0 - grass;

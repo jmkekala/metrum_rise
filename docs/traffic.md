@@ -439,12 +439,31 @@ rule holds for both vehicles. Code: `agents/cycling.rs`.
   (8 m/s), each resident within 4.5 % of it; walking pace over crossings, round junction corners and
   between the lane and a door. On a plain sidewalk they pass the walkers by the walkers' own rules
   for overtaking. The drawn sides use the same paces as the step.
-- **The plan.** No plan knows of riding: a rider sets off for work or school as for the walk and is
-  there earlier: in the populated 10,000 city a median of 55 game minutes before the hour at work and
-  48 at school. The choice between car and foot, the job, school, shop and service searches,
-  shopping's leg deadline and the land's accessibility use the walk's price too, so the lower bounds
-  of the searches, which use the walking speed, hold. Plans that price crossings and riding are
-  `ROAD-154`.
+- **The plan (`ROAD-154`).** Whoever goes to work or school on foot sets off by what its own way takes
+  it: sidewalks and paths at its riding or walking speed, crossings, junction corners and the ways to
+  the doors at its walking speed (`FootTrip::seconds`). The route query that prices the way adds up
+  both lengths beside its cost, so there is no second search. A road's crossing length at each of its
+  ends is the mean over its walking lanes there and the roads they lead to, taken from the built
+  lanes and never saved (`RegionGraph::foot_metres`). Every sidewalk counts as a plain one: a rider on
+  cycling halves is there earlier. The plan counts no wait behind slower walkers.
+  The choice between car and foot, the job, school, shop and service searches, shopping's leg deadline
+  and the land's accessibility keep the walk's price, so the lower bounds of the searches, which use
+  the walking speed, hold.
+  In the populated 10,000 city over one day with schools (2026-12-28), the median commuter from a home
+  without a car, against the minute it is due and with the share that is late:
+
+  | On foot | before | after |
+  |---|---|---|
+  | workers, walked, under 500 m | 6 early, 19 % | 10 early, 0.1 % |
+  | workers, walked, from 500 m | 6 early, 35 % | 8 early, 6 % |
+  | workers, ridden | 56 early, 0 % | 7 early, 11 % |
+  | pupils, walked, under 500 m | 1 late, 54 % | 3 early, 9 % |
+  | pupils, walked, from 500 m | 5 late, 91 % | 2 late, 62 % |
+  | pupils, ridden | 54 early, 2 % | 4 late, 75 % |
+
+  Pupils have no spare minutes in their plan, so what it misses shows: from 500 m their metres take a
+  median of 4 s more than planned, and riding pupils spend a median of 9 s behind slower walkers.
+  Route searches of that day: 44,387 before and 44,325 after, 3.5 a trip on foot in both.
 - **Place.** On a cycling half cyclists are drawn on it, to the right of its middle, and walkers on the
   other half. Each minds only its own kind there. The shift eases in and out over the ends of
   the lane. A cyclist counts a sidewalk without cycling as 30 m longer when it picks the side of a road.

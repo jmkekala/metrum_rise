@@ -16,12 +16,15 @@ use super::*;
 struct TargetRecord {
     state: u32,
     cost: f32,
-    arc: usize,
+    metres: RouteMetres,
+    // The directed arc towards the target, `u32::MAX` at a seed.
+    arc: u32,
     previous: u32,
 }
 #[derive(Clone, Copy)]
 struct Meeting {
     cost: f32,
+    metres: RouteMetres,
     state: u32,
 }
 
@@ -218,7 +221,7 @@ impl CchBuckets {
         self.targets.iter().map(|target| target.key)
     }
 
-    /// Runs one upward source search, whose labels [`Self::cost`] and [`Self::path_in`] join
+    /// Runs one upward source search, whose labels [`Self::quote`] and [`Self::path_in`] join
     /// with the buckets of the targets asked for. O(H log H + A_H), whatever the number of
     /// targets; prepared calls allocate nothing.
     pub fn query_source(
@@ -266,6 +269,7 @@ impl CchBuckets {
         if node == source.start && cch.turns_in_place(node, source.incoming, exit, self.mask) {
             return Some(Meeting {
                 cost: 0.0,
+                metres: RouteMetres::default(),
                 state: u32::MAX,
             });
         }
@@ -276,6 +280,7 @@ impl CchBuckets {
         // Ascending state order and strict improvements reproduce point-query meeting ties.
         let mut best = Meeting {
             cost: f32::INFINITY,
+            metres: RouteMetres::default(),
             state: u32::MAX,
         };
         for label in labels {
@@ -284,6 +289,7 @@ impl CchBuckets {
             if forward.epoch == source.forward.epoch && cost < best.cost {
                 best = Meeting {
                     cost,
+                    metres: forward.metres + label.metres,
                     state: label.state,
                 };
             }
@@ -291,15 +297,27 @@ impl CchBuckets {
         (best.cost < f32::MAX).then_some(best)
     }
 
-    /// The exact point-query cost bits from the last queried source to a searched target.
-    /// O(labels of its bucket).
+    /// [`Self::quote`]'s cost alone.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn cost(
         &self,
         target: usize,
         cch: &CchGraph,
         source: &CchBucketSource,
     ) -> Option<f32> {
-        self.meeting(target, cch, source).map(|meeting| meeting.cost)
+        self.quote(target, cch, source).map(|(cost, _)| cost)
+    }
+
+    /// The exact point-query cost bits from the last queried source to a searched target, and the
+    /// metres of that route. O(labels of its bucket).
+    pub fn quote(
+        &self,
+        target: usize,
+        cch: &CchGraph,
+        source: &CchBucketSource,
+    ) -> Option<(f32, RouteMetres)> {
+        self.meeting(target, cch, source)
+            .map(|meeting| (meeting.cost, meeting.metres))
     }
 
     /// Unpacks the identical point-query path for connector validation; no new search runs.
@@ -313,8 +331,10 @@ impl CchBuckets {
     ) -> Option<(f32, &'s [u32])> {
         let Meeting {
             cost,
+            metres,
             state: meeting,
         } = self.meeting(target, cch, source)?;
+        scratch.metres = metres;
         scratch.edges.clear();
         scratch.shortcuts.clear();
         scratch.nodes.clear();
@@ -340,10 +360,10 @@ impl CchBuckets {
             let label = backward[backward
                 .binary_search_by_key(&state, |label| label.state)
                 .unwrap()];
-            if label.arc == usize::MAX {
+            if label.arc == u32::MAX {
                 break;
             }
-            scratch.shortcuts.push(label.arc);
+            scratch.shortcuts.push(label.arc as usize);
             state = label.previous;
         }
         scratch.shortcuts.reverse();
@@ -397,7 +417,9 @@ impl CchGraph {
             (label.cost < f32::MAX).then_some(TargetRecord {
                 state,
                 cost: label.cost,
-                arc: label.arc,
+                metres: label.metres,
+                // `usize::MAX` narrows to `u32::MAX`; the arcs of a hierarchy fit well below.
+                arc: label.arc as u32,
                 previous: label.previous,
             })
         };

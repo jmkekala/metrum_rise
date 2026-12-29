@@ -52,7 +52,16 @@ void light() {
 		float fd_l = 1.0 + fd90_minus_1 * standard_light_schlick(c_n_dot_l);
 		DIFFUSE_LIGHT += LIGHT_COLOR * (fd_v * fd_l * c_n_dot_l / PI) * attenuation;
 #else
-		DIFFUSE_LIGHT += LIGHT_COLOR * (c_n_dot_l / PI) * attenuation;
+		vec3 diffuse = LIGHT_COLOR * (c_n_dot_l / PI) * attenuation;
+#ifdef STANDARD_LIGHT_EDGE_GRASS
+		// The grass over a mouth's paving takes the ground's sun (road_edge_grass.gdshaderinc, which the
+		// one shader that defines this includes first).
+		if (LIGHT_IS_DIRECTIONAL && road_edge_turf.a > 0.0) {
+			diffuse = fr_edge_sun_diffuse(diffuse, ALBEDO, NORMAL, LIGHT, LIGHT_COLOR, ATTENUATION,
+				standard_light_cloud_sun, INV_VIEW_MATRIX);
+		}
+#endif
+		DIFFUSE_LIGHT += diffuse;
 #endif
 #ifdef STANDARD_LIGHT_BACKLIGHT
 		// The engine's backlight term (light through a leaf), for a shader that defines this and

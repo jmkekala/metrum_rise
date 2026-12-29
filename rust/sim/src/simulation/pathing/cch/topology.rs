@@ -209,8 +209,9 @@ impl CchGraph {
                 .map(|edge| edge.physical_length)
                 .collect(),
         });
-        result.base_metric.resize(graph.edge_count(), (0.0, 0.0));
-        result.base_walk.resize(graph.edge_count(), 0.0);
+        let unpriced = (0.0, RouteMetres::default());
+        result.base_metric.resize(graph.edge_count(), unpriced);
+        result.base_walk.resize(graph.edge_count(), unpriced);
         result.customize(graph);
         result
     }

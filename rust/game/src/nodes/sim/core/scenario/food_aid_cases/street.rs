@@ -266,6 +266,13 @@ fn walkers_pass_the_line_on_the_street_at_the_roads_side() {
     let mut town = town_at(9 * 60 + 20);
     let core = &mut town.core;
     core.time.speed_multiplier = 1.0;
+    // A drawn walker is told by its look, and two residents may have the same: each gets its own.
+    let mut looks = std::collections::HashSet::new();
+    for seed in &mut core.agents.schedule_seed {
+        while !looks.insert(walker_look(*seed).to_bits()) {
+            *seed = seed.wrapping_add(1);
+        }
+    }
     let church = lines(core).into_iter().max_by_key(|(_, line)| line.len()).unwrap().0;
     let places: Vec<Vector2> = core.traced_street(church).1.iter().map(|spot| spot.0).collect();
     // Where each is drawn, how much it stands, and where it would be drawn without the line.

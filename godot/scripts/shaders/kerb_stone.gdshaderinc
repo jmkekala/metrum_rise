@@ -28,6 +28,9 @@ uniform float specular = 0.5;
 // junction the world's) and metres in from the outer edge as fr_gravel thins it; 2 paving, with how
 // full it is over the grass of the edge (0..1), that grass's width and metres in from the edge.
 varying vec4 mouth;
+#include "res://scripts/shaders/road_surface_finnish.gdshaderinc"
+#include "res://scripts/shaders/road_edge_grass.gdshaderinc"
+#define STANDARD_LIGHT_EDGE_GRASS
 // The sidewalks' paving has no sun glint (`specular_disabled` in road_path.gdshader).
 #define STANDARD_LIGHT_SPECULAR_SCALE (mouth.w > 1.5 ? 0.0 : 1.0)
 #endif
@@ -94,7 +97,6 @@ float road_shoulder_albedo(float speck, inout vec3 albedo) {
 #endif
 
 #ifdef KERB_STONE_MOUTHS
-#include "res://scripts/shaders/road_surface_finnish.gdshaderinc"
 #include "res://scripts/shaders/ground_paving.gdshaderinc"
 #include "res://scripts/shaders/street_sweep.gdshaderinc"
 
@@ -109,6 +111,7 @@ uniform float floor_influence = 0.0;
 
 void fragment() {
 #ifdef KERB_STONE_MOUTHS
+	road_edge_turf = vec4(0.0);
 	// Every lane of a quad takes the same branch (mouth.w), so all may take derivatives.
 	if (mouth.w > 1.5) {
 		// What road_path.gdshader draws beside it. Past a full end no grass is left at any pixel size.
@@ -121,9 +124,14 @@ void fragment() {
 		vec3 normal = paving.normal_map;
 		float roughness = paving.roughness;
 		float full = clamp(mouth.x, 0.0, 1.0);
-		fr_walk_edge(world_pos.xz, mouth.z + mouth.y * 1.2 * full / (1.02 - full), mouth.y,
+		road_edge_turf = fr_walk_edge(world_pos, length(VERTEX),
+			mouth.z + mouth.y * 1.2 * full / (1.02 - full), mouth.y,
 			texture(detail_texture, fr_walk_grain_uv(world_pos.xz)).r, length(fwidth(world_pos.xz)),
 			albedo, normal, roughness);
+		if (road_edge_turf.a > 0.0) {
+			IRRADIANCE = fr_edge_irradiance(road_edge_turf.a);
+			RADIANCE = vec4(vec3(0.0), road_edge_turf.a);
+		}
 		TANGENT = paving_tangent(NORMAL, VIEW_MATRIX);
 		BINORMAL = normalize(cross(TANGENT, NORMAL));
 		ALBEDO = albedo;

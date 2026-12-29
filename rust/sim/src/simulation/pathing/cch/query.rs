@@ -12,7 +12,7 @@ pub(super) mod restricted;
 struct Label {
     epoch: u64,
     cost: f32,
-    distance: f32,
+    metres: RouteMetres,
     arc: usize,
     previous: u32,
     seed_edge: usize,
@@ -22,7 +22,7 @@ impl Default for Label {
         Self {
             epoch: 0,
             cost: f32::INFINITY,
-            distance: 0.0,
+            metres: RouteMetres::default(),
             arc: usize::MAX,
             previous: u32::MAX,
             seed_edge: usize::MAX,
@@ -54,13 +54,13 @@ impl SearchData {
             node = parents[node as usize];
         }
     }
-    fn seed(&mut self, node: u32, cost: f32, distance: f32, edge: usize, parents: &[u32]) {
+    fn seed(&mut self, node: u32, cost: f32, metres: RouteMetres, edge: usize, parents: &[u32]) {
         self.ancestors(node, parents);
         if cost < self.records[node as usize].cost {
             self.records[node as usize] = Label {
                 epoch: self.epoch,
                 cost,
-                distance,
+                metres,
                 seed_edge: edge,
                 ..Label::default()
             };
@@ -217,6 +217,11 @@ impl CchQueryScratch {
         self.fwd.prepare(states, self.chain);
         self.bwd.prepare(states, self.chain);
     }
+    // The last search's metres through `meeting`.
+    fn metres_at(&self, meeting: u32) -> RouteMetres {
+        self.fwd.data.records[meeting as usize].metres
+            + self.bwd.data.records[meeting as usize].metres
+    }
 }
 
 /// Query and reconstruction buffers for borrowed path results.
@@ -226,8 +231,13 @@ pub struct CchPathScratch {
     edges: Vec<usize>,
     shortcuts: Vec<usize>,
     nodes: Vec<u32>,
+    metres: RouteMetres,
 }
 impl CchPathScratch {
+    /// The metres of the last reconstructed path.
+    pub fn metres(&self) -> RouteMetres {
+        self.metres
+    }
     /// Borrows the last reconstructed road-node path.
     pub fn nodes(&self) -> &[u32] {
         &self.nodes
@@ -323,7 +333,7 @@ impl CchGraph {
             data.seed(
                 self.states[start as usize][0],
                 0.0,
-                0.0,
+                RouteMetres::default(),
                 usize::MAX,
                 &self.parent,
             );
@@ -333,16 +343,16 @@ impl CchGraph {
                     && first_hop.is_none_or(|first_hop| first_hop(departure.edge))
                     && self.is_turn_allowed(start, incoming, departure.edge, mask)
                 {
-                    let (mut cost, distance) = self.base_metric[departure.edge];
+                    let (mut cost, mut metres) = self.base_metric[departure.edge];
                     if mask == TransitFlags::FOOT {
-                        cost = self.base_walk[departure.edge];
+                        (cost, metres) = self.base_walk[departure.edge];
                     } else if let Some(weights) = weights {
                         cost = weights[2 * departure.edge + usize::from(!departure.forward)];
                     }
                     data.seed(
                         departure.target,
                         cost,
-                        distance,
+                        metres,
                         departure.edge,
                         &self.parent,
                     );
@@ -359,7 +369,13 @@ impl CchGraph {
                     .turns
                     .permits(end, self.arrival_edges[state as usize], context)
             {
-                data.seed(state, 0.0, 0.0, usize::MAX, &self.parent);
+                data.seed(
+                    state,
+                    0.0,
+                    RouteMetres::default(),
+                    usize::MAX,
+                    &self.parent,
+                );
             }
         }
     }
@@ -383,7 +399,7 @@ impl CchGraph {
                     *target = Label {
                         epoch: data.epoch,
                         cost,
-                        distance: label.distance + metric.distances[directed],
+                        metres: label.metres + metric.metres[directed],
                         arc: directed,
                         previous: low,
                         seed_edge: usize::MAX,
@@ -450,7 +466,8 @@ impl CchGraph {
 
     /// Finds a deterministic shortest route, preserving the incoming-edge turn context at
     /// `start` and the turn onto `outgoing` (the edge left on after `end`, or `usize::MAX`).
-    /// Cost uses f32 hierarchy sums; physical distance follows the selected path witnesses.
+    /// Cost uses f32 hierarchy sums; the distance (`RouteMetres::road_m`) follows the selected
+    /// path witnesses.
     pub fn find_path(
         &self,
         start: u32,
@@ -554,13 +571,29 @@ impl CchGraph {
         mask: u8,
         scratch: &mut CchQueryScratch,
     ) -> Option<f32> {
+        self.find_quote(start, end, incoming, outgoing, graph, mask, scratch)
+            .map(|(cost, _)| cost)
+    }
+
+    /// [`Self::find_cost`] with the metres of the selected route, from the same one search.
+    #[allow(clippy::too_many_arguments)]
+    pub fn find_quote(
+        &self,
+        start: u32,
+        end: u32,
+        incoming: usize,
+        outgoing: usize,
+        graph: &RegionGraph,
+        mask: u8,
+        scratch: &mut CchQueryScratch,
+    ) -> Option<(f32, RouteMetres)> {
         if start as usize >= self.states.len() || end as usize >= self.states.len() {
             return None;
         }
         if start == end && self.turns_in_place(start, incoming, outgoing, mask) {
-            return Some(0.0);
+            return Some((0.0, RouteMetres::default()));
         }
-        self.search(
+        let (cost, meeting) = self.search(
             start,
             end,
             incoming,
@@ -570,8 +603,8 @@ impl CchGraph {
             RouteMetric::FreeFlow,
             scratch,
             None,
-        )
-        .map(|(cost, _)| cost)
+        )?;
+        Some((cost, scratch.metres_at(meeting)))
     }
 
     /// Materializes the same selected route into prepared caller-owned storage. With
@@ -602,6 +635,7 @@ impl CchGraph {
         scratch.nodes.clear();
         if start == end && self.turns_in_place(start, incoming, outgoing, mask) {
             scratch.nodes.push(start);
+            scratch.metres = RouteMetres::default();
             return Some((0.0, 0.0, &scratch.nodes));
         }
         scratch.prepare(self, graph);
@@ -619,7 +653,8 @@ impl CchGraph {
         let metric = self.selected(mask, route).metric;
         let forward = &scratch.query.fwd.data.records;
         let backward = &scratch.query.bwd.data.records;
-        let distance = forward[meeting as usize].distance + backward[meeting as usize].distance;
+        scratch.metres = scratch.query.metres_at(meeting);
+        let distance = scratch.metres.road_m;
         let mut state = meeting;
         while forward[state as usize].arc != usize::MAX {
             scratch.shortcuts.push(forward[state as usize].arc);

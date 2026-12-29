@@ -212,7 +212,17 @@ vec2 stochastic_grass_offset(vec2 cell, float salt) {
 	return hash22(cell + vec2(salt, salt * 1.61803398875)) * 43.0;
 }
 
-vec3 sample_grass_albedo_stochastic(vec2 uv, float salt) {
+// The layers' photo read. `footprint` is how much of the texture a pixel spans, for a read in a
+// branch, where screen derivatives are undefined (road_edge_grass.gdshaderinc); 0 takes the mip
+// from the derivatives.
+vec4 grass_photo(sampler2D photo, vec2 uv, float footprint) {
+	if (footprint > 0.0) {
+		return textureLod(photo, uv, max(log2(float(textureSize(photo, 0).x) * footprint), 0.0));
+	}
+	return texture(photo, uv);
+}
+
+vec3 sample_grass_albedo_stochastic(vec2 uv, float salt, float footprint) {
 	vec2 cell = floor(uv);
 	vec2 local = fract(uv);
 	vec2 blend = local * local * (3.0 - 2.0 * local);
@@ -220,15 +230,19 @@ vec3 sample_grass_albedo_stochastic(vec2 uv, float salt) {
 	vec2 offset_10 = stochastic_grass_offset(cell + vec2(1.0, 0.0), salt);
 	vec2 offset_01 = stochastic_grass_offset(cell + vec2(0.0, 1.0), salt);
 	vec2 offset_11 = stochastic_grass_offset(cell + vec2(1.0, 1.0), salt);
-	vec3 sample_00 = texture(terrain_grass_albedo, uv + offset_00).rgb;
-	vec3 sample_10 = texture(terrain_grass_albedo, uv + offset_10).rgb;
-	vec3 sample_01 = texture(terrain_grass_albedo, uv + offset_01).rgb;
-	vec3 sample_11 = texture(terrain_grass_albedo, uv + offset_11).rgb;
+	vec3 sample_00 = grass_photo(terrain_grass_albedo, uv + offset_00, footprint).rgb;
+	vec3 sample_10 = grass_photo(terrain_grass_albedo, uv + offset_10, footprint).rgb;
+	vec3 sample_01 = grass_photo(terrain_grass_albedo, uv + offset_01, footprint).rgb;
+	vec3 sample_11 = grass_photo(terrain_grass_albedo, uv + offset_11, footprint).rgb;
 	return mix(
 		mix(sample_00, sample_10, blend.x),
 		mix(sample_01, sample_11, blend.x),
 		blend.y
 	);
+}
+
+vec3 sample_grass_albedo_stochastic(vec2 uv, float salt) {
+	return sample_grass_albedo_stochastic(uv, salt, 0.0);
 }
 
 vec3 sample_grass_albedo_cross(vec2 world_xz, float scale) {
@@ -242,15 +256,19 @@ vec3 sample_grass_albedo_cross(vec2 world_xz, float scale) {
 	return mix(detail, cross, 0.35);
 }
 
-float sample_grass_height_cross(vec2 world_xz, float scale) {
+float sample_grass_height_cross(vec2 world_xz, float scale, float footprint_m) {
 	vec2 detail_uv = world_xz * scale;
 	vec2 cross_uv = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80))
 		* world_xz
 		* (scale * 0.71)
 		+ vec2(31.7, 11.3);
-	float detail = texture(terrain_grass_height, detail_uv).r;
-	float cross = texture(terrain_grass_height, cross_uv).r;
+	float detail = grass_photo(terrain_grass_height, detail_uv, footprint_m * scale).r;
+	float cross = grass_photo(terrain_grass_height, cross_uv, footprint_m * scale).r;
 	return mix(detail, cross, 0.35);
+}
+
+float sample_grass_height_cross(vec2 world_xz, float scale) {
+	return sample_grass_height_cross(world_xz, scale, 0.0);
 }
 
 // Shared by the ground and the standing blades. The patch worker omits wild fields.
@@ -263,6 +281,15 @@ vec3 grass_states(float care) {
 	return vec3(1.0 - smoothstep(0.02, 0.34, care), smoothstep(0.36, 0.60, care) * (1.0 - kept), kept);
 }
 
+// How full the turf stands at a point, 0..1: tussocks a couple of metres across (`tuft`) on broader
+// swells (`bank`).
+float grass_fullness(vec2 xz, out float tuft, out float bank) {
+	vec2 local = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * xz;
+	tuft = noise2d(local * 1.73);
+	bank = noise2d(xz * 0.43 + vec2(3.0, 7.0));
+	return smoothstep(0.16, 0.84, mix(tuft, bank, 0.56));
+}
+
 // A shared world-space sample for blades and ground. RG are care and height, B is local
 // fullness (tussocks of a meadow, weeds of a poor lawn, nearly even on a kept one), A is
 // thinning where a poor lawn is worn, or below zero the share of a kept lawn's own edge, which
@@ -270,10 +297,9 @@ vec3 grass_states(float care) {
 // taller grass on that side shades this point, which draws the foot of a meadow's edge.
 vec4 grass_growth(vec2 xz, vec2 uv, vec2 span, vec3 sun, out float shade) {
 	shade = 0.0;
-	vec2 local = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * xz;
-	float tuft = noise2d(local * 1.73);
-	float bank = noise2d(xz * 0.43 + vec2(3.0, 7.0));
-	float fullness = smoothstep(0.16, 0.84, mix(tuft, bank, 0.56));
+	float tuft;
+	float bank;
+	float fullness = grass_fullness(xz, tuft, bank);
 	if (textureSize(grass_care, 0).x <= 1) return vec4(0.0, 0.0, fullness, 0.0);
 	// Offset the cut within the padded care field. Actual paving, slab and water
 	// tests always use the undisplaced position.
@@ -416,26 +442,36 @@ float grass_detail_brightness(vec3 micro_grass, vec3 mid_grass, float height_det
 	float height_relief = clamp((height_detail - 0.50) * 1.10, -0.32, 0.32);
 	float fiber = noise2d(world_xz * 0.92 + vec2(5.0, 97.0)) - 0.5;
 	float tuft = warped_noise(world_xz, 0.22, vec2(191.0, 41.0)) - 0.5;
-	float brightness = 1.0;
-	brightness += albedo_detail * terrain_grass_detail_strength;
-	brightness += height_relief * terrain_grass_height_detail_strength;
-	brightness += fiber * 0.08 + tuft * 0.10;
-	return clamp(brightness, 0.78, 1.24);
+	float factor = 1.0;
+	factor += albedo_detail * terrain_grass_detail_strength;
+	factor += height_relief * terrain_grass_height_detail_strength;
+	factor += fiber * 0.08 + tuft * 0.10;
+	return clamp(factor, 0.78, 1.24);
 }
 
-vec3 apply_grass_detail(vec3 color, vec3 grass_position, float grass_mask) {
+// `footprint_m`: the metres a pixel spans, for a call in a branch, or 0 (grass_photo).
+vec3 apply_grass_detail(vec3 color, vec3 grass_position, float grass_mask, float footprint_m) {
 	vec2 micro_uv = grass_position.xz * terrain_grass_detail_scale;
 	vec2 micro_cross_uv = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80))
 		* grass_position.xz
 		* (terrain_grass_detail_scale * 0.71)
 		+ vec2(31.7, 11.3);
-	vec3 macro_grass = sample_grass_albedo_stochastic(grass_position.xz * terrain_grass_macro_scale, 11.0);
-	vec3 mid_grass = sample_grass_albedo_stochastic(grass_position.xz * terrain_grass_mid_scale, 29.0);
-	float footprint = grass_texture_footprint(micro_uv, micro_cross_uv);
-	vec2 micro_dx = dFdx(micro_uv);
-	vec2 micro_dy = dFdy(micro_uv);
-	vec2 cross_dx = dFdx(micro_cross_uv);
-	vec2 cross_dy = dFdy(micro_cross_uv);
+	vec3 macro_grass = sample_grass_albedo_stochastic(grass_position.xz * terrain_grass_macro_scale, 11.0,
+		footprint_m * terrain_grass_macro_scale);
+	vec3 mid_grass = sample_grass_albedo_stochastic(grass_position.xz * terrain_grass_mid_scale, 29.0,
+		footprint_m * terrain_grass_mid_scale);
+	float footprint = footprint_m * terrain_grass_detail_scale;
+	vec2 micro_dx = vec2(footprint * 0.70710678, 0.0);
+	vec2 micro_dy = micro_dx.yx;
+	vec2 cross_dx = micro_dx * 0.71;
+	vec2 cross_dy = micro_dy * 0.71;
+	if (footprint_m <= 0.0) {
+		footprint = grass_texture_footprint(micro_uv, micro_cross_uv);
+		micro_dx = dFdx(micro_uv);
+		micro_dy = dFdy(micro_uv);
+		cross_dx = dFdx(micro_cross_uv);
+		cross_dy = dFdy(micro_cross_uv);
+	}
 	// Keep the implicit gradients above in uniform flow across a biome edge.
 	// Skip colour and noise work hidden under solid duff.
 	if (grass_mask <= 0.0) return color;
@@ -481,6 +517,10 @@ vec3 apply_grass_detail(vec3 color, vec3 grass_position, float grass_mask) {
 		grass_detail_brightness(micro_grass, mid_grass, height_detail, grass_position.xz),
 		detail_mask
 	);
+}
+
+vec3 apply_grass_detail(vec3 color, vec3 grass_position, float grass_mask) {
+	return apply_grass_detail(color, grass_position, grass_mask, 0.0);
 }
 
 // --- The ground carries the lawn (`VEG-38`) -----------------------------------------------------
@@ -565,12 +605,13 @@ float grass_turf_near(float distance_m) {
 // of the ground's normal from the same map, so the sun rakes the turf instead of lighting flat
 // paint. Three texture reads within GRASS_TURF_FADE_M of the camera and the nap's two within
 // GRASS_NAP_FADE_M, none beyond; the map's mips fade each layer where a pixel covers more than its
-// detail.
-vec3 apply_grass_turf(vec3 color, vec3 grass_position, float grass_mask, float distance_m, float sward, out vec2 tilt) {
+// detail. `footprint_m` as in apply_grass_detail.
+vec3 apply_grass_turf(vec3 color, vec3 grass_position, float grass_mask, float distance_m,
+		float sward, float footprint_m, out vec2 tilt) {
 	tilt = vec2(0.0);
 	float nap = grass_mask * (1.0 - smoothstep(GRASS_NAP_FADE_M.x, GRASS_NAP_FADE_M.y, distance_m));
 	if (nap > 0.0) {
-		float nap_height = sample_grass_height_cross(grass_position.xz, GRASS_NAP_SCALE);
+		float nap_height = sample_grass_height_cross(grass_position.xz, GRASS_NAP_SCALE, footprint_m);
 		color *= 1.0 + clamp((nap_height - GRASS_HEIGHT_MEAN) * GRASS_NAP_CONTRAST, -0.22, 0.22) * nap;
 	}
 	float near = grass_mask * grass_turf_near(distance_m);
@@ -579,12 +620,17 @@ vec3 apply_grass_turf(vec3 color, vec3 grass_position, float grass_mask, float d
 	}
 	vec2 uv = grass_position.xz * GRASS_TURF_SCALE;
 	float texel = 1.5 / float(textureSize(terrain_grass_height, 0).x);
-	float height = texture(terrain_grass_height, uv).r;
-	vec2 slope = vec2(texture(terrain_grass_height, uv + vec2(texel, 0.0)).r,
-		texture(terrain_grass_height, uv + vec2(0.0, texel)).r) - height;
+	float footprint = footprint_m * GRASS_TURF_SCALE;
+	float height = grass_photo(terrain_grass_height, uv, footprint).r;
+	vec2 slope = vec2(grass_photo(terrain_grass_height, uv + vec2(texel, 0.0), footprint).r,
+		grass_photo(terrain_grass_height, uv + vec2(0.0, texel), footprint).r) - height;
 	tilt = -slope * GRASS_TURF_TILT * near;
 	float relief = clamp((height - GRASS_HEIGHT_MEAN) * GRASS_TURF_CONTRAST, -0.30, 0.35);
 	return color * (1.0 + relief * near) * mix(1.0, GRASS_TURF_SHADE, near * sward);
+}
+
+vec3 apply_grass_turf(vec3 color, vec3 grass_position, float grass_mask, float distance_m, float sward, out vec2 tilt) {
+	return apply_grass_turf(color, grass_position, grass_mask, distance_m, sward, 0.0, tilt);
 }
 
 float hillshade_mask(vec3 normal) {

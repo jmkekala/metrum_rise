@@ -13,7 +13,9 @@ extends SceneTree
 const Settings := preload("res://scripts/core/game_settings.gd")
 const SURFACE := "res://scripts/shaders/terrain_surface.gdshaderinc"
 const WRAPPER := "res://assets/materials/terrain.gdshader"
-const RELIEF_CALL := "terrain_relief_facing(mix(0.82, 1.0, facing), facing, LIGHT, INV_VIEW_MATRIX)"
+const LIGHT := "res://scripts/shaders/terrain_relief_light.gdshaderinc"
+const GROUND_FACING := "ground_sun_facing(facing, LIGHT, INV_VIEW_MATRIX)"
+const RELIEF_CALL := "terrain_relief_facing(mix(0.82, 1.0, facing), facing, light_view, inv_view)"
 const PLAIN_TERM := "mix(0.82, 1.0, facing)"
 const GLOBAL := "terrain_relief_light"
 # The user's pick, 2026-11-25: add form, strength 1, sun and moon.
@@ -37,13 +39,16 @@ func _capture(viewport: SubViewport) -> Image:
 	await RenderingServer.frame_post_draw
 	return viewport.get_texture().get_image()
 
-# The plain shader: the wrapper with the surface include inlined and the relief call replaced by
-# the term it wraps. Every other include is read from its file, as the real shader reads it.
+# Inline the surface and lighting includes so the plain shader can replace the relief factor
+# where the ground computes its facing. The compiler reads all other includes from disk.
 func _plain_shader() -> Shader:
 	var surface := FileAccess.get_file_as_string(SURFACE)
-	_expect(surface.count(RELIEF_CALL) == 1, "light() must call the relief term exactly once")
+	_expect(surface.count(GROUND_FACING) == 1, "light() must call the ground facing term exactly once")
+	var lighting := FileAccess.get_file_as_string(LIGHT)
+	_expect(lighting.count(RELIEF_CALL) == 1, "ground facing must call the relief term exactly once")
 	var code := FileAccess.get_file_as_string(WRAPPER).replace(
-		'#include "%s"' % SURFACE, surface.replace(RELIEF_CALL, PLAIN_TERM))
+		'#include "%s"' % SURFACE, surface.replace(
+			'#include "%s"' % LIGHT, lighting.replace(RELIEF_CALL, PLAIN_TERM)))
 	var shader := Shader.new()
 	shader.code = code
 	return shader

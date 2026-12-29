@@ -279,10 +279,13 @@ struct NetworkQuoteKey {
     to_node: u32,
 }
 
+// A network leg's price, seconds, and the metres of the way that has it.
+type LegQuote = (f32, RouteMetres);
+
 #[derive(Clone, Copy)]
 struct NetworkQuote {
     key: NetworkQuoteKey,
-    seconds: Option<f32>,
+    leg: Option<LegQuote>,
 }
 
 // The fastest straight-line crossing of a walkable edge at its routed walking time: no walk takes
@@ -465,7 +468,11 @@ impl SharedNetworkQuotes {
     }
 
     // `None` means not retained; a quote from another revision is never answered.
-    fn get(&self, key: &NetworkQuoteKey, revision: NetworkQuoteRevision) -> Option<Option<f32>> {
+    fn get(
+        &self,
+        key: &NetworkQuoteKey,
+        revision: NetworkQuoteRevision,
+    ) -> Option<Option<LegQuote>> {
         if self.revision != Some(revision) {
             return None;
         }
@@ -475,10 +482,10 @@ impl SharedNetworkQuotes {
             .iter()
             .flatten()
             .find(|quote| quote.key == *key)
-            .map(|quote| quote.seconds)
+            .map(|quote| quote.leg)
     }
 
-    fn insert(&self, key: NetworkQuoteKey, seconds: Option<f32>, revision: NetworkQuoteRevision) {
+    fn insert(&self, key: NetworkQuoteKey, leg: Option<LegQuote>, revision: NetworkQuoteRevision) {
         if self.revision == Some(revision) {
             let (stripe, bucket) = self.bucket(&key);
             let mut quotes = self.quotes[stripe].write().unwrap();
@@ -488,7 +495,7 @@ impl SharedNetworkQuotes {
             }
             let added = entries[1].is_none();
             entries[1] = entries[0];
-            entries[0] = Some(NetworkQuote { key, seconds });
+            entries[0] = Some(NetworkQuote { key, leg });
             quotes.len += usize::from(added);
         }
     }
@@ -639,7 +646,7 @@ impl TripQueryScratch {
         {
             for &slot in &self.dirty_quote_slots {
                 if let Some(Some(quote)) = self.network_quotes.get(slot) {
-                    shared.insert(quote.key, quote.seconds, revision);
+                    shared.insert(quote.key, quote.leg, revision);
                 }
             }
         }
@@ -815,15 +822,15 @@ impl TripQueryScratch {
         let key = self.quote_key(mode, origin, destination, network, graph);
         let slot = foldhash::fast::FixedState::default().hash_one(key) as usize
             & (self.network_quotes.len() - 1);
-        let seconds =
+        let (seconds, metres) =
             if let Some(quote) = self.network_quotes[slot].filter(|quote| quote.key == key) {
-                quote.seconds
+                quote.leg
             } else {
                 let revision = network_quote_revision(network);
-                let seconds = match shared.and_then(|shared| shared.get(&key, revision)) {
-                    Some(seconds) => seconds,
+                let leg = match shared.and_then(|shared| shared.get(&key, revision)) {
+                    Some(leg) => leg,
                     None => {
-                        let seconds = self.network_seconds(
+                        let leg = self.network_leg(
                             mode,
                             origin_rank,
                             origin,
@@ -837,14 +844,14 @@ impl TripQueryScratch {
                             if self.deferred_shared {
                                 self.mark_dirty_quote(slot);
                             } else {
-                                shared.insert(key, seconds, revision);
+                                shared.insert(key, leg, revision);
                             }
                         }
-                        seconds
+                        leg
                     }
                 };
-                self.network_quotes[slot] = Some(NetworkQuote { key, seconds });
-                seconds
+                self.network_quotes[slot] = Some(NetworkQuote { key, leg });
+                leg
             }?;
         finish_candidate(
             mode,
@@ -857,6 +864,7 @@ impl TripQueryScratch {
                 + seconds
                 + destination.frontage_time_s?
                 + destination.local_time_s,
+            network_foot_trip(mode, origin, destination, metres),
         )
     }
 
@@ -1158,6 +1166,7 @@ impl TripQueryScratch {
                         self.previous[lane] = usize::MAX;
                         self.heap.push(PedestrianSearchState {
                             cost,
+                            metres: RouteMetres::default(),
                             node,
                             incoming_lane: lane,
                         });
@@ -1172,6 +1181,7 @@ impl TripQueryScratch {
                 self.previous[lane] = usize::MAX;
                 self.heap.push(PedestrianSearchState {
                     cost: 0.0,
+                    metres: RouteMetres::default(),
                     node: from,
                     incoming_lane: lane,
                 });
@@ -1242,7 +1252,7 @@ impl TripQueryScratch {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn network_seconds(
+    fn network_leg(
         &mut self,
         mode: u8,
         origin_rank: u8,
@@ -1252,7 +1262,7 @@ impl TripQueryScratch {
         graph: &RegionGraph,
         pathfind_count: &AtomicU32,
         shared: Option<&SharedNetworkQuotes>,
-    ) -> Option<f32> {
+    ) -> Option<LegQuote> {
         let edge = network.lane_system.lanes.get(origin.lane_id)?.edge_id;
         let exit = lane_edge(destination.lane_id, network);
         let flags = transit_flags_for_mode(mode);
@@ -1287,13 +1297,13 @@ impl TripQueryScratch {
                     .connectors
                     .proves_path(origin, destination, network, graph)
             {
-                return targets.cost(target, &network.cch_graph, &source.source);
+                return targets.quote(target, &network.cch_graph, &source.source);
             }
             source.prepare_frontiers(targets, origin, network.lane_system.revision());
             let cached = source.frontiers[target];
-            let (seconds, connected) = if cached.epoch == source.frontier_epoch {
+            let (leg, connected) = if cached.epoch == source.frontier_epoch {
                 (
-                    targets.cost(target, &network.cch_graph, &source.source)?,
+                    targets.quote(target, &network.cch_graph, &source.source)?,
                     frontier_reaches(&cached.lanes[..cached.count], destination.lane_id, network),
                 )
             } else {
@@ -1327,10 +1337,10 @@ impl TripQueryScratch {
                     entry.lanes[..entry.count].copy_from_slice(&self.possible);
                     source.frontiers[target] = entry;
                 }
-                (seconds, connected)
+                ((seconds, self.cch.metres()), connected)
             };
             return if connected {
-                Some(seconds)
+                Some(leg)
             } else {
                 self.walking_cost(origin, destination, network, graph)
             };
@@ -1341,7 +1351,7 @@ impl TripQueryScratch {
                 .connectors
                 .proves_path(origin, destination, network, graph)
         {
-            return network.cch_graph.find_cost(
+            return network.cch_graph.find_quote(
                 origin.node,
                 destination.node,
                 edge,
@@ -1351,7 +1361,7 @@ impl TripQueryScratch {
                 self.cch.query(),
             );
         }
-        let (mut seconds, _, path) = network.cch_graph.find_path_in(
+        let (seconds, _, path) = network.cch_graph.find_path_in(
             origin.node,
             destination.node,
             edge,
@@ -1364,7 +1374,7 @@ impl TripQueryScratch {
         )?;
         debug_assert!(
             path.len() >= 2,
-            "network_seconds only prices distinct nodes"
+            "network_leg only prices distinct nodes"
         );
         self.possible.clear();
         self.possible.push(origin.lane_id);
@@ -1373,9 +1383,9 @@ impl TripQueryScratch {
             .follow(path, graph, &mut self.possible, &mut self.next)
             && frontier_reaches(&self.possible, destination.lane_id, network))
         {
-            seconds = self.walking_cost(origin, destination, network, graph)?;
+            return self.walking_cost(origin, destination, network, graph);
         }
-        Some(seconds)
+        Some((seconds, self.cch.metres()))
     }
 
     fn walking_cost(
@@ -1384,7 +1394,7 @@ impl TripQueryScratch {
         destination: &TripEnd,
         network: &TransitNetwork,
         graph: &RegionGraph,
-    ) -> Option<f32> {
+    ) -> Option<LegQuote> {
         self.heap.clear();
         self.epoch = self.epoch.wrapping_add(1);
         if self.epoch == 0 {
@@ -1394,6 +1404,7 @@ impl TripQueryScratch {
         self.best[origin.lane_id] = (self.epoch, 0.0);
         self.heap.push(PedestrianSearchState {
             cost: 0.0,
+            metres: RouteMetres::default(),
             node: origin.node,
             incoming_lane: origin.lane_id,
         });
@@ -1404,7 +1415,7 @@ impl TripQueryScratch {
             if state.node == destination.node
                 && connector_to_lane_exists(state.incoming_lane, destination.lane_id, network)
             {
-                return Some(state.cost);
+                return Some((state.cost, state.metres));
             }
             visit_pedestrian_successors(&state, network, graph, |next| {
                 let entry = &mut self.best[next.incoming_lane];
@@ -1619,7 +1630,7 @@ mod tests {
                 len: 0,
             }))
         }
-        fn get(&self, key: &super::NetworkQuoteKey) -> Option<Option<f32>> {
+        fn get(&self, key: &super::NetworkQuoteKey) -> Option<Option<super::LegQuote>> {
             use std::hash::BuildHasher;
             let quotes = self.0.read().unwrap();
             let bucket = foldhash::fast::FixedState::default().hash_one(key) as usize
@@ -1628,9 +1639,9 @@ mod tests {
                 .iter()
                 .flatten()
                 .find(|quote| quote.key == *key)
-                .map(|quote| quote.seconds)
+                .map(|quote| quote.leg)
         }
-        fn insert(&self, key: super::NetworkQuoteKey, seconds: Option<f32>) {
+        fn insert(&self, key: super::NetworkQuoteKey, leg: Option<super::LegQuote>) {
             use std::hash::BuildHasher;
             let mut quotes = self.0.write().unwrap();
             let bucket = foldhash::fast::FixedState::default().hash_one(key) as usize
@@ -1641,7 +1652,7 @@ mod tests {
             }
             let added = entries[1].is_none();
             entries[1] = entries[0];
-            entries[0] = Some(super::NetworkQuote { key, seconds });
+            entries[0] = Some(super::NetworkQuote { key, leg });
             quotes.len += usize::from(added);
         }
     }
@@ -1660,9 +1671,18 @@ mod tests {
         }
     }
 
-    fn cache_value(key: &super::NetworkQuoteKey) -> Option<f32> {
+    fn cache_value(key: &super::NetworkQuoteKey) -> Option<super::LegQuote> {
         (!key.from_node.is_multiple_of(7))
-            .then_some((key.from_node * 32 + key.to_node) as f32 / 7.0)
+            .then_some(leg((key.from_node * 32 + key.to_node) as f32 / 7.0))
+    }
+
+    // A leg of `seconds` whose metres are its own, so that a cache mixing two up shows.
+    fn leg(seconds: f32) -> super::LegQuote {
+        let metres = super::RouteMetres {
+            road_m: 4.0 * seconds,
+            junction_m: seconds,
+        };
+        (seconds, metres)
     }
 
     #[test]
@@ -1677,12 +1697,12 @@ mod tests {
         let key = cache_key(1);
         scratch.network_quotes[0] = Some(NetworkQuote {
             key,
-            seconds: Some(1.0),
+            leg: Some(leg(1.0)),
         });
         scratch.mark_dirty_quote(0);
         scratch.network_quotes[0] = Some(NetworkQuote {
             key,
-            seconds: Some(2.0),
+            leg: Some(leg(2.0)),
         });
         scratch.mark_dirty_quote(0);
         TripQueryScratch::with_owned(&mut scratch, || {
@@ -1694,7 +1714,7 @@ mod tests {
         scratch.publish_quotes(&mut shared);
         assert_eq!(
             shared.get(&key, network_quote_revision(&network)),
-            Some(Some(2.0))
+            Some(Some(leg(2.0)))
         );
         assert!(scratch.dirty_quote_slots.is_empty());
         assert!(scratch.deferred_shared);
@@ -1703,7 +1723,7 @@ mod tests {
         scratch.prepare_deferred_quotes(&network, &graph, &shared);
         scratch.network_quotes[0] = Some(NetworkQuote {
             key,
-            seconds: Some(3.0),
+            leg: Some(leg(3.0)),
         });
         scratch.mark_dirty_quote(0);
         network.cch_graph.metric_revision = network.cch_graph.metric_revision.wrapping_add(1);
@@ -1795,7 +1815,7 @@ mod tests {
                 revision.2,
                 revision.3,
             );
-            shared.insert(cache_key(0), Some(999.0), old_revision);
+            shared.insert(cache_key(0), Some(leg(999.0)), old_revision);
             assert!(shared.get(&cache_key(0), old_revision).is_none());
             let pool = rayon::ThreadPoolBuilder::new()
                 .num_threads(4)
@@ -1842,7 +1862,9 @@ mod tests {
         shared.sync(&network);
         let mut ordinary = SingleLockQuotes::new(shared.bucket_mask + 1);
         let keys: Vec<_> = (0..32_768).map(cache_key).collect();
-        let checksum = |value: Option<f32>| value.map_or(1, |value| u64::from(value.to_bits()) + 2);
+        let checksum = |value: Option<LegQuote>| {
+            value.map_or(1, |(seconds, _)| u64::from(seconds.to_bits()) + 2)
+        };
         let expected = keys
             .iter()
             .map(|key| checksum(cache_value(key)))
@@ -2306,6 +2328,7 @@ mod tests {
                             lane_d: if origin { 1.0 } else { 0.0 },
                             local_time_s: 1.0,
                             frontage_time_s: Some(2.0),
+                            junction_m: 0.0,
                         }
                     };
                     let origin = make_end(attach, true);
@@ -2772,6 +2795,7 @@ mod tests {
                     lane_d: 50.0,
                     local_time_s: 1.0,
                     frontage_time_s: Some(2.0),
+                    junction_m: 0.0,
                 }
             })
         };

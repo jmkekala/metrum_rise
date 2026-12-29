@@ -38,7 +38,7 @@ pub(crate) use planning::quote_parking_trip;
 pub use planning::ResidentMobility;
 pub(crate) use planning::estimate_parking_trip_seconds_within;
 #[cfg(test)]
-pub(crate) use planning::estimate_parking_trip_seconds;
+pub(crate) use planning::{estimate_commute_seconds, estimate_parking_trip_seconds};
 pub use access::local_access_target_segment as parking_path_target_segment;
 pub use access::local_access_path;
 pub use access::CROSSING_GAVE_UP;

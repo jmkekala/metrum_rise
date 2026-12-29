@@ -118,30 +118,44 @@ fn nobody_jumps_on_the_way_to_the_line_in_it_or_from_it() {
             (0..80).filter_map(|k| along(way, k as f32 * 0.25)).any(|p| p.distance_to(at) < 2.0)
         })
     };
-    let mut last = HashMap::<u32, (Vector2, f32)>::new();
+    // Where each is drawn, how much it stands, and where it would be drawn without the line.
+    let mut last = HashMap::<u32, (Vector2, f32, Option<Vector2>)>::new();
+    let mut jumped_alone = 0;
     let (mut followed, mut stepping, mut closest) = (0, 0, f32::INFINITY);
     let mut furthest = (0.0_f32, String::new());
     while core.time.minute_of_day < 10 * 60 + 15 {
         core.step_frame(FRAME_DT_S);
         let drawn = walkers(&core.build_snapshot());
+        let agent_of: HashMap<u32, usize> = (0..core.agents.len())
+            .map(|i| (walker_look(core.agents.schedule_seed[i]).to_bits(), i))
+            .collect();
+        let alone = |d: &Drawn| {
+            let row = core.walker_row(*agent_of.get(&d.look.to_bits())?)?.1;
+            Some(Vector2::new(row[3], row[11]))
+        };
         let mut now = HashMap::new();
         let mut twice = Vec::new();
         for d in drawn.iter().filter(|d| near(ground(d.at))) {
-            if now.insert(d.look.to_bits(), (ground(d.at), d.stands)).is_some() {
+            if now.insert(d.look.to_bits(), (ground(d.at), d.stands, alone(d))).is_some() {
                 twice.push(d.look.to_bits());
             }
         }
         twice.iter().for_each(|look| {
             now.remove(look);
         });
-        for (look, &(at, stands)) in &now {
-            if let Some(&(before, stood)) = last.get(look) {
+        for (look, &(at, stands, own)) in &now {
+            if let Some(&(before, stood, owned)) = last.get(look) {
                 followed += 1;
+                // A walker's own side may jump as those around it change (`ROAD-156`); that is not
+                // the line's.
+                if own.zip(owned).is_some_and(|(a, b)| a.distance_to(b) > 0.2) {
+                    jumped_alone += 1;
+                    continue;
+                }
                 stepping += usize::from(stands > 0.0 && stands < 1.0);
                 let moved = at.distance_to(before);
                 if moved > furthest.0 {
-                    let agent = (0..core.agents.len())
-                        .find(|&i| walker_look(core.agents.schedule_seed[i]).to_bits() == *look);
+                    let agent = agent_of.get(look).copied();
                     let minute = core.time.minute_of_day;
                     let transit = agent.map(|i| core.agents.transit[i]);
                     let church = agent.map(|i| core.agents.target_building[i]);
@@ -152,7 +166,7 @@ fn nobody_jumps_on_the_way_to_the_line_in_it_or_from_it() {
                 }
             }
         }
-        let standing: Vec<_> = now.values().filter(|(_, stands)| *stands == 1.0).collect();
+        let standing: Vec<_> = now.values().filter(|(_, stands, _)| *stands == 1.0).collect();
         for (i, a) in standing.iter().enumerate() {
             for b in &standing[..i] {
                 closest = closest.min(a.0.distance_to(b.0));
@@ -160,9 +174,10 @@ fn nobody_jumps_on_the_way_to_the_line_in_it_or_from_it() {
         }
         last = now;
     }
-    eprintln!("AID_FOLLOWED frames_of_walkers={followed} stepping={stepping} furthest={furthest:?} closest={closest:.3}");
+    eprintln!("AID_FOLLOWED frames_of_walkers={followed} stepping={stepping} jumped_alone={jumped_alone} furthest={furthest:?} closest={closest:.3}");
     assert!(followed > 1_000 && stepping > 0);
     // Twice a walker's fastest pace over a frame: some have a longer way to draw.
+    assert!(jumped_alone <= 5, "{jumped_alone} jumps that are not the line's");
     assert!(furthest.0 < 0.2, "{furthest:?} in a frame");
     assert!(closest > 0.5, "{closest} m between two who stand");
 }

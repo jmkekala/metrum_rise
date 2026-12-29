@@ -812,7 +812,7 @@ fn benchmark_cch_build_storage() {
             + warm
                 .profiles
                 .iter()
-                .map(|p| vec_bytes(&p.costs) + vec_bytes(&p.distances) + vec_bytes(&p.witnesses))
+                .map(|p| vec_bytes(&p.costs) + vec_bytes(&p.metres) + vec_bytes(&p.witnesses))
                 .sum::<usize>();
         let mut hash = DefaultHasher::new();
         warm.node_order.hash(&mut hash);
