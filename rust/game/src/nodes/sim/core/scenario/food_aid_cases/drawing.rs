@@ -234,7 +234,8 @@ fn people_at_a_door_with_steps_stand_on_them_and_the_city_is_the_same() {
 
     let saved = |town: &mut GrowthScenario, tag: &str| {
         let path = std::env::temp_dir().join(format!("metrum-steps-{tag}-{}.sqlite", std::process::id()));
-        town.core.save_game_internal(path.to_str().unwrap(), None).unwrap();
+        // Both at one second: a save carries its clock time.
+        town.core.save_game_settled_at(path.to_str().unwrap(), None, 0).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         std::fs::remove_file(path).unwrap();
         bytes
