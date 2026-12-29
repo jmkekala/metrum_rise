@@ -6,7 +6,7 @@
 //! The payload is one value that is on the main thread ([`Taken::Resident`]), at a job, or back
 //! from one ([`Taken::Landed`]). The main thread takes it without waiting: a job still running
 //! is late ([`Taken::Late`]), and that frame's `delta` is carried to the next start. Tests and
-//! tools take the synchronous path ([`FrameLane::take_waiting`], [`FrameLane::wait_landed`]).
+//! tools take the synchronous path ([`FrameLane::take_waiting`], `FrameLane::wait_landed`).
 //! Every operation is `O(1)` on the main thread; the payload's box travels and is reused.
 
 use std::sync::{Arc, Condvar, Mutex, PoisonError};

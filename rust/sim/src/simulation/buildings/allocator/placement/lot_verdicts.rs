@@ -51,7 +51,7 @@ impl BuildingAllocator {
         self.lot_verdicts_with(zone_cell_m, profiles, graph, catalog, env, None)
     }
 
-    /// [`Self::lot_verdicts`], with each free-land row's cause (its plot's parcels and, refused,
+    /// `Self::lot_verdicts`, with each free-land row's cause (its plot's parcels and, refused,
     /// the refusing step with its numbers, `cause::LotCause`), one for each row, in the rows'
     /// order. The verdicts are the same rows; a cause costs its fit numbers
     /// (`cause::FitNumbers`) where a fit refused.
@@ -122,7 +122,7 @@ impl BuildingAllocator {
     /// `docs/parcels.md` 19.27): the lot verdict `query lots` gives it, its first candidate's
     /// refusal in selection order (`noplot`, or the placement's refusal by name), `None` when
     /// some candidate of the land use stands on it or it has none. The same rows as
-    /// [`Self::lot_verdicts`] for that parcel: `O(A)` placements for its `A` candidates.
+    /// `Self::lot_verdicts` for that parcel: `O(A)` placements for its `A` candidates.
     #[allow(clippy::too_many_arguments)]
     pub fn free_parcel_refusal(
         &self,

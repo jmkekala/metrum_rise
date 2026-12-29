@@ -217,7 +217,7 @@ pub fn get_closest_network_snap_at_hit(
     closest_network_snap_at_hit_into(graph, world_pos, max_dist, hit, &mut Vec::new())
 }
 
-/// [`get_closest_network_snap_at_hit`] with the caller's edge candidate buffer (`ROAD-112`): the
+/// `get_closest_network_snap_at_hit` with the caller's edge candidate buffer (`ROAD-112`): the
 /// road tool's per-move snap allocates nothing once `edges` has grown. Same candidates, order
 /// and comparisons. `O(nodes in the visited node cells + log E + K * segments)`.
 pub fn closest_network_snap_at_hit_into(

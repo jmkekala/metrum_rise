@@ -710,7 +710,7 @@ impl FreeParcels {
         Ok(LotTrial { entry, kept })
     }
 
-    /// Puts the entry `entry` of the block `key` in place as a cut of [`Self::after_built`]
+    /// Puts the entry `entry` of the block `key` in place as a cut of `Self::after_built`
     /// would: a lot's trial that stands is the block's cut (no second cut). `O(k log K + t)`.
     pub fn install_entry(&mut self, key: u64, entry: FreeBlock) {
         self.install(vec![(key, Decision::Entry(Box::new(entry)), FreeCounters::default())]);

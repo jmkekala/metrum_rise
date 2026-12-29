@@ -65,7 +65,7 @@ impl RoadTypePockets {
 
     /// Whether every approach of a road built as `section` can take these pockets, as
     /// [`Edge::validate_pocket`](super::graph::Edge::validate_pocket) decides per approach: at
-    /// most [`MAX_LANES_PER_DIRECTION`](super::graph::MAX_LANES_PER_DIRECTION) lanes each way
+    /// most [`MAX_LANES_PER_DIRECTION`] lanes each way
     /// with the pockets (`pocket_lane_limit`), and a left pocket on a two-way road with a median
     /// only inside a raised one a lane plus a kerb stub wide (`pocket_requires_wide_median`).
     /// O(1).

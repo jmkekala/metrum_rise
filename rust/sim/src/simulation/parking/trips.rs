@@ -630,7 +630,7 @@ impl ParkingSystem {
     }
 
     /// The radius the bends of a manoeuvre into or out of `place` are drawn with (`PARK-29`,
-    /// [`turns`](super::turns)): a freight carrier's (`freight`, its trip's flag) or a car's;
+    /// [`turns`]): a freight carrier's (`freight`, its trip's flag) or a car's;
     /// `None` for a kerbside place, whose manoeuvre is drawn as walked. The pose only. O(1).
     pub fn maneuver_turn_radius(&self, place: Handle<Place>, freight: bool) -> Option<f32> {
         let p = self.place_handles.resolve(place)?;

@@ -103,6 +103,47 @@ Godot library.
 test build now gives two executables; `tools/game.py build --what test` keeps them as `lib-test`
 (the bridge's) and `sim-test`, side by side, and the runners pick by the test's name.
 
+**Build times after a one-line edit** (2026-12-29, one crate at `dev` `442ee330c` against the three
+packages; seconds of cargo alone, build folder in RAM, nothing else running; largest `rustc` in GB):
+
+| Built | Edit in | One crate | Three packages | Largest `rustc` |
+|---|---|---|---|---|
+| The edited package's own unit tests | bridge | 58 | 24 | 8.2 → 3.9 |
+| | economy | 72 | 34 | 12.9 → 7.1 |
+| | roads | 65 | 32 | 8.3 → 4.7 |
+| Every test executable | bridge | 65 | 51 | 8.2 → 7.1 |
+| | economy | 76 | 38 | 12.9 → 7.1 |
+| | roads | 67 | 34 | 8.2 → 4.7 |
+| The debug library (`./run.sh`) | bridge | 14 | 6 | |
+| | economy | 13 | 32 | |
+| | roads | 13 | 13 | |
+| Own unit tests, profile `quick` | bridge | 261 | 120 | 23.2 → 11.5 |
+| | economy | 265 | 143 | 22.8 → 12.7 |
+| | roads | 264 | 137 | 22.4 → 12.9 |
+| `cargo check` of the libraries | any | 7 | 7 | 2.3 → 1.5 |
+
+Two runs a row; one for `quick` and, with three packages, for the own unit tests of the bridge and
+the economy, whose other run also built what an earlier row had left stale. The simulation is
+compiled apart for `cargo test` and for `-p metrum_rise_sim`, since the hooks are a feature: the
+first build after a switch takes longer (107 s once, then 34). Release builds from an empty folder: the library 9.3 → 8.3 min, the test
+executables 17.9 → 13.1 min. A warm build folder grew from 17 to 19 GB. The debug
+library's economy row is slower because full debug info describes every type, with positions that
+are absolute across crates: a line added above a struct of the city's state recompiles most of the
+bridge.
+
+**Speed of the game** is level: matched release builds, one session, control, split, split, control.
+
+| | One crate | Three packages |
+|---|---|---|
+| 30k day at 1x: mean / p99 / p99.9 ms | 1.078 / 2.26 / 3.43 | 1.080 / 2.27 / 3.45 |
+| 30k day at 32x: mean / p99 / p99.9 ms | 4.078 / 8.55 / 10.59 | 4.052 / 8.48 / 10.36 |
+| Snapshot part at 1x / 32x, ms | 0.250 / 0.775 | 0.254 / 0.782 |
+| Road edit at 30k, click to answer, ms | 9.40 | 9.32 |
+| Rendered 30k city, median frame, mean of 23 camera phases, ms | 16.85 | 16.87 |
+
+The days end in the same state bit for bit, and so do the road edits. The 32x rows miss the 8 ms bar
+on both sides alike (`PERF-38`). The economy contract passes on both.
+
 ## SIM-02 scheduler refactor
 
 ### Problem

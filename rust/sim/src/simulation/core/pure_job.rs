@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Pure jobs ([`docs/simulation.md#pure-jobs`]): a pure function of an immutable snapshot,
+//! Pure jobs (`docs/simulation.md#pure-jobs`): a pure function of an immutable snapshot,
 //! started on the background pool and taken by the simulation at a fixed frame.
 //!
 //! The work runs on whichever thread reaches it first: a background-pool worker, or the thread

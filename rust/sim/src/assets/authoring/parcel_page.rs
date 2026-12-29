@@ -709,7 +709,7 @@ pub fn page(state: &Value, part_bounds: &[f32], pack: &Path) -> Value {
 /// One door edit of the page, as changes to the document's `params`: anchor fields set or
 /// removed, anchors deleted and appended, top-level keys set or removed, and the anchor to
 /// select after it. The bridge applies it to the document's dictionaries key by key, so nothing
-/// the edit does not name is rewritten; [`apply`] applies it to JSON.
+/// the edit does not name is rewritten; `apply` applies it to JSON.
 #[derive(Debug, Default, PartialEq)]
 pub struct DoorEdit {
     /// Fields to set: anchor index, field and value.

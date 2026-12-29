@@ -181,7 +181,7 @@ impl BuildingAllocator {
     }
 
     /// Whether any site's held ground holds `pos`: its flat support pad
-    /// ([`Self::any_site_pad_at`]) or one of its ramps (`TERRAIN-78`, the graded terrain's own
+    /// (`Self::any_site_pad_at`) or one of its ramps (`TERRAIN-78`, the graded terrain's own
     /// ramp predicate), the ground the graded terrain draws from the site rather than the base
     /// and a terrain stroke keeps (`TERRAIN-74`). O(candidate sites in the 64 m cell x
     /// (footprint corners + rulings)).
@@ -1122,7 +1122,7 @@ impl BuildingAllocator {
     /// Whether a site stops an authored plant at `pos`: inside its flat support, only on the
     /// building's own walls or on authored paving, so a yard's lawn takes hedges, shrubs and
     /// trees. Wild vegetation keeps the whole support clear through
-    /// [`Self::sample_building_site_height`]. Same bounded chunk lookup.
+    /// `Self::sample_building_site_height`. Same bounded chunk lookup.
     pub fn building_site_blocks_yard_plant(&self, pos: Vector2) -> bool {
         self.site_at(pos, |site| {
             site.contains_point(pos)

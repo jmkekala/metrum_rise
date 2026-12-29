@@ -139,7 +139,7 @@ pub fn drawn_turn(
     drawn_arc(points, target, current, radius).map(|(point, travel, _)| (point, travel))
 }
 
-/// [`drawn_turn`] with the arc's curvature, 1/m, positive turning to the driver's left of
+/// `drawn_turn` with the arc's curvature, 1/m, positive turning to the driver's left of
 /// travel (`RENDER-66`: the steered wheels). O(1), no allocation.
 pub fn drawn_arc(
     points: &[Vector2],
