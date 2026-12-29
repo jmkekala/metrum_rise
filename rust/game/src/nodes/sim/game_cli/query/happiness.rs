@@ -450,7 +450,7 @@ impl EconomyObserver for Watch {
             });
         track.housed = seen.housed;
         track.unhoused_days = household.unhoused_days_elapsed;
-        for (scores, &limits) in track.scores.chunks_exact_mut(SCORES.len()).zip(&self.limits) {
+        for (scores, &limits) in track.scores.chunks_mut(SCORES.len()).zip(&self.limits) {
             for (kind, score) in scores.iter_mut().enumerate() {
                 *score = step(*score, seen.for_score(kind).target(limits));
             }
