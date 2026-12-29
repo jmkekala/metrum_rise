@@ -9,7 +9,7 @@
 extends RefCounted
 
 const CFG_PATH := "user://active_packs.cfg"
-const BUNDLED_ENABLED_PACK_IDS := ["aviation", "healthcare", "leisure", "parking", "upkeep", "vehicles"]
+const BUNDLED_ENABLED_PACK_IDS := ["aviation", "healthcare", "leisure", "music", "parking", "upkeep", "vehicles"]
 # Bundled packs a saved selection has already been offered. A pack bundled later is enabled once
 # in a profile that saved its selection before it shipped, so an existing player gets it like a
 # fresh install; disabled afterwards, it stays disabled. A selection saved before this list

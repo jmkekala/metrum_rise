@@ -97,6 +97,21 @@ fn export_is_deterministic_and_contains_exactly_the_referenced_files() {
     assert_eq!(listed, expected);
 }
 
+// `SOUND-03`: a pack may hold songs, whose folder travels whole so its credits do too.
+#[test]
+fn a_music_pack_travels_with_its_whole_folder() {
+    let fixture = Fixture::new();
+    let song = "[[song]]\ntitle = \"A\"\nartist = \"B\"\nlicense = \"CC0\"\ncredit = \"A by B\"\nfile = \"a.mp3\"\n";
+    fixture.write("music.toml", &format!("format = 1\n{song}"));
+    assert_eq!(inventory(&fixture.pack()).err().unwrap(), "music/a.mp3 is missing");
+    fixture.write("music/a.mp3", "mp3");
+    fixture.write("music/credits.txt", "A by B");
+    let contents = inventory(&fixture.pack()).unwrap();
+    for path in ["music.toml", "music/a.mp3", "music/credits.txt"] {
+        assert!(contents.files.contains_key(path), "{path}");
+    }
+}
+
 #[test]
 fn version_bump_rewrites_the_manifest_before_packaging() {
     let fixture = Fixture::new();

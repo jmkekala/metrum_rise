@@ -318,7 +318,7 @@ speed, load and surroundings. Each run uses the installed bank and mixer, with n
 
 ## Settings
 
-Options has a Sound tab: a volume for Master, Interface, World and Ambience (the buses), heard
+Options has a Sound tab: a volume for Master, Music, Interface, World and Ambience (the buses), heard
 while the slider moves and saved with Apply, and the workshop folder. A volume in percent is a
 square curve on its bus, so halfway is about half as loud; 0 mutes it.
 
@@ -340,6 +340,81 @@ The debug console's `sound` command (`snd` for short):
 Nothing fails quietly. An event that is missing, a file that cannot be read, a bad folder name or
 a wrong `event.cfg` value is written to the `events` log once, and `sound problems` lists the
 bank's problems.
+
+## Music player
+
+The game plays songs one after another (`SOUND-03`). `scripts/audio/music.gd`, the autoload
+`Music`, plays them, `playlist.gd` picks the next one and `scripts/ui/music_panel.gd` is what the
+player sees. The songs are the player's own files and those of installed music packs, one of which
+comes with the game. It plays MP3, Ogg Vorbis, WAV and FLAC.
+
+**Your music.** Options > Sound lists folders and M3U playlists (`.m3u`, `.m3u8`) on the player's
+disk; Apply saves their paths (setting `sound/music_sources`) and starts the player over with them,
+and every later launch reads them again. A folder gives every song below it in path order, except in
+hidden and linked folders; a playlist keeps its order, and lines that name no song on this disk (a
+web address, a lost file) are counted in the `events` log. A source that is not there, such as an
+unplugged disk, stays listed as not found. Title, artist and front cover come from the file's tags,
+the title otherwise from its file name; only the song about to play is opened, so a large
+collection costs one folder walk at the start.
+
+`rust/game/src/nodes/music_files.rs` (`MusicFiles`) does the reading, with the `symphonia` crate for
+the tags. Godot plays all but FLAC, which `symphonia` decodes on a worker thread to 16-bit samples
+at the file's own rate. The song playing is then held in memory, about 10 MB a minute at CD quality;
+one of more than 512 MB is skipped.
+
+**Music packs.** A music pack is a content pack with a `music.toml` beside its `pack.toml`, as a
+vegetation pack has a `vegetation.toml`, and with its files in `music/`:
+
+```toml
+format = 1
+
+[[song]]                      # in playing order
+title = "Song name"
+artist = "Who made it"
+license = "CC BY 4.0"         # the short name the card shows
+credit = "The line its author asks for"
+file = "song.mp3"             # a file name in music/; also .ogg, .wav or .flac
+license_url = "https://..."   # optional, as are the two below
+source = "https://..."
+cover = "song.png"            # PNG, JPG or WebP; without one the card shows a note
+```
+
+`music_pack.rs` reads and checks both manifests and refuses a pack whose song has no title, artist,
+licence or credit, or whose files are missing or outside `music/`; the reason goes to the `events`
+log. The pack is imported, enabled and exported as any other (Options > Mods; enabling takes effect
+at the next start), and everything in `music/` travels with it, so a `credits.txt` there does too.
+
+**The game's songs.** The bundled pack `music` (`godot/bootstrap/mods/music/`, enabled by default)
+holds 'Castles in the Sky', first in its list, 'Reverie' and 'Growing Up', by Scott Buckley under
+CC BY 4.0, unchanged and without covers, which that licence does not clearly include. Each is
+credited in the pack's `credits.txt`, in the card's credits and in `CREDITS.md`
+(`the_bundled_songs_are_credited`). The files are in Git LFS.
+
+**Playlist.** One list: the player's own music in the order it is listed, then every enabled music
+pack in the order of their ids. It wraps at both ends. Every launch starts at the top of the list,
+or on any song when shuffle is on. Shuffle is off by default; with it on, no song repeats before all
+have played, and Previous goes back through what was played. Previous restarts a song that has
+played for more than 3 seconds. Three seconds of silence separate the songs. A file that cannot be
+read is logged and skipped.
+
+**Playing.** Music plays on the Music bus from the main menu on and carries on through loading.
+Pausing the game does not stop it, and the simulation speed does not change it. Whether it was
+paused and whether shuffle was on are remembered between launches. The Music volume starts at 50%.
+Files are read off the main thread. The editors, which run as processes of their own, benchmarks
+and tests play none: only the launch into the main menu starts the player.
+
+**Panel.** A note icon sits near the right end of the gameplay menu bar, left of the frame rate, and
+in the main menu's top right corner. It is dimmed while the music is paused and hidden without a
+playable song. Below it opens a card with the cover, title, artist and licence
+(the player's own files have none):
+
+- a new song shows the card without buttons for 5 seconds;
+- the pointer on the icon opens it with the progress line, Previous, Play/Pause, Next and Shuffle,
+  until shortly after it leaves;
+- a click on the icon keeps it open until the next click;
+- a click on the licence opens the credits, with a button that copies them for video descriptions.
+
+The card hides with the HUD. There are no keyboard shortcuts.
 
 ## Not built yet
 

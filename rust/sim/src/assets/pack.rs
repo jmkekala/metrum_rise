@@ -7,6 +7,7 @@
 
 use super::{CURRENT_SCHEMA_VERSION, ManifestError, is_valid_pack_id};
 use serde::Deserialize;
+use std::path::{Path, PathBuf};
 
 /// Top-level pack manifest deserialized from `pack.toml`.
 ///
@@ -32,6 +33,21 @@ pub struct PackManifest {
     /// Optional search tags for the content browser.
     #[serde(default)]
     pub tags: Vec<String>,
+}
+
+// The folders directly under `mods` that may be packs, in name order; dot folders are staging.
+pub(super) fn pack_folders(mods: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(mods) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    dirs.sort();
+    dirs
 }
 
 impl std::str::FromStr for PackManifest {

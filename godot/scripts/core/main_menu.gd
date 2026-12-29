@@ -9,6 +9,7 @@ const NewGameDialog = preload("res://scripts/ui/new_game_dialog.gd")
 const OptionsMenu = preload("res://scripts/ui/options_menu.gd")
 const OptionsRows = preload("res://scripts/ui/options_rows.gd")
 const SaveBrowser = preload("res://scripts/ui/save_browser.gd")
+const MusicPanel = preload("res://scripts/ui/music_panel.gd")
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
 const GameSettings = preload("res://scripts/core/game_settings.gd")
 const MenuPipelinePrewarm = preload("res://scripts/core/menu_pipeline_prewarm.gd")
@@ -131,6 +132,20 @@ func _build_ui() -> void:
 	UIStyle.set_font_size(version_label, 13)
 	version_label.add_theme_color_override("font_color", UIStyle.TEXT_DIM)
 	content.add_child(version_label)
+	_build_music_panel()
+
+# The music player's icon in the top right corner, faded with the menu while Options is open.
+func _build_music_panel() -> void:
+	var layer := Control.new()
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_to_group(OptionsRows.COVERED_GROUP)
+	add_child(layer)
+	var music := MusicPanel.new()
+	music.name = "Music"
+	music.setup(layer, UIStyle.scaled_px(32))
+	layer.add_child(music)
+	music.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
 
 func _make_main_button(label: String, callback: Callable) -> Button:
 	var button := UIStyle.menu_text_button(label, 20)

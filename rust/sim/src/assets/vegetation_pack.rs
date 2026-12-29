@@ -114,17 +114,8 @@ pub fn read_vegetation_pack(dir: &Path) -> Result<Option<VegetationPack>, String
 /// Every vegetation pack folder directly under `mods`, in name order, each read or refused
 /// with its reason. O(packs) directory reads; no file past the manifests is opened.
 pub fn vegetation_packs(mods: &Path) -> Vec<(PathBuf, Result<VegetationPack, String>)> {
-    let Ok(entries) = std::fs::read_dir(mods) else {
-        return Vec::new();
-    };
-    let mut dirs: Vec<PathBuf> = entries
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
-        .collect();
-    dirs.sort();
-    dirs.into_iter()
+    super::pack::pack_folders(mods)
+        .into_iter()
         .filter_map(|dir| match read_vegetation_pack(&dir) {
             Ok(None) => None,
             Ok(Some(pack)) => Some((dir, Ok(pack))),

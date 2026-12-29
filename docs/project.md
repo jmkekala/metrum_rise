@@ -70,6 +70,8 @@ The player can drive [the hearse](vehicles.md#the-hearse): two bearers fetch som
 coffin in at the cemetery (`TOOLS-79`).
 [World sounds](sound.md#where-sounds-are-heard) use the active camera for stereo and distance.
 Clock controls have dedicated cues. [Building hums](sound.md#ambience) fade out by 36 m.
+[Music](sound.md#music-player) plays from the main menu on: three bundled songs, the player's own folders and
+playlists, and music packs, with a card at the top right (`SOUND-03`).
 
 Parking (`PARK-01`, `PARK-02`, `PARK-05`, Veeti's `feat/parking`) landed on `dev` on 2026-11-07 at
 save format 118. The user accepted its `PERF-07` miss at 30k 32× (`PERF-17`): the gate fails there, on

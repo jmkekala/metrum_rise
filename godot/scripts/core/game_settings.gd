@@ -17,14 +17,22 @@ const SECTION_LAYOUT_PREFIX := "layout/"
 const SECTION_SOUND := "sound"
 const KEY_SOUND_WORKSHOP := "workshop_dir"
 const KEY_SIREN := "siren"
+## The music player's remembered buttons (`SOUND-03`); see scripts/audio/music.gd.
+const KEY_MUSIC_PAUSED := "music_paused"
+const KEY_MUSIC_SHUFFLED := "music_shuffled"
+## The folders and playlists of the player's own music, native paths in playing order.
+const KEY_MUSIC_SOURCES := "music_sources"
 ## Audio bus -> the `sound` key holding its volume in percent (SOUND-01).
 const SOUND_VOLUME_KEYS := {
 	"Master": "volume_master",
 	"UI": "volume_ui",
 	"Ambience": "volume_ambience",
 	"World": "volume_world",
+	"Music": "volume_music",
 }
 const DEFAULT_SOUND_VOLUME := 100
+## Songs are mastered far louder than the game's own sounds.
+const DEFAULT_MUSIC_VOLUME := 50
 
 const KEY_ACTIVE_CATEGORY := "active_category"
 const KEY_WINDOW_WIDTH := "window_width"
@@ -446,7 +454,29 @@ static func normalized_ui_scale(ui_scale: float) -> float:
 
 ## A bus's saved volume in percent, 0 to 100.
 static func get_sound_volume(bus: String) -> int:
-	return clampi(int(get_value(SECTION_SOUND, SOUND_VOLUME_KEYS[bus], DEFAULT_SOUND_VOLUME)), 0, 100)
+	return clampi(int(get_value(SECTION_SOUND, SOUND_VOLUME_KEYS[bus], default_sound_volume(bus))), 0, 100)
+
+static func default_sound_volume(bus: String) -> int:
+	return DEFAULT_MUSIC_VOLUME if bus == "Music" else DEFAULT_SOUND_VOLUME
+
+static func get_music_paused() -> bool:
+	return bool(get_value(SECTION_SOUND, KEY_MUSIC_PAUSED, false))
+
+static func save_music_paused(paused: bool) -> Error:
+	return set_value(SECTION_SOUND, KEY_MUSIC_PAUSED, paused)
+
+static func get_music_shuffled() -> bool:
+	return bool(get_value(SECTION_SOUND, KEY_MUSIC_SHUFFLED, false))
+
+static func save_music_shuffled(shuffled: bool) -> Error:
+	return set_value(SECTION_SOUND, KEY_MUSIC_SHUFFLED, shuffled)
+
+static func get_music_sources() -> PackedStringArray:
+	var saved: Variant = get_value(SECTION_SOUND, KEY_MUSIC_SOURCES, PackedStringArray())
+	return saved if saved is PackedStringArray else PackedStringArray()
+
+static func save_music_sources(paths: PackedStringArray) -> Error:
+	return set_value(SECTION_SOUND, KEY_MUSIC_SOURCES, paths)
 
 static func save_sound_volume(bus: String, percent: int) -> Error:
 	return set_value(SECTION_SOUND, SOUND_VOLUME_KEYS[bus], clampi(percent, 0, 100))

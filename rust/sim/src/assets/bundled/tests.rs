@@ -1099,7 +1099,7 @@ fn files_read_raw_reach_an_exported_game() {
     for file in bundled {
         let extension = file.extension().and_then(|e| e.to_str()).unwrap_or("");
         let imported = [
-            "glb", "gltf", "fbx", "png", "jpg", "jpeg", "webp", "svg", "exr", "wav", "ogg",
+            "glb", "gltf", "fbx", "png", "jpg", "jpeg", "webp", "svg", "exr", "wav", "ogg", "mp3",
         ]
         .contains(&extension);
         if imported && !imports_as_keep(&file) {
