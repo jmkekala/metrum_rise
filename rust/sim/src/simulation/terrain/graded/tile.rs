@@ -133,15 +133,23 @@ impl Level {
         }
     }
 
-    /// Material edge row capacity of one slot (`T7`, `TERRAIN-07-C`): at least twice the
-    /// measured maximum (`GL0` 113 in the 100k city, `GL1` 108 and `GL2` 119 in the populated
-    /// save: a wider band names more edges); `GL3` takes its lattice bound like its seams (each
+    /// How many material edges one slot holds (`T7`, `TERRAIN-07-C`): the most the texel's word
+    /// names (nine bits, 0 for none, below the pad mark at 8192), as one lot of a church crosses a
+    /// tile with 280 sides (`RENDER-108`); `GL3` takes its lattice bound like its seams (each
     /// lattice point names at most one edge).
     pub fn edge_capacity(self) -> usize {
         match self {
-            Self::Gl0 | Self::Gl1 | Self::Gl2 => 256,
+            Self::Gl0 | Self::Gl1 | Self::Gl2 => 510,
             Self::Gl3 { .. } => 128,
         }
+    }
+
+    /// The row texels a page sets aside per slot, at its most: the seams with their heights, 256
+    /// texels of material edges and the extra candidates. Its size does not follow the full
+    /// [`Self::edge_capacity`], which few tiles come near: a tile with more takes a longer run, and
+    /// a page grows for it alone.
+    pub fn page_row_texels(self) -> usize {
+        2 * self.seam_capacity() + 256 + self.extra_capacity()
     }
 
     /// Row texels of one slot for the exact mask's per-square extra candidates (T48 (a),

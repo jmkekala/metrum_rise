@@ -673,6 +673,29 @@ fn edge_census_of_saves() {
     }
 }
 
+// What shapes a tile's ground, by its bits: heights, seams, pads and walls, without the paving's
+// classes and edges.
+fn hash_ground(
+    payload: &crate::simulation::terrain::graded::TilePayload,
+    out: &mut impl std::hash::Hasher,
+) {
+    use std::hash::Hash;
+    let mut words = |values: &mut dyn Iterator<Item = f32>| {
+        values.for_each(|value| value.to_bits().hash(out));
+    };
+    words(&mut payload.texels.iter().flat_map(|t| {
+        // The word's pad mark and pad bit.
+        [t[0], t[1], t[2], (t[3] as i32 & !8183) as f32]
+    }));
+    for rows in [&payload.seams, &payload.extras, &payload.pad_rows] {
+        words(&mut rows.iter().flatten().copied());
+    }
+    words(&mut payload.seam_heights.iter().flatten().copied());
+    let faces = payload.walls.iter().chain(&payload.pad_walls);
+    words(&mut faces.flat_map(|f| [f.a, f.b, f.bottom, f.top]).flatten());
+    (&payload.square_extras, payload.behind).hash(out);
+}
+
 // `TERRAIN-07-D` (`T7`): the slot rows of every tile a save's patches list, at every level and
 // `GL3` step, baked one tile at a time as the residency bakes them: the largest seam and edge
 // rows and every tile a level cannot represent. The save comes from `METRUM_GRADED_ROWS_SAVE`.
@@ -743,9 +766,13 @@ fn graded_slot_rows_census() {
         // Wall faces per tile, then per patch over the tiles it lists (an upper bound of the
         // faces the patch draws: each face draws in the patch holding its midpoint).
         let mut faces = std::collections::HashMap::new();
+        // The material edges over all tiles and the atlas layers of the tiles' runs.
+        let (mut edges_sum, mut layers) = (0usize, 0usize);
         // Every product of every tile in tile order, by its bits (`TERRAIN-07-G` round 9: a
-        // bake change that must keep every payload bitwise compares this before and after).
+        // bake change that must keep every payload bitwise compares this before and after), and
+        // those that shape the ground alone, without the paving (`RENDER-108`).
         let mut digest = std::collections::hash_map::DefaultHasher::new();
+        let mut ground = std::collections::hash_map::DefaultHasher::new();
         for &tile in &tiles {
             let started = std::time::Instant::now();
             let baked = bake_tiles(terrain, roadbed, sites, &[tile], level, &mut out);
@@ -763,9 +790,12 @@ fn graded_slot_rows_census() {
                             .hash(digest);
                         words.for_each(|word| word.hash(digest));
                         (&payload.square_extras, payload.behind).hash(digest);
+                        hash_ground(payload, &mut ground);
                     }
-                    row_bytes += 16
-                        * (2 * payload.seams.len() + payload.edges.len() + payload.extras.len());
+                    let rows = 2 * payload.seams.len() + payload.edges.len() + payload.extras.len();
+                    row_bytes += 16 * rows;
+                    edges_sum += payload.edges.len();
+                    layers += (rows + payload.pad_rows.len()).div_ceil(256);
                     seams_max = seams_max.max(out[0].seams.len());
                     edges_max = edges_max.max(out[0].edges.len());
                     extras_max = extras_max.max(out[0].extras.len());
@@ -793,12 +823,15 @@ fn graded_slot_rows_census() {
                 Err(error) => panic!("{error:?}"),
             }
         }
-        let digest = format!("{:016x}", std::hash::Hasher::finish(&digest));
+        let [digest, ground] =
+            [digest, ground].map(|hash| format!("{:016x}", std::hash::Hasher::finish(&hash)));
         eprintln!(
             "GRADED_ROWS {}",
             serde_json::json!({
                 "level": format!("{level:?}"), "tiles": tiles.len(), "digest": digest,
                 "seam_capacity": level.seam_capacity(), "edge_capacity": level.edge_capacity(),
+                "ground": ground, "atlas_layers": layers,
+                "row_edges_mean": edges_sum as f64 / tiles.len().max(1) as f64,
                 "row_seams_max": seams_max, "row_edges_max": edges_max,
                 "extra_capacity": level.extra_capacity(), "row_extras_max": extras_max,
                 "extra_squares_max": squares_max, "extra_list_max": list_max,

@@ -88,8 +88,8 @@ use super::tile::{Level, TILE_M, TileKey};
 use super::walls::{WallFace, clip, crossings, point_at};
 
 /// The material word's step of a pad mark (`TilePayload::texels`): a marked lattice point's word
-/// is `8192 (row + 1)` plus `16 (edge + 1) + 8 pad + class` (below 4112: a slot names at most
-/// 256 edges). The shader reads `word >> 13` for the row plus one.
+/// is `8192 (row + 1)` plus `16 (edge + 1) + 8 pad + class` (below 8192: a slot names at most
+/// 510 edges). The shader reads `word >> 13` for the row plus one.
 pub(super) const MARK_STEP: f32 = 8192.0;
 /// The pad rows one slot's marks can name: `row + 1` stays below 2048, so the word stays an
 /// integer below `2^24`, exact in `f32`.

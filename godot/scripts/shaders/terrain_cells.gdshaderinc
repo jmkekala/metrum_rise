@@ -229,7 +229,7 @@ bool cell_pad_vertex(CellFrame frame, ivec2 p) {
 }
 
 // The material word of a texel's last channel, `16 (edge + 1) + 8 pad + class`, without the pad
-// mark the bake adds above it (pad_walls.rs `MARK_STEP`, `TERRAIN-83`): the word is below 4112.
+// mark the bake adds above it (pad_walls.rs `MARK_STEP`, `TERRAIN-83`): the word is below 8192.
 int cell_material_word(float channel) {
 	return int(channel) & 8191;
 }
