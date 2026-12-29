@@ -187,6 +187,7 @@ static func lot_edge_mesh() -> ArrayMesh:
 		# The road kerb's stone (`kerb_stone.gdshaderinc`) under the lots' own shader.
 		var stone := _new_road_face_material(LOT_EDGE_SHADER)
 		stone.resource_name = "lot_edge_granite"
+		_apply_site_ground_grass_parameters(stone)
 		# The mouths on sidewalks and walkways draw their paving (`RENDER-106`).
 		var paving := road_sidewalk_material()
 		for parameter: String in ["macro_uv_scale", "macro_influence", "brightness", "albedo_floor", "floor_influence"]:
@@ -201,6 +202,7 @@ static func road_sidewalk_material() -> ShaderMaterial:
 		_road_sidewalk_material.resource_name = "road_sidewalk_asphalt_04"
 		_road_sidewalk_material.set_shader_parameter("detail_texture", load_texture(ROAD_AGGREGATE_DETAIL))
 		_road_sidewalk_material.set_shader_parameter("grain_texture", load_texture(ROAD_ASPHALT_GRAIN))
+		_apply_site_ground_grass_parameters(_road_sidewalk_material)
 	return _road_sidewalk_material
 
 static func road_sidewalk_face_material() -> ShaderMaterial:

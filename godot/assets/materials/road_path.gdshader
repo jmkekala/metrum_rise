@@ -16,6 +16,7 @@ varying float cloud_sun;
 #include "res://scripts/shaders/ground_paving.gdshaderinc"
 #include "res://scripts/shaders/weather_clouds.gdshaderinc"
 #include "res://scripts/shaders/road_surface_finnish.gdshaderinc"
+#include "res://scripts/shaders/road_edge_grass.gdshaderinc"
 #include "res://scripts/shaders/path_surface_finnish.gdshaderinc"
 #include "res://scripts/shaders/street_sweep.gdshaderinc"
 #include "res://scripts/shaders/cycle_path.gdshaderinc"
@@ -112,8 +113,12 @@ void fragment() {
 	vec3 normal_map = path_look ? relief * 0.5 + 0.5 : paving.normal_map;
 	vec3 albedo = path_look ? path_albedo : paving.albedo * tint.rgb;
 	float roughness = path_look ? path_roughness : paving.roughness;
-	fr_walk_edge(world_pos.xz, inset_m, footpath ? FR_PATH_THIN_M : FR_SIDEWALK_THIN_M, grain,
-		length(fwidth(world_pos.xz)), albedo, normal_map, roughness);
+	road_edge_turf = fr_walk_edge(world_pos, length(VERTEX), inset_m, footpath ? FR_PATH_THIN_M : FR_SIDEWALK_THIN_M,
+		grain, length(fwidth(world_pos.xz)), albedo, normal_map, roughness);
+	if (road_edge_turf.a > 0.0) {
+		IRRADIANCE = fr_edge_irradiance(road_edge_turf.a);
+		RADIANCE = vec4(vec3(0.0), road_edge_turf.a);
+	}
 	NORMAL_MAP = normal_map;
 	ALBEDO = albedo;
 	ROUGHNESS = roughness;
@@ -124,6 +129,11 @@ void fragment() {
 }
 
 void light() {
-	DIFFUSE_LIGHT += paving_diffuse(NORMAL, LIGHT, LIGHT_COLOR, ATTENUATION)
+	vec3 diffuse = paving_diffuse(NORMAL, LIGHT, LIGHT_COLOR, ATTENUATION)
 		* (LIGHT_IS_DIRECTIONAL ? cloud_sun : 1.0);
+	if (LIGHT_IS_DIRECTIONAL && road_edge_turf.a > 0.0) {
+		diffuse = fr_edge_sun_diffuse(diffuse, ALBEDO, NORMAL, LIGHT, LIGHT_COLOR, ATTENUATION, cloud_sun,
+			INV_VIEW_MATRIX);
+	}
+	DIFFUSE_LIGHT += diffuse;
 }
