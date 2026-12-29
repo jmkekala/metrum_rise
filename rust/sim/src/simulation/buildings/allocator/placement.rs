@@ -1316,6 +1316,61 @@ impl BuildingAllocator {
         Some((placement.support_height_m, footprint))
     }
 
+    /// What each rule of [`Self::reseated_support_height`] allows building `building_idx` now
+    /// (`TERRAIN-94`): the preferred height, the setback ramps' band under their grade cap, the
+    /// lowest and highest heights the driveways, road seams and ground rays allow without that
+    /// band, the height the solve would choose without it, the same without the
+    /// road seams (`None` there names the ground rays), the refusal by name, and whether the
+    /// building could be replaced as it stands (a level change's site check).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn reseat_diagnosis(
+        &self,
+        building_idx: usize,
+        zone_cell_m: f32,
+        graph: &RegionGraph,
+        environment: BuildingSiteEnvironment<'_>,
+    ) -> ReseatDiagnosis {
+        let asset_id = &self.buildings[building_idx].asset_id;
+        let placement = self
+            .standing_placement(building_idx, asset_id, zone_cell_m, graph)
+            .expect("a standing road");
+        let (preferred, connections) = self
+            .resolve_site_support_connections(&placement, graph, environment.road_surface)
+            .expect("a street connection");
+        let footprint = self.placement_required_flat_support_footprint(&placement);
+        let setback = self.placement_setback_band(&placement, &footprint, environment.road_surface);
+        let solve = |preferred: f32, meet_roads: bool, setback: (f32, f32)| {
+            super::site::solve_building_site_support_height(
+                &footprint,
+                preferred,
+                &connections,
+                meet_roads,
+                setback,
+                |low, high| (low, high),
+                environment.terrain,
+                graph,
+                environment.road_surface,
+            )
+        };
+        let open = (f32::NEG_INFINITY, f32::INFINITY);
+        ReseatDiagnosis {
+            preferred,
+            setback,
+            ground: solve(-1.0e4, true, open).ok().zip(solve(1.0e4, true, open).ok()),
+            uncapped: solve(preferred, true, open).ok(),
+            seamless: solve(preferred, false, open).ok(),
+            replaceable: self.replacement_site_is_valid(
+                building_idx,
+                asset_id,
+                zone_cell_m,
+                graph,
+                environment,
+                None,
+            ),
+            refusal: solve(preferred, true, setback).err().map(|e| format!("{e:?}")),
+        }
+    }
+
     /// The street connection height placement prefers for building `building_idx` now: its
     /// primary driveway's road height, else its frontage's.
     #[cfg(any(test, feature = "test-support"))]
@@ -2030,6 +2085,27 @@ impl BuildingAllocator {
         }
         building_idx
     }
+}
+
+/// What each rule of the re-seat's height solve allows one building: see
+/// [`BuildingAllocator::reseat_diagnosis`].
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Clone, Debug)]
+pub struct ReseatDiagnosis {
+    /// The height the solve prefers: its street connection's.
+    pub preferred: f32,
+    /// The setback ramps' band under their grade cap.
+    pub setback: (f32, f32),
+    /// The lowest and highest heights the other rules allow.
+    pub ground: Option<(f32, f32)>,
+    /// The height the solve would choose without the setback ramps' band.
+    pub uncapped: Option<f32>,
+    /// The same without the road seams.
+    pub seamless: Option<f32>,
+    /// Whether a level change's site check passes on the building as it stands.
+    pub replaceable: bool,
+    /// The refusal by name.
+    pub refusal: Option<String>,
 }
 
 fn flat_support_footprints_overlap(left: &[Vector2], right: &[Vector2], eps_m: f32) -> bool {
