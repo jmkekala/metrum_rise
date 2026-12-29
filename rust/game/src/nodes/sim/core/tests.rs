@@ -19,6 +19,7 @@ mod junction_connector_sweep;
 pub(super) mod fields_fixtures;
 pub(super) mod fields;
 mod forest_areas_fixtures;
+mod flares_fixtures;
 mod forest_areas;
 mod forest_roads;
 pub(super) mod graded_stage_fixtures;

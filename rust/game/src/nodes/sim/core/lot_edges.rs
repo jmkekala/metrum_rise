@@ -30,7 +30,7 @@ use crate::simulation::buildings::allocator::edging::mouths::{
 };
 use crate::simulation::buildings::allocator::edging::{self, EdgeSite};
 use crate::simulation::buildings::allocator::outline::{
-    OutlineRing, Standing, WALL_SOFT_M, rounded_outline,
+    FLARE_REACH_M, OutlineRing, Standing, rounded_outline,
 };
 use crate::simulation::buildings::allocator::{
     Building, Site, building_local_xz_pos, site_footprint_contains,
@@ -45,6 +45,8 @@ use crate::simulation::network::roadbed::{BandKind, PieceId};
 const EDGE_SIDES_PER_SNAPSHOT: usize = 96;
 /// The reach past a site's bounds for its neighbours' paving and walls, beyond the probe.
 pub(super) const NEIGHBOUR_REACH_M: f32 = 0.1;
+// The chords the road's surface follows a flare by, radians: a sixteenth of a right angle.
+const FLARE_CHORD_RAD: f64 = std::f64::consts::FRAC_PI_2 / 16.0;
 // How far inside a road's outer edge its band is read, metres: within the narrowest pavement.
 const INSIDE_M: f64 = 0.05;
 // How far a yard prop part may stand from its site's bounds, metres, for an edit of the ground
@@ -341,7 +343,7 @@ impl SimCore {
         if site.surfaces.is_empty() {
             return None;
         }
-        self.with_lot_edge_site(index, WALL_SOFT_M, |edges, parts| {
+        self.with_lot_edge_site(index, FLARE_REACH_M, |edges, parts| {
             let building = &self.allocator.buildings[index];
             let on_paving = parts.map_or_else(Vec::new, |parts| {
                 let forward = parts.asset.manifest.building_frontage_forward();
@@ -460,7 +462,8 @@ impl SimCore {
             return Vec::new();
         }
         let (min_x, min_z, max_x, max_z) = site.bounds();
-        let reach = grown([min_x, min_z, max_x, max_z], mouths::FADE_M).map(f64::from);
+        let reach = [min_x, min_z, max_x, max_z];
+        let reach = grown(reach, FLARE_REACH_M + mouths::FADE_M).map(f64::from);
         let roadbed = &self.transit_network.roadbed;
         let mut pieces = Vec::new();
         roadbed.grounded_pieces_in_bounds(reach, &mut pieces);
@@ -495,7 +498,13 @@ impl SimCore {
                 });
             });
         }
-        mouths::plan_mouths(&site.surfaces, site.yard_walls(), &seams)
+        // The paving as it is drawn, its flares fine enough for their run along the road to be
+        // within a centimetre.
+        let drawn: Vec<Vec<Vector2>> = match &site.outline {
+            Some(rings) => rings.iter().map(|ring| ring.chords(FLARE_CHORD_RAD).collect()).collect(),
+            None => site.surfaces.iter().map(|s| s.vertices_world.clone()).collect(),
+        };
+        mouths::plan_mouths(drawn.iter().map(|ring| &ring[..]), site.yard_walls(), &seams)
     }
 
     // One building's rows on the visible ground, and the bounds of its pieces off its pad. A

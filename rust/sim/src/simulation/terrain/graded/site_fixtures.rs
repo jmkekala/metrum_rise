@@ -20,7 +20,7 @@ use crate::simulation::terrain::graded::grade::{CAP_M, TIE_IN_SLOPE};
 use crate::simulation::terrain::graded::graded_sites::{SiteBuffer, SiteSource, polygon_holds};
 use crate::simulation::terrain::graded::paving_edges::{Arc, ring_holds};
 use crate::simulation::terrain::graded::query::{GradedSurface, QueryScratch};
-use crate::simulation::terrain::graded::seams::Seam;
+use crate::simulation::terrain::graded::seams::{Seam, segment_at};
 use crate::simulation::terrain::graded::select::{SelectScratch, dirty_tiles_for_site_changes};
 use crate::simulation::terrain::graded::tile::{
     Evaluation, Level, TILE_M, TileKey, TilePayload, bake_tiles, lattice,
@@ -204,10 +204,9 @@ fn partition_at(rings: &[MaterialRing], x: f64, z: f64) -> Option<SiteSurfaceMat
         .map(|(material, ..)| *material)
 }
 
-// Each curved side of a primary ring replaces one authored vertex: the triangle of its two ends
+// Each curved side of a primary ring replaces one vertex of `authored`: the triangle of its two ends
 // and that vertex bounds the cut or fill. An extra ring is itself a corner fill.
-fn corner_patches(authored: &[Vector2], ring: &OutlineRing, out: &mut Vec<Vec<[f64; 2]>>) {
-    let authored = world_ring(authored);
+fn corner_patches(authored: &[[f64; 2]], ring: &OutlineRing, out: &mut Vec<Vec<[f64; 2]>>) {
     for i in (0..ring.points.len()).filter(|&i| ring.radii[i] != 0.0) {
         let ends = world_ring(&[ring.points[i], ring.points[(i + 1) % ring.points.len()]]);
         // The vertex lies where the ends' tangents meet, equally far from both.
@@ -237,6 +236,8 @@ pub fn assert_paving_partitions<'a>(
             surfaces.iter().map(|s| (s.material, world_ring(&s.vertices_world), Vec::new()))
         };
         authored.extend(surfaces_as_rings());
+        let vertices: Vec<[f64; 2]> =
+            surfaces.iter().flat_map(|s| world_ring(&s.vertices_world)).collect();
         if let Some(rings) = outline {
             for (i, ring) in rings.iter().enumerate() {
                 let surface = &surfaces[ring.surface];
@@ -248,7 +249,9 @@ pub fn assert_paving_partitions<'a>(
                 let arcs = arcs.collect();
                 if i < surfaces.len() {
                     assert_eq!(ring.surface, i);
-                    corner_patches(&surface.vertices_world, ring, &mut patches);
+                    corner_patches(&world_ring(&surface.vertices_world), ring, &mut patches);
+                    // The fill of a jog lies at another surface's vertex.
+                    corner_patches(&vertices, ring, &mut patches);
                 } else {
                     patches.push(polygon.clone());
                 }
@@ -274,8 +277,17 @@ pub fn assert_paving_partitions<'a>(
                 authored_paved += usize::from(want_authored.is_some());
                 drawn_paved += usize::from(class != 0);
                 if want_authored != want_drawn {
+                    // Its sides too: a flare's foot goes 2 cm past the one on the road's seam.
+                    let holds = |patch: &Vec<[f64; 2]>| {
+                        let sides = patch.iter().zip(patch.iter().cycle().skip(1));
+                        let near = |(a, b): (&[f64; 2], &[f64; 2])| {
+                            let ends = [[a[0], 0.0, a[1]], [b[0], 0.0, b[1]]];
+                            segment_at(ends[0], ends[1], x, z).distance <= 0.02
+                        };
+                        polygon_holds(patch, x, z) || sides.into_iter().any(near)
+                    };
                     assert!(
-                        patches.iter().any(|patch| polygon_holds(patch, x, z)),
+                        patches.iter().any(holds),
                         "class at ({x}, {z}) changed from {want_authored:?} to {want_drawn:?} outside every corner",
                     );
                     changed += 1;

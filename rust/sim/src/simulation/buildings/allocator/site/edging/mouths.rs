@@ -12,12 +12,12 @@
 //! stays off a mouth the same way, under a shallower strip of the pavement's own paving; there a
 //! wall just outside the edge keeps it clean too.
 //!
-//! The planner is pure geometry on the lot's surfaces and the road's outer segments within reach;
-//! the rows stand on the segments' own heights, so nothing reads the ground.
+//! The planner is pure geometry on the lot's paving as drawn ([`super::super::outline`]) and the
+//! road's outer segments within reach; the rows stand on the segments' own heights, so nothing reads
+//! the ground.
 
 use super::{
-    BuildingSiteSurfaceClient, FLAG_END_LOW, FLAG_ON_PAD, FLAG_START_LOW, KIND_GRAVEL, PROBE_M,
-    STRIDE, polygon_crossings,
+    FLAG_END_LOW, FLAG_ON_PAD, FLAG_START_LOW, KIND_GRAVEL, PROBE_M, STRIDE, polygon_crossings,
 };
 use crate::simulation::buildings::allocator::site::geometry::point_in_polygon_slice;
 use godot::prelude::Vector2;
@@ -126,11 +126,12 @@ impl OuterSeam {
     }
 }
 
-/// The strips along `seams` where one of `surfaces` lies just outside the road's edge, beside a
-/// pavement one of `walls` too, with their thinning ends. O(R x (N + R)) for the R segments and
-/// the N sides of the surfaces and walls: both are the lot's own frontage, not the road's length.
+/// The strips along `seams` where one of the polygons `paving`, the lot's as it is drawn with its
+/// flares, lies just outside the road's edge, beside a pavement one of `walls` too, with their
+/// thinning ends. O(R x (N + R)) for the R segments and the N sides of the paving and walls: both
+/// are the lot's own frontage, not the road's length.
 pub fn plan_mouths<'a>(
-    surfaces: &'a [BuildingSiteSurfaceClient],
+    paving: impl Iterator<Item = &'a [Vector2]>,
     walls: impl Iterator<Item = &'a [Vector2]>,
     seams: &[OuterSeam],
 ) -> Vec<MouthPiece> {
@@ -140,15 +141,15 @@ pub fn plan_mouths<'a>(
     if seams.is_empty() {
         return Vec::new();
     }
-    let beside: Vec<&[Vector2]> = (surfaces.iter().map(|s| &s.vertices_world[..]))
-        .chain(walls)
-        .collect();
+    let mut beside: Vec<&[Vector2]> = paving.collect();
+    let paved = beside.len();
+    beside.extend(walls);
     let mut cuts = Vec::new();
     let runs: Vec<Vec<(f32, f32)>> = seams
         .iter()
         .map(|seam| {
             let polygons = match seam.kind {
-                MouthKind::Gravel => &beside[..surfaces.len()],
+                MouthKind::Gravel => &beside[..paved],
                 MouthKind::Sidewalk | MouthKind::Walkway => &beside[..],
             };
             paved_runs(polygons, seam, &mut cuts)
@@ -313,6 +314,7 @@ pub fn mouth_rows(pieces: &[MouthPiece], rows: &mut Vec<f32>) {
 mod tests {
     use super::*;
     use crate::assets::SiteSurfaceMaterial;
+    use crate::simulation::buildings::allocator::site::model::BuildingSiteSurfaceClient;
 
     // A concrete drive from z = 10 to the road edge at z = 0, between two x.
     fn drive(x0: f32, x1: f32) -> BuildingSiteSurfaceClient {
@@ -343,7 +345,8 @@ mod tests {
         surfaces: &[BuildingSiteSurfaceClient],
         seams: &[OuterSeam],
     ) -> Vec<MouthPiece> {
-        super::plan_mouths(surfaces, std::iter::empty(), seams)
+        let paving = surfaces.iter().map(|s| &s.vertices_world[..]);
+        super::plan_mouths(paving, std::iter::empty(), seams)
     }
 
     fn close(a: f32, b: f32) -> bool {
@@ -460,7 +463,7 @@ mod tests {
             let mut seams = edge(&[(50.0, 0.0, 0.0), (1.9, 0.0, 0.0), (-50.0, 0.0, 0.0)]);
             seams[0].kind = MouthKind::Gravel;
             seams[1].kind = kind;
-            let pieces = super::plan_mouths(&[], [&wall[..]].into_iter(), &seams);
+            let pieces = super::plan_mouths(std::iter::empty(), [&wall[..]].into_iter(), &seams);
             let paved = kind != MouthKind::Gravel;
             assert_eq!(pieces.len(), if paved { 2 } else { 0 }, "{pieces:#?}");
             assert!(pieces.iter().all(|piece| piece.kind == kind));
@@ -483,6 +486,33 @@ mod tests {
         assert_eq!(MouthKind::Gravel.depth_m(), width("FR_GRAVEL_FILL_M"));
         assert!(MouthKind::Sidewalk.depth_m() >= 1.21 * width("FR_SIDEWALK_THIN_M"));
         assert!(MouthKind::Walkway.depth_m() >= 1.21 * width("FR_PATH_THIN_M"));
+    }
+
+    // A flare of 1 m either side of a drive widens its paved run by where its arc lies 5 cm off the
+    // road, 0.69 m, and the thinning end passes its foot.
+    #[test]
+    fn a_flare_widens_the_mouth() {
+        use crate::simulation::buildings::allocator::site::outline::OutlineRing;
+        let mut ring = OutlineRing::new(0);
+        for (x, z, radius) in [
+            (-3.0, 0.0, 0.0),
+            (3.0, 0.0, -1.0),
+            (2.0, 1.0, 0.0),
+            (2.0, 10.0, 0.0),
+            (-2.0, 10.0, 0.0),
+            (-2.0, 1.0, -1.0),
+        ] {
+            ring.push_side(Vector2::new(x, z), radius, &[]);
+        }
+        let paving: Vec<Vector2> = ring.chords(std::f64::consts::FRAC_PI_2 / 16.0).collect();
+        let seams = edge(&[(50.0, 0.0, 0.0), (-50.0, 0.0, 0.0)]);
+        let pieces = super::plan_mouths([&paving[..]].into_iter(), std::iter::empty(), &seams);
+        let full = pieces.iter().find(|piece| piece.fades == [false; 2]).expect("a full strip");
+        for (end, side) in [(0, 1.0), (1, -1.0)] {
+            let wider = full.line[end][0] * side - 2.0;
+            assert!((wider - 0.688).abs() < 0.01, "{wider} m wider");
+        }
+        assert!(fullness(&pieces, 3.0) > 0.4 && fullness(&pieces, 3.3) == 0.0, "{pieces:#?}");
     }
 
     // A row's axes: x along the edge, z into the road and as long as its unit depth needs to

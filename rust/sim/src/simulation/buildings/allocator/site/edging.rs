@@ -61,7 +61,7 @@ pub const KIND_GRAVEL: f32 = 2.0;
 // How far beyond a side the planner looks for what lies there. Paving, a road or a wall within
 // it counts as touching: authored paving stops a centimetre or two short of a line by hand, and
 // the lot line meets the sidewalk's back edge to float rounding.
-const PROBE_M: f32 = 0.05;
+pub(super) const PROBE_M: f32 = 0.05;
 // A probe can run along a wall edge. Keep its crossings with the adjoining sides even if
 // world-space roundoff puts them just past the endpoints that bound the covered run.
 const WALL_PROBE_END_SLACK_M: f32 = super::geometry::SITE_POINT_EPS_M;

@@ -379,7 +379,7 @@ fn mouth_rows(core: &mut SimCore, kind: MouthKind) -> Vec<Vec<u32>> {
 
 /// The grass fringe of a gravel road, and of a street's sidewalk (`RENDER-106`), stays off a
 /// house's paving: where the drawn ground just outside the road's edge is paved the road's surface
-/// is full, a metre beside it the fringe is the road's own. The mouths come with the house, are the
+/// is full, past the paving's flares (which that ground does not name) the fringe is the road's own. The mouths come with the house, are the
 /// same after a load, turn into the other surface's when the road is paved or laid with gravel,
 /// come back with the undo, and go with the house.
 #[test]
@@ -414,7 +414,7 @@ fn the_fringe_stays_off([laid, other]: [RoadAttributes; 2], [kind, other_kind]: 
         if is_paved {
             assert!(at > 0.99, "a fringe before the paving at {z}: {at}");
             full += 1;
-        } else if !near(1.0) {
+        } else if !near(1.5) {
             assert_eq!(at, 0.0, "no fringe at {z}");
             own += 1;
         }
