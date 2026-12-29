@@ -235,9 +235,12 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // twenty-five in all; with the two slots after the twenty-third left out of the hash the products
 // equal the record before; were `0x03e0c4cf4d29227f`, `0xc4066a43f901af5b` and
 // `0xbae1f3dbe3e2a45c`).
+// Recorded again in round POL-0 (`CIV-02`: the semantic fingerprint's agents part no longer hashes
+// their happiness, which nothing read; that one term is the round's only change to the record;
+// were `0x714d4bc15702d146`, `0xc1f983f86ace2d79` and `0xb0ab558d48911647`).
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0x714d4bc15702d146, 0xb0ab558d48911647),
-    ("widening", 0xc1f983f86ace2d79, 0xb0ab558d48911647),
+    ("stroke", 0xe8c340fb785c58dd, 0xcbbcad9a4ab66bda),
+    ("widening", 0x0a3d78418f452506, 0xcbbcad9a4ab66bda),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,
@@ -436,7 +439,9 @@ const REHOUSING_JOURNALS: [(&[usize], u64); 6] = [
 // the same way; were `0xd87f37b1d6e1a5b8` and `0xcab9c55c62353c72`).
 // Recorded again in round NI1 (`ECON-84`, twenty-five inventory slots as for `PRODUCTS`, proven
 // the same way; were `0x829e0959a07d1c30` and `0x3247915089f0324d`).
-const REHOUSING_PRODUCTS: (u64, u64) = (0x84fb176b38804a2a, 0x335a7760984caba8);
+// Recorded again in round POL-0 (`CIV-02`, the record without the agents' happiness as for
+// `PRODUCTS`; were `0x84fb176b38804a2a` and `0x335a7760984caba8`).
+const REHOUSING_PRODUCTS: (u64, u64) = (0x0268adffad6cc5dc, 0x7119af361dabf27d);
 
 // The trunk west of the benchmark city's grid: its z and the x of the grid's westmost node
 // (as `routing_benchmark::trunk_branch_starts_at` finds them).
