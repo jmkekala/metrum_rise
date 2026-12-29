@@ -111,14 +111,29 @@ impl PieceScratch {
         // through the square nor nearer than a worn band's edge anywhere in it.
         let worn_reach = WORN_M + 0.5 * diagonal + SLACK_M;
         let reach = worn_reach.max(1.5 * diagonal + SLACK_M);
+        // An open square with a corner farther than its diagonal from every piece is not crossed,
+        // and one on paving no corner of which names a piece has no worn band in it either.
+        let idle = |k: usize| {
+            let far = [names[k].1, names[k + width + 1].1];
+            far[0].max(far[1]) > diagonal + SLACK_M
+                && match ground(k) {
+                    Ground::Open => true,
+                    Ground::Paved => {
+                        far[0].min(far[1]).min(names[k + 1].1).min(names[k + width].1) == f64::INFINITY
+                    }
+                    Ground::Mixed => false,
+                }
+        };
+        // The squares whose centres lie between `low` and `high` on an axis, and at most one more
+        // at each end: the lattice is even, and the distance decides.
+        let half = 0.5 * step;
+        let squares = |axis: &[f64], low: f64, high: f64| {
+            let at = |v: f64| ((v - half - axis[1]) / step).max(0.0) as usize;
+            1 + at(low)..(2 + at(high)).min(axis.len() - 2)
+        };
         for (index, edge) in edges.iter().enumerate() {
             let bounds = edge.bounds();
-            let half = 0.5 * step;
-            let first = |axis: &[f64], low: f64| axis.partition_point(|&v| v + half < low).max(1);
-            let last = |axis: &[f64], high: f64| {
-                axis.partition_point(|&v| v + half <= high).min(axis.len() - 2)
-            };
-            for j in first(zs, bounds[1] - reach)..last(zs, bounds[3] + reach) {
+            for j in squares(zs, bounds[1] - reach, bounds[3] + reach) {
                 let z = zs[j] + half;
                 let span = if edge.radius == 0.0 {
                     band_span(&[edge.a[0], edge.a[1], edge.b[0], edge.b[1]], reach, z)
@@ -128,12 +143,15 @@ impl PieceScratch {
                 let Some((x0, x1)) = span else {
                     continue;
                 };
-                for i in first(xs, x0)..last(xs, x1) {
+                for i in squares(xs, x0, x1) {
+                    let k = j * width + i;
+                    if idle(k) {
+                        continue;
+                    }
                     let distance = edge.at(xs[i] + half, z).0.distance;
                     if distance > reach {
                         continue;
                     }
-                    let k = j * width + i;
                     let [nearest, bare, soft] = &mut self.centres[k];
                     *nearest = nearest.min(distance);
                     if edge.is_bare() {
