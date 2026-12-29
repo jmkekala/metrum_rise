@@ -2710,7 +2710,7 @@ fn immigrant_household_assigns_nearby_work_during_founding() {
         agents.has_car[a] = true;
     }
 
-    households.consume_household_stock(&mut agents);
+    households.consume_household_stock();
     households.assign_agent_workplaces(&mut agents, &mut allocator, &network, &graph);
 
     assert_eq!(agents.work_building[a0], 1);

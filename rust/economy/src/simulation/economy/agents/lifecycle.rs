@@ -1305,7 +1305,6 @@ impl AgentSystem {
             render_id,
             activity: 0,
             transit: TRANSIT_IN_BUILDING,
-            happiness: 50.0,
             journey_start_time: self.sim_time,
             schedule_seed,
             cached_commute_minutes: 0,

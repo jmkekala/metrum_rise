@@ -146,7 +146,7 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 .get(b_id)
                 .map(|entrance| entrance.door_pos)
                 .unwrap_or(Vector2::new(*s_pos_x.get(i), *s_pos_y.get(i)));
-            arrive_in_building(i, b_id, ingress_target, sim_time, slices);
+            arrive_in_building(i, b_id, ingress_target, slices);
             return;
         }
         if trip.freight_gate && trip.phase == ParkingTripPhase::None && slices.parking.is_some() {
@@ -164,7 +164,7 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
             *slices.planned_attach_lane.get(i),
             *s_plan_detach_lane.get(i),
         ) {
-            walk_the_yard(i, b_id, trip, delta, sim_time, allocator, slices);
+            walk_the_yard(i, b_id, trip, delta, allocator, slices);
             return;
         }
         // Off a parking leg there is no endpoint to look up: most agents here, every tick.
@@ -309,7 +309,7 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 } else if at_kerb || trip.phase == ParkingTripPhase::ToKerb {
                     stand_at_kerb(i, b_id, sim_time, allocator, slices);
                 } else {
-                    arrive_in_building(i, b_id, ingress_target, sim_time, slices);
+                    arrive_in_building(i, b_id, ingress_target, slices);
                 }
             }
         } else if trip.freight_gate && trip.phase == ParkingTripPhase::PullIn {
@@ -348,7 +348,6 @@ unsafe fn walk_the_yard(
     b_id: usize,
     trip: ParkingTrip,
     delta: f32,
-    sim_time: f32,
     allocator: &BuildingAllocator,
     slices: &MovementSlices,
 ) {
@@ -372,7 +371,7 @@ unsafe fn walk_the_yard(
                 |path| path.as_slice().last().copied(),
             );
             let here = Vector2::new(*slices.pos_x.get(i), *slices.pos_y.get(i));
-            arrive_in_building(i, b_id, door.unwrap_or(here), sim_time, slices);
+            arrive_in_building(i, b_id, door.unwrap_or(here), slices);
         } else {
             slices.parking_trip.get_mut(i).ready = true;
             *slices.speed.get_mut(i) = 0.0;

@@ -906,7 +906,6 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             activity: 1,
             transit: TRANSIT_NETWORK,
             transit_mode: MODE_CAR,
-            happiness: 88.0,
             journey_start_time: 12.5,
             schedule_seed: 1,
             cached_commute_minutes: 12,
@@ -966,7 +965,6 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             activity: 0,
             transit: TRANSIT_NETWORK,
             transit_mode: MODE_WALK,
-            happiness: 77.0,
             journey_start_time: 6.0,
             schedule_seed: 2,
             cached_commute_minutes: 8,
@@ -2968,7 +2966,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 153);
+    assert_eq!(SAVE_VERSION, 154);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

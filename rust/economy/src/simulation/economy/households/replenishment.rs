@@ -956,7 +956,7 @@ impl HouseholdSystem {
     }
 
     #[cfg(test)]
-    pub(super) fn consume_household_stock(&mut self, agents: &mut AgentSystem) {
+    pub(super) fn consume_household_stock(&mut self) {
         let catalog = load_runtime_economy_catalog()
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
         let tuning = load_runtime_economy_tuning()
@@ -966,8 +966,6 @@ impl HouseholdSystem {
         for (household, ledger) in self.households.iter_mut().zip(&mut self.daily_ledgers) {
             progress_household_hour(household, ledger, &hour);
         }
-        let all_agents: Vec<_> = (0..agents.len()).map(|i| agents.agent_handle(i)).collect();
-        self.starve_phase_agents(&all_agents, agents);
     }
 
     #[cfg(test)]
@@ -2691,27 +2689,6 @@ fn progress_household_hour(
     } else {
         household.replenishment_failure_count = 0;
         household.replenishment_state = REPLENISHMENT_STABLE;
-    }
-}
-
-impl HouseholdSystem {
-    /// An hour without supplies costs each member of an empty household some happiness, at the
-    /// member's own hourly phase (`SIM-02-F`). O(agents in the phase).
-    pub fn starve_phase_agents(
-        &self,
-        phase_agents: &[AgentHandle],
-        agents: &mut AgentSystem,
-    ) {
-        for &handle in phase_agents {
-            let Some(agent_idx) = agents.resolve_agent(handle) else {
-                continue;
-            };
-            let hid = agents.household_id[agent_idx];
-            if hid < self.households.len() && self.households[hid].stock_days == 0.0 {
-                let happiness = &mut agents.agents.happiness[agent_idx];
-                *happiness = (*happiness - 4.0).clamp(0.0, 100.0);
-            }
-        }
     }
 }
 

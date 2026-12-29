@@ -123,7 +123,7 @@ hour's census, produces and consumes its recipe inputs, and a farm or mine adds 
 service store then draws its sales and the building meters its electricity, a power plant
 generating at the last hour's dispatch. A household recounts its members, buys services, meters
 its electricity, consumes supplies, pays utilities and times out a stalled shopping leg; an
-agent whose household pantry is empty loses happiness. Phases read the city totals of the last
+agent free to look for work queues its job search. Phases read the city totals of the last
 finished hour: power dispatch and coverage, and the residents, store capacity and prices of
 service sales. The hour's last slot folds the hour's own totals for the next hour (`city
 hour`, `SIM-02-I`).
@@ -150,7 +150,7 @@ Daily phases (`nodes/sim/core/entity_days.rs`), each over the entity's own 24-ho
    (affordability, relocation, eviction) and, if it may leave, claims its share of the day's
    exit budget.
 3. **Agent:** the wage, paid while the workplace has paid fewer than its funded jobs in its own
-   window, and the daily happiness update.
+   window.
 
 The `housing requests` queue serves the housing reviews a few per slot, and the `departures` queue
 removes the claimed exits, one a slot in slots 65–479, each walking the household's member list

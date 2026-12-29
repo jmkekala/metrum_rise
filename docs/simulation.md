@@ -768,6 +768,12 @@ re-saved at format 153 as at 152: its `save_meta` set to 153 and the empty table
 days) and the day totals given the fields, then `record_kuopio_reference_save` with
 `KUOPIO_RESAVE`; a second run writes the same bytes; `placements.json` re-pinned.
 
+Save format 154 (`CIV-02`, 2026-12-29) drops `agents.happiness`, which nothing read. The later
+rounds of `CIV-02` add their columns under the same number. Saves of format 153 and older are
+refused. The Kuopio reference save (no agent) is re-saved at format 154 as at 153: the column
+dropped and its `save_meta` set to 154, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`;
+a second run writes the same bytes; `placements.json` re-pinned.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per
@@ -890,7 +896,7 @@ the rolling chunks. The first is `cell lots`, quota 1 ([request queues](#request
   - **Buildings:** recipe production and its input consumption, and farm and mine output.
   - **Households:** consumption, utilities and the hour's ledger entries, and the shopping-leg
     timeout.
-  - **Agents:** the happiness cost of an empty household's pantry.
+  - **Agents:** the job search request.
   - **Kept at the hour:** the passes that decide over a city-wide pool or census, which
     `SIM-02-I` turns into rolling snapshots. These are the funding census and the activity
     floor it sets, service-store sales, electricity dispatch, the employed-adult counts, and
@@ -934,7 +940,7 @@ the rolling chunks. The first is `cell lots`, quota 1 ([request queues](#request
     the ledger window then closes and the next one opens. The household also queues a housing
     review and, if it may leave, claims its share of the day's exit budget.
   - **Agents:** the wage, paid while the workplace has paid fewer than its funded jobs in its
-    own window, and the daily happiness update.
+    own window.
   - **Served by queues:** housing reviews and exits, which need the member links the
     hourly membership census builds (`SIM-02-J` turns them into per-slot queues). Since
     `SIM-02-J` part 2 the `housing requests` queue serves the reviews, and since part 3 the

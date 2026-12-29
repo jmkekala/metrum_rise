@@ -80,12 +80,12 @@ fn power_input_buffers_follow_staffing_and_preserve_minimum_freight_batches() {
 fn fractional_hourly_utility_charges_reconcile_with_household_cash() {
     let mut household = make_household(0, 2, 0.0, 100.0);
     household.budget = 100_000.0;
-    let (mut households, _, mut agents, _, _) =
+    let (mut households, ..) =
         setup_replenishment_world(household, "utility_home", "utility_store", 50.0, 20.0);
     let before = households.households[0].budget;
     // Utilities are charged in each household's own hour (`SIM-02-F`).
     for _ in 0..24 {
-        households.consume_household_stock(&mut agents);
+        households.consume_household_stock();
     }
     let ledger = &households.daily_ledgers()[0];
     assert_eq!(

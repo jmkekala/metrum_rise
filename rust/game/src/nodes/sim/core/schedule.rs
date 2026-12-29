@@ -161,13 +161,13 @@ pub(crate) enum SimSystem {
     BuildingHours,
     /// Consumption, utilities and leg timeouts of the households in the slot's hourly phase.
     HouseholdHours,
-    /// Happiness of the agents in the slot's hourly phase.
+    /// Job searches queued by the agents in the slot's hourly phase.
     AgentHours,
     /// Daily settlement of the buildings in the slot's daily phase.
     BuildingDays,
     /// Daily settlement of the households in the slot's daily phase.
     HouseholdDays,
-    /// Wages and daily happiness of the agents in the slot's daily phase.
+    /// Wages, school days and ages of the agents in the slot's daily phase.
     AgentDays,
     /// Plans the oldest queued freight requests, `FREIGHT_REQUEST_QUOTA` per slot (`SIM-02-J`).
     FreightRequests,

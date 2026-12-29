@@ -210,7 +210,7 @@ fn farm_carrier_materializes_one_normal_household_once() {
     assert!(household_is_housed(&households.households[0], &allocator));
     let stock_before = households.households[0].stock;
     let consumption = households.households[0].consumption_rate;
-    households.consume_household_stock(&mut agents);
+    households.consume_household_stock();
     assert!(
         (households.households[0].stock - (stock_before - 6.0 * consumption / 24.0)).abs() < 0.001
     );

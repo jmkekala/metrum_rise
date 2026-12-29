@@ -84,8 +84,6 @@ pub struct Agent {
     pub activity: u8,
     /// Current transit phase. One of the `TRANSIT_*` constants defined in this module.
     pub transit: u8,
-    /// Agent wellbeing in `[0, 100]`.
-    pub happiness: f32,
     /// Internal clock for journey duration calculation.
     pub journey_start_time: f32,
     /// Stable authored schedule seed used for repeatable departure offsets.
