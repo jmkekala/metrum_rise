@@ -61,15 +61,17 @@ PER_FRAME = (
     *_modules("rust/game/src/nodes/sim/core", ("frame", "thread", "snapshot", "parking", "book_adoption",
                                          "turnstile", "trips", "budget")),
     "rust/game/src/nodes/sim/render/*", "rust/sim/src/simulation/economy/agents/*",
+    "rust/economy/src/simulation/economy/agents/*",
     "rust/sim/src/simulation/network/*", "rust/sim/src/simulation/pathing/*",
-    *_module("rust/sim/src/simulation/parking"),
+    *_module("rust/sim/src/simulation/parking"), *_module("rust/economy/src/simulation/parking"),
     *_modules("rust/sim/src/simulation/core", ("time", "scheduler")),
     "rust/sim/src/simulation/buildings/*", "rust/sim/src/thread_pools.rs", "rust/sim/src/debug/*",
     "rust/Cargo.*", "rust/rust-toolchain*", "rust-toolchain*", "rust/.cargo/*", "rust/*/Cargo.toml", "rust/*/src/lib.rs",
 )
 SLOT_ONLY = (
-    *_modules("rust/sim/src/simulation/economy", ("demand", "households", "logistics", "hiring",
-                                              "customers", "fiscal")),
+    *_modules("rust/economy/src/simulation/economy", ("demand", "households", "logistics", "hiring",
+                                                      "customers", "fiscal")),
+    *_modules("rust/sim/src/simulation/economy", ("demand", "households")),
     *_module("rust/sim/src/simulation/zoning"),
     *_modules("rust/game/src/nodes/sim/core", ("schedule", "entity_phases", "entity_days",
                                          "demand_requests", "household_requests")),
@@ -80,7 +82,7 @@ EDIT_PATHS = (
     "rust/game/src/nodes/sim/core/road_*", "rust/game/src/nodes/sim/core/graded_*",
     "rust/sim/src/simulation/network/roadbed/*", *_module("rust/sim/src/simulation/network/guide"),
 )
-SAVE_PATHS = ("rust/sim/src/simulation/save/*",)
+SAVE_PATHS = (*_module("rust/sim/src/simulation/save"), "rust/economy/src/simulation/save/*")
 NEUTRAL = ("docs/*", "tools/*", "godot/*", "rust/checks/*", "*.md", "run.sh", ".gitignore",
            ".gitattributes", "logos/*", "screenshots/*")
 

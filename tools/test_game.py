@@ -709,7 +709,7 @@ class BuildTests(Temp):
         script(bin_dir / "cargo", f"""\
             mkdir -p target/release/deps
             if [ "$1" = build ]; then echo game > target/release/metrum-game; echo asset > target/release/metrum-asset; fi
-            if [ "$1" = test ]; then for name in metrum_rise metrum_rise_sim; do echo $name > {deps}/$name-0123
+            if [ "$1" = test ]; then for name in metrum_rise metrum_rise_economy metrum_rise_sim; do echo $name > {deps}/$name-0123
               echo '{{"reason":"compiler-artifact","executable":"{deps}/'$name'-0123","profile":{{"test":true}},"target":{{"name":"'$name'","kind":["rlib"]}}}}'; done; fi
             """)
         path = os.environ["PATH"]
@@ -721,9 +721,9 @@ class BuildTests(Temp):
             os.environ["PATH"] = path
         self.assertEqual(status, game.OK, err)
         record = json.loads((self.round / "bin/br/build.json").read_text())
-        self.assertEqual(sorted(record["files"]), ["lib-test", "metrum-asset", "metrum-game", "sim-test"])
-        self.assertEqual([(self.round / "bin/br" / name).read_text() for name in ("lib-test", "sim-test")],
-                         ["metrum_rise\n", "metrum_rise_sim\n"])
+        self.assertEqual(sorted(record["files"]), ["economy-test", "lib-test", "metrum-asset", "metrum-game", "sim-test"])
+        self.assertEqual([(self.round / "bin/br" / name).read_text() for name in ("lib-test", "economy-test", "sim-test")],
+                         ["metrum_rise\n", "metrum_rise_economy\n", "metrum_rise_sim\n"])
         self.assertEqual(record["needs_worktree"], str(wt))
         self.assertEqual((self.round / "bin/br/metrum-game").read_text(), "game\n")
         self.assertIn(f"lib-test needs {wt}", out)

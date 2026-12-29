@@ -86,7 +86,7 @@ class PathRuleTests(unittest.TestCase):
     def test_slot_and_edit_paths_are_r(self):
         for path in ("rust/sim/src/simulation/zoning/system/cell_lots/derivation.rs",
                      "rust/sim/src/simulation/economy/demand.rs",
-                     "rust/sim/src/simulation/economy/households/employment.rs",
+                     "rust/economy/src/simulation/economy/households/employment.rs",
                      "rust/game/src/nodes/sim/core/schedule.rs", "rust/game/src/nodes/sim/zoning.rs"):
             self.assertEqual(ts.classify([path])[0], "R", path)
         level, _, edit, _ = ts.classify(["rust/sim/src/simulation/network/roadbed/compile.rs"])
@@ -94,10 +94,10 @@ class PathRuleTests(unittest.TestCase):
         self.assertTrue(ts.classify(["rust/game/src/nodes/sim/core/road_commit.rs"])[2])
         for path in ("rust/sim/src/simulation/network/guide.rs", "rust/sim/src/simulation/network/guide/arc.rs"):
             self.assertEqual(ts.classify([path])[:3:2], ("R", True), path)
-        self.assertTrue(ts.classify(["rust/sim/src/simulation/save/schema.rs"])[3])
+        self.assertTrue(ts.classify(["rust/economy/src/simulation/save/schema.rs"])[3])
 
     def test_per_frame_and_unlisted_paths_fail_closed_to_f(self):
-        for path in ("rust/game/src/nodes/sim/core/frame.rs", "rust/sim/src/simulation/economy/agents/tick.rs",
+        for path in ("rust/game/src/nodes/sim/core/frame.rs", "rust/economy/src/simulation/economy/agents/tick.rs",
                      "rust/sim/src/thread_pools.rs", "rust/Cargo.toml", "rust/sim/src/new_system.rs",
                      "rust/game/src/nodes/sim/core/populated_city/frame_budget.rs", "rust/build.rs"):
             level, reasons, *_ = ts.classify([path])

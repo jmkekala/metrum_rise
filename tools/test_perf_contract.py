@@ -15,13 +15,20 @@ from perf_contract import (AGENT_TEST, BOUNDED, PHASES, check_coverage, check_fi
 
 class ExecutableTests(unittest.TestCase):
     def test_a_test_runs_in_its_own_crates_executable(self):
+        names = ("nodes::a", AGENT_TEST, "simulation::zoning::a")
         with tempfile.TemporaryDirectory() as folder:
             bridge = Path(folder) / "lib-test"
             bridge.write_bytes(b"")
-            alone = [executable_of(bridge, name).name for name in ("nodes::a", AGENT_TEST)]
+            chosen = [[executable_of(bridge, name).name for name in names]]
+            # Builds from before the economy's own crate have no `economy-test`.
             (Path(folder) / "sim-test").write_bytes(b"")
-            beside = [executable_of(bridge, name).name for name in ("nodes::a", AGENT_TEST)]
-        self.assertEqual((alone, beside), (["lib-test", "lib-test"], ["lib-test", "sim-test"]))
+            chosen.append([executable_of(bridge, name).name for name in names])
+            economy = Path(folder) / "economy-test"
+            economy.write_text(f"#!/bin/sh\necho '{AGENT_TEST}: test'\necho '1 test, 0 benchmarks'\n")
+            economy.chmod(0o755)
+            chosen.append([executable_of(bridge, name).name for name in names])
+        self.assertEqual(chosen, [["lib-test"] * 3, ["lib-test", "sim-test", "sim-test"],
+                                  ["lib-test", "economy-test", "sim-test"]])
 
 
 class ContractTests(unittest.TestCase):
@@ -44,14 +51,14 @@ class ContractTests(unittest.TestCase):
         return rows
 
     def test_shared_and_unknown_paths_run_every_phase(self):
-        for path in ("rust/sim/src/simulation/save/mod.rs", "rust/sim/src/simulation/economy/customers/business.rs",
+        for path in ("rust/economy/src/simulation/save/mod.rs", "rust/economy/src/simulation/economy/customers/business.rs",
                      "rust/sim/src/simulation/buildings/allocator.rs", "tools/perf_contract.py",
-                     "rust/sim/src/new_shared_system.rs"):
+                     "rust/sim/src/new_shared_system.rs", "rust/sim/src/simulation/economy/demand/use_demand.rs"):
             self.assertEqual(selected_phases([path]), list(PHASES))
 
     def test_employment_changes_include_route_diagnostic(self):
         self.assertIn("routing", selected_phases([
-            "rust/sim/src/simulation/economy/households/employment.rs"
+            "rust/economy/src/simulation/economy/households/employment.rs"
         ]))
 
     def test_documentation_only_skips_runtime_checks(self):
@@ -61,7 +68,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(selected_phases(["rust/sim/src/simulation/zoning/cells.rs"]),
                          ["planning", "execution"])
         self.assertIn("logistics", selected_phases(["rust/sim/src/simulation/zoning/cells.rs",
-                                                   "rust/sim/src/simulation/economy/logistics/tick.rs"]))
+                                                   "rust/economy/src/simulation/economy/logistics/tick.rs"]))
 
     def test_time_budget_is_fixed_not_small_city_timing_ratio(self):
         rows = self.rows()

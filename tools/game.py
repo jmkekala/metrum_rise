@@ -2232,7 +2232,7 @@ build --wt WT --tag T [--what bins,so,test] [--profile release|quick|debug] [--r
   ./run.sh --timing and the benchmarks refuse it) or in debug (also --debug), through the build
   slot (shared .timing.lock), and copies into <round>/bin/T/: bins (every [[bin]]: metrum-game,
   metrum-asset), so (libmetrum_rise.so), test (the library test executables: the
-  bridge's as lib-test, the simulation's as sim-test).
+  bridge's as lib-test, the economy's as economy-test, the simulation's as sim-test).
   build.json records the commit, the profile, the changed rust/ paths, each file's SHA-256 and `needs_worktree` (a test executable reads its fixtures
   through its worktree; `clean` keeps it). A tag built again at the same commit and
   profile keeps its files.

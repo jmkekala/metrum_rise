@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Writes the release notes for <version> to stdout (docs/release.md): the source commit, and
 # whether saves from the previous release still load. The line is derived from `SAVE_VERSION` in
-# `rust/sim/src/simulation/save/schema.rs` at both commits (`rust/src/…` before the crate split): a save records the format it was written
-# with, and the game loads only the current format (`SAVE-14`), so saves still load exactly when
-# the format is unchanged.
+# `rust/economy/src/simulation/save/schema.rs` at both commits (`rust/sim/src/…`, and before that
+# `rust/src/…`, in older ones): a save records the format it was written with, and the game loads
+# only the current format (`SAVE-14`), so saves still load exactly when the format is unchanged.
 # Not in the notes, because no release can meet them:
 #   - Saves and worlds from before the aligned grid are refused whatever their format number
 #     (`WorldConfig::validate_stored`); the grid landed before the first release.
@@ -18,7 +18,8 @@ repo=${GITHUB_REPOSITORY:-jmkekala/metrum_rise}
 previous=$(git tag --list 'v*' --sort=-v:refname | grep -vx "v$version" | head -1 || true)
 
 schema() {
-  git show "$1:rust/sim/src/simulation/save/schema.rs" 2>/dev/null ||
+  git show "$1:rust/economy/src/simulation/save/schema.rs" 2>/dev/null ||
+    git show "$1:rust/economy/src/simulation/save/schema.rs" 2>/dev/null ||
     git show "$1:rust/src/simulation/save/schema.rs"
 }
 save_format() {

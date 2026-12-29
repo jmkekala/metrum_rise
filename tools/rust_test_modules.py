@@ -5,7 +5,7 @@ A module that holds `#[test]` functions is read by nobody outside it: what sever
 stands in a fixture module of its own, without tests. Test files that borrow from each other tie
 modules together that the game's code keeps apart, and no crate can then be cut between them.
 
-Usage: tools/rust_test_modules.py [SRC...]   (default: rust/sim/src and rust/game/src)
+Usage: tools/rust_test_modules.py [SRC...]   (default: every package with unit tests)
 Prints each lender with its borrowers and exits 1 when there is one. O(source size), under 10 s.
 """
 
@@ -16,7 +16,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("rust/sim/src", "rust/game/src")
+PACKAGES = ("rust/sim/src", "rust/economy/src", "rust/game/src")
 
 # Comments, raw strings, strings and character literals: what may hold braces that are not code.
 OPAQUE = re.compile(r'''(?x)
