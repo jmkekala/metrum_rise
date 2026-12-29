@@ -173,6 +173,12 @@ pub(super) struct EconomyProfile {
     /// Hours of the day in which it is handed out; stated with the number above.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) food_aid_hours: Option<MinuteWindow>,
+    /// Smoke at the workplace at full output (`CIV-02`), 0 to 100; no shop may state it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) smoke: Option<f32>,
+    /// Metres at which that smoke has fallen to nothing; stated with the number above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) smoke_reach_m: Option<f32>,
     #[serde(default)]
     pub(super) work_schedule_profile: Option<String>,
     #[serde(default)]

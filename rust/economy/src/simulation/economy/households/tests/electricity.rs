@@ -271,6 +271,35 @@ fn removal_after_its_daily_phase_does_not_charge_a_plant_twice() {
     assert!((households.last_day_totals.coal_consumed_kg - 434.25).abs() < 0.01);
 }
 
+// `CIV-02`: a workplace's day of hourly activity, and a plant's delivered share of its capacity,
+// become the output its smoke follows; an idle or deserted workplace has none.
+#[test]
+fn a_day_of_hours_becomes_the_days_output() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let (mut households, mut allocator, plant) = town(1, 100.0);
+    let mill = catalog.profile_for_id("pulp_mill_basic").unwrap();
+    allocator.buildings[0].zone_type = ZoneType::Industrial;
+    allocator.buildings[0].economy_profile_runtime_id = mill.runtime_id;
+    warm_up(&mut households, &mut allocator);
+    allocator.reset_daily_input_accumulators();
+    let day = |households: &mut HouseholdSystem, allocator: &mut BuildingAllocator, activity| {
+        for hour in 0..24 {
+            allocator.buildings[0].hourly_economy_activity = if hour < 12 { activity } else { 0.0 };
+            households.run_electricity_hour(allocator);
+        }
+        allocator.reset_daily_input_accumulators();
+        allocator.buildings[0].recent_activity
+    };
+    assert_eq!(day(&mut households, &mut allocator, 0.5), 0.25);
+    let capacity = catalog.profile_for_id("power_plant_basic").unwrap().power_capacity_kw * 24.0;
+    let served = allocator.buildings[plant].recent_power_served_units;
+    assert!(served > 0.0 && served < capacity);
+    assert!((allocator.buildings[plant].recent_activity - served / capacity).abs() < 1e-5);
+    assert_eq!(day(&mut households, &mut allocator, 0.0), 0.0);
+    allocator.buildings[0].is_deserted = true;
+    assert_eq!(day(&mut households, &mut allocator, 1.0), 0.0);
+}
+
 #[test]
 fn removed_workplace_pays_its_meter_without_losing_residential_delivery() {
     let catalog = load_runtime_economy_catalog().unwrap();

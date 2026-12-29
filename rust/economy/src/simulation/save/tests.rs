@@ -289,6 +289,8 @@ fn snapshot_test_building(
         daily_electricity: Default::default(),
         recent_electricity: Default::default(),
         hourly_economy_activity: 0.0,
+        daily_activity_hours: 7.25,
+        recent_activity: 0.625,
         daily_power_served_units: 77.0,
         recent_power_service_units: 79.0,
         recent_power_served_units: 76.0,
@@ -1740,6 +1742,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         78.0
     );
     assert_eq!(loaded.allocator.buildings[0].daily_power_served_units, 77.0);
+    assert_eq!(loaded.allocator.buildings[0].daily_activity_hours, 7.25);
+    assert_eq!(loaded.allocator.buildings[0].recent_activity, 0.625);
     assert_eq!(
         loaded.allocator.buildings[0].recent_power_service_units,
         79.0
@@ -1954,6 +1958,8 @@ fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
         daily_electricity: Default::default(),
         recent_electricity: Default::default(),
         hourly_economy_activity: 0.0,
+        daily_activity_hours: 7.25,
+        recent_activity: 0.625,
         daily_power_served_units: 0.0,
         recent_power_service_units: 0.0,
         recent_power_served_units: 0.0,

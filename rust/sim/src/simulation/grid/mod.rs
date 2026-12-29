@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Spatial grid subsystems: environmental diffusion and the generic grid primitive.
+//! Spatial grid subsystems: smoke, noise and the generic grid primitive.
 //!
 //! All grids use [`data_grid::DataGrid<T>`] as their storage primitive — a flat `Vec<T>`
-//! with row-major indexing and `rayon::par_chunks_mut` parallelism for tick updates.
+//! with row-major indexing.
 //!
-//! The simulation runs pollution and noise as one rolling sweep per day ([`sweep`]); `tick` is
-//! the same step over the whole grid.
+//! The simulation runs smoke and noise as one rolling sweep per day ([`sweep`]).
 
-// Expand per field so Rayon closures retain constant coefficients, without runtime weight captures.
-// Neighbor order and arithmetic remain identical for both environmental fields. Diffuses rows
-// `$rows` of `$target`, which holds their emissions, from the whole `$previous` grid.
+// Diffuses rows `$rows` of `$target`, which holds their emissions, from the whole `$previous`
+// grid, with Rayon over the rows.
 macro_rules! diffuse_emissions {
     (
         $target:expr,
@@ -73,14 +71,14 @@ macro_rules! diffuse_emissions {
 pub mod data_grid;
 /// Traffic and industrial noise simulation.
 pub mod noise;
-/// Industrial pollution simulation.
+/// Smoke of workplaces.
 pub mod pollution;
-/// The day-long rolling sweep of pollution and noise.
+/// The day-long rolling sweep of smoke and noise.
 pub mod sweep;
 
 #[cfg(test)]
 mod tests {
-    use super::{noise::NoiseSystem, pollution::PollutionSystem};
+    use super::noise::NoiseSystem;
     use crate::simulation::buildings::allocator::BuildingAllocator;
     use crate::simulation::core::config::WorldConfig;
     use crate::simulation::network::graph::RegionGraph;
@@ -96,35 +94,25 @@ mod tests {
     }
 
     #[test]
-    fn environmental_diffusion_retains_distinct_weights_and_edge_neighbors() {
+    fn noise_diffusion_retains_its_weights_and_edge_neighbors() {
         let allocator = BuildingAllocator::new();
         let graph = RegionGraph::new();
-        for (width, height, source, expected_pollution, expected_noise) in [
+        for (width, height, source, expected) in [
             (
                 3,
                 2,
                 vec![10.0, 20.0, 30.0, 40.0, 50.0, 60.0],
-                vec![17.91, 23.88, 33.83, 35.82, 45.77, 51.74],
                 vec![18.0, 22.5, 31.5, 31.5, 40.5, 45.0],
             ),
-            (1, 1, vec![10.0], vec![5.97], vec![4.5]),
-            (1, 2, vec![10.0, 20.0], vec![13.93, 15.92], vec![13.5, 13.5]),
-            (2, 1, vec![10.0, 20.0], vec![13.93, 15.92], vec![13.5, 13.5]),
+            (1, 1, vec![10.0], vec![4.5]),
+            (1, 2, vec![10.0, 20.0], vec![13.5, 13.5]),
+            (2, 1, vec![10.0, 20.0], vec![13.5, 13.5]),
         ] {
             let config = grid_config(width, height);
-            let mut pollution = PollutionSystem::new(&config);
             let mut noise = NoiseSystem::new(&config);
-            pollution.grid.data.copy_from_slice(&source);
             noise.grid.data.copy_from_slice(&source);
-            pollution.tick(&allocator, &config);
             noise.tick(&allocator, &graph, &config);
-            for (actual, expected) in pollution
-                .grid
-                .data
-                .iter()
-                .zip(expected_pollution)
-                .chain(noise.grid.data.iter().zip(expected_noise))
-            {
+            for (actual, expected) in noise.grid.data.iter().zip(expected) {
                 assert!(
                     (actual - expected).abs() < 0.00001,
                     "{width}x{height}: {actual} != {expected}"
@@ -134,37 +122,28 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "manual matched release timing of the two environmental diffusion passes"]
+    #[ignore = "manual matched release timing of the noise diffusion pass"]
     fn benchmark_environmental_diffusion() {
         use std::{hint::black_box, time::Instant};
         let allocator = BuildingAllocator::new();
         let graph = RegionGraph::new();
         for size in [32, 256, 512] {
             let config = grid_config(size, size);
-            let mut pollution = PollutionSystem::new(&config);
             let mut noise = NoiseSystem::new(&config);
             let initial: Vec<f32> = (0..size * size).map(|i| (i % 101) as f32).collect();
             let mut samples = [0.0; 25];
             for sample in &mut samples {
-                pollution.grid.data.copy_from_slice(&initial);
                 noise.grid.data.copy_from_slice(&initial);
                 let start = Instant::now();
                 for _ in 0..8 {
-                    pollution.tick(black_box(&allocator), black_box(&config));
                     noise.tick(black_box(&allocator), black_box(&graph), black_box(&config));
                 }
                 *sample = start.elapsed().as_secs_f64() * 1_000.0 / 8.0;
             }
-            let checksum =
-                pollution
-                    .grid
-                    .data
-                    .iter()
-                    .chain(&noise.grid.data)
-                    .fold(0_u64, |hash, value| {
-                        hash.wrapping_mul(31)
-                            .wrapping_add(u64::from(value.to_bits()))
-                    });
+            let checksum = noise.grid.data.iter().fold(0_u64, |hash, value| {
+                hash.wrapping_mul(31)
+                    .wrapping_add(u64::from(value.to_bits()))
+            });
             samples.sort_by(f64::total_cmp);
             eprintln!(
                 "environmental_diffusion size={size} median_ms={:.6} checksum={checksum}",

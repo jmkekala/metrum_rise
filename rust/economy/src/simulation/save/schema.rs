@@ -383,7 +383,9 @@ CREATE TABLE buildings(
     funded_activity REAL NOT NULL,
     applicant_seed INTEGER NOT NULL,
     daily_owa_input_value REAL NOT NULL,
-    daily_local_input_value REAL NOT NULL
+    daily_local_input_value REAL NOT NULL,
+    daily_activity_hours REAL NOT NULL,
+    recent_activity REAL NOT NULL
 );
 CREATE TABLE building_seed_state(
     singleton INTEGER PRIMARY KEY CHECK(singleton = 1),

@@ -64,6 +64,8 @@ pub fn indexed_test_building(asset_id: String, zone_type: ZoneType, idx: i32) ->
         daily_electricity: Default::default(),
         recent_electricity: Default::default(),
         hourly_economy_activity: 0.0,
+        daily_activity_hours: 0.0,
+        recent_activity: 0.0,
         daily_power_served_units: 0.0,
         recent_power_service_units: 0.0,
         recent_power_served_units: 0.0,

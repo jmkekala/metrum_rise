@@ -57,6 +57,8 @@ fn reset_daily_accumulators_rolls_power_output_for_summaries() {
         daily_electricity: Default::default(),
         recent_electricity: Default::default(),
         hourly_economy_activity: 0.0,
+        daily_activity_hours: 6.0,
+        recent_activity: 0.0,
         daily_power_served_units: 56.0,
         recent_power_service_units: 0.0,
         recent_power_served_units: 0.0,
@@ -80,6 +82,8 @@ fn reset_daily_accumulators_rolls_power_output_for_summaries() {
     assert_eq!(building.recent_power_service_units, 78.0);
     assert_eq!(building.daily_power_served_units, 0.0);
     assert_eq!(building.recent_power_served_units, 56.0);
+    assert_eq!(building.daily_activity_hours, 0.0);
+    assert_eq!(building.recent_activity, 0.25);
     assert_eq!(building.daily_city_funded_input_cost, 0.0);
     assert_eq!(building.recent_household_sales_value, 1.0);
 }
@@ -173,6 +177,8 @@ fn repair_road_attachments_reprojects_far_stored_edge() {
         daily_electricity: Default::default(),
         recent_electricity: Default::default(),
         hourly_economy_activity: 0.0,
+        daily_activity_hours: 6.0,
+        recent_activity: 0.0,
         daily_power_served_units: 0.0,
         recent_power_service_units: 0.0,
         recent_power_served_units: 0.0,

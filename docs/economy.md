@@ -2536,6 +2536,51 @@ freight.
 - **Electricity funding policy:** the citywide setting sets power-plant staffing; per-plant
   overrides survive citywide changes. Non-finite inputs are rejected.
 
+### Smoke
+
+`CIV-02`. A workplace gives off smoke (dust and smell included) by its profile and by what it
+really made. No rule, price or resident reads the grid yet; the pollution overlay draws it from 0
+to 100.
+
+- **Source:** a profile states `smoke` (0 to 100: the smoke at the workplace at full output) and
+  `smoke_reach_m` (40 to 1,200 m: where it has fallen evenly to nothing). Load failures, each
+  naming the profile: one without the other, a value outside its range, or either on a `store`,
+  `service_store` or `demand_sink`: a shop is no source. A profile that states neither gives off
+  none.
+- **Output:** each hour a workplace adds its share of full output to its day
+  (`Building::daily_activity_hours`, beside its electricity); at its daily phase the sum over 24
+  becomes `recent_activity`, yesterday's output from 0 to 1. A power plant adds the power it
+  delivered over its capacity, not its readiness. The size of a mine or peat field does not scale
+  it. An idle, deserted or unstaffed workplace gives off nothing.
+- **Cell:** each 40 m cell, by the distance `d` of its centre from the building's:
+
+  ```text
+  target = min(100, sum of smoke x output x max(0, 1 - d / reach))
+  smoke += (target - smoke) / 5        once a day, up and down
+  ```
+
+  About half of a change shows after 3 days, nine tenths after 10. A building that is removed or
+  replaced leaves its smoke on the land, which clears by the same fifth a day.
+- **Work:** the day's sweep ([snapshots](simulation.md#snapshots)) visits the cells within each
+  working source's reach once (79 at 200 m, 314 at 400 m, 2,827 at 1,200 m) and every cell of the
+  map once; no allocation. One addition an hour a workplace.
+
+| Profile | `smoke` | `smoke_reach_m` |
+|---|---:|---:|
+| `pulp_mill_basic` | 90 | 1,200 |
+| `power_plant_basic` | 85 | 1,000 |
+| `steel_mill_basic` | 80 | 800 |
+| `peat_power_plant_basic` | 75 | 1,000 |
+| `coal_mine_basic` | 50 | 400 |
+| `wastewater_treatment_basic` | 45 | 400 |
+| `paper_mill_small` | 40 | 500 |
+| `machinery_factory_basic` | 30 | 300 |
+| `peat_field_basic` | 20 | 300 |
+| `sawmill_basic` | 20 | 250 |
+| `food_processor_basic`, `element_factory_basic` | 15 | 200 |
+| `components_factory_basic`, `furniture_factory_basic`, `machine_shop_small`, `print_shop_small` | 10 | 150 |
+| `joinery_small`, `bakery_small` | 5 | 100 |
+
 ## Logistics model
 
 `logistics.rs` and `logistics/`:

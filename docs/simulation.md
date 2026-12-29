@@ -772,7 +772,9 @@ Save format 154 (`CIV-02`, 2026-12-29) drops `agents.happiness`, which nothing r
 rounds of `CIV-02` add their columns under the same number. Saves of format 153 and older are
 refused. The Kuopio reference save (no agent) is re-saved at format 154 as at 153: the column
 dropped and its `save_meta` set to 154, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`;
-a second run writes the same bytes; `placements.json` re-pinned.
+a second run writes the same bytes; `placements.json` re-pinned. The smoke round adds
+`buildings.daily_activity_hours` and `buildings.recent_activity` ([smoke](economy.md#smoke)), and
+the reference (no building) is re-saved the same way, the two columns added first.
 
 ## Scheduler
 
@@ -1063,21 +1065,25 @@ every reader uses, and a back grid. With `E` = 11,520, half the day's slots:
   count `He`, and zeroes the pollution and noise backs. This memset of two grids is the sweep's
   only O(grid) step.
 - **Emissions:** slot `k < E` folds building handle slots `[k·Hb/E, (k+1)·Hb/E)` and road edges
-  `[k·He/E, (k+1)·He/E)` into the backs, with the old per-building and per-edge rules. A freed
-  handle slot is skipped; a slot reused since the day's start emits its new building.
-- **Diffusion:** slot `E + j` diffuses rows `[j·R/E, (j+1)·R/E)` of the `R`-row backs from the
-  fronts, with the old weights and neighbour order.
+  `[k·He/E, (k+1)·He/E)` into the backs. A freed handle slot is skipped; a slot reused since the
+  day's start emits its new building. Since `CIV-02` a workplace's smoke is a circle by its profile
+  and yesterday's output ([smoke](economy.md#smoke)); noise keeps its old per-building and
+  per-edge rules.
+- **Finished rows:** slot `E + j` finishes rows `[j·R/E, (j+1)·R/E)` of the `R`-row backs from the
+  fronts: noise diffuses with the old weights and neighbour order; smoke goes a fifth of the way
+  from the front to the day's sources, held at 100.
 - **Swap:** the day's last slot swaps both backs in. Over unchanged buildings and roads one
-  sweep equals one old whole-grid step bit for bit. Emissions are whole numbers, so their order
-  changes neither the sums nor the saturation at 100.
+  sweep equals one whole-grid step bit for bit. Noise emissions are whole numbers, so their order
+  changes neither the sums nor the saturation at 100; smoke is summed in handle-slot order, on one
+  thread, so its `f32` sums are the same for any worker count and across a save.
 - **Timing:** readers see the sweep that finished at the end of the previous day, built from the
   buildings and roads of that day's first 12 hours. The midnight pass ran at 00:00 from the
   state at midnight. A sweep starts only at a day's first slot, so a world started mid-day gets
   its first grids at the end of its first full day. A sweep that misses a slot, as when the clock
   is set directly, is abandoned.
 - **Saved:** the pollution and noise fronts and backs, and in `scheduler_state` the frozen
-  counts, the next chunk and the next edge. Saving drops deleted edges, so the frozen edge
-  count and the edge cursor are saved as indices among the saved edges.
+  counts, the next chunk and the next edge. A save keeps edge ids (`SAVE-11`), so the frozen edge
+  count and the edge cursor are saved as they are.
 
 **Implemented in `SIM-02-I`:** two hourly rolling snapshots (`Rolling { period: Hour }`, after the
 environment grids), each folding building or household handle slots `[k·H/960, (k+1)·H/960)`

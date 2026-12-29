@@ -8,9 +8,9 @@
 //! edge count `He` and zeroes the pollution and noise backs. With `E` = half the day's slots,
 //! chunk `k < E` folds the emissions of building handle slots `[k·Hb/E, (k+1)·Hb/E)` and of road
 //! edges `[k·He/E, (k+1)·He/E)`; buildings and roads added later count next day. Chunk `E + j`
-//! diffuses rows `[j·R/D, (j+1)·R/D)` of the `R`-row grids from their fronts, with `D` the
-//! remaining slots. The day's last slot swaps both backs in, so one sweep yields the grids of one
-//! whole-grid `tick` from the same fronts.
+//! finishes rows `[j·R/D, (j+1)·R/D)` of the `R`-row grids from their fronts, with `D` the
+//! remaining slots: noise diffuses, smoke moves toward the day's sources (`CIV-02`). The day's
+//! last slot swaps both backs in, so one sweep yields one whole-grid step from the same fronts.
 
 use std::ops::Range;
 
@@ -19,6 +19,7 @@ use super::pollution::PollutionSystem;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::scheduler::SLOTS_PER_DAY;
+use crate::simulation::economy::definitions::RuntimeEconomyCatalog;
 use crate::simulation::network::graph::RegionGraph;
 
 // Chunks of a day that fold emissions; the rest diffuse rows.
@@ -44,21 +45,23 @@ pub struct EnvironmentSweep {
     /// Chunk the sweep expects next. A slot that skips a chunk, as when the clock is set
     /// directly, abandons the sweep, so readers never see a partial one.
     pub next_chunk: u64,
-    /// First road edge the next emission chunk folds: the start of the chunk's edge range,
-    /// unless a save compacted deleted edges below it.
+    /// First road edge the next emission chunk folds: the start of the chunk's edge range.
     pub next_edge: u64,
 }
 
 impl EnvironmentSweep {
     /// Runs chunk `slot mod SLOTS_PER_DAY` of the day's sweep; the caller registers appended
-    /// buildings' handles first. O(Hb/E + edges' points in He/E) in the first half and
-    /// O(R/D × width) in the second; the first slot also zeroes two back grids, O(grid).
+    /// buildings' handles first. O(Hb/E + cells their smoke reaches + edges' points in He/E) in
+    /// the first half and O(R/D × width) in the second; the first slot also zeroes two back
+    /// grids, O(grid).
+    #[allow(clippy::too_many_arguments)]
     pub fn advance(
         &mut self,
         slot: u64,
         pollution: &mut PollutionSystem,
         noise: &mut NoiseSystem,
         allocator: &BuildingAllocator,
+        catalog: &RuntimeEconomyCatalog,
         graph: &RegionGraph,
         config: &WorldConfig,
     ) {
@@ -86,7 +89,7 @@ impl EnvironmentSweep {
                 // A freed slot has nothing to emit; a reused one emits its current building.
                 if let Some(building_idx) = allocator.building_handles.dense_at(index as usize) {
                     let building = &allocator.buildings[building_idx];
-                    pollution.emit_building(building, config);
+                    pollution.emit_building(building, catalog, config);
                     noise.emit_building(building, config);
                 }
             }
@@ -102,7 +105,7 @@ impl EnvironmentSweep {
             return;
         }
         let diffusion = chunk - EMISSION_CHUNKS;
-        pollution.diffuse_back_rows(rows(diffusion, pollution.back.height));
+        pollution.step_back_rows(rows(diffusion, pollution.back.height));
         noise.diffuse_back_rows(rows(diffusion, noise.back.height));
         if chunk == SLOTS_PER_DAY - 1 {
             pollution.swap_buffers();
@@ -136,6 +139,10 @@ mod tests {
     use crate::simulation::zoning::ZoneType;
     use godot::prelude::Vector3;
 
+    fn catalog() -> std::sync::Arc<RuntimeEconomyCatalog> {
+        crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap()
+    }
+
     // A 5 × 4 grid of 40 m cells over x in [-100, 100] and z in [-80, 80].
     fn small_world() -> (WorldConfig, BuildingAllocator, RegionGraph) {
         let config = WorldConfig {
@@ -157,6 +164,12 @@ mod tests {
             let mut building = indexed_test_building(String::new(), zone_type, 0);
             building.center_x = x;
             building.center_y = z;
+            if zone_type == ZoneType::Industrial {
+                // 90 at the mill, half worked: its smoke reaches the whole map.
+                building.economy_profile_runtime_id =
+                    catalog().profile_for_id("pulp_mill_basic").unwrap().runtime_id;
+                building.recent_activity = 0.5;
+            }
             allocator.buildings.push(building);
         }
         // A removal frees a handle slot and moves the last building into it, so handle order
@@ -237,7 +250,15 @@ mod tests {
             .data
             .clone_from(&pollution.grid.data);
         expected_noise.grid.data.clone_from(&noise.grid.data);
-        expected_pollution.tick(&allocator, &config);
+        let catalog = catalog();
+        for index in 0..allocator.building_handles.capacity() {
+            if let Some(building_idx) = allocator.building_handles.dense_at(index) {
+                let building = &allocator.buildings[building_idx];
+                expected_pollution.emit_building(building, &catalog, &config);
+            }
+        }
+        expected_pollution.step_back_rows(0..expected_pollution.back.height);
+        expected_pollution.swap_buffers();
         expected_noise.tick(&allocator, &graph, &config);
 
         // A sweep that starts mid-day finishes nothing, and readers keep the old fronts until
@@ -253,6 +274,7 @@ mod tests {
                 &mut pollution,
                 &mut noise,
                 &allocator,
+                &catalog,
                 &graph,
                 &config,
             );

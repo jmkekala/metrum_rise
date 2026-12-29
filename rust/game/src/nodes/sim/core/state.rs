@@ -1411,8 +1411,10 @@ impl SimCore {
     }
 
     /// Slot `slot`'s chunk of the rolling environment sweep (`SIM-02-H`): a share of the
-    /// emissions, or of the diffused rows, of pollution and noise.
+    /// emissions, or of the finished rows, of smoke and noise.
     pub(super) fn advance_environment_sweep(&mut self, slot: u64) {
+        let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog()
+            .expect("validated economy catalog");
         self.allocator
             .building_handles
             .register_appended(self.allocator.buildings.len());
@@ -1421,6 +1423,7 @@ impl SimCore {
             &mut self.pollution,
             &mut self.noise,
             &self.allocator,
+            &catalog,
             &self.region_graph,
             &self.config,
         );

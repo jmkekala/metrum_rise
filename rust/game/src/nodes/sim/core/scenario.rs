@@ -120,6 +120,8 @@ mod service_town_cases;
 #[cfg(test)]
 mod site_source_cases;
 #[cfg(test)]
+mod smoke_cases;
+#[cfg(test)]
 mod trip_cases;
 #[cfg(test)]
 mod utility_plant_cases;

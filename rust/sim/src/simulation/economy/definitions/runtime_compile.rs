@@ -6,7 +6,7 @@ use super::runtime::{
     EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier,
     FoodAidProfile, HOME_LEVELS, QuantityUnit, ResourceMeasure,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
-    RuntimeServiceNeed, SchoolProfile, VisitedService, WorkTimingProfile,
+    RuntimeServiceNeed, SchoolProfile, SmokeSource, VisitedService, WorkTimingProfile,
 };
 use super::schema::{
     AuthoredProfileKind, EconomyProfile, EconomyResource, FieldStand, PROFILE_KIND_DEMAND_SINK,
@@ -729,11 +729,50 @@ fn compile_runtime_profile(
         school,
         // Needs the work schedules: set by catalog compilation.
         food_aid: None,
+        smoke: compile_smoke(profile, kind)?,
         inputs: compiled_inputs,
         outputs: compiled_outputs,
         service_inputs: Vec::new(),
         runtime_supported,
     })
+}
+
+// The smoke `profile` gives off (`CIV-02`): a workplace's, never a shop's or a household demand's.
+// The shortest reach is one environment cell, so that a source always finds one; the longest keeps
+// one source's circle at some 2,800 cells.
+fn compile_smoke(
+    profile: &EconomyProfile,
+    kind: EconomyProfileRuntimeKind,
+) -> Result<Option<SmokeSource>, String> {
+    let (strength, reach_m) = match (profile.smoke, profile.smoke_reach_m) {
+        (None, None) => return Ok(None),
+        (Some(strength), Some(reach_m)) => (strength, reach_m),
+        _ => {
+            return Err(format!(
+                "profile '{}' smoke and smoke_reach_m must be stated together",
+                profile.id
+            ));
+        }
+    };
+    if matches!(
+        kind,
+        EconomyProfileRuntimeKind::Store
+            | EconomyProfileRuntimeKind::ServiceStore
+            | EconomyProfileRuntimeKind::DemandSink
+    ) {
+        return Err(format!(
+            "profile '{}' states smoke, and a shop or a demand sink gives off none",
+            profile.id
+        ));
+    }
+    validate_range(strength, 0.0, 100.0, &format!("profile '{}'.smoke", profile.id))?;
+    validate_range(
+        reach_m,
+        40.0,
+        1_200.0,
+        &format!("profile '{}'.smoke_reach_m", profile.id),
+    )?;
+    Ok(Some(SmokeSource { strength, reach_m }))
 }
 
 // The food aid `profile` hands out (`ECON-62`) in the hours it states. Only a cemetery's building

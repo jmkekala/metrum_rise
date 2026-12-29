@@ -194,6 +194,8 @@ units_per_day = 0.1
 
 [[profiles]]
 id = "food_processor_basic"
+smoke = 15
+smoke_reach_m = 200
 electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 84.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Food Processing Plant"
 kind = "processor"
@@ -381,6 +383,8 @@ units_per_day = 1.0
 
 [[profiles]]
 id = "coal_mine_basic"
+smoke = 50
+smoke_reach_m = 400
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 540.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Coal Mine"
 kind = "extractor"
@@ -410,6 +414,8 @@ units_per_day = 4.0
 
 [[profiles]]
 id = "power_plant_basic"
+smoke = 85
+smoke_reach_m = 1000
 electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Coal Power Plant"
 kind = "utility_producer"
@@ -469,6 +475,8 @@ units_per_day = 0.5
 
 [[profiles]]
 id = "wastewater_treatment_basic"
+smoke = 45
+smoke_reach_m = 400
 electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 10.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Wastewater Treatment"
 kind = "utility_processor"
@@ -497,6 +505,8 @@ units_per_day = 0.5
 
 [[profiles]]
 id = "machinery_factory_basic"
+smoke = 30
+smoke_reach_m = 300
 electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 104.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Small Machinery Factory"
 kind = "processor"
@@ -579,6 +589,8 @@ units_per_day = 0.5
 # Steel's price is the mill's: the resource carries no import price of its own.
 [[profiles]]
 id = "steel_mill_basic"
+smoke = 80
+smoke_reach_m = 800
 # A blast furnace and rolling line: heavy against the machinery factory's 104 kWh.
 electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 240.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Steel Mill"
@@ -693,6 +705,8 @@ units_per_day = 0.75
 
 [[profiles]]
 id = "sawmill_basic"
+smoke = 20
+smoke_reach_m = 250
 electricity = { idle_kwh_per_day = 20.0, operating_kwh_per_day = 120.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Sawmill"
 kind = "processor"
@@ -729,6 +743,8 @@ units_per_day = 6.0
 
 [[profiles]]
 id = "pulp_mill_basic"
+smoke = 90
+smoke_reach_m = 1200
 electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 80.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Pulp Mill"
 kind = "processor"
@@ -765,6 +781,8 @@ units_per_day = 9.0
 
 [[profiles]]
 id = "paper_mill_small"
+smoke = 40
+smoke_reach_m = 500
 electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Paper Mill"
 kind = "processor"
@@ -801,6 +819,8 @@ units_per_day = 4.0
 
 [[profiles]]
 id = "furniture_factory_basic"
+smoke = 10
+smoke_reach_m = 150
 electricity = { idle_kwh_per_day = 5.0, operating_kwh_per_day = 30.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Furniture Factory"
 kind = "processor"
@@ -865,6 +885,8 @@ units_per_day = 125.0
 
 [[profiles]]
 id = "components_factory_basic"
+smoke = 10
+smoke_reach_m = 150
 electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 60.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Components Factory"
 kind = "processor"
@@ -906,6 +928,8 @@ units_per_day = 4.0
 [[profiles]]
 # Operating power is per hectare, as every extractor's: 20 kWh a day at 60 ha.
 id = "peat_field_basic"
+smoke = 20
+smoke_reach_m = 300
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 0.33, per_resident_kwh_per_day = 0.0 }
 display_name = "Peat Works"
 kind = "extractor"
@@ -936,6 +960,8 @@ units_per_day = 0.05
 
 [[profiles]]
 id = "peat_power_plant_basic"
+smoke = 75
+smoke_reach_m = 1000
 electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Peat Power Plant"
 kind = "utility_producer"
@@ -1271,6 +1297,8 @@ units_per_day = 0.05
 
 [[profiles]]
 id = "print_shop_small"
+smoke = 10
+smoke_reach_m = 150
 electricity = { idle_kwh_per_day = 5.0, operating_kwh_per_day = 40.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Print Shop"
 kind = "processor"
@@ -1307,6 +1335,8 @@ units_per_day = 3.0
 
 [[profiles]]
 id = "element_factory_basic"
+smoke = 15
+smoke_reach_m = 200
 electricity = { idle_kwh_per_day = 5.0, operating_kwh_per_day = 40.0, per_resident_kwh_per_day = 0.0 }
 display_name = "House Element Factory"
 kind = "processor"
@@ -1343,6 +1373,8 @@ units_per_day = 4.0
 
 [[profiles]]
 id = "machine_shop_small"
+smoke = 10
+smoke_reach_m = 150
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 39.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Machine Shop"
 kind = "processor"
@@ -1383,6 +1415,8 @@ units_per_day = 1.5
 
 [[profiles]]
 id = "joinery_small"
+smoke = 5
+smoke_reach_m = 100
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 13.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Joinery"
 kind = "processor"
@@ -1419,6 +1453,8 @@ units_per_day = 1.5
 
 [[profiles]]
 id = "bakery_small"
+smoke = 5
+smoke_reach_m = 100
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 28.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Bakery"
 kind = "processor"
