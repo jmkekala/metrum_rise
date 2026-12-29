@@ -24,7 +24,8 @@ by their node pairs. [Road crossings (`ROAD-147`)](roads.md#crossing-a-road-twic
 Gravel roads: the rule, cost and save flag (save format 148), the level section without kerbs,
 the gravel look and the Roads menu's button, and an outer edge that thins into the grass but runs
 full up to a lot's paving. Landed 2026-12-26. [Gravel roads (`ROAD-148`)](roads.md#gravel-roads-road-148).
-The same grass creeps far less over the edges of walkways and sidewalks (`RENDER-106`, landed 2026-12-26).
+The same grass creeps far less over the edges of walkways and sidewalks (`RENDER-106`, landed 2026-12-26),
+in the colour and light of the verge beside them (`RENDER-147`, landed 2026-12-29).
 A building on a gravel road has a gravel yard, without kerbs or bay lines (`RENDER-107`, landed 2026-12-26).
 
 Two faults that kept a played city from loading are repaired: lots cut beside a placed building's land could
@@ -2134,6 +2135,7 @@ reopening requires a current reproduction, not an assumption that the old geomet
 
 ## Recent Structural Changes
 
+- No building is left hanging over or under its street by the terrain brush (`TERRAIN-94`, 2026-12-29; [rule](terrain.md#gameplay-terrain-shaping)): where no height gives it a drive of 12 %, it takes one of up to 1:2, and where that fails too the stroke is undone with a notice. No save step.
 - Residents who walk or ride to work and school leave by the time their own way takes, crossings and riding included, so riders no longer come almost an hour early (`ROAD-154`, 2026-12-29; [the plan](traffic.md#cycling-road-153), [landing record](simulation.md#landing-record-of-the-leaving-times-road-154-2026-12-29)). No save step.
 - The economy, with agents, live parking and the save, is a package of its own between the simulation and the bridge (`CODE-44`, 2026-12-29; [crates, rules and numbers](simulation.md#crates-code-43)). An economy edit no longer rebuilds roads, terrain and parcels. City speed is level. No save step.
 - The Rust code is split into packages, the simulation, the Godot bridge and the checks (`CODE-43`, 2026-12-29; [crates, rules and numbers](simulation.md#crates-code-43)). A test build after an edit takes about half the time, city speed and the rendered view are level, and the 30k days end bit for bit as before. No test file reads another, checked by the gate. No save step.

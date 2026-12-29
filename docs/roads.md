@@ -12764,7 +12764,9 @@ and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mou
 - **The outer edge** is full gravel to 1.3 m outside the lanes. Over the last `FR_GRAVEL_THIN_M`,
   0.7 m, thin dusty grass has come in here and there, never as a closed strip. The terrain ends at
   the road's edge; beside a ditch it carries the gravel on for up to 0.8 m, thinning raggedly, so
-  the edge is no straight line.
+  the edge is no straight line. The road's stones take the paving's light and the bank's the
+  ground's, so under an overcast sky the bank's are three times as bright and the road's edge
+  shows as a line (`RENDER-147`).
 - **Mouths** (round G4, `allocator/site/edging/mouths.rs`). Where a lot's paving lies just outside
   the road's edge the gravel is full up to it, and thins out to the fringe within 0.6 m past each
   side. A strip of the road's own gravel, 0.85 m deep, lies over the fringe there, as rows of the
@@ -20566,9 +20568,36 @@ meet without a change of colour. The unpaved kinds draw as Finnish light-traffic
 - **The grass edge** (`RENDER-106`, first half). Grass creeps raggedly over the outermost
   `FR_PATH_THIN_M`, 0.25 m, of a walkway on both sides and `FR_SIDEWALK_THIN_M`, 0.20 m, of a
   street's sidewalk on the side away from the carriageway, by the code that thins a gravel road
-  (`fr_edge_grass`, `fr_edge_turf` in `road_surface_finnish.gdshaderinc`; both widths stand there). The
-  outline, the walking room, heights and the terrain's cut are as before. No texture read is added;
-  a fragment farther in than the last fleck costs one comparison.
+  (`fr_edge_grass` in `road_surface_finnish.gdshaderinc`; both widths stand there). The
+  outline, the walking room, heights and the terrain's cut are as before. A fragment without grass
+  costs no texture read, and one farther in than the last fleck one comparison.
+  - **Its colour and light** (`RENDER-147`, `road_edge_grass.gdshaderinc`) are the verge's beside it.
+    The colour is made by the ground's own turf functions (`ground_grass.gdshaderinc`) at the care every
+    road's verge has, 0.42, and mottled by the tufts and pebbles that ragged the edge. The sun, its
+    shadow's floor and the sky light on the grass's share of a fragment are the ground's
+    (`terrain_relief_light.gdshaderinc`); the paving's share keeps its own. It darkens in rain as the
+    ground does. A read in the grass's branch takes its mip from the pixel's size on the ground, where
+    screen derivatives are undefined.
+  - **How near it comes.** Mean brightness of full grass over that of the ground 0.1 to 0.28 m
+    beside it, in linear light, before and after (2026-12-29): a sidewalk 0.83 and 1.09 in the sun, 0.27
+    and 1.16 in tree shade, 0.24 and 1.17 under an overcast sky, 0.42 and 1.06 under a street lamp; a
+    walkway 0.96 and 1.15, 0.29 and 1.23, 0.28 and 1.22, 0.76 and 1.15. No channel's share of the
+    colour is more than 0.012 off (0.23 before). It is lighter than its neighbour because the grass
+    stands where the tufts and pebbles are high, which the mottle also draws light; the user chose
+    this look from pictures.
+  - **Frame cost at the landing** (2026-12-29, two runs a side, one boot, both on one library so only the drawing differs):
+    street-level views 12 m from a sidewalk's and a walkway's edge, and the shipped Kuopio world's still, turning,
+    panning, zooming, night and water views. The graphics card's median time is level everywhere (within 0.04 ms where a run
+    repeats). In the Kuopio world the first half-second turn's median frame goes from 11.7 to 12.2 ms and the first
+    zoom's worst from 23 to 31 ms; the repeats of both are level. The cause was not looked for.
+  - **Cost.** A grass fragment reads 16 grass photo samples; on Forward+ also 4 of the baked world noise
+    and 12 of the noise lattice, which Compatibility computes. Leaving out any one layer moved the
+    grass by more than 3 of 255, so all are kept. The sidewalk and lot edge materials declare 18
+    samplers each on Forward+ and 16 on Compatibility (13 before).
+  - **Beside a painted lawn** the edge still has the verge's care: 1.43 times a kept
+    lawn's brightness and less green. At the lawn's own care it would be 1.17 and as green. The care lies
+    in a texture of each terrain patch, which would be one more texture for a sidewalk material of each
+    road chunk's own.
   - **The metres to the edge** (`standard_surface/outer_edge.rs`): the sidewalk layer's paving is
     laid by world position and never read its UVs, so they now carry the distances to the two
     stretches of the outer edge nearest the triangle, and the shader takes the smaller; no vertex

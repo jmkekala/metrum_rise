@@ -37,4 +37,19 @@ float terrain_relief_facing(float soft_facing, float facing, vec3 light_view, ma
 	return max(soft_facing + strength * (facing - flat_facing), 0.0);
 }
 
+// Directional light above grassy ground. The terrain can adjust this for bare sand and understory.
+float ground_sun_facing(float facing, vec3 light_view, mat4 inv_view) {
+	return terrain_relief_facing(mix(0.82, 1.0, facing), facing, light_view, inv_view);
+}
+
+vec3 ground_sun_diffuse(vec3 ground_tone, vec3 light_color, float sun_strength,
+		float min_visibility, float attenuation, float soft_facing, float cloud) {
+	float shadow_visibility = mix(
+		clamp(min_visibility, 0.0, 1.0),
+		1.0,
+		clamp(attenuation, 0.0, 1.0)
+	);
+	return ground_tone * light_color * sun_strength * shadow_visibility * soft_facing * cloud;
+}
+
 #endif

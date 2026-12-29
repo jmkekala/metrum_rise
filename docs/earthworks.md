@@ -120,7 +120,8 @@ The gameplay brush's **Roads follow** switch is that explicit edit (`TERRAIN-75`
 roads under a stroke move with the ground at release, and each building fronting a moved road is
 re-seated by the placement height rule ("Placement Chooses One Flat Foundation Height") on the
 moved road and the new ground, its pad, house and paved yard, as one level piece, in the stroke's
-undo group. With it off, roads and buildings keep their heights ([`terrain.md`](terrain.md#gameplay-terrain-shaping)).
+undo group. Where the setback cap leaves no height and the building would hang over or under its
+street, that cap is 1:2; where no height is left even so, the stroke is undone (`TERRAIN-94`). With it off, roads and buildings keep their heights ([`terrain.md`](terrain.md#gameplay-terrain-shaping)).
 
 A road on the ground sits with its kerb line at the ground (`TERRAIN-77`): where a car road takes
 its height from the ground (the stroke solve, the editor's terrain sync), its carriageway lies one

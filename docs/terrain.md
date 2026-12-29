@@ -27408,7 +27408,11 @@ than 1:3" (round TL, the walkways merge). Buildings follow their street (`TERRAI
 Roads follow on, the pad of a building whose front road follows (`edge_follows_ground`) is not
 reserved either, and at release each building fronting a moved road is re-seated by the
 placement height rule on the moved road and the new ground, its level pad (house and paved yard)
-as one piece; a building with no allowed height keeps its own and the stroke stands. The release
+as one piece. A building with no allowed height keeps its own as long as its drives still join its
+street within 1:2. Where they would not, it would hang over or under the street, so its drives may
+be up to 1:2 steep instead of 12 % (`TERRAIN-94`); where that seats it neither, the stroke is
+undone whole and the label reads "A building can't follow this ground, so the stroke was undone".
+A building that hung before the stroke never blocks one. The release
 then resolves the ramps of every site near the moved roads' pieces, a kept house among them,
 through the road publication's own step, so none is stale before the next road publication
 (`TERRAIN-92`). With Roads follow off a building keeps the floor height it was placed at, and the label reads "Building and
@@ -27813,6 +27817,45 @@ stroke stands; with Roads follow off the label reads "Building and paved yard ke
   3525 passed, 0 failed; `SIM-02` envelope and determinism on the release `$TEST_BINARY` of the
   branch and of dev: every fingerprint and figure equal (only the build and run seconds differ),
   determinism passing on both; clippy `--all-targets`: no warning in the changed files.
+
+**No building hangs after a stroke, round DIG-B (2026-12-29, for review; `TERRAIN-94`).** A
+building whose drive found no height under 12 % kept its own ("the stroke stands", above) and hung
+metres over a street dug down or under one raised, with no notice. The cause is the street's tilt
+in front of the plot: the two sides of one drive ask for different heights, so a wide building or a
+small disc meets it first, a grocery or a factory at 1.25 m with the default 60 m disc. The rule
+now (decided 2026-12-29):
+
+- Hanging: a building keeps its height, and somewhere across its ramps nothing joins its pad to the
+  street within 1:2 (`site_hangs`, the ramps' own rule `TERRAIN-82`).
+- Where the 12 % solve refuses and the building would hang, it is solved again with the setback cap
+  at 1:2 (`HANGING_RAMP_CAP`), every other rule the same. A building the 12 % solve seats stands
+  where it did, bit for bit; a refused one that still joins its street keeps its height as before.
+- Where no height is found even so, or a kept neighbour holds it, the stroke is undone through the
+  path of a road over 1:3, with "A building can't follow this ground, so the stroke was undone".
+- One that hung before the stroke never blocks it. Nothing is stored: the ramps a site holds at
+  release are still those of the street before the move, and a part of its front without one was too
+  steep already.
+- Cost, at release only: one more support solve and one ramp resolve for each building refused, one
+  ramp resolve for each a neighbour holds. No save step.
+
+Measured (test build, a street across a 10 % slope, a frozen-pack building on each side, Lower and
+Raise, discs of 30, 60 and 200 m, 1 to 12 m, houses in a row and repeated strokes): of 348 rows, 98
+hung before. 70 of them follow now, 28 end in the stroke undone, none hangs; the 242 other rows of
+strokes that stand are equal. All 70 that follow stand on drives over 12 %, and cannot change level
+in place, whose site check keeps 12 % (nor could they while hanging). Doors, foot lanes and car
+lanes are the same in every row.
+
+| Building | Steepest drive in the sweeps | Refused from, 30 m disc | 60 m disc | 200 m disc |
+|---|---|---|---|---|
+| House | 18 % (35 % in a row of eight) | not to 10.5 m | not to 12 m | not to 12 m |
+| Barber | 25 % | not to 10.5 m | not to 12 m | not to 12 m |
+| Row house | 33 % | 4.5 m | 7.0 m | not to 12 m |
+| Grocery | 50 % | 3.25 m | 5.0 m | not to 12 m |
+| Machinery factory | 50 % | 3.75 m | 4.25 m | not to 12 m |
+
+(A 30 m disc stops at 10.5 m. A house at that disc's edge refuses at 10.5 m, and a row of eight
+houses under a 60 m disc at 9 m.) Tests: `building_site_terrain/deep_follow.rs`, whose ignored
+sweeps print these rows.
 
 **Streets, pads and lawns meet level, round E1 (2026-11-29, branch `terrain-77`, for review;
 `TERRAIN-77`).** On a flat map house yards lay 0.12 m below the street: a road on the ground took

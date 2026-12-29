@@ -1806,13 +1806,8 @@ void light() {
 		if (terrain_visual_debug_mode == 10) {
 			sun_strength = 1.0;
 		}
-		float shadow_visibility = mix(
-			clamp(ground_shadow_min_visibility, 0.0, 1.0),
-			1.0,
-			clamp(ATTENUATION, 0.0, 1.0)
-		);
 		float facing = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
-		float soft_facing = terrain_relief_facing(mix(0.82, 1.0, facing), facing, LIGHT, INV_VIEW_MATRIX);
+		float soft_facing = ground_sun_facing(facing, LIGHT, INV_VIEW_MATRIX);
 		// The ground's soft facing keeps 0.82 of the light at any height, which reads the board
 		// at dusk. The floor's plants take Lambert's, so a low sun or moon all but leaves them,
 		// and the far floor drew a closed stand 1.9-2.7x the near one at dusk and dawn. Its
@@ -1827,12 +1822,8 @@ void light() {
 		// The ground's own albedo is counted twice, here and by the engine, which doubles its hue:
 		// sand turned orange in a low sun. It takes its brightness here and its hue once.
 		vec3 ground_tone = mix(ALBEDO, vec3(dot(ALBEDO, vec3(0.2126, 0.7152, 0.0722))), var_sand.z);
-		DIFFUSE_LIGHT += ground_tone
-			* LIGHT_COLOR
-			* sun_strength
-			* shadow_visibility
-			* soft_facing
-			* cloud;
+		DIFFUSE_LIGHT += ground_sun_diffuse(ground_tone, LIGHT_COLOR, sun_strength,
+			ground_shadow_min_visibility, ATTENUATION, soft_facing, cloud);
 	}
 #ifdef TERRAIN_BACKDROP
 	}
