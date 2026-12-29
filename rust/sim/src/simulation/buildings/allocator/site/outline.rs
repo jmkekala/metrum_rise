@@ -16,9 +16,12 @@
 //! **Which radius**: 0.6 m outward, 1.0 m inward, less where the arc's tangent points would lie
 //! farther from the corner than what stands there (`allowed_tangent`; paving that only touches the
 //! corner or a leg of a fill does not) or where a run is too short (`share_runs`): a corner may
-//! take all of a run but what the corner at its far end needs, and half of it always. All an outward arc cuts off and all an inward fill adds lies within the tangent
-//! points' distance of the corner, so nothing that stands on the paving loses its ground and no
-//! fill touches anything. Under 0.15 m the corner stays sharp.
+//! take all of a run but what the corner at its far end needs, and half of it always. Where an
+//! outward and an inward corner share a short run, a jog, the outward one goes first and the inward
+//! arc leans on its arc (`lean`): tangent to that instead of to the jog, the two an S. All an
+//! outward arc cuts off and all an inward fill adds lies within the tangent points' distance of the
+//! corner, so nothing that stands on the paving loses its ground and no fill touches anything.
+//! Under 0.15 m the corner stays sharp.
 //!
 //! **Which widths** (`Hard`): 0.2 m, on gravel 0.3 m; none along a raised kerb and where the
 //! entrance walk leaves the paving, full again 0.5 m on; none within 0.1 m of a wall, full from
@@ -269,6 +272,18 @@ struct RunEnd {
     point: DVec2,
 }
 
+// The arc drawn at a corner.
+#[derive(Clone, Copy, Debug)]
+struct Bend {
+    // how much of the corner's two runs it takes, from the corner on
+    cuts: [f64; 2],
+    // where the outline leaves the first run and joins the second; on the arc it leans on instead
+    ends: [DVec2; 2],
+    radius: f64,
+    // the angle between its ends, radians
+    sweep: f64,
+}
+
 // A corner between two bare runs: the outline arrives along the first and leaves along the second.
 struct Corner {
     at: DVec2,
@@ -282,8 +297,10 @@ struct Corner {
     outward: bool,
     // radians
     turn: f64,
-    // the arc's tangent points' distance from the corner
-    tangent: Result<f64, Sharp>,
+    bend: Result<Bend, Sharp>,
+    // of an inward corner whose arc leans on the outward one at the far end of one of its runs:
+    // which run, and that corner's `vertex`
+    leans: Option<(usize, (usize, usize))>,
 }
 
 // The bare runs of a site, its corners and what its fringe keeps off.
@@ -308,14 +325,14 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
     if runs.is_empty() {
         return None;
     }
-    corners.retain(|corner| corner.tangent.is_ok());
+    corners.retain(|corner| corner.bend.is_ok());
     // The corners two surfaces make first, then each polygon's in its own order.
     corners.sort_by_key(|corner| corner.vertex);
     let fills = corners.iter().take_while(|corner| corner.vertex.is_none()).count();
     // The paving under a fill has paving beyond it.
     for corner in &corners[..fills] {
-        runs[corner.runs[0]].to -= corner.cut();
-        runs[corner.runs[1]].from += corner.cut();
+        runs[corner.runs[0]].to -= corner.cut(0);
+        runs[corner.runs[1]].from += corner.cut(1);
     }
     let mut fringe = Fringe { hard: &hard, near: Vec::new(), breaks: Vec::new() };
     let full = |surface: usize| match site.surfaces[surface].material {
@@ -334,17 +351,34 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
             let key = Some((surface, vertex));
             (corners.binary_search_by_key(&key, |c| c.vertex).ok()).map(|found| &corners[found])
         };
+        // The fill two surfaces make that leans, along its run `jog`, on the arc at `vertex`.
+        let leaning = |jog: usize, vertex: usize| {
+            let key = Some((jog, (surface, vertex)));
+            corners[..fills].iter().find(|c| c.leans == key)
+        };
         let mut ring = OutlineRing::new(surface);
         for i in 0..n {
-            let (here, next) = (rounded(i), rounded((i + 1) % n));
-            let (p, q) = (to_f64(polygon[i]), to_f64(polygon[(i + 1) % n]));
-            let first = here.map_or(0.0, Corner::cut);
-            let last = p.distance(q) - next.map_or(0.0, Corner::cut);
-            if let Some(corner) = here {
+            let next = (i + 1) % n;
+            let ends = [rounded(i), rounded(next)];
+            let (p, q) = (to_f64(polygon[i]), to_f64(polygon[next]));
+            // Such a fill is part of this ring: from the arc on, then along the other paving to
+            // its corner, a point of this side.
+            let leans = [ends[0].and_then(|_| leaning(0, i)), ends[1].and_then(|_| leaning(1, next))];
+            let taken = |k: usize, end: DVec2| match (leans[k], ends[k]) {
+                (Some(fill), _) => end.distance(fill.at),
+                (None, Some(corner)) => corner.cut(1 - k),
+                (None, None) => 0.0,
+            };
+            let (first, last) = (taken(0, p), p.distance(q) - taken(1, q));
+            if let Some(corner) = ends[0] {
                 corner.push_arc(&mut ring, &fringe, full(surface));
             }
+            if let Some(fill) = leans[0] {
+                fill.push_arc(&mut ring, &fringe, full(surface));
+                ring.push_side(fill.end(1), 0.0, &[]);
+            }
             // Arcs that take the whole side leave nothing straight of it.
-            let straight = here.is_none() && next.is_none() || last - first > MEET_M;
+            let straight = ends.iter().all(Option::is_none) || (last - first).abs() > MEET_M;
             widths.clear();
             while let Some(run) = runs.get(next_run).filter(|r| (r.surface, r.side) == (surface, i))
             {
@@ -359,18 +393,26 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
                     run[0] -= first;
                     run[1] -= first;
                 }
-                let start = here.map_or(polygon[i], |corner| corner.tangent_points()[1]);
+                let start = match (leans[0], ends[0]) {
+                    (Some(fill), _) => to_f32(fill.at),
+                    (None, Some(corner)) => corner.end(1),
+                    (None, None) => polygon[i],
+                };
                 ring.push_side(start, 0.0, &widths);
+            }
+            if let Some(fill) = leans[1] {
+                ring.push_side(to_f32(fill.at), 0.0, &[]);
+                fill.push_arc(&mut ring, &fringe, full(surface));
             }
         }
         rings.push(ring);
     }
-    for corner in &corners[..fills] {
+    for corner in corners[..fills].iter().filter(|c| c.leans.is_none()) {
         let surface = corner.runs.map(|run| runs[run].surface);
         let surface = surface[0].min(surface[1]);
         let mut ring = OutlineRing::new(surface);
         corner.push_arc(&mut ring, &fringe, full(surface));
-        ring.push_side(corner.tangent_points()[1], 0.0, &[]);
+        ring.push_side(corner.end(1), 0.0, &[]);
         ring.push_side(to_f32(corner.at), 0.0, &[]);
         rings.push(ring);
     }
@@ -483,7 +525,8 @@ fn plan(site: &EdgeSite<'_>, standing: Standing<'_>) -> Plan {
     }
     let mut corners = pair_ends(&mut runs, &ends);
     for corner in &mut corners {
-        corner.tangent = wanted_tangent(corner, &runs, &doors, site, standing);
+        corner.bend = wanted_tangent(corner, &runs, &doors, site, standing)
+            .map(|tangent| corner.plain_bend(tangent));
     }
     share_runs(&mut corners, &runs);
     Plan { runs, corners, hard }
@@ -532,7 +575,8 @@ fn pair_ends(runs: &mut [Run], ends: &[RunEnd]) -> Vec<Corner> {
             vertex: vertex.map(|v| (surfaces[0], v)),
             outward: turn > 0.0,
             turn: turn.abs(),
-            tangent: Err(Sharp::Turn),
+            bend: Err(Sharp::Turn),
+            leans: None,
         });
     }
     corners
@@ -608,31 +652,205 @@ fn allowed_tangent(
     if tangent < corner.least_tangent() { Err(Sharp::Standing) } else { Ok(tangent) }
 }
 
-// Cuts what the corners want to what their runs hold (the module's "Which radius"). A corner takes
-// all of a run whose far end has no arc; of one it shares it leaves the other what that needs, but
-// never takes less than half for it. Every share reads what the corners want, never what another
-// got, so nothing depends on an order. O(corners + runs).
-fn share_runs(corners: &mut [Corner], runs: &[Run]) {
-    let length = |run: usize| runs[run].to - runs[run].from;
-    // What the corner at the start and at the end of a run needs of it at most.
-    let mut needs = vec![[0.0; 2]; runs.len()];
-    for corner in corners.iter() {
-        let [first, second] = corner.runs;
-        let need = corner.cut().min(length(first)).min(length(second));
-        needs[first][1] = need;
-        needs[second][0] = need;
-    }
-    for corner in corners {
-        let Ok(want) = corner.tangent else { continue };
-        // Its first run's far end is the run's start, its second's the run's end.
-        let share = |k: usize| {
-            let run = corner.runs[k];
-            (length(run) * 0.5).max(length(run) - needs[run][k])
+// The corners whose arcs share runs, each named by its index, its runs by 0 and 1 as in
+// [`Corner::runs`].
+struct Shares {
+    // a run's length
+    lengths: Vec<f64>,
+    // the corner at a run's start and at its end that wants an arc
+    at_ends: Vec<[Option<usize>; 2]>,
+    // what each corner wants of its runs, 0 for a sharp one, and that cut to their lengths
+    wants: Vec<f64>,
+    needs: Vec<f64>,
+    // what each gets
+    takes: Vec<f64>,
+}
+
+impl Shares {
+    fn new(corners: &[Corner], runs: &[Run]) -> Self {
+        let lengths: Vec<f64> = runs.iter().map(|run| run.to - run.from).collect();
+        let wants: Vec<f64> = corners.iter().map(|c| c.bend.map_or(0.0, |b| b.cuts[0])).collect();
+        let mut at_ends = vec![[None; 2]; runs.len()];
+        for (i, corner) in corners.iter().enumerate().filter(|(i, _)| wants[*i] > 0.0) {
+            at_ends[corner.runs[0]][1] = Some(i);
+            at_ends[corner.runs[1]][0] = Some(i);
+        }
+        let need = |(corner, want): (&Corner, &f64)| {
+            corner.runs.iter().map(|&run| lengths[run]).fold(*want, f64::min)
         };
-        let tangent = want.min(share(0)).min(share(1));
-        corner.tangent =
-            if tangent < corner.least_tangent() { Err(Sharp::ShortRun) } else { Ok(tangent) };
+        let needs = corners.iter().zip(&wants).map(need).collect();
+        Self { lengths, at_ends, takes: vec![0.0; wants.len()], wants, needs }
     }
+
+    fn length(&self, corner: &Corner, k: usize) -> f64 {
+        self.lengths[corner.runs[k]]
+    }
+
+    // The corner at the far end of run `k` of `corner`: the run's start for its first run, the
+    // run's end for its second.
+    fn beside(&self, corner: &Corner, k: usize) -> Option<usize> {
+        self.at_ends[corner.runs[k]][k]
+    }
+
+    // What `corner` may take of its run `k`: all but what the corner at the far end needs, and
+    // half of it always.
+    fn share(&self, corner: &Corner, k: usize) -> f64 {
+        let (length, other) = (self.length(corner, k), self.beside(corner, k));
+        (length * 0.5).max(length - other.map_or(0.0, |j| self.needs[j]))
+    }
+}
+
+// Cuts what the corners want to what their runs hold (the module's "Which radius"). Two outward or
+// two inward corners share a run by [`Shares::share`]. An outward one takes what it wants of a run
+// it has with an inward one; that one takes the rest, and where it wants more, it leans on the
+// outward arc ([`lean`]). A corner has at most one leaning pair: two at one corner, and a pair for
+// which there is no such arc, share their runs as two of a kind do. Every step reads what the
+// corners want or what a whole step before it settled, so nothing depends on an order.
+// O(corners + runs).
+fn share_runs(corners: &mut [Corner], runs: &[Run]) {
+    let mut shares = Shares::new(corners, runs);
+    let wants = |i: &usize| corners[*i].bend.is_ok();
+    let outward: Vec<usize> = (0..corners.len()).filter(wants).filter(|&i| corners[i].outward).collect();
+    let inward: Vec<usize> = (0..corners.len()).filter(wants).filter(|&i| !corners[i].outward).collect();
+    for &i in &outward {
+        let corner = &corners[i];
+        let limit = |k: usize| match shares.beside(corner, k) {
+            Some(j) if corners[j].outward => shares.share(corner, k),
+            _ => shares.length(corner, k),
+        };
+        let take = shares.wants[i].min(limit(0)).min(limit(1));
+        shares.takes[i] = if take < corner.least_tangent() { 0.0 } else { take };
+    }
+    // The runs, by both their corners, that an outward arc leaves an inward one too little of. One
+    // too small to be drawn leaves it all.
+    let mut tight = vec![[false; 2]; corners.len()];
+    for &i in &inward {
+        for k in 0..2 {
+            let outer = shares.beside(&corners[i], k).filter(|&j| corners[j].outward);
+            if let Some(j) = outer.filter(|&j| shares.takes[j] > 0.0)
+                && shares.wants[i] - (shares.length(&corners[i], k) - shares.takes[j]) > MEET_M
+            {
+                tight[i][k] = true;
+                tight[j][1 - k] = true;
+            }
+        }
+    }
+    let twice = |i: usize| tight[i] == [true; 2];
+    for &j in &outward {
+        for k in (0..2).filter(|&k| tight[j][k]) {
+            let i = shares.beside(&corners[j], k).expect("a tight run has two corners");
+            if twice(i) || twice(j) {
+                shares.takes[j] = shares.takes[j].min(shares.share(&corners[j], k));
+            }
+        }
+    }
+    let mut leaning = Vec::new();
+    for &i in &inward {
+        let corner = &corners[i];
+        let room = |k: usize| match shares.beside(corner, k) {
+            Some(j) if corners[j].outward && !(tight[i][k] && (twice(i) || twice(j))) => {
+                shares.length(corner, k) - shares.takes[j]
+            }
+            _ => shares.share(corner, k),
+        };
+        let rooms = [room(0), room(1)];
+        shares.takes[i] = shares.wants[i].min(rooms[0]).min(rooms[1]);
+        let Some(jog) = (0..2).find(|&k| tight[i][k] && !twice(i)) else { continue };
+        let j = shares.beside(corner, jog).expect("a tight run has two corners");
+        // How far it may reach along its other run.
+        let most = shares.wants[i].min(rooms[1 - jog]);
+        if twice(j) || most - rooms[jog] <= MEET_M {
+            continue;
+        }
+        let bend = corners[j].plain_bend(shares.takes[j]);
+        if let Some(bends) = lean(corner, jog, rooms[jog], &corners[j], &bend, most) {
+            leaning.push(([i, j], jog, bends));
+        } else {
+            shares.takes[i] = most.min(shares.share(corner, jog));
+            let left = shares.share(&corners[j], 1 - jog);
+            shares.takes[j] = shares.takes[j].min(left);
+        }
+    }
+    for (corner, &take) in corners.iter_mut().zip(&shares.takes) {
+        if corner.bend.is_ok() {
+            let long = take >= corner.least_tangent();
+            corner.bend = if long { Ok(corner.plain_bend(take)) } else { Err(Sharp::ShortRun) };
+        }
+    }
+    for ([i, j], jog, [inner, outer]) in leaning {
+        corners[i].leans = corners[j].vertex.map(|vertex| (jog, vertex));
+        corners[i].bend = Ok(inner);
+        corners[j].bend = Ok(outer);
+    }
+}
+
+// The arc of the inward corner `inner`, tangent to its other run and, from outside, to the arc
+// `bend` of the outward corner `outer` at the far end of its run `jog`, whose arc leaves `room` of
+// that run; and what it leaves of `bend`. Its radius is the aim's, or the one that reaches `most`
+// along the other run where the aim's reaches farther. None where no circle does, or where nothing
+// would be left of the outward arc.
+//
+// Inside the outward corner's wedge the ground beyond the new circle lies outside the other, so it
+// is some of what `bend` cut off already. Beyond the jog's line the paving added lies within the
+// reach along the other run, no farther than the plain arc's. And `most` is more than `room`: a
+// plain arc of that reach would touch the jog's line short of the outward arc, so the circle that
+// touches this arc is no smaller. O(1).
+fn lean(
+    inner: &Corner,
+    jog: usize,
+    room: f64,
+    outer: &Corner,
+    bend: &Bend,
+    most: f64,
+) -> Option<[Bend; 2]> {
+    // Away from the corner along its other run, and from that run to the bare ground on its right.
+    let far = [-inner.before, inner.after][1 - jog];
+    let bare = -[inner.before, inner.after][1 - jog].perp();
+    let outer_centre = bend.ends[0] + outer.before.perp() * bend.radius;
+    let from_outer = inner.at - outer_centre;
+    // The centre lies `reach` along the other run and the radius off it, and the two radii's sum
+    // from the outward arc's: a quadratic in `reach`, whose far root is the circle beside the jog.
+    let mut radius = INWARD_RADIUS_M;
+    let at_corner = from_outer + bare * radius;
+    let half = far.dot(at_corner);
+    let sum = bend.radius + radius;
+    let root = half * half - (at_corner.length_squared() - sum * sum);
+    if root < 0.0 {
+        return None;
+    }
+    let mut reach = root.sqrt() - half;
+    if reach > most {
+        // The other way round: linear in the radius.
+        reach = most;
+        let touch = from_outer + far * reach;
+        radius = (touch.length_squared() - bend.radius * bend.radius)
+            / (2.0 * (bend.radius - bare.dot(touch)));
+    }
+    // A denominator of the wrong sign, or 0, gives no radius in range.
+    if !(LEAST_RADIUS_M - TIE_SLACK_M..=INWARD_RADIUS_M).contains(&radius) || reach <= 0.0 {
+        return None;
+    }
+    let touch = inner.at + far * reach;
+    let centre = touch + bare * radius;
+    let spoke = (centre - outer_centre).normalize_or_zero();
+    let joint = outer_centre + spoke * bend.radius;
+    // The outline runs round the outward arc's centre by a left turn, and leaves it at the joint
+    // or joins it there.
+    let kept = bend.ends[jog] - outer_centre;
+    let left = if jog == 0 { kept.angle_to(spoke) } else { spoke.angle_to(kept) };
+    if !(MEET_M / bend.radius..=bend.sweep).contains(&left) {
+        return None;
+    }
+    let mut ends = [touch; 2];
+    ends[jog] = joint;
+    let mut cuts = [reach; 2];
+    cuts[jog] = room;
+    let mut outer_ends = bend.ends;
+    outer_ends[1 - jog] = joint;
+    Some([
+        Bend { cuts, ends, radius, sweep: spoke.angle_to(bare).abs() },
+        Bend { ends: outer_ends, sweep: left, ..*bend },
+    ])
 }
 
 // What a polygon that lies along a corner's wedge, or touches its tip, does to the arc there.
@@ -655,13 +873,24 @@ fn walk_strip([door, front]: [Vector2; 2]) -> Option<[Vector2; 4]> {
 }
 
 impl Corner {
-    // How much of its two sides the arc takes, metres; 0 for a sharp corner.
-    fn cut(&self) -> f64 {
-        self.tangent.unwrap_or(0.0)
+    // How much of its runs `k` the arc takes, metres; 0 for a sharp corner.
+    fn cut(&self, k: usize) -> f64 {
+        self.bend.map_or(0.0, |bend| bend.cuts[k])
     }
 
-    fn radius(&self) -> f64 {
-        self.cut() / (self.turn * 0.5).tan()
+    // Where its arc starts and ends, as the rings store it; the corner of a sharp one.
+    fn end(&self, k: usize) -> Vector2 {
+        to_f32(self.bend.map_or(self.at, |bend| bend.ends[k]))
+    }
+
+    // The arc tangent to both its runs `tangent` from the corner.
+    fn plain_bend(&self, tangent: f64) -> Bend {
+        Bend {
+            cuts: [tangent; 2],
+            ends: [-self.before, self.after].map(|away| self.at + away * tangent),
+            radius: tangent / (self.turn * 0.5).tan(),
+            sweep: self.turn,
+        }
     }
 
     // The tangent of the smallest arc drawn.
@@ -669,18 +898,13 @@ impl Corner {
         (LEAST_RADIUS_M - TIE_SLACK_M) * (self.turn * 0.5).tan()
     }
 
-    // Where the outline leaves its first run and joins the second.
-    fn tangent_points(&self) -> [Vector2; 2] {
-        [-self.before, self.after].map(|away| to_f32(self.at + away * self.cut()))
-    }
-
-    // Appends the arc as one side, bare along its whole length. O(the fringe's hard lines).
+    // Appends the arc as one side, bare along its whole length; nothing for a sharp corner. O(the
+    // fringe's hard lines).
     fn push_arc(&self, ring: &mut OutlineRing, fringe: &Fringe<'_>, full: f64) {
-        let points = self.tangent_points();
-        let [a, b] = points.map(|p| fringe.share(to_f64(p)) * full);
-        let radius = self.radius();
-        let signed = if self.outward { radius } else { -radius };
-        ring.push_side(points[0], signed as f32, &[[0.0, radius * self.turn, a, b]]);
+        let Ok(bend) = &self.bend else { return };
+        let [a, b] = [0, 1].map(|k| fringe.share(to_f64(self.end(k))) * full);
+        let signed = if self.outward { bend.radius } else { -bend.radius };
+        ring.push_side(self.end(0), signed as f32, &[[0.0, bend.radius * bend.sweep, a, b]]);
     }
 
     // The distance from the corner to the part of `polygon` in its wedge: between the two runs,

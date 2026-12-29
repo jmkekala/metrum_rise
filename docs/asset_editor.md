@@ -1225,6 +1225,12 @@ vertices = [...]
     square, at a wall for one; on a run with another arc at its far end it leaves that arc what it
     needs, but takes half of the run when it wants it. So a walk 1.2 m wide ends in a half circle and
     0.8 m in one of 0.4 m, whatever the order of the corners.
+  - A short jog, a run between an outward and an inward corner, becomes an S: the outward arc takes
+    what it wants, and an inward arc left too little leans on it, a circle of up to 1 m tangent to its
+    other run and, from outside, to the outward arc. On a jog of 0.6 m the two are 0.6 and 1 m, the
+    inward one 0.65 m along its other run. What stands within that reach makes it smaller. Where a
+    corner has such a jog on either side, or no circle fits, the two share the jog as two of a kind.
+    A leaning fill has no ring of its own: the surface whose side the jog is draws it, in its material.
   - An outward arc keeps every parking place, loading bay, Driveway, low part, wall and the
     entrance walk's 0.6 m on the paving; an inward one stays short of walls, other paving and the lot
     line. Paving that only touches a fill's corner or lies flush along one of its legs, as a pad in

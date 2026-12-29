@@ -99,7 +99,7 @@ impl Case {
         let corners = self.with(corners_of);
         let at = |p: &Vector2| corners.iter().find(|c| c.at.distance(to_f64(*p)) < 0.01);
         let round = |r: f64| (r * 1000.0).round() / 1000.0;
-        let radius = |c: &Corner| c.tangent.ok().map(|_| round(c.radius()));
+        let radius = |c: &Corner| c.bend.ok().map(|bend| round(bend.radius));
         points.iter().map(|p| at(p).and_then(radius)).collect()
     }
 }
@@ -110,8 +110,15 @@ fn corners_of(site: &EdgeSite<'_>, standing: Standing<'_>) -> Vec<Corner> {
     plan(&EdgeSite { surfaces, ..*site }, standing).corners
 }
 
+impl Corner {
+    fn radius(&self) -> f64 {
+        self.bend.map_or(0.0, |bend| bend.radius)
+    }
+}
+
 // The ground an arc changes, between it and the corner it replaces: its corner and tangent points,
-// and the circle whose inside stays as it was.
+// and the circle whose inside stays as it was. Of a leaning pair, the outward corner's whole cut,
+// and from the inward corner to where the leaning arc crosses the jog.
 struct Changed {
     triangle: [DVec2; 3],
     centre: DVec2,
@@ -130,9 +137,30 @@ impl Changed {
         Self { triangle: [corner, ends[0], ends[1]], centre, radius }
     }
 
+    // Of the arc of `corner`, one of a leaning pair.
+    fn leaning(corner: &Corner, bend: &Bend) -> Self {
+        let mut ends = [-corner.before * bend.cuts[0], corner.after * bend.cuts[1]].map(|d| corner.at + d);
+        let centre = if let Some((jog, _)) = corner.leans {
+            let bare = -[corner.before, corner.after][1 - jog].perp();
+            let centre = ends[1 - jog] + bare * bend.radius;
+            // Along the jog, away from the corner, to the circle's nearer crossing.
+            let along = [-corner.before, corner.after][jog];
+            let half = along.dot(centre - corner.at);
+            let root = half * half - centre.distance_squared(corner.at) + bend.radius * bend.radius;
+            ends[jog] = corner.at + along * (half - root.max(0.0).sqrt());
+            centre
+        } else {
+            ends[0] + corner.before.perp() * bend.radius
+        };
+        Self { triangle: [corner.at, ends[0], ends[1]], centre, radius: bend.radius }
+    }
+
+    // The triangle less the circle's part of it, which is no more than its chord cuts off.
     fn area(&self) -> f64 {
-        let half = (self.triangle[1] - self.centre).angle_to(self.triangle[0] - self.centre).abs();
-        self.radius * self.radius * (half.tan() - half)
+        let [corner, a, b] = self.triangle;
+        let half = (a - self.centre).angle_to(b - self.centre).abs() * 0.5;
+        let segment = self.radius * self.radius * (half - half.sin() * half.cos());
+        ((a - corner).perp_dot(b - corner)).abs() * 0.5 - segment
     }
 
     // How far `polygon` reaches into it past the arc, metres; exact, since the distance from the
@@ -152,7 +180,8 @@ impl Changed {
                 reach = reach.max(p.distance(self.centre) - self.radius);
             }
         }
-        let inner = corner + (self.centre - corner).normalize() * 5.0e-3;
+        let middle = (a - corner).normalize() + (b - corner).normalize();
+        let inner = corner + middle.normalize() * 5.0e-3;
         if holds(polygon, inner) {
             reach = reach.max(inner.distance(self.centre) - self.radius);
         }
@@ -168,7 +197,9 @@ struct Checked {
     lost: f64,
     gained: f64,
     arcs: usize,
-    // the largest angle between a stored arc and its straight neighbour, radians
+    // inward ones that lean on the outward one beside them
+    leaning: usize,
+    // the largest angle between a stored arc and its neighbour, radians
     kink: f64,
 }
 
@@ -198,17 +229,38 @@ fn check(site: &EdgeSite<'_>, standing: Standing<'_>, lanes: &[[Vector2; 4]]) ->
     let Some(rings) = rounded_outline(site, standing) else {
         return checked;
     };
-    for corner in corners_of(site, standing).iter().filter(|c| c.tangent.is_ok()) {
-        // The centre as either side gives it.
-        let inward = if corner.outward { corner.radius() } else { -corner.radius() };
-        let a = corner.at - corner.before * corner.cut() + corner.before.perp() * inward;
-        let b = corner.at + corner.after * corner.cut() + corner.after.perp() * inward;
-        if a.distance(b) > 1.0e-6 {
-            checked.wrong.push(format!("an arc's centres lie {} m apart", a.distance(b)));
+    let corners = corners_of(site, standing);
+    let mut shortened = Vec::new();
+    for corner in &corners {
+        let Ok(bend) = corner.bend else { continue };
+        let inward = if corner.outward { bend.radius } else { -bend.radius };
+        // The centre as either of the lines it is tangent to gives it.
+        let centre = [
+            corner.at - corner.before * bend.cuts[0] + corner.before.perp() * inward,
+            corner.at + corner.after * bend.cuts[1] + corner.after.perp() * inward,
+        ];
+        let Some((jog, vertex)) = corner.leans else {
+            if centre[0].distance(centre[1]) > 1.0e-6 {
+                checked.wrong.push(format!("an arc's centres lie {centre:?}"));
+            }
+            continue;
+        };
+        // A leaning one touches the other arc from outside, at the joint both end at.
+        shortened.push(vertex);
+        checked.leaning += 1;
+        let outer = corners.iter().find(|c| c.vertex == Some(vertex)).expect("its corner");
+        let other = outer.bend.expect("its arc");
+        let beside = outer.at - outer.before * other.cuts[0] + outer.before.perp() * other.radius;
+        let gap = centre[1 - jog].distance(beside) - bend.radius - other.radius;
+        let joint = beside + (centre[1 - jog] - beside).normalize() * other.radius;
+        let ends = [bend.ends[jog], other.ends[1 - jog]].map(|p| p.distance(joint));
+        let longer = bend.sweep > corner.turn || other.sweep > outer.turn;
+        if gap.abs() > 1.0e-6 || ends[0].max(ends[1]) > 1.0e-6 || longer {
+            checked.wrong.push(format!("a leaning arc: gap {gap} m, joint off {ends:?}, {bend:?} {other:?}"));
         }
     }
     let strip = site.entrance_walk.and_then(walk_strip);
-    for (k, ring) in rings.iter().enumerate() {
+    for ring in &rings {
         let n = ring.points.len();
         let line = drawn(ring, 12);
         if n != ring.radii.len() || !is_simple(&line) || area(&line) <= 0.0 {
@@ -239,7 +291,17 @@ fn check(site: &EdgeSite<'_>, standing: Standing<'_>, lanes: &[[Vector2; 4]]) ->
             if runs.len() != 1 || runs[0][0] != 0.0 || runs[0][1] != length {
                 checked.wrong.push(format!("an arc of {length} m: {runs:?}"));
             }
-            let changed = Changed::of(ring, i);
+            // Where two arcs meet the ring holds the start of the second alone.
+            let ends = [ring.points[i], ring.points[next]];
+            let whose = (corners.iter())
+                .find(|c| (0..2).all(|k| f64::from(c.end(k).distance_to(ends[k])) < 2.0 * MEET_M));
+            let Some((corner, bend)) = whose.and_then(|c| Some((c, c.bend.ok()?))) else {
+                checked.wrong.push(format!("an arc of no corner at {:?}", ring.points[i]));
+                continue;
+            };
+            let leans = corner.leans.is_some() || corner.vertex.is_some_and(|v| shortened.contains(&v));
+            let changed =
+                if leans { Changed::leaning(corner, &bend) } else { Changed::of(ring, i) };
             for (at, other) in [(i, (i + n - 1) % n), (next, next)] {
                 // An arc that takes a whole side ends at the square corner beyond it.
                 let end = to_f64(ring.points[at]);
@@ -249,6 +311,13 @@ fn check(site: &EdgeSite<'_>, standing: Standing<'_>, lanes: &[[Vector2; 4]]) ->
                 }
                 let far = if at == i { other } else { (next + 1) % n };
                 let straight = ring.radii[other] == 0.0 && ring.side_length(other) > 0.1;
+                if ring.radii[other] != 0.0 && ring.side_length(i).min(ring.side_length(other)) > 0.1 {
+                    // Two arcs meet with both centres on one line through their joint.
+                    let centre = DVec2::from_array(ring.centre(other).expect("a curved side"));
+                    let p = to_f64(ring.points[at]);
+                    let (a, b) = ((p - changed.centre).normalize(), (p - centre).normalize());
+                    checked.kink = checked.kink.max(a.perp_dot(b).abs());
+                }
                 if straight {
                     let p = to_f64(ring.points[at]);
                     let spoke = (p - changed.centre).normalize();
@@ -285,7 +354,8 @@ fn check(site: &EdgeSite<'_>, standing: Standing<'_>, lanes: &[[Vector2; 4]]) ->
                 site.other_paving.iter().for_each(|paving| met("a neighbour's paving", paving));
                 for (j, surface) in site.surfaces.iter().enumerate() {
                     // The fill's own two surfaces touch it along its legs.
-                    if k < site.surfaces.len() || !touches(&surface.vertices_world, &changed) {
+                    let own = corner.vertex.is_none() && touches(&surface.vertices_world, &changed);
+                    if !own {
                         met(&format!("surface {j}"), &surface.vertices_world);
                     }
                 }
@@ -307,7 +377,7 @@ fn check(site: &EdgeSite<'_>, standing: Standing<'_>, lanes: &[[Vector2; 4]]) ->
 // Whether an inward corner stays sharp for paving alone although none reaches over the ground the
 // least arc would fill, by points of it. A wall may stand flush with a leg and bound it.
 fn only_touched(corner: &Corner, site: &EdgeSite<'_>, standing: Standing<'_>) -> bool {
-    if corner.outward || corner.tangent != Err(Sharp::Standing) {
+    if corner.outward || corner.bend.err() != Some(Sharp::Standing) {
         return false;
     }
     let least = corner.least_tangent();
@@ -412,9 +482,109 @@ fn a_walk_ends_in_a_half_circle_and_a_jog_is_two_arcs() {
     // A step of 0.6 m in a side: an outward arc runs into an inward one.
     let step = [(0.0, 0.0), (9.0, 0.0), (9.0, 5.0), (5.0, 5.0), (5.0, 5.6), (0.0, 5.6)];
     let step = Case::new(vec![step.map(|(x, z)| v(x, z)).to_vec()]);
-    assert_eq!(step.radii(&[v(5.0, 5.0), v(5.0, 5.6)]), [Some(0.3); 2]);
+    assert_eq!(step.radii(&[v(5.0, 5.0), v(5.0, 5.6)]), [Some(1.0), Some(0.6)]);
     let ring = &step.rings()[0];
     assert!(ring.radii.windows(2).any(|r| r[0] < 0.0 && r[1] > 0.0), "{ring:?}");
+}
+
+// A paving with a jog of `height` in its upper side, where the outline turns by `turn` degrees at
+// both corners, out at the first and in at the second, which is the origin.
+fn jog(height: f64, turn: f64) -> (Case, [Vector2; 2]) {
+    let (sin, cos) = turn.to_radians().sin_cos();
+    let (out, inner) = (DVec2::new(cos, sin) * (height / sin), DVec2::ZERO);
+    let right = out.x.max(0.0) + 9.0;
+    let d = DVec2::new;
+    let ring = [d(-20.0, 0.0), d(-20.0, -6.0), d(right, -6.0), d(right, height), out, inner];
+    (Case::new(vec![ring.map(to_f32).to_vec()]), [out, inner].map(to_f32))
+}
+
+// The arcs at `points`, none for a sharp corner.
+fn bends(case: &Case, points: [Vector2; 2]) -> [Option<Bend>; 2] {
+    let corners = case.with(corners_of);
+    points.map(|p| {
+        let near = |c: &&Corner| c.at.distance(to_f64(p)) < 0.01;
+        corners.iter().find(near).and_then(|c| c.bend.ok())
+    })
+}
+
+#[test]
+fn an_inward_arc_leans_on_the_outward_one_beside_it() {
+    for (height, outer, reach) in [(0.3, 0.3, 0.531), (0.6, 0.6, 0.649), (0.75, 0.6, 0.756), (1.6, 0.6, 1.0)] {
+        let (case, points) = jog(height, 90.0);
+        assert_eq!(case.radii(&points), [Some(outer), Some(1.0)], "a jog of {height} m");
+        let [_, Some(bend)] = bends(&case, points) else { panic!() };
+        assert!((bend.cuts[1] - reach).abs() < 1.0e-3, "a jog of {height} m: {bend:?}");
+    }
+    // What stands in its reach makes it smaller, a wall or paving, and it stays clear of it.
+    let near = rect(-0.9, 0.1, -0.5, 0.4);
+    let (free, points) = jog(0.6, 90.0);
+    let free = || Case::new(free.paving.clone());
+    let walled = Case { walls: vec![near.clone()], ..free() };
+    let beside = Case { other: vec![near], ..free() };
+    for case in [walled, beside] {
+        assert_eq!(case.radii(&points), [Some(0.6), Some(0.727)]);
+        let [_, Some(bend)] = bends(&case, points) else { panic!() };
+        assert!((bend.cuts[1] - 0.26_f64.sqrt()).abs() < 1.0e-6, "{bend:?}");
+    }
+    // Two steps of 0.6 m: a corner with a jog on either side shares both.
+    let ground = [v(-9.0, 0.0), v(-9.0, -5.0), v(9.0, -5.0), v(9.0, 1.2)];
+    let stairs = [v(0.0, 1.2), v(0.0, 0.6), v(-0.6, 0.6), v(-0.6, 0.0)];
+    assert_eq!(Case::new(vec![[ground, stairs].concat()]).radii(&stairs), [Some(0.3); 4]);
+}
+
+#[test]
+fn no_corner_of_a_jog_is_smaller_than_half_the_jog_allows() {
+    let mut leaning = 0;
+    for turn in (25..=145).step_by(5).map(f64::from) {
+        let half_tan = (turn.to_radians() * 0.5).tan();
+        for step in 0..90 {
+            let height = 0.05 + 0.03 * f64::from(step);
+            let length = height / turn.to_radians().sin();
+            if length < 0.31 {
+                continue;
+            }
+            let (case, points) = jog(height, turn);
+            // Its rings are checked as every ring is.
+            case.rings();
+            let found = bends(&case, points);
+            for (bend, aim) in found.iter().zip([OUTWARD_RADIUS_M, INWARD_RADIUS_M]) {
+                let halves = aim.min(length * 0.5 / half_tan);
+                let radius = bend.map_or(0.0, |b| b.radius);
+                assert!(
+                    halves < LEAST_RADIUS_M || (halves - 1.0e-6..=aim + 1.0e-6).contains(&radius),
+                    "{length} m at {turn} degrees: {radius}, half of the jog gives {halves}"
+                );
+            }
+            leaning += usize::from(found[1].is_some_and(|b| b.sweep < turn.to_radians() - 1.0e-6));
+        }
+    }
+    assert!(leaning > 500, "{leaning} leaned");
+}
+
+#[test]
+fn a_jog_beside_another_paving_is_drawn_by_the_ring_that_owns_it() {
+    // A stub 0.6 m past a walk.
+    let stub = || Case::new(vec![rect(0.0, -5.0, 1.2, 8.0), rect(1.2, 0.0, 1.8, 3.0)]);
+    let corners = [v(1.8, 0.0), v(1.8, 3.0), v(1.2, 0.0), v(1.2, 3.0)];
+    assert_eq!(stub().radii(&corners), [Some(0.6), Some(0.6), Some(1.0), Some(1.0)]);
+    let rings = stub().rings();
+    assert_eq!(rings.len(), 2, "no fill of its own: {rings:?}");
+    let mut radii: Vec<f32> = rings[1].radii.iter().map(|r| (r * 100.0).round() / 100.0).collect();
+    let first = (0..radii.len()).position(|i| radii[i] == 0.6 && radii[(i + 1) % radii.len()] == 0.0);
+    radii.rotate_left(first.expect("the first outward arc"));
+    assert_eq!(radii, [0.6, 0.0, 0.6, -1.0, 0.0, 0.0, 0.0, -1.0]);
+    let bare = |ring: &OutlineRing| (0..ring.points.len()).filter(|&i| !ring.runs(i).is_empty()).count();
+    assert_eq!(bare(&rings[1]), 5, "the legs and the walk's side are no edge: {rings:?}");
+    // A drive 0.6 m from a car park's corner, in the middle of the car park's side.
+    let park = || Case {
+        road: Some(quad(-50.0, -20.0, 50.0, -6.0)),
+        ..Case::new(vec![rect(0.0, 0.0, 20.0, 10.0), rect(0.6, -6.0, 3.6, 0.0)])
+    };
+    assert_eq!(park().radii(&[v(0.0, 0.0), v(0.6, 0.0), v(3.6, 0.0)]), [Some(0.6), Some(1.0), Some(1.0)]);
+    assert_eq!(park().rings().len(), 3);
+    for case in [stub, park] as [fn() -> Case; 2] {
+        same_in_any_order(case);
+    }
 }
 
 #[test]
@@ -434,7 +604,8 @@ fn a_corner_takes_what_its_neighbour_does_not_need() {
     let walled = Case { walls: vec![rect(2.1, 0.3, 2.2, 0.8)], ..paths() };
     assert_eq!(walled.radii(&feet), [Some(0.316), Some(1.0)]);
     // A side that ends at a corner square for the entrance walk is all the other corner's.
-    let mut step = Case::new(vec![vec![v(0.0, 0.0), v(5.0, 0.0), v(5.0, 0.5), v(9.0, 0.5), v(9.0, 6.0), v(0.0, 6.0)]]);
+    let step = [(0.0, 0.0), (5.0, 0.0), (5.0, 0.5), (9.0, 0.5), (9.0, 6.0), (0.0, 6.0)];
+    let mut step = Case::new(vec![step.map(|(x, z)| v(x, z)).to_vec()]);
     step.walk = Some([v(4.6, 3.0), v(4.6, -4.0)]);
     assert_eq!(step.radii(&[v(5.0, 0.0), v(5.0, 0.5)]), [None, Some(0.5)]);
     // A run that ends at a wall, 0.7 m on, is all the corner's.
@@ -642,10 +813,15 @@ fn winding_and_surface_order_do_not_change_the_rings() {
         paving[0].extend([v(-4.0, 7.0), v(-4.0, 3.0), v(0.0, 3.0)]);
         paving
     };
-    let expected = as_set(&Case { paving: paving(), ..drive_and_car_park() }.rings());
+    same_in_any_order(|| Case { paving: paving(), ..drive_and_car_park() });
+}
+
+// Whether the rings are the same for either winding and any order of a case's two surfaces.
+fn same_in_any_order(case: impl Fn() -> Case) {
+    let expected = as_set(&case().rings());
     for order in [false, true] {
         for reversed in 0..4 {
-            let mut turned = Case { paving: paving(), ..drive_and_car_park() };
+            let mut turned = case();
             for (i, polygon) in turned.paving.iter_mut().enumerate() {
                 if reversed >> i & 1 == 1 {
                     polygon.reverse();
@@ -696,6 +872,192 @@ fn slight_and_sharp_turns_stay_as_they_are() {
     assert_eq!(enclosed.with(rounded_outline), None);
 }
 
+// Four lots of the installed packs as [`PackSite`] reads them (house_1 plot 5, house_4 plot 0,
+// house_3_level_2 plot 1, restaurant_1), and the corners of theirs that were sharper than the
+// pictures the look was chosen by: each with the radius of the round it shows, which for one of an
+// S is what its distance to the drawn outline makes.
+fn chosen_lots() -> [(&'static str, Case, Vec<([f32; 2], f64)>); 4] {
+    let rects = |all: &[[f32; 4]]| all.iter().map(|&[a, b, c, d]| rect(a, b, c, d)).collect::<Vec<_>>();
+    let ring = |points: &[[f32; 2]]| points.iter().map(|&[x, z]| v(x, z)).collect::<Vec<_>>();
+    let lot = |[x0, z0, x1, z1]: [f32; 4]| (quad(x0, z0, x1, z1), quad(x0 - 20.0, z1, x1 + 20.0, z1 + 20.0));
+    // Its paving and wall, then the Driveway, the place, the entrance walk and the lot's bounds.
+    let home = |paving: &[[f32; 4]], wall: &[[f32; 2]], [driveway, place, walk, bounds]: [[f32; 4]; 4]| {
+        let [a, b, c, d] = driveway;
+        let [e, f, g, h] = place;
+        Case {
+            walls: vec![ring(wall)],
+            driveways: vec![quad(a, b, c, d)],
+            places: vec![quad(e, f, g, h)],
+            walk: Some([v(walk[0], walk[1]), v(walk[2], walk[3])]),
+            lot: Some(lot(bounds).0),
+            road: Some(lot(bounds).1),
+            ..Case::new(rects(paving))
+        }
+    };
+    let house_1 = home(
+        &[
+            [-9.445, 5.33, -6.445, 10.08],
+            [-9.445, -2.92, -6.445, 5.33],
+            [-6.445, 2.08, -1.15, 5.33],
+            [-2.95, 0.25, -1.75, 2.08],
+            [-2.95, 5.33, -1.75, 10.08],
+            [-0.495, -12.0, 0.705, -10.26],
+            [-7.645, -13.2, 0.705, -12.0],
+            [-7.645, -12.0, -6.445, -2.92],
+        ],
+        &[
+            [3.9054, -10.26],
+            [-6.0946, -10.26],
+            [-6.0946, -2.26],
+            [-3.2946, -2.26],
+            [-3.2946, 0.34],
+            [1.1054, 0.34],
+            [1.1054, -2.26],
+            [3.9054, -2.26],
+        ],
+        [
+            [-9.445, 5.88, -6.445, 10.08],
+            [-9.195, -2.92, -6.695, 2.08],
+            [-2.35, 0.25, -2.35, 10.08],
+            [-11.445, -15.0, 6.256, 10.08],
+        ],
+    );
+    let house_4 = home(
+        &[
+            [5.091, 1.69, 8.091, 5.44],
+            [5.091, -5.56, 8.091, 1.69],
+            [2.091, -0.56, 5.091, 1.69],
+            [-2.86, -2.66, 5.091, -1.46],
+            [3.041, -13.0, 4.241, -11.26],
+            [5.091, -14.2, 6.291, -5.56],
+            [3.041, -14.2, 5.091, -13.0],
+        ],
+        &[
+            [4.7408, -11.26],
+            [-5.2592, -11.26],
+            [-5.2592, -0.86],
+            [-2.8592, -0.86],
+            [-2.8592, -3.26],
+            [4.7408, -3.26],
+        ],
+        [
+            [5.091, 1.24, 8.091, 5.44],
+            [5.341, -5.56, 7.841, -0.56],
+            [-2.86, -2.06, -2.86, 5.44],
+            [-7.61, -16.0, 10.091, 5.44],
+        ],
+    );
+    let house_3 = home(
+        &[
+            [-7.72, 3.43, -4.72, 7.18],
+            [-7.72, -3.82, -4.72, 3.43],
+            [-4.72, 1.18, 0.06, 3.43],
+            [-1.74, -0.42, -0.54, 1.18],
+            [-1.74, 3.43, -0.54, 7.18],
+            [0.51, -12.22, 1.71, -10.72],
+            [-5.92, -13.42, 1.71, -12.22],
+            [-5.92, -12.22, -4.72, -3.82],
+        ],
+        &[
+            [-4.04, -10.72],
+            [-4.04, -1.82],
+            [-2.49, -1.82],
+            [-2.49, -0.42],
+            [0.21, -0.42],
+            [0.21, -1.82],
+            [3.76, -1.82],
+            [3.76, -3.32],
+            [4.56, -3.32],
+            [4.56, -5.92],
+            [3.76, -5.92],
+            [3.76, -10.72],
+        ],
+        [
+            [-7.72, 2.98, -4.72, 7.18],
+            [-7.47, -3.82, -4.97, 1.18],
+            [-1.14, -0.42, -1.14, 7.18],
+            [-9.72, -15.22, 6.84, 7.18],
+        ],
+    );
+    let mut paving = rects(&[
+        [-8.45, 5.8, -3.95, 15.0],
+        [-9.2, -12.1, -3.2, 5.8],
+        [-14.2, -10.7, -9.2, 4.3],
+        [-3.2, 4.2, 9.35, 5.8],
+        [5.7, 3.8, 7.7, 4.2],
+        [8.1, 3.8, 9.35, 4.2],
+        [-3.2, -12.1, -1.9, 4.2],
+        [-1.9, -12.1, 8.5, -11.1],
+        [6.7, -11.1, 8.3, -10.2],
+    ]);
+    paving.push(ring(&[[0.3, 5.8], [7.7, 5.8], [7.7, 15.0], [5.7, 15.0], [5.7, 7.8], [0.3, 7.8]]));
+    let mut walls = rects(&[[0.6, 6.59, 4.6, 7.11], [10.77, -10.9, 13.03, -10.46], [8.19, 0.85, 14.1, 3.8]]);
+    walls.push(ring(&[[-1.9, -10.2], [-1.9, 3.8], [8.1, 3.8], [8.1, 0.8], [14.1, 0.8], [14.1, -10.2]]));
+    let mut restaurant = Case {
+        walls,
+        driveways: vec![quad(-8.45, 8.7, -3.95, 15.0)],
+        places: (0..6).map(|k| -10.7 + 2.5 * k as f32).map(|z| quad(-14.2, z, -9.2, z + 2.5)).collect(),
+        walk: Some([v(6.7, 3.8), v(6.7, 15.0)]),
+        lot: Some(lot([-15.0, -15.0, 15.0, 15.0]).0),
+        road: Some(lot([-15.0, -15.0, 15.0, 15.0]).1),
+        ..Case::new(paving)
+    };
+    restaurant.kinds[..3].fill(SiteSurfaceEdge::Kerb);
+    [
+        ("house_1", house_1, vec![
+            ([-0.495, -12.0], 1.0),
+            ([-7.645, -2.92], 1.0),
+            ([-2.95, 2.08], 1.0),
+            ([-1.75, 2.08], 0.464),
+            ([-1.15, 2.08], 0.6),
+            ([-6.445, 5.33], 1.0),
+            ([-1.75, 5.33], 0.464),
+            ([-1.15, 5.33], 0.6),
+        ]),
+        ("house_4", house_4, vec![([6.291, -5.56], 1.0), ([5.091, 1.69], 1.0)]),
+        ("house_3_level_2", house_3, vec![
+            ([0.51, -12.22], 1.0),
+            ([-5.92, -3.82], 1.0),
+            ([-1.74, 1.18], 1.0),
+            ([-0.54, 1.18], 0.464),
+            ([0.06, 1.18], 0.6),
+            ([-4.72, 3.43], 1.0),
+            ([-0.54, 3.43], 0.464),
+            ([0.06, 3.43], 0.6),
+        ]),
+        ("restaurant_1", restaurant, vec![([6.7, -11.1], 0.9), ([7.7, 5.8], 1.0)]),
+    ]
+}
+
+#[test]
+fn the_chosen_lots_are_as_round_as_their_pictures() {
+    let mut met = 0;
+    for (name, case, expected) in chosen_lots() {
+        let rings = case.rings();
+        let corners = case.with(corners_of);
+        for ([x, z], radius) in expected {
+            let near = |c: &&Corner| c.at.distance(to_f64(v(x, z))) < 0.02;
+            let corner = corners.iter().find(near).unwrap_or_else(|| panic!("{name}: no corner at {x}, {z}"));
+            // From the rings alone: the corner's distance to the nearest arc whose sector faces it.
+            let arcs = rings.iter().flat_map(|ring| {
+                (0..ring.points.len()).filter(|&i| ring.radii[i] != 0.0).map(|i| Changed::of(ring, i))
+            });
+            let off = arcs.filter_map(|arc| {
+                let [_, a, b] = arc.triangle.map(|p| p - arc.centre);
+                let to_corner = corner.at - arc.centre;
+                let turn = a.perp_dot(b);
+                let within = a.perp_dot(to_corner) * turn >= 0.0 && to_corner.perp_dot(b) * turn >= 0.0;
+                (within && to_corner.dot(a + b) > 0.0).then(|| (to_corner.length() - arc.radius).abs())
+            });
+            let shown = off.fold(f64::INFINITY, f64::min) / (1.0 / (corner.turn * 0.5).cos() - 1.0);
+            println!("{name} ({x}, {z}): {shown:.3}, wanted {radius}");
+            assert!((shown - radius).abs() < 0.01, "{name} ({x}, {z}): {shown} instead of {radius}");
+            met += 1;
+        }
+    }
+    assert_eq!(met, 20);
+}
+
 // What became of the corners of one kind of site, and its assets' ground.
 #[derive(Default)]
 struct Census {
@@ -725,16 +1087,17 @@ impl Census {
                 self.wrong.extend(checked.wrong.into_iter().map(here));
                 let corners = corners_of(edges, standing);
                 let rounded: Vec<(DVec2, bool, f64)> = (corners.iter())
-                    .filter(|c| c.tangent.is_ok())
+                    .filter(|c| c.bend.is_ok())
                     .map(|c| (c.at, c.outward, c.radius()))
                     .collect();
                 if turn == 0 {
                     self.kink = self.kink.max(checked.kink);
                     self.ground.push(format!(
-                        "{} {}: {} arcs, {:.2} m2 lost, {:.2} m2 gained",
+                        "{} {}: {} arcs, {} leaning, {:.2} m2 lost, {:.2} m2 gained",
                         site.name,
                         if site.home { "(home)" } else { "" },
                         checked.arcs,
+                        checked.leaning,
                         checked.lost,
                         checked.gained
                     ));
@@ -742,7 +1105,7 @@ impl Census {
                     for corner in corners.iter().filter(|c| c.turn > 0.02) {
                         let way = if corner.outward { "outward" } else { "inward" };
                         let made = if corner.vertex.is_some() { "" } else { " of two surfaces" };
-                        let became = match corner.tangent {
+                        let became = match corner.bend {
                             Ok(_) if corner.radius() > 0.599 => "full or 0.6 m and more".to_owned(),
                             Ok(_) => "smaller".to_owned(),
                             Err(reason) => format!("sharp, {reason:?}"),
@@ -810,6 +1173,7 @@ fn no_ground_is_lost_on_the_bundled_packs() {
     assert!(authored.sites >= 8 && authored.things > 0 && authored.lanes > 0, "nothing was read");
     assert!(authored.wrong.is_empty(), "{:?}", authored.wrong);
     assert_eq!(authored.touched, 0);
+    assert!(authored.kink < 1.0e-3, "{} rad", authored.kink);
 }
 
 #[test]
@@ -821,6 +1185,7 @@ fn no_ground_is_lost_on_given_packs() {
     generated.print("generated");
     assert!(authored.wrong.is_empty() && generated.wrong.is_empty());
     assert_eq!(authored.touched + generated.touched, 0);
+    assert!(authored.kink.max(generated.kink) < 1.0e-3, "{} and {} rad", authored.kink, generated.kink);
 }
 
 // The kerb rows of every pack site at every turn, on level and on tilted ground, as one hash a
