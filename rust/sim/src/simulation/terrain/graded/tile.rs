@@ -1395,12 +1395,15 @@ fn bake_tile(
     };
     // Beside them the pieces of the paving's edges a square's corners do not name.
     let edges = sites.edges();
-    crate::thread_pools::install(|| {
-        rayon::join(
-            || square_extras(&named, (xs, zs), nearest, (&*bins, &*first), band, extras),
-            || paving_lists.list(edges, (xs, zs), (classes, edges_near), level),
-        )
-    });
+    let mut list_seams =
+        || square_extras(&named, (xs, zs), nearest, (&*bins, &*first), band, extras);
+    let mut list_pieces = || paving_lists.list(edges, (xs, zs), (classes, edges_near), level);
+    if edges.is_empty() || matches!(level, Level::Gl3 { .. }) {
+        list_seams();
+        list_pieces();
+    } else {
+        crate::thread_pools::install(|| rayon::join(list_seams, list_pieces));
+    }
 
     // The seam row: the named road seams in key order, then the named bridge and tunnel mouth
     // rows; the squares' extra candidates are named rows too.

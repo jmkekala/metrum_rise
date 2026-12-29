@@ -20,7 +20,8 @@
 
 use super::grade::{may_bind, may_lift};
 use super::paving_edges::{
-    Arc, Cover, EdgePiece, NamingReach, cut_under, push_side_pieces, push_without_joints, ring_holds,
+    Arc, Cover, EdgePiece, NamingReach, cut_under, may_lie_under, push_side_pieces,
+    push_without_joints, ring_holds,
 };
 use super::prune::box_distance;
 use super::seams::{Seam, SeamKind};
@@ -580,14 +581,17 @@ impl SiteBuffer {
                 }
             }
             for surface in from..to {
-                if to - from < 2 {
-                    break;
-                }
                 let record = self.surfaces[surface as usize];
+                let class = material_class(record.material);
+                if !pieces.iter().any(|(piece, owner)| {
+                    *owner != surface && may_lie_under(piece, class, record.bounds)
+                }) {
+                    continue;
+                }
                 self.surface_ring(&record);
                 let cover = Cover {
                     surface,
-                    class: material_class(record.material),
+                    class,
                     ring: &self.ring,
                     arcs: &self.arcs,
                     bounds: record.bounds,
