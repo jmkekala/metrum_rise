@@ -937,6 +937,10 @@ pub fn editor_lot_payload(params: &Value, part_bounds: &[f32]) -> Value {
     }
     payload.insert("spots".into(), Value::Array(spots));
     payload.extend(lot.dock_payload(&mut paint).into_iter().flatten());
+    // No bay line is painted on a home's yard (`RENDER-108`).
+    if document_is_home(params) {
+        paint.clear();
+    }
     let mut rows = Vec::new();
     paint_rows(&paint_segments(paint), |_, _| 0.0, &mut rows);
     payload.insert("paint_rows".into(), json!(rows));
@@ -953,6 +957,14 @@ pub fn editor_lot_payload(params: &Value, part_bounds: &[f32]) -> Value {
         }
     }
     Value::Object(payload)
+}
+
+// Whether the document's building is a home, as `BuildingData::is_home` reads its manifest. O(1).
+fn document_is_home(params: &Value) -> bool {
+    crate::assets::asset::building::is_home(
+        params["zone_type"] == "residential",
+        params["household_capacity"].as_f64().unwrap_or(0.0) as u32,
+    )
 }
 
 impl EditorLot<'_> {
@@ -988,13 +1000,14 @@ impl EditorLot<'_> {
                 Some("concrete") => SiteSurfaceMaterial::Concrete,
                 _ => continue,
             };
-            kinds.push(match surface["edge"].as_str() {
+            let kind = match surface["edge"].as_str() {
                 Some("kerb") => SiteSurfaceEdge::Kerb,
                 Some("flush") => SiteSurfaceEdge::Flush,
                 Some("none") => SiteSurfaceEdge::None,
                 _ if material == SiteSurfaceMaterial::Asphalt => SiteSurfaceEdge::Kerb,
                 _ => SiteSurfaceEdge::Flush,
-            });
+            };
+            kinds.push(edging::laid_edge(kind, document_is_home(params)));
             let vertices_world = waypoints(surface, "vertices");
             surfaces.push(crate::simulation::buildings::allocator::BuildingSiteSurfaceClient {
                 material,

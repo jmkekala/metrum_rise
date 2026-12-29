@@ -66,7 +66,7 @@ const PROBE_M: f32 = 0.05;
 // world-space roundoff puts them just past the endpoints that bound the covered run.
 const WALL_PROBE_END_SLACK_M: f32 = super::geometry::SITE_POINT_EPS_M;
 // The walkway gap a kerb leaves at the entrance walk: the yard hedge's own.
-const ENTRANCE_GAP_HALF_M: f32 = 0.8;
+pub(super) const ENTRANCE_GAP_HALF_M: f32 = 0.8;
 // Shortest stretch kept, metres.
 pub(super) const MIN_STRETCH_M: f32 = 0.3;
 // Collinear intervals this close merge; stretch ends this close meet in a corner.
@@ -120,6 +120,16 @@ pub struct EdgeStretch {
     pub ends: [EdgeEnd; 2],
 }
 
+/// The edge the game lays along a surface of edge kind `kind` (`RENDER-108`): a raised kerb,
+/// except on a home's lot ([`crate::assets::AssetManifest::is_home`]); every other edge is soft,
+/// grass grown over the paving's rim ([`super::outline`]), and no stone row is laid. O(1).
+pub fn laid_edge(kind: SiteSurfaceEdge, home: bool) -> SiteSurfaceEdge {
+    match kind {
+        SiteSurfaceEdge::Kerb if !home => SiteSurfaceEdge::Kerb,
+        _ => SiteSurfaceEdge::None,
+    }
+}
+
 /// The width of an edge kind, metres; nothing for `None`.
 pub(crate) fn edge_width(kind: SiteSurfaceEdge) -> f32 {
     match kind {
@@ -133,7 +143,7 @@ pub(crate) fn edge_width(kind: SiteSurfaceEdge) -> f32 {
 pub struct EdgeSite<'a> {
     /// The site's surfaces, in authored order.
     pub surfaces: &'a [BuildingSiteSurfaceClient],
-    /// Each surface's edge kind ([`crate::assets::SiteSurface::edge_kind`]).
+    /// Each surface's edge kind as the game lays it ([`laid_edge`]).
     pub kinds: &'a [SiteSurfaceEdge],
     /// The neighbours' surface polygons within reach, in any order.
     pub other_paving: &'a [&'a [Vector2]],

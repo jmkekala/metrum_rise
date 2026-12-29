@@ -188,6 +188,12 @@ fn default_level() -> u8 {
     1
 }
 
+/// Whether a building of `households` dwellings is a home (`RENDER-108`): its yard has soft
+/// paving edges without a kerb and no white bay lines, where every other lot keeps both. O(1).
+pub fn is_home(residential: bool, households: u32) -> bool {
+    residential && households == 1
+}
+
 impl BuildingData {
     /// Reference brightness for assets that do not author window lighting.
     pub const fn default_window_brightness() -> f32 {
@@ -216,6 +222,15 @@ impl BuildingData {
         } else {
             self.household_capacity.unwrap_or(0)
         }
+    }
+
+    /// Whether the building is a home as its yard is drawn: residential, of one dwelling
+    /// ([`is_home`]).
+    pub fn is_home(&self) -> bool {
+        is_home(
+            self.zone_type == Some(ZoneClass::Residential),
+            self.effective_household_capacity(),
+        )
     }
 
     /// Resolves farmhouse sizing while preserving an explicitly authored living area.
@@ -256,6 +271,11 @@ pub(crate) fn cardinal_axis([x, _, z]: [f32; 3]) -> Option<[f32; 2]> {
 }
 
 impl AssetManifest {
+    /// Whether the asset is a home ([`BuildingData::is_home`]). O(1).
+    pub fn is_home(&self) -> bool {
+        self.building.as_ref().is_some_and(BuildingData::is_home)
+    }
+
     /// Returns the building frontage direction, with legacy driveway/entrance fallbacks.
     pub fn building_frontage_forward(&self) -> [f32; 3] {
         self.building

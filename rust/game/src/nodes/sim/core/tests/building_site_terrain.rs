@@ -716,6 +716,14 @@ fn large_paved_yards_remain_flat_over_hills_and_depressions() {
 #[test]
 fn kuopio_yards_bake_as_pads_with_the_partition_materials() {
     let mut core = kuopio_yard_core(false);
+    // As homes, whose yards have no kerb: a kerbed corner is not rounded.
+    let asset = core.allocator.buildings[0].asset_id.clone();
+    let mut manifest = core.allocator.registry.get(&asset).unwrap().manifest.clone();
+    let building = manifest.building.as_mut().unwrap();
+    building.zone_type = Some(crate::assets::ZoneClass::Residential);
+    building.household_capacity = Some(1);
+    core.allocator.registry.register("test", manifest, String::new());
+    core.resolve_all_site_outlines();
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
     use crate::simulation::terrain::graded::site_fixtures::assert_allocator_sites_bake;

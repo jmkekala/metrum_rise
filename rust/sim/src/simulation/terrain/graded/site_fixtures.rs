@@ -203,37 +203,22 @@ fn partition_at(rings: &[MaterialRing], x: f64, z: f64) -> Option<SiteSurfaceMat
         .map(|(material, _)| *material)
 }
 
-// Each primary ring replaces one authored vertex with the points of an arc. Close the arc
-// through that vertex to bound the actual cut or fill. An extra ring is itself a corner fill.
+// Each curved side of a primary ring replaces one authored vertex: the triangle of its two ends
+// and that vertex bounds the cut or fill. An extra ring is itself a corner fill.
 fn corner_patches(authored: &[Vector2], ring: &OutlineRing, out: &mut Vec<Vec<[f64; 2]>>) {
-    let mut authored = world_ring(authored);
-    let first = authored[0];
-    let area: f64 = authored
-        .windows(2)
-        .map(|p| {
-            (p[0][0] - first[0]) * (p[1][1] - first[1])
-                - (p[0][1] - first[1]) * (p[1][0] - first[0])
-        })
-        .sum();
-    if area < 0.0 {
-        authored.reverse();
+    let authored = world_ring(authored);
+    for i in (0..ring.points.len()).filter(|&i| ring.radii[i] != 0.0) {
+        let ends = world_ring(&[ring.points[i], ring.points[(i + 1) % ring.points.len()]]);
+        // The vertex lies where the ends' tangents meet, equally far from both.
+        let legs = |p: &[f64; 2]| {
+            let leg = |e: [f64; 2]| (p[0] - e[0]).hypot(p[1] - e[1]);
+            (leg(ends[0]) - leg(ends[1])).abs() + leg(ends[0])
+        };
+        let corner = (authored.iter().copied())
+            .min_by(|a, b| legs(a).total_cmp(&legs(b)))
+            .expect("a polygon has corners");
+        out.push(vec![corner, ends[0], ends[1]]);
     }
-    let drawn = world_ring(&ring.points);
-    let mut i = 0;
-    for corner in authored {
-        if drawn[i] != corner {
-            let first = i;
-            while ring.radii[i] != 0.0 {
-                i += 1;
-            }
-            assert!(i > first, "replacement of {corner:?} has an arc");
-            let mut patch = vec![corner];
-            patch.extend_from_slice(&drawn[first..=i]);
-            out.push(patch);
-        }
-        i += 1;
-    }
-    assert_eq!(i, drawn.len(), "every drawn point belongs to an authored vertex");
 }
 
 /// Checks the authored point reader and the drawn raster against their respective polygons at
@@ -254,7 +239,7 @@ pub fn assert_paving_partitions<'a>(
         if let Some(rings) = outline {
             for (i, ring) in rings.iter().enumerate() {
                 let surface = &surfaces[ring.surface];
-                let polygon = world_ring(&ring.points);
+                let polygon = world_ring(&ring.chords().collect::<Vec<_>>());
                 if i < surfaces.len() {
                     assert_eq!(ring.surface, i);
                     corner_patches(&surface.vertices_world, ring, &mut patches);

@@ -29,7 +29,9 @@ use crate::simulation::buildings::allocator::edging::mouths::{
     self, MouthKind, MouthPiece, OuterSeam,
 };
 use crate::simulation::buildings::allocator::edging::{self, EdgeSite};
-use crate::simulation::buildings::allocator::outline::{OutlineRing, rounded_outline};
+use crate::simulation::buildings::allocator::outline::{
+    OutlineRing, Standing, WALL_SOFT_M, rounded_outline,
+};
 use crate::simulation::buildings::allocator::{
     Building, Site, building_local_xz_pos, site_footprint_contains,
 };
@@ -329,89 +331,42 @@ impl SimCore {
         if self.allocator.building_sites[index].surfaces.is_empty() {
             return Vec::new();
         }
-        let building = &self.allocator.buildings[index];
-        self.with_lot_edge_site(index, |edges, parts| {
-            let mut driveways = Vec::new();
-            let mut entrance_walk = None;
-            if let Some(parts) = parts {
-                let forward = parts.asset.manifest.building_frontage_forward();
-                let world = |[x, z]: [f32; 2]| building_local_xz_pos(building, [x, 0.0, z], forward);
-                driveways.extend(
-                    parts
-                        .anchors
-                        .iter()
-                        .filter(|a| a.anchor_type == AnchorType::Driveway)
-                        .filter_map(crate::assets::asset::validation::site_anchor_footprint)
-                        .map(|corners| corners.map(world)),
-                );
-                entrance_walk = parts.main_entrance().and_then(|door| {
-                    let door = building_local_xz_pos(building, door.position, forward);
-                    let facing = building.facing_dir.normalized();
-                    // The lot's front along the facing: an authored site's centred lot fronting +Z
-                    // by its z half (`docs/parcels.md` section 21.11); a generated site's recipe
-                    // rectangle (section 21.12).
-                    let cell_m = self.config.zone_cell_m;
-                    let center = Vector2::new(building.center_x, building.center_y);
-                    let lot_front = if parts.is_generated() {
-                        parts.world_front(cell_m, center, facing).front
-                    } else {
-                        center + facing * parts.lot(cell_m).half_size()[1]
-                    };
-                    let run = (lot_front - door).dot(facing);
-                    (run > 0.0).then(|| [door, door + facing * run])
-                });
-            }
-            edging::plan_edges(&EdgeSite {
-                driveways: &driveways,
-                entrance_walk,
-                ..*edges
-            })
-        })
+        self.with_lot_edge_site(index, NEIGHBOUR_REACH_M, |edges, _| edging::plan_edges(edges))
     }
 
     /// Resolves the drawn rings from the live site's authored surfaces and local obstructions.
     /// The corner planner's bound, plus the candidates in the site's existing spatial cells.
     pub(super) fn plan_site_outline(&self, index: usize) -> Option<Vec<OutlineRing>> {
         let site = &self.allocator.building_sites[index];
-        if site
-            .surfaces
-            .iter()
-            .all(|s| s.material == SiteSurfaceMaterial::Gravel)
-        {
+        if site.surfaces.is_empty() {
             return None;
         }
-        self.with_lot_edge_site(index, |edges, parts| {
-            let mut places = Vec::new();
-            if let Some(parts) = parts {
-                let building = &self.allocator.buildings[index];
+        self.with_lot_edge_site(index, WALL_SOFT_M, |edges, parts| {
+            let building = &self.allocator.buildings[index];
+            let on_paving = parts.map_or_else(Vec::new, |parts| {
                 let forward = parts.asset.manifest.building_frontage_forward();
-                places.extend(
-                    parts
-                        .anchors
-                        .iter()
-                        .filter(|a| {
-                            matches!(a.anchor_type, AnchorType::Parking | AnchorType::LoadingBay)
-                        })
-                        .filter_map(crate::assets::asset::validation::site_anchor_footprint)
-                        .map(|corners| {
-                            corners.map(|[x, z]| building_local_xz_pos(building, [x, 0.0, z], forward))
-                        }),
-                );
-            }
-            rounded_outline(edges, &places)
+                let world = |[x, z]: [f32; 2]| building_local_xz_pos(building, [x, 0.0, z], forward);
+                parts.standing_on_paving().map(|corners| corners.map(world)).collect()
+            });
+            let lot = Some(site.lot_footprint_world);
+            rounded_outline(edges, Standing { on_paving: &on_paving, lot })
         })
     }
 
-    // Both planners use the same local neighbours, walls and grounded road seams.
+    // Both planners use the same Driveways, entrance walk, grounded road seams and local
+    // neighbours, those within `reach_m` of the site's bounds.
     fn with_lot_edge_site<T>(
         &self,
         index: usize,
+        reach_m: f32,
         plan: impl FnOnce(&EdgeSite<'_>, Option<&Site<'_>>) -> T,
     ) -> T {
         let allocator = &self.allocator;
         let site = &allocator.building_sites[index];
+        let building = &allocator.buildings[index];
         // The asset's surfaces carry the authored edge kinds (`PARCEL-13` round P13b).
         let parts = allocator.site_of(index);
+        let home = parts.as_ref().is_some_and(|p| p.asset.manifest.is_home());
         let kinds: Vec<SiteSurfaceEdge> = site
             .surfaces
             .iter()
@@ -419,12 +374,45 @@ impl SimCore {
             .map(|(i, surface)| match surface.material {
                 // whatever edge it has on a paved street (`RENDER-107`)
                 SiteSurfaceMaterial::Gravel => SiteSurfaceEdge::None,
-                material => (parts.as_ref().and_then(|p| p.surfaces.get(i)))
-                    .map_or(material.default_edge(), |authored| authored.edge_kind()),
+                material => edging::laid_edge(
+                    (parts.as_ref().and_then(|p| p.surfaces.get(i)))
+                        .map_or(material.default_edge(), |authored| authored.edge_kind()),
+                    home,
+                ),
             })
             .collect();
+        let mut driveways = Vec::new();
+        let mut entrance_walk = None;
+        if let Some(parts) = &parts {
+            let forward = parts.asset.manifest.building_frontage_forward();
+            let world = |[x, z]: [f32; 2]| building_local_xz_pos(building, [x, 0.0, z], forward);
+            driveways.extend(
+                parts
+                    .anchors
+                    .iter()
+                    .filter(|a| a.anchor_type == AnchorType::Driveway)
+                    .filter_map(crate::assets::asset::validation::site_anchor_footprint)
+                    .map(|corners| corners.map(world)),
+            );
+            entrance_walk = parts.main_entrance().and_then(|door| {
+                let door = building_local_xz_pos(building, door.position, forward);
+                let facing = building.facing_dir.normalized();
+                // The lot's front along the facing: an authored site's centred lot fronting +Z
+                // by its z half (`docs/parcels.md` section 21.11); a generated site's recipe
+                // rectangle (section 21.12).
+                let cell_m = self.config.zone_cell_m;
+                let center = Vector2::new(building.center_x, building.center_y);
+                let lot_front = if parts.is_generated() {
+                    parts.world_front(cell_m, center, facing).front
+                } else {
+                    center + facing * parts.lot(cell_m).half_size()[1]
+                };
+                let run = (lot_front - door).dot(facing);
+                (run > 0.0).then(|| [door, door + facing * run])
+            });
+        }
         let (min_x, min_z, max_x, max_z) = site.bounds();
-        let reach = grown([min_x, min_z, max_x, max_z], NEIGHBOUR_REACH_M);
+        let reach = grown([min_x, min_z, max_x, max_z], reach_m);
         let mut other_paving: Vec<&[Vector2]> = Vec::new();
         let mut walls: Vec<&[Vector2]> = site.yard_walls().collect();
         allocator.site_cells.visit(reach, |other| {
@@ -448,8 +436,8 @@ impl SimCore {
                 kinds: &kinds,
                 other_paving: &other_paving,
                 walls: &walls,
-                driveways: &[],
-                entrance_walk: None,
+                driveways: &driveways,
+                entrance_walk,
                 road_seams: &seams,
                 on_road: &on_road,
             },

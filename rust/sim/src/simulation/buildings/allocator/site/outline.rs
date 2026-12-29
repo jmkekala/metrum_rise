@@ -1,193 +1,373 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The rounded outline of a site's paving (`RENDER-108`, `docs/asset_editor.md` "Paving edges"):
-//! the authored surfaces with the corners on bare ground rounded, as rings the ground's shader
-//! can draw. The same geometry inputs serve the kerb planner.
+//! The drawn outline of a site's paving (`RENDER-108`, `docs/asset_editor.md` "Paving edges"):
+//! the authored surfaces with the corners on bare ground rounded by true arcs, and the stretches
+//! of every side that meet bare ground, each with the width its grass fringe takes there. Plain
+//! geometry on the placed site, for drawing alone: nothing in the simulation reads it and nothing
+//! is saved.
 //!
 //! **Which corners.** Where two bare runs of the paving's sides (the kerb planner's rules 1 to 3,
-//! [`bare_runs`]; of 0.3 m or more, as it lays them) end at one point on lines that turn by 20 to 150 degrees: the corners the
-//! planner mitres today. A corner of one polygon is replaced by its arc's points; an inward
-//! corner two surfaces make (a drive against a car park) is filled by a ring of its own, the
-//! earlier surface's. A corner at a wall, a road or other paving has no such pair and stays
-//! sharp, as does one of a surface without a kerb or stone row, whose coarse arc nothing hides.
+//! [`bare_runs`]) end at one point on lines that turn by 20 to 150 degrees. A corner of one
+//! polygon is replaced by its arc; an inward corner two surfaces make (a drive against a car
+//! park) is filled by a ring of its own, the earlier surface's. A corner at a wall, a road or
+//! other paving has no such pair and stays sharp. So does one within 0.8 m of where the entrance
+//! walk leaves the paving, and one where a run keeps its raised kerb.
 //!
-//! **Which radius** ([`allowed_radius`]): 1 m where the runs, walls and outward corners' parking places leave room,
-//! else at most 0.5 m, under 0.3 m none: the ground cannot draw a radius between the two classes
-//! in cuts of 0.7 m.
+//! **Which radius** (`allowed_tangent`): 0.6 m outward, 1.0 m inward, less where the arc's
+//! tangent points would pass the middle of either run or lie farther from the corner than what
+//! stands there. All an outward arc cuts off and all an inward fill adds lies within the tangent
+//! points' distance of the corner, so nothing that stands on the paving loses its ground and no
+//! fill touches anything. Under 0.15 m the corner stays sharp.
 //!
-//! **The ground's cuts** ([`arc_points`]) are the fewest whose line stays under the kerb, which
-//! stands on the paving's side of the true arc: corners on an outward arc, tangents to an inward
-//! one, so the paving never shows beyond the kerb's outer face. At a right angle one cut, two on
-//! an outward arc of 1 m.
+//! **Which widths** (`Hard`): 0.2 m, on gravel 0.3 m; none along a raised kerb and where the
+//! entrance walk leaves the paving, full again 0.5 m on; none within 0.1 m of a wall, full from
+//! 0.35 m.
 //!
-//! Each of the site's S sides collects cuts from N paving sides, W wall sides and R road seam
-//! segments. For I split intervals in total and Q work per road probe, the sweep costs
-//! O(S x (N + W + R) + I x (log I + N + W + Q)). Pairing E bare run ends costs O(E^2);
-//! bounding C joined corners by the walls and P parking places costs O(C x (W + P)).
+//! For the site's S sides, the N paving sides, W wall sides and R road seam segments within reach
+//! and P things standing on it: the sweep of the sides and of their kerbs is the planner's bound
+//! ([`super::edging`]); pairing E bare run ends costs O(E^2), bounding C corners O(C x (W + N +
+//! P)), the widths O(E x (W + K)) for K kerb stretches and, a run, the square of the few walls
+//! and kerbs within half a metre of it.
 
 use super::BuildingSiteSurfaceClient;
-use super::edging::{CORNER_EPS_M, EdgeSite, KERB_WIDTH_M, MIN_STRETCH_M, bare_runs};
-use super::geometry::{local_cross, point_in_polygon_slice};
-use crate::assets::SiteSurfaceEdge;
+use super::edging::{
+    CORNER_EPS_M, ENTRANCE_GAP_HALF_M, EdgeSite, MIN_STRETCH_M, TAPER_M, bare_runs, crossing,
+    plan_edges,
+};
+use super::geometry::local_cross;
+use crate::assets::{SiteSurfaceEdge, SiteSurfaceMaterial};
 use crate::simulation::buildings::allocator::Building;
 use crate::simulation::core::handles::Handle;
+use glam::DVec2;
 use godot::prelude::Vector2;
 use std::sync::Arc;
 
-/// The radius of a corner with room for it, metres.
-const WIDE_RADIUS_M: f32 = 1.0;
-/// The largest radius of any other corner, metres.
-const SMALL_RADIUS_M: f32 = 0.5;
-/// The smallest radius worth drawing, metres.
-const LEAST_RADIUS_M: f32 = 0.3;
-// How far a radius may miss a class's bound and still take it, metres: a run of exactly 3 m
-// measures a little under or over by where in the world it lies.
-const RADIUS_SLACK_M: f32 = 0.01;
-// The lower bound can itself be a tie (a 0.88 m run at a right angle). Allow for world-space
-// roundoff in the transformed run and its turn independently of the radius class allowance.
-const LEAST_RADIUS_TIE_SLACK_M: f32 = 0.001;
+// The radii of an outward and an inward corner with room for them, metres.
+const OUTWARD_RADIUS_M: f64 = 0.6;
+const INWARD_RADIUS_M: f64 = 1.0;
+// The smallest radius drawn, metres, and how far a corner may miss it for float rounding: a run
+// of exactly 0.3 m allows it at a right angle and measures a little under or over by where in the
+// world it lies.
+const LEAST_RADIUS_M: f64 = 0.15;
+const TIE_SLACK_M: f64 = 1.0e-3;
 // The turns that are rounded, degrees.
-const LEAST_TURN_DEG: f32 = 20.0;
-const MOST_TURN_DEG: f32 = 150.0;
-// The straight kerb pieces of an arc: an inward arc's pieces cut inside it, so the kerb's paving
-// side stands that much nearer the arc's centre than its width says.
-const KERB_PIECES: f32 = 4.0;
+const LEAST_TURN_DEG: f64 = 20.0;
+const MOST_TURN_DEG: f64 = 150.0;
+// What touches a corner's wedge from outside, within this, counts as standing in it: things are
+// authored flush with a side, which at a turned lot lies to either side of it by rounding.
+const WEDGE_SLACK_M: f64 = 5.0e-3;
+// Two arcs whose tangent points on one side lie nearer than this meet: a run each took half of.
+const MEET_M: f64 = 1.0e-3;
 
-/// One ring of a site's drawn paving, counter-clockwise in x-z.
+// The grass fringe's full width on paving and on a gravel yard, metres.
+const PAVED_SOFT_M: f64 = 0.20;
+const GRAVEL_SOFT_M: f64 = 0.30;
+/// How far from a wall the grass fringe has its full width, metres: as far as the outline reads a
+/// site's neighbours.
+pub const WALL_SOFT_M: f32 = 0.35;
+// How far from a wall it starts.
+const WALL_HARD_M: f64 = 0.10;
+// A kerb stretch lies this near its side's own line at most (the planner rounds a line's offset
+// to 1 cm), so the fringe is 0 all along it.
+const KERB_LINE_M: f64 = 0.02;
+// Two breaks of the fringe's width this close are one, and one this near the line between its
+// neighbours is none.
+const BREAK_GAP_M: f64 = 0.01;
+const BREAK_WIDTH_M: f64 = 0.002;
+
+// Half the width of the strip the entrance walk keeps clear, metres.
+const WALK_HALF_M: f32 = 0.3;
+
+/// One ring of a site's drawn paving, counter-clockwise in x-z, the paving on its left. Side `i`
+/// runs from point `i` to the next, the last side back to point 0.
 #[derive(Clone, Debug)]
 pub struct OutlineRing {
     /// The authored surface whose material and edge kind it takes.
     pub surface: usize,
-    /// Its corners.
+    /// Its corners, world `[x, z]`: an authored corner's own bits, or the two ends of an arc.
     pub points: Vec<Vector2>,
-    /// Per side (side `i` from point `i` to the next) the radius of the arc it stands for,
-    /// metres: 0 on a straight side; positive for a chord of an outward arc, both ends on the
-    /// arc and its centre in the paving; negative for an inward arc, which the side touches at
-    /// its middle, the centre on the bare ground.
+    /// Per side the signed radius of the circle it lies on, metres; 0 for a straight side. Both
+    /// ends of a curved side lie on its circle and the side is the shorter arc between them, at
+    /// most 150 degrees. Positive: the centre lies on the side's left, in the paving (an outward
+    /// corner); negative: on its right, on the bare ground (an inward one).
     pub radii: Vec<f32>,
+    // The bare stretches of all sides, in order, and where each side's end.
+    runs: Vec<[f64; 4]>,
+    run_ends: Vec<u32>,
+}
+
+impl OutlineRing {
+    /// A ring of `surface` without sides.
+    pub fn new(surface: usize) -> Self {
+        Self {
+            surface,
+            points: Vec::new(),
+            radii: Vec::new(),
+            runs: Vec::new(),
+            run_ends: Vec::new(),
+        }
+    }
+
+    /// Appends the side from `point` on, of signed radius `radius` ([`Self::radii`]), with its
+    /// bare stretches ([`Self::runs`]).
+    pub fn push_side(&mut self, point: Vector2, radius: f32, runs: &[[f64; 4]]) {
+        self.points.push(point);
+        self.radii.push(radius);
+        self.runs.extend_from_slice(runs);
+        self.run_ends.push(self.runs.len() as u32);
+    }
+
+    /// The bare stretches of side `i`, each `[from, to, soft_a, soft_b]`, sorted and disjoint:
+    /// `from` and `to` in metres along the side from point `i`, measured on the arc of a curved
+    /// side; exactly 0 at its start and [`Self::side_length`] at its end. `soft_a` and `soft_b`
+    /// are the grass fringe's width in metres at the two, linear between them, 0 for a hard edge
+    /// (a raised kerb, a wall beside it). Stretches that touch are one bare edge whose width bends
+    /// there. What no stretch covers has other paving, a wall or a road beyond it. A curved side
+    /// has one stretch, all of it.
+    pub fn runs(&self, i: usize) -> &[[f64; 4]] {
+        &self.runs[self.run_range(i)]
+    }
+
+    fn run_range(&self, i: usize) -> std::ops::Range<usize> {
+        let start = if i == 0 { 0 } else { self.run_ends[i - 1] };
+        start as usize..self.run_ends[i] as usize
+    }
+
+    /// The length of side `i` in metres, along its arc when it is curved. O(1).
+    pub fn side_length(&self, i: usize) -> f64 {
+        let next = self.points[(i + 1) % self.points.len()];
+        let chord = to_f64(self.points[i]).distance(to_f64(next));
+        match f64::from(self.radii[i]).abs() {
+            0.0 => chord,
+            radius => 2.0 * radius * (chord / (2.0 * radius)).min(1.0).asin(),
+        }
+    }
+
+    /// The centre of curved side `i`, world `[x, z]`; none for a straight one. O(1).
+    pub fn centre(&self, i: usize) -> Option<[f64; 2]> {
+        let radius = f64::from(self.radii[i]);
+        if radius == 0.0 {
+            return None;
+        }
+        let a = to_f64(self.points[i]);
+        let chord = to_f64(self.points[(i + 1) % self.points.len()]) - a;
+        let half = chord.length() * 0.5;
+        let rise = (radius * radius - half * half).max(0.0).sqrt() * radius.signum();
+        Some((a + chord * 0.5 + chord.normalize_or_zero().perp() * rise).to_array())
+    }
+
+    /// The ring as a polygon, each arc cut into chords of at most 90 degrees whose ends lie on
+    /// it, for what draws polygons alone; without an arc the ring's own points. O(points).
+    pub fn chords(&self) -> impl Iterator<Item = Vector2> + '_ {
+        (0..self.points.len()).flat_map(move |i| {
+            let start = self.points[i];
+            let arc = self.centre(i).map(|centre| {
+                let centre = DVec2::from_array(centre);
+                let turn = self.side_length(i) / f64::from(self.radii[i]);
+                let pieces = (turn.abs() / std::f64::consts::FRAC_PI_2 - 0.01).ceil().max(1.0);
+                (centre, to_f64(start) - centre, turn / pieces, pieces as usize)
+            });
+            std::iter::once(start).chain(arc.into_iter().flat_map(|(centre, spoke, step, n)| {
+                (1..n).map(move |k| {
+                    to_f32(centre + DVec2::from_angle(step * k as f64).rotate(spoke))
+                })
+            }))
+        })
+    }
+
+    // Lets the stretches that reach a side's end end at its length as its rounded points give it.
+    fn seal(&mut self) {
+        for i in 0..self.points.len() {
+            let length = self.side_length(i);
+            let range = self.run_range(i);
+            for run in &mut self.runs[range] {
+                if length - run[1] < WEDGE_SLACK_M {
+                    run[1] = length;
+                }
+            }
+        }
+    }
 }
 
 impl PartialEq for OutlineRing {
     fn eq(&self, other: &Self) -> bool {
         let bits = |p: &Vector2| [p.x.to_bits(), p.y.to_bits()];
+        let run_bits = |run: &[f64; 4]| run.map(f64::to_bits);
         self.surface == other.surface
             && self.points.iter().map(bits).eq(other.points.iter().map(bits))
             && self.radii.iter().map(|r| r.to_bits()).eq(other.radii.iter().map(|r| r.to_bits()))
+            && self.run_ends == other.run_ends
+            && self.runs.iter().map(run_bits).eq(other.runs.iter().map(run_bits))
     }
 }
 
 /// One site's drawn paving before a road edit, identified by stable handle.
 pub type PreviousOutline = (Handle<Building>, Option<Arc<[OutlineRing]>>);
 
+/// What bounds a site's corners beside what [`EdgeSite`] holds.
+#[derive(Clone, Copy, Default)]
+pub struct Standing<'a> {
+    /// What stands on the paving beside the walls, the Driveways and the entrance walk: the
+    /// parking places, the loading bays, the plan boxes of the asset's lower parts.
+    pub on_paving: &'a [[Vector2; 4]],
+    /// The lot's corners: no fill crosses its line.
+    pub lot: Option<[Vector2; 4]>,
+}
+
 /// Why a corner between two bare runs stays sharp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Sharp {
-    /// A surface there has no kerb or stone row.
-    NoEdge,
+    /// A run keeps its raised kerb, which does not bend yet.
+    Kerb,
     /// It turns by less than 20 or more than 150 degrees.
     Turn,
-    /// A bare run is too short for an arc of 0.3 m.
+    /// The entrance walk leaves the paving within 0.8 m.
+    Entrance,
+    /// A bare run is too short for an arc of 0.15 m.
     ShortRun,
-    /// A parking place lies nearer than an arc of 0.3 m.
-    Place,
-    /// A wall lies nearer than an arc of 0.3 m.
-    Wall,
+    /// Something on the paving, or beside a fill, lies too near for one.
+    Standing,
     /// Two surfaces make it and it is no inward corner.
     TwoSurfaces,
+}
+
+fn to_f64(p: Vector2) -> DVec2 {
+    DVec2::new(f64::from(p.x), f64::from(p.y))
+}
+
+fn to_f32(p: DVec2) -> Vector2 {
+    Vector2::new(p.x as f32, p.y as f32)
+}
+
+// One bare run: a stretch of a polygon's side, in metres along it.
+#[derive(Clone, Copy)]
+struct Run {
+    surface: usize,
+    side: usize,
+    // the side's start and unit direction
+    start: DVec2,
+    along: DVec2,
+    from: f64,
+    to: f64,
 }
 
 // One end of a bare run.
 #[derive(Clone, Copy)]
 struct RunEnd {
-    surface: usize,
-    // the polygon's corner the end reaches, if it does
-    vertex: Option<usize>,
-    point: Vector2,
-    // the unit direction along the run, away from the end
-    along: Vector2,
-    length: f32,
+    run: usize,
     // whether the outline, the paving on its left, arrives here along the run
     arrives: bool,
+    // the polygon's corner the end reaches, if it does
+    vertex: Option<usize>,
+    point: DVec2,
 }
 
 // A corner between two bare runs: the outline arrives along the first and leaves along the second.
 struct Corner {
-    at: Vector2,
-    runs: [RunEnd; 2],
+    at: DVec2,
+    // the outline's unit direction before and after
+    before: DVec2,
+    after: DVec2,
+    runs: [usize; 2],
+    // the surface and the corner of its polygon that both runs reach; none for a corner two
+    // surfaces make
+    vertex: Option<(usize, usize)>,
     outward: bool,
     // radians
-    turn: f32,
-    radius: Result<f32, Sharp>,
+    turn: f64,
+    // the arc's tangent points' distance from the corner
+    tangent: Result<f64, Sharp>,
 }
 
-impl Corner {
-    // The surface and the corner of its polygon that both runs reach; none for a corner two
-    // surfaces make.
-    fn vertex(&self) -> Option<(usize, usize)> {
-        let [a, b] = &self.runs;
-        let shared = a.vertex.filter(|_| a.surface == b.surface && a.vertex == b.vertex)?;
-        Some((a.surface, shared))
-    }
+// The bare runs of a site, its corners and what its fringe keeps off.
+struct Plan {
+    runs: Vec<Run>,
+    corners: Vec<Corner>,
+    hard: Vec<Hard>,
 }
 
-/// The drawn rings of `site`'s paving with the parking places and loading bays `places`: every
-/// surface's in authored order, then the fills of the corners two surfaces make. None when no
-/// corner is rounded: the authored polygons are then the outline, bit for bit. The rings are the
-/// same for either winding of a surface and, but for the surface a fill takes, for any order of
-/// the surfaces. The module's bound.
-pub fn rounded_outline(
-    site: &EdgeSite<'_>,
-    places: &[[Vector2; 4]],
-) -> Option<Vec<OutlineRing>> {
-    if site.kinds.iter().all(|&kind| kind == SiteSurfaceEdge::None) {
-        return None;
-    }
+/// The drawn rings of `site`'s paving, whose kinds are those the game lays
+/// ([`super::edging::laid_edge`]): every surface's in authored order, then the fills of the
+/// corners two surfaces make. None when no side meets bare ground: the authored polygons are then
+/// the outline and every edge is hard. The rings are the same for either winding of a surface
+/// and, but for the surface a fill takes, for any order of the surfaces. The module's bound.
+pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Vec<OutlineRing>> {
     let wound = wound(site.surfaces);
     let site = EdgeSite {
         surfaces: wound.as_deref().unwrap_or(site.surfaces),
         ..*site
     };
-    let corners = bare_corners(&site, places);
-    let mut rounded: Vec<(&Corner, f32)> = corners
-        .iter()
-        .filter_map(|corner| Some((corner, corner.radius.ok()?)))
-        .collect();
-    if rounded.is_empty() {
+    let Plan { mut runs, mut corners, hard } = plan(&site, standing);
+    if runs.is_empty() {
         return None;
     }
+    corners.retain(|corner| corner.tangent.is_ok());
     // The corners two surfaces make first, then each polygon's in its own order.
-    rounded.sort_by_key(|(corner, _)| corner.vertex());
-    let mut rings = Vec::with_capacity(site.surfaces.len());
+    corners.sort_by_key(|corner| corner.vertex);
+    let fills = corners.iter().take_while(|corner| corner.vertex.is_none()).count();
+    // The paving under a fill has paving beyond it.
+    for corner in &corners[..fills] {
+        runs[corner.runs[0]].to -= corner.cut();
+        runs[corner.runs[1]].from += corner.cut();
+    }
+    let mut fringe = Fringe { hard: &hard, near: Vec::new(), breaks: Vec::new() };
+    let full = |surface: usize| match site.surfaces[surface].material {
+        SiteSurfaceMaterial::Gravel => GRAVEL_SOFT_M,
+        _ => PAVED_SOFT_M,
+    };
+    let mut rings = Vec::with_capacity(site.surfaces.len() + fills);
+    let mut widths = Vec::new();
+    let mut next_run = 0;
     for (surface, polygon) in site.surfaces.iter().map(|s| &s.vertices_world).enumerate() {
-        if polygon.len() < 3 {
+        let n = polygon.len();
+        if n < 3 {
             continue;
         }
-        let mut ring = OutlineRing {
-            surface,
-            points: Vec::new(),
-            radii: Vec::new(),
+        let rounded = |vertex: usize| {
+            let key = Some((surface, vertex));
+            (corners.binary_search_by_key(&key, |c| c.vertex).ok()).map(|found| &corners[found])
         };
-        for (vertex, &point) in polygon.iter().enumerate() {
-            match rounded.binary_search_by_key(&Some((surface, vertex)), |(c, _)| c.vertex()) {
-                Ok(found) => arc_points(rounded[found].0, rounded[found].1, &mut ring),
-                Err(_) => ring.points.push(point),
+        let mut ring = OutlineRing::new(surface);
+        for i in 0..n {
+            let (here, next) = (rounded(i), rounded((i + 1) % n));
+            let (p, q) = (to_f64(polygon[i]), to_f64(polygon[(i + 1) % n]));
+            let first = here.map_or(0.0, Corner::cut);
+            let last = p.distance(q) - next.map_or(0.0, Corner::cut);
+            if let Some(corner) = here {
+                corner.push_arc(&mut ring, &fringe, full(surface));
             }
-            ring.radii.resize(ring.points.len(), 0.0);
+            // Two arcs that each took half of the side leave nothing straight between them.
+            let straight = here.is_none() || next.is_none() || last - first > MEET_M;
+            widths.clear();
+            while let Some(run) = runs.get(next_run).filter(|r| (r.surface, r.side) == (surface, i))
+            {
+                next_run += 1;
+                let (from, to) = (run.from.max(first), run.to.min(last));
+                if straight && to - from > MEET_M {
+                    fringe.widths(run, [from, to], full(surface), &mut widths);
+                }
+            }
+            if straight {
+                for run in &mut widths {
+                    run[0] -= first;
+                    run[1] -= first;
+                }
+                let start = here.map_or(polygon[i], |corner| corner.tangent_points()[1]);
+                ring.push_side(start, 0.0, &widths);
+            }
         }
         rings.push(ring);
     }
-    for &(corner, radius) in rounded.iter().take_while(|(c, _)| c.vertex().is_none()) {
-        let surface = corner.runs[0].surface.min(corner.runs[1].surface);
-        let mut ring = OutlineRing {
-            surface,
-            points: Vec::new(),
-            radii: Vec::new(),
-        };
-        arc_points(corner, radius, &mut ring);
-        ring.points.push(corner.at);
-        ring.radii.resize(ring.points.len(), 0.0);
+    for corner in &corners[..fills] {
+        let surface = corner.runs.map(|run| runs[run].surface);
+        let surface = surface[0].min(surface[1]);
+        let mut ring = OutlineRing::new(surface);
+        corner.push_arc(&mut ring, &fringe, full(surface));
+        ring.push_side(corner.tangent_points()[1], 0.0, &[]);
+        ring.push_side(to_f32(corner.at), 0.0, &[]);
         rings.push(ring);
     }
+    rings.iter_mut().for_each(OutlineRing::seal);
     Some(rings)
 }
 
@@ -212,10 +392,23 @@ fn twice_area(polygon: &[Vector2]) -> f32 {
         .sum()
 }
 
-// The two ends of every bare run of `site`, its polygons counter-clockwise.
-// One `bare_runs` sweep per side.
-fn run_ends(site: &EdgeSite<'_>) -> Vec<RunEnd> {
-    let (mut ends, mut cuts, mut runs) = (Vec::new(), Vec::new(), Vec::new());
+// The runs and corners of `site`, its polygons counter-clockwise, and what its fringe keeps off.
+fn plan(site: &EdgeSite<'_>, standing: Standing<'_>) -> Plan {
+    let mut runs = Vec::new();
+    let mut ends = Vec::new();
+    let mut hard = Vec::new();
+    // The run over bare ground the entrance walk leaves the paving by, and where.
+    let mut doors: Vec<(usize, DVec2)> = Vec::new();
+    // A walk is authored from a door to the front line, often a paving's own sides, and over a
+    // corner: it and the sides count as a corner's tolerance longer, so that it crosses them there
+    // at every heading.
+    let eps = f64::from(CORNER_EPS_M);
+    let longer = |[a, b]: [DVec2; 2]| {
+        let along = (b - a).normalize_or_zero() * eps;
+        [a - along, b + along].map(to_f32)
+    };
+    let walk = site.entrance_walk.map(|walk| longer(walk.map(to_f64)));
+    let (mut cuts, mut bare) = (Vec::new(), Vec::new());
     for (surface, polygon) in site.surfaces.iter().map(|s| &s.vertices_world).enumerate() {
         if polygon.len() < 3 {
             continue;
@@ -223,190 +416,403 @@ fn run_ends(site: &EdgeSite<'_>) -> Vec<RunEnd> {
         for i in 0..polygon.len() {
             let next = (i + 1) % polygon.len();
             let (p, q) = (polygon[i], polygon[next]);
-            bare_runs(site, surface, p, q, true, &mut cuts, &mut runs);
-            for &(t0, t1) in &runs {
-                let along = (q - p).normalized();
-                let end = |t: f32, corner: usize, arrives: bool| {
-                    let point = p + (q - p) * t;
-                    let reached = point.distance_to(polygon[corner]) <= CORNER_EPS_M;
-                    RunEnd {
-                        surface,
-                        vertex: reached.then_some(corner),
-                        point,
-                        along: if arrives { -along } else { along },
-                        length: p.distance_to(q) * (t1 - t0),
+            bare_runs(site, surface, p, q, true, &mut cuts, &mut bare);
+            let (start, length) = (to_f64(p), to_f64(p).distance(to_f64(q)));
+            let along = (to_f64(q) - start).normalize_or_zero();
+            let door = walk.and_then(|[door, front]| {
+                let [a, b] = longer([p, q].map(to_f64));
+                crossing(a, b, door, front).map(|t| f64::from(t) * (length + 2.0 * eps) - eps)
+            });
+            for &(t0, t1) in &bare {
+                let at = |t: f32| f64::from(t) * length;
+                let (mut from, mut to) = (at(t0), at(t1));
+                // The few centimetres a probe finds bare where two surfaces meet at a slant make
+                // no corner; the planner lays no edge on so short a run either.
+                let long = to - from >= f64::from(MIN_STRETCH_M) - TIE_SLACK_M;
+                let starts = from <= eps;
+                let arrives = length - to <= eps;
+                if starts {
+                    from = 0.0;
+                }
+                if arrives {
+                    to = length;
+                }
+                if let Some(s) = door.filter(|s| (from - eps..=to + eps).contains(s)) {
+                    let half = f64::from(ENTRANCE_GAP_HALF_M);
+                    hard.push(Hard {
+                        ends: [(s - half).max(from), (s + half).min(to)].map(|s| start + along * s),
+                        reach: [0.0, f64::from(TAPER_M)],
+                    });
+                    doors.push((runs.len(), start + along * s));
+                }
+                if long {
+                    let end = |arrives: bool, vertex: Option<usize>, s: f64| RunEnd {
+                        run: runs.len(),
                         arrives,
-                    }
-                };
-                ends.extend([end(t0, i, false), end(t1, next, true)]);
+                        vertex,
+                        point: start + along * s,
+                    };
+                    ends.extend([
+                        end(false, starts.then_some(i), from),
+                        end(true, arrives.then_some(next), to),
+                    ]);
+                }
+                runs.push(Run { surface, side: i, start, along, from, to });
             }
         }
     }
-    ends
+    if site.kinds.contains(&SiteSurfaceEdge::Kerb) {
+        let kerbs = plan_edges(site).into_iter().filter(|s| s.kind == SiteSurfaceEdge::Kerb);
+        hard.extend(kerbs.map(|kerb| Hard {
+            ends: [kerb.from, kerb.to].map(|[x, z]| DVec2::new(f64::from(x), f64::from(z))),
+            reach: [KERB_LINE_M, f64::from(TAPER_M)],
+        }));
+    }
+    for wall in site.walls {
+        hard.extend((0..wall.len()).map(|i| Hard {
+            ends: [wall[i], wall[(i + 1) % wall.len()]].map(to_f64),
+            reach: [WALL_HARD_M, f64::from(WALL_SOFT_M)],
+        }));
+    }
+    let mut corners = pair_ends(&mut runs, &ends);
+    for corner in &mut corners {
+        corner.tangent = tangent_of(corner, &runs, &doors, site, standing);
+    }
+    Plan { runs, corners, hard }
 }
 
 // The one other end within `CORNER_EPS_M` of end `i`; none with none or with several. O(ends).
 fn partner(ends: &[RunEnd], i: usize) -> Option<usize> {
-    let mut near = (0..ends.len())
-        .filter(|&j| j != i && ends[j].point.distance_to(ends[i].point) <= CORNER_EPS_M);
+    let mut near = (0..ends.len()).filter(|&j| {
+        j != i && ends[j].point.distance(ends[i].point) <= f64::from(CORNER_EPS_M)
+    });
     near.next().filter(|_| near.next().is_none())
 }
 
-// The corners of `site`, its polygons counter-clockwise, where exactly two bare runs end, each
-// with its radius or why it has none. Quadratic pairing in the eligible ends of the runs.
-fn bare_corners(site: &EdgeSite<'_>, places: &[[Vector2; 4]]) -> Vec<Corner> {
-    let mut ends = run_ends(site);
-    // The planner lays no edge on so short a run and mitres past it: the few centimetres a
-    // probe finds bare where two surfaces meet at a slant.
-    ends.retain(|end| end.length >= MIN_STRETCH_M);
+// The corners where exactly two bare runs end, without their radius yet; the runs of a corner two
+// surfaces make then end where their lines cross. Quadratic in the ends.
+fn pair_ends(runs: &mut [Run], ends: &[RunEnd]) -> Vec<Corner> {
     let mut corners = Vec::new();
     for i in (0..ends.len()).filter(|&i| ends[i].arrives) {
         // The outline arrives along one of the two and leaves along the other, or the two runs
         // lie on different sides of one line and make no corner.
-        let Some(j) = partner(&ends, i).filter(|&j| partner(&ends, j) == Some(i)) else {
+        let Some(j) = partner(ends, i).filter(|&j| partner(ends, j) == Some(i)) else {
             continue;
         };
-        let runs = [ends[i], ends[j]];
-        let [a, b] = &runs;
+        let (a, b) = (&ends[i], &ends[j]);
         if b.arrives {
             continue;
         }
-        // The outline's direction before and after.
-        let (before, after) = (-a.along, b.along);
-        let turn = before.cross(after).atan2(before.dot(after));
-        let outward = turn > 0.0;
-        let mut corner = Corner {
-            at: a.point,
-            runs,
-            outward,
+        let (before, after) = (runs[a.run].along, runs[b.run].along);
+        let turn = before.perp_dot(after).atan2(before.dot(after));
+        let surfaces = [a, b].map(|end| runs[end.run].surface);
+        let vertex = (a.vertex).filter(|_| surfaces[0] == surfaces[1] && a.vertex == b.vertex);
+        let mut at = a.point;
+        if vertex.is_some() {
+            at = b.point;
+        } else if (LEAST_TURN_DEG..=MOST_TURN_DEG).contains(&turn.abs().to_degrees()) {
+            // Where the two runs' lines cross, so the fill's legs lie on both.
+            at += before * ((b.point - a.point).perp_dot(after) / before.perp_dot(after));
+            runs[a.run].to = (at - runs[a.run].start).dot(before);
+            runs[b.run].from = (at - runs[b.run].start).dot(after);
+        }
+        corners.push(Corner {
+            at,
+            before,
+            after,
+            runs: [a.run, b.run],
+            vertex: vertex.map(|v| (surfaces[0], v)),
+            outward: turn > 0.0,
             turn: turn.abs(),
-            radius: Ok(0.0),
-        };
-        let kind = |end: &RunEnd| site.kinds.get(end.surface).copied();
-        corner.radius = if runs
-            .iter()
-            .any(|r| kind(r).is_none_or(|k| k == SiteSurfaceEdge::None))
-        {
-            Err(Sharp::NoEdge)
-        } else if !(LEAST_TURN_DEG..=MOST_TURN_DEG).contains(&corner.turn.to_degrees()) {
-            Err(Sharp::Turn)
-        } else {
-            if let Some((surface, vertex)) = corner.vertex() {
-                corner.at = site.surfaces[surface].vertices_world[vertex];
-                allowed_radius(&corner, site.walls, places)
-            } else if outward {
-                Err(Sharp::TwoSurfaces)
-            } else {
-                // Where the two runs' lines cross, so the fill's legs lie on both.
-                let t = (b.point - a.point).cross(after) / before.cross(after);
-                corner.at = a.point + before * t;
-                allowed_radius(&corner, site.walls, places)
-            }
-        };
-        corners.push(corner);
+            tangent: Err(Sharp::Turn),
+        });
     }
     corners
 }
 
-// The radius of `corner`: 1 m, or up to 0.5 m, where the arc's tangent points take at most a
-// third of either run and leave `MIN_STRETCH_M` straight between two arcs of one (a third does so
-// itself at a right angle), and keep the changed area nearer the corner than the nearest wall,
-// or the nearest parking place for an outward cut. O(wall sides + places).
-fn allowed_radius(
+// The tangent points' distance of `corner`, or why it stays sharp. O(walls, paving and things
+// standing within reach).
+fn tangent_of(
     corner: &Corner,
-    walls: &[&[Vector2]],
-    places: &[[Vector2; 4]],
-) -> Result<f32, Sharp> {
-    // The tangent points' distance from the corner, over the radius.
-    let tangent = (corner.turn * 0.5).tan();
-    let run = corner.runs[0].length.min(corner.runs[1].length);
-    let by_run = (run / 3.0).min((run - MIN_STRETCH_M) * 0.5) / tangent;
-    let by_wall = walls
-        .iter()
-        .map(|wall| distance_to(corner.at, wall))
-        .fold(f32::INFINITY, f32::min)
-        / tangent.max(1.0);
-    let by_place = if corner.outward {
-        places
-            .iter()
-            .map(|place| distance_to(corner.at, place))
-            .fold(f32::INFINITY, f32::min)
-            / tangent.max(1.0)
-    } else {
-        f32::INFINITY
+    runs: &[Run],
+    doors: &[(usize, DVec2)],
+    site: &EdgeSite<'_>,
+    standing: Standing<'_>,
+) -> Result<f64, Sharp> {
+    let kerbed = |run: usize| site.kinds.get(runs[run].surface) == Some(&SiteSurfaceEdge::Kerb);
+    let at_door = |&(run, door): &(usize, DVec2)| {
+        let half = f64::from(ENTRANCE_GAP_HALF_M) - WEDGE_SLACK_M;
+        corner.runs.contains(&run) && corner.at.distance(door) < half
     };
-    let allowed = by_run.min(by_wall).min(by_place);
-    if by_run.min(by_place) >= WIDE_RADIUS_M - RADIUS_SLACK_M && by_wall >= WIDE_RADIUS_M {
-        Ok(WIDE_RADIUS_M)
-    } else if allowed >= LEAST_RADIUS_M - RADIUS_SLACK_M - LEAST_RADIUS_TIE_SLACK_M {
-        Ok(allowed.min(SMALL_RADIUS_M))
-    } else if by_run < by_wall.min(by_place) {
-        Err(Sharp::ShortRun)
-    } else if by_wall < by_place {
-        Err(Sharp::Wall)
+    if !(LEAST_TURN_DEG..=MOST_TURN_DEG).contains(&corner.turn.to_degrees()) {
+        Err(Sharp::Turn)
+    } else if corner.runs.into_iter().any(kerbed) {
+        Err(Sharp::Kerb)
+    } else if corner.vertex.is_none() && corner.outward {
+        Err(Sharp::TwoSurfaces)
+    } else if doors.iter().any(at_door) {
+        Err(Sharp::Entrance)
     } else {
-        Err(Sharp::Place)
+        allowed_tangent(corner, runs, site, standing)
     }
 }
 
-// The distance from `point` to `polygon`, 0 inside it. O(its sides).
-fn distance_to(point: Vector2, polygon: &[Vector2]) -> f32 {
-    if point_in_polygon_slice(point, polygon) {
-        return 0.0;
+// The module's "Which radius": the aim's tangent, at most half of either run and at most the
+// distance to what stands in the corner's wedge, which is on the paving for an outward corner and
+// on the ground beyond, with the lot's line, for an inward one. O(their sides).
+fn allowed_tangent(
+    corner: &Corner,
+    runs: &[Run],
+    site: &EdgeSite<'_>,
+    standing: Standing<'_>,
+) -> Result<f64, Sharp> {
+    let half_tan = (corner.turn * 0.5).tan();
+    let aim = if corner.outward { OUTWARD_RADIUS_M } else { INWARD_RADIUS_M };
+    let [a, b] = corner.runs.map(|run| runs[run].to - runs[run].from);
+    let by_run = (aim * half_tan).min(a.min(b) * 0.5);
+    let least = (LEAST_RADIUS_M - TIE_SLACK_M) * half_tan;
+    if by_run < least {
+        return Err(Sharp::ShortRun);
     }
-    (0..polygon.len())
-        .map(|i| {
-            let (a, along) = (polygon[i], polygon[(i + 1) % polygon.len()] - polygon[i]);
-            let t = (point - a).dot(along) / along.length_squared().max(f32::EPSILON);
-            point.distance_to(a + along * t.clamp(0.0, 1.0))
-        })
-        .fold(f32::INFINITY, f32::min)
-}
-
-// Appends the points that stand for `corner`'s arc of `radius` and the radius of each cut
-// between them. The fewest cuts whose line stays under the kerb: chords of an outward arc, whose
-// middles lie inside it; tangents to an inward arc, whose ends lie outside it (the first and last
-// on the two runs). O(cuts), at most two at the turns and radii used.
-fn arc_points(corner: &Corner, radius: f32, ring: &mut OutlineRing) {
-    let turn = corner.turn;
-    let steps = |cuts: f32| if corner.outward { cuts } else { cuts + 1.0 };
-    let hidden = |cuts: f32| {
-        let half = (turn / steps(cuts) * 0.5).cos();
-        if corner.outward {
-            radius * (1.0 - half) <= KERB_WIDTH_M
-        } else {
-            radius / half <= radius * (turn / KERB_PIECES * 0.5).cos() + KERB_WIDTH_M
+    let mut tangent = by_run;
+    let mut keep_off = |polygon: &[Vector2]| {
+        tangent = corner.distance_in_wedge(polygon, tangent);
+    };
+    for wall in site.walls {
+        keep_off(wall);
+    }
+    if corner.outward {
+        for quad in standing.on_paving.iter().chain(site.driveways) {
+            keep_off(quad);
         }
-    };
-    let mut cuts = 1.0;
-    while !hidden(cuts) {
-        cuts += 1.0;
-    }
-    let step = turn / steps(cuts);
-    let [along_a, along_b] = corner.runs.map(|run| run.along);
-    let tangent = radius * (turn * 0.5).tan();
-    // Where the outline leaves the first run and joins the second, from the corner.
-    let leg = if corner.outward {
-        tangent
+        if let Some(strip) = site.entrance_walk.and_then(walk_strip) {
+            keep_off(&strip);
+        }
     } else {
-        tangent - radius * (step * 0.5).tan()
-    };
-    let (first, last) = (along_a * leg, along_b * leg);
-    let centre = (along_a + along_b).normalized() * (radius / (turn * 0.5).cos());
-    let (sweep, signed) = if corner.outward {
-        (step, radius)
-    } else {
-        (-step, -radius)
-    };
-    ring.points.push(corner.at + first);
-    for k in 1..cuts as usize {
-        ring.points
-            .push(corner.at + centre + (first - centre).rotated(sweep * k as f32));
+        let own = corner.runs.map(|run| runs[run].surface);
+        for (surface, other) in site.surfaces.iter().enumerate() {
+            if !own.contains(&surface) {
+                keep_off(&other.vertices_world);
+            }
+        }
+        for paving in site.other_paving {
+            keep_off(paving);
+        }
+        if let Some(lot) = standing.lot {
+            let line = (0..4)
+                .map(|i| segment_distance(corner.at, [lot[i], lot[(i + 1) % 4]].map(to_f64)));
+            tangent = line.fold(tangent, f64::min);
+        }
     }
-    ring.points.push(corner.at + last);
-    let straight = ring.points.len() - 1 - cuts as usize;
-    ring.radii.resize(straight, 0.0);
-    ring.radii.resize(ring.points.len() - 1, signed);
+    if tangent < least { Err(Sharp::Standing) } else { Ok(tangent) }
+}
+
+// The strip the entrance walk keeps clear, 0.6 m wide; none for one without a length.
+fn walk_strip([door, front]: [Vector2; 2]) -> Option<[Vector2; 4]> {
+    let along = front - door;
+    if along.length() <= f32::EPSILON {
+        return None;
+    }
+    let side = Vector2::new(-along.y, along.x).normalized() * WALK_HALF_M;
+    Some([door - side, front - side, front + side, door + side])
+}
+
+impl Corner {
+    // How much of its two sides the arc takes, metres; 0 for a sharp corner.
+    fn cut(&self) -> f64 {
+        self.tangent.unwrap_or(0.0)
+    }
+
+    fn radius(&self) -> f64 {
+        self.cut() / (self.turn * 0.5).tan()
+    }
+
+    // Where the outline leaves its first run and joins the second.
+    fn tangent_points(&self) -> [Vector2; 2] {
+        [-self.before, self.after].map(|away| to_f32(self.at + away * self.cut()))
+    }
+
+    // Appends the arc as one side, bare along its whole length. O(the fringe's hard lines).
+    fn push_arc(&self, ring: &mut OutlineRing, fringe: &Fringe<'_>, full: f64) {
+        let points = self.tangent_points();
+        let [a, b] = points.map(|p| fringe.share(to_f64(p)) * full);
+        let radius = self.radius();
+        let signed = if self.outward { radius } else { -radius };
+        ring.push_side(points[0], signed as f32, &[[0.0, radius * self.turn, a, b]]);
+    }
+
+    // The distance from the corner to the part of `polygon` in its wedge: between the two runs,
+    // on the paving of an outward corner, on the bare ground of an inward one; `most` when that
+    // is nearer. The way from that part straight to the corner stays in the wedge, so its nearest
+    // point is on a side, or is the corner itself. O(its sides).
+    fn distance_in_wedge(&self, polygon: &[Vector2], most: f64) -> f64 {
+        let side = if self.outward { 1.0 } else { -1.0 };
+        let mut least = most;
+        for i in 0..polygon.len() {
+            let ends = [polygon[i], polygon[(i + 1) % polygon.len()]].map(to_f64);
+            if segment_distance(self.at, ends) < least {
+                let within = [self.before, self.after].into_iter().try_fold(ends, |part, along| {
+                    clip(part, |p| side * along.perp_dot(p - self.at) + WEDGE_SLACK_M)
+                });
+                least = within.map_or(least, |part| least.min(segment_distance(self.at, part)));
+            }
+        }
+        if holds(polygon, self.at) { 0.0 } else { least }
+    }
+}
+
+// The part of the segment where the linear `inside` is not negative. O(1).
+fn clip([a, b]: [DVec2; 2], inside: impl Fn(DVec2) -> f64) -> Option<[DVec2; 2]> {
+    let (u, v) = (inside(a), inside(b));
+    let cross = || a + (b - a) * (u / (u - v));
+    match (u >= 0.0, v >= 0.0) {
+        (true, true) => Some([a, b]),
+        (true, false) => Some([a, cross()]),
+        (false, true) => Some([cross(), b]),
+        (false, false) => None,
+    }
+}
+
+// Whether the closed `polygon` holds `point`, by the parity of the sides it lies left of. O(its
+// sides).
+fn holds(polygon: &[Vector2], point: DVec2) -> bool {
+    let sides = (0..polygon.len())
+        .map(|i| [polygon[i], polygon[(i + 1) % polygon.len()]].map(to_f64))
+        .filter(|[a, b]| {
+            (a.y > point.y) != (b.y > point.y)
+                && point.x < a.x + (b.x - a.x) * (point.y - a.y) / (b.y - a.y)
+        });
+    sides.count() % 2 == 1
+}
+
+fn segment_distance(point: DVec2, [a, b]: [DVec2; 2]) -> f64 {
+    let along = b - a;
+    let t = (point - a).dot(along) / along.length_squared().max(f64::MIN_POSITIVE);
+    point.distance(a + along * t.clamp(0.0, 1.0))
+}
+
+// A line the fringe keeps off: a wall's side, a kerb's stretch, the entrance walk's gap. The
+// fringe has no width up to `reach[0]` metres from it and its full width from `reach[1]`.
+#[derive(Clone, Copy)]
+struct Hard {
+    ends: [DVec2; 2],
+    reach: [f64; 2],
+}
+
+impl Hard {
+    // The share of its full width the fringe has at `point`.
+    fn share(&self, point: DVec2) -> f64 {
+        let [none, full] = self.reach;
+        ((segment_distance(point, self.ends) - none) / (full - none)).clamp(0.0, 1.0)
+    }
+
+    // The stretch of `run`'s line within `radius` of it, metres along the side: the line's part
+    // in a rectangle with round ends, one interval. O(1).
+    fn stretch(&self, run: &Run, radius: f64) -> Option<[f64; 2]> {
+        let [a, b] = self.ends;
+        let axis = (b - a).normalize_or_zero();
+        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        for end in [a, b] {
+            let (station, beside) = run.station(end);
+            if beside.abs() <= radius {
+                let half = (radius * radius - beside * beside).sqrt();
+                low = low.min(station - half);
+                high = high.max(station + half);
+            }
+        }
+        // Beside it: within `radius` of its line, between its ends.
+        let from_a = run.start - a;
+        let (mut s0, mut s1) = (f64::NEG_INFINITY, f64::INFINITY);
+        for (at_0, rate, least, most) in [
+            (axis.perp_dot(from_a), axis.perp_dot(run.along), -radius, radius),
+            (axis.dot(from_a), axis.dot(run.along), 0.0, a.distance(b)),
+        ] {
+            if rate.abs() > 1.0e-9 {
+                let [u, v] = [(least - at_0) / rate, (most - at_0) / rate];
+                s0 = s0.max(u.min(v));
+                s1 = s1.min(u.max(v));
+            } else if !(least..=most).contains(&at_0) {
+                s1 = f64::NEG_INFINITY;
+            }
+        }
+        if s0 <= s1 && s0.is_finite() {
+            low = low.min(s0);
+            high = high.max(s1);
+        }
+        (low <= high).then_some([low, high])
+    }
+}
+
+impl Run {
+    // Where `point` lies along the run's side, and how far beside its line.
+    fn station(&self, point: DVec2) -> (f64, f64) {
+        let from_start = point - self.start;
+        (from_start.dot(self.along), self.along.perp_dot(from_start))
+    }
+}
+
+// The fringe's width along the outline.
+struct Fringe<'a> {
+    hard: &'a [Hard],
+    // buffers
+    near: Vec<Hard>,
+    breaks: Vec<f64>,
+}
+
+impl Fringe<'_> {
+    // The share of its full width the fringe has at `point`. O(hard lines).
+    fn share(&self, point: DVec2) -> f64 {
+        self.hard.iter().map(|hard| hard.share(point)).fold(1.0, f64::min)
+    }
+
+    // Appends the stretch `from` to `to` of `run`'s side, cut where the fringe's width bends:
+    // where a hard line starts and stops to bear on it and where it lies nearest. O(hard lines)
+    // plus the square of those within reach.
+    fn widths(&mut self, run: &Run, [from, to]: [f64; 2], full: f64, out: &mut Vec<[f64; 4]>) {
+        self.near.clear();
+        self.breaks.clear();
+        for hard in self.hard {
+            let Some([low, high]) = hard.stretch(run, hard.reach[1]) else {
+                continue;
+            };
+            if low >= to || high <= from {
+                continue;
+            }
+            self.near.push(*hard);
+            self.breaks.extend([low, high]);
+            match hard.stretch(run, hard.reach[0]) {
+                Some(bare) => self.breaks.extend(bare),
+                None => self.breaks.extend(hard.ends.map(|end| run.station(end).0)),
+            }
+        }
+        self.breaks.retain(|&s| s - from > BREAK_GAP_M && to - s > BREAK_GAP_M);
+        self.breaks.sort_unstable_by(f64::total_cmp);
+        self.breaks.dedup_by(|later, kept| *later - *kept < BREAK_GAP_M);
+        self.breaks.push(to);
+        let near = &self.near;
+        let width = |s: f64| {
+            let point = run.start + run.along * s;
+            near.iter().map(|hard| hard.share(point)).fold(1.0, f64::min) * full
+        };
+        let mut last = [from, width(from)];
+        // A break waits until the one after it shows whether the width bends there.
+        let mut waiting: Option<[f64; 2]> = None;
+        for &s in &self.breaks {
+            let here = [s, width(s)];
+            if let Some(bend) = waiting {
+                let line = last[1]
+                    + (here[1] - last[1]) * (bend[0] - last[0]) / (here[0] - last[0]);
+                if (bend[1] - line).abs() > BREAK_WIDTH_M {
+                    out.push([last[0], bend[0], last[1], bend[1]]);
+                    last = bend;
+                }
+            }
+            waiting = Some(here);
+        }
+        if let Some(end) = waiting {
+            out.push([last[0], end[0], last[1], end[1]]);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1201,19 +1201,36 @@ vertices = [...]
   a convex right angle, one width past a reflex one); a corner sharper than about 28° ends square.
   Any other end is free, and a free kerb end tapers to the ground over 0.5 m, or over half the
   stretch when that is shorter.
-- Rounded corners (`RENDER-108`, `site/outline.rs`). Graded ground uses the drawn rings.
-  Raised kerbs and flush rows still follow the authored sides until R4. A corner is rounded where two
-  runs that rules 1 to 3 leave bare, each 0.3 m or longer, end within 2 cm of each other and turn by
-  20° to 150°, on surfaces with a kerb or a flush row; at a wall, a road or other paving it stays
-  sharp, and so does all paving without an edge (gravel yards), until `RENDER-106`'s yard half.
-  - An outward or inward corner of one polygon becomes its arc; an inward corner two surfaces make
-    (a drive against a car park) is filled by a small ring of its own, with the material and edge of
-    the earlier surface. An outward corner two surfaces share stays sharp.
-  - The radius is 1 m, or else at most 0.5 m and at least 0.3 m: the arc's tangent points take at most
-    a third of the shorter run and leave 0.3 m of it straight. The arc stays nearer the corner
-    than the nearest wall. Outward cuts also keep clear of parking places and loading bays.
-  - At a right angle the ground takes one straight cut, or two on an outward arc of 1 m.
-    Each cut carries its arc's radius for the kerb's finer pieces in R4.
+- Homes (`RENDER-108`): a residential building of one household has no raised kerb and no white bay
+  lines, in the game and in the editor's preview; its parking places are what they were
+  (`BuildingData::is_home`, `edging::laid_edge`). The flush stone row is laid nowhere: `flush`, the
+  default of `concrete`, reads as `none` until the field goes.
+  Pieces planned by `record_the_packs_kerb_rows` (eight headings, level and sloped ground), before
+  and after, each with its hash:
+
+  | Sites | Before | After |
+  |---|---|---|
+  | bundled packs, 8 authored | 3,266 `a963ca95573ae875` | 2,701 `37feeb3f501da85c` |
+  | Kuopio packs, 83 authored | 43,642 `07c51af1550233e7` | 22,949 `fb5ac271d661f243` |
+  | Kuopio packs, 640 generated | 312,720 `10a7cf64e2ec8f0d` | 59,036 `a9a611c1cd5eb700` |
+
+- Rounded corners and soft edges (`RENDER-108`, `site/outline.rs`): the resolved outline, for drawing
+  alone. A corner is rounded where two runs that rules 1 to 3 leave bare end within 2 cm of each other
+  and turn by 20° to 150°. At a wall, a road or other paving it stays sharp, and so it does where a
+  run keeps its raised kerb and within 0.8 m of where the entrance walk leaves the paving.
+  - An outward corner takes a radius of 0.6 m, an inward one 1 m. An inward corner two surfaces make
+    (a drive against a car park) is filled by a small ring of its own, with the earlier surface's
+    material. An outward corner two surfaces share stays sharp.
+  - The arc's tangent points take at most half of either run, so a walk 1.2 m wide ends in a half
+    circle. An outward arc keeps every parking place, loading bay, Driveway, low part, wall and the
+    entrance walk's 0.6 m on the paving; an inward one stays short of walls, other paving and the lot
+    line. A corner left with less than 0.15 m stays sharp.
+  - The arcs are true ones: a ring's side is straight or an arc of a signed radius, tangent to its
+    neighbours. The graded ground takes them as chords of at most 90° (one cut at a right
+    angle) until its shader draws arcs.
+  - Each bare stretch carries the width of its grass fringe at both ends: 0.2 m, 0.3 m on gravel,
+    nothing at a kerb and within 0.1 m of a wall, full from 0.35 m of the wall and 0.5 m beyond a
+    kerb's end or the entrance walk. No shader reads the widths yet.
 - On the ground: a stretch whose centre line lies at least 0.75 m inside its building's pad (one
   diagonal of the 0.5 m `GL0` lattice, so every ground triangle under it has its corners on the
   pad) stands at the pad's support height and reads no surface; the others stand on the visible

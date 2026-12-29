@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use super::SimCore;
 use super::lot_edges::{NEIGHBOUR_REACH_M, grown};
 use crate::simulation::buildings::allocator::SiteChange;
-use crate::simulation::buildings::allocator::outline::PreviousOutline;
+use crate::simulation::buildings::allocator::outline::{PreviousOutline, WALL_SOFT_M};
 
 /// Outline-only site changes carried on a road edit and their pre-edit outlines for undo.
 #[derive(Clone, Default)]
@@ -73,7 +73,7 @@ impl SimCore {
             for change in &allocator.graded_site_changes {
                 allocator
                     .site_cells
-                    .visit(grown(change.bounds, NEIGHBOUR_REACH_M), |index| {
+                    .visit(grown(change.bounds, WALL_SOFT_M), |index| {
                         neighbours.push(index);
                     });
             }

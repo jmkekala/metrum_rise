@@ -365,12 +365,21 @@ impl SiteBuffer {
 
     /// Adds a surface polygon (world XZ) to the last site, after its earlier surfaces.
     pub fn push_surface(&mut self, material: SiteSurfaceMaterial, polygon: &[Vector2]) {
-        let start = self.points.len() as u32;
-        self.points.extend_from_slice(polygon);
+        self.push_surface_points(material, polygon.iter().copied());
+    }
+
+    /// [`Self::push_surface`] of a polygon given corner by corner.
+    pub(crate) fn push_surface_points(
+        &mut self,
+        material: SiteSurfaceMaterial,
+        polygon: impl Iterator<Item = Vector2>,
+    ) {
+        let start = self.points.len();
+        self.points.extend(polygon);
         self.surfaces.push(SurfaceRecord {
             material,
-            points: (start, self.points.len() as u32),
-            bounds: bounds_of(polygon),
+            points: (start as u32, self.points.len() as u32),
+            bounds: bounds_of(&self.points[start..]),
         });
         if let Some(site) = self.sites.last_mut() {
             site.surfaces.1 = self.surfaces.len() as u32;

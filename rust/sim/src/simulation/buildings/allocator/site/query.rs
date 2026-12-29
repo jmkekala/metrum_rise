@@ -575,9 +575,9 @@ impl BuildingSiteTerrainClient {
                         rings.iter().flat_map(|ring| {
                             [ring.surface as u32, ring.points.len() as u32]
                                 .into_iter()
-                                .chain(
-                                    ring.points.iter().flat_map(|p| [p.x.to_bits(), p.y.to_bits()]),
-                                )
+                                .chain(ring.points.iter().zip(&ring.radii).flat_map(|(p, r)| {
+                                    [p.x.to_bits(), p.y.to_bits(), r.to_bits()]
+                                }))
                         })
                     }
                     words(self.outline.as_deref().unwrap_or_default())
@@ -638,7 +638,7 @@ fn push_site_parts(
     out.push_site(footprint, support_height_m);
     if let Some(rings) = outline.filter(|_| out.draws_outline()) {
         for ring in rings {
-            out.push_surface(surfaces[ring.surface].material, &ring.points);
+            out.push_surface_points(surfaces[ring.surface].material, ring.chords());
         }
     } else {
         for surface in surfaces {

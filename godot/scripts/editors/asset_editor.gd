@@ -1204,10 +1204,13 @@ func _foot_ways() -> Dictionary:
 	return JSON.parse_string(_session.policy.foot_ways_json(
 		JSON.stringify(_lot_check_params()), _session.part_bounds()))
 
-# The lot check's input: the projected access points, paving and parts on the current lot.
+# The lot check's input: the projected access points, paving and parts on the current lot, and
+# whether the building is a home, whose yard has no kerbs and no bay lines (`RENDER-108`).
 func _lot_check_params() -> Dictionary:
 	return {"anchors": _site_anchors_data, "site_surfaces": _site_surfaces_data,
 		"mesh_parts": _session._adapter.geometry()["mesh_parts"],
+		"zone_type": _session.params.get("zone_type"),
+		"household_capacity": _session.params.get("household_capacity"),
 		"frontage_forward": [_frontage_fwd.x, _frontage_fwd.y, _frontage_fwd.z],
 		"lot_half_extents": [float(_view._width_spin.value) * 5.0, float(_view._depth_spin.value) * 5.0]}
 

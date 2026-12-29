@@ -8,6 +8,15 @@ use crate::simulation::buildings::allocator::site_footprint_contains;
 use crate::simulation::terrain::graded::{GroundClass, Level, TileKey, TilePayload, bake_tiles};
 use std::sync::Arc;
 
+// The lot paved to its side lines, without a kerb: its corners round (a kerbed one's do not).
+fn soft_lot(core: &mut SimCore) -> String {
+    let id = wide_lot(core);
+    let mut manifest = core.allocator.registry.get(&id).unwrap().manifest.clone();
+    manifest.site_surfaces[0].edge = Some(SiteSurfaceEdge::None);
+    (core.allocator.registry).register("parking", manifest, String::new());
+    id
+}
+
 fn place(core: &mut SimCore, id: &str, x: f32) -> usize {
     core.place_service_building_internal(id, x, -30.0).unwrap()
 }
@@ -48,7 +57,7 @@ fn road_width(core: &mut SimCore, width: f32) {
 #[test]
 fn rounding_survives_load_and_building_removal_undo() {
     let mut core = street(2.0);
-    let id = wide_lot(&mut core);
+    let id = soft_lot(&mut core);
     let i = place(&mut core, &id, -10.0);
     let k = place(&mut core, &id, 10.0);
     core.prepare_site_queries();
@@ -59,7 +68,7 @@ fn rounding_survives_load_and_building_removal_undo() {
     core.save_game_settled_at(save.to_str().unwrap(), None, 0)
         .unwrap();
     let mut loaded = street(2.0);
-    assert_eq!(wide_lot(&mut loaded), id);
+    assert_eq!(soft_lot(&mut loaded), id);
     loaded.load_game_internal(save.to_str().unwrap()).unwrap();
     std::fs::remove_file(save).unwrap();
     loaded.prepare_site_queries();
@@ -82,7 +91,7 @@ fn rounding_survives_load_and_building_removal_undo() {
 fn either_neighbour_makes_the_shared_corner_sharp_until_removed() {
     for [first, second] in [[-10.0, 10.0], [10.0, -10.0]] {
         let mut core = street(2.0);
-        let id = wide_lot(&mut core);
+        let id = soft_lot(&mut core);
         let i = place(&mut core, &id, first);
         let original = rings(&core, i);
         let k = place(&mut core, &id, second);
@@ -102,7 +111,7 @@ fn either_neighbour_makes_the_shared_corner_sharp_until_removed() {
 #[test]
 fn a_road_edge_moves_onto_the_corners_and_undo_moves_it_back() {
     let mut core = street(4.0);
-    let id = wide_lot(&mut core);
+    let id = soft_lot(&mut core);
     let site = place(&mut core, &id, 0.0);
     let wide = rings(&core, site);
     road_width(&mut core, 1.5);
@@ -132,18 +141,18 @@ fn a_road_edge_moves_onto_the_corners_and_undo_moves_it_back() {
 }
 
 #[test]
-fn sharp_paving_exports_the_authored_words() {
+fn kerbed_paving_stays_sharp_and_exports_the_authored_words() {
     let mut core = street(2.0);
     let id = register_lot(&mut core);
-    let mut manifest = core.allocator.registry.get(&id).unwrap().manifest.clone();
-    manifest.site_surfaces[0].edge = Some(SiteSurfaceEdge::None);
-    core.allocator
-        .registry
-        .register("parking", manifest, String::new());
     let index = place(&mut core, &id, 0.0);
     core.prepare_site_queries();
     let site = &core.allocator.building_sites[index];
-    assert!(site.outline.is_none());
+    let rings = site.outline.as_ref().expect("bare sides");
+    assert_eq!(rings.len(), 1);
+    assert_eq!(rings[0].points, site.surfaces[0].vertices_world);
+    assert_eq!(rings[0].radii, [0.0; 4]);
+    let runs: Vec<_> = (0..4).flat_map(|i| rings[0].runs(i)).collect();
+    assert!(!runs.is_empty() && runs.iter().all(|run| run[2..] == [0.0; 2]), "{runs:?}");
     let tile = TileKey::at(0.0, -30.0);
     let mut expected = Vec::new();
     let corners = |out: &mut Vec<u32>, points: &[Vector2]| {
@@ -183,19 +192,20 @@ fn sharp_paving_exports_the_authored_words() {
 #[test]
 fn the_drawn_cut_keeps_authored_paving_for_point_readers() {
     let mut core = street(2.0);
-    let id = wide_lot(&mut core);
+    let id = soft_lot(&mut core);
     let index = place(&mut core, &id, 0.0);
     core.prepare_site_queries();
     let site = &core.allocator.building_sites[index];
     let original = &site.surfaces[0].vertices_world;
     let centre = original.iter().copied().sum::<Vector2>() / original.len() as f32;
     let rounded = rings(&core, index);
+    let chords: Vec<Vector2> = rounded[0].chords().collect();
     let cut = original
         .iter()
         .find_map(|&corner| {
             let p = corner + (centre - corner).normalized() * 0.04;
             (!site_footprint_contains(&site.footprint_world, p)
-                && !site_footprint_contains(&rounded[0].points, p))
+                && !site_footprint_contains(&chords, p))
             .then_some(p)
         })
         .expect("a clipped corner off the pad");
@@ -242,7 +252,7 @@ fn outline_resolves_follow_the_neighbourhood() {
         use crate::nodes::sim::core::tests::register_test_asset;
         use crate::nodes::sim::core::tests::road_plan_scaling::insert_populated_site;
         let mut core = street_in_world(2.0, WorldConfig::new(4096.0, 4096.0, 16.0, 10.0));
-        let id = wide_lot(&mut core);
+        let id = soft_lot(&mut core);
         let local = place(&mut core, &id, -10.0);
         if remote_buildings != 0 {
             let asset = register_test_asset(
@@ -299,4 +309,34 @@ fn outline_resolves_follow_the_neighbourhood() {
     );
     assert_eq!(small.0, [2, 1, 1]);
     assert_eq!(large, small, "same work and local outlines");
+}
+
+// The same lot as a shop's and as the home of one household: the home has no kerb and no bay
+// line, and its places are the shop's.
+#[test]
+fn a_homes_yard_has_neither_kerb_nor_bay_lines_and_keeps_its_places() {
+    let look = |households: u32| {
+        let mut core = street(2.0);
+        let id = register_lot(&mut core);
+        let mut manifest = core.allocator.registry.get(&id).unwrap().manifest.clone();
+        let building = manifest.building.as_mut().unwrap();
+        building.zone_type = Some(crate::assets::ZoneClass::Residential);
+        building.household_capacity = Some(households);
+        (core.allocator.registry).register("parking", manifest, String::new());
+        let index = place(&mut core, &id, 0.0);
+        built(&mut core);
+        core.build_snapshot();
+        let handle = handle(&core, index);
+        let lines = core.parking.paint_publication();
+        let lines: usize = lines.chunks.values().map(|chunk| chunk.rows().len()).sum();
+        let places = core.parking.paint_lines(handle, |_| true).0;
+        (core.lot_edge_stretches(handle).len(), lines, places, rings(&core, index))
+    };
+    let (home, flats) = (look(1), look(2));
+    assert_eq!((home.0, home.1), (0, 0));
+    assert!(flats.0 > 0 && flats.1 > 0);
+    assert!(!home.2.is_empty());
+    assert_eq!(home.2, flats.2);
+    assert!(home.3[0].radii.iter().any(|&r| r > 0.0), "{:?}", home.3);
+    assert!(flats.3[0].radii.iter().all(|&r| r == 0.0));
 }

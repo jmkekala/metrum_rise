@@ -26448,8 +26448,9 @@ resolve never asks for another, and the result equals a load of the same state i
 
 **The drawn outline (`RENDER-108`).** After ramps and yards resolve, the site client holds the
 rounded rings for the graded tile bake and residency. The client keeps the authored polygons
-for point queries, including parking and vegetation. A site with no rounded corner exports its
-authored polygon words directly. A load rebuilds every outline. A site edit resolves the site
+for point queries, including parking and vegetation. A site none of whose sides meets bare ground
+has no outline and exports its authored polygon words directly. A corner looks at the neighbours'
+walls and paving up to 0.35 m from the site's bounds. A load rebuilds every outline. A site edit resolves the site
 and its neighbours at the old and new bounds through the existing 64 m site cells. A road edit
 resolves the sites its changed pieces meet. The outline rides on the site or road publication
 when it changes, and the road undo can stage the previous rings.
