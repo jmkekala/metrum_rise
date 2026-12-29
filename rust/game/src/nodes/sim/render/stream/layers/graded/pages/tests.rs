@@ -5,7 +5,6 @@
 //! budget, a move's layout and `TERRAIN-09`'s bound on the pooled pages.
 
 use super::*;
-use rand::{Rng, SeedableRng, rngs::StdRng};
 
 // GL2-like shapes: a 17-texel side (17 x 18 x 16 bytes a slot) and three layers a tile.
 fn store() -> PageStore {
@@ -23,16 +22,16 @@ fn slots_and_runs_follow_the_gdscript_order() {
     let id = store.create(2, (0, 0), 4, 12).unwrap();
     let page = store.page_mut(id).unwrap();
     // Slot 0 first, runs first fit.
-    let a = page.place(None, 3, false);
-    let b = page.place(None, 2, false);
-    let c = page.place(None, 0, false);
+    let a = page.place(None, 3);
+    let b = page.place(None, 2);
+    let c = page.place(None, 0);
     assert_eq!((a.slot, a.first, a.layers), (0, 0, 3));
     assert_eq!((b.slot, b.first, b.layers), (1, 3, 2));
     assert_eq!((c.slot, c.first, c.layers), (2, 0, 0));
     // A held copy keeps its slot and run while long enough; a longer run is taken first, the
     // held one freed after.
-    assert_eq!(page.place(Some(a), 2, false), a);
-    let a3 = page.place(Some(a), 4, false);
+    assert_eq!(page.place(Some(a), 2), a);
+    let a3 = page.place(Some(a), 4);
     assert_eq!((a3.slot, a3.first, a3.layers), (0, 5, 4));
     assert_eq!(page.runs, vec![(0, 3), (9, 3)]);
     assert!(!page.can_place(None, 4));
@@ -43,65 +42,7 @@ fn slots_and_runs_follow_the_gdscript_order() {
     page.vacate(a3);
     assert_eq!(page.runs, vec![(0, 12)]);
     assert_eq!(page.free, vec![3, 1, 0]);
-    assert_eq!(page.place(None, 1, false).slot, 0);
-}
-
-#[test]
-fn extra_atlas_layers_are_returned_without_overlapping_other_copies() {
-    let mut store = store();
-    let id = store.create(2, (0, 0), 32, 96).unwrap();
-    let page = store.page_mut(id).unwrap();
-    let mut held: [Option<(Copy, bool)>; 32] = [None; 32];
-    let mut rng = StdRng::seed_from_u64(108);
-    let mut trimmed = 0;
-    for _ in 0..10_000 {
-        let tile = rng.gen_range(0..held.len());
-        if rng.gen_bool(0.25) {
-            if let Some((copy, _)) = held[tile].take() {
-                page.vacate(copy);
-            }
-        } else {
-            let extra = rng.gen_bool(0.5);
-            let layers = rng.gen_range(0..=4) + u32::from(extra);
-            let before = held[tile].map(|(copy, _)| copy);
-            let release = !extra && held[tile].is_some_and(|(_, extra)| extra);
-            if page.can_place(before, layers) {
-                let copy = page.place(before, layers, release);
-                assert!(copy.layers >= layers);
-                if release && before.is_some_and(|before| before.layers > layers) {
-                    assert_eq!(copy.layers, before.unwrap().layers - 1);
-                    trimmed += 1;
-                }
-                held[tile] = Some((copy, extra));
-            }
-        }
-
-        let mut slots = [false; 32];
-        let mut layers = [false; 96];
-        let mut visit = |first: u32, length: u32| {
-            for layer in &mut layers[first as usize..(first + length) as usize] {
-                assert!(!std::mem::replace(layer, true), "overlapping atlas runs");
-            }
-        };
-        for &(copy, _) in held.iter().flatten() {
-            assert!(!std::mem::replace(&mut slots[copy.slot as usize], true));
-            visit(copy.first, copy.layers);
-        }
-        for &slot in &page.free {
-            assert!(!std::mem::replace(&mut slots[slot as usize], true));
-        }
-        for &(first, length) in &page.runs {
-            visit(first, length);
-        }
-        assert!(slots.into_iter().all(|slot| slot), "a slot leaked");
-        assert!(layers.into_iter().all(|layer| layer), "an atlas layer leaked");
-    }
-    assert!(trimmed > 100, "{trimmed} extra layers were returned on shrink");
-    for (copy, _) in held.into_iter().flatten() {
-        page.vacate(copy);
-    }
-    assert_eq!(page.free_slots(), 32);
-    assert_eq!(page.runs, vec![(0, 96)]);
+    assert_eq!(page.place(None, 1).slot, 0);
 }
 
 #[test]
@@ -136,8 +77,8 @@ fn a_move_keeps_the_source_layout() {
     let mut store = store();
     let from = store.create(2, (0, 0), 3, 6).unwrap();
     let page = store.page_mut(from).unwrap();
-    let a = page.place(None, 2, false);
-    let _b = page.place(None, 3, false);
+    let a = page.place(None, 2);
+    let _b = page.place(None, 3);
     page.vacate(a);
     let to = store.create(2, (0, 0), 6, 12).unwrap();
     store.copy_layout(from, to);
@@ -245,7 +186,7 @@ fn replay_allocator(trace: &str) -> usize {
                 });
                 let layers = int(words[6]) as u32;
                 assert!(page.can_place(held, layers), "{}", at());
-                let copy = page.place(held, layers, false);
+                let copy = page.place(held, layers);
                 let want = (int(words[7]) as u32, int(words[8]) as u32, int(words[9]) as u32);
                 assert_eq!((copy.slot, copy.first, copy.layers), want, "{}", at());
             }

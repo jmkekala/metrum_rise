@@ -8,12 +8,12 @@
 //! `_apply_edit`, `_dirty_tile`).
 
 use super::copies::PlaceFailure;
-use super::pages::{Copy, RowLayers};
+use super::pages::Copy;
 use super::state::{Block, Effect, Entry, Graded, LevelCaps, PageRef, PatchKey, Shape, TILE_M, Tile};
 use super::tiles::cell_code;
 
 /// A staged edit tile for the reservation: its tile, level code, step, token and atlas layers.
-pub(crate) type Staged = (Tile, u8, u8, i64, RowLayers);
+pub(crate) type Staged = (Tile, u8, u8, i64, u32);
 
 impl Graded {
     /// Setup: the patch grid and per level its slot side, the most slots a page holds and the
@@ -201,7 +201,7 @@ impl Graded {
         &mut self,
         tile: Tile,
         level: (u8, u8, i64, bool),
-        rows: RowLayers,
+        layers: u32,
         scratch: &mut Vec<(PageRef, Block)>,
     ) -> Result<(), PlaceFailure> {
         let (code, step, token, behind) = level;
@@ -214,7 +214,7 @@ impl Graded {
         if same_level && let Some(entry) = self.preview.get(&tile) {
             held.extend_from_slice(&entry.copies);
         }
-        let placed = self.place_copies(tile, code, rows, &held, false, true, scratch);
+        let placed = self.place_copies(tile, code, layers, &held, false, true, scratch);
         self.old_copies = held;
         let copies = match placed {
             Ok(copies) => copies,
@@ -230,10 +230,7 @@ impl Graded {
         }
         self.preview.insert(
             tile,
-            Entry {
-                cell_code: cell_code(code, step), level: code, step, token, behind,
-                extra_rows: rows.extra, copies, adoptable: true, walls: Vec::new(),
-            },
+            Entry { cell_code: cell_code(code, step), level: code, step, token, behind, copies, adoptable: true, walls: Vec::new() },
         );
         self.effects.push(Effect::Installed { tile, preview: true });
         Ok(())
@@ -291,11 +288,11 @@ impl Graded {
                 graded.pages.page_mut(page).expect("live page").set_lists(lists);
             }
         };
-        for &(tile, code, step, token, rows) in staged {
-            let layers = rows.count;
-            let previous = self.installed.get(&tile).filter(|entry| entry.level == code);
-            let release_extra = !rows.extra && previous.is_some_and(|entry| entry.extra_rows);
-            let held: Vec<(u32, Copy)> = previous
+        for &(tile, code, step, token, layers) in staged {
+            let held: Vec<(u32, Copy)> = self
+                .installed
+                .get(&tile)
+                .filter(|entry| entry.level == code)
                 .map(|entry| entry.copies.clone())
                 .unwrap_or_default();
             self.copy_pages(tile, code, scratch);
@@ -323,9 +320,7 @@ impl Graded {
                     }
                     return Err(None);
                 }
-                let copy = self.pages.page_mut(id).expect("live page")
-                    .place(before, layers, release_extra);
-                copies.push((id, copy));
+                copies.push((id, self.pages.page_mut(id).expect("live page").place(before, layers)));
             }
             out.push(copies);
         }
@@ -454,7 +449,7 @@ mod tests {
         // Installed by the batch, listed by no patch: the patch leaving evicts it.
         graded.installed.insert(
             near,
-            Entry { cell_code: 0, level: 0, step: 0, token: 7, behind: false, extra_rows: false, copies: Vec::new(), adoptable: true, walls: Vec::new() },
+            Entry { cell_code: 0, level: 0, step: 0, token: 7, behind: false, copies: Vec::new(), adoptable: true, walls: Vec::new() },
         );
         graded.resident.remove(&(0, 0));
         graded.patch_changed((0, 0), None);
@@ -469,7 +464,7 @@ mod tests {
         let tile = Tile { x: -2, z: -2 };
         graded.installed.insert(
             tile,
-            Entry { cell_code: 0, level: 0, step: 0, token: 3, behind: false, extra_rows: false, copies: Vec::new(), adoptable: true, walls: Vec::new() },
+            Entry { cell_code: 0, level: 0, step: 0, token: 3, behind: false, copies: Vec::new(), adoptable: true, walls: Vec::new() },
         );
         graded.rewrite(tile);
         assert_eq!(graded.installed.get(&tile).map(|entry| entry.token), Some(-1));

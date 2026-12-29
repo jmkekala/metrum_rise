@@ -88,8 +88,7 @@ fn either_neighbour_makes_the_shared_corner_sharp_until_removed() {
         let k = place(&mut core, &id, second);
         let joined = rings(&core, i);
         assert!(joined[0].points.len() < original[0].points.len());
-        let unchanged = core.allocator.site_change(i);
-        core.allocator.record_building_site_change(i, unchanged);
+        core.allocator.republish_site(i);
         core.publish_pending_building_site_changes();
         assert!(
             Arc::ptr_eq(&joined, &rings(&core, i)),

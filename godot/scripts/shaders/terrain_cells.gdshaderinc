@@ -228,9 +228,8 @@ bool cell_pad_vertex(CellFrame frame, ivec2 p) {
 	return (int(texel.a) & 8) != 0;
 }
 
-// The material word of a texel's last channel, without the pad mark the bake adds above it
-// (pad_walls.rs `MARK_STEP`, `TERRAIN-83`). The 512th edge uses class code 7 and stores
-// the actual class in the edge field.
+// The material word of a texel's last channel, `16 (edge + 1) + 8 pad + class`, without the pad
+// mark the bake adds above it (pad_walls.rs `MARK_STEP`, `TERRAIN-83`): the word is below 4112.
 int cell_material_word(float channel) {
 	return int(channel) & 8191;
 }
@@ -452,17 +451,10 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 			mask.road_top = mix(heights.x, heights.y, best.along);
 		}
 	}
+	// The material word: 16 (edge + 1) + 8 pad + class, under a moved point's pad mark.
 	int nearest = (sx.y < 0.5 ? 0 : 1) + (sz.y < 0.5 ? 0 : 2);
+	mask.class_id = int(t[nearest].a) & 7;
 	ivec4 classes = ivec4(vec4(t[0].a, t[1].a, t[2].a, t[3].a)) & ivec4(7);
-	bvec4 last_edge = equal(classes, ivec4(7));
-	if (any(last_edge)) {
-		for (int c = 0; c < 4; c++) {
-			if (last_edge[c]) {
-				classes[c] = cell_material_word(t[c].a) / 16 - 1;
-			}
-		}
-	}
-	mask.class_id = classes[nearest];
 	if (all(equal(classes, ivec4(mask.class_id)))) {
 		return mask;
 	}
@@ -473,7 +465,7 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 	bool inside[4];
 	CellSeamHit edge = CellSeamHit(1e30, 0.0, 1e30, 1 << 30, 0.0);
 	for (int c = 0; c < 4; c++) {
-		int index = last_edge[c] ? 511 : cell_material_word(t[c].a) / 16 - 1;
+		int index = cell_material_word(t[c].a) / 16 - 1;
 		for (int k = 0; k < c; k++) {
 			if (rows[k] == index) {
 				index = -1;

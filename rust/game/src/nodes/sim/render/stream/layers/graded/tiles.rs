@@ -13,7 +13,7 @@
 
 use super::copies::PlaceFailure;
 use super::ordered::OrderedMap;
-use super::pages::{Copy, RowLayers};
+use super::pages::Copy;
 use super::state::{Block, Effect, Entry, Graded, PageRef, PatchKey, Tile};
 use crate::nodes::sim::render::stream::levels::level_code;
 use std::collections::VecDeque;
@@ -332,7 +332,7 @@ impl Graded {
         &mut self,
         tile: Tile,
         level: (u8, u8, i64, bool),
-        rows: RowLayers,
+        layers: u32,
         reserved: Option<Vec<(u32, Copy)>>,
         scratch: &mut Vec<(PageRef, Block)>,
     ) -> bool {
@@ -350,7 +350,7 @@ impl Graded {
         let held: &[(u32, Copy)] = if same_level { &old } else { &[] };
         let fresh = same_level && current.is_some_and(|entry| entry.1 == step && entry.2 == token);
         let copies = match reserved {
-            None => match self.place_copies(tile, code, rows, held, fresh, false, scratch) {
+            None => match self.place_copies(tile, code, layers, held, fresh, false, scratch) {
                 Ok(copies) => copies,
                 Err(failure) => {
                     if failure == PlaceFailure::Exhausted {
@@ -389,10 +389,7 @@ impl Graded {
         }
         self.installed.insert(
             tile,
-            Entry {
-                cell_code, level: code, step, token, behind, extra_rows: rows.extra, copies,
-                adoptable: true, walls: Vec::new(),
-            },
+            Entry { cell_code, level: code, step, token, behind, copies, adoptable: true, walls: Vec::new() },
         );
         self.effects.push(Effect::Installed { tile, preview: false });
         let previewed = self.preview.contains_key(&tile);

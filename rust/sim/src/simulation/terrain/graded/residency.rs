@@ -244,10 +244,9 @@ pub fn seam_channel(row: f32, first_texel: u32) -> f32 {
 ///
 /// `rows` is the tile's run: the seams from row 0, then the edges, the heights `(a, b, 0, 0)`, the
 /// walled pad sides' rows (`TERRAIN-83`, from row `heights + edges`) and the squares' extra
-/// candidate lists, each right after the last. Through 128 material edges the run is rounded
-/// up to whole layers of [`ATLAS_WIDTH`] texels, with no layers for an empty table. Above
-/// that count the same run has one extra layer over the layout with edges capped at 256.
-/// The buffers are resized and overwritten. `O(side^2 + rows)`.
+/// candidate lists, each right after the last, zero-padded to whole layers of
+/// [`ATLAS_WIDTH`] texels (empty when the tile has no rows). The buffers are resized and
+/// overwritten. `O(side^2 + rows)`.
 pub fn pack_slot(payload: &TilePayload, side: usize, texels: &mut Vec<u8>, rows: &mut Vec<u8>) {
     const TEXEL_BYTES: usize = 16;
     texels.clear();
@@ -281,14 +280,7 @@ pub fn pack_slot(payload: &TilePayload, side: usize, texels: &mut Vec<u8>, rows:
         [0.0, edges_at as f32, heights_at as f32, extras_at as f32],
     );
     rows.clear();
-    let layers = if payload.edges.len() > super::tile::EDGE_INLINE_ROWS {
-        let overflow = payload.edges.len().saturating_sub(payload.level.base_edge_capacity());
-        (count - overflow).div_ceil(ATLAS_WIDTH) + 1
-    } else {
-        count.div_ceil(ATLAS_WIDTH)
-    };
-    debug_assert!(count <= layers * ATLAS_WIDTH);
-    rows.resize(layers * ATLAS_WIDTH * TEXEL_BYTES, 0);
+    rows.resize(count.div_ceil(ATLAS_WIDTH) * ATLAS_WIDTH * TEXEL_BYTES, 0);
     let heights = payload.seam_heights.iter().map(|&[a, b]| [a, b, 0.0, 0.0]);
     let row_texels = payload
         .seams

@@ -1093,13 +1093,20 @@ impl BuildingAllocator {
         }
     }
 
+    /// Publishes a site again as it stands, for the tests of the packages above.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn republish_site(&mut self, building_idx: usize) {
+        let unchanged = self.site_change(building_idx);
+        self.record_building_site_change(building_idx, unchanged);
+    }
+
     /// Records terrain changes for every site and cell exclusions only for explicit sites:
     /// the change's bounds in the legacy outbox and the whole [`SiteChange`] in the graded
     /// terrain's (`TERRAIN-07-C`). Ordinary parcels own their cell claims; clearing occupancy
     /// already queues their local frontage revalidation. Geometry work is bounded by edited
     /// sites, not their union's area.
     /// The site's ramps resolve at the next publication (`TERRAIN-78`).
-    pub fn record_building_site_change(
+    pub(crate) fn record_building_site_change(
         &mut self,
         building_idx: usize,
         change: Option<SiteChange>,

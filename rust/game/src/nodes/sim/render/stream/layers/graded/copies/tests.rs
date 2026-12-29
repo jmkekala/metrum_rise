@@ -36,8 +36,7 @@ fn tile(x: i32, z: i32) -> Tile {
 // Installs `key` at GL2 with its placed copies, as `_upload` records them.
 fn install(graded: &mut Graded, key: Tile, layers: u32, scratch: &mut Vec<(PageRef, Block)>) -> Result<(), PlaceFailure> {
     let held = graded.installed.get(&key).map(|entry| entry.copies.clone()).unwrap_or_default();
-    let rows = RowLayers { count: layers, extra: false };
-    let copies = graded.place_copies(key, 2, rows, &held, false, false, scratch)?;
+    let copies = graded.place_copies(key, 2, layers, &held, false, false, scratch)?;
     graded.installed.insert(
         key,
         Entry {
@@ -46,7 +45,6 @@ fn install(graded: &mut Graded, key: Tile, layers: u32, scratch: &mut Vec<(PageR
             step: 0,
             token: 0,
             behind: false,
-            extra_rows: false,
             copies,
             adoptable: true,
             walls: Vec::new(),

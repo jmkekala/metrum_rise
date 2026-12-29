@@ -1007,7 +1007,7 @@ impl SiteBuffer {
 }
 
 /// The class word of a material: 1 asphalt, 2 concrete, 3 gravel, 4 a parking lot's asphalt (0 is
-/// no surface). Code 7 is reserved for the last row of a full material edge table.
+/// no surface). At most 7, the texel's three bits.
 pub(super) fn material_class(material: SiteSurfaceMaterial) -> u8 {
     match material {
         SiteSurfaceMaterial::Asphalt => 1,

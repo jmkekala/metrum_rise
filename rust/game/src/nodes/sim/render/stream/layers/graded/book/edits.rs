@@ -246,16 +246,14 @@ impl GradedTileBook {
         flat.clear();
         for (tile, staged) in self.edits.staged.iter() {
             let baked = &staged.baked;
-            let layers = (baked.rows.as_slice().len() / uploads::ATLAS_LAYER_BYTES) as u32;
-            let rows = self.row_layers(baked.code, baked.texels.as_slice(), layers);
+            let layers = (baked.rows.as_slice().len() / uploads::ATLAS_LAYER_BYTES) as i64;
             flat.extend([
                 i64::from(tile.x),
                 i64::from(tile.z),
                 i64::from(baked.code),
                 i64::from(baked.step),
                 baked.token,
-                i64::from(rows.count),
-                i64::from(rows.extra),
+                layers,
             ]);
         }
         self.reserve_edit(&flat, out);
@@ -314,7 +312,6 @@ impl GradedTileBook {
             i32::from(baked.behind),
         );
         let layers = (baked.rows.as_slice().len() / uploads::ATLAS_LAYER_BYTES) as u32;
-        let rows = self.row_layers(baked.code, baked.texels.as_slice(), layers);
         // The faces into the reused scratch (a preview pose's frame allocates none, AUDIT-stream 11).
         let mut walls = std::mem::take(&mut self.walls_scratch);
         walls.clear();
@@ -341,7 +338,7 @@ impl GradedTileBook {
         self.state.cells.staged_walls = Some((tile, walls));
         let placed = place_code(
             self.state
-                .place_preview(tile, level, rows, &mut self.scratch),
+                .place_preview(tile, level, layers, &mut self.scratch),
         );
         self.state.settle();
         if let Some((_, walls)) = self.state.cells.staged_walls.take() {
