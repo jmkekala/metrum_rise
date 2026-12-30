@@ -6,7 +6,8 @@
 ##   get_dirty_water_patch_payload_states(), get_water_border_depths(),
 ##   request_water_patch_payloads(), poll_ready_water_patch_payloads(),
 ##   request_water_patch_meshes(), poll_ready_water_patch_meshes(),
-##   clear_water_patch_mesh_cache(), is_water_dirty(), acknowledge_water_patches()
+##   clear_water_patch_mesh_cache(), drop_unrequested_water_patch_meshes(), is_water_dirty(),
+##   acknowledge_water_patches()
 extends Node3D
 
 ## A patch's part in the water reflection's screen rectangle may have changed (`RENDER-76`): it
@@ -557,8 +558,8 @@ func _create_patch(key: Vector2i, initial_lod_step: int, allow_async: bool = tru
 
 func refresh_road_covered_patches(flat_pairs: PackedInt32Array) -> void:
 	var dirty_keys: Array[Vector2i] = _dirty_patch_keys(flat_pairs)
-	if not dirty_keys.is_empty() and simulation_node.has_method("clear_water_patch_mesh_cache"):
-		simulation_node.clear_water_patch_mesh_cache(flat_pairs)
+	if not dirty_keys.is_empty() and simulation_node.has_method("drop_unrequested_water_patch_meshes"):
+		simulation_node.drop_unrequested_water_patch_meshes(flat_pairs)
 	for key in dirty_keys:
 		if patches.has(key):
 			_forget_payload_request(key)
@@ -638,7 +639,9 @@ func _upload_patch(key: Vector2i, allow_async: bool = false) -> bool:
 		mesh_stats = _empty_water_mesh_stats(lod_step)
 		if depth_nonzero_count > 0:
 			if resident_patch_lookup.has(key):
-				# New cover or depth: the node's mesh is not this patch's any more (a hole).
+				# New cover or depth: the node's mesh is not this patch's any more (a hole), nor is
+				# one asked for before (dropped at the poll), so it is not waited for (`RENDER-153`).
+				mesh_pending_lod.erase(key)
 				_queue_patch_mesh_refresh(key, lod_step, true)
 			else:
 				# Hidden (`TERRAIN-63`): its stale mesh goes now (never drawn, its bytes freed) with

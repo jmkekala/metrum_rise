@@ -89,6 +89,37 @@ impl WaterPatchMeshAsyncState {
         self.by_patch.clear();
     }
 
+    /// Drops the patch's meshes nobody waits for (its water or its roads changed, so most hold a
+    /// depth or cover that is gone). A mesh asked for and not yet handed back stays, in flight or
+    /// ready: the renderer may have asked for the changed patch's new mesh before this call, and it
+    /// never asks twice for what it waits for (`RENDER-153`). An asked mesh of the old state is
+    /// dropped by the patch's next request, or by the renderer's own check. `O(work in flight)`.
+    pub(in crate::nodes::simulation_node) fn forget_unrequested(
+        &mut self,
+        patch_x: usize,
+        patch_z: usize,
+    ) {
+        let Self { requested, in_flight, completed, cache, by_patch, .. } = self;
+        let stays = |key: &WaterPatchMeshCacheKey| {
+            key.patch_x != patch_x || key.patch_z != patch_z || requested.contains(key)
+        };
+        in_flight.retain(stays);
+        completed.retain(|entry| stays(&entry.key));
+        if let Some(keys) = by_patch.get_mut(&(patch_x, patch_z)) {
+            keys.retain(|key| {
+                let stays = requested.contains(key);
+                if !stays {
+                    cache.remove(key);
+                }
+                stays
+            });
+            if keys.is_empty() {
+                by_patch.remove(&(patch_x, patch_z));
+            }
+        }
+    }
+
+    /// Drops everything of a released patch: its cached meshes and its requests.
     pub(in crate::nodes::simulation_node) fn forget_patch(
         &mut self,
         patch_x: usize,
@@ -775,5 +806,46 @@ mod tests {
         poll(&mut jobs);
         assert_eq!(jobs.cache.len(), 1);
         assert!(jobs.in_flight.is_empty());
+    }
+
+    // `RENDER-153`: the renderer asks for a changed patch's new mesh, and the change's late
+    // acknowledgement drops the patch's old meshes only: the asked one is answered.
+    #[test]
+    fn a_late_acknowledgement_keeps_the_mesh_the_renderer_waits_for() {
+        let mesh = |depth_signature: u64| CachedWaterPatchMesh {
+            key: WaterPatchMeshCacheKey {
+                patch_x: 4,
+                patch_z: 3,
+                lod_step: 8,
+                cover_generation: 1,
+                depth_signature,
+            },
+            vertices: Vec::new(),
+            normals: Vec::new(),
+            uvs: Vec::new(),
+            indices: Vec::new(),
+            world_size_x: 512.0,
+            world_size_z: 512.0,
+            stats: Default::default(),
+        };
+        let (old, superseded, new) = (mesh(1).key, mesh(2).key, mesh(3).key);
+        let mut jobs = WaterPatchMeshAsyncState::new();
+        jobs.cache_insert(mesh(1));
+        jobs.in_flight.extend([superseded, new]);
+        jobs.requested.insert(new);
+        jobs.forget_unrequested(4, 3);
+        assert!(!jobs.cache.contains_key(&old), "the old depth's mesh goes");
+        jobs.publish(vec![mesh(2), mesh(3)]);
+        assert_eq!(jobs.completed.iter().map(|entry| entry.key).collect::<Vec<_>>(), vec![new]);
+        // Finished, or cached and ready, it stays too; handed back, it goes with the next change.
+        jobs.forget_unrequested(4, 3);
+        let done = std::mem::take(&mut jobs.completed);
+        assert_eq!(done.len(), 1);
+        done.into_iter().for_each(|entry| jobs.cache_insert(entry));
+        jobs.forget_unrequested(4, 3);
+        assert!(jobs.cache.contains_key(&new) && jobs.requested.contains(&new));
+        jobs.requested.clear();
+        jobs.forget_unrequested(4, 3);
+        assert!(jobs.cache.is_empty() && jobs.by_patch.is_empty());
     }
 }
