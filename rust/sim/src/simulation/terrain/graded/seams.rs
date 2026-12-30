@@ -43,8 +43,10 @@ impl Seam {
     /// that renumbers pieces leaves the keys of unchanged geometry equal. The tile inputs list
     /// the retained road seams' keys apart ([`super::TileInputs::seams`]).
     pub fn key(&self) -> [u64; 6] {
+        // Written out: `map` is a call for each comparison of a sort in the test builds, which
+        // sort seams for a fifth of a town's build (`CODE-45`).
         let ([ax, ay, az], [bx, by, bz]) = (self.a, self.b);
-        [ax, ay, az, bx, by, bz].map(f64::to_bits)
+        [ax.to_bits(), ay.to_bits(), az.to_bits(), bx.to_bits(), by.to_bits(), bz.to_bits()]
     }
 
     /// The window order of road seams: by [`Self::key`], a retained seam after an ordinary one
