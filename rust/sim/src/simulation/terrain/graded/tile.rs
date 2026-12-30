@@ -1099,7 +1099,7 @@ fn bake_tile(
     scratch: &mut BakeScratch,
     out: &mut TilePayload,
 ) -> Result<Bake, BakeError> {
-    let window = gather_window(inputs, tile, level, scratch);
+    let window = gather_window(inputs, tile, level, true, scratch);
     if held.is_some_and(|held| *held == scratch.inputs) {
         return Ok(Bake::Adopted);
     }
@@ -1801,15 +1801,16 @@ pub fn tile_inputs(
         sites,
     };
     with_scratch(|scratch| {
-        gather_window(&inputs, tile, level, scratch);
+        gather_window(&inputs, tile, level, true, scratch);
         out.clone_from(&scratch.inputs);
     });
     Ok(())
 }
 
 /// The points the `GL0` bake of `tile` moves onto its walled pad sides (`TERRAIN-83`), with
-/// their targets and heights, into `out`: its window gathered as [`bake_tiles`] gathers it, for
-/// the queries' near-wall answer, on the calling thread (no pool). `O(the window's gathers +
+/// their targets and heights, into `out`: its window gathered as [`bake_tiles`] gathers it but
+/// for the drawn paving, which moves no height, for the queries' near-wall answer, on the
+/// calling thread (no pool). `O(the window's gathers +
 /// sides meeting the tile x window seams + walled sides x (their crossings x setters + points
 /// near them x covering triangles))`, on pooled bake buffers.
 pub(super) fn gl0_walled_marks(
@@ -1825,7 +1826,7 @@ pub(super) fn gl0_walled_marks(
         sites,
     };
     with_scratch(|scratch| {
-        gather_window(&inputs, tile, Level::Gl0, scratch);
+        gather_window(&inputs, tile, Level::Gl0, false, scratch);
         let BakeScratch {
             window: seams,
             xs,
@@ -1873,7 +1874,7 @@ pub(crate) fn pad_wall_true_top(
         sites,
     };
     with_scratch(|scratch| {
-        gather_window(&inputs, tile, level, scratch);
+        gather_window(&inputs, tile, level, true, scratch);
         let BakeScratch {
             window: seams,
             xs,
@@ -1913,11 +1914,12 @@ pub fn bake_window(terrain: &TerrainSystem, tile: TileKey, level: Level) -> [f64
 
 // A bake's set-up up to its inputs: the lattice, the window's road and wall seams, its sites,
 // the covering top triangles, the portal rows and the inputs they make, into `scratch`.
-// Returns the window.
+// Returns the window. The sites carry their drawn paving and its edges where `drawn`.
 fn gather_window(
     inputs: &Inputs<'_, impl SiteSource + ?Sized>,
     tile: TileKey,
     level: Level,
+    drawn: bool,
     scratch: &mut BakeScratch,
 ) -> [f64; 4] {
     let (terrain, roadbed) = (inputs.terrain, inputs.roadbed);
@@ -1949,7 +1951,11 @@ fn gather_window(
         seam_scratch,
         (wall_seams, wall_bottoms),
     );
-    sites.gather(inputs.sites, window);
+    if drawn {
+        sites.gather(inputs.sites, window);
+    } else {
+        sites.gather_ordered(inputs.sites, window);
+    }
     covering_triangles(
         roadbed,
         xs,
