@@ -114,6 +114,17 @@ they step with the agents by the simulation's time, read nothing of what is draw
   vehicle as it stops a car, 1.5 m short of the line. A vehicle whose front is past the line when it
   comes drives on (`cars_ahead`, `TRAFFIC-59`): the one that joins waits until it is out of the place.
   O(1) more a gap query.
+- **On a junction (`TRAFFIC-59`).** A service vehicle has its turn from the moment its front is over the
+  line until its middle is on the next lane, where its rear is in the way as a body (`hold_turns`,
+  `take_turn`). Meanwhile no car sets out over a turn that crosses it, and no other service vehicle over
+  any turn of that junction: two trucks of 10.5 m also touch on turns that cars take side by side. The
+  turn is taken in the step the front passes the line, so of two that arrive together the first in the
+  fleet's order goes. One that may not enter stays before the line, at any step length. Who comes in from
+  beyond a border (`arrival_clear`) waits while one turns into the lane they enter, and a vehicle turns
+  back at a road's end only when nobody stands in the first metres of the lane back, over which its body
+  swings. The order between cars is as it was. O(crossing turns + service vehicles on turns) a vehicle at
+  a line, O(crossing turns * log such vehicles) a car there, O(service vehicles + log cars) at a road's
+  end; nothing allocated, nothing saved: the turns follow from where the vehicles are.
 - **Garbage.** The traffic leaves 2.5 m more behind a truck in a lane, where the helper tips the
   bins. A truck stops with its rear beside bins on its right that have been full for 8 hours
   (`LEFT_FULL_MIN`), so the player finds full ones too, and empties them after 9 s a trip.

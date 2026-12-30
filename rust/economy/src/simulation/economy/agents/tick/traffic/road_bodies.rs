@@ -135,6 +135,8 @@ pub(crate) struct RoadBodies {
     guards: Vec<(usize, f32, f32)>,
     // Stretches of lanes that vehicles outside the agent tick pass others in.
     held: Vec<(usize, f32, f32)>,
+    // The turns that service vehicles are on (`hold_turns`), sorted.
+    turns: Vec<usize>,
     dirty: bool,
     sirens: siren::Sirens,
 }
@@ -247,6 +249,21 @@ impl AgentSystem {
         self.road_bodies.held.extend(held);
     }
 
+    /// The turns that service vehicles are on, each from the moment the vehicle's front is over the
+    /// line: nobody else sets out over a turn that crosses one (`TRAFFIC-59`). O(such vehicles).
+    pub fn hold_turns(&mut self, turns: impl Iterator<Item = usize>) {
+        self.road_bodies.turns.clear();
+        self.road_bodies.turns.extend(turns);
+        self.road_bodies.turns.sort_unstable();
+    }
+
+    /// Adds `turn` to [`Self::hold_turns`] as a vehicle's front passes the line, for those that move
+    /// after it in the same step.
+    pub fn take_turn(&mut self, turn: usize) {
+        let turns = &mut self.road_bodies.turns;
+        turns.insert(turns.partition_point(|&t| t < turn), turn);
+    }
+
     /// The player's vehicle, driven or left standing.
     pub fn player_body(&self) -> Option<&RoadBody> {
         self.road_bodies.sources[BodySource::Player as usize].iter().find(|b| b.id == u32::MAX)
@@ -327,6 +344,13 @@ impl RoadBodies {
         self.on(id).iter().any(|s| s.d >= 0. && s.blocks(0.))
     }
 
+    /// Whether a service vehicle is on a turn into road lane `lane`. O(vehicles on turns).
+    pub(crate) fn turns_into(&self, lane: usize, ls: &LaneSystem) -> bool {
+        self.turns.iter().any(|&turn| ls.lanes.get(turn).is_some_and(|t| t.next_lanes.first() == Some(&lane)))
+    }
+
+    /// Whether a road body is on turn `id` or on its way over one that crosses it.
+    /// O(crossing turns * log turns held + bodies there).
     pub(crate) fn holds_turn(&self, id: usize, ls: &LaneSystem) -> bool {
         if self.spans.is_empty() && !self.dirty {
             return false;
@@ -335,6 +359,11 @@ impl RoadBodies {
             return true;
         }
         let Some(turn) = ls.movement(id) else { return false };
+        if !self.turns.is_empty()
+            && turn.conflicts.iter().any(|z| self.turns.binary_search(&z.other).is_ok())
+        {
+            return true;
+        }
         let speed = connector_turn_speed(&ls.lanes[id], ls);
         turn.conflicts.iter().any(|z| {
             let approach = ls.movement(z.other).unwrap().from;
@@ -360,7 +389,8 @@ impl RoadBodies {
 
 impl AgentSystem {
     /// Tests a service vehicle's entry against the current snapshot. This
-    /// read-only query cannot reserve the turn on the caller's behalf.
+    /// read-only query cannot reserve the turn on the caller's behalf ([`Self::take_turn`]).
+    /// O(crossing turns + service vehicles on turns).
     pub fn connector_may_enter(
         &self, connector: usize, half: f32, network: &TransitNetwork, graph: &RegionGraph,
     ) -> bool {
@@ -375,6 +405,9 @@ impl AgentSystem {
                 || !ring_entry_clear(connector, body, ls, buckets)))
             || occupied(connector, half, ls, buckets).is_some()
             || self.road_bodies.holds_turn(connector, ls)
+            // One service vehicle at a time on a junction: long as they are, two are in each other's
+            // way on turns that do not cross, too.
+            || self.road_bodies.turns.iter().any(|&t| ls.lanes.get(t).is_some_and(|t| t.node_id == lane.node_id))
         {
             return false;
         }

@@ -289,6 +289,33 @@ fn junction_body_blocks_agent_and_service() {
     assert_eq!(hub.cars.current_edge[car], 2);
 }
 
+// `TRAFFIC-59`: a service vehicle has its turn from the moment its front is over the line, standing
+// too: a car whose turn crosses it waits, and so does another service vehicle.
+#[test]
+fn a_turn_that_a_service_vehicle_is_on_is_its_own() {
+    let mut hub = Hub::new(4, false);
+    let car = hub.add(0, 2, 8.);
+    let ls = &hub.network.lane_system;
+    let turn = hub.cars.planned_connector(car, &hub.network, &hub.graph).unwrap();
+    let other = ls.movement(turn).unwrap().conflicts[0].other;
+    let from = ls.movement(other).unwrap().from;
+    let body = RoadBody { half_length: 4., ..hub.body(from, ls.lanes[from].length - 2., 0.) };
+    hub.cars.set_road_bodies(BodySource::Service, &[body]);
+    assert!(hub.cars.connector_may_enter(turn, 4., &hub.network, &hub.graph));
+    hub.cars.take_turn(other);
+    assert!(!hub.cars.connector_may_enter(turn, 4., &hub.network, &hub.graph));
+    for _ in 0..50 {
+        hub.step();
+        assert_eq!(hub.cars.current_edge[car], 0);
+    }
+    hub.cars.set_road_bodies(BodySource::Service, &[]);
+    hub.cars.hold_turns([].into_iter());
+    for _ in 0..60 {
+        hub.step();
+    }
+    assert_eq!(hub.cars.current_edge[car], 2);
+}
+
 #[test]
 fn traffic_body_pass_waits_for_opposing_corridor() {
     let mut hub = Hub::new(4, false);

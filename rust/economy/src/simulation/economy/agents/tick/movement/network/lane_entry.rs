@@ -169,9 +169,10 @@ pub(super) unsafe fn prepare_lane_entry(
                 && detach_origin == *s_plan_detach_n.get(i)
             {
                 if *s_tmode.get(i) != MODE_WALK
-                    && (!lane_claims.entry_clear(
+                    && (!lane_claims.arrival_clear(
                         planned_detach_lane_id,
                         lane_body(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
+                        &transit_network.lane_system,
                         lane_buckets,
                     ) || !claim_lane_entry(i, planned_detach_lane_id, lane_claims))
                 {
@@ -407,12 +408,13 @@ pub(super) unsafe fn prepare_lane_entry(
                                         })
                                         .find(|&lane| {
                                             *s_tmode.get(i) == MODE_WALK
-                                                || (lane_claims.entry_clear(
+                                                || (lane_claims.arrival_clear(
                                                     lane,
                                                     lane_body(
                                                         *slices.tmode.get(i),
                                                         *slices.vehicle_type.get(i),
                                                     ),
+                                                    &transit_network.lane_system,
                                                     lane_buckets,
                                                 ) && claim_lane_entry(i, lane, lane_claims))
                                         })
