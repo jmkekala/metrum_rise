@@ -77,12 +77,7 @@ impl SiteDoors {
         {
             return kept.door.clone();
         }
-        let door = allocator
-            .demand_site_entrance(parcel, asset, parcels, graph, &network.lane_system)
-            .map(|entrance| {
-                let access = FreightEntranceAccess::new(&entrance, network, graph);
-                (entrance, access)
-            });
+        let door = derive_door(parcel, asset, allocator, parcels, network, graph);
         if free {
             self.free_land.entry(parcel).or_default().push(KeptDoor {
                 asset: asset.to_owned(),
@@ -90,6 +85,56 @@ impl SiteDoors {
             });
         }
         door
+    }
+}
+
+// The door of `asset` on `parcel` and its freight access, derived and projected now.
+fn derive_door(
+    parcel: LandId,
+    asset: &str,
+    allocator: &BuildingAllocator,
+    parcels: Option<&ParcelBook>,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+) -> Option<(BuildingEntrance, FreightEntranceAccess)> {
+    allocator
+        .demand_site_entrance(parcel, asset, parcels, graph, &network.lane_system)
+        .map(|entrance| {
+            let access = FreightEntranceAccess::new(&entrance, network, graph);
+            (entrance, access)
+        })
+}
+
+/// Test builds: the doors one planning pass derived itself, which every probe of the pass compares
+/// its kept door with. It lives and dies with the pass's [`SiteSupply`](super::SiteSupply), which
+/// borrows every input of a door for as long, so a second derivation in one pass could only repeat
+/// the first.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Default)]
+pub(super) struct FreshDoors(HashMap<LandId, Vec<KeptDoor>>);
+
+#[cfg(any(test, feature = "test-support"))]
+impl FreshDoors {
+    /// The door of `asset` on `parcel`, derived without reading a kept one. O(assets asked on the
+    /// parcel) once the pass has it.
+    pub(super) fn door(
+        &mut self,
+        parcel: LandId,
+        asset: &str,
+        allocator: &BuildingAllocator,
+        parcels: Option<&ParcelBook>,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) -> Option<&(BuildingEntrance, FreightEntranceAccess)> {
+        let doors = self.0.entry(parcel).or_default();
+        let at = doors.iter().position(|door| door.asset == asset).unwrap_or_else(|| {
+            doors.push(KeptDoor {
+                asset: asset.to_owned(),
+                door: derive_door(parcel, asset, allocator, parcels, network, graph),
+            });
+            doors.len() - 1
+        });
+        doors[at].door.as_ref()
     }
 }
 
