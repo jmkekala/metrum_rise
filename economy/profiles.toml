@@ -1770,11 +1770,10 @@ seeks_work_cost = 6
 # A family with a home leaves the city under this score, by the credit and the daily limit of all
 # departures (demand tuning).
 leaves_under = 20
-# One household an hour is let in for this many open jobs: while the city's mean happiness is
-# under the first mean, up to the second, and from it on. A city of fewer households than
-# `newcomers_judge_from` always takes the middle one.
+# While the city's mean happiness is under the first mean, a third fewer newcomers come; from the
+# second on, a third more. A city of fewer households than `newcomers_judge_from` always takes the
+# usual pace.
 newcomer_means = [40, 65]
-newcomer_jobs = [36, 24, 18]
 newcomers_judge_from = 50
 
 [runtime_tuning.viability]

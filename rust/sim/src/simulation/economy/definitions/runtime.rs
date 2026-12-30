@@ -307,9 +307,6 @@ pub struct HappinessRuntimeTuning {
     pub leaves_under: u8,
     /// The city's mean score under which fewer newcomers come, and from which more do.
     pub newcomer_means: [u8; 2],
-    /// Open jobs one household is let in for in an hour: under the first mean, between, and from
-    /// the second on.
-    pub newcomer_jobs: [u32; 3],
     /// Households from which the mean changes the newcomers' pace.
     pub newcomers_judge_from: u32,
 }

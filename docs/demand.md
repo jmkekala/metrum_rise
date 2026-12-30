@@ -294,8 +294,8 @@ move_in_jobs = funded jobs not yet filled − workers held over funding elsewher
                − existing unemployed adults (including pending arrivals)
 ```
 
-The 24 is 18 in a city whose mean happiness is 65 or more and 36 under 40
-([happiness](happiness.md#what-unhappy-families-do), `CIV-03`).
+In every third hour of the day the second term is 0 in a city whose mean happiness is under 40 and
+doubled at 65 or more ([happiness](happiness.md#what-unhappy-families-do), `CIV-03`).
 
 Both subtractions go by [job level](economy.md#job-levels-econ-35) (`ECON-35`): an adult takes the
 highest open job its schooling allows, a worker held over funding one up to the level of the job

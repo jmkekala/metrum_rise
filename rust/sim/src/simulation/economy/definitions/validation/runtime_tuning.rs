@@ -36,11 +36,8 @@ fn validate_happiness(happiness: &HappinessRuntimeTuning) -> Result<(), String> 
                 .to_owned(),
         );
     }
-    if h.newcomer_jobs.contains(&0) || !h.newcomer_means.is_sorted() {
-        return Err(
-            "runtime_tuning.happiness: newcomer_jobs must be above 0 and newcomer_means rise"
-                .to_owned(),
-        );
+    if !h.newcomer_means.is_sorted() {
+        return Err("runtime_tuning.happiness: newcomer_means must rise".to_owned());
     }
     if !limits.iter().all(|&limit| limit.is_finite() && limit > 0.0)
         || !(h.store_near_m <= h.store_far_m && h.store_far_m.is_finite())

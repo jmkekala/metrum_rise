@@ -238,6 +238,9 @@ pub fn step(score: u8, target: u8, tuning: &HappinessRuntimeTuning) -> u8 {
     target.clamp(score.saturating_sub(most), score.saturating_add(most))
 }
 
+/// Open jobs one household is let in for in an hour (`docs/demand.md`, Household admission).
+const JOBS_PER_NEWCOMER: u32 = 24;
+
 /// How happy the city's households are together, and how fast newcomers come by it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CityHappiness {
@@ -263,21 +266,28 @@ impl CityHappiness {
         (self.counted() > 0).then(|| (f64::from(self.scores) / self.counted() as f64) as f32)
     }
 
-    /// Open jobs that let one household in an hour (`docs/demand.md`, Household admission). O(1),
-    /// in whole numbers.
-    pub fn jobs_per_newcomer(&self, tuning: &HappinessRuntimeTuning) -> u32 {
-        let [slow, usual, fast] = tuning.newcomer_jobs;
+    /// The newcomers' pace in thirds of the usual one: 2 in an unhappy city, 3, or 4 in a happy
+    /// one. O(1), in whole numbers.
+    pub fn newcomer_thirds(&self, tuning: &HappinessRuntimeTuning) -> u32 {
         let [low, high] = tuning.newcomer_means;
         let reaches = |mean: u8| u64::from(self.scores) >= u64::from(mean) * self.counted();
         if self.households < tuning.newcomers_judge_from {
-            usual
+            3
         } else if !reaches(low) {
-            slow
+            2
         } else if reaches(high) {
-            fast
+            4
         } else {
-            usual
+            3
         }
+    }
+
+    /// Households `open_jobs` let in during `hour` of the day, before the free homes limit them.
+    /// Every third hour an unhappy city lets nobody in and a happy one twice as many, so the pace
+    /// holds in a town whose open jobs let in one household an hour. O(1).
+    pub fn newcomers(&self, open_jobs: u32, hour: u16, tuning: &HappinessRuntimeTuning) -> u32 {
+        let usual = open_jobs.div_ceil(JOBS_PER_NEWCOMER).max(1);
+        if hour % 3 == 2 { usual * (self.newcomer_thirds(tuning) - 2) } else { usual }
     }
 }
 

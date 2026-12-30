@@ -495,10 +495,11 @@ impl DemandSystem {
             self.households_to_admit_today = if snapshot.connected_border_count == 0 {
                 0
             } else {
-                let jobs = snapshot.happiness.jobs_per_newcomer(&economy_tuning.happiness);
-                snapshot
-                    .arrival_household_slots()
-                    .min(snapshot.move_in_job_slots.div_ceil(jobs).max(1))
+                snapshot.arrival_household_slots().min(snapshot.happiness.newcomers(
+                    snapshot.move_in_job_slots,
+                    minute_of_day / 60,
+                    &economy_tuning.happiness,
+                ))
             };
             let mut admission_diagnostics = HouseholdAdmissionDiagnostics::from_snapshot(&snapshot);
             admission_diagnostics.planned_households = self.households_to_admit_today;

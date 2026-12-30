@@ -8,7 +8,7 @@
 //! over `C`; the game's when left out), as if garbage were collected, and as if nobody lacked a
 //! school place or a grave and there was no smoke. A row a day; the summary has the causes over
 //! all days and on the last, and a day's dead, leavers, the housing reviews of unhappy families, how
-//! happy the city was and how many of its hours let a newcomer in for how many open jobs. The run only watches
+//! happy the city was and how many of its hours had which pace of newcomers. The run only watches
 //! ([`EconomyObserver`]), so the city goes as it goes without the question.
 
 use super::super::Outcome;
@@ -131,7 +131,7 @@ struct Watch {
     seen: Vec<Seen>,
     // One of each `SCORES` for each of `sets` a sample of `seen`.
     scores: Vec<u8>,
-    // Hours of the running day by the open jobs that let one household in.
+    // Hours of the running day by the newcomers' pace, in thirds of the usual one.
     newcomer_hours: BTreeMap<u32, u32>,
     days: Vec<Value>,
 }
@@ -320,7 +320,7 @@ impl EconomyObserver for Watch {
 
     fn hourly_economy(&mut self, core: &SimCore) {
         let city = core.demand.city_happiness(&core.households);
-        *self.newcomer_hours.entry(city.jobs_per_newcomer(&self.tuning.happiness)).or_default() += 1;
+        *self.newcomer_hours.entry(city.newcomer_thirds(&self.tuning.happiness)).or_default() += 1;
     }
 
     fn day_closed(&mut self, core: &SimCore) {
@@ -335,7 +335,7 @@ impl EconomyObserver for Watch {
                 "unhappy": city.unhappy, "left_in_10_days": city.left},
             "left_unhappy_or_homeless": core.households.left_by_day[1],
             "searches": of_reviews(reviews.searches), "moved": of_reviews(reviews.moved),
-            "hours_by_jobs_per_newcomer": std::mem::take(&mut self.newcomer_hours),
+            "hours_by_newcomer_thirds": std::mem::take(&mut self.newcomer_hours),
             "died": totals.died, "born": totals.born,
             "arrived": totals.arrived, "departed": totals.departed,
             "buried": graveyards.buried_yesterday(day), "outside_full": graveyards.outside_full[1],

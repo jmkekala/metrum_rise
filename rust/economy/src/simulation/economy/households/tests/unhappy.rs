@@ -151,15 +151,27 @@ fn very_unhappy_families_leave_and_are_remembered_for_ten_days() {
 #[test]
 fn the_citys_mean_paces_its_newcomers() {
     let tuning = load_runtime_economy_tuning().unwrap().happiness.clone();
-    let jobs = |households: u32, scores: u32, left: u32| {
-        CityHappiness { households, scores, unhappy: 0, left }.jobs_per_newcomer(&tuning)
+    let city = |households: u32, scores: u32, left: u32| {
+        CityHappiness { households, scores, unhappy: 0, left }
     };
-    assert_eq!(jobs(100, 3_999, 0), 36);
-    assert_eq!(jobs(100, 4_000, 0), 24);
-    assert_eq!(jobs(100, 6_499, 0), 24);
-    assert_eq!(jobs(100, 6_500, 0), 18);
-    assert_eq!([jobs(49, 0, 0), jobs(49, 4_900, 0), jobs(0, 0, 9)], [24; 3]);
-    assert_eq!([jobs(100, 5_000, 25), jobs(100, 5_000, 26)], [24, 36]);
+    let thirds = |households, scores, left| city(households, scores, left).newcomer_thirds(&tuning);
+    assert_eq!(thirds(100, 3_999, 0), 2);
+    assert_eq!(thirds(100, 4_000, 0), 3);
+    assert_eq!(thirds(100, 6_499, 0), 3);
+    assert_eq!(thirds(100, 6_500, 0), 4);
+    assert_eq!([thirds(49, 0, 0), thirds(49, 4_900, 0), thirds(0, 0, 9)], [3; 3]);
+    assert_eq!([thirds(100, 5_000, 25), thirds(100, 5_000, 26)], [3, 2]);
+    // A day's newcomers of an unhappy, a usual and a happy city: exactly two, three and four
+    // thirds, with no open job, with a few and with many.
+    for (open_jobs, an_hour) in [(0, 1), (24, 1), (25, 2), (240, 10), (2_390, 100)] {
+        let day = [3_000, 5_000, 7_000].map(|scores| {
+            let let_in = |hour| city(100, scores, 0).newcomers(open_jobs, hour, &tuning);
+            (0..24).map(let_in).sum::<u32>()
+        });
+        assert_eq!(day, [16, 24, 32].map(|hours| hours * an_hour), "{open_jobs} open jobs");
+    }
+    // The usual pace is the same in every hour.
+    assert!((0..24).all(|hour| city(100, 5_000, 0).newcomers(25, hour, &tuning) == 2));
     let city = CityHappiness { households: 100, scores: 5_000, unhappy: 0, left: 0 };
     assert_eq!(city.mean(), Some(50.0));
     // Ten with a score of 5 leave.
