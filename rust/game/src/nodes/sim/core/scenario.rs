@@ -18,8 +18,6 @@ use std::time::Instant;
 #[cfg(test)]
 mod aging_fixtures;
 #[cfg(test)]
-mod aging_cases;
-#[cfg(test)]
 mod balance_fixtures;
 #[cfg(test)]
 mod balance_cases;
@@ -50,11 +48,11 @@ mod food_aid_cases;
 #[cfg(test)]
 mod happiness_cases;
 #[cfg(test)]
+mod hundred_days_cases;
+#[cfg(test)]
 mod forestry_cases;
 #[cfg(test)]
 mod freight_yard_cases;
-#[cfg(test)]
-mod job_level_cases;
 #[cfg(test)]
 mod garden_fixtures;
 #[cfg(test)]
