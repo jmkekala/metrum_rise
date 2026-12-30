@@ -7,6 +7,7 @@ use super::support::*;
 use super::*;
 use crate::simulation::economy::demand::DemandSystem;
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
+use crate::simulation::economy::households::happiness_fixtures::Air;
 use crate::simulation::economy::households::home_level::{HomeLevelTerms, income_allows_level};
 
 fn exit_policy() -> super::super::HouseholdExitPolicy {
@@ -1179,8 +1180,9 @@ fn housing_requests_leave_oldest_first_across_rehousings_and_reviews() {
     households.housing_reviews.push(8, first);
     let tuning = load_runtime_economy_tuning().unwrap();
     let fiscal = CityFiscalPolicy::from_runtime_tuning(&tuning);
+    let air = Air::clear();
     assert_eq!(
-        households.serve_housing_requests(1, &mut agents, &mut allocator, &fiscal),
+        households.serve_housing_requests(1, &mut agents, &mut allocator, &fiscal, air.view()),
         1
     );
     assert!(
@@ -1189,7 +1191,7 @@ fn housing_requests_leave_oldest_first_across_rehousings_and_reviews() {
     );
     assert_eq!(households.rehousing.len(), 1);
     households.housing_reviews.push(9, second);
-    households.serve_housing_requests(1, &mut agents, &mut allocator, &fiscal);
+    households.serve_housing_requests(1, &mut agents, &mut allocator, &fiscal, air.view());
     assert!(
         households.rehousing.is_empty() && households.housing_reviews.len() == 1,
         "a household's rehousing goes before its review of the same slot"

@@ -1173,12 +1173,13 @@ fn a_moving_in_walker_whose_home_a_road_takes_becomes_an_unhoused_household_and_
     households.queue_every_household_for_test(0, &mut agents, &block.allocator);
     let tuning = load_runtime_economy_tuning().unwrap();
     let fiscal = CityFiscalPolicy::from_runtime_tuning(&tuning);
-    households.serve_housing_requests(8, &mut agents, &mut block.allocator, &fiscal);
+    let air = crate::simulation::economy::households::happiness_fixtures::Air::clear();
+    households.serve_housing_requests(8, &mut agents, &mut block.allocator, &fiscal, air.view());
     assert_eq!(households.households[0].home_building_id, usize::MAX);
     households.households[0].budget = 1_000.0;
     households.queue_every_household_for_test(0, &mut agents, &block.allocator);
     assert_eq!(
-        households.serve_housing_requests(8, &mut agents, &mut block.allocator, &fiscal),
+        households.serve_housing_requests(8, &mut agents, &mut block.allocator, &fiscal, air.view()),
         1
     );
     assert_eq!(households.households[0].home_building_id, 0, "rehoused");

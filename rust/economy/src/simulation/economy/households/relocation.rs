@@ -6,8 +6,10 @@
 //! phase queues its rehousing while it has no usable home, and its daily phase queues its
 //! housing review. Both read the allocator's live vacancy lists, rehousing by level and lowest
 //! building ID, reviews by level and nearest home, so each request costs a bounded search
-//! instead of a planner built over every vacancy.
+//! instead of a planner built over every vacancy. The review of an unhappy household also looks for
+//! a home away from smoke and noise or nearer its work (`CIV-03`, `docs/happiness.md`).
 
+use super::happiness::{CityAir, longest_trip, smoke_and_noise_cost, trip_of};
 use super::home_level::HomeLevelTerms;
 use super::metrics::{
     household_has_independent_member, household_is_housed, household_reserve_days,
@@ -26,6 +28,19 @@ use crate::simulation::economy::definitions::{
     load_runtime_economy_tuning,
 };
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
+
+// An unhappy household looks for a home this many 512 m chunk rings around, 2 km and more.
+const UNHAPPY_SEARCH_RINGS: i32 = 4;
+
+/// Housing reviews of unhappy households in one calendar day (`CIV-03`) and what came of them. A
+/// log's figures only: not saved, a loaded city counts from zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UnhappyReviews {
+    /// Searches for a home with less smoke and noise, and for one nearer to work.
+    pub searches: [u32; 2],
+    /// Families each kind of search moved.
+    pub moved: [u32; 2],
+}
 
 /// Outcomes of housing requests, counted over one hour of the queue or one whole pass.
 #[derive(Clone, Copy, Debug, Default)]
@@ -108,18 +123,21 @@ fn home_is_available(
 }
 
 // The available listed home of `level` nearest `(origin_x, origin_y)`, ties to the lower
-// building ID. Scans 512 m chunk rings outward and stops once no unscanned ring can hold a
-// closer home. O(scanned chunks + their homes).
+// building ID, of those `accepts` takes with their squared distance; it is asked only for a home
+// nearer than the best so far. Scans at most `rings` 512 m chunk rings outward and stops once no
+// unscanned ring can hold a closer home. O(scanned chunks + their homes).
 fn nearest_home_in_level(
     allocator: &BuildingAllocator,
     level: u8,
     origin_x: f32,
     origin_y: f32,
     current_home: Option<usize>,
+    rings: i32,
+    accepts: impl Fn(&Building, f32) -> bool,
 ) -> Option<usize> {
     let (by_chunk, bounds) = allocator.rehousing_homes_by_chunk(level)?;
     let origin_chunk = chunk_for_point(origin_x, origin_y);
-    let max_ring = max_chunk_ring(bounds, origin_chunk);
+    let max_ring = max_chunk_ring(bounds, origin_chunk).min(rings);
     let mut best: Option<(f32, usize)> = None;
     for ring in 0..=max_ring {
         scan_ring_chunks(origin_chunk, ring, |chunk| {
@@ -130,17 +148,15 @@ fn nearest_home_in_level(
                 if !home_is_available(allocator, building_idx, current_home) {
                     continue;
                 }
-                let distance = squared_distance_to_building(
-                    origin_x,
-                    origin_y,
-                    &allocator.buildings[building_idx],
-                );
+                let home = &allocator.buildings[building_idx];
+                let distance = squared_distance_to_building(origin_x, origin_y, home);
                 if best.is_none_or(|(best_distance, best_building)| {
                     distance
                         .total_cmp(&best_distance)
                         .then(building_idx.cmp(&best_building))
                         .is_lt()
-                }) {
+                }) && accepts(home, distance)
+                {
                     best = Some((distance, building_idx));
                 }
             }
@@ -181,7 +197,15 @@ fn affordable_home(
         }
         let home = match current_center {
             Some((origin_x, origin_y)) => {
-                nearest_home_in_level(allocator, level, origin_x, origin_y, current_home)
+                nearest_home_in_level(
+                    allocator,
+                    level,
+                    origin_x,
+                    origin_y,
+                    current_home,
+                    i32::MAX,
+                    |_, _| true,
+                )
             }
             None => allocator
                 .rehousing_homes(level)
@@ -200,13 +224,15 @@ impl HouseholdSystem {
     /// request whose household left is dropped. Returns the requests taken. O(1) with nothing queued; each
     /// request costs a vacancy search, O(levels × (scanned chunks + their homes)), and moves its
     /// members, after a stale vacancy index's rebuild. `fiscal` prices the income test of a
-    /// home level (`ECON-40`), its essentials once per call.
+    /// home level (`ECON-40`), its essentials once per call; `air` is what an unhappy household
+    /// moves away from (`CIV-03`).
     pub fn serve_housing_requests(
         &mut self,
         quota: usize,
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
         fiscal: &CityFiscalPolicy,
+        air: CityAir<'_>,
     ) -> usize {
         if self.rehousing.is_empty() && self.housing_reviews.is_empty() {
             return 0;
@@ -251,6 +277,7 @@ impl HouseholdSystem {
                         &catalog,
                         &tuning,
                         &terms,
+                        air,
                         agents,
                         allocator,
                         &mut diagnostics,
@@ -331,11 +358,23 @@ impl HouseholdSystem {
         }
     }
 
-    /// Housing affordability, relocation and eviction of every household at once, as their
-    /// daily phases would queue them.
+    /// [`Self::resolve_household_housing_in`] in a city without smoke or noise.
     #[cfg(test)]
     pub(super) fn resolve_household_housing(
         &mut self,
+        agents: &mut AgentSystem,
+        allocator: &mut BuildingAllocator,
+    ) {
+        let air = super::happiness_fixtures::Air::clear();
+        self.resolve_household_housing_in(air.view(), agents, allocator);
+    }
+
+    /// Housing affordability, relocation and eviction of every household at once, as their
+    /// daily phases would queue them.
+    #[cfg(test)]
+    pub(super) fn resolve_household_housing_in(
+        &mut self,
+        air: CityAir<'_>,
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
     ) {
@@ -355,6 +394,7 @@ impl HouseholdSystem {
                 &catalog,
                 &config,
                 &terms,
+                air,
                 agents,
                 allocator,
                 &mut diagnostics,
@@ -364,8 +404,9 @@ impl HouseholdSystem {
     }
 
     // Household `household_id`'s housing review: an unhoused household takes the best home it
-    // can afford; a housed one stays, upgrades to a higher level nearby, or after failing its
-    // stay reserve long enough relocates nearby or is evicted. The vacancy index is current.
+    // can afford; a housed one stays, moves to a happier home, upgrades to a higher level nearby,
+    // or after failing its stay reserve long enough relocates nearby or is evicted. The vacancy
+    // index is current.
     #[allow(clippy::too_many_arguments)]
     fn review_household_housing(
         &mut self,
@@ -373,6 +414,7 @@ impl HouseholdSystem {
         catalog: &RuntimeEconomyCatalog,
         config: &RuntimeEconomyTuning,
         terms: &HomeLevelTerms<'_>,
+        air: CityAir<'_>,
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
         diagnostics: &mut HousingResolutionDiagnostics,
@@ -436,6 +478,12 @@ impl HouseholdSystem {
         if reserve_days >= stay_threshold {
             diagnostics.stay_passed = diagnostics.stay_passed.saturating_add(1);
             self.households[household_id].stay_failure_days = 0;
+            if let Some(happier_home) =
+                self.happier_home(household_id, reserve_days, config, terms, air, agents, allocator)
+            {
+                self.relocate_household(household_id, current_home, happier_home, agents, allocator);
+                return;
+            }
             // The family of a one-home building stays: its home rises in place (`ECON-52`).
             if allocator.families_move_up_from(current_home)
                 && let Some(target_home) = affordable_home(
@@ -478,6 +526,63 @@ impl HouseholdSystem {
             self.evict_household(household_id, current_home, agents, allocator);
             diagnostics.evicted = diagnostics.evicted.saturating_add(1);
         }
+    }
+
+    // The home household `household_id`, housed and with `reserve_days` of reserves, leaves its
+    // own for because it is unhappy (`CIV-03`, `docs/happiness.md`). When the smoke and noise at
+    // its home cost it enough, the nearest one with so much less of them; else, when its trip to
+    // work does, one less than half as far from that workplace and with no more of them. As in
+    // `affordable_home`, the highest level it qualifies for with such a home comes first. O(1) for
+    // a household that is not unhappy, else O(members + the homes of 81 chunks), two grid reads a
+    // home, no allocation.
+    #[allow(clippy::too_many_arguments)]
+    fn happier_home(
+        &mut self,
+        household_id: usize,
+        reserve_days: f32,
+        config: &RuntimeEconomyTuning,
+        terms: &HomeLevelTerms<'_>,
+        air: CityAir<'_>,
+        agents: &AgentSystem,
+        allocator: &BuildingAllocator,
+    ) -> Option<usize> {
+        let tuning = &config.happiness;
+        let household = &self.households[household_id];
+        if household.happiness.score >= tuning.seeks_home_under {
+            return None;
+        }
+        let current_home = household.home_building_id;
+        let home = &allocator.buildings[current_home];
+        let cost = |building: &Building| smoke_and_noise_cost(air.at(building), tuning);
+        let own_cost = cost(home);
+        let for_work = own_cost < tuning.seeks_home_gain;
+        let (from, most_cost, within_sq) = if for_work {
+            let (minutes, work) = longest_trip(household_id, agents)?;
+            if -i32::from(trip_of(Some(minutes), tuning).points) < tuning.seeks_work_cost {
+                return None;
+            }
+            let work = allocator.buildings.get(work)?;
+            let distance = squared_distance_to_building(work.center_x, work.center_y, home);
+            (work, own_cost, distance / 4.0)
+        } else {
+            (home, own_cost - tuning.seeks_home_gain, f32::INFINITY)
+        };
+        let found = (allocator.rehousing_levels_desc())
+            .filter(|&level| terms.qualifies(household, reserve_days, level))
+            .find_map(|level| {
+                nearest_home_in_level(
+                    allocator,
+                    level,
+                    from.center_x,
+                    from.center_y,
+                    Some(current_home),
+                    UNHAPPY_SEARCH_RINGS,
+                    |other, distance| distance < within_sq && cost(other) <= most_cost,
+                )
+            });
+        self.unhappy_reviews_day.searches[usize::from(for_work)] += 1;
+        self.unhappy_reviews_day.moved[usize::from(for_work)] += u32::from(found.is_some());
+        found
     }
 
     fn relocate_household(

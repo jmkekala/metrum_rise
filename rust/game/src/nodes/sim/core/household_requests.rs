@@ -20,6 +20,7 @@ use super::trips::TripEvent;
 use crate::simulation::core::scheduler::spread_slot;
 use crate::simulation::economy::households::TARGET_SEARCHES_PER_SLOT;
 use crate::simulation::economy::households::food_aid::RestockTerms;
+use crate::simulation::economy::households::happiness::CityAir;
 
 impl SimCore {
     /// One slot of the `housing requests` queue: up to `quota` rehousings and housing reviews,
@@ -32,6 +33,7 @@ impl SimCore {
             &mut self.agents,
             &mut self.allocator,
             &self.fiscal_policy,
+            CityAir { config: &self.config, smoke: &self.pollution, noise: &self.noise },
         );
         let (day, minute) = slot_calendar(slot);
         self.households.serve_move_outs(

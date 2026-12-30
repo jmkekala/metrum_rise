@@ -296,6 +296,13 @@ pub struct HappinessRuntimeTuning {
     pub garbage_left_days: u32,
     /// All of yesterday's dead were buried outside the city, in proportion to their share.
     pub dead_outside: i8,
+    /// The score under which a household looks for a better home.
+    pub seeks_home_under: u8,
+    /// Points of smoke and noise a home must cost less than the household's own to be better, and
+    /// from which its own is left for them.
+    pub seeks_home_gain: i32,
+    /// Points a trip to work costs from which the household looks for a home nearer to it.
+    pub seeks_work_cost: i32,
 }
 
 /// Building-side viability thresholds derived from `economy/profiles.toml`.

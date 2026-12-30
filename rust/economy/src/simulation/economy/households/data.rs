@@ -5,6 +5,7 @@
 use rayon::prelude::*;
 
 use super::metrics::household_supply_resource_runtime_id;
+use super::relocation::UnhappyReviews;
 use super::replenishment::{
     REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE,
     REPLENISHMENT_WAITING_FOR_SHOPPER, clear_replenishment_request, register_replenishment_failure,
@@ -361,6 +362,10 @@ pub struct HouseholdSystem {
     pub move_outs_day: MoveOutTotals,
     /// Requests to move out of the last closed calendar day.
     pub last_move_outs: MoveOutTotals,
+    /// The housing reviews of unhappy households in the running calendar day (`CIV-03`).
+    pub(super) unhappy_reviews_day: UnhappyReviews,
+    /// Those of the last closed calendar day.
+    pub last_unhappy_reviews: UnhappyReviews,
     /// What the player reads about yesterday's schooling (`ECON-78`).
     pub schooling: super::schooling::SchoolingReport,
     /// Fuel stocked at power plants at the latest hourly dispatch, for the budget report.
@@ -506,6 +511,8 @@ impl HouseholdSystem {
             last_births: BirthTotals::default(),
             move_outs_day: MoveOutTotals::default(),
             last_move_outs: MoveOutTotals::default(),
+            unhappy_reviews_day: UnhappyReviews::default(),
+            last_unhappy_reviews: UnhappyReviews::default(),
             schooling: Default::default(),
             coal_inventory_kg: 0.0,
             housing_reviews: RequestQueue::default(),
@@ -705,6 +712,8 @@ impl HouseholdSystem {
         self.last_births = BirthTotals::default();
         self.move_outs_day = MoveOutTotals::default();
         self.last_move_outs = MoveOutTotals::default();
+        self.unhappy_reviews_day = UnhappyReviews::default();
+        self.last_unhappy_reviews = UnhappyReviews::default();
         self.schooling = Default::default();
         self.coal_inventory_kg = 0.0;
         self.housing_reviews.clear();
@@ -1074,6 +1083,12 @@ impl HouseholdSystem {
             crate::debug::Channel::EconomyPhases,
             "move_outs_day {:?}",
             self.last_move_outs
+        );
+        self.last_unhappy_reviews = std::mem::take(&mut self.unhappy_reviews_day);
+        crate::debug_log!(
+            crate::debug::Channel::EconomyPhases,
+            "unhappy_reviews_day {:?}",
+            self.last_unhappy_reviews
         );
     }
 

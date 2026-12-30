@@ -1762,6 +1762,11 @@ garbage_left = -5
 garbage_left_days = 2
 # When all of yesterday's dead were buried outside the city; the city's own share of it else.
 dead_outside = -5
+# A family under this score looks for a better home within 2 km: one with this many points less of
+# smoke and noise, or, when its trip to work costs this much, one less than half as far from it.
+seeks_home_under = 40
+seeks_home_gain = 10
+seeks_work_cost = 6
 
 [runtime_tuning.viability]
 residential_min_occupancy_ratio_for_upgrade = [

@@ -10,7 +10,9 @@ use crate::simulation::economy::definitions::{
     RuntimeEconomyCatalog, RuntimeEconomyTuning, load_runtime_economy_catalog,
     load_runtime_economy_tuning,
 };
-use crate::simulation::economy::households::happiness::{CauseInputs, HomeHappiness, Surroundings};
+use crate::simulation::economy::households::happiness::{
+    CauseInputs, CityAir, HomeHappiness, Surroundings,
+};
 
 impl SimCore {
     /// What the causes of household `household_id`'s happiness read now. O(members + its home's
@@ -41,14 +43,10 @@ impl SimCore {
 
     // Smoke, noise and garbage at building `i`. O(its bins).
     fn surroundings(&self, i: usize, garbage_days: u32) -> Surroundings {
-        let building = &self.allocator.buildings[i];
-        let (x, z) = self.config.world_to_env_grid(building.center_x, building.center_y);
-        // A cast takes what is left of or above the grid to its edge.
-        let (x, z) = (x.round() as usize, z.round() as usize);
+        let air = CityAir { config: &self.config, smoke: &self.pollution, noise: &self.noise };
         Surroundings {
-            smoke: self.pollution.grid.get(x, z).copied().unwrap_or(0.0),
-            noise: self.noise.grid.get(x, z).copied().unwrap_or(0.0),
             garbage_left: self.garbage_is_left(i, garbage_days),
+            ..air.at(&self.allocator.buildings[i])
         }
     }
 

@@ -20,6 +20,8 @@ mod food_aid_card;
 mod food_aid_count;
 pub(crate) mod food_aid_line;
 pub mod happiness;
+#[cfg(test)]
+pub(crate) mod happiness_fixtures;
 mod home_level;
 mod job_board;
 mod job_targets;
@@ -46,6 +48,7 @@ pub use building_economy::{produce_building_hour, refresh_activity_floor};
 pub use closing_cause::{ClosingCause, closing_cause};
 #[cfg(any(test, feature = "test-support"))]
 pub use data::{BirthTotals, CityDayTotals, MoveOutTotals};
+pub use relocation::UnhappyReviews;
 pub use data::HouseholdBuildingUndo;
 pub(crate) use data::{DailyPowerSettlementSummary, PendingHouseholdArrivals};
 pub use data::{Household, HouseholdSystem};

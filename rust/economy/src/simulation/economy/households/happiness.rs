@@ -4,18 +4,20 @@
 //! points a day toward its start plus the points of its causes. Each cause is a pure function in
 //! [`CAUSES`] over [`CauseInputs`], values that exist elsewhere; the points stand in
 //! `runtime_tuning.happiness`. Only the score is saved: the inspector and the `metrum-game` query
-//! run the same table. No rule of the game reads the score.
+//! run the same table. What an unhappy household does is `relocation.rs`'s and `removal.rs`'s.
 
 use super::home_level::home_level_index;
 use super::metrics::{household_is_housed, household_reserve_days, level_tuning_value};
 use super::{Household, HouseholdSystem};
-use crate::simulation::buildings::allocator::BuildingAllocator;
+use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
+use crate::simulation::core::config::WorldConfig;
 use crate::simulation::economy::agents::ages::{ADULT_AGE, SCHOOL_AGE, age_on};
 use crate::simulation::economy::agents::{AGE_CHILD, AgentSystem};
 use crate::simulation::economy::definitions::{
     HappinessRuntimeTuning, RuntimeEconomyCatalog, RuntimeEconomyTuning,
     load_runtime_economy_tuning,
 };
+use crate::simulation::grid::{noise::NoiseSystem, pollution::PollutionSystem};
 
 const HIGHEST: i32 = 100;
 /// The most causes the inspector lists.
@@ -49,6 +51,31 @@ pub struct Surroundings {
     pub noise: f32,
     /// Garbage lies beside a bin that has been full for `garbage_left_days`.
     pub garbage_left: bool,
+}
+
+/// The smoke and noise of the city, for the rules that read them at a building.
+#[derive(Clone, Copy)]
+pub struct CityAir<'a> {
+    /// Maps places to the cells of both grids.
+    pub config: &'a WorldConfig,
+    /// The smoke.
+    pub smoke: &'a PollutionSystem,
+    /// The noise.
+    pub noise: &'a NoiseSystem,
+}
+
+impl CityAir<'_> {
+    /// Smoke and noise at `building`; its garbage is not looked at. O(1).
+    pub fn at(&self, building: &Building) -> Surroundings {
+        let (x, z) = self.config.world_to_env_grid(building.center_x, building.center_y);
+        // A cast takes what is left of or above the grid to its edge.
+        let (x, z) = (x.round() as usize, z.round() as usize);
+        Surroundings {
+            smoke: self.smoke.grid.get(x, z).copied().unwrap_or(0.0),
+            noise: self.noise.grid.get(x, z).copied().unwrap_or(0.0),
+            garbage_left: false,
+        }
+    }
 }
 
 /// What the causes read of a household's home.
@@ -125,13 +152,8 @@ pub const CAUSES: [Cause; 14] = [
         let served = c.home.map_or(0, |h| h.services[0]);
         when(served > 0, "services_near", (served as i32 * i32::from(t.service_near)).min(100) as i8)
     }),
-    ("smoke", |c, t| {
-        share("smoke", t.smoke, c.home.map_or(0.0, |h| h.around.smoke / t.smoke_full))
-    }),
-    ("noise", |c, t| {
-        let over = |h: HomeInputs| (h.around.noise - t.noise_from) / (t.noise_full - t.noise_from);
-        share("noise", t.noise, c.home.map_or(0.0, over))
-    }),
+    ("smoke", |c, t| c.home.map_or(Felt::default(), |h| smoke(h.around, t))),
+    ("noise", |c, t| c.home.map_or(Felt::default(), |h| noise(h.around, t))),
     ("no_home", |c, t| when(c.home.is_none(), "no_home", t.no_home)),
     ("garbage", |c, t| {
         when(c.home.is_some_and(|h| h.around.garbage_left), "garbage_left", t.garbage_left)
@@ -165,9 +187,27 @@ fn savings(c: &CauseInputs, t: &HappinessRuntimeTuning) -> Felt {
     }
 }
 
+fn smoke(around: Surroundings, t: &HappinessRuntimeTuning) -> Felt {
+    share("smoke", t.smoke, around.smoke / t.smoke_full)
+}
+
+fn noise(around: Surroundings, t: &HappinessRuntimeTuning) -> Felt {
+    share("noise", t.noise, (around.noise - t.noise_from) / (t.noise_full - t.noise_from))
+}
+
+// Points the smoke and noise of a home cost, 0 or more.
+pub(super) fn smoke_and_noise_cost(around: Surroundings, t: &HappinessRuntimeTuning) -> i32 {
+    -(i32::from(smoke(around, t).points) + i32::from(noise(around, t).points))
+}
+
 fn trip(c: &CauseInputs, t: &HappinessRuntimeTuning) -> Felt {
+    trip_of(c.home.and_then(|h| h.trip_minutes), t)
+}
+
+// The points of a household's longest trip to work of `minutes`.
+pub(super) fn trip_of(minutes: Option<u16>, t: &HappinessRuntimeTuning) -> Felt {
     let [short, long, very_long] = t.trip_minutes;
-    match c.home.and_then(|h| h.trip_minutes) {
+    match minutes {
         Some(minutes) if minutes <= short => felt("trip_short", t.trip_short),
         Some(minutes) if minutes > very_long => felt("trip_very_long", t.trip_very_long),
         Some(minutes) if minutes > long => felt("trip_long", t.trip_long),
@@ -282,7 +322,8 @@ impl HouseholdSystem {
             dead: self.graveyards.dead_of_yesterday(),
             home: housed.then(|| {
                 let home = home_inputs(household, catalog, tuning, allocator);
-                let (trip_minutes, lacks_school) = member_inputs(household_id, day, agents);
+                let trip_minutes = longest_trip(household_id, agents).map(|(minutes, _)| minutes);
+                let lacks_school = lacks_school(household_id, day, agents);
                 HomeInputs { trip_minutes, lacks_school, around, ..home }
             }),
         }
@@ -328,21 +369,25 @@ fn home_inputs(
     }
 }
 
-// The longest trip to work and whether a child of 7 to 17 has no school. O(members).
-fn member_inputs(household_id: usize, day: u32, agents: &AgentSystem) -> (Option<u16>, bool) {
-    let mut longest = None;
-    let mut lacks_school = false;
-    for i in agents.household_members(household_id) {
-        if agents.age_group[i] == AGE_CHILD {
-            lacks_school |= agents.school_building[i] == usize::MAX
-                && age_on(agents.birth_day[i], day)
-                    .is_some_and(|age| (SCHOOL_AGE..ADULT_AGE).contains(&age));
-        } else if agents.work_building[i] != usize::MAX {
+// Whether a child of 7 to 17 has no school. O(members).
+fn lacks_school(household_id: usize, day: u32, agents: &AgentSystem) -> bool {
+    agents.household_members(household_id).any(|i| {
+        agents.age_group[i] == AGE_CHILD
+            && agents.school_building[i] == usize::MAX
+            && age_on(agents.birth_day[i], day)
+                .is_some_and(|age| (SCHOOL_AGE..ADULT_AGE).contains(&age))
+    })
+}
+
+// The longest trip to work of the household's workers in minutes, with its workplace (of equal
+// trips the higher building). O(members).
+pub(super) fn longest_trip(household_id: usize, agents: &AgentSystem) -> Option<(u16, usize)> {
+    (agents.household_members(household_id))
+        .filter(|&i| agents.age_group[i] != AGE_CHILD && agents.work_building[i] != usize::MAX)
+        .filter_map(|i| {
+            let (work, minutes) = (agents.work_building[i], agents.cached_commute_minutes[i]);
             // No trip is estimated for who works at home, as on a farm.
-            let at_home = agents.work_building[i] == agents.home_building[i];
-            let minutes = agents.cached_commute_minutes[i];
-            longest = longest.max((at_home || minutes > 0).then_some(minutes));
-        }
-    }
-    (longest, lacks_school)
+            (minutes > 0 || work == agents.home_building[i]).then_some((minutes, work))
+        })
+        .max()
 }

@@ -30,6 +30,12 @@ fn validate_happiness(happiness: &HappinessRuntimeTuning) -> Result<(), String> 
                 .to_owned(),
         );
     }
+    if h.seeks_home_gain <= 0 || h.seeks_work_cost <= 0 {
+        return Err(
+            "runtime_tuning.happiness: seeks_home_gain and seeks_work_cost must be above 0"
+                .to_owned(),
+        );
+    }
     if !limits.iter().all(|&limit| limit.is_finite() && limit > 0.0)
         || !(h.store_near_m <= h.store_far_m && h.store_far_m.is_finite())
         || !(0.0 <= h.noise_from && h.noise_from < h.noise_full && h.noise_full.is_finite())
