@@ -74,7 +74,7 @@ impl PublishedPiece {
         !self.grounded() && !self.buried()
     }
 
-    fn parts(&self) -> (&Arc<PieceMesh>, &PieceFootprint) {
+    pub(super) fn parts(&self) -> (&Arc<PieceMesh>, &PieceFootprint) {
         match &self.piece {
             Piece::Span(span) => (span.shared_mesh(), span.footprint()),
             Piece::Node(node) => (node.shared_mesh(), node.footprint()),
