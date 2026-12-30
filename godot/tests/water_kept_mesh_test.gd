@@ -115,6 +115,7 @@ func _expect(condition: bool, message: String) -> void:
 
 func _run() -> void:
 	_test_books()
+	_test_shown_patch_changed_while_its_mesh_is_out()
 	_test_dirty_patches_all_drawn()
 	await _test_world()
 	await _test_preload()
@@ -279,6 +280,32 @@ func _test_books() -> void:
 	water.resident_patch_lookup[key] = true
 	_expect(water.stream_request_meshes(PackedInt32Array([key.x, key.y, 9, 9])) == PackedInt32Array([key.x, key.y, 2, 9, 9, -1]),
 		"a shown or unbuilt patch's request is refused with its state")
+	_free_books(parts)
+
+# A shown patch whose depth changes while its mesh is out asks for the new depth's mesh, and the old
+# job's is dropped (`RENDER-153`: it took the old request for the new one's and never asked again).
+func _test_shown_patch_changed_while_its_mesh_is_out() -> void:
+	var parts := _books()
+	var water: Node = parts[0]
+	var sim: RecordingSimulation = parts[1]
+	var key := Vector2i(3, 4)
+	_hidden_wet(water, key, 4, 7)
+	water.patches[key]["depth_image"] = Image.create(4, 4, false, Image.FORMAT_RF)
+	water.patches[key]["depth_texture"] = ImageTexture.create_from_image(water.patches[key]["depth_image"])
+	water.stream_activate(key, 4)
+	_pipeline(water)
+	_expect(int(sim.requested.get(key, 0)) == 4, "the shown patch's mesh is asked for")
+	sim.requested.erase(key)
+	water.patch_payload_ready[key] = _payload(key, 5, 9)
+	_expect(water._upload_patch(key, true), "the changed payload uploads")
+	sim.finished.append(_mesh(key, 4, 7))
+	_pipeline(water)
+	_expect(int(sim.requested.get(key, 0)) == 4, "the new depth's mesh is asked for")
+	_expect(water._water_state(water.patches[key]) == 2, "the old depth's mesh is dropped")
+	sim.finished.append(_mesh(key, 4, 9))
+	for frame in 3:
+		_pipeline(water)
+	_expect(water._mesh_need(water.patches[key]) == water.MESH_NEED_NONE, "the new depth's mesh is drawn")
 	_free_books(parts)
 
 # Every patch an edit left dirty is drawn from the edit's payloads, each asked for once, however few
