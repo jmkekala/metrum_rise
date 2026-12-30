@@ -246,7 +246,10 @@ fn lanes(site: &Site<'_>) -> Vec<[Vector2; 4]> {
     }
     for dock in payload["docks"].as_array().into_iter().flatten() {
         // A truck and trailer's line is proven for the truck ahead.
-        for key in ["route", "route_in", "route_out"] {
+        // A dock with a drawn way in has its `route` as the plain line from gate to bay: nobody
+        // drives that one.
+        let way_in = if dock["route_in"].is_array() { "route_in" } else { "route" };
+        for key in [way_in, "route_out"] {
             way(&dock[key], width(ProofClass::Freight));
         }
     }
