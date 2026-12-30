@@ -114,6 +114,26 @@ iterating, `-p metrum_rise_economy` runs the economy's own tests alone; an econo
 what `sim`'s tests check. A library test build gives three executables; `tools/game.py build --what test` keeps them as `lib-test`
 (the bridge's), `economy-test` and `sim-test`, side by side, and the runners pick by the test's name.
 
+**The gate's stages** (`CODE-45`). `./run.sh --test` builds everything first, then runs six stages side by side and is as
+long as the longest of them:
+
+| Stage | Runs |
+|---|---|
+| `rust` | the unit tests, at `nice` 10 |
+| `rust-checks` | the integration tests (the two-year towns) |
+| `godot-vehicle` | headless bridge tests of the roads, vehicles, people and buildings |
+| `godot-terrain` | headless terrain and water tests and the loading screen: the tests that hold up to 2 GB, one at a time |
+| `godot-bridge` | the other headless bridge tests |
+| `godot-rendered` | the tests that read a fixture written by Rust, the asset editor's, the model draft's, every rendered test, and a few headless ones that would make another chain too long |
+
+- The unit tests yield, because the other stages run one long test after another and need a full core each.
+- `rust/.config/nextest.toml` starts the longest unit tests first: priority 100 for the tests of 60 CPU seconds or more, by exact
+  name, 50 for the other towns and the slow terrain and road modules. A test that crosses 60 CPU seconds is added there. A renamed
+  test loses its place in the order, never its run.
+- Each Godot chain has its own throwaway profile and stops at its first failure. Each Godot test ends with a line
+  `godot-test NAME SECONDS` in its stage's log. A chain over 300 s by those lines gives headless tests to the shortest one. A fixture
+  generator stands directly before its readers, a trace recorder with its replay, and all rendered tests in one chain.
+
 **Build times of the first cut after a one-line edit** (`CODE-43`, 2026-12-29, one crate at `dev` `442ee330c` against the three
 packages; seconds of cargo alone, build folder in RAM, nothing else running; largest `rustc` in GB):
 
