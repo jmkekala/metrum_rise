@@ -60,7 +60,8 @@ const SERVICE_DOING := {
 	"home": "Taking its load away",
 	"at_base": "At the waste station",
 }
-const SWEEPER_DOING := {"round": "Sweeping the streets", "at_base": "At the depot"}
+const SWEEPER_DOING := {"round": "Sweeping the streets", "home": "On its way to the depot",
+	"at_base": "At the depot"}
 
 ## Schooling by tier, as Rust numbers it: none, secondary, higher (`ECON-35`).
 const SCHOOLING := ["None", "Secondary", "University"]

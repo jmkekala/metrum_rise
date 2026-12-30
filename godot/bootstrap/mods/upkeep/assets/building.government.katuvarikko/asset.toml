@@ -111,6 +111,25 @@ name = "garage"
 position = [6, 0, -4]
 forward = [0, 0, 1]
 
+[[anchors]]
+type = "loading_bay"
+name = "sweeper 1"
+position = [6, 0, -4.4]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+
+[[anchors]]
+type = "loading_bay"
+name = "sweeper 2"
+position = [-1, 0, 4.3]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+route_in = [[5.5, 15.5545], [5.2785, 13.6851], [4.6264, 11.9193], [3.5797, 10.3547], [0.9203, 7.2453], [-0.1264, 5.6807], [-0.7785, 3.9149], [-1, 2.0455]]
+
 [[site_surfaces]]
 material = "asphalt"
 name = "yard"
