@@ -827,17 +827,23 @@ pub(super) fn entry_of(
     if !zoning.has_land_use() {
         return None;
     }
-    let with = with_built(block, built, world);
-    let cut = cut_block(&with, &zoning)?;
+    entry_cut(&with_built(block, built, world), zoning)
+}
+
+// The entry of the block `with`, its built parcels in it ([`with_built`]), zoned `zoning`: its
+// cut and its free parcels' keys. A function of these two alone, which is what lets the test
+// builds' check keep an entry it has cut ([`KeptWanted`]). The cut's cost.
+fn entry_cut(with: &RoadBlock, zoning: BlockZoning) -> Option<FreeBlock> {
+    let cut = cut_block(with, &zoning)?;
     let keys = (cut.parcels[..cut.free as usize].iter())
-        .map(|p| parcel_key_in(block, &p.polygon))
+        .map(|p| parcel_key_in(with, &p.polygon))
         .collect();
     Some(FreeBlock {
-        origin: block.origin,
+        origin: with.origin,
         zoning,
         cut,
         keys,
-        open: is_open(block),
+        open: is_open(with),
     })
 }
 
@@ -853,9 +859,22 @@ pub fn entry_from_nothing(
     built: &BuiltParcels,
     world: &WorldFrame,
 ) -> Option<FreeBlock> {
+    let (with, zoning) = cut_inputs(lines, block, built, world)?;
+    entry_cut(&with, zoning)
+}
+
+// What [`entry_cut`] reads for `block`, from nothing: the block with its built parcels and its
+// zoning by `lines`. `None` when no land use is zoned in it. The match's cost and that of
+// [`with_built`].
+fn cut_inputs(
+    lines: &FrontageLines,
+    block: &RoadBlock,
+    built: &BuiltParcels,
+    world: &WorldFrame,
+) -> Option<(RoadBlock, BlockZoning)> {
     let normal = Block::new(&block.input).ok()?;
     let zoning = match_block(block, &normal, lines, &mut MatchCounters::default());
-    entry_of(block, zoning, built, world)
+    (zoning.has_land_use()).then(|| (with_built(block, built, world), zoning))
 }
 
 /// `block` with the built parcels of `built` whose land it shares area with, in its frame, by
@@ -1394,12 +1413,53 @@ fn parcels_under(split: &BoxSplit, at: u32, first: u32) -> Vec<u32> {
         .collect()
 }
 
+/// What [`check_free`] keeps from one call of a book to the next (`CODE-45`): each zoned block's
+/// wanted entry with everything it was cut from, so a block is cut from nothing again only when
+/// that changed. It is no state of the book: never saved, never compared, and a copy of the
+/// book takes a copy that shares the entries.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Default)]
+pub(super) struct KeptWanted(std::sync::Mutex<Wanted>);
+
+#[cfg(any(test, feature = "test-support"))]
+impl Clone for KeptWanted {
+    fn clone(&self) -> Self {
+        Self(std::sync::Mutex::new(self.lock().clone()))
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl KeptWanted {
+    // A check that failed took what was kept out first, so a poisoned lock holds nothing stale.
+    fn lock(&self) -> std::sync::MutexGuard<'_, Wanted> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Clone, Default)]
+struct Wanted {
+    cuts: BTreeMap<u64, std::sync::Arc<WantedCut>>,
+}
+
+// A wanted entry and the block it was cut from with its built parcels and taken land; the
+// zoning is the entry's own. These are all the arguments of `entry_cut`, held in full. (The
+// strips' test switch `without_amendment` is set round bare cuts only, never round a book's step.)
+#[cfg(any(test, feature = "test-support"))]
+struct WantedCut {
+    with: RoadBlock,
+    entry: FreeBlock,
+}
+
 /// The cache as it must be from nothing (bars W2-1, F2-2 and F2-4): every block of `blocks`
 /// (closed blocks and zoned open blocks from nothing, which the book's land equals) that the
 /// land offers, matched by `lines` and
 /// cut with its built parcels, against what `free` holds, entry by entry, with the index of free
 /// parcel keys; and the zoned-land raster against one written from nothing from those entries.
-/// Panics on the first difference. The cost of matching and cutting every block.
+/// Panics on the first difference. Every block is matched and its built parcels are gathered from
+/// nothing on every call; its cut is `kept`'s when it was cut from the same inputs, compared in
+/// full. Every entry held is compared with the wanted one on every call, whatever the step
+/// touched. The cost of matching every block and of cutting those whose inputs changed.
 #[cfg(any(test, feature = "test-support"))]
 pub(super) fn check_free(
     free: &FreeParcels,
@@ -1408,15 +1468,23 @@ pub(super) fn check_free(
     lines: &FrontageLines,
     built: &BuiltParcels,
     world: &WorldFrame,
+    keep: &KeptWanted,
 ) {
-    let mut want: BTreeMap<u64, FreeBlock> = BTreeMap::new();
+    let kept = std::mem::take(&mut *keep.lock());
+    let mut want: BTreeMap<u64, std::sync::Arc<WantedCut>> = BTreeMap::new();
     for &block in blocks {
         let key = block.input.key;
         if land.block(key).is_none() {
             continue;
         }
-        if let Some(entry) = entry_from_nothing(lines, block, built, world) {
-            want.insert(key, entry);
+        let Some((with, zoning)) = cut_inputs(lines, block, built, world) else {
+            continue;
+        };
+        let same = (kept.cuts.get(&key)).filter(|k| k.with == with && k.entry.zoning == zoning);
+        if let Some(cut) = same {
+            want.insert(key, cut.clone());
+        } else if let Some(entry) = entry_cut(&with, zoning) {
+            want.insert(key, std::sync::Arc::new(WantedCut { with, entry }));
         }
     }
     let held: Vec<u64> = free.blocks.keys().copied().collect();
@@ -1425,15 +1493,15 @@ pub(super) fn check_free(
         held, wanted,
         "the free-parcel cache against cuts from nothing: zoned blocks"
     );
-    for (key, entry) in &want {
+    for (key, cut) in &want {
         assert!(
-            free.blocks[key] == *entry,
+            free.blocks[key] == cut.entry,
             "the free-parcel cache against a cut from nothing: block {key:#x}"
         );
     }
     let by_key: BTreeSet<(u64, u64, u32)> = (want.iter())
-        .flat_map(|(&block, e)| {
-            (e.keys.iter().enumerate()).map(move |(i, &k)| (k, block, i as u32))
+        .flat_map(|(&block, cut)| {
+            (cut.entry.keys.iter().enumerate()).map(move |(i, &k)| (k, block, i as u32))
         })
         .collect();
     assert!(
@@ -1442,11 +1510,12 @@ pub(super) fn check_free(
     );
     let mut scratch = FreeParcels::new(*world);
     let (mut scan, mut spans, mut written) = (ScanScratch::default(), Vec::new(), Vec::new());
-    for entry in want.values() {
-        scratch.paint(entry, true, &mut scan, &mut spans, &mut written);
+    for cut in want.values() {
+        scratch.paint(&cut.entry, true, &mut scan, &mut spans, &mut written);
     }
     assert!(
         scratch.raster == free.raster,
         "the zoned-land raster against one written from nothing"
     );
+    *keep.lock() = Wanted { cuts: want };
 }
