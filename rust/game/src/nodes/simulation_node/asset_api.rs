@@ -473,6 +473,25 @@ impl SimulationNode {
                 }
             };
             dict.set("household_count", household_count);
+            // Its happiness (`CIV-03`), of several households the means: the score, where it goes
+            // (-1, 0, 1) and `[words' key, points]` of the largest causes; the services of one.
+            let happiness = core.home_happiness(best_idx);
+            if let Some(score) = happiness.score() {
+                dict.set("happiness", i64::from(score));
+                dict.set("happiness_direction", happiness.direction());
+                let mut causes = VarArray::new();
+                for felt in happiness.causes() {
+                    let mut cause = VarArray::new();
+                    cause.push(&GString::from(felt.word).to_variant());
+                    cause.push(&i64::from(felt.points).to_variant());
+                    causes.push(&cause.to_variant());
+                }
+                dict.set("happiness_causes", causes);
+                if let Some([served, bought]) = happiness.services() {
+                    dict.set("services_served", i64::from(served));
+                    dict.set("services_bought", i64::from(bought));
+                }
+            }
             dict.set("household_ages", ages_by_household);
             dict.set("household_budget_total", household_budget_total as f64);
             dict.set("household_power_arrears", household_power_arrears as f64);

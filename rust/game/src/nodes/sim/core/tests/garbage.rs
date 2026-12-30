@@ -113,6 +113,30 @@ fn a_save_keeps_the_garbage_and_one_without_gets_some() {
     assert_ne!(bins(&core), saved);
 }
 
+// `CIV-03`: garbage costs the families of a building their points from the day its sign shows and
+// until a truck has emptied its bins.
+#[test]
+fn garbage_is_left_with_the_sign_and_until_a_truck_has_been() {
+    let mut core = town();
+    let [i, _] = works(&mut core);
+    let signed = |core: &SimCore| core.neglected_buildings(2).iter().any(|&(b, ..)| b == i);
+    let mut since = None;
+    for day in 1..30 {
+        days(&mut core, 1);
+        assert_eq!(core.garbage_is_left(i, 2), signed(&core), "day {day}");
+        if signed(&core) {
+            since = Some(day);
+            break;
+        }
+    }
+    assert!(since.is_some_and(|day| day > 2), "{since:?}");
+    let key = core.building_key(i);
+    for k in 0..core.stored_bins(key).len() {
+        core.truck_empties(key, k);
+    }
+    assert!(!core.garbage_is_left(i, 2) && !signed(&core));
+}
+
 #[test]
 fn empty_bin_waits_for_tomorrow_out_of_view() {
     let mut core = town();

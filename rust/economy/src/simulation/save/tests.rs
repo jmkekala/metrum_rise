@@ -25,6 +25,7 @@ use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::core::wait_line::WaitLine;
 use crate::simulation::economy::graveyards::{Fetch, Graveyards, Yard};
 use crate::simulation::economy::households::food_aid::HouseholdFoodAid;
+use crate::simulation::economy::households::happiness::HouseholdHappiness;
 use crate::simulation::economy::households::{
     DestinationRoll, Household, HouseholdSystem, JobBoardRoll, REPLENISHMENT_SHOPPING_TO_STORE,
     SavedDestinationRoll, SavedDestinationSweep, SavedJobBoard, SavedJobBoardSweep,
@@ -675,6 +676,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
         food_aid: Default::default(),
+        happiness: HouseholdHappiness { score: 43, services_served: 0b10_0001 },
     });
     households.restore_utility_payments(0, [3.25, 2.5, 1.75]);
     let meter = crate::simulation::economy::electricity::ElectricityUsage {
@@ -802,6 +804,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     let fetches = vec![fetch(Handle::from_parts(1, 0), 6), fetch(Handle::NONE, 0)];
     households.graveyards =
         Graveyards::restore(vec![Yard::restore(0, ring, fetches)], [7, 9], [3, 5]);
+    households.graveyards.buried_at_close = 2;
     let mut logistics = ShipmentSystem::new();
     let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
     let household_supplies = catalog
@@ -2972,7 +2975,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 154);
+    assert_eq!(SAVE_VERSION, 155);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

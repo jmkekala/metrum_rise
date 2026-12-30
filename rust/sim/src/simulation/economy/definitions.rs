@@ -19,8 +19,8 @@ mod validation;
 
 pub use runtime::{
     EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier,
-    EmissionSource, FoodAidProfile, FreightTimingProfile, HOME_LEVELS, HouseholdRuntimeTuning,
-    LogisticsRuntimeTuning, MinuteWindow, OperationalClockRuntimeTuning, QuantityUnit,
+    EmissionSource, FoodAidProfile, FreightTimingProfile, HOME_LEVELS, HappinessRuntimeTuning,
+    HouseholdRuntimeTuning, LogisticsRuntimeTuning, MinuteWindow, OperationalClockRuntimeTuning, QuantityUnit,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
     RuntimeServiceNeed, SchoolProfile, SchoolingShares, TierCounts, WorkTimingProfile, by_tier,
     fill_jobs,

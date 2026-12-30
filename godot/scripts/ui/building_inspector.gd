@@ -258,6 +258,7 @@ func _populate(entry: Dictionary, info: Dictionary) -> void:
 		_add_service(card, info)
 		_add_food_aid(card, info)
 		_add_people(card, info)
+		_add_happiness(card, info)
 		_add_goods(card, info)
 		_add_utility(card, info)
 		_add_site(card, info)
@@ -382,6 +383,42 @@ func _household_ages(info: Dictionary) -> String:
 	if more > 0:
 		lines.append("and %d more" % more)
 	return "Ages by home\n" + "\n".join(lines)
+
+# The words of the causes of happiness, by the keys Rust gives them (docs/happiness.md).
+const HAPPINESS_WORDS := {
+	"no_food": "No food at home",
+	"food_aid": "Lives on food aid",
+	"savings_low": "Savings nearly gone",
+	"savings_good": "Money saved",
+	"power_unpaid": "Unpaid power bill",
+	"no_work": "No work",
+	"some_without_work": "One adult without work",
+	"trip_short": "Short trip to work",
+	"trip_long": "Long trip to work",
+	"trip_very_long": "Very long trip to work",
+	"store_near": "Grocery store near",
+	"store_far": "Grocery store far",
+	"no_store": "No grocery store",
+	"no_school_place": "No school place",
+	"services_near": "Services near",
+	"smoke": "Smoke",
+	"noise": "Noise",
+	"no_home": "No home",
+	"garbage_left": "Garbage not collected",
+	"dead_outside": "Dead not buried in the city",
+}
+
+# How happy its households are and why, the largest cause first; Rust gives the means of several.
+func _add_happiness(card: Card, info: Dictionary) -> void:
+	if not info.has("happiness"):
+		return
+	card.row("Happiness", str(int(info["happiness"])), null,
+		["Falling", "", "Rising"][int(info["happiness_direction"]) + 1])
+	for cause: Array in info["happiness_causes"]:
+		var words: String = HAPPINESS_WORDS.get(str(cause[0]), str(cause[0]))
+		if str(cause[0]) == "services_near" and info.has("services_bought"):
+			words += " (%d of %d)" % [int(info["services_served"]), int(info["services_bought"])]
+		card.line(words, "%+d" % int(cause[1]))
 
 # Who lives here, then who works here.
 func _add_people(card: Card, info: Dictionary) -> void:

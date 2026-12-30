@@ -218,6 +218,7 @@ impl HouseholdSystem {
             unhoused_days_elapsed: 0,
             unemployment_days_elapsed: 0,
             food_aid: Default::default(),
+            happiness: super::happiness::HouseholdHappiness::at_start(),
             replenishment_offset_hours: stable_replenishment_offset_hours(
                 home_building_id,
                 self.households.len() as u32,

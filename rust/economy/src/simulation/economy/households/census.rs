@@ -223,7 +223,7 @@ impl HouseholdSystem {
 
     // Each household's claimer from the book just published (`ECON-22` part C): the store
     // whose receipts give it the most household supplies, ties to the lower building index, or
-    // none. The book's row h is live household h: its copy mirrors every household swap-remove
+    // none; and the services it holds a receipt for, a bit each (`CIV-03`). The book's row h is live household h: its copy mirrors every household swap-remove
     // and a structural change restarts the census; households appended since hold no receipt.
     // O(households + receipts), no allocation once the tally has grown.
     fn publish_supply_stores(&mut self) {
@@ -236,6 +236,7 @@ impl HouseholdSystem {
         tally.resize(households.len(), (usize::MAX, 0.0, 0.0));
         for household in households.iter_mut() {
             household.supply_store = usize::MAX;
+            household.happiness.services_served = 0;
         }
         // Owners come in ascending building index, so a strictly greater sum takes the claimer
         // and a tie stays with the lower index.
@@ -243,6 +244,11 @@ impl HouseholdSystem {
             .customers
             .visit_committed(|owner, household, resource, units| {
                 if resource != supplies {
+                    if units > 0.0
+                        && let Some(row) = households.get_mut(household)
+                    {
+                        row.happiness.services_served |= catalog.home_service_bit(resource);
+                    }
                     return;
                 }
                 let (Some(row), Some((current, summed, best))) =

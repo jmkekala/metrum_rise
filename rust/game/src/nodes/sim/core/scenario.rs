@@ -48,6 +48,8 @@ mod emission_cases;
 #[cfg(test)]
 mod food_aid_cases;
 #[cfg(test)]
+mod happiness_cases;
+#[cfg(test)]
 mod forestry_cases;
 #[cfg(test)]
 mod freight_yard_cases;

@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 154;
+pub const SAVE_VERSION: i64 = 155;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -501,7 +501,8 @@ CREATE TABLE graveyard_totals(
     outside_full_today INTEGER NOT NULL,
     outside_full_yesterday INTEGER NOT NULL,
     not_fetched_today INTEGER NOT NULL,
-    not_fetched_yesterday INTEGER NOT NULL
+    not_fetched_yesterday INTEGER NOT NULL,
+    buried_at_close INTEGER NOT NULL
 );
 CREATE TABLE graveyard_fetches(
     building_id INTEGER NOT NULL,
@@ -626,7 +627,9 @@ CREATE TABLE households(
     paid_workers_in_window INTEGER NOT NULL,
     shopping_has_car INTEGER NOT NULL,
     aid_church INTEGER NOT NULL,
-    last_aid_day INTEGER NOT NULL
+    last_aid_day INTEGER NOT NULL,
+    happiness INTEGER NOT NULL,
+    services_served INTEGER NOT NULL
 );
 CREATE TABLE food_aid_churches(
     church INTEGER PRIMARY KEY,

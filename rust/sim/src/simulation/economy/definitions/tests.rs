@@ -912,6 +912,41 @@ fn a_smoke_or_noise_source_fails_the_load_where_the_rules_refuse_it() {
     }
 }
 
+// `CIV-03`: the six services homes buy have a bit each and nothing else has one; a home of level 1
+// buys two of them. Points of the wrong sign and falling limits fail the load.
+#[test]
+fn the_services_homes_buy_have_a_bit_each_and_happiness_tuning_is_checked() {
+    let shipped = super::load_runtime_economy_catalog().unwrap();
+    let mut seen = 0_u16;
+    let mut services = Vec::new();
+    for resource in 1..=shipped.resource_count() as u16 {
+        let bit = shipped.home_service_bit(resource);
+        if bit != 0 {
+            assert!(bit.is_power_of_two() && seen & bit == 0);
+            seen |= bit;
+            services.push(shipped.resource_id_for_runtime_id(resource).unwrap());
+        }
+    }
+    services.sort_unstable();
+    assert_eq!(
+        services,
+        ["car_services", "dining", "health_care", "health_essentials", "home_goods", "personal_services"]
+    );
+    assert_eq!([0, 1, 2].map(|class| shipped.home_services(class).count_ones()), [2, 6, 6]);
+    assert_eq!(shipped.home_service_bit(0), 0);
+
+    let source = include_str!("../../../../../../economy/profiles.toml");
+    for (from, to, says) in [
+        ("no_food = -15", "no_food = 15", "a lack must have points of 0 or less"),
+        ("trip_minutes = [60, 180, 300]", "trip_minutes = [60, 300, 180]", "rising"),
+        ("step_per_day = 3", "step_per_day = 0", "step_per_day > 0"),
+    ] {
+        assert_eq!(source.matches(from).count(), 1, "{from}");
+        let error = super::compile_test_catalog(&source.replace(from, to)).unwrap_err();
+        assert!(error.contains(says), "{error}");
+    }
+}
+
 // `ECON-67`: the flag names the services residents are seen visiting; a home class's rate sums
 // those it buys. The shipped catalog has personal services for every home, and dining, health
 // care, car services and home goods from level 2 on.

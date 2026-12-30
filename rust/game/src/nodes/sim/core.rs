@@ -19,6 +19,7 @@ pub(crate) mod garbage;
 pub(crate) mod service_fleet;
 mod graded_edits;
 mod graded_stage;
+mod happiness;
 mod household_requests;
 mod book_adoption;
 pub(crate) mod lot_edges;

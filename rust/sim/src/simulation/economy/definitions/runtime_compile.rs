@@ -210,7 +210,39 @@ pub(super) fn compile_runtime_catalog(
     bind_service_needs(&mut catalog, runtime_tuning.owa_import_price_multiplier)?;
     bind_home_levels(&mut catalog)?;
     bind_visited_services(&mut catalog, authored_resources)?;
+    bind_home_services(&mut catalog)?;
     Ok(catalog)
+}
+
+// Gives each service a demand sink consumes its bit, in runtime id order, and every home class
+// the bits of those it buys (`CIV-03`), after their home levels.
+fn bind_home_services(catalog: &mut RuntimeEconomyCatalog) -> Result<(), String> {
+    let mut bits = vec![0; catalog.resource_count()];
+    for profile in &catalog.profiles {
+        if profile.kind == EconomyProfileRuntimeKind::DemandSink {
+            for input in &profile.inputs {
+                let slot = usize::from(input.resource_runtime_id) - 1;
+                if catalog.resource_measures[slot].unit == QuantityUnit::Service {
+                    bits[slot] = 1;
+                }
+            }
+        }
+    }
+    let services = bits.iter().filter(|&&bit| bit != 0).count();
+    if services > u16::BITS as usize {
+        return Err(format!("homes buy {services} services, at most {} can be told apart", u16::BITS));
+    }
+    let mut next = 0;
+    for (slot, bit) in bits.iter_mut().enumerate().filter(|(_, bit)| **bit != 0) {
+        *bit = 1 << next;
+        next += 1;
+        let least = usize::from(catalog.home_level_min_by_resource[slot]) - 1;
+        for services in &mut catalog.home_services_by_class[least..] {
+            *services |= *bit;
+        }
+    }
+    catalog.home_service_bits = bits;
+    Ok(())
 }
 
 // Records the lowest home level that buys each resource. Only a service may ask for a level

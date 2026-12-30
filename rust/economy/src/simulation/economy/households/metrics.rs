@@ -648,6 +648,7 @@ mod tests {
             replenishment_offset_hours: 0,
             unemployment_days_elapsed: 0,
             food_aid: Default::default(),
+            happiness: Default::default(),
         };
 
         let expected_daily_cost = household.member_count as f32

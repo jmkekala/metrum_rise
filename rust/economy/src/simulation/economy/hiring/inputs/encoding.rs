@@ -528,8 +528,9 @@ pub(super) fn put_household(out: &mut Writer, household: &Household) {
         unhoused_days_elapsed,
         replenishment_offset_hours,
         unemployment_days_elapsed,
-        // Nor where a family gets its food aid.
+        // Nor where a family gets its food aid, nor how happy it is.
         food_aid: _,
+        happiness: _,
     } = household;
     let ElectricityBill { local, imported } = power_arrears;
     out.index(*home_building_id);
@@ -615,6 +616,7 @@ pub(super) fn read_household(reader: &mut Reader<'_>) -> Result<Household, Strin
         replenishment_offset_hours,
         unemployment_days_elapsed,
         food_aid: Default::default(),
+        happiness: Default::default(),
     })
 }
 

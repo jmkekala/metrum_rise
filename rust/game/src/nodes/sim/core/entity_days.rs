@@ -96,6 +96,10 @@ impl SimCore {
         if !phase.is_empty() {
             let day = self.households.day_settlement();
             let exit_policy = self.demand.household_exit_policy();
+            let catalog = load_runtime_economy_catalog().expect("validated economy catalog");
+            let tuning = load_runtime_economy_tuning().expect("validated economy tuning");
+            // The happiness step reads the members, as a loaded city links them.
+            self.agents.register_appended_household_members();
             for &handle in &phase {
                 let Some(household_id) = self.households.handles.resolve(handle) else {
                     continue;
@@ -108,6 +112,8 @@ impl SimCore {
                     &mut self.treasury.balance,
                 );
                 self.collect_fiscal_revenue(revenue);
+                let inputs = self.cause_inputs(household_id, &catalog, &tuning);
+                self.households.settle_happiness_day(household_id, &inputs, &tuning.happiness);
                 observer.household_day_closed(self, household_id);
                 self.households.open_household_window(household_id);
                 self.households.request_housing_review(household_id, slot);

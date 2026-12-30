@@ -35,6 +35,7 @@ mod commercial;
 mod electricity;
 mod employment;
 mod farms;
+mod happiness;
 mod housing;
 mod job_levels;
 mod machinery;

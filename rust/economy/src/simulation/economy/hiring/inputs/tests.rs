@@ -42,6 +42,7 @@ fn household(tag: u32, home: usize) -> Household {
         replenishment_offset_hours: (tag % 24) as u16,
         unemployment_days_elapsed: 0,
         food_aid: Default::default(),
+        happiness: Default::default(),
     }
 }
 

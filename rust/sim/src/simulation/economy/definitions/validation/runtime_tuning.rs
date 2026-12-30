@@ -5,8 +5,42 @@
 use super::common::{duplicate_ids, validate_range};
 use crate::simulation::core::time::validate_day_duration;
 use crate::simulation::economy::definitions::runtime::{
-    HOME_LEVELS, MinuteWindow, OperationalClockRuntimeTuning, RuntimeEconomyTuning,
+    HOME_LEVELS, HappinessRuntimeTuning, MinuteWindow, OperationalClockRuntimeTuning, RuntimeEconomyTuning,
 };
+
+// The score stays in 0 to 100, a lack never gives points nor does what is good take any, and each
+// limit lies above the one before it.
+fn validate_happiness(happiness: &HappinessRuntimeTuning) -> Result<(), String> {
+    let h = happiness;
+    let lacks = [
+        h.no_food, h.food_aid, h.savings_low, h.power_unpaid, h.no_work, h.some_without_work,
+        h.trip_long, h.trip_very_long, h.store_far, h.no_store, h.no_school_place, h.smoke,
+        h.noise, h.no_home, h.garbage_left, h.dead_outside,
+    ];
+    let goods = [h.savings_good, h.trip_short, h.store_near, h.service_near];
+    let limits = [h.savings_good_days, h.power_unpaid_from, h.store_near_m, h.smoke_full];
+    if h.start > 100 || h.step_per_day == 0 {
+        return Err(
+            "runtime_tuning.happiness: start must be at most 100 and step_per_day > 0".to_owned(),
+        );
+    }
+    if lacks.iter().any(|&points| points > 0) || goods.iter().any(|&points| points < 0) {
+        return Err(
+            "runtime_tuning.happiness: a lack must have points of 0 or less, a good of 0 or more"
+                .to_owned(),
+        );
+    }
+    if !limits.iter().all(|&limit| limit.is_finite() && limit > 0.0)
+        || !(h.store_near_m <= h.store_far_m && h.store_far_m.is_finite())
+        || !(0.0 <= h.noise_from && h.noise_from < h.noise_full && h.noise_full.is_finite())
+        || !h.trip_minutes.is_sorted()
+    {
+        return Err(
+            "runtime_tuning.happiness: limits must be finite, above 0 and rising".to_owned()
+        );
+    }
+    Ok(())
+}
 
 pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
     tuning: &RuntimeEconomyTuning,
@@ -266,6 +300,7 @@ pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
             "runtime_tuning.households.stay_failure_days_before_eviction must be > 0".to_owned(),
         );
     }
+    validate_happiness(&tuning.happiness)?;
     validate_nonempty_level_array(
         &tuning.viability.residential_min_occupancy_ratio_for_upgrade,
         "runtime_tuning.viability.residential_min_occupancy_ratio_for_upgrade",

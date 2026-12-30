@@ -19,6 +19,7 @@ pub mod food_aid;
 mod food_aid_card;
 mod food_aid_count;
 pub(crate) mod food_aid_line;
+pub mod happiness;
 mod home_level;
 mod job_board;
 mod job_targets;

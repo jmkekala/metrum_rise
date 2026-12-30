@@ -264,6 +264,8 @@ pub struct Household {
     pub unemployment_days_elapsed: u32,
     /// Its food aid (`ECON-62`): the church its shopper goes to and the day last served.
     pub food_aid: super::food_aid::HouseholdFoodAid,
+    /// Its happiness (`CIV-03`) and the services it is served.
+    pub happiness: super::happiness::HouseholdHappiness,
 }
 
 impl Household {

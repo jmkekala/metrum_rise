@@ -1723,6 +1723,46 @@ residential_stay_min_reserve_days_by_level = [
 ]
 stay_failure_days_before_eviction = 2
 
+# A household's happiness, 0 to 100, and the points of each cause (docs/happiness.md).
+[runtime_tuning.happiness]
+start = 50
+step_per_day = 3
+no_food = -15
+food_aid = -6
+savings_low = -10
+savings_good = 4
+savings_good_days = 12.0
+power_unpaid = -6
+# A bill paid in full may leave what rounding loses, far less than this.
+power_unpaid_from = 0.01
+no_work = -16
+some_without_work = -8
+# Minutes of the longest trip to work: short up to the first, long over the second, very long
+# over the third.
+trip_minutes = [60, 180, 300]
+trip_short = 4
+trip_long = -6
+trip_very_long = -12
+store_near = 5
+store_near_m = 400.0
+store_far = -5
+store_far_m = 1500.0
+no_store = -8
+no_school_place = -8
+service_near = 2
+# All its points from this smoke on, a share below it.
+smoke = -25
+smoke_full = 60.0
+# From nothing at the first level to all its points at the second.
+noise = -15
+noise_from = 50.0
+noise_full = 90.0
+no_home = -30
+garbage_left = -5
+garbage_left_days = 2
+# When all of yesterday's dead were buried outside the city; the city's own share of it else.
+dead_outside = -5
+
 [runtime_tuning.viability]
 residential_min_occupancy_ratio_for_upgrade = [
     0.0,

@@ -443,5 +443,6 @@ pub(super) fn make_household(
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
         food_aid: Default::default(),
+        happiness: Default::default(),
     }
 }

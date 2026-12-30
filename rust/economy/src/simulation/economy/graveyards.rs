@@ -234,6 +234,9 @@ pub struct Graveyards {
     /// the home, or because the home or the cemetery was removed first, today and yesterday.
     /// Saved.
     pub outside_not_fetched: [u32; 2],
+    /// Yesterday's dead with a grave in the city as the day closed, for the households' happiness
+    /// (`CIV-03`): a body given up later counts among today's outside. Saved.
+    pub buried_at_close: u32,
     // The cemeteries whose graves shown or hearses at home may have changed since the last
     // snapshot; never saved.
     changed: Vec<Handle<Building>>,
@@ -245,8 +248,8 @@ pub struct Graveyards {
 // What waits to be drawn is no state of the city.
 impl PartialEq for Graveyards {
     fn eq(&self, other: &Self) -> bool {
-        (&self.yards, self.outside_full, self.outside_not_fetched)
-            == (&other.yards, other.outside_full, other.outside_not_fetched)
+        (&self.yards, self.outside_full, self.outside_not_fetched, self.buried_at_close)
+            == (&other.yards, other.outside_full, other.outside_not_fetched, other.buried_at_close)
     }
 }
 
@@ -258,7 +261,7 @@ impl Graveyards {
         outside_not_fetched: [u32; 2],
     ) -> Self {
         debug_assert!(yards.is_sorted_by(|a, b| a.building < b.building));
-        Self { yards, outside_full, outside_not_fetched, changed: Vec::new(), left_from: None, left_because: [false; 2] }
+        Self { yards, outside_full, outside_not_fetched, ..Self::default() }
     }
 
     /// Notes the building `cemetery` as changed: its grave rows or its docks were made anew.
@@ -579,6 +582,14 @@ impl Graveyards {
         self.left_from = self.left_from.map(|_| day);
         self.outside_full = [0, self.outside_full[0]];
         self.outside_not_fetched = [0, self.outside_not_fetched[0]];
+        self.buried_at_close = self.buried_yesterday(day);
+    }
+
+    /// Yesterday's dead as the day closed (`CIV-03`): those buried outside the city, for whatever
+    /// reason and also without any cemetery, and all of them. O(1).
+    pub fn dead_of_yesterday(&self) -> [u32; 2] {
+        let outside = self.outside_full[1] + self.outside_not_fetched[1];
+        [outside, outside + self.buried_at_close]
     }
 }
 

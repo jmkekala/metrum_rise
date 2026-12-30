@@ -778,6 +778,14 @@ the reference (no building) is re-saved the same way, the two columns added firs
 adds `road_traffic_day`, one count an edge id ([noise](economy.md#noise)), and the reference is
 re-saved once more, its counts at nothing.
 
+Save format 155 (`CIV-03`, 2026-12-30, [happiness](happiness.md)) adds `households.happiness` and
+`households.services_served` (a bit a service the household held a receipt for in the census last
+published), and `graveyard_totals.buried_at_close`, yesterday's dead with a grave in the city as
+the day closed: the yards' own rings move when a body is given up later in the day. Saves of format
+154 and older are refused. The Kuopio reference save (no household) is re-saved at format 155 as at
+154: the three columns added and its `save_meta` set to 155, then `record_kuopio_reference_save`
+with `KUOPIO_RESAVE`; a second run writes the same bytes; `placements.json` re-pinned.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per

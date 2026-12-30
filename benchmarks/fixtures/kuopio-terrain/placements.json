@@ -2,7 +2,7 @@
   "schema_version": 1,
   "input_contract": "recovered post-snap XZ endpoints of logged two-point strokes; source/visible Y resampled; not exact mouse replay",
   "log_sha256": "3975f21e178588338837ed3628734b225fe34a73b25138d04b076b3ff406983b",
-  "reference_save_sha256": "eb2f4fa6bf017d30a43bd286bd46c8a8249b8f58c9d7237ddab53dbc3c906656",
+  "reference_save_sha256": "d1bc741a7c8ce28e90f660138efef70b5333a3f9fd06ca9c111bba23c0134fd1",
   "source_world_sha256": "0f624174f9582e62bb99129532df8b3039baf118e1a0fba4f267815a0fed819c",
   "source_terrain_sha256": "eaf225f4423e615f6f207323fe03b00defb85fcb1ecd4b70e840266a0dc5f631",
   "reference_save": "benchmarks/fixtures/kuopio-terrain/kuopio-terrain-map.sqlite",
