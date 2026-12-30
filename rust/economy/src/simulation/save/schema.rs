@@ -18,7 +18,7 @@ CREATE TABLE building_detached_poses(building_id INTEGER PRIMARY KEY, center_x R
 CREATE TABLE parking_state(singleton INTEGER PRIMARY KEY CHECK(singleton = 1), data TEXT NOT NULL);
 CREATE TABLE garbage_sweep(buildings INTEGER NOT NULL, households INTEGER NOT NULL);
 CREATE TABLE garbage_bins(building_id INTEGER PRIMARY KEY, household INTEGER NOT NULL, bins BLOB NOT NULL, falls BLOB);
-CREATE TABLE service_fleet(singleton INTEGER PRIMARY KEY CHECK(singleton = 1), fleet TEXT NOT NULL, passes TEXT NOT NULL);
+CREATE TABLE service_rounds(singleton INTEGER PRIMARY KEY CHECK(singleton = 1), rounds TEXT NOT NULL, passes TEXT NOT NULL);
 CREATE TABLE save_meta(
     version INTEGER NOT NULL,
     saved_at_unix INTEGER NOT NULL,

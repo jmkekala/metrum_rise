@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The service vehicles (`docs/traffic.md` "Service vehicles") as drive mode and the street
-//! sweeping see them; the rules are in [`crate::nodes::sim::core::service_fleet`]
-//! and [`crate::nodes::sim::core::service_rounds`].
+//! sweeping see them; the rules are in [`crate::nodes::sim::core::service_rounds`].
 
 use super::*;
 use crate::nodes::sim::core::service_rounds::Doing;

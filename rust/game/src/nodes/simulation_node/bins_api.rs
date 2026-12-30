@@ -7,9 +7,20 @@
 
 use super::taxi_api::{PAVEMENT_REACH_M, nearest_road, place_by_road};
 use super::*;
-use crate::nodes::sim::core::service_rounds::{LAND_M, STATION_WAY};
+use crate::nodes::sim::core::service_rounds::LAND_M;
 use crate::simulation::buildings::allocator::building_local_xz_pos;
 use crate::simulation::buildings::bins::BinKind;
+
+// The way through the waste station in its own frame, for the player's truck: the lane in through
+// its gate, the weighbridge, where a truck turns, where it tips with its nose along +X, and its
+// gate out.
+const STATION_WAY: [[f32; 3]; 5] = [
+    [5.1, 0.0, 45.0],
+    [5.1, 0.0, 25.5],
+    [15.0, 0.0, 7.0],
+    [-20.2, 0.0, 7.0],
+    [-2.3, 0.0, 45.0],
+];
 
 #[godot_api(secondary)]
 impl SimulationNode {

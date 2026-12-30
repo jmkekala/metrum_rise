@@ -16,7 +16,7 @@ use super::traffic::{
 use crate::config::{
     CAR_JUNCTION_SPEED_MS, COMBINATION_BODY_LENGTH_M, DEFAULT_URBAN_ROAD_SPEED_MS, IDM_B,
 };
-use crate::simulation::economy::agents::LaneEntry;
+use crate::simulation::economy::agents::{LaneEntry, top_speed};
 use crate::simulation::economy::agents::data::AgentSystem;
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -94,7 +94,8 @@ impl AgentSystem {
                 // A car's body (`TRAFFIC-38`): one byte read at this pass's own index.
                 let body = lane_body(MODE_CAR, vehicle_types[i]);
 
-                let v_max = lane_speed_limit(transit, lid, eid, transit_network, graph);
+                let v_max = lane_speed_limit(transit, lid, eid, transit_network, graph)
+                    .min(top_speed(vehicle_types[i]));
                 let gap = if lid < buckets.len() {
                     idm_gap_bucket(&buckets[lid], body.centre(my_d), body.half)
                 } else {
@@ -277,7 +278,8 @@ impl AgentSystem {
         let buckets = &self.lane_buckets;
         let body = self.lane_body_of(i);
         let tails = TailRule::new(self.combinations, &transit_network.lane_system);
-        let v_max = lane_speed_limit(transit, lid, agents.current_edge[i], transit_network, graph);
+        let v_max = lane_speed_limit(transit, lid, agents.current_edge[i], transit_network, graph)
+            .min(top_speed(agents.vehicle_type[i]));
         let gap = buckets
             .get(lid)
             .map_or(f32::MAX, |bucket| idm_gap_bucket(bucket, body.centre(my_d), body.half));

@@ -974,7 +974,7 @@ impl SimCore {
                 SimSystem::Garbage => {
                     self.throw_garbage_away(slot);
                     if slot == event_slot(slot - slot % SLOTS_PER_HOUR) {
-                        self.send_trucks();
+                        self.send_services();
                     }
                 }
                 SimSystem::EnvironmentGrids => self.advance_environment_sweep(slot),

@@ -33,7 +33,7 @@ use crate::simulation::save::garbage::SavedGarbage;
 use crate::simulation::zoning::ZoneType;
 
 /// The building that takes the garbage.
-const STATION: &str = "building.government.jateasema";
+pub(super) const STATION: &str = "building.government.jateasema";
 /// The ground may differ by this much under a row of bins.
 const LEVEL_M: f32 = 0.2;
 /// How near its middle a bin may stand to a way, a plant and a hedge's middle line.
@@ -524,8 +524,13 @@ impl SimCore {
 
     /// The indices of the city's waste stations. O(buildings).
     pub(crate) fn waste_stations(&self) -> impl Iterator<Item = usize> + '_ {
+        self.finished(STATION)
+    }
+
+    /// The indices of the finished buildings of `asset`, whatever pack it is from. O(buildings).
+    pub(super) fn finished(&self, asset: &'static str) -> impl Iterator<Item = usize> + '_ {
         (self.allocator.buildings.iter().enumerate())
-            .filter(|(_, b)| !b.is_under_construction() && b.asset_id.ends_with(STATION))
+            .filter(move |(_, b)| !b.is_under_construction() && b.asset_id.ends_with(asset))
             .map(|(i, _)| i)
     }
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! External road users. Sources replace their own snapshot. Project once per
+//! External road users: the player's vehicle and scene, published by drive mode. Project once per
 //! tick through the road R-tree, then read the same sorted spans on all workers.
 
 mod siren;
@@ -30,15 +30,6 @@ pub struct RoadBody {
     pub speed: f32,
     /// Whether the vehicle requests emergency priority.
     pub siren: bool,
-}
-
-/// Independent publishers of external vehicle positions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BodySource {
-    /// Local drive mode.
-    Player,
-    /// Fleet managed by service dispatch.
-    Service,
 }
 
 #[derive(Clone, Copy)]
@@ -111,25 +102,10 @@ fn cars_ahead(bucket: &[LaneEntry], d: f32, half: f32) -> f32 {
 // A car leaves its yard only when a body on the lane is this far away in time, seconds.
 const JOIN_S: f32 = 2.5;
 
-/// Where a road body is on a lane.
-#[derive(Clone, Copy, Debug)]
-pub struct OnLane {
-    /// Its middle along the lane, metres.
-    pub d: f32,
-    /// Half of what it covers along the lane.
-    pub half: f32,
-    /// How far right of the lane's middle it is, and half its width across.
-    pub side: f32,
-    /// Half of its width across the lane, metres.
-    pub width: f32,
-    /// Its speed along the lane, m/s.
-    pub speed: f32,
-}
-
 /// Transient input and reusable traffic projection buffers.
 #[derive(Default)]
 pub(crate) struct RoadBodies {
-    sources: [Vec<RoadBody>; 2],
+    bodies: Vec<RoadBody>,
     spans: Vec<Span>,
     passes: Vec<Pass>,
     guards: Vec<(usize, f32, f32)>,
@@ -152,7 +128,7 @@ impl RoadBodies {
         let spans = &mut self.spans;
         spans.clear();
         let ls = &network.lane_system;
-        for &body in self.sources.iter().flatten() {
+        for &body in self.bodies.iter() {
             // Edge envelopes contain the centreline. Include the farthest
             // lane on an eight-lane road and the junction mouth.
             let extent = Vector3::splat(32. + body.half_length + body.half_width);
@@ -216,11 +192,10 @@ impl RoadBodies {
 }
 
 impl AgentSystem {
-    /// Replaces one controller's inputs, retained until the next call or load.
-    pub fn set_road_bodies(&mut self, source: BodySource, bodies: &[RoadBody]) {
-        let rows = &mut self.road_bodies.sources[source as usize];
-        rows.clear();
-        rows.extend_from_slice(bodies);
+    /// Replaces the external vehicles, retained until the next call or load.
+    pub fn set_road_bodies(&mut self, bodies: &[RoadBody]) {
+        self.road_bodies.bodies.clear();
+        self.road_bodies.bodies.extend_from_slice(bodies);
         self.road_bodies.dirty = true;
     }
 
@@ -266,29 +241,7 @@ impl AgentSystem {
 
     /// The player's vehicle, driven or left standing.
     pub fn player_body(&self) -> Option<&RoadBody> {
-        self.road_bodies.sources[BodySource::Player as usize].iter().find(|b| b.id == u32::MAX)
-    }
-
-    /// The player's vehicle where it is in the way on `lane`. O(points of the lane).
-    pub fn player_on_lane(&self, lane: usize, network: &TransitNetwork) -> Option<OnLane> {
-        let s = Span::project(*self.player_body()?, network.lane_system.lanes.get(lane)?, lane)?;
-        s.blocks(0.).then_some(OnLane {
-            d: s.d, half: s.half, side: s.side, width: s.width, speed: s.along * s.body.speed,
-        })
-    }
-
-    /// `road_gap_ahead` for service vehicle `ignore` as it drives round the player's vehicle.
-    /// O(bodies + log cars).
-    pub fn road_gap_past_player(
-        &self, lane: usize, d: f32, half: f32, ignore: u32, network: &TransitNetwork,
-    ) -> f32 {
-        let l = &network.lane_system.lanes[lane];
-        let cars = self.lane_buckets.get(lane).map_or(f32::MAX, |bucket| {
-            cars_ahead(bucket, d, half)
-        });
-        self.road_bodies.sources[BodySource::Service as usize].iter().filter(|b| b.id != ignore)
-            .filter_map(|&b| Span::project(b, l, lane)).filter(|s| s.blocks(0.))
-            .map(|s| s.gap(d, half)).fold(cars, f32::min)
+        self.road_bodies.bodies.iter().find(|b| b.id == u32::MAX)
     }
 
     /// Whether no car and no body but those of `ignore` is on `lane` from `from` to `to`, and nobody
@@ -305,7 +258,7 @@ impl AgentSystem {
         !cars && !bodies.passes.iter().any(|p| p.home == lane || p.borrowed == lane)
             && !bodies.held.iter().any(|h| h.0 == lane)
             && !bodies.sirens.corridor(lane)
-            && !bodies.sources.iter().flatten().filter(|b| !ignore.contains(&b.id))
+            && !bodies.bodies.iter().filter(|b| !ignore.contains(&b.id))
                 .filter_map(|&b| Span::project(b, l, lane))
                 .any(|s| s.blocks(0.) && s.d + s.half >= from && s.d - s.half <= to)
     }
@@ -323,7 +276,7 @@ impl AgentSystem {
         let agents = agents.min(bodies.guard_gap(lane, d, half));
         if bodies.dirty {
             // The caller can publish and query before the next projection pass.
-            return bodies.sources.iter().flatten().filter(|b| b.id != ignore)
+            return bodies.bodies.iter().filter(|b| b.id != ignore)
                 .filter_map(|&b| Span::project(b, l, lane)).filter(|s| s.blocks(0.))
                 .map(|s| s.gap(d, half)).fold(agents, f32::min);
         }
@@ -337,7 +290,7 @@ impl RoadBodies {
     fn across(&self, id: usize, ls: &LaneSystem) -> bool {
         if self.dirty {
             let lane = &ls.lanes[id];
-            return self.sources.iter().flatten().any(|&b| {
+            return self.bodies.iter().any(|&b| {
                 Span::project(b, lane, id).is_some_and(|s| s.d >= 0. && s.blocks(0.))
             });
         }
@@ -378,7 +331,7 @@ impl RoadBodies {
                         <= s.body.speed * (z.here[1] + 2.25) / speed
             };
             if self.dirty {
-                self.sources.iter().flatten().filter_map(|&b| Span::project(b, lane, approach))
+                self.bodies.iter().filter_map(|&b| Span::project(b, lane, approach))
                     .any(|s| impending(&s))
             } else {
                 self.on(approach).iter().any(impending)
@@ -798,9 +751,9 @@ const FREE_M: f32 = 15.;
 // The time a driver grants a body near the end of its street, which may have to give way there.
 const AT_JUNCTION_S: f32 = 4.;
 
-/// How long a driver has been impatient who has waited for `waited` seconds behind a body with its
-/// front at `front` of `lane`.
-pub fn patience_at(lane: &Lane, front: f32, waited: f32) -> f32 {
+// How long a driver has been impatient who has waited for `waited` seconds behind a body with its
+// front at `front` of `lane`.
+fn patience_at(lane: &Lane, front: f32, waited: f32) -> f32 {
     if lane.length - front > FREE_M { waited } else { waited - AT_JUNCTION_S }
 }
 

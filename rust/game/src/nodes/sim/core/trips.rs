@@ -647,7 +647,7 @@ impl SimCore {
             }
             TripEvent::ServiceCheck { carrier } => {
                 crate::debug::work::add(crate::debug::work::Work::TripChecks, 1);
-                self.check_truck(carrier);
+                self.check_service(carrier);
             }
             TripEvent::ShopperDeparture { household } => {
                 if let Some(hid) = self.households.handles.resolve(household)

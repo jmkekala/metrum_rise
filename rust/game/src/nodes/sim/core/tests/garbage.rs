@@ -10,7 +10,7 @@ use super::super::street_scene::{
 };
 use crate::assets::test_pack::frozen_entries;
 use super::SimCore;
-use super::service_fleet_fixtures::{DEPOT, STATION, put, town};
+use super::service_rounds_fixtures::{DEPOT, STATION, put, town};
 use crate::assets::{AssetManifest, MeshPart};
 use crate::simulation::buildings::allocator::building_local_xz_pos;
 use crate::simulation::buildings::bins::{BinKind, corners, is_apart};
