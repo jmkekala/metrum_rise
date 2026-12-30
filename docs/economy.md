@@ -919,10 +919,15 @@ industrial land's property tax. A workshop hall of the Kuopio pack is one.
   the station opens for 59 days and the repair shop for 60. The peak is two stores at 105 units
   of demand a day, with no excess stores, closures or days without customers after day ten.
   Distinct visitors fall from 128 to 20 at the station and from 36 to 3 at the repair shop.
+  Since 2026-12-30 (`CIV-03`) the town has a school, a churchyard and a waste station, and the test
+  fails: from day 11 its one main street stands still, no food reaches the groceries and the families leave
+  ([happiness](happiness.md#the-town-tests)).
 - **Commercial town without repairs** (`commercial_town_keeps_its_growth_record_without_repairs`).
   Its station receives 32 visits instead of 56. Days 3–6 match and days 7–14 change, moving the
   digest from `77355901b052ce6f` to `e047e0e929b57f9d`. Both runs deliver 82 local, 277 import
-  and 289 export loads with no bankruptcies. The manual `repair_town_report` prints the daily
+  and 289 export loads with no bankruptcies. With the same three services since 2026-12-30 (`CIV-03`):
+  digest `57d0dfffe602954d`, 39 visits, 81 local, 277 import and 289 export loads, no bankruptcies.
+  The manual `repair_town_report` prints the daily
   records with `METRUM_TOWN_REPAIRS=0 METRUM_TOWN_WARM=1 METRUM_TOWN_DAYS=12 METRUM_TOWN_DIGEST=1`.
 
 **Landing record of the shops' goods (`ECON-81`, 2026-12-26).** Unprofiled release builds, the same
@@ -2834,7 +2839,10 @@ It then runs frame by frame at 32×. `rust/checks/tests/growth_scenario.rs`:
 - `concurrent_runs_record_identical_years`: determinism across concurrent runs.
 - `read_only_observer_preserves_growth`: observers do not change outcomes.
 - `starter_town_funds_industry_services_households_and_city_for_two_years`: the two-year
-  healthy-growth acceptance, with firms reconciled individually.
+  healthy-growth acceptance, with firms reconciled individually. Since 2026-12-30 (`CIV-03`) on
+  `GrowthScenario::starter_town_with_services`: the same streets and zoning with the works 1.1 km
+  from the homes, out of reach of a steel mill's smoke, and a school, a churchyard and a waste
+  station on the main street between them ([why](happiness.md#the-town-tests)).
 - `producer_town_grows_and_funds_its_firms_households_and_city_for_two_years`: `DEM-02-A`, using
   `GrowthScenario::producer_town_with_school` (the same streets plus a placed farm, coal mine and
   power plant, and a school of 150 places from the founding, since the shipped workplaces ask for

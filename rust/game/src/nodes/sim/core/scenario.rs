@@ -135,6 +135,7 @@ mod yard_prop_fixtures;
 mod yard_prop_cases;
 #[cfg(test)]
 mod yard_lamp_cases;
+mod town_services;
 mod diagnostics;
 pub use diagnostics::{GrowthBusinessCashFlow, GrowthBusinessOutcome, GrowthReport};
 
@@ -160,6 +161,10 @@ const WORLD_SIZE_M: f32 = 2048.0;
 const BORDER_INSET_M: f32 = 1.0;
 const MAIN_STREET_END_X_M: f32 = 300.0;
 const CROSS_STREET_X_M: [f32; 3] = [-200.0, 0.0, 200.0];
+// The same streets with the works 1.1 km from the nearest home, past the 800 m a steel mill's smoke
+// reaches: the town of `starter_town_with_services`.
+const SERVED_MAIN_STREET_END_X_M: f32 = 660.0;
+const SERVED_CROSS_STREET_X_M: [f32; 3] = [-760.0, -560.0, 560.0];
 #[cfg(test)]
 const CROSS_STREET_HALF_LENGTH_M: f32 = 250.0;
 // The cross streets' half length in the town on parcels (`PARCEL-12` round p12-F1, decided by
@@ -259,16 +264,47 @@ impl GrowthScenario {
         world_size_m: f32,
         residential_streets: usize,
     ) -> Self {
+        Self::starter_town_on(
+            world_size_m,
+            CROSS_STREET_X_M,
+            MAIN_STREET_END_X_M,
+            residential_streets,
+        )
+    }
+
+    /// The starter town as a player who looks after it builds it (`CIV-03`,
+    /// `docs/happiness.md`): the same streets and zoning, but its works stand 1.1 km from the
+    /// homes, out of reach of their smoke, and a school, a churchyard and a waste station stand on
+    /// the main street between them from the founding. Panics like [`Self::starter_town`].
+    pub fn starter_town_with_services() -> Self {
+        let mut scenario = Self::starter_town_on(
+            WORLD_SIZE_M,
+            SERVED_CROSS_STREET_X_M,
+            SERVED_MAIN_STREET_END_X_M,
+            2,
+        );
+        town_services::place(&mut scenario.core, [-340.0, -250.0, 360.0].map(|x| (x, 8.0)));
+        scenario
+    }
+
+    fn starter_town_on(
+        world_size_m: f32,
+        streets_x: [f32; 3],
+        main_street_end_x: f32,
+        residential_streets: usize,
+    ) -> Self {
         use crate::simulation::parcels::frontage::LineValue;
         use crate::simulation::parcels::land_use::LandUse;
         let mut core = town_streets(
             world_size_m,
+            streets_x,
+            main_street_end_x,
             PARCEL_CROSS_STREET_HALF_LENGTH_M,
             install_town_assets,
         );
         let reach = PARCEL_CROSS_STREET_HALF_LENGTH_M - ZONE_BRUSH_RADIUS_M as f32;
         let clear = JUNCTION_CLEARANCE_M as f32;
-        let [west, centre, east] = CROSS_STREET_X_M;
+        let [west, centre, east] = streets_x;
         let mut strokes = Vec::new();
         for off in [-12.0, 12.0] {
             for x in [west, centre].into_iter().take(residential_streets) {
@@ -280,9 +316,9 @@ impl GrowthScenario {
             strokes.extend([
                 (LandUse::IndustrialLow, (east + off, -reach), (east + off, -clear)),
                 (LandUse::IndustrialLow, (east + off, clear), (east + off, reach)),
-                (LandUse::CommercialLow, (-170.0, off), (-30.0, off)),
-                (LandUse::CommercialLow, (30.0, off), (170.0, off)),
-                (LandUse::CommercialMedium, (230.0, off), (290.0, off)),
+                (LandUse::CommercialLow, (west + 30.0, off), (centre - 30.0, off)),
+                (LandUse::CommercialLow, (centre + 30.0, off), (centre + 170.0, off)),
+                (LandUse::CommercialMedium, (east + 30.0, off), (main_street_end_x - 10.0, off)),
             ]);
         }
         for (land_use, from, to) in strokes {
@@ -318,6 +354,8 @@ impl GrowthScenario {
         use crate::simulation::parcels::land_use::LandUse;
         let mut core = town_streets(
             world_size_m,
+            CROSS_STREET_X_M,
+            MAIN_STREET_END_X_M,
             PARCEL_CROSS_STREET_HALF_LENGTH_M,
             install_town_assets,
         );
@@ -665,15 +703,21 @@ pub(crate) fn fixture_repository() -> PathBuf {
 }
 
 // The starter town's flat world of `world_size_m` metres with `stock` registered, its main
-// street joined to the border and its three cross streets of `half_length_m` each side of the
-// main street: the town before any zoning.
-fn town_streets(world_size_m: f32, half_length_m: f32, stock: fn(&mut SimCore)) -> SimCore {
+// street from the border to `main_street_end_x` and its three cross streets of `half_length_m`
+// each side of it: the town before any zoning.
+fn town_streets(
+    world_size_m: f32,
+    cross_streets_x: [f32; 3],
+    main_street_end_x: f32,
+    half_length_m: f32,
+    stock: fn(&mut SimCore),
+) -> SimCore {
     let mut core = SimCore::new(WorldConfig::new(world_size_m, world_size_m, 40.0, 10.0));
     core.precompute_road_mesh_data();
     stock(&mut core);
     let border_x = BORDER_INSET_M - core.heightmap.half_world_extents().0;
-    commit_road(&mut core, (border_x, 0.0), (MAIN_STREET_END_X_M, 0.0));
-    for x in CROSS_STREET_X_M {
+    commit_road(&mut core, (border_x, 0.0), (main_street_end_x, 0.0));
+    for x in cross_streets_x {
         commit_road(
             &mut core,
             (x, -half_length_m),

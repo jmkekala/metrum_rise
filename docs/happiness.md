@@ -88,9 +88,13 @@ shares the credit, the limit of 48 households a day and the queue of every depar
 ([demand](demand.md#household-removal)), and stays when it is at 20 again by its turn. A family without
 a home leaves by its own rules, whatever its score.
 
-**Newcomers.** The city's mean score sets how many open jobs let one household in an hour
-([demand](demand.md#household-admission)): 24, but 18 at a mean of 65 or more and 36 under 40. A city
-of fewer than 50 households always takes 24.
+**Newcomers.** The city's mean score paces its newcomers ([demand](demand.md#household-admission)).
+Every third hour of the day (`hour % 3 == 2`) a city with a mean under 40 lets nobody in and one with
+65 or more lets twice as many in, so for the same open jobs a day lets in exactly two thirds or four
+thirds of the usual number, also where that is one household an hour. A city of fewer than 50
+households always has the usual pace. Jobs that nobody took stay open and let in more families later,
+so over weeks the arrivals differ by less: a town left to rot let in 563 households in 31 days, and
+616 when it always had the usual pace, as that town ran out of open jobs in one hour of five.
 
 **The city remembers who left**, so that driving out the unhappy lifts nothing. Every household the
 departures queue removes, unhappy or homeless, counts in the mean with score 0 for ten calendar days,
@@ -108,6 +112,28 @@ Code: `HouseholdSystem::happier_home` (`households/relocation.rs`), `HouseholdEx
 Cost: a review of a family of 40 or more is one comparison; under 40 it is O(members) and at most the
 free homes of 81 chunks, two grid reads each, without allocation. The sum of scores is one addition a
 household in the hourly demand snapshot; the memory is ten counts.
+
+### The town tests
+
+Three town tests failed when these rules came, because their towns lacked what the causes ask for.
+What their families felt before (2026-12-30, test build):
+
+| Town | Mean, day 14 | Under 40 | What weighed |
+|---|---:|---:|---|
+| Starter, two years | 30 (31 on day 731) | 99 % | smoke of the works 200 to 400 m away -23, garbage -5, the dead -5, school -2 |
+| Commercial, 14 days | 47 | 20 % | long trips -5, garbage -5, the dead -5, school -1 |
+| Repair, 60 days | 41, then 28 | 40 %, then 90 % | no food -15, garbage -5, the dead -5, long trips -7 |
+
+With a school, a churchyard and a waste station (`scenario/town_services.rs`), and the starter town's
+works 1.1 km from its homes, the commercial town's mean is 53 on day 11 with 2 % under 40, and the
+starter town's 59 on day 30 with nobody under 40. Two of the towns still fail, and not by these
+rules: the traffic of each comes to a stand for weeks, trucks bring no food and exports stay.
+
+- Repair town: 1,000 families on one main street. From day 11 to 33 some 900 vehicles stand on it.
+  With the three rules switched off its families go as hungry.
+- Starter town: 173 families. On day 31 the waste station's two trucks, a car leaving a works' yard
+  and the cars around them on the works' street block each other, and nothing frees them before day
+  80. The city's treasury is empty on day 65.
 
 ## What the player sees
 

@@ -4,7 +4,7 @@
 //! commercial land: both are service stores of one good, `car_services`, and share its customers.
 //! See `docs/economy.md#a-service-store-on-industrial-land-econ-85`.
 
-use super::service_town_fixtures::{build_town, main_street_end, residents_by_level, town};
+use super::service_town_fixtures::{build_town, main_street_end, residents_by_level, serve, town};
 use super::*;
 use crate::nodes::sim::core::frame::EconomyObserver;
 use crate::simulation::economy::agents::{ACTIVITY_SHOPPING, TRANSIT_IN_BUILDING};
@@ -27,6 +27,7 @@ const STORE_UNITS: f32 = 80.0;
 // station land does: some homes are nearer to either.
 fn repair_town(size: [usize; 3], warm: u32, later: &mut Vec<[[i64; 2]; 2]>) -> GrowthScenario {
     let mut scenario = build_town(true, true, size, warm, Some(later));
+    serve(&mut scenario.core);
     let core = &mut scenario.core;
     let registry = &mut core.allocator.registry;
     let mut manifest = registry.get(HALL).unwrap().manifest.clone();
@@ -224,11 +225,15 @@ fn digest_records(scenario: &GrowthScenario, records: Vec<GrowthDayRecord>) -> (
 // 82 local, 277 import and 289 export deliveries and no bankruptcies in either run.
 // Commuters leaving by their own way's time (ROAD-154) moved it from 0xe047_e0e9_29b5_7f9d: 44
 // visits, 77 local, 277 import and 290 export deliveries, no bankruptcies.
+// A school, a churchyard and a waste station, with which nearly no family is unhappy (CIV-03), moved
+// it from 0x7e77_8556_3723_25aa: 39 visits, 81 local, 277 import and 289 export deliveries, no
+// bankruptcies.
 #[test]
 fn commercial_town_keeps_its_growth_record_without_repairs() {
     let mut scenario = town(true, true, [2, 2, 3], 1);
+    serve(&mut scenario.core);
     let (last, digest) = digest(&mut scenario, 12);
-    assert_eq!(digest, 0x7e77_8556_3723_25aa, "{last:?}");
+    assert_eq!(digest, 0x57d0_dfff_e602_954d, "{last:?}");
 }
 
 #[test]
@@ -271,7 +276,9 @@ fn repair_town_report() {
     let mut scenario = if repairs {
         repair_town(size, warm, &mut later)
     } else {
-        town(true, true, size, warm)
+        let mut scenario = town(true, true, size, warm);
+        serve(&mut scenario.core);
+        scenario
     };
     if knob("DIGEST", 0) == 1 {
         // Alongside the recorded product, report cumulative deliveries, failures and distinct

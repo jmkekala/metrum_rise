@@ -209,7 +209,9 @@ fn receipts_rounding(flow: &GrowthBusinessCashFlow) -> f64 {
 
 #[test]
 fn starter_town_funds_industry_services_households_and_city_for_two_years() {
-    let report = GrowthScenario::starter_town().run_diagnosed_days(2 * DAYS_PER_YEAR);
+    // With its works away from the homes, a school, a churchyard and a waste station: a town whose
+    // families lead decent lives (`CIV-03`), so what the test holds is the economy's doing.
+    let report = GrowthScenario::starter_town_with_services().run_diagnosed_days(2 * DAYS_PER_YEAR);
     assert_individual_firms_reconcile(&report);
     let year_days = DAYS_PER_YEAR as usize;
     if let Ok(path) = std::env::var("METRUM_GROWTH_LONG_REPORT") {
@@ -217,7 +219,7 @@ fn starter_town_funds_industry_services_households_and_city_for_two_years() {
     }
     assert_no_housing_overbuild(
         &report.days,
-        GrowthScenario::starter_town().largest_home_capacity(),
+        GrowthScenario::starter_town_with_services().largest_home_capacity(),
     );
     for profile in [
         "grocery_basic",
