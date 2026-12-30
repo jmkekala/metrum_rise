@@ -232,10 +232,9 @@ fn bind_home_services(catalog: &mut RuntimeEconomyCatalog) -> Result<(), String>
     if services > u16::BITS as usize {
         return Err(format!("homes buy {services} services, at most {} can be told apart", u16::BITS));
     }
-    let mut next = 0;
-    for (slot, bit) in bits.iter_mut().enumerate().filter(|(_, bit)| **bit != 0) {
+    let bought = bits.iter_mut().enumerate().filter(|(_, bit)| **bit != 0);
+    for (next, (slot, bit)) in bought.enumerate() {
         *bit = 1 << next;
-        next += 1;
         let least = usize::from(catalog.home_level_min_by_resource[slot]) - 1;
         for services in &mut catalog.home_services_by_class[least..] {
             *services |= *bit;
