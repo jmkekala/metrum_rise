@@ -2930,6 +2930,32 @@ three worker threads, and a save and reload in the middle give the same city.
 **Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
 the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
 
+### Landing record of the soft yards (`RENDER-108`, 2026-12-30)
+
+Yards with round corners, [a soft edge to the grass](asset_editor.md#paving-edges-render-83), kerbs that follow the arcs and
+homes without raised kerbs. The save format stays 154. Unprofiled release builds, the same boot, C B B C; the control is `dev`
+with smoke and noise. Frozen Kuopio city of 30,000 residents:
+
+| Row | Control | Soft yards | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 8.26 and 7.87 | 8.15 and 8.01 | just over the limit of 8 in both, level |
+| 1x p99.9 / mean, ms | 3.66 / 1.094 | 3.78 / 1.095 | level |
+| 32x worst unpreempted frame, ms | 10.75 and 11.53 | 10.81 and 11.17 | over the limit in both (`PERF-38`, `PERF-48`) |
+| 32x p99.9 / mean, ms | 10.50 / 4.10 | 10.68 / 4.11 | level |
+
+An earlier session read 10.2 against 7.7 ms at 1x: a building change gathered drawn paving for its height queries. That was
+mended before these rows.
+
+**The picture's speed misses its bar, accepted by the user with these numbers:** the 30,000 city stands level with `dev`, but a
+moving camera costs about 0.3 ms more GPU time by day and 0.5 ms at night, and a flight down from afar 0.65 ms GPU and about 2 ms a
+frame ([measured](terrain.md#the-exact-seam-mask)). Kuopio, without yards, is level.
+
+**City days.** All 56 recorded `SIM-02` days are the same.
+
+**Gate.** Passed whole (5,074 tests) except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). The K22 click is acknowledged in 9.11 ms (control
+9.61). Not timed again: the economy contract, which passed in the earlier session and whose code has not changed since. Not
+run: the macOS build and the release workflow.
+
 ### Landing record of smoke and noise (`CIV-02`, 2026-12-29)
 
 [Smoke](economy.md#smoke), [noise](economy.md#noise), their two map views and save format 154. Level L, unprofiled release
