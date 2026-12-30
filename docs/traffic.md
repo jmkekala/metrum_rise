@@ -121,7 +121,11 @@ the side it comes to a kerb from, below. One dispatcher says where each goes nex
   kerb lane is; one served over seven days ago counts as never served. It takes only a building from which
   its route home ends an hour before the night does (`freight_way_m`, `SPARE_MIN`), and with none
   such among the first 8 streets it drives home.
-- **A sweeper's pace** is 3 m/s on every road (`top_speed`), so others queue behind it.
+- **A sweeper's pace** is 6 m/s at most on every road (`top_speed`), so others queue behind it. Over days 13
+  to 26 of the served town the longest queue was 2 cars, where 3 m/s made it 6. **The streets are dirtier
+  than with the old fleet**, which missed the aim: within 700 m of the depot the mean share of dirt is 0.43
+  (0.68 at 3 m/s), before 0.09, when sweepers were out day and night. More bays at the depot or dirt that
+  comes back more slowly would lower it; neither is chosen.
 - **What an edit takes away.** A vehicle whose base or next building is demolished, or that has lost its way,
   is at home again, as a hearse is; what it had aboard is gone.
 - **Drawn** as their own models, or a box truck and a van without one, a truck with its beacon on at the
