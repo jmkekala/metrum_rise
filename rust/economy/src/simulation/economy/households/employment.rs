@@ -1679,7 +1679,7 @@ fn building_serves_households(catalog: &RuntimeEconomyCatalog, building: &Buildi
 // (`ECON-35`), lowest level first.
 #[derive(Clone, Copy)]
 pub(super) struct OpenJob {
-    free: [u32; EDUCATION_TIERS],
+    pub(super) free: [u32; EDUCATION_TIERS],
     daily_wages: [f32; EDUCATION_TIERS],
     effective_capacity: u32,
     open_slots: u32,

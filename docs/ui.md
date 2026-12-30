@@ -535,8 +535,9 @@ opened last stays.
   hearses that did not fetch yesterday's dead in time and children without a school place after the
   graves. No message stands over the view any more. Of the economy (`UI-25`, `get_city_calls`) it tells what somebody
   would call the mayor about: a business that closes for good unless its day ends better, with what it is
-  short of (`closing_cause`: workers, supplies, customers, or none of them, its costs); what running the city
-  loses a day, what was built left out, and its largest cost, while the money lasts less than 30 days; five
+  short of (`closing_cause`: workers, supplies, customers, or none of them, its costs); five or more people
+  without a job or a car to take, beside as many open jobs they have the schooling for and no way to on foot
+  (`UI-26`, below); what running the city loses a day, what was built left out, and its largest cost, while the money lasts less than 30 days; five
   or more open jobs whose schooling nobody without a job has; and the shop residents miss most while no free
   lot can take a shop, whose button picks the zone density it needs. Each row says who tells of it. The wheel moves the list when there are more rows
   than fit. The chosen row has a *Mute* button under it, beside the one below: its kind then never rings and stands
@@ -544,10 +545,15 @@ opened last stays.
   under it. *Drive the hearse* puts the player [in the hearse](vehicles.md#the-hearse) by the cemetery
   with the job taken, *Drive the garbage truck* in [the truck](vehicles.md#garbage-truck) by the waste
   station nearest the worst street. Without a station that button is *Build a waste station*; it, *Build
-  a cemetery*, *Build a school*, *Zone homes* and *Zone shops* close the phone and open the bottom menu with that picked. What no
+  a cemetery*, *Build a school*, *Build a footpath*, *Zone homes* and *Zone shops* close the phone and open the bottom menu with that picked. What no
   installed pack has gets no button. A row goes when the thing is solved. It is asked once a second while the phone is
   open and every 4 s while it is down; an answer that could not be given at that moment leaves the row
   as it was.
+  *N people can't get to work* (`HouseholdSystem::count_cut_off_jobs`): the adults without a job who may not
+  take their household's car, and the open funded jobs that one of them has the schooling for at workplaces that
+  none who has it shares a foot component with; N is the smaller count. It is counted as each hour's job board
+  is published and at a load, by the components the job search keeps, without a route query. The row's place is
+  the workplace with the most of those jobs. It goes within a game hour of the footpath.
 - **City**: the *Economy* card with the money and the people, which opens the economy window, and a row each for
   homes, shops and industry with its need, its room and the demand meter's bar. A row opens the zone's
   page (`city_growth.gd`): Rust's growth figures by name, the steps on the way to a building only while

@@ -434,6 +434,9 @@ pub struct HouseholdSystem {
     /// The open workplaces this hour's job searches read, swept over the hour before
     /// (`SIM-02-J`). Saved.
     pub job_board: super::job_board::JobBoardRoll,
+    /// The open jobs without a way on foot to them, for the player only: counted as each hour's
+    /// board is published and at a load, not saved (`UI-26`).
+    pub cut_off_jobs: super::cut_off_jobs::CutOffJobs,
     // The job board's network side, derived and rebuilt when its key changes.
     pub(super) job_supply: Option<super::employment::JobSupplySnapshot>,
     // How far the boards' route targets were prepared (`PERF-47`), derived like them.
@@ -546,6 +549,7 @@ impl HouseholdSystem {
             destinations: Default::default(),
             job_requests: RequestQueue::default(),
             job_board: Default::default(),
+            cut_off_jobs: Default::default(),
             job_supply: None,
             job_targets: Default::default(),
             restock_batch: Vec::new(),
@@ -751,6 +755,7 @@ impl HouseholdSystem {
         self.visit_queue_stats = Default::default();
         self.job_requests.clear();
         self.job_board = Default::default();
+        self.cut_off_jobs = Default::default();
         self.job_supply = None;
         self.job_targets = Default::default();
         self.job_queue_stats = Default::default();
