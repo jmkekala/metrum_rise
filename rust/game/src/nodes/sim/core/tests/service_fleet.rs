@@ -296,7 +296,7 @@ fn a_truck_that_turns_back_and_one_that_comes_in_there_both_go() {
                     if tick == (20.0 / dt) as u32 {
                         core.agents.set_road_bodies(BodySource::Player, &[]);
                     }
-                    core.step_frame(f64::from(dt));
+                    core.step_frame(dt);
                     truck_gone |= core.service_place(a).is_none_or(|(lane, d)| lane == out && d > 15.0);
                     car_gone |= car.is_some_and(|car| core.agents.resolve_agent(car).is_none_or(|i| {
                         core.agents.agents.current_lane_id[i] == out && core.agents.agents.lane_distance[i] > 15.0
