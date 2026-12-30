@@ -18,10 +18,11 @@
 #                        the unit tests' hooks, is the one Godot loads (test profile:
 #                        opt-level 1, debug assertions); with
 #                        --release it builds and loads the release library. A later plain
-#                        ./run.sh rebuilds the dev library once. Then four stages side by
-#                        side: the Rust unit tests and the integration tests under cargo-nextest
-#                        with RAYON_NUM_THREADS=2 (settings in rust/.config/nextest.toml)
-#                        and two chains of headless and rendered Godot regressions, each in its
+#                        ./run.sh rebuilds the dev library once. Then six stages side by
+#                        side: the Rust unit tests (at nice 10) and the integration tests under
+#                        cargo-nextest with RAYON_NUM_THREADS=2 (settings and the longest-first
+#                        order in rust/.config/nextest.toml) and four chains of Godot regressions
+#                        (godot-vehicle, godot-terrain, godot-bridge, godot-rendered), each in its
 #                        own throwaway profile; a Godot test that hits a SCRIPT ERROR or runs
 #                        past 300 s is stopped and fails its chain by name (docs/debug.md, Godot
 #                        Test Guard). Each stage logs to logs/test/<time>/<stage>.log;
@@ -469,15 +470,15 @@ import signal
 import subprocess
 import sys
 import threading
-
 import time
+
 limit_s = int(sys.argv[1])
 command = sys.argv[2:]
 name = next((arg[len("res://tests/"):-len(".gd")] for arg in command
              if arg.startswith("res://tests/") and arg.endswith(".gd")), " ".join(command))
 script_error = re.compile(rb"^(\x1b\[[0-9;]*m)*SCRIPT ERROR:")
-# Its own session, so a stop reaches every process the command started.
 started = time.monotonic()
+# Its own session, so a stop reaches every process the command started.
 child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, start_new_session=True)
 stopped = []
@@ -522,10 +523,10 @@ try:
 except subprocess.TimeoutExpired:
     stop("was still running after {} s".format(limit_s))
     status = child.wait()
-reader.join(timeout=5.0)
 seconds = time.monotonic() - started
-if stopped:
+reader.join(timeout=5.0)
 print("godot-test {} {:.1f}".format(name, seconds), flush=True)
+if stopped:
     print("Godot test {} FAILED: it {}; stopped it.".format(name, stopped[0]), flush=True)
     sys.exit(1)
 if status != 0:
@@ -568,24 +569,28 @@ run_rust_fixture_generator() {
     (cd "$PROJECT_ROOT/rust" && "$lib_test_binary" "$1" --ignored)
 }
 
-# vehicle_ground_support_test (about 50 s) and other headless bridge tests, to end no later than
-# the main chain. The rendered tests and fixture generators stay in the
-# main chain. Any other test may move: a test waits on the condition it needs, not on frames,
-# so where it falls beside the Rust stage does not matter (`CODE-20`).
+# The gate's Godot tests run in four chains side by side, each in its own profile. By the tests'
+# `godot-test` lines each is to stay under 300 s in a gate (`CODE-45`): any headless test may move to the
+# shortest chain: it waits on the condition it needs, not on frames, so where it falls beside the
+# Rust stage does not matter (`CODE-20`). Three things stay together: a fixture generator stands
+# directly before its readers, a trace recorder with its replay, and every rendered test in
+# godot_rendered_chain. A terrain or loading test holds up to 2 GB, so those share one chain.
+#
+# Headless bridge tests of the roads, vehicles, people and buildings.
 godot_vehicle_chain() {
     local script
     for script in \
         vehicle_ground_support_test road_turn_lanes_test road_walkway_preset_test road_types_test \
-        road_builder_test road_junction_preview_test road_preview_stream_test \
+        road_builder_test road_junction_preview_test \
         road_tunnels_test road_batch_preview_test road_height_handles_test agent_inspector_test \
         core_busy_input_test biome_map_api_test bicycle_test build_menu_test \
         building_card_test building_signs_test building_textures_test building_vertex_shading_test car_dirt_test car_wash_test \
-        cargo_crew_test drive_crossings_test drive_doors_sound_test drive_mode_test drive_taxi_test \
+        cargo_crew_test drive_crossings_test drive_doors_sound_test drive_taxi_test \
         driver_seat_test floor_handoff_test garbage_round_test grass_tracks_test gym_people_test \
         hearse_round_test helicopter_test kiosk_people_test on_foot_test rain_sound_test ride_sound_test \
         road_card_view_test scooter_test shore_float_wind_test site_people_test solar_panels_test \
         standing_helicopter_test street_sand_test sun_shadow_grid_test taxi_seat_test window_rooms_test \
-        stills_streets_test loading_screen_test city_cars_test city_people_test city_phone_test \
+        stills_streets_test city_cars_test city_people_test city_phone_test \
         home_lamps_test phone_light_test puddles_test roadside_ditch_test street_litter_test \
         water_beds_under_test water_scooter_test; do
         run_godot_bridge_test "$script" || return 1
@@ -648,34 +653,56 @@ run_profile_refusal_test() {
     echo "profile_guard_test: refused in the player's profile (exit 3), marker absent"
 }
 
-# Every other Godot regression. Each fixture generator runs just before the test that reads it.
-godot_main_chain() {
+# Headless terrain and water tests, and the loading screen, which loads the same worlds.
+godot_terrain_chain() {
+    local script
+    for script in \
+        loading_screen_test terrain_payload_request_test terrain_budget_save_test terrain_memory_setting_test \
+        terrain_backdrop_handover_test terrain_preload_test water_mesh_upgrade_return_test water_kept_mesh_test; do
+        run_godot_bridge_test "$script" || return 1
+    done
+}
+
+# Every other headless bridge test that reads no written fixture.
+godot_bridge_chain() {
     local script
     run_profile_refusal_test || return 1
-    # The sloping street with a house on each side the terrain brush test strokes with Roads
-    # follow (`TERRAIN-75`), written by Rust; its headless and rendered runs both read it.
-    export METRUM_TERRAIN_BRUSH_FIXTURE="$asset_test_profile/terrain-brush-street.sqlite"
-    run_rust_fixture_generator record_terrain_brush_street_fixture || return 1
     for script in \
         economy_machinery_test growth_meter_test field_edit_tool_test building_asset_reload_test \
-        environment_overlay_test view_legend_test terrain_work_area_mask_test surface_patch_debug_test simulation_speed_input_test \
-        selection_gesture_test inspect_lifecycle_test crosswalk_toggle_test road_lane_edit_test road_cross_section_test road_turn_arrows_test road_pocket_test road_roundabouts_test road_mixed_junction_test ui_settings_test terrain_relief_setting_test \
+        environment_overlay_test view_legend_test surface_patch_debug_test simulation_speed_input_test \
+        selection_gesture_test inspect_lifecycle_test crosswalk_toggle_test road_lane_edit_test road_cross_section_test road_turn_arrows_test road_pocket_test road_roundabouts_test road_mixed_junction_test ui_settings_test \
         network_tool_chunk_renderer_test road_benchmark_metrics_test road_preview_metrics_test \
         stream_benchmark_report_test \
         vegetation_pack_test \
-        vegetation_edit_test vegetation_appearance_test vegetation_land_cover_test terrain_brush_tool_test \
+        vegetation_edit_test vegetation_appearance_test vegetation_land_cover_test \
         new_game_dialog_test user_data_bootstrap_test menu_back_button_test save_browser_refusal_test asset_menu_icon_test day_cycle_test weather_menu_test camera_save_load_test camera_motion_test wayland_input_test \
         zoning_stock_test debug_console_test sound_bank_test music_player_test \
         paint_tool_test parcel_paint_palette_test parcel_paint_rest_test parcel_zoning_face_test \
-        junction_debug_overlay_test road_rejection_report_test water_reflection_math_test \
-        street_lights_test graded_tile_renderer_test graded_page_publication_test road_render_publication_test parking_test lot_fence_test yard_props_test \
-        terrain_payload_request_test terrain_budget_save_test terrain_memory_setting_test terrain_backdrop_handover_test terrain_preload_test water_mesh_upgrade_return_test water_kept_mesh_test; do
+        junction_debug_overlay_test road_rejection_report_test \
+        street_lights_test graded_tile_renderer_test graded_page_publication_test road_render_publication_test parking_test lot_fence_test yard_props_test; do
         if [ "$script" = graded_tile_renderer_test ]; then
             run_graded_bridge_trace_test || return 1
             continue
         fi
         run_godot_bridge_test "$script" || return 1
     done
+}
+
+# The tests that read a fixture written by Rust, each directly after its generator, the asset
+# editor's, the model draft command's and every rendered test, so one gamescope runs at a time.
+godot_rendered_chain() {
+    local script
+    # Headless tests that would take another chain over 300 s.
+    for script in \
+        road_preview_stream_test drive_mode_test terrain_work_area_mask_test terrain_relief_setting_test \
+        water_reflection_math_test; do
+        run_godot_bridge_test "$script" || return 1
+    done
+    # The sloping street with a house on each side the terrain brush test strokes with Roads
+    # follow (`TERRAIN-75`), written by Rust; its headless and rendered runs both read it.
+    export METRUM_TERRAIN_BRUSH_FIXTURE="$asset_test_profile/terrain-brush-street.sqlite"
+    run_rust_fixture_generator record_terrain_brush_street_fixture || return 1
+    run_godot_bridge_test terrain_brush_tool_test || return 1
     # The locked ring city the gridlock notice test loads (`TRAFFIC-14`), written by Rust.
     export METRUM_GRIDLOCK_FIXTURE="$asset_test_profile/gridlock-ring.sqlite"
     run_rust_fixture_generator record_gridlock_saturation_fixture || return 1
@@ -1948,7 +1975,7 @@ if [ $TEST -eq 1 ]; then
         echo "Error: could not create $test_log_dir." >&2
         exit 1
     fi
-    echo "Running the Rust unit tests, the integration tests and two Godot chains side by side; logs in $test_log_dir"
+    echo "Running the Rust unit tests, the integration tests and four Godot chains side by side; logs in $test_log_dir"
     # Background stages ignore SIGINT in a script, so an interrupt stops them explicitly.
     trap 'trap - INT TERM; echo "Interrupted: stopping the test stages." >&2; kill -TERM 0' INT TERM
     test_stage_pids=()
@@ -1958,8 +1985,10 @@ if [ $TEST -eq 1 ]; then
     # and need a full core each, while the many short unit tests fill whatever is left (`CODE-45`).
     start_test_stage rust run_rust_test_stage 10
     start_test_stage rust-checks run_rust_test_stage 0 -p metrum_rise_checks
-    start_test_stage godot-main run_godot_chain godot_main_chain
     start_test_stage godot-vehicle run_godot_chain godot_vehicle_chain
+    start_test_stage godot-terrain run_godot_chain godot_terrain_chain
+    start_test_stage godot-bridge run_godot_chain godot_bridge_chain
+    start_test_stage godot-rendered run_godot_chain godot_rendered_chain
     # Every stage runs to its end, whatever the others do; the report reads their result files.
     for test_stage_pid in "${test_stage_pids[@]}"; do
         wait "$test_stage_pid"
