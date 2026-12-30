@@ -42,8 +42,8 @@ pub struct TripQueryScratch {
     dirty_quote_flags: Vec<bool>,
     batch_revision: [Option<(u64, usize)>; 2],
     batch_sources: [[BatchSource; 2]; 2],
-    // Ends of parking legs a workplace shard has projected (`PERF-49`), by their key's hash;
-    // empty in every other scratch.
+    // Ends of parking legs a workplace or movement shard has projected (`PERF-49`), by their key's
+    // hash, under `quote_revision`; empty until the shard asks for one.
     kept_ends: Vec<Option<KeptEnds>>,
     // Metres a second no walk between two nodes beats, straight across; `None` until a workplace
     // shard needs it under this revision (`PERF-49`).
@@ -52,7 +52,7 @@ pub struct TripQueryScratch {
     ends_projected: u64,
 }
 
-// Ends one workplace shard keeps, about 2 MB: room for the doors and bays of a few thousand
+// Ends one shard keeps, about 2 MB: room for the doors and bays of a few thousand
 // workplaces, whatever the city's size. A collision only replaces: a miss projects again.
 const KEPT_ENDS: usize = 8_192;
 
@@ -626,7 +626,6 @@ impl TripQueryScratch {
         self.discard_deferred_quotes();
         self.deferred_shared = true;
         self.prepare(network, graph);
-        self.kept_ends.resize(KEPT_ENDS, None);
         self.walk_crossing_ms.get_or_insert_with(|| walk_crossing_ms(graph));
         if self.dirty_quote_flags.len() != self.network_quotes.len() {
             self.dirty_quote_flags
@@ -654,20 +653,26 @@ impl TripQueryScratch {
     }
 
     /// The two ends `build` projects for a parking leg at `entrance`, kept while the network's
-    /// revision holds in a workplace shard's scratch (`PERF-49`): a job search quotes hundreds of
-    /// workplaces from one home, and the next search mostly the same ones. The key holds every
-    /// bit `build` reads of its door or bay, so a kept end is the one it would return. O(1) and
-    /// no allocation, plus `build` for an end not kept.
+    /// revision holds in the scratch of a workplace shard (`PERF-49`) or a movement shard
+    /// (`CODE-45`): a job search quotes hundreds of workplaces from one home, and the next search
+    /// mostly the same ones; a resident asks for the same doors and bays every day. The key holds
+    /// every bit `build` reads of its door or bay, so a kept end is the one it would return; a
+    /// scratch not prepared for `network` as it is now keeps nothing. O(1), plus `build` for an
+    /// end not kept; the first end after a road change allocates the slots.
     pub(super) fn kept_parking_ends(
         mode: u8,
         entrance: &BuildingEntrance,
         departing: bool,
         maneuver_s: f32,
+        network: &TransitNetwork,
         build: impl FnOnce() -> [Option<TripEnd>; 2],
     ) -> [Option<TripEnd>; 2] {
         QUERY.with_borrow_mut(|scratch| {
-            if !scratch.deferred_shared || scratch.kept_ends.is_empty() {
+            if scratch.quote_revision != Some(network_quote_revision(network)) {
                 return build();
+            }
+            if scratch.kept_ends.is_empty() {
+                scratch.kept_ends.resize(KEPT_ENDS, None);
             }
             let key = (mode, departing, maneuver_s.to_bits(), BuildingEntranceKey::new(entrance));
             let slot = foldhash::fast::FixedState::default().hash_one(key) as usize
@@ -1732,6 +1737,37 @@ mod tests {
         scratch.publish_quotes(&mut shared);
         assert_eq!(shared.len(), 0);
         assert!(scratch.dirty_quote_slots.is_empty());
+    }
+
+    #[test]
+    fn a_prepared_shard_keeps_parking_ends_until_the_network_changes() {
+        let mut network = TransitNetwork::new();
+        let graph = RegionGraph::new();
+        let entrance = BuildingEntrance::default();
+        let mut shard = TripQueryScratch::default();
+        // Whether a movement shard, `prepare`d for its tick alone, projects the ends again.
+        let projects = |shard: &mut TripQueryScratch, network: &TransitNetwork, maneuver_s| {
+            let mut built = false;
+            TripQueryScratch::with_owned(shard, || {
+                TripQueryScratch::kept_parking_ends(MODE_CAR, &entrance, true, maneuver_s, network, || {
+                    built = true;
+                    [None; 2]
+                });
+            });
+            built
+        };
+        assert!(projects(&mut shard, &network, 0.0), "nothing is kept before it is prepared");
+        shard.prepare(&network, &graph);
+        assert!(projects(&mut shard, &network, 0.0));
+        assert!(!projects(&mut shard, &network, 0.0));
+        assert!(projects(&mut shard, &network, 1.0), "another bay's manoeuvre");
+        network.cch_graph.metric_revision = network.cch_graph.metric_revision.wrapping_add(1);
+        for _ in 0..2 {
+            assert!(projects(&mut shard, &network, 0.0), "not yet prepared for the changed network");
+        }
+        shard.prepare(&network, &graph);
+        assert!(projects(&mut shard, &network, 0.0), "an end of the old network was read");
+        assert!(!projects(&mut shard, &network, 0.0));
     }
 
     #[test]
