@@ -36,8 +36,9 @@ half dimensions in metres and speed in m/s. Drive mode publishes yaw to
 road to `set_player_scene`: a landed helicopter or parked car beside the one in use, the medics
 and passengers on foot, and the way between the medics' vehicle and the patient. Nobody passes
 a helicopter while it is flown or its medics work. The simulation thread reads the
-latest value from a separate mailbox before its next frame. Inputs and temporary
-passing reservations are absent on load.
+latest value from a separate mailbox before its next frame. The inputs are absent on load. The cars on
+their way past the vehicle are saved: such a pass outlives it by the way back into the lane, at its own
+pace and with the other lane reserved, so a town saved just after the player left goes on the same.
 
 The road R-tree selects nearby
 edges. Projecting each rectangle onto the local lane tangent and normal catches

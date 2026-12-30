@@ -838,3 +838,37 @@ fn a_car_out_past_a_player_who_goes_to_the_line_frees_the_other_lane() {
     assert!(tried > 300 && met <= 5, "{tried} set out, {met} met");
     assert!(stood.is_empty(), "{} of {tried} stand for good: {:?}", stood.len(), &stood[..stood.len().min(12)]);
 }
+
+// The player's vehicle is never there after a load, but the way back of a car that was passing it is part
+// of the day: it keeps its pace and the other lane until it is across. So the passes are saved.
+#[test]
+fn a_pass_outlives_the_player_and_a_load() {
+    let run = |load: Option<bool>| {
+        let mut hub = Hub::new(4, false);
+        hub.graph.edge_mut(0).speed_limit = 14.;
+        let car = hub.add(0, 2, 95.);
+        let lane = hub.cars.current_lane_id[car];
+        let body = hub.body(lane, 45., 0.);
+        hub.cars.set_road_bodies(&[body]);
+        while hub.cars.road_offset(car).abs() < 3. {
+            hub.step();
+        }
+        hub.cars.set_road_bodies(&[]);
+        hub.step();
+        if let Some(saved) = load {
+            let passes = hub.cars.saved_passes().unwrap();
+            hub.cars.road_bodies = Default::default();
+            if saved {
+                hub.cars.restore_passes(&passes).unwrap();
+            }
+        }
+        (0..60).map(|_| {
+            hub.step();
+            (hub.cars.lane_distance[car].to_bits(), hub.cars.speed[car].to_bits(), hub.cars.road_offset(car).to_bits())
+        }).collect::<Vec<_>>()
+    };
+    let on = run(None);
+    assert_eq!(run(Some(true)), on, "a load goes on the same");
+    let without = run(Some(false));
+    assert!(on.iter().zip(&without).any(|(a, b)| a.0 != b.0), "without its pass the car drives otherwise");
+}
