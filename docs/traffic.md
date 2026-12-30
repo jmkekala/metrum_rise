@@ -3761,6 +3761,15 @@ A recovery whose building has gone reaches the same choice, at any leg: it used 
 30 game minutes for good, with the car standing on its lane. The cost is O(1) at the lane end and
 one route query in the commit, plus O(k) for the bay; nothing scans or polls.
 
+**A building removed with people inside (`TRAFFIC-63`, 2026-12-30).** Every removal puts its people
+out at the street before the building goes, by one evacuation (`evacuate_building_among`): the
+bulldozer, a road edit, a site cleared for another building, and a removal because the building no
+longer fits its land (`remove_incompatible_building`: rezoned past its days of grace, its road gone,
+its asset broken). Each walks home, or waits for a home when it has none. The last kind used to
+evict without it and left the people in no building with no trip, where no departure is ever
+planned: they stood for good. A load sends home any resident with a home that a save holds like
+that (`free_resident_left_by_its_building`); a running game makes none.
+
 ### Economy quotes (`PARK-02`)
 
 Employment, shopping and service visits quote the same physical itinerary as departure. Jobs

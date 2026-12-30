@@ -13,7 +13,6 @@ use crate::simulation::economy::households::HouseholdSystem;
 use crate::simulation::economy::logistics::ShipmentSystem;
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::network::lanes::LaneSystem;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::zoning::ZoningProfileRegistry;
 
@@ -57,8 +56,11 @@ pub trait BuildingLifecycle {
     ) -> u32;
 
     /// Swap-removes building `i`, whose compatibility expired ([`BuildingAllocator::compatibility_expired`]),
-    /// with every reference repair of a removal. The caller bumps the building revision and
-    /// repairs the derived caches once. O(1) plus the removal's parallel O(A + H) remaps.
+    /// with every reference repair of a removal: whoever is inside leaves by the street handoff
+    /// first, as from a bulldozed building (`TRAFFIC-63`). The caller bumps the building revision
+    /// and repairs the derived caches once. O(1) plus the removal's parallel O(A + H) remaps, the
+    /// evacuees' trips and, when it was a home, one zone index rebuild, O(B).
+    #[allow(clippy::too_many_arguments)]
     fn remove_incompatible_building(
         &mut self,
         i: usize,
@@ -66,6 +68,8 @@ pub trait BuildingLifecycle {
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
+        graph: &RegionGraph,
+        network: &TransitNetwork,
         day: u32,
     );
 
@@ -148,7 +152,7 @@ impl BuildingLifecycle for BuildingAllocator {
             logistics,
             treasury_balance,
             graph,
-            &network.lane_system,
+            network,
             day,
         );
 
@@ -193,6 +197,7 @@ impl BuildingLifecycle for BuildingAllocator {
         ) as u32
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn remove_incompatible_building(
         &mut self,
         i: usize,
@@ -200,13 +205,19 @@ impl BuildingLifecycle for BuildingAllocator {
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
+        graph: &RegionGraph,
+        network: &TransitNetwork,
         day: u32,
     ) {
+        if i >= self.buildings.len() {
+            return;
+        }
+        let referencing = agents.agents_referencing_buildings(i, i);
+        agents.evacuate_building_among(i, &referencing, households, self, network, graph, day);
         let Some(started) = self.begin_removal(i) else {
             return;
         };
 
-        let referencing = agents.agents_referencing_buildings(i, i);
         agents.evict_building_unhousing_arrivals(i, &referencing, households, self, day);
         households.graveyards.give_up_building(i, self.building_handles.handle(i), agents);
         households.invalidate_building(i, self);
@@ -333,7 +344,7 @@ pub(crate) trait BuildingLifecycleSteps {
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
         graph: &RegionGraph,
-        lanes: &LaneSystem,
+        network: &TransitNetwork,
         day: u32,
     );
 
@@ -353,6 +364,7 @@ pub(crate) trait BuildingLifecycleSteps {
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
         graph: &RegionGraph,
+        network: &TransitNetwork,
         day: u32,
     ) -> bool;
 
@@ -436,7 +448,7 @@ impl BuildingLifecycleSteps for BuildingAllocator {
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
         graph: &RegionGraph,
-        lanes: &LaneSystem,
+        network: &TransitNetwork,
         day: u32,
     ) {
         let mut removed_any = false;
@@ -451,6 +463,7 @@ impl BuildingLifecycleSteps for BuildingAllocator {
                 logistics,
                 treasury_balance,
                 graph,
+                network,
                 day,
             ) {
                 removed_any = true;
@@ -460,7 +473,7 @@ impl BuildingLifecycleSteps for BuildingAllocator {
         }
         if removed_any {
             self.bump_building_ref_revision();
-            self.rebuild_entrance_cache(graph, lanes);
+            self.rebuild_entrance_cache(graph, &network.lane_system);
         }
     }
 
@@ -475,6 +488,7 @@ impl BuildingLifecycleSteps for BuildingAllocator {
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
         graph: &RegionGraph,
+        network: &TransitNetwork,
         day: u32,
     ) -> bool {
         // Editing paths hold no book: a building on a built parcel keeps its grace state there,
@@ -490,6 +504,8 @@ impl BuildingLifecycleSteps for BuildingAllocator {
             households,
             logistics,
             treasury_balance,
+            graph,
+            network,
             day,
         );
         true

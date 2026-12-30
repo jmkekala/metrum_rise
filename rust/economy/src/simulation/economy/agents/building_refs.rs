@@ -1010,12 +1010,13 @@ impl AgentSystem {
         if agent_idx >= self.agents.len() {
             return;
         }
-        let Some(entrance) = allocator.entrances.get(source_building) else {
-            return;
-        };
         let mut current_node = u32::MAX;
         let mut current_edge = usize::MAX;
-        if entrance.edge_idx < graph.edge_count() && !graph.edge(entrance.edge_idx).deleted {
+        // Without a derived entrance it leaves from where it stands, for the nearest sidewalk
+        // (`stand_on_sidewalk`): nobody stays in a building that goes (`TRAFFIC-63`).
+        let entrance = allocator.entrances.get(source_building);
+        if let Some(entrance) = entrance
+            && entrance.edge_idx < graph.edge_count() && !graph.edge(entrance.edge_idx).deleted {
             let edge = graph.edge(entrance.edge_idx);
             current_edge = entrance.edge_idx;
             let start_pos = graph.node(edge.start_node).pos;
@@ -1029,8 +1030,10 @@ impl AgentSystem {
                 edge.end_node
             };
         }
-        self.agents.pos_x[agent_idx] = entrance.curb_pos.x;
-        self.agents.pos_y[agent_idx] = entrance.curb_pos.y;
+        if let Some(entrance) = entrance {
+            self.agents.pos_x[agent_idx] = entrance.curb_pos.x;
+            self.agents.pos_y[agent_idx] = entrance.curb_pos.y;
+        }
         self.agents.current_building[agent_idx] = usize::MAX;
         self.agents.target_building[agent_idx] = target_building;
         self.agents.planned_target_building[agent_idx] = target_building;
@@ -1048,7 +1051,9 @@ impl AgentSystem {
         self.clear_access_plan_and_path(agent_idx);
         self.agents.current_node[agent_idx] = current_node;
         self.agents.current_edge[agent_idx] = current_edge;
-        if current_node == u32::MAX {
+        if let Some(entrance) = entrance
+            && current_node == u32::MAX
+        {
             let lane_id = [
                 entrance.foot_lane_fwd,
                 entrance.foot_lane_bkw,

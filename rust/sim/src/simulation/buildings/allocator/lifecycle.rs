@@ -173,8 +173,6 @@ impl BuildingAllocator {
             // Each entrance is derived from its own building, the network and the asset registry
             // alone (`SIM-02-K`): the cache follows the swap-remove as `rebuild_entrance_cache`
             // would leave it, without deriving every entrance again.
-            self.entrances.swap_remove(building_idx);
-            self.walk_ways.swap_remove(building_idx);
             self.bump_entrance_ref_revision();
             self.dirty_zones = [true; 3];
         } else {
@@ -220,6 +218,14 @@ impl BuildingAllocator {
         self.building_handles.swap_remove(building_idx, self.buildings.len());
         if keep_index {
             self.keep_index_across_swap_remove(building_idx);
+        }
+        // Its entrance row goes with it, also from a stale cache: a later removal of the same pass
+        // puts its people out at its own street, not at this one's (`TRAFFIC-63`).
+        if self.entrances.len() == self.buildings.len()
+            && self.walk_ways.len() == self.buildings.len()
+        {
+            self.entrances.swap_remove(building_idx);
+            self.walk_ways.swap_remove(building_idx);
         }
         self.buildings.swap_remove(building_idx);
         crate::debug::work::add(crate::debug::work::Work::BuildingsRemoved, 1);

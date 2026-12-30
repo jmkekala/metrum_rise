@@ -12,6 +12,7 @@ use crate::simulation::economy::agents::walker_gait::loaded_pedestrian_type;
 use crate::simulation::economy::definitions::EducationTier;
 use crate::simulation::economy::agents::{
     ACCESS_FREIGHT_BORDER_DESTINATION, ACCESS_IMMIGRATION_ORIGIN, ACCESS_PLAN_VALID,
+    ACTIVITY_HOME,
     ACCESS_WALK_STRANDED, ACCESS_WALK_TO_SIDEWALK, AGE_CHILD, AGE_ELDER, AdultSchooling, Agent, AgentSystem,
     MODE_CAR, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_IMMIGRATING,
     TRANSIT_INTERSECTION, TRANSIT_IN_BUILDING, TRANSIT_NETWORK, age_group_can_work,
@@ -612,8 +613,41 @@ pub(super) fn validate_loaded_agents(
         if clear || invalid_plan {
             send_invalid_row_home(agents, i, graph, allocator);
         }
+        free_resident_left_by_its_building(agents, i, allocator);
     }
     Ok(())
+}
+
+// A resident with a home who stands in no building with no trip walks home from where it stands,
+// by the rules of a walker off every sidewalk (`stand_on_sidewalk`): a game from before
+// `TRAFFIC-63` left the people inside a building that rezoning removed so, for good, since a
+// departure is planned only inside a building. No running game holds one, so a load still equals
+// the game that ran on. O(1).
+fn free_resident_left_by_its_building(
+    agents: &mut AgentSystem,
+    i: usize,
+    allocator: &BuildingAllocator,
+) {
+    let home = agents.home_building[i];
+    if agents.transit[i] != TRANSIT_IN_BUILDING
+        || agents.current_building[i] != usize::MAX
+        || agents.target_building[i] != usize::MAX
+        || home >= allocator.buildings.len()
+        || agents.household_id[i] == usize::MAX
+        || agents.parking_trip[i].phase != crate::simulation::parking::ParkingTripPhase::None
+    {
+        return;
+    }
+    clear_agent_travel_state(agents, i);
+    agents.current_node[i] = u32::MAX;
+    agents.next_replan_time[i] = 0.0;
+    agents.target_building[i] = home;
+    agents.planned_target_building[i] = usize::MAX;
+    agents.activity[i] = ACTIVITY_HOME;
+    agents.planned_activity[i] = ACTIVITY_HOME;
+    agents.journey_start_time[i] = agents.sim_time;
+    agents.transit_mode[i] = MODE_WALK;
+    agents.transit[i] = TRANSIT_NETWORK;
 }
 
 // A car or truck at its access mouth waiting to join its lane with no place held there keeps

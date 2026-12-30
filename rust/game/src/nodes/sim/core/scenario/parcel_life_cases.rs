@@ -274,6 +274,134 @@ fn every_removal_leaves_nothing_behind_on_a_parcel() {
     }
 }
 
+// `TRAFFIC-63`: the people inside a building that rezoning removes leave it as from a bulldozed
+// one. Two workers of a grocery whose land is painted for homes: its grace runs out and the
+// removal queue takes it with both inside; they walk home and then to work at another shop.
+// Before, they were left in no building with no trip, where no departure is ever planned. A save
+// made by that game frees them: each walks home from where it stands.
+#[test]
+fn a_rezoned_shops_workers_walk_home_and_go_to_work_again() {
+    use crate::simulation::buildings::allocator::placement::parcel_slot::fixtures::{
+        GROCERY, HOUSE_RIGHT,
+    };
+    use crate::simulation::buildings::allocator::{BuildingRemovalKind, BuildingRemovalRequest};
+    use crate::simulation::economy::agents::{
+        ACTIVITY_WORK, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
+    };
+    let mut core = grid_town();
+    let homes = [(HOUSE, 0), (HOUSE_RIGHT, 1)]
+        .map(|(asset, key)| place_at(&mut core, asset, (-100.0, -100.0), key).expect("a house"));
+    let shops = [(100.0, -100.0), (100.0, 0.0)]
+        .map(|at| place_at(&mut core, GROCERY, at, 0).expect("a grocery"));
+    core.adopt_book_and_seal_take();
+    core.transit_network.settle_cch();
+    for building in 0..core.allocator.buildings.len() {
+        core.complete_construction_site(building);
+    }
+    let handles = shops.map(|i| core.allocator.building_handles.handle(i));
+    let workers =
+        homes.map(|home| core.debug_add_parking_commuter(home, shops[0]).expect("a worker"));
+    let sets_off = |core: &mut SimCore, agent: usize| {
+        core.agents.release_departure(agent);
+        core.agents.agents.planned_activity[agent] = ACTIVITY_WORK;
+    };
+    let inside = |core: &SimCore, agent: usize, building: usize| {
+        core.agents.transit[agent] == TRANSIT_IN_BUILDING
+            && core.agents.current_building[agent] == building
+    };
+    let arrive = |core: &mut SimCore, building: &dyn Fn(usize) -> usize| {
+        // Each on its own: the first home may have left for work before the second is in.
+        let mut came = [false; 2];
+        for _ in 0..40_000 {
+            for (k, came) in came.iter_mut().enumerate() {
+                *came |= inside(core, workers[k], building(k));
+            }
+            if came == [true; 2] {
+                return;
+            }
+            crate::thread_pools::install(|| {
+                core.agents.tick_with_parking(
+                    &core.allocator,
+                    &mut core.transit_network,
+                    &mut core.region_graph,
+                    0.1,
+                    &core.time,
+                    &mut core.parking,
+                )
+            });
+            core.schedule_parking_retries();
+            // A retry waits for its slot; ticks alone do not move the wheel.
+            if workers.iter().any(|&a| core.agents.parking_trip[a].retry_pending) {
+                core.run_slots_through_for_test(core.time.absolute_slot() + 1);
+            }
+        }
+        panic!("never arrived: {:?}", workers.map(|a| (
+            core.agents.transit[a], core.agents.current_building[a], core.agents.target_building[a],
+            core.agents.pos_x[a], core.agents.pos_y[a], core.agents.parking_trip[a],
+        )));
+    };
+    for agent in workers {
+        core.agents.assign_work_building(agent, shops[0], 0);
+        sets_off(&mut core, agent);
+    }
+    arrive(&mut core, &|_| shops[0]);
+
+    let land = built_id(&core, shops[0]);
+    let polygon = core.parcels.built().get(land).unwrap().polygon.clone();
+    assert!(rezone_land(&mut core, &polygon, LineValue::Land(LandUse::ResidentialMedium)) > 0);
+    // Its daily phases: the first starts the grace, the last finds it run out.
+    let days = (1..10)
+        .find(|_| {
+            core.allocator.compatibility_expired(
+                shops[0],
+                1,
+                &core.zone_profiles,
+                &core.region_graph,
+                Some(&core.parcels),
+            )
+        })
+        .expect("the grace runs out");
+    assert_eq!(days, 4);
+    core.allocator.removal_requests.push_back(BuildingRemovalRequest {
+        slot: core.time.absolute_slot(),
+        building: handles[0],
+        kind: BuildingRemovalKind::Incompatible,
+    });
+    let door = workers.map(|a| (core.agents.pos_x[a], core.agents.pos_y[a]));
+    core.serve_building_removal_queue(usize::MAX, &mut (), core.time.day_index);
+    assert_eq!(core.allocator.building_handles.resolve(handles[0]), None);
+    for (agent, home) in workers.into_iter().zip(homes) {
+        let a = &core.agents;
+        assert_eq!((a.transit[agent], a.target_building[agent]), (TRANSIT_NETWORK, home));
+        assert_eq!(a.work_building[agent], usize::MAX);
+    }
+    arrive(&mut core, &|k| homes[k]);
+
+    let other = core.allocator.building_handles.resolve(handles[1]).unwrap();
+    for agent in workers {
+        core.agents.assign_work_building(agent, other, 0);
+        assert!(core.agents.request_parking_fixture_trip(agent, other));
+        sets_off(&mut core, agent);
+    }
+    arrive(&mut core, &|_| other);
+
+    // As the older game left them, where the first shop stood.
+    for (agent, (x, z)) in workers.into_iter().zip(door) {
+        let a = &mut core.agents.agents;
+        a.current_building[agent] = usize::MAX;
+        (a.pos_x[agent], a.pos_y[agent]) = (x, z);
+    }
+    let path = temp("left-behind");
+    core.save_game_settled_at(path.to_str().unwrap(), None, 0).unwrap();
+    core.load_game_internal(path.to_str().unwrap()).unwrap();
+    std::fs::remove_file(path).unwrap();
+    for (agent, at) in workers.into_iter().zip(door) {
+        assert_eq!((core.agents.pos_x[agent], core.agents.pos_y[agent]), at);
+        assert_eq!(core.agents.target_building[agent], core.agents.home_building[agent]);
+    }
+    arrive(&mut core, &|k| homes[k]);
+}
+
 // ---------------------------------------------------------------------------------------------
 // A level change (rebuild path 4 of `docs/parcels.md` 21.2, `BUILD-09`).
 
