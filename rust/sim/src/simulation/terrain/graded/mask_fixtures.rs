@@ -384,8 +384,9 @@ pub(crate) struct PavingMask {
     pub(crate) soft_m: f32,
 }
 
-// The material half of the shader's `cell_mask`, from the packed slot.
-pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2]) -> PavingMask {
+// The material half of the shader's `cell_mask`, from the packed slot; with `lawn_edge` the
+// shader's `CELL_LAWN_EDGE`.
+pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2], lawn_edge: bool) -> PavingMask {
     let (ix, fx) = axis_stop(frame, p[0]);
     let (iz, fz) = axis_stop(frame, p[1]);
     let t: [[f32; 4]; 4] =
@@ -399,7 +400,7 @@ pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2]) -> PavingMask 
     let mut mask =
         PavingMask { class, edge_m: if class > 0 { 1e30 } else { -1e30 }, soft_m: 0.0 };
     let settled = same && listed == 0;
-    if (words[0] | words[1] | words[2] | words[3]) < 16 || (settled && class == 0) {
+    if (words[0] | words[1] | words[2] | words[3]) < 16 || (!lawn_edge && settled && class == 0) {
         return mask;
     }
     let at = slot.header()[1] as i32;
@@ -445,6 +446,13 @@ pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2]) -> PavingMask 
         }
     }
     let named = |hit: &Hit| hit.index < NO_HIT.index;
+    if settled && class == 0 {
+        mask.edge_m = -edge.distance;
+        if named(&bare) {
+            mask.soft_m = mix(bare_side[1], bare_side[2], bare.along);
+        }
+        return mask;
+    }
     if named(&bare) {
         mask.edge_m = bare.distance;
         mask.soft_m = mix(bare_side[1], bare_side[2], bare.along);
@@ -496,7 +504,7 @@ pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2]) -> PavingMask 
         mask.class = own_side[3] as i32 & 7;
     }
     if mask.class == 0 {
-        mask.edge_m = -mask.edge_m;
+        mask.edge_m = -(if lawn_edge { edge.distance } else { mask.edge_m });
     }
     mask
 }

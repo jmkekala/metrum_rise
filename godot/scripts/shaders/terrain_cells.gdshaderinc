@@ -432,6 +432,13 @@ CellSeamHit cell_piece_at(CellPiece piece, vec2 p, int index) {
 	return CellSeamHit(d, abs(side) / radius, side > 0.0 ? -d : d, index, first ? 0.0 : 1.0);
 }
 
+// Whether cell_mask gives open ground its distance to the nearest named edge, bare or not (`edge_m`),
+// on squares no outline crosses too: the ground reads none there and is spared the pieces; the grass
+// mask, drawn once, asks for it.
+#ifndef CELL_LAWN_EDGE
+#define CELL_LAWN_EDGE false
+#endif
+
 struct CellMask {
 	float sdf;
 	int class_id;
@@ -526,7 +533,7 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 	int list = cell_seam_list(t[0].b);
 	bool beside_seam = abs(mask.sdf) < 2.0 * spacing_m;
 	// Open ground beside a yard, whose outline does not pass here.
-	if (!beside_seam && list == 0 && same && mask.class_id == 0) {
+	if (!CELL_LAWN_EDGE && !beside_seam && list == 0 && same && mask.class_id == 0) {
 		return mask;
 	}
 	// The rows are read through the slot's header, and the square's list, if it has one, by its
@@ -564,7 +571,7 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 		}
 	}
 	bool settled = same && listed == 0;
-	if (words < 16 || (settled && mask.class_id == 0)) {
+	if (words < 16 || (!CELL_LAWN_EDGE && settled && mask.class_id == 0)) {
 		return mask;
 	}
 	mask.edge_m = 1e30;
@@ -626,6 +633,12 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 			}
 		}
 	}
+	if (CELL_LAWN_EDGE && settled && mask.class_id == 0) {
+		// Open ground whose square no outline crosses: only its distance was wanted.
+		mask.edge_m = -edge.distance;
+		mask.soft_m = bare.index < (1 << 30) ? mix(bare_side.y, bare_side.z, bare.along) : 0.0;
+		return mask;
+	}
 	if (bare.index < (1 << 30)) {
 		mask.edge_m = bare.distance;
 		mask.soft_m = mix(bare_side.y, bare_side.z, bare.along);
@@ -683,7 +696,7 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 	if (mask.class_id == 0 && own.index < (1 << 30) && (unseen || cell_as_near(own, edge, CELL_JOINT_M))) {
 		mask.class_id = int(own_side.w) & 7;
 	}
-	mask.edge_m = mask.class_id > 0 ? mask.edge_m : -mask.edge_m;
+	mask.edge_m = mask.class_id > 0 ? mask.edge_m : -(CELL_LAWN_EDGE ? edge.distance : mask.edge_m);
 	return mask;
 }
 #endif

@@ -357,8 +357,21 @@ is `GameSettings.GRASS_ENABLED`; there is no saved simulation state and no graph
   blue vertex colour. Each binding slot rasterizes that **existing mesh** into a private 1024²
   top-down GPU coverage mask when the mesh or patch changes; it does not run every frame. Four
   footprint taps exclude edge roots, wet cells, coal pits and slopes over about 31 degrees.
-- **Graded ground.** The graded cells also write their ground's rise and cut against the source
-  heightmap into the mask's green and blue channels (an RGBA16F target, 8 MiB a slot). The same
+- **Up to a yard's edge** (`RENDER-108`, `grass_mask.gdshaderinc`). The mask's blue channel holds
+  the clearance, metres out from the nearest edge of [paving](#the-exact-seam-mask), negative in
+  from its nearest bare one, capped at 0.75 m either way; it is linear, so the 0.5 m texels lose
+  little of it. Where a bare edge is named the red channel is open on both sides, so the four taps,
+  which held every blade 0.4 to 0.8 m off, do not bite there, and it carries a tenth of the grass
+  fringe's width over 1. A texel beside a yard gives up twice what the filter would read too much
+  half way to a neighbour (round a corner the distance is curved) and takes the narrowest fringe
+  about it: 16 more masks there, once a render. One tap at the root decides: over 7.5 cm out from a
+  hard edge, or out from `0.55 x` the reach of the ground's own flecks less 3 cm on a soft one, so
+  a few blades stand among the flecks and none on bare paving. Paving with no bare edge near stays
+  closed. On exposed rock the four wider taps reach a yard too, so there blades may now stand
+  nearer than before up to 2.5 m off.
+- **Graded ground.** The graded cells also write their ground's rise against the source
+  heightmap, a cut's negative, into the mask's green channel (an RGBA16F target, 8 MiB a slot; the
+  Compatibility renderer's targets hold no negative value, so it stores both higher). The same
   four taps give each root its graded height and slope, so blades on the cut or fill beside a
   road or building site stand on the ground the terrain draws (`VEG-37`). The rendered
   `graded_tile_renderer_test` matches the mask to `get_world_surface_height` within 5 cm on a

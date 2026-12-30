@@ -5,8 +5,9 @@ render_mode unshaded, cull_disabled, fog_disabled;
 
 // The mask draws the graded renderer's cell MultiMeshes into grass.gd's private top-down
 // viewport. A base cell has slot -1 and is natural; a graded cell keeps grass only outside the
-// road/portal SDF and outside authored paving classes. G and B carry the graded ground's rise and
-// cut against the source heightmap (the target is RGBA16F), so blades stand on the graded ground.
+// road/portal SDF and outside authored paving classes. The graded ground's rise against the source
+// heightmap goes with it, so blades stand on the graded ground, and the distance to a yard's edge,
+// so they stand up to it (grass_mask.gdshaderinc has the channels).
 // The cells move their vertices onto walled pad sides as the terrain does, and keep no grass
 // within WALL_GRASS_CLEAR_M of such a wall (`TERRAIN-83`).
 uniform float terrain_cell_m = 5.0;
@@ -15,7 +16,10 @@ uniform vec2 heightmap_texture_size;
 uniform vec2 inner_sample_offset_texels;
 
 #define TERRAIN_GRADED
+// The clearance is wanted on the lawn beside an edge too.
+#define CELL_LAWN_EDGE true
 #include "res://scripts/shaders/terrain_cells.gdshaderinc"
+#include "res://scripts/shaders/grass_mask.gdshaderinc"
 
 varying vec2 mask_cell_local_m;
 varying flat ivec2 mask_cell;
@@ -31,6 +35,17 @@ varying float mask_wall;
 // taps (grass.gdshader) then keep every root whose taps would straddle the wall, which would
 // stand it on the face at their mean height, off it.
 const float WALL_GRASS_CLEAR_M = 0.3;
+
+// The mask's texel, metres (grass.gd: MASK_SIZE over a patch).
+const float MASK_TEXEL_M = 0.5;
+
+bool beside_yard(CellMask mask) {
+	return abs(mask.edge_m) < 1e29;
+}
+
+float clearance_m(CellMask mask) {
+	return clamp(-mask.edge_m, -GRASS_MASK_CLEAR_M, GRASS_MASK_CLEAR_M);
+}
 
 void vertex() {
 	int cell_hm = int(round(terrain_cell_m * 2.0));
@@ -61,14 +76,38 @@ void fragment() {
 	bool beside_wall = mask_wall > 0.0
 		&& (1.0 - mask_wall) < WALL_GRASS_CLEAR_M * max(wall_slope, 1e-6);
 	if (mask_cell.x < 0) {
-		ALBEDO = vec3(1.0);
+		ALBEDO = grass_mask_texel(1.0, 0.0, GRASS_MASK_CLEAR_M);
 	} else {
-		CellMask mask = cell_mask(
-			cell_frame_from(mask_cell, int(round(terrain_cell_m * 2.0))), mask_cell_local_m
-		);
+		CellFrame frame = cell_frame_from(mask_cell, int(round(terrain_cell_m * 2.0)));
+		CellMask mask = cell_mask(frame, mask_cell_local_m);
+		// Where a bare edge is named the clearance alone says which side of it a root may stand on;
+		// closed paving there would hold the blades off by the root taps' reach.
+		bool yard = beside_yard(mask);
+		float open_ground = float(mask.sdf >= 0.0 && (mask.class_id == 0 || yard) && !beside_wall);
+		float clearance = clearance_m(mask);
 		// Spare range above one in the floating-point grass mask.
-		float open_ground = float(mask.sdf >= 0.0 && mask.class_id == 0 && !beside_wall);
-		ALBEDO = vec3(open_ground * (1.0 + drain_depth),
-			max(mask_delta_m, 0.0), max(-mask_delta_m, 0.0));
+		float spare = drain_depth;
+		if (yard) {
+			// Half way to each neighbour the filter reads the two texels' mean: this one gives up what
+			// that lies over the distance there, twice, as a point of paving may end nearer to one of
+			// them, and takes the narrowest fringe about it, so none reaches over a hard edge's end.
+			// 16 more masks in the texels beside a yard, once a render.
+			float over_m = 0.0;
+			float soft_m = mask.soft_m;
+			for (int k = 0; k < 9; k++) {
+				vec2 way = vec2(float(k % 3 - 1), float(k / 3 - 1)) * MASK_TEXEL_M;
+				if (k == 4) {
+					continue;
+				}
+				CellMask half_way = cell_mask(frame, mask_cell_local_m + 0.5 * way);
+				CellMask next = cell_mask(frame, mask_cell_local_m + way);
+				over_m = max(over_m, 0.5 * (clearance + clearance_m(next)) - clearance_m(half_way));
+				soft_m = beside_yard(half_way) ? min(soft_m, half_way.soft_m) : soft_m;
+				soft_m = beside_yard(next) ? min(soft_m, next.soft_m) : soft_m;
+			}
+			clearance -= 2.0 * over_m;
+			spare = GRASS_MASK_SOFT_SCALE * soft_m;
+		}
+		ALBEDO = grass_mask_texel(open_ground * (1.0 + spare), mask_delta_m, clearance);
 	}
 }

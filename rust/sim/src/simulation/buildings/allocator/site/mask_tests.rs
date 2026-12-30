@@ -3,7 +3,8 @@
 //! `T1` of the soft yards (`RENDER-108`): the paving the ground shader draws, by its ported
 //! arithmetic over the packed tiles, against the exact outline of the bundled packs' yards, at
 //! several headings, lattice offsets and levels: no point is drawn as paving where the ground is
-//! open, or as open where it is paved, and the worn band's distance is the outline's.
+//! open, or as open where it is paved, and the worn band's distance is the outline's. And the grass
+//! blades' roots by their ported mask and rule: up to a soft edge, none on bare paving.
 
 use super::model::BuildingSiteSurfaceClient;
 use super::outline::{OutlineRing, rounded_outline};
@@ -12,6 +13,7 @@ use super::query::push_site_parts;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::terrain::TerrainSystem;
+use crate::simulation::terrain::graded::grass_mask_fixtures::{GrassMask, ragged};
 use crate::simulation::terrain::graded::mask_fixtures::{
     Slot, cell_hm, frame, level_code, paving_mask,
 };
@@ -54,11 +56,23 @@ struct Stretch {
     a: DVec2,
     b: DVec2,
     arc: Option<(DVec2, f64)>,
-    // whether grass grows in over it
-    soft: bool,
+    // the grass fringe's width at the two ends
+    soft: [f64; 2],
 }
 
 impl Stretch {
+    // Whether grass grows in over it.
+    fn is_soft(&self) -> bool {
+        self.soft[0].max(self.soft[1]) > 1.0e-6
+    }
+
+    // The fringe's width beside `p`.
+    fn soft_at(&self, p: DVec2) -> f64 {
+        let along = self.b - self.a;
+        let t = ((p - self.a).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+        self.soft[0] + (self.soft[1] - self.soft[0]) * t
+    }
+
     fn distance(&self, p: DVec2) -> f64 {
         if let Some((centre, radius)) = self.arc {
             // In the arc's sector the circle is nearest; the sector is under half a turn.
@@ -119,7 +133,7 @@ fn push_open(
     rings: &[OutlineRing],
     index: usize,
     ends: [DVec2; 2],
-    soft: bool,
+    soft: [f64; 2],
     out: &mut Vec<Stretch>,
 ) {
     let [a, b] = ends;
@@ -150,6 +164,7 @@ fn push_open(
             s = low;
         }
         if state && s > from {
+            let soft = [from, s].map(|s| soft[0] + (soft[1] - soft[0]) * (s / length));
             out.push(Stretch { a: a + along * from, b: a + along * s, arc: None, soft });
         }
         (from, state) = (s, next);
@@ -202,8 +217,8 @@ fn yard(site: &PackSite, turn: usize, offset: [f32; 2]) -> Option<Yard> {
     })
 }
 
-// Tests the yard's ground on a grid of `step` metres at every level.
-fn test_yard(yard: &Yard, terrain: &TerrainSystem, roadbed: &RoadbedSystem, step: f64) -> [Found; 3] {
+// The stretches of the yard's edges with open ground beyond, and the others.
+fn stretches(yard: &Yard) -> [Vec<Stretch>; 2] {
     let (mut bare, mut hard) = (Vec::new(), Vec::new());
     for (index, ring) in yard.rings.iter().enumerate() {
         let n = ring.points.len();
@@ -214,22 +229,28 @@ fn test_yard(yard: &Yard, terrain: &TerrainSystem, roadbed: &RoadbedSystem, step
             let at = |s: f64| a + (b - a) * (s / length);
             let mut done = 0.0;
             for &[from, to, soft_a, soft_b] in ring.runs(i) {
-                let soft = soft_a.max(soft_b) > 1.0e-6;
+                let soft = [soft_a, soft_b];
                 if arc.is_some() {
                     bare.push(Stretch { a, b, arc, soft });
                 } else {
                     if from - done > RIGHT_M {
-                        hard.push(Stretch { a: at(done), b: at(from), arc, soft: false });
+                        hard.push(Stretch { a: at(done), b: at(from), arc, soft: [0.0; 2] });
                     }
                     push_open(&yard.rings, index, [at(from), at(to)], soft, &mut bare);
                 }
                 done = to;
             }
             if length - done > RIGHT_M {
-                hard.push(Stretch { a: at(done), b, arc, soft: false });
+                hard.push(Stretch { a: at(done), b, arc, soft: [0.0; 2] });
             }
         }
     }
+    [bare, hard]
+}
+
+// Tests the yard's ground on a grid of `step` metres at every level.
+fn test_yard(yard: &Yard, terrain: &TerrainSystem, roadbed: &RoadbedSystem, step: f64) -> [Found; 3] {
+    let [bare, hard] = stretches(yard);
     let low = bare.iter().fold(DVec2::INFINITY, |low, s| low.min(s.a.min(s.b))) - 2.0;
     let high = bare.iter().fold(DVec2::NEG_INFINITY, |high, s| high.max(s.a.max(s.b))) + 2.0;
     let first = TileKey::at(low.x, low.y);
@@ -264,7 +285,7 @@ fn test_yard(yard: &Yard, terrain: &TerrainSystem, roadbed: &RoadbedSystem, step
             }
             let worn = inside
                 && edge_m < WORN_M
-                && least(&mut bare.iter().filter(|s| s.soft), p) < WORN_M;
+                && least(&mut bare.iter().filter(|s| s.is_soft()), p) < WORN_M;
             let tile = TileKey::at(p.x, p.y);
             let slot = tiles.iter().position(|t| *t == tile).expect("a baked tile");
             let local = p - DVec2::from_array(tile.origin());
@@ -272,7 +293,7 @@ fn test_yard(yard: &Yard, terrain: &TerrainSystem, roadbed: &RoadbedSystem, step
             let local = [local.x as f32, local.y as f32];
             for (found, (level, slots)) in found.iter_mut().zip(LEVELS.iter().zip(&slots)) {
                 let frame = frame(level_code(*level), cell_hm(terrain));
-                let mask = paving_mask(frame, &slots[slot], local);
+                let mask = paving_mask(frame, &slots[slot], local, false);
                 found.tested += 1;
                 if (mask.class > 0) == inside || edge_m <= RIGHT_M {
                     let off = inside
@@ -363,4 +384,226 @@ fn the_drawn_paving_on_given_packs() {
         count(&some, &offsets, 0.05)
     });
     found.iter().for_each(assert_exact);
+}
+
+// How far out from a yard its lawn is tested, metres.
+const LAWN_M: f64 = 3.0;
+// No root stands nearer to a hard edge, metres.
+const KERB_M: f64 = 0.07;
+
+// What the blades' roots do round the yards.
+#[derive(Clone, Copy, Default)]
+struct Roots {
+    tested: usize,
+    standing: usize,
+    // roots on paving no fleck covers, and nearer than 7 cm to a hard bare edge; the farthest in
+    on_paving: usize,
+    deepest_m: f64,
+    at_kerb: usize,
+    nearest_kerb_m: f64,
+    // over 2 m from the yard: tested, answered otherwise than before, and that on exposed rock,
+    // whose wider taps reach paving from there, with how far off it still happens
+    away: usize,
+    changed: usize,
+    rock: usize,
+    rock_m: f64,
+    // the outermost root across the soft edges and the hard ones, a line every quarter of a metre:
+    // lines, lines without a root, and the sums of its distance and of its distance before
+    lines: [usize; 2],
+    without: [usize; 2],
+    now_m: [f64; 2],
+    before_m: [f64; 2],
+}
+
+impl Roots {
+    fn add(&mut self, other: &Self) {
+        self.tested += other.tested;
+        self.standing += other.standing;
+        self.on_paving += other.on_paving;
+        self.deepest_m = self.deepest_m.max(other.deepest_m);
+        self.at_kerb += other.at_kerb;
+        self.nearest_kerb_m = self.nearest_kerb_m.max(other.nearest_kerb_m);
+        self.away += other.away;
+        self.changed += other.changed;
+        self.rock += other.rock;
+        self.rock_m = self.rock_m.max(other.rock_m);
+        for kind in 0..2 {
+            self.lines[kind] += other.lines[kind];
+            self.without[kind] += other.without[kind];
+            self.now_m[kind] += other.now_m[kind];
+            self.before_m[kind] += other.before_m[kind];
+        }
+    }
+}
+
+// Tests the yard's roots at `GL0`, which the terrain draws past the blades' reach, on a grid of
+// `step` metres and on the lines out from its bare edges.
+fn test_roots(yard: &Yard, terrain: &TerrainSystem, roadbed: &RoadbedSystem, step: f64) -> Roots {
+    let [bare, walled] = stretches(yard);
+    let low = bare.iter().fold(DVec2::INFINITY, |low, s| low.min(s.a.min(s.b))) - LAWN_M;
+    let high = bare.iter().fold(DVec2::NEG_INFINITY, |high, s| high.max(s.a.max(s.b))) + LAWN_M;
+    let mut roots = Roots::default();
+    if bare.is_empty() {
+        return roots;
+    }
+    // The mask reaches the rock taps and a texel further.
+    let [from, to] = [low - 2.5, high + 2.5];
+    let (first, last) = (TileKey::at(from.x, from.y), TileKey::at(to.x, to.y));
+    let tiles: Vec<TileKey> =
+        (first.z..=last.z).flat_map(|z| (first.x..=last.x).map(move |x| TileKey { x, z })).collect();
+    let mut baked = Vec::new();
+    bake_tiles(terrain, roadbed, yard, &tiles, Level::Gl0, &mut baked).expect("the yard bakes");
+    let cell_m = f64::from(terrain.cell_size_m());
+    let slots: Vec<Slot> = baked.iter().map(|payload| Slot::packed(payload, cell_m)).collect();
+    let area = [from.x, from.y, to.x, to.y];
+    let mask = GrassMask::over(area, frame(level_code(Level::Gl0), cell_hm(terrain)), |[x, z]| {
+        let tile = TileKey::at(x, z);
+        let [ox, oz] = tile.origin();
+        let slot = tiles.iter().position(|t| *t == tile).expect("a baked tile");
+        (&slots[slot], [(x - ox) as f32, (z - oz) as f32])
+    });
+    let inside = |p: DVec2| yard.rings.iter().any(|ring| holds(ring, p));
+    let nearest = |p: DVec2, soft: bool| {
+        (bare.iter().filter(|s| s.is_soft() == soft))
+            .map(|s| (s.distance(p), s))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    };
+    let [columns, rows] = ((high - low) / step).to_array().map(|n| n as usize);
+    for j in 0..rows {
+        for i in 0..columns {
+            let p = low + DVec2::new(i as f64, j as f64) * step + DVec2::new(0.0031, 0.0047);
+            let root = mask.root(p.to_array(), false);
+            roots.tested += 1;
+            roots.standing += usize::from(root.now);
+            let (soft, hard) = (nearest(p, true), nearest(p, false));
+            let far = |hit: &Option<(f64, &Stretch)>| hit.map_or(f64::INFINITY, |(d, _)| d);
+            let edge_m = far(&soft).min(far(&hard));
+            let paved = inside(p);
+            let yard_m = walled.iter().map(|s| s.distance(p)).fold(edge_m, f64::min);
+            if yard_m > 2.0 && !paved {
+                roots.away += 1;
+                let rock = mask.root(p.to_array(), true);
+                roots.changed += usize::from(root.now != root.before);
+                if rock.now != rock.before {
+                    roots.rock += 1;
+                    roots.rock_m = roots.rock_m.max(yard_m);
+                }
+            }
+            if !root.now {
+                continue;
+            }
+            let flecks = soft.map_or(0.0, |(d, s)| {
+                s.soft_at(p) * f64::from(ragged(p.to_array().map(|v| v as f32))) - d
+            });
+            if paved && flecks < 0.0 {
+                roots.on_paving += 1;
+                roots.deepest_m = roots.deepest_m.max(edge_m);
+            }
+            let short = KERB_M - far(&hard);
+            if short > 0.0 {
+                roots.at_kerb += 1;
+                roots.nearest_kerb_m = roots.nearest_kerb_m.max(short);
+            }
+        }
+    }
+    // Out along each edge's normal, from the flecks' farthest reach on.
+    for (index, stretch) in bare.iter().enumerate() {
+        let length = stretch.a.distance(stretch.b);
+        let kind = usize::from(!stretch.is_soft());
+        for k in 0..(length / 0.25) as usize {
+            let on = stretch.a + (stretch.b - stretch.a) * ((k as f64 + 0.5) * 0.25 / length);
+            let (on, out) = match stretch.arc {
+                Some((centre, radius)) => {
+                    let spoke = (on - centre).normalize();
+                    let on = centre + spoke * radius;
+                    (on, if inside(on + spoke * 0.01) { -spoke } else { spoke })
+                }
+                None => (on, -(stretch.b - stretch.a).normalize().perp()),
+            };
+            // Open lawn that is this stretch's own as far as the blades stood off before.
+            let own = |d: f64| {
+                let p = on + out * d;
+                !inside(p) && bare.iter().enumerate().all(|(i, s)| i == index || s.distance(p) > d)
+            };
+            if !(1..=5).all(|k| own(0.25 * f64::from(k))) {
+                continue;
+            }
+            let first = |stands: &dyn Fn(DVec2) -> bool| {
+                (-30..=200).map(|k| f64::from(k) * 0.01).find(|&d| stands(on + out * d))
+            };
+            let now = first(&|p| mask.root(p.to_array(), false).now);
+            let before = first(&|p| mask.root(p.to_array(), false).before);
+            let (Some(now), Some(before)) = (now, before) else {
+                roots.without[kind] += 1;
+                continue;
+            };
+            roots.lines[kind] += 1;
+            roots.now_m[kind] += now.abs();
+            roots.before_m[kind] += before.abs();
+        }
+    }
+    roots
+}
+
+// The roots round the yards of `sites` at every heading and `offsets`, printed.
+fn count_roots(sites: &[PackSite], offsets: &[[f32; 2]], step: f64) -> Roots {
+    let config = WorldConfig::new(640.0, 640.0, 40.0, 10.0);
+    let terrain = TerrainSystem::from_world_config(&config);
+    let roadbed = RoadbedSystem::new(64.0);
+    let cases: Vec<(usize, usize, [f32; 2])> = (0..sites.len())
+        .flat_map(|s| (0..TURNS).flat_map(move |t| offsets.iter().map(move |&o| (s, t, o))))
+        .collect();
+    let results: Vec<_> = cases
+        .par_iter()
+        .filter_map(|&(s, turn, offset)| {
+            let yard = yard(&sites[s], turn, offset)?;
+            Some((s, test_roots(&yard, &terrain, &roadbed, step)))
+        })
+        .collect();
+    let mut all = Roots::default();
+    let mut lines: BTreeMap<&str, Roots> = BTreeMap::new();
+    for (s, roots) in &results {
+        all.add(roots);
+        lines.entry(&sites[*s].name).or_default().add(roots);
+    }
+    for (what, r) in lines.iter().map(|(name, r)| (*name, r)).chain([("all", &all)]) {
+        let mean = |sum: f64, n: usize| sum / n.max(1) as f64;
+        println!(
+            "ROOTS {what}: {} tested, {} stand, {} on bare paving (to {:.3} m), {} at a hard edge \
+             (short by {:.3} m), {} of {} changed over 2 m away, on rock {} (to {:.2} m); outermost root from a soft edge \
+             {:.3} m (before {:.3}, {} lines, {} without), from a hard one {:.3} m ({:.3}, {}, {})",
+            r.tested, r.standing, r.on_paving, r.deepest_m, r.at_kerb, r.nearest_kerb_m, r.changed,
+            r.away, r.rock, r.rock_m, mean(r.now_m[0], r.lines[0]), mean(r.before_m[0], r.lines[0]), r.lines[0],
+            r.without[0], mean(r.now_m[1], r.lines[1]), mean(r.before_m[1], r.lines[1]), r.lines[1],
+            r.without[1],
+        );
+    }
+    all
+}
+
+fn assert_roots(all: &Roots) {
+    assert_eq!(all.on_paving, 0, "roots on bare paving");
+    assert_eq!(all.at_kerb, 0, "roots within 7 cm of a hard edge");
+    assert_eq!(all.changed, 0, "roots over 2 m from a yard that stand otherwise than before");
+    // The rock taps lie 1.87 m off at most and read texels 0.71 m further.
+    assert!(all.rock_m < 2.6, "roots on rock changed {:.2} m from a yard", all.rock_m);
+    assert!(all.now_m[0] < 0.10 * all.lines[0] as f64, "the outermost roots stand off a soft edge");
+}
+
+#[test]
+fn the_grass_stands_up_to_the_yards_edge() {
+    let bundled = concat!(env!("CARGO_MANIFEST_DIR"), "/../../godot/bootstrap/mods");
+    let mut sites = pack_sites(Path::new(bundled));
+    sites.retain(|site| !site.generated);
+    let all = count_roots(&sites, &[[0.13, -0.21]], 0.05);
+    assert!(all.away > 100_000 && all.lines.iter().all(|&n| n > 100), "{:?}", all.lines);
+    assert_roots(&all);
+}
+
+#[test]
+#[ignore = "record: PAVING_MODS=<folder of packs> cargo test --lib the_grass_on_given_packs -- --ignored --nocapture"]
+fn the_grass_on_given_packs() {
+    let mods = std::env::var_os("PAVING_MODS").expect("PAVING_MODS names a folder of packs");
+    let sites = pack_sites(Path::new(&mods));
+    assert_roots(&count_roots(&sites, &[[0.13, -0.21]], 0.05));
 }

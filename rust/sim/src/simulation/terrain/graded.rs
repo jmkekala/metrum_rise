@@ -85,6 +85,8 @@ mod portal_tests;
 #[cfg(test)]
 pub(crate) mod mask_fixtures;
 #[cfg(test)]
+pub(crate) mod grass_mask_fixtures;
+#[cfg(test)]
 mod render_tests;
 #[cfg(any(test, feature = "test-support"))]
 pub mod pad_wall_fixtures;

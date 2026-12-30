@@ -78,6 +78,9 @@ global uniform int peat_game_day;
 #include "res://scripts/shaders/weather_clouds.gdshaderinc"
 #include "res://scripts/shaders/terrain_relief_light.gdshaderinc"
 #include "res://scripts/shaders/weather_rain.gdshaderinc"
+#include "res://scripts/shaders/grass_mask.gdshaderinc"
+#include "res://scripts/shaders/road_surface_finnish.gdshaderinc"
+#include "res://scripts/shaders/yard_edge.gdshaderinc"
 
 // A card's width over its layer's cell, and thin blades across a card a metre wide.
 const float CARD_WIDTH_CELLS = 0.95;
@@ -247,16 +250,22 @@ void vertex() {
 		vec2 mask_uv = (xz - mask_world_bounds.xy) / mask_world_bounds.zw;
 		// A footprint guard also keeps blade roots off narrow paths and mesh-cut site edges.
 		vec2 guard = vec2(0.4) / mask_world_bounds.zw;
-		vec3 pp = textureLod(surface_mask, mask_uv + guard, 0.0).rgb;
-		vec3 mm = textureLod(surface_mask, mask_uv - guard, 0.0).rgb;
-		vec3 pm = textureLod(surface_mask, mask_uv + vec2(guard.x, -guard.y), 0.0).rgb;
-		vec3 mp = textureLod(surface_mask, mask_uv + vec2(-guard.x, guard.y), 0.0).rgb;
+		vec3 pp = grass_mask_read(textureLod(surface_mask, mask_uv + guard, 0.0).rgb);
+		vec3 mm = grass_mask_read(textureLod(surface_mask, mask_uv - guard, 0.0).rgb);
+		vec3 pm = grass_mask_read(textureLod(surface_mask, mask_uv + vec2(guard.x, -guard.y), 0.0).rgb);
+		vec3 mp = grass_mask_read(textureLod(surface_mask, mask_uv + vec2(-guard.x, guard.y), 0.0).rgb);
 		float natural = min(min(pp.r, mm.r), min(pm.r, mp.r));
+		// Up to a yard's edge, though: there the mask is open on both sides, and the distance at the
+		// root itself decides, with the flecks the ground draws (`RENDER-108`).
+		vec3 at_root = grass_mask_read(textureLod(surface_mask, mask_uv, 0.0).rgb);
+		float soft_m = grass_mask_soft_m(at_root);
+		bool clear_of_yard = grass_root_clear(at_root.b, soft_m,
+			soft_m > 0.0 && at_root.b <= GRASS_ROOT_SOFT_M ? yard_ragged(xz, 0.0) : 0.0);
 		drain = max(natural - 1.0, 0.0);
-		// The graded ground's rise (G) minus cut (B) against the source heightmap, as the terrain
+		// The graded ground's rise against the source heightmap, a cut's negative, as the terrain
 		// draws it beside roads and building sites. The four taps, 0.8 m apart on each axis, give
 		// its height at the root and its slope; blades on a cut or fill stand on it, not in the air.
-		vec4 delta = vec4(pp.g - pp.b, mm.g - mm.b, pm.g - pm.b, mp.g - mp.b);
+		vec4 delta = vec4(pp.g, mm.g, pm.g, mp.g);
 		surface.x += dot(delta, vec4(0.25));
 		surface.yz += vec2(delta.x + delta.z - delta.y - delta.w,
 			delta.x + delta.w - delta.y - delta.z) / 1.6;
@@ -335,7 +344,7 @@ void vertex() {
 			root_share *= 1.0 - beach_edge(sand - BEACH_TUFT_REACH, xz, 0.0);
 		}
 		if (land.a < 0.10) floor_ground *= 1.0 - max(mown, margin);
-		keep = cell_random(cell, 347u + part_salt) >= floor_ground && natural > 0.99
+		keep = cell_random(cell, 347u + part_salt) >= floor_ground && natural > 0.99 && clear_of_yard
 			// Dry where the water as drawn does not reach: the bilinear depth is above zero over
 			// the whole cell beside a wet sample, which left a bare band up to 8 m wide inland.
 			&& terrain_bed_depth(water_uv, surface.x) < 0.0

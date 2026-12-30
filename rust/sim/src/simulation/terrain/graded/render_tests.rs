@@ -7,6 +7,7 @@
 
 use super::coverage::covered_height_at;
 use super::fixtures::{LEVELS, compiled, fixtures, window_tiles};
+use super::grass_mask_fixtures::GrassMask;
 use super::mask_fixtures::*;
 use super::tile::{Evaluation, bake_tiles_with, lattice};
 use super::*;
@@ -285,6 +286,39 @@ fn the_exact_mask_equals_coverage() {
                 "{name} {level:?}: {wrong} of {tested} points; first: {first}"
             );
         }
+    }
+}
+
+// The clearance to a yard's edge (`RENDER-108`) leaves the grass beside roads as it was: no blade's
+// root there stands otherwise than by the four guard taps alone.
+#[test]
+fn the_grass_beside_roads_stands_as_before() {
+    for (name, graph, terrain) in fixtures() {
+        let roadbed = compiled(&graph);
+        let tiles = window_tiles();
+        let payloads = bake_level(&terrain, &roadbed, &tiles, Level::Gl0);
+        let cell_m = f64::from(terrain.cell_size_m());
+        let slots: Vec<Slot> = payloads.iter().map(|p| Slot::packed(p, cell_m)).collect();
+        let frame = frame(level_code(Level::Gl0), cell_hm(&terrain));
+        let mask = GrassMask::over([-70.0, -70.0, 70.0, 70.0], frame, |[x, z]| {
+            let tile = TileKey::at(x, z);
+            let [ox, oz] = tile.origin();
+            let slot = payloads.iter().position(|p| p.tile == tile).expect("a baked tile");
+            (&slots[slot], [(x - ox) as f32, (z - oz) as f32])
+        });
+        let (mut standing, mut held) = (0, 0);
+        for j in 0..365 {
+            for i in 0..365 {
+                let p = [i, j].map(|n| -67.4 + 0.37 * f64::from(n));
+                for rock in [false, true] {
+                    let root = mask.root(p, rock);
+                    assert_eq!(root.now, root.before, "{name} at {p:?}, rock {rock}");
+                    standing += usize::from(root.now);
+                    held += usize::from(!root.now);
+                }
+            }
+        }
+        assert!(standing > 0 && held > 0, "{name}: roots stand and are held off the road");
     }
 }
 
