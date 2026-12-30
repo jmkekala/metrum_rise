@@ -130,6 +130,8 @@ long as the longest of them:
 - `rust/.config/nextest.toml` starts the longest unit tests first: priority 100 for the tests of 60 CPU seconds or more, by exact
   name, 50 for the other towns and the slow terrain and road modules. A test that crosses 60 CPU seconds is added there. A renamed
   test loses its place in the order, never its run.
+- What must hold on every day of a long run is tested in one town of a hundred days,
+  `scenario/hundred_days_cases.rs`: lives, jobs by schooling, money, graves and hearses. A daily check of a new system joins it.
 - What a save and a load continue is tested in one town with every service, `scenario/whole_town_cases.rs`, at three moments:
   a morning (pupils, students, a hearse and a food aid shopper on their way), a mid-day (graves, deaths, a move-out, an unhappy
   family gone, a school demolished with its pupils inside) and the second evening (growth and a contest store queued). Each names
