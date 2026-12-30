@@ -2836,8 +2836,8 @@ player paths:
 
 It then runs frame by frame at 32×. `rust/checks/tests/growth_scenario.rs`:
 
-- `concurrent_runs_record_identical_years`: determinism across concurrent runs.
-- `read_only_observer_preserves_growth`: observers do not change outcomes.
+- `concurrent_and_unobserved_runs_record_identical_years`: determinism across concurrent runs, and
+  observers do not change outcomes: a third run is without one for its first half year.
 - `starter_town_funds_industry_services_households_and_city_for_two_years`: the two-year
   healthy-growth acceptance, with firms reconciled individually. Since 2026-12-30 (`CIV-03`) on
   `GrowthScenario::starter_town_with_services`: the same streets and zoning with the works 1.1 km

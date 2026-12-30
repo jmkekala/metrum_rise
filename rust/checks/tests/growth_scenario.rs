@@ -138,10 +138,26 @@ fn assert_no_housing_overbuild(days: &[GrowthDayRecord], largest_home: u32) {
     }
 }
 
+fn assert_same_days(first: &[GrowthDayRecord], second: &[GrowthDayRecord], label: &str) {
+    if let Some(day) = first.iter().zip(second).position(|(a, b)| a != b) {
+        panic!("{label} on day {}: {:?} vs {:?}", first[day].day, first[day], second[day]);
+    }
+    assert_eq!(first.len(), second.len(), "{label}");
+}
+
+// The town's year three times: two runs with the full record, at once, and one whose observer comes
+// at mid-year. Runs at once share the Rayon pool, so any dependence on scheduling diverges here; the
+// third is without an observer for half the year, so an observer that changes the town does too.
 #[test]
-fn concurrent_runs_record_identical_years() {
-    // Concurrent runs share the Rayon pool, so any dependence on scheduling diverges here.
-    let (first, second) = rayon::join(run_year, run_year);
+fn concurrent_and_unobserved_runs_record_identical_years() {
+    const UNOBSERVED_DAYS: u32 = DAYS_PER_YEAR / 2;
+    let late_observer = || {
+        let mut scenario = GrowthScenario::starter_town();
+        let days = scenario.run_days(UNOBSERVED_DAYS);
+        (days, scenario.run_diagnosed_days(DAYS_PER_YEAR - UNOBSERVED_DAYS))
+    };
+    let (first, (second, (mut late, report))) =
+        rayon::join(run_year, || rayon::join(run_year, late_observer));
     assert_individual_firms_reconcile(&first);
     assert_eq!(first.days.len(), DAYS_PER_YEAR as usize);
     assert!(
@@ -149,17 +165,7 @@ fn concurrent_runs_record_identical_years() {
         "the town never admitted a household:\n{}",
         monthly_trajectory(&first.days)
     );
-    if let Some(day) = first
-        .days
-        .iter()
-        .zip(&second.days)
-        .position(|(a, b)| a != b)
-    {
-        panic!(
-            "runs diverge on day {}: {:?} vs {:?}",
-            first.days[day].day, first.days[day], second.days[day]
-        );
-    }
+    assert_same_days(&first.days, &second.days, "runs diverge");
     assert!(first.has_same_accounting(&second), "accounting diverged");
     assert!(
         first.max_city_cash_residual() < 0.1,
@@ -176,25 +182,12 @@ fn concurrent_runs_record_identical_years() {
     if let Ok(path) = std::env::var("METRUM_GROWTH_REPORT") {
         std::fs::write(path, first.daily_report()).expect("write requested village report");
     }
-}
-
-#[test]
-fn read_only_observer_preserves_growth() {
-    let (plain, diagnosed) = rayon::join(
-        || GrowthScenario::starter_town().run_days(DAYS_PER_YEAR),
-        || {
-            let mut scenario = GrowthScenario::starter_town();
-            let mut days = scenario.run_days(40);
-            // Attaching mid-run must not count old infrastructure or business capital again.
-            let report = scenario.run_diagnosed_days(DAYS_PER_YEAR - 40);
-            assert!(report.max_city_cash_residual() < 0.1, "{report}");
-            assert!(report.max_business_cash_residual() < 0.1, "{report}");
-            assert_individual_firms_reconcile(&report);
-            days.extend(report.days);
-            days
-        },
-    );
-    assert_eq!(plain, diagnosed);
+    // Attaching mid-run must not count old infrastructure or business capital again.
+    assert!(report.max_city_cash_residual() < 0.1, "{report}");
+    assert!(report.max_business_cash_residual() < 0.1, "{report}");
+    assert_individual_firms_reconcile(&report);
+    late.extend(report.days);
+    assert_same_days(&first.days, &late, "the observer changes the town");
 }
 
 /// The most that receipts read from the firms' lifetime `Building::revenue`, an `f32`, can differ
@@ -297,17 +290,7 @@ fn producer_town_grows_and_funds_its_firms_households_and_city_for_two_years() {
         std::fs::write(path, report.daily_report()).expect("write requested producer report");
     }
     assert_eq!(report.days.len(), 2 * DAYS_PER_YEAR as usize);
-    if let Some(day) = report
-        .days
-        .iter()
-        .zip(&second.days)
-        .position(|(a, b)| a != b)
-    {
-        panic!(
-            "runs diverge on day {}: {:?} vs {:?}",
-            report.days[day].day, report.days[day], second.days[day]
-        );
-    }
+    assert_same_days(&report.days, &second.days, "runs diverge");
     assert!(report.has_same_accounting(&second), "accounting diverged");
     assert!(report.max_city_cash_residual() < 0.1, "{report}");
     assert!(report.max_business_cash_residual() < 0.1, "{report}");
