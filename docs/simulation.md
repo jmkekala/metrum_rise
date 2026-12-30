@@ -788,13 +788,14 @@ Saves of format 154 and older are refused. The Kuopio reference save (no househo
 154: the three columns added and its `save_meta` set to 155, then `record_kuopio_reference_save`
 with `KUOPIO_RESAVE`; a second run writes the same bytes; `placements.json` re-pinned.
 
-Save format 156 (`TRAFFIC-61`, 2026-12-30) changes no table or column. The garbage trucks are agents
-([service vehicles](traffic.md#service-vehicles)), so `service_fleet.fleet` holds two things: the
-sweepers as before, and the trucks' rounds, which are each truck's station, bay, agent, load and next
-building, and the buildings set out for in the last day. A truck's check is a saved event,
-`TripEvent::ServiceCheck` (saved kind 14). Saves of format 155 and older are refused. The Kuopio
-reference save (no service vehicle) is re-saved at format 156 as at 155, with empty rounds put in first; a
-second run writes the same bytes; `placements.json` re-pinned.
+Save format 156 (`TRAFFIC-61`, 2026-12-30): the city's
+[service vehicles](traffic.md#service-vehicles) are agents, so the table `service_fleet` gives way to
+`service_rounds(rounds, passes)`, one row of JSON texts. `rounds` holds each vehicle's duty, base, bay, agent, load and
+next building, the buildings a truck set out for in the last day and the minute each street was last
+served; `passes` the cars on their way past the player's, as in format 152. A vehicle's check is a saved
+event, `TripEvent::ServiceCheck` (saved kind 14). Saves of format 155 and older are refused. The Kuopio
+reference save (no service vehicle) is re-saved at format 156 as at 155, with the new table and empty
+rounds put in first; a second run writes the same bytes; `placements.json` re-pinned.
 
 ## Scheduler
 
@@ -1036,8 +1037,8 @@ the rolling chunks. The first is `cell lots`, quota 1 ([request queues](#request
     `FreightCheck` delivers at the destination and finishes back at the source; `ShopperCheck`
     picks up at the store, collecting VAT then, and delivers at home; `ArrivalCheck` turns the
     carrier into a household; `HearseCheck` turns a hearse back at the home and ends its fetch at
-    the cemetery ([`ECON-74`](economy.md#cemeteries-econ-74)); `ServiceCheck` sends a garbage truck on from
-    a kerb or its bay ([`TRAFFIC-61`](traffic.md#service-vehicles)). A service visit ends an hour after the visitor set out
+    the cemetery ([`ECON-74`](economy.md#cemeteries-econ-74)); `ServiceCheck` sends a garbage truck or a
+    sweeper on from a kerb or its bay ([`TRAFFIC-61`](traffic.md#service-vehicles)). A service visit ends an hour after the visitor set out
     (`VisitReturn`), as visits that all left on the hour ended at the next one.
   - Removed hourly scans: `materialize_arrived_household_carriers` (every agent),
     `process_visible_service_visit_returns` (every agent) and the arrival half of
