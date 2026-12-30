@@ -113,6 +113,9 @@ pub struct CauseInputs {
     pub adults: u16,
     /// Its adults without a job.
     pub jobless: u16,
+    /// What the city paid it at its latest daily phase, and what it would have paid at the starting
+    /// rates of its transfers.
+    pub support: [f32; 2],
     /// Of yesterday's dead of the city, those buried outside it, and all.
     pub dead: [u32; 2],
     /// Its home; none for a homeless household, which no cause of a home then touches.
@@ -133,7 +136,7 @@ pub struct Felt {
 pub type Cause = (&'static str, fn(&CauseInputs, &HappinessRuntimeTuning) -> Felt);
 
 /// Every cause of happiness, in the order of `docs/happiness.md`.
-pub const CAUSES: [Cause; 14] = [
+pub const CAUSES: [Cause; 15] = [
     ("food", |c, t| when(c.no_food, "no_food", t.no_food)),
     ("food_aid", |c, t| when(c.on_food_aid, "food_aid", t.food_aid)),
     ("savings", savings),
@@ -144,6 +147,11 @@ pub const CAUSES: [Cause; 14] = [
         0 => Felt::default(),
         all if all >= c.adults => felt("no_work", t.no_work),
         _ => felt("some_without_work", t.some_without_work),
+    }),
+    ("support", |c, t| {
+        let [paid, normal] = c.support;
+        let missing = if normal > 0.0 { 1.0 - paid / normal } else { 0.0 };
+        share("little_support", t.support_missing, missing)
     }),
     ("trip", trip),
     ("grocery", grocery),
@@ -387,6 +395,8 @@ impl HouseholdSystem {
             reserve_days: household_reserve_days(catalog, tuning, household),
             adults: household.adult_count,
             jobless: household.adult_count.saturating_sub(household.employed_adults),
+            // A restored household has no ledger before its next day.
+            support: self.daily_ledgers.get(household_id).map_or([0.0; 2], |day| day.support),
             dead: self.graveyards.dead_of_yesterday(),
             home: housed.then(|| {
                 let home = home_inputs(household, catalog, tuning, allocator);

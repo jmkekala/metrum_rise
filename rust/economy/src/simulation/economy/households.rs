@@ -10,6 +10,7 @@ mod closing_cause;
 mod business_services;
 mod candidate_visits;
 mod census;
+mod cut_off_jobs;
 mod data;
 mod destinations;
 mod electricity;
@@ -46,6 +47,7 @@ pub(crate) use employment::WorkplaceCommute;
 pub use admission::QueuedAdmission;
 pub use building_economy::{produce_building_hour, refresh_activity_floor};
 pub use closing_cause::{ClosingCause, closing_cause};
+pub use cut_off_jobs::CutOffJobs;
 #[cfg(any(test, feature = "test-support"))]
 pub use data::{BirthTotals, CityDayTotals, MoveOutTotals};
 pub use relocation::UnhappyReviews;

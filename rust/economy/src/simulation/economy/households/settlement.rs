@@ -28,7 +28,13 @@ impl HouseholdSystem {
         treasury_balance: &mut f64,
     ) -> FiscalRevenue {
         self.ensure_daily_ledger_len();
-        self.pay_household_transfer(household_id, allocator, treasury_balance, fiscal_policy);
+        self.pay_household_transfer(
+            household_id,
+            allocator,
+            treasury_balance,
+            fiscal_policy,
+            &day.tuning,
+        );
         let residential_property_tax =
             self.charge_household_property_tax(household_id, allocator, fiscal_policy);
         self.settle_household_utilities(household_id, day, treasury_balance);

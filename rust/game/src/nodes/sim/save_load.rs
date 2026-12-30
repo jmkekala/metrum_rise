@@ -339,6 +339,7 @@ impl SimCore {
         self.demand.hold_parcel_owners(false);
         // What the player reads of yesterday's schooling is counted, not saved (`ECON-78`).
         self.demand.count_loaded_labour(&self.allocator, &self.households, &self.fiscal_policy);
+        self.count_cut_off_jobs();
         self.households.open_loaded_schooling_day(
             self.time.day_index,
             &self.agents,

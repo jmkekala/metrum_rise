@@ -255,6 +255,9 @@ pub struct HappinessRuntimeTuning {
     pub no_work: i8,
     /// Some of its adults, not all, have no job.
     pub some_without_work: i8,
+    /// The city pays nothing of what it would at the starting rates of its transfers, in
+    /// proportion to the share that is missing.
+    pub support_missing: i8,
     /// Minutes of the longest trip to work: a short one to the first, a long one over the second,
     /// a very long one over the third.
     pub trip_minutes: [u16; 3],

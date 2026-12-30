@@ -196,12 +196,14 @@ fn summary(core: &SimCore) -> Value {
     let docks: usize = (0..core.allocator.buildings.len())
         .map(|b| core.parking.building_dock_rows(core.allocator.building_handles.handle(b).to_bits()).count())
         .sum();
+    let cut_off = core.households.cut_off_jobs;
     json!({"buildings": core.allocator.buildings.len(), "edges": graph.edge_count(),
         "world_m": [core.config.width_m, core.config.height_m],
         "day": core.time.day_index, "minute": core.time.minute_of_day, "agents": core.agents.len(),
         "assets": core.allocator.registry.len(),
         "lanes": core.transit_network.lane_system.lanes.len(), "junctions": junctions.count(),
-        "places": core.parking.counts().0, "docks": docks, "by_asset": by_asset})
+        "places": core.parking.counts().0, "docks": docks, "by_asset": by_asset,
+        "cut_off_jobs": {"adults": cut_off.adults, "jobs": cut_off.jobs}})
 }
 
 /// A lot's frame: its centre, the middle of its front line, the unit direction from the lot

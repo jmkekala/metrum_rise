@@ -23,7 +23,7 @@ The start, the step, every point and every limit stand in `[runtime_tuning.happi
 limits that do not rise. The code is `economy/households/happiness.rs`; what it reads of the whole
 city (the two grids, the bins) is handed in by `nodes/sim/core/happiness.rs`.
 
-Cost: O(members) a household a day: 14 comparisons, two grid cells, the home's bins and one walk
+Cost: O(members) a household a day: 15 comparisons, two grid cells, the home's bins and one walk
 of the members. No search, no allocation. Which services a household is served is noted in the
 walk of receipts the hourly census publication makes anyway, one table lookup a receipt.
 
@@ -38,6 +38,7 @@ walk of receipts the hourly census publication makes anyway, one table lookup a 
 | Power bill | at least 0.01 owed; a bill paid in full may leave less than that by rounding | -6 | Unpaid power bill |
 | Work | no adult has a job | -16 | No work |
 | | some adults have none | -8 | One adult without work |
+| Support | the share the city did not pay, at its latest daily phase, of what the family would get at the starting rates: pension 35, child support 30, unemployment benefit 35 for 30 days | to -8 | Little support from the city |
 | Trip to work | the longest of its workers: to 60 minutes | +4 | Short trip to work |
 | | over 180 minutes | -6 | Long trip to work |
 | | over 300 minutes | -12 | Very long trip to work |
@@ -54,6 +55,13 @@ walk of receipts the hourly census publication makes anyway, one table lookup a 
 
 - A homeless household has "No home" and the causes that need no home: food, food aid, savings
   (only the good side: no home asks for any), work and the dead. The others are the home's.
+- Support counts whatever the reason: an empty treasury, a lower rate or fewer days. The rates it is
+  measured against are `[runtime_tuning]`'s, never the player's policy, so a rate of 0 is no way
+  out. All kinds make one sum: more than the starting rate on one makes up for less on another, and
+  beyond the sum gives no bonus. A family with nothing due, or paid in full, has no points. An adult
+  is without support for at most the usual 30 days: a homeless family is due no unemployment
+  benefit. Nothing of it is saved, so after a load the home's card shows it from the family's next
+  daily phase on; the score reads that phase's own figures (`CIV-08`).
 - Who works at home, as a farm's family does, has a trip of 0 minutes. A worker whose first trip
   is not estimated yet gives no points.
 - A student at a university counts as a child, never as an adult without work.

@@ -1737,6 +1737,9 @@ power_unpaid = -6
 power_unpaid_from = 0.01
 no_work = -16
 some_without_work = -8
+# When the city pays nothing of the pensions, child support and unemployment benefit a family would
+# get at the starting rates of this file; the share that is missing of it else.
+support_missing = -8
 # Minutes of the longest trip to work: short up to the first, long over the second, very long
 # over the third.
 trip_minutes = [60, 180, 300]

@@ -15,7 +15,7 @@ fn validate_happiness(happiness: &HappinessRuntimeTuning) -> Result<(), String> 
     let lacks = [
         h.no_food, h.food_aid, h.savings_low, h.power_unpaid, h.no_work, h.some_without_work,
         h.trip_long, h.trip_very_long, h.store_far, h.no_store, h.no_school_place, h.smoke,
-        h.noise, h.no_home, h.garbage_left, h.dead_outside,
+        h.noise, h.no_home, h.garbage_left, h.dead_outside, h.support_missing,
     ];
     let goods = [h.savings_good, h.trip_short, h.store_near, h.service_near];
     let limits = [h.savings_good_days, h.power_unpaid_from, h.store_near_m, h.smoke_full];
