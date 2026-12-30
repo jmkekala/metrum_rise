@@ -4,10 +4,8 @@
 //! money, a treasury that runs dry, a family that can never come, what a shopper on its way meets,
 //! a save on the way, and the town of 2,000 made for the service.
 
-use super::balance_fixtures::assert_growth_continues_after_reload_into;
-use super::cemetery_fixtures::{CHURCHYARD, churchyard, with_yards};
+use super::cemetery_fixtures::{CHURCHYARD, churchyard, register_church, register_yard, with_yards};
 use super::*;
-use crate::assets::asset::grave_row::fixtures::row_toml;
 use crate::nodes::sim::core::PopulatedCity;
 use crate::nodes::sim::core::schedule::SimEvent;
 use crate::nodes::sim::core::trips::TripEvent;
@@ -34,20 +32,6 @@ use std::collections::{BTreeMap, HashMap};
 mod drawing_fixtures;
 mod drawing;
 mod street;
-
-// Registers a churchyard that hands out food aid.
-fn register_church(core: &mut SimCore) {
-    register_yard(core, churchyard(true));
-}
-
-// Registers `yard` as the churchyard that hands out food aid.
-fn register_yard(core: &mut SimCore, mut yard: AssetManifest) {
-    yard.building.as_mut().unwrap().economy_profile = Some("churchyard_basic".to_owned());
-    let registry = &mut core.allocator.registry;
-    registry.register("graves", row_toml(1).parse().unwrap(), String::new());
-    registry.register("graves", yard, String::new());
-    core.refresh_after_asset_registry();
-}
 
 fn aid_land() -> GrowthScenario {
     let mut town = GrowthScenario::starter_town();
@@ -901,14 +885,6 @@ fn only_a_family_about_to_lose_its_home_goes_after_the_morning() {
     for ((days, minute), failed) in sent.values() {
         assert!(*days > 0 && *minute < 585 || *failed > 0, "sent at {minute}, {failed} failed");
     }
-}
-
-// The day records and the residents stay equal for 30 days, and the whole state for the first 3.
-#[test]
-fn a_town_saved_with_a_shopper_bound_for_a_church_continues_identically() {
-    let mut town = poor_town();
-    until_a_shopper_walks(&mut town, &mut Baskets::default());
-    assert_growth_continues_after_reload_into(town, aid_land);
 }
 
 // The populated city's lot nearest the middle becomes a church, with the buildings beside it gone.

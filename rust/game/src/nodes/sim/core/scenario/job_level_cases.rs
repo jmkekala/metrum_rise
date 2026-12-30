@@ -2,8 +2,6 @@
 
 //! A town whose workplaces have jobs of several schooling levels (`ECON-35`).
 
-use super::GrowthScenario;
-use super::balance_fixtures::assert_growth_continues_after_reload_into;
 use super::census_fixtures::busy_town;
 use crate::debug::work::Work;
 use crate::nodes::sim::core::populated_city::envelope_fixtures::MoneyCheck;
@@ -93,18 +91,4 @@ fn a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days() {
          ended at their bound; open jobs by level over the last 30 days {last_open:?}"
     );
     assert!(tiers[1][1] > 0 && tiers[2][2] > 0, "{tiers:?}");
-}
-
-// The workers by level are not saved: a load counts them from the residents' job levels, and the
-// town goes on for thirty days as the running one.
-#[test]
-fn a_saved_town_with_mixed_jobs_continues_identically() {
-    stand_on_test_economy(TestEconomy::MixedJobs);
-    let town = busy_town();
-    let workers = |town: &GrowthScenario| {
-        let buildings = &town.core.allocator.buildings;
-        buildings.iter().map(|b| b.schooled_workers).fold([0; 2], |a, b| [a[0] + b[0], a[1] + b[1]])
-    };
-    assert!(workers(&town)[0] > 0, "{:?}", workers(&town));
-    assert_growth_continues_after_reload_into(town, GrowthScenario::starter_town);
 }

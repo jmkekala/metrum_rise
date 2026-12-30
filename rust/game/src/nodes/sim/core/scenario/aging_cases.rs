@@ -2,11 +2,8 @@
 
 //! Residents are born, come of age, move out, retire and die in a running town (`ECON-69`).
 
-use super::GrowthScenario;
-use super::balance_fixtures::assert_growth_continues_after_reload_into;
 use super::census_fixtures::busy_town;
 use crate::debug::money::MoneyFlow;
-use crate::nodes::sim::core::frame::FRAME_DT_S;
 use crate::nodes::sim::core::populated_city::envelope_fixtures::MoneyCheck;
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::economy::agents::ages::death_age;
@@ -159,49 +156,4 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
         "every request is answered: {moves:?}"
     );
     assert!(departed_cash > 0.0, "a dead last member's money leaves the city");
-}
-
-// Saved in mid-day, on a day with a birth, with residents waiting to die, the town goes on for thirty days as the
-// running one: the same lives on the same days, the same queue.
-#[test]
-fn a_town_saved_with_deaths_waiting_continues_identically() {
-    let mut town = busy_town();
-    let end = town.day() + 20;
-    while town.core.households.deaths.is_empty()
-        || town.core.households.day_totals.born == 0
-        || town.core.time.minute_of_day < 120
-    {
-        assert!(town.day() < end, "a birth and a waiting death on one of twenty days");
-        town.core.step_frame(FRAME_DT_S);
-    }
-    assert_growth_continues_after_reload_into(town, GrowthScenario::starter_town);
-}
-
-// Saved in mid-day with a grown child's request to move out in the queue, the town goes on for
-// thirty days as the running one: the next slot serves it in both, and everyone lives in the same
-// household and home on every frame.
-#[test]
-fn a_town_saved_with_a_move_out_waiting_continues_identically() {
-    let mut town = busy_town();
-    let end = town.day() + 60;
-    // The queue empties in the slot that fills it unless that slot is kept free of queues, so the
-    // requests are asked here, between two frames.
-    loop {
-        assert!(town.day() < end, "somebody may move out within sixty days");
-        town.core.step_frame(FRAME_DT_S);
-        let core = &mut town.core;
-        if core.time.minute_of_day < 600 || core.allocator.arrival_vacancy(0).is_none() {
-            continue;
-        }
-        for agent in 0..core.agents.len() {
-            core.households.request_move_out(agent, &core.agents);
-        }
-        if core.households.move_outs.is_empty() {
-            continue;
-        }
-        break;
-    }
-    let asked = town.core.households.move_outs.len();
-    eprintln!("MOVE_OUT_SAVE day={} asked={asked}", town.day());
-    assert_growth_continues_after_reload_into(town, GrowthScenario::starter_town);
 }

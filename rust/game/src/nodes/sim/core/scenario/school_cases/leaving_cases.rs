@@ -32,7 +32,7 @@ fn car_is_out(core: &SimCore, id: usize) -> bool {
 // By day, a family with a child in school and a parent at work, one whose shopper is on the way to
 // a reserved basket and one whose car is out leave through the queue in the same slot; one that
 // is content again stays. Jobs, school places, homes, the basket and the cars go back, and no
-// bin and no grave moves. The town goes on from a save as it runs.
+// bin and no grave moves.
 #[test]
 fn an_unhappy_family_with_a_home_leaves_whole() {
     let (mut core, schools) = two_schools();
@@ -135,5 +135,4 @@ fn an_unhappy_family_with_a_home_leaves_whole() {
     for family in &families {
         assert!(core.parking.household_car(family.handle.to_bits()).is_none(), "no car stays");
     }
-    assert_growth_continues_after_reload_into(GrowthScenario { core, departures: 0 }, town);
 }

@@ -112,6 +112,8 @@ pub(super) mod save_fixtures;
 #[cfg(test)]
 pub(super) mod save_cases;
 #[cfg(test)]
+mod school_fixtures;
+#[cfg(test)]
 pub(super) mod school_cases;
 #[cfg(test)]
 mod service_rounds_cases;
@@ -127,6 +129,8 @@ mod site_source_cases;
 mod trip_cases;
 #[cfg(test)]
 mod utility_plant_cases;
+#[cfg(test)]
+mod whole_town_cases;
 #[cfg(test)]
 mod yard_paving_cases;
 #[cfg(test)]

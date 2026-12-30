@@ -6,6 +6,7 @@ use crate::assets::asset::AssetManifest;
 use crate::assets::asset::grave_row::fixtures::row_toml;
 use crate::nodes::sim::core::scenario::{GrowthScenario, commit_road};
 use crate::nodes::sim::core::state::SimCore;
+use crate::simulation::economy::agents::VEHICLE_HEARSE;
 use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy};
 
 pub(super) const CHURCHYARD: &str = "graves:churchyard";
@@ -144,4 +145,22 @@ pub(super) fn graves(core: &SimCore) -> Vec<(usize, u32, u32)> {
     (core.households.graveyards.yards().iter())
         .map(|yard| (yard.building, yard.used(), yard.graves()))
         .collect()
+}
+
+// Registers a churchyard that hands out food aid.
+pub(super) fn register_church(core: &mut SimCore) {
+    register_yard(core, churchyard(true));
+}
+
+// Registers `yard` as the churchyard that hands out food aid.
+pub(super) fn register_yard(core: &mut SimCore, mut yard: AssetManifest) {
+    yard.building.as_mut().unwrap().economy_profile = Some("churchyard_basic".to_owned());
+    let registry = &mut core.allocator.registry;
+    registry.register("graves", row_toml(1).parse().unwrap(), String::new());
+    registry.register("graves", yard, String::new());
+    core.refresh_after_asset_registry();
+}
+
+pub(super) fn hearses(core: &SimCore) -> Vec<usize> {
+    (0..core.agents.len()).filter(|&i| core.agents.vehicle_type[i] == VEHICLE_HEARSE).collect()
 }

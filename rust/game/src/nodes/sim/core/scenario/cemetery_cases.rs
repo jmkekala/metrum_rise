@@ -5,19 +5,18 @@
 //! hearses of a cemetery with loading bays fetch the dead from their homes.
 
 use super::aging_fixtures::{assert_population_page_matches_recount, joined, residents_by_group};
-use super::balance_fixtures::assert_growth_continues_after_reload_into;
 use super::*;
 use crate::nodes::sim::core::populated_city::envelope_fixtures::MoneyCheck;
 use crate::simulation::economy::definitions::{
     EducationTier, TestEconomy, load_runtime_economy_catalog,
 };
-use crate::simulation::economy::agents::{AgentHandle, AgentSystem, VEHICLE_HEARSE};
+use crate::simulation::economy::agents::{AgentHandle, AgentSystem};
 use crate::simulation::economy::graveyards::LeftBecause;
 use crate::simulation::economy::households::assert_worker_counts_match_assignments;
 use crate::simulation::parking::ParkingTripPhase;
 use std::collections::HashMap;
 use super::cemetery_fixtures::{
-    CHURCHYARD, YARDS_AT, graves, register, town, town_on, with_yards,
+    CHURCHYARD, YARDS_AT, graves, hearses, register, town, town_on, with_yards,
 };
 
 const CEMETERY: &str = "graves:cemetery";
@@ -109,28 +108,6 @@ fn a_town_buries_its_dead_and_the_city_pays_its_churchyards() {
     assert!(sides.iter().all(|&homes| homes > 0), "{sides:?}");
 }
 
-// Saved in mid-day with graves taken that day and before, the town goes on for thirty days as the
-// running one, its yards the same on every frame.
-#[test]
-fn a_town_saved_in_mid_day_with_graves_taken_continues_identically() {
-    let mut town = town_with_yards();
-    let end = town.day() + 60;
-    loop {
-        assert!(town.day() < end, "somebody dies before noon within sixty days");
-        town.core.step_frame(FRAME_DT_S);
-        let day = town.core.time.day_index;
-        let today = |ring: &[u16; 25]| ring[day as usize % 25];
-        let yards = town.core.households.graveyards.yards();
-        let (used, taken) = (yards.iter())
-            .fold((0, 0), |(used, taken), yard| (used + yard.used(), taken + today(&yard.ring)));
-        if town.core.time.minute_of_day >= 600 && taken > 0 && used > u32::from(taken) {
-            break;
-        }
-    }
-    eprintln!("CHURCHYARD_SAVE day={} yards={:?}", town.day(), graves(&town.core));
-    assert_growth_continues_after_reload_into(town, crate::nodes::sim::core::scenario::cemetery_fixtures::town);
-}
-
 // Demolishing a churchyard drops its row and the other's follows its building; the undo brings it
 // back empty. An asset that loses its bed keeps the graves taken and takes no more dead.
 #[test]
@@ -157,10 +134,6 @@ fn a_yard_goes_and_comes_back_with_its_building() {
 }
 
 // The hearses on the road, by agent.
-fn hearses(core: &SimCore) -> Vec<usize> {
-    (0..core.agents.len()).filter(|&i| core.agents.vehicle_type[i] == VEHICLE_HEARSE).collect()
-}
-
 // The bays of the cemetery at building `index`, and how many of them nobody holds.
 fn bays(core: &SimCore, index: usize) -> (usize, usize) {
     let cemetery = core.allocator.building_handles.handle(index).to_bits();
@@ -616,19 +589,11 @@ fn hearses_serve_an_ageing_town_for_a_hundred_days() {
     assert!(trips > 30 && longest < 48.0);
 }
 
-// Saved with a hearse on its way to a home, the town goes on for thirty days as the running one,
-// its fetches the same on every frame.
-#[test]
-fn a_town_saved_with_a_hearse_under_way_continues_identically() {
-    let town = until_a_hearse_drives(town_with(CEMETERY));
-    assert_growth_continues_after_reload_into(town, crate::nodes::sim::core::scenario::cemetery_fixtures::town);
-}
-
-// The same with jobs of several levels in every workplace: people of secondary schooling hold the
+// Jobs of several levels in every workplace (`ECON-35`): people of secondary schooling hold the
 // cemeteries' jobs that ask for it, and on a day that ends with the crews it began with the city
-// pays each job its level's wage (`ECON-35`).
+// pays each job its level's wage.
 #[test]
-fn a_town_with_schooled_cemetery_jobs_pays_them_and_continues_identically() {
+fn a_town_with_schooled_cemetery_jobs_pays_them() {
     let mut town = with_yards(mixed_jobs_town(), CEMETERY);
     let catalog = load_runtime_economy_catalog().unwrap();
     let profile = catalog.profile_for_id("churchyard_test").unwrap();
@@ -655,23 +620,6 @@ fn a_town_with_schooled_cemetery_jobs_pays_them_and_continues_identically() {
             break;
         }
     }
-    let town = until_a_hearse_drives(town);
-    assert!(crews(&town.core).iter().any(|crew| crew[1] > 0), "{:?}", crews(&town.core));
-    assert_growth_continues_after_reload_into(town, mixed_jobs_town);
-}
-
-fn until_a_hearse_drives(mut town: GrowthScenario) -> GrowthScenario {
-    let end = town.day() + 60;
-    loop {
-        assert!(town.day() < end, "somebody dies within sixty days");
-        town.core.step_frame(FRAME_DT_S);
-        let core = &town.core;
-        if hearses(core).iter().any(|&i| core.agents.current_lane_id[i] != usize::MAX) {
-            break;
-        }
-    }
-    eprintln!("HEARSE_SAVE day={} hearses={:?}", town.day(), hearses(&town.core));
-    town
 }
 
 // The grave rows shown of the cemetery at building `index`, once the marked yards are.
