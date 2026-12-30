@@ -971,60 +971,72 @@ fn full_line(crew: u32) -> u32 {
     6 * 12 * crew - 1
 }
 
-// A whole city out of food: the line forms before the doors open, the first is served as they do,
-// every full hour serves 12 families a worker, in the order they came, and nobody is sent whose
-// turn would come after closing. The one event of the church ends with its line.
-#[test]
-fn a_long_line_is_served_in_order_at_the_speed_of_its_workers() {
-    for crew in [5, 3, 1] {
-        let (mut core, churches) = poor_city(&[(0.0, 0.0)]);
-        let church = churches[0];
-        let mut baskets = Baskets::default();
-        let day = core.time.day_index;
-        // Of each hour whether somebody waited all the time, and the families served.
-        let mut hours = BTreeMap::<u16, (bool, u32)>::new();
-        let (mut most, mut line_full, mut sent) = (0, 0, 0);
-        while core.time.day_index == day {
-            keep_crew(&mut core, church, crew);
-            let bound = core.households.aid_lines.bound(church);
-            let (served, from) = (baskets.families(), core.time.minute_of_day);
-            baskets.step(&mut core);
-            let served = baskets.families() - served;
-            let now = core.households.aid_lines.bound(church);
-            if now + served > bound {
-                sent += now + served - bound;
-                // All of them take an interval each from the opening on.
-                let begins = u32::from(from).max(600);
-                assert!((960 - begins) * 12 * crew > now * 60, "{now} bound at {from}");
-            }
-            most = most.max(now);
-            line_full = line_full.max(core.households.day_totals.food_aid_unserved[2]);
-            let waiting = core.households.aid_lines.get(church).map_or(0, |line| line.line.len());
-            assert_eq!(servings_pending(&core), usize::from(waiting > 0));
-            if core.time.day_index == day {
-                let hour = hours.entry(core.time.minute_of_day / 60).or_insert((true, 0));
-                hour.0 &= waiting > 0;
-                hour.1 += served;
-            }
+// A whole city out of food and a church of `crew` workers: the line forms before the doors open, the
+// first is served as they do, every full hour serves 12 families a worker, in the order they came, and
+// nobody is sent whose turn would come after closing. The one event of the church ends with its line.
+fn serve_a_long_line(crew: u32) {
+    let (mut core, churches) = poor_city(&[(0.0, 0.0)]);
+    let church = churches[0];
+    let mut baskets = Baskets::default();
+    let day = core.time.day_index;
+    // Of each hour whether somebody waited all the time, and the families served.
+    let mut hours = BTreeMap::<u16, (bool, u32)>::new();
+    let (mut most, mut line_full, mut sent) = (0, 0, 0);
+    while core.time.day_index == day {
+        keep_crew(&mut core, church, crew);
+        let bound = core.households.aid_lines.bound(church);
+        let (served, from) = (baskets.families(), core.time.minute_of_day);
+        baskets.step(&mut core);
+        let served = baskets.families() - served;
+        let now = core.households.aid_lines.bound(church);
+        if now + served > bound {
+            sent += now + served - bound;
+            // All of them take an interval each from the opening on.
+            let begins = u32::from(from).max(600);
+            assert!((960 - begins) * 12 * crew > now * 60, "{now} bound at {from}");
         }
-        let longest = baskets.waits.iter().copied().fold(0.0, f64::max);
-        eprintln!(
-            "FOOD_AID_LINE crew={crew} sent={sent} served={} most_bound={most} of {} longest_line={} \
-             longest_wait={longest:.1} line_full={line_full} causes={:?} hours={hours:?}",
-            baskets.families(), full_line(crew), baskets.longest_line, baskets.causes
-        );
-        assert!(hours.iter().all(|(&hour, &(_, served))| hour >= 10 || served == 0));
-        let full: Vec<_> = (hours.iter())
-            .filter(|&(&hour, &(waiting, _))| hour >= 10 && waiting)
-            .map(|(_, &(_, served))| served)
-            .collect();
-        assert!(full.len() >= 2, "a line of more than an hour");
-        assert!(full.iter().all(|&served| served == 12 * crew), "{full:?}");
-        assert!(most <= full_line(crew));
-        assert!(line_full > 0, "the line stops the sending");
-        baskets.assert_all_delivered();
-        assert_sound(&core);
+        most = most.max(now);
+        line_full = line_full.max(core.households.day_totals.food_aid_unserved[2]);
+        let waiting = core.households.aid_lines.get(church).map_or(0, |line| line.line.len());
+        assert_eq!(servings_pending(&core), usize::from(waiting > 0));
+        if core.time.day_index == day {
+            let hour = hours.entry(core.time.minute_of_day / 60).or_insert((true, 0));
+            hour.0 &= waiting > 0;
+            hour.1 += served;
+        }
     }
+    let longest = baskets.waits.iter().copied().fold(0.0, f64::max);
+    eprintln!(
+        "FOOD_AID_LINE crew={crew} sent={sent} served={} most_bound={most} of {} longest_line={} \
+         longest_wait={longest:.1} line_full={line_full} causes={:?} hours={hours:?}",
+        baskets.families(), full_line(crew), baskets.longest_line, baskets.causes
+    );
+    assert!(hours.iter().all(|(&hour, &(_, served))| hour >= 10 || served == 0));
+    let full: Vec<_> = (hours.iter())
+        .filter(|&(&hour, &(waiting, _))| hour >= 10 && waiting)
+        .map(|(_, &(_, served))| served)
+        .collect();
+    assert!(full.len() >= 2, "a line of more than an hour");
+    assert!(full.iter().all(|&served| served == 12 * crew), "{full:?}");
+    assert!(most <= full_line(crew));
+    assert!(line_full > 0, "the line stops the sending");
+    baskets.assert_all_delivered();
+    assert_sound(&core);
+}
+
+#[test]
+fn five_workers_serve_a_long_line_in_order_at_their_speed() {
+    serve_a_long_line(5);
+}
+
+#[test]
+fn three_workers_serve_a_long_line_in_order_at_their_speed() {
+    serve_a_long_line(3);
+}
+
+#[test]
+fn one_worker_serves_a_long_line_in_order_at_its_speed() {
+    serve_a_long_line(1);
 }
 
 // Two churches with a worker each: a family goes to the nearer one while its line allows it, else
