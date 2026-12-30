@@ -5849,8 +5849,8 @@ sides lie on the lattice's lines, so that all samples count as paved.
 
 *Points on the wrong side* (`the_drawn_paving_is_the_outline`, eight headings, every point within
 1.05 m of a bare edge or a joint on a 0.05 m raster): bundled packs 6,537,981 points a level, none
-wrong at `GL0`, `GL1` and `GL2` (349, 3,070 and 15,666 without the lists), nor any of 975,673,736 a level over a larger set of packs
-(`the_drawn_paving_on_given_packs`). Within a metre of a soft edge the distance is the outline's
+wrong at `GL0`, `GL1` and `GL2` (349, 3,070 and 15,666 without the lists), and over a larger set of packs
+(`the_drawn_paving_on_given_packs`) 2, 2 and 4 of 821,596,830 at one heading, open (2026-12-30). Within a metre of a soft edge the distance is the outline's
 within 1 mm at every one of them. Beside hard bare edges alone nothing
 grows and nothing is worn, no piece is named past one and a half steps, and the distance there is
 not given (1.7, 0.08 and 0.03 % of the points).
@@ -5868,6 +5868,24 @@ whose untouched `GL3` read slower than its own spread left out): `GL0` 2.413 to 
 10 % asked for), `GL1` +9.8 %, `GL2` +3 %, `GL3` level. At `GL0` one corner of a paved square that names
 nothing keeps the outline and the worn band out of the whole square, so it is not looked at (+12.4 %
 before). The pieces' lists are made beside the seams' on a second worker.
+
+*Frame* (`stream_benchmark.py series`, C B B C against `dev`, 2026-12-30). Kuopio, which has no yards:
+the GPU within 0.02 ms or faster in every phase, so the longer shader costs nothing where no paving is
+drawn. A low view over a street of homes, standing: GPU 3.70 to 3.81 ms, frame level. **The 30,000 city
+misses its bar**: GPU +0.24 ms standing (spread 0.07), +0.1 to +0.7 in most moving phases; frame p50
+level standing, +0.4 to +0.8 ms in the pans, +2.1 in the zoom in and in the flight from afar. Two costs:
+
+- *The ground's two passes.* By Godot's pass times the depth pre-pass (1.12 to 1.46 ms) and the opaque
+  pass (3.34 to 3.96) carry it; the graded ground writes `DEPTH`, so it reads the mask in both. Parts
+  taken out one at a time, standing: hard names no square asks for at `GL1` and up -0.01 ms, every
+  settled paved square's reads -0.05, the fringe and the worn band's drawing -0.03, the grass and its
+  masks -0.01. The rest was not split further.
+- *The grass mask's own render*, outside the view's GPU time: 0.10 to 1.03 ms for the worst patch of
+  the low view, and a mask is rendered in about every third moving frame. With `dev`'s masks the night
+  pans gain 0.5 and 0.7 ms of frame time, all they had lost.
+
+Leaving out the hard names no square asks for was tried and not kept: no gain, and at `GL0` it moved
+blades, whose mask reads a hard edge's distance further in than the ground does.
 
 *The count word* holds up to 4,095 seams: a `GL3` square of Kuopio lists 971.
 
