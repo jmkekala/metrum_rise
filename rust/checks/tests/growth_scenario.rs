@@ -146,17 +146,22 @@ fn assert_same_days(first: &[GrowthDayRecord], second: &[GrowthDayRecord], label
 }
 
 // The town's year three times: two runs with the full record, at once, and one whose observer comes
-// at mid-year. Runs at once share the Rayon pool, so any dependence on scheduling diverges here; the
-// third is without an observer for half the year, so an observer that changes the town does too.
+// at mid-year for sixty days. Runs at once share the Rayon pool, so any dependence on scheduling
+// diverges here; the third is without an observer before and after, so an observer that changes the
+// town in the first half of the year or in its last months does too.
 #[test]
 fn concurrent_and_unobserved_runs_record_identical_years() {
-    const UNOBSERVED_DAYS: u32 = DAYS_PER_YEAR / 2;
+    const MID_YEAR: u32 = DAYS_PER_YEAR / 2;
+    const OBSERVED_DAYS: u32 = 60;
     let late_observer = || {
         let mut scenario = GrowthScenario::starter_town();
-        let days = scenario.run_days(UNOBSERVED_DAYS);
-        (days, scenario.run_diagnosed_days(DAYS_PER_YEAR - UNOBSERVED_DAYS))
+        let mut days = scenario.run_days(MID_YEAR);
+        let report = scenario.run_diagnosed_days(OBSERVED_DAYS);
+        days.extend_from_slice(&report.days);
+        days.extend(scenario.run_days(DAYS_PER_YEAR - MID_YEAR - OBSERVED_DAYS));
+        (days, report)
     };
-    let (first, (second, (mut late, report))) =
+    let (first, (second, (late, report))) =
         rayon::join(run_year, || rayon::join(run_year, late_observer));
     assert_individual_firms_reconcile(&first);
     assert_eq!(first.days.len(), DAYS_PER_YEAR as usize);
@@ -186,7 +191,6 @@ fn concurrent_and_unobserved_runs_record_identical_years() {
     assert!(report.max_city_cash_residual() < 0.1, "{report}");
     assert!(report.max_business_cash_residual() < 0.1, "{report}");
     assert_individual_firms_reconcile(&report);
-    late.extend(report.days);
     assert_same_days(&first.days, &late, "the observer changes the town");
 }
 
