@@ -75,6 +75,15 @@ gives up: one beside it falls back 5 m/s slower (`FALL_BACK_MS`), turns in behin
 usual distance over 6 s, and does not try again before. In the borrowed lane it brakes for what stands
 there. Behind a vehicle that stopped right before it, it steers out of the tight space after 8 s.
 
+It sets out only where it can be clear of the vehicle's side 0.7 m before the bumper (`steer_out`, from its
+gap, the vehicle's width and place, and at least 2.5 m for a whole lane), and slowly enough for it. One that is
+up against the bumper with the vehicle still in its way is behind it, not beside it, and goes back
+(`TRAFFIC-61`): it used to count as beside, neither gave up nor got on, and closed both lanes for good. Beside
+a vehicle that stands at the stop line there is no room to turn in before it: the car goes on over the junction
+and turns in on the way (`turn_in`). Nobody enters the junction for a lane that a car passes a body through
+within 6 m of its start (`CLEAR_MOUTH_M`). One case is left: a player who drives on while being passed and
+stops beside the car, with somebody already in the other lane, holds the two nose to nose until driving on.
+
 **Who goes first past a body (`TRAFFIC-59`).** The car that is out passing goes before everybody who
 waits off the road to join it, and both sides read that from its reservation. Nobody joins the
 borrowed lane within the reserved stretch (`RoadBodies::may_join`: a vehicle held at its lane point, one
