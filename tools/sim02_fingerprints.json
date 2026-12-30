@@ -1,7 +1,7 @@
 {
- "binary_sha256": "ac2559e098ee6a414912df7a801f47947a31ac81f0cda3727ddc73570318ca6b",
- "commit": "b3276aad1943af3328646ccb19a61d495acd1108",
- "recorded": "2026-12-29T22:17:27",
+ "binary_sha256": "8fc285f04f8d6476b53c95587851bb02031662dc162b970642ba10ee7fc0a740",
+ "commit": "3919962716b11b9fdd1d8e237f9f1b388a124ada",
+ "recorded": "2026-12-30T17:18:44",
  "runs": {
   "baseline-10000": [
    {
@@ -14,106 +14,106 @@
    },
    {
     "day": 5,
-    "employed": 8806,
-    "fingerprint": 14884808209029506328,
-    "freight_deliveries": 500,
-    "households": 6541,
-    "trip_failures": 0
-   },
-   {
-    "day": 6,
-    "employed": 8714,
-    "fingerprint": 903116182358921965,
-    "freight_deliveries": 814,
-    "households": 6542,
-    "trip_failures": 0
-   },
-   {
-    "day": 7,
-    "employed": 8655,
-    "fingerprint": 11371145789914081895,
-    "freight_deliveries": 736,
+    "employed": 8805,
+    "fingerprint": 2246888650558715915,
+    "freight_deliveries": 491,
     "households": 6540,
     "trip_failures": 0
    },
    {
+    "day": 6,
+    "employed": 8712,
+    "fingerprint": 8375813901079102771,
+    "freight_deliveries": 822,
+    "households": 6540,
+    "trip_failures": 0
+   },
+   {
+    "day": 7,
+    "employed": 8654,
+    "fingerprint": 5535325266187562442,
+    "freight_deliveries": 740,
+    "households": 6540,
+    "trip_failures": 1
+   },
+   {
     "day": 8,
-    "employed": 8596,
-    "fingerprint": 7459421734696826547,
-    "freight_deliveries": 791,
+    "employed": 8595,
+    "fingerprint": 9444752024146958363,
+    "freight_deliveries": 789,
     "households": 6537,
     "trip_failures": 0
    },
    {
     "day": 9,
-    "employed": 8508,
-    "fingerprint": 2523389356088238365,
-    "freight_deliveries": 791,
+    "employed": 8505,
+    "fingerprint": 7723164328348607122,
+    "freight_deliveries": 788,
     "households": 6539,
     "trip_failures": 0
    },
    {
     "day": 10,
-    "employed": 8404,
-    "fingerprint": 17740919387561832559,
-    "freight_deliveries": 825,
+    "employed": 8405,
+    "fingerprint": 9343792489639228328,
+    "freight_deliveries": 829,
     "households": 6537,
     "trip_failures": 0
    },
    {
     "day": 11,
-    "employed": 8313,
-    "fingerprint": 10287664980321831871,
-    "freight_deliveries": 780,
-    "households": 6535,
-    "trip_failures": 0
-   },
-   {
-    "day": 12,
-    "employed": 8235,
-    "fingerprint": 13838812260153681403,
-    "freight_deliveries": 758,
-    "households": 6537,
-    "trip_failures": 0
-   },
-   {
-    "day": 13,
-    "employed": 8137,
-    "fingerprint": 11098361900450240999,
-    "freight_deliveries": 694,
-    "households": 6538,
-    "trip_failures": 0
-   },
-   {
-    "day": 14,
-    "employed": 8055,
-    "fingerprint": 16861175905105588305,
-    "freight_deliveries": 781,
+    "employed": 8314,
+    "fingerprint": 13700267168668884818,
+    "freight_deliveries": 783,
     "households": 6533,
     "trip_failures": 0
    },
    {
+    "day": 12,
+    "employed": 8230,
+    "fingerprint": 4588490053285813797,
+    "freight_deliveries": 730,
+    "households": 6530,
+    "trip_failures": 0
+   },
+   {
+    "day": 13,
+    "employed": 8146,
+    "fingerprint": 6936354336113163152,
+    "freight_deliveries": 673,
+    "households": 6532,
+    "trip_failures": 0
+   },
+   {
+    "day": 14,
+    "employed": 8089,
+    "fingerprint": 12411869766816806064,
+    "freight_deliveries": 783,
+    "households": 6532,
+    "trip_failures": 1
+   },
+   {
     "day": 15,
-    "employed": 7986,
-    "fingerprint": 12446652557751801543,
-    "freight_deliveries": 686,
-    "households": 6538,
+    "employed": 8031,
+    "fingerprint": 12651700086221221752,
+    "freight_deliveries": 668,
+    "households": 6539,
     "trip_failures": 0
    },
    {
     "day": 16,
-    "employed": 7934,
-    "fingerprint": 7027940521397582156,
-    "freight_deliveries": 732,
+    "employed": 7996,
+    "fingerprint": 16070746889100449586,
+    "freight_deliveries": 733,
     "households": 6539,
-    "trip_failures": 0
+    "trip_failures": 1
    },
    {
     "day": 17,
-    "employed": 7872,
-    "fingerprint": 4512454360463900267,
-    "freight_deliveries": 724,
-    "households": 6539,
+    "employed": 7925,
+    "fingerprint": 10787733526404785302,
+    "freight_deliveries": 760,
+    "households": 6537,
     "trip_failures": 0
    }
   ],
@@ -129,105 +129,105 @@
    {
     "day": 5,
     "employed": 24313,
-    "fingerprint": 16267990490836152389,
-    "freight_deliveries": 1648,
-    "households": 18208,
-    "trip_failures": 0
+    "fingerprint": 4487957748703882937,
+    "freight_deliveries": 1646,
+    "households": 18211,
+    "trip_failures": 1
    },
    {
     "day": 6,
-    "employed": 24135,
-    "fingerprint": 15273941045807000542,
-    "freight_deliveries": 2187,
-    "households": 18210,
-    "trip_failures": 0
-   },
-   {
-    "day": 7,
-    "employed": 23952,
-    "fingerprint": 15434689064304756198,
-    "freight_deliveries": 2151,
-    "households": 18214,
-    "trip_failures": 0
-   },
-   {
-    "day": 8,
-    "employed": 23750,
-    "fingerprint": 13866326161609076214,
-    "freight_deliveries": 2219,
-    "households": 18213,
-    "trip_failures": 0
-   },
-   {
-    "day": 9,
-    "employed": 23539,
-    "fingerprint": 5978261201646648892,
-    "freight_deliveries": 2306,
-    "households": 18213,
-    "trip_failures": 0
-   },
-   {
-    "day": 10,
-    "employed": 23340,
-    "fingerprint": 15390853997471614705,
-    "freight_deliveries": 2235,
+    "employed": 24122,
+    "fingerprint": 6280754713356392285,
+    "freight_deliveries": 2178,
     "households": 18209,
     "trip_failures": 0
    },
    {
+    "day": 7,
+    "employed": 23923,
+    "fingerprint": 12358598258251132895,
+    "freight_deliveries": 2164,
+    "households": 18214,
+    "trip_failures": 2
+   },
+   {
+    "day": 8,
+    "employed": 23726,
+    "fingerprint": 5751026025560681610,
+    "freight_deliveries": 2238,
+    "households": 18214,
+    "trip_failures": 0
+   },
+   {
+    "day": 9,
+    "employed": 23518,
+    "fingerprint": 8188051188393446939,
+    "freight_deliveries": 2304,
+    "households": 18214,
+    "trip_failures": 0
+   },
+   {
+    "day": 10,
+    "employed": 23309,
+    "fingerprint": 10036157997606720870,
+    "freight_deliveries": 2255,
+    "households": 18211,
+    "trip_failures": 2
+   },
+   {
     "day": 11,
-    "employed": 23101,
-    "fingerprint": 13551890922876873033,
-    "freight_deliveries": 2239,
-    "households": 18212,
+    "employed": 23077,
+    "fingerprint": 6620562323278911009,
+    "freight_deliveries": 2225,
+    "households": 18211,
     "trip_failures": 0
    },
    {
     "day": 12,
-    "employed": 22851,
-    "fingerprint": 16150088502601373562,
-    "freight_deliveries": 2054,
-    "households": 18215,
+    "employed": 22833,
+    "fingerprint": 10977299046686345244,
+    "freight_deliveries": 2038,
+    "households": 18213,
     "trip_failures": 0
    },
    {
     "day": 13,
-    "employed": 22616,
-    "fingerprint": 2441255641733015732,
-    "freight_deliveries": 2147,
+    "employed": 22592,
+    "fingerprint": 502167931400234487,
+    "freight_deliveries": 2128,
     "households": 18220,
     "trip_failures": 1
    },
    {
     "day": 14,
-    "employed": 22363,
-    "fingerprint": 9618456353400678515,
-    "freight_deliveries": 2025,
+    "employed": 22333,
+    "fingerprint": 13423867510356572891,
+    "freight_deliveries": 2007,
     "households": 18212,
-    "trip_failures": 0
+    "trip_failures": 1
    },
    {
     "day": 15,
-    "employed": 22200,
-    "fingerprint": 5359229736814688812,
-    "freight_deliveries": 2065,
-    "households": 18215,
-    "trip_failures": 0
+    "employed": 22169,
+    "fingerprint": 15921982685137319566,
+    "freight_deliveries": 2077,
+    "households": 18211,
+    "trip_failures": 2
    },
    {
     "day": 16,
-    "employed": 22028,
-    "fingerprint": 233664755852267687,
-    "freight_deliveries": 2049,
+    "employed": 22035,
+    "fingerprint": 17432614790305024017,
+    "freight_deliveries": 2075,
     "households": 18216,
     "trip_failures": 0
    },
    {
     "day": 17,
-    "employed": 21822,
-    "fingerprint": 2642502641169341094,
-    "freight_deliveries": 2074,
-    "households": 18213,
+    "employed": 21868,
+    "fingerprint": 776005503373509325,
+    "freight_deliveries": 2075,
+    "households": 18212,
     "trip_failures": 0
    }
   ],
@@ -242,106 +242,106 @@
    },
    {
     "day": 5,
-    "employed": 8325,
-    "fingerprint": 3266704127909386343,
+    "employed": 8327,
+    "fingerprint": 7080316477423546373,
     "freight_deliveries": 487,
-    "households": 6519,
+    "households": 6520,
     "trip_failures": 0
    },
    {
     "day": 6,
-    "employed": 8710,
-    "fingerprint": 1690058190748897314,
-    "freight_deliveries": 924,
-    "households": 6540,
+    "employed": 8701,
+    "fingerprint": 11390487499703871515,
+    "freight_deliveries": 914,
+    "households": 6535,
     "trip_failures": 0
    },
    {
     "day": 7,
-    "employed": 8654,
-    "fingerprint": 4190437244453479857,
-    "freight_deliveries": 672,
+    "employed": 8648,
+    "fingerprint": 13280439663780922187,
+    "freight_deliveries": 674,
     "households": 6540,
-    "trip_failures": 0
+    "trip_failures": 2
    },
    {
     "day": 8,
-    "employed": 8597,
-    "fingerprint": 11014547176992769594,
-    "freight_deliveries": 775,
+    "employed": 8593,
+    "fingerprint": 9236434695206769099,
+    "freight_deliveries": 773,
     "households": 6537,
     "trip_failures": 0
    },
    {
     "day": 9,
-    "employed": 8507,
-    "fingerprint": 94476282484561250,
-    "freight_deliveries": 826,
-    "households": 6538,
+    "employed": 8515,
+    "fingerprint": 2342121370129514127,
+    "freight_deliveries": 829,
+    "households": 6539,
     "trip_failures": 0
    },
    {
     "day": 10,
-    "employed": 8407,
-    "fingerprint": 14866922565636950220,
-    "freight_deliveries": 860,
-    "households": 6537,
+    "employed": 8416,
+    "fingerprint": 5647117329350559940,
+    "freight_deliveries": 855,
+    "households": 6538,
     "trip_failures": 0
    },
    {
     "day": 11,
-    "employed": 8314,
-    "fingerprint": 17580312413475609812,
-    "freight_deliveries": 769,
+    "employed": 8319,
+    "fingerprint": 10034723963036545643,
+    "freight_deliveries": 757,
     "households": 6534,
     "trip_failures": 0
    },
    {
     "day": 12,
-    "employed": 8238,
-    "fingerprint": 4284348158538036441,
-    "freight_deliveries": 722,
-    "households": 6537,
+    "employed": 8228,
+    "fingerprint": 78219030342068404,
+    "freight_deliveries": 718,
+    "households": 6531,
     "trip_failures": 0
    },
    {
     "day": 13,
-    "employed": 8150,
-    "fingerprint": 15733924183467597165,
+    "employed": 8129,
+    "fingerprint": 8755081997627373123,
     "freight_deliveries": 726,
-    "households": 6538,
+    "households": 6528,
     "trip_failures": 0
    },
    {
     "day": 14,
-    "employed": 8069,
-    "fingerprint": 16697165035712506652,
-    "freight_deliveries": 762,
-    "households": 6534,
+    "employed": 8075,
+    "fingerprint": 8683846968778518316,
+    "freight_deliveries": 755,
+    "households": 6533,
     "trip_failures": 0
    },
    {
     "day": 15,
-    "employed": 7999,
-    "fingerprint": 16168852427109935999,
-    "freight_deliveries": 683,
-    "households": 6540,
+    "employed": 8025,
+    "fingerprint": 10781884608955287294,
+    "freight_deliveries": 665,
+    "households": 6538,
     "trip_failures": 0
    },
    {
     "day": 16,
-    "employed": 7951,
-    "fingerprint": 13524933060879226132,
-    "freight_deliveries": 740,
+    "employed": 7975,
+    "fingerprint": 2990617029384491485,
+    "freight_deliveries": 752,
     "households": 6539,
     "trip_failures": 0
    },
    {
     "day": 17,
-    "employed": 7889,
-    "fingerprint": 11516341344017235659,
-    "freight_deliveries": 764,
-    "households": 6539,
+    "employed": 7924,
+    "fingerprint": 7054576942527753002,
+    "freight_deliveries": 761,
+    "households": 6538,
     "trip_failures": 0
    }
   ],
@@ -356,106 +356,106 @@
    },
    {
     "day": 5,
-    "employed": 22782,
-    "fingerprint": 2265533411651637184,
-    "freight_deliveries": 1615,
-    "households": 18143,
-    "trip_failures": 0
+    "employed": 22802,
+    "fingerprint": 8413744830177424574,
+    "freight_deliveries": 1606,
+    "households": 18142,
+    "trip_failures": 2
    },
    {
     "day": 6,
-    "employed": 24002,
-    "fingerprint": 6259154301857126433,
-    "freight_deliveries": 2410,
-    "households": 18136,
-    "trip_failures": 0
+    "employed": 24033,
+    "fingerprint": 15904794064016540727,
+    "freight_deliveries": 2434,
+    "households": 18163,
+    "trip_failures": 5
    },
    {
     "day": 7,
-    "employed": 23935,
-    "fingerprint": 11775476081110918638,
-    "freight_deliveries": 1906,
-    "households": 18217,
-    "trip_failures": 0
+    "employed": 23930,
+    "fingerprint": 7444053454371913816,
+    "freight_deliveries": 1903,
+    "households": 18216,
+    "trip_failures": 1
    },
    {
     "day": 8,
-    "employed": 23748,
-    "fingerprint": 14849833922431577876,
-    "freight_deliveries": 2224,
-    "households": 18213,
+    "employed": 23740,
+    "fingerprint": 11611640075216289597,
+    "freight_deliveries": 2217,
+    "households": 18216,
     "trip_failures": 0
    },
    {
     "day": 9,
-    "employed": 23573,
-    "fingerprint": 6413529660259360255,
-    "freight_deliveries": 2271,
-    "households": 18211,
+    "employed": 23545,
+    "fingerprint": 1799902111205140145,
+    "freight_deliveries": 2291,
+    "households": 18212,
     "trip_failures": 0
    },
    {
     "day": 10,
-    "employed": 23349,
-    "fingerprint": 7866970740807001804,
-    "freight_deliveries": 2271,
-    "households": 18210,
-    "trip_failures": 0
+    "employed": 23323,
+    "fingerprint": 13467784820148101897,
+    "freight_deliveries": 2275,
+    "households": 18207,
+    "trip_failures": 2
    },
    {
     "day": 11,
-    "employed": 23126,
-    "fingerprint": 2123475441151417553,
-    "freight_deliveries": 2157,
-    "households": 18211,
+    "employed": 23088,
+    "fingerprint": 480467015631161729,
+    "freight_deliveries": 2179,
+    "households": 18212,
     "trip_failures": 0
    },
    {
     "day": 12,
-    "employed": 22870,
-    "fingerprint": 18167930386145977114,
-    "freight_deliveries": 2086,
-    "households": 18216,
+    "employed": 22837,
+    "fingerprint": 11986801759702170260,
+    "freight_deliveries": 2055,
+    "households": 18212,
     "trip_failures": 0
    },
    {
     "day": 13,
-    "employed": 22623,
-    "fingerprint": 3176901365889403068,
-    "freight_deliveries": 2167,
-    "households": 18220,
+    "employed": 22612,
+    "fingerprint": 9166566369062971014,
+    "freight_deliveries": 2172,
+    "households": 18218,
     "trip_failures": 2
    },
    {
     "day": 14,
-    "employed": 22376,
-    "fingerprint": 13060998961682955394,
-    "freight_deliveries": 2057,
-    "households": 18216,
+    "employed": 22350,
+    "fingerprint": 12935817873281202521,
+    "freight_deliveries": 2056,
+    "households": 18214,
     "trip_failures": 0
    },
    {
     "day": 15,
-    "employed": 22214,
-    "fingerprint": 16606215974427323705,
-    "freight_deliveries": 2105,
-    "households": 18216,
-    "trip_failures": 0
-   },
-   {
-    "day": 16,
-    "employed": 22038,
-    "fingerprint": 1543689627132017323,
-    "freight_deliveries": 2104,
+    "employed": 22197,
+    "fingerprint": 3596874635947626254,
+    "freight_deliveries": 2107,
     "households": 18213,
     "trip_failures": 0
    },
    {
+    "day": 16,
+    "employed": 22034,
+    "fingerprint": 7308181772814964593,
+    "freight_deliveries": 2116,
+    "households": 18217,
+    "trip_failures": 0
+   },
+   {
     "day": 17,
-    "employed": 21843,
-    "fingerprint": 9876723874650814662,
-    "freight_deliveries": 2115,
-    "households": 18212,
+    "employed": 21845,
+    "fingerprint": 2215135900002067107,
+    "freight_deliveries": 2062,
+    "households": 18209,
     "trip_failures": 0
    }
   ]

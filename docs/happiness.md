@@ -134,11 +134,12 @@ starter town's 59 on day 30 with nobody under 40.
 - Forestry town: its homes stood in the works' smoke without these services and it sent 22 full loads
   in 30 days where its test wants 24, by the slower pace of an unhappy town. On the served town's
   streets, with the sawmill 600 m from the homes, it sends 73 in 80 days, about one a day.
-- Starter town, still failing: 173 families. On day 31 the waste station's two trucks, a car leaving a works' yard
-  and the cars around them on the works' street block each other, and nothing frees them before day
-  80. The city's treasury is empty on day 65 and five food factories close. A trial without the waste
-  station never stood still and nobody was unhappy, but one of its three food factories closed on day
-  287, with 209 workers for the town's 252 jobs.
+- Starter town: 173 families. Its works street stood still from day 31 behind the waste station's two trucks, and twice more later
+  (`TRAFFIC-59`, mended). Then the city's last year ended below zero, for so small a town pays a school, a church and a waste
+  station; and one of three food factories could close for want of workers, 209 for 252 jobs. A player would raise a tax and zone less
+  industry, so the town does both: 15 % income tax and industrial land on three of the works street's four stretches. Over two years
+  about 200 of 232 jobs are filled, no firm closes and the treasury grows from 150,000 on day 101 to 461,000 on day 729. The game's own
+  tax and benefits did not change: finding the balance is the player's.
 
 ## What the player sees
 

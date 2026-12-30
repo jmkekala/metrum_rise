@@ -2930,6 +2930,31 @@ three worker threads, and a save and reload in the middle give the same city.
 **Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
 the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
 
+### Landing record of happiness (`CIV-03`, 2026-12-30)
+
+[Happiness](happiness.md) with its fourteen causes, what unhappy families do, the Population page's figures, save format 155, and
+the two mends of `TRAFFIC-59`. Unprofiled release builds, the same boot, C B B C; the control is `dev` with the soft yards.
+Frozen Kuopio city of 30,000 residents:
+
+| Row | Control | Happiness | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 7.64 and 7.52 | 6.97 and 7.06 | limit 8 |
+| 1x p99.9 / mean, ms | 3.56 / 1.080 | 3.69 / 1.090 | level |
+| 32x worst unpreempted frame, ms | 11.12 and 10.76 | 11.35 and 11.01 | over the limit in both (`PERF-38`, `PERF-48`) |
+| 32x p99 / mean, ms | 8.28 / 4.05 | 8.61 / 4.12 | **4.0 % and 1.8 % worse**, past the tolerances of 3.4 and 1.4 % |
+| 32x mean slot work, ms | 1.524 | 1.565 | 2.7 % worse, tolerance 2.5 % |
+
+The miss at 32x is more than half slot work, where the families' scores are worked out; it was not taken apart further. The control
+also holds none of the two mends, so the row covers them too.
+
+**City days.** All 56 recorded `SIM-02` days moved, as they must, and were recorded anew. On the means of the four runs homes,
+employed residents and deliveries stay within 0.5 %.
+
+**Gate.** All 5,097 tests, the two-year towns and the Godot vehicle chain passed. The main Godot chain stopped at the rendered
+`terrain_brush_tool_test`, the open `TERRAIN-81`; run alone on the same tree that test passed 41 of 44 times, and the six tests behind
+it passed. Left out as before: the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Not timed: the K22 click and the economy
+contract. Not run: the macOS build and the release workflow.
+
 ### Landing record of the soft yards (`RENDER-108`, 2026-12-30)
 
 Yards with round corners, [a soft edge to the grass](asset_editor.md#paving-edges-render-83), kerbs that follow the arcs and

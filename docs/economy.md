@@ -919,14 +919,13 @@ industrial land's property tax. A workshop hall of the Kuopio pack is one.
   the station opens for 59 days and the repair shop for 60. The peak is two stores at 105 units
   of demand a day, with no excess stores, closures or days without customers after day ten.
   Distinct visitors fall from 128 to 20 at the station and from 36 to 3 at the repair shop.
-  Since 2026-12-30 (`CIV-03`) the town has a school, a churchyard and a waste station, and the test
-  fails: from day 11 its one main street stands still, no food reaches the groceries and the families leave
+  Since 2026-12-30 (`CIV-03`) the town has a school, a churchyard, a waste station and two streets more
   ([happiness](happiness.md#the-town-tests)).
 - **Commercial town without repairs** (`commercial_town_keeps_its_growth_record_without_repairs`).
   Its station receives 32 visits instead of 56. Days 3–6 match and days 7–14 change, moving the
   digest from `77355901b052ce6f` to `e047e0e929b57f9d`. Both runs deliver 82 local, 277 import
   and 289 export loads with no bankruptcies. With the same three services since 2026-12-30 (`CIV-03`):
-  digest `57d0dfffe602954d`, 39 visits, 81 local, 277 import and 289 export loads, no bankruptcies.
+  digest `2079c4b598815133` (`TRAFFIC-59`; `57d0dfffe602954d` before it, with 39 visits, 81 local, 277 import and 289 export loads), no bankruptcies.
   The manual `repair_town_report` prints the daily
   records with `METRUM_TOWN_REPAIRS=0 METRUM_TOWN_WARM=1 METRUM_TOWN_DAYS=12 METRUM_TOWN_DIGEST=1`.
 
@@ -2842,7 +2841,8 @@ It then runs frame by frame at 32×. `rust/checks/tests/growth_scenario.rs`:
   healthy-growth acceptance, with firms reconciled individually. Since 2026-12-30 (`CIV-03`) on
   `GrowthScenario::starter_town_with_services`: the same streets and zoning with the works 1.1 km
   from the homes, out of reach of a steel mill's smoke, and a school, a churchyard and a waste
-  station on the main street between them ([why](happiness.md#the-town-tests)).
+  station on the main street between them, a quarter less industrial land and an income tax of
+  15 % ([why](happiness.md#the-town-tests)).
 - `producer_town_grows_and_funds_its_firms_households_and_city_for_two_years`: `DEM-02-A`, using
   `GrowthScenario::producer_town_with_school` (the same streets plus a placed farm, coal mine and
   power plant, and a school of 150 places from the founding, since the shipped workplaces ask for
