@@ -126,14 +126,20 @@ What their families felt before (2026-12-30, test build):
 
 With a school, a churchyard and a waste station (`scenario/town_services.rs`), and the starter town's
 works 1.1 km from its homes, the commercial town's mean is 53 on day 11 with 2 % under 40, and the
-starter town's 59 on day 30 with nobody under 40. Two of the towns still fail, and not by these
-rules: the traffic of each comes to a stand for weeks, trucks bring no food and exports stay.
+starter town's 59 on day 30 with nobody under 40. Two of the towns still fail: the traffic of each
+comes to a stand for weeks, trucks bring no food and exports stay.
 
 - Repair town: 1,000 families on one main street. From day 11 to 33 some 900 vehicles stand on it.
   With the three rules switched off its families go as hungry.
 - Starter town: 173 families. On day 31 the waste station's two trucks, a car leaving a works' yard
   and the cars around them on the works' street block each other, and nothing frees them before day
-  80. The city's treasury is empty on day 65.
+  80. The city's treasury is empty on day 65 and five food factories close. A trial without the waste
+  station never stood still and nobody was unhappy, but one of its three food factories closed on day
+  287, with 209 workers for the town's 252 jobs.
+
+The forestry town, still without these services, sends 22 full loads in 30 days where its test wants
+24; with the usual pace whatever the city's mean it passes, so the slower pace of an unhappy town is
+what holds it.
 
 ## What the player sees
 
