@@ -440,7 +440,7 @@ fn the_driver_behind_a_standing_player_is_told() {
         hub.step();
     }
     let held = hub.cars.driver_held_by(u32::MAX, &hub.network);
-    assert!(held.is_some_and(|(_, waited)| waited > 5.), "{held:?}");
+    assert!(held.is_some_and(|(_, waited, _)| waited > 5.), "{held:?}");
     hub.cars.set_road_bodies(BodySource::Player, &[]);
     hub.step();
     assert!(hub.cars.driver_held_by(u32::MAX, &hub.network).is_none());

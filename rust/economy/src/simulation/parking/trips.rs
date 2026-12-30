@@ -150,7 +150,7 @@ impl ParkingTrip {
     /// The dock a freight carrier's yard trip holds (`PARK-20`): the one it pulls into or stands
     /// in (`destination`), or was granted at the kerb and drives to (`PARK-36`), or the one it
     /// pulls out of (`source`). None for every other row. O(1).
-    pub(crate) fn held_dock(&self) -> Handle<Place> {
+    pub fn held_dock(&self) -> Handle<Place> {
         match self.phase {
             _ if !self.freight_gate => Handle::NONE,
             // Granted at the kerb and on its way to the gate (`PARK-36`): none otherwise.

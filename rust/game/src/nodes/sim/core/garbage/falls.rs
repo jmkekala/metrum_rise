@@ -31,7 +31,7 @@ struct Ground<'a> {
 impl<'a> Ground<'a> {
     // One local query per impact or uncached spill, shared by every candidate.
     fn new(core: &'a SimCore, at: Vector2) -> Self {
-        let reach = Vector2::splat(super::super::service_fleet::LAND_M + 10.0);
+        let reach = Vector2::splat(super::super::service_rounds::LAND_M + 10.0);
         let walls = core.buildings_in(at - reach, at + reach).into_iter()
             .filter_map(|i| core.allocator.building_sites.get(i))
             .flat_map(|site| site.yard_walls()).collect();
@@ -156,7 +156,7 @@ impl SimCore {
         self.garbage.litter.insert((key, place), pieces);
         if bin.fall.is_none() {
             if fall.spilled() {
-                self.services.sought.remove(&key);
+                self.rounds.sought.remove(&key);
             } else {
                 self.garbage.waiting.push((key, place));
             }

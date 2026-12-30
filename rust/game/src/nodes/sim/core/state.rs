@@ -422,6 +422,8 @@ pub struct SimCore {
     pub(crate) garbage: super::garbage::GarbageBook,
     /// The street sweepers and garbage trucks out in the city, saved with it.
     pub(crate) services: super::service_fleet::ServiceFleet,
+    /// The garbage trucks' rounds (`TRAFFIC-61`).
+    pub(crate) rounds: super::service_rounds::ServiceRounds,
     /// Horizontal radius in which off-lane vehicle rendering uses the exact support solve.
     pub(crate) vehicle_ground_full_detail_m: f32,
     /// Counts the changes of the ground a vehicle stands on (`RENDER-28`): every record of the
@@ -573,6 +575,7 @@ impl SimCore {
             taxi_riders: Vec::new(),
             garbage: Default::default(),
             services: Default::default(),
+            rounds: Default::default(),
             vehicle_ground_full_detail_m:
                 crate::nodes::sim::render::vehicle_ground::VEHICLE_GROUND_FULL_DETAIL_M,
             vehicle_ground_generation: 0,

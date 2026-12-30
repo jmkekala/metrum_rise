@@ -169,6 +169,7 @@ impl ParkingSystem {
             chunk_slot: 0,
             source_slot: source_list.len(),
             parked_slot: data::NOT_PARKED,
+            dock_vehicle: 0,
             ground: [0.0; 12],
             ground_model: data::GROUND_UNSOLVED,
             ground_follows: false,
@@ -188,7 +189,7 @@ impl ParkingSystem {
             return;
         };
         self.mark_paint(self.places.source[p]);
-        self.set_dock_parked(handle, false);
+        self.set_dock_parked(handle, None);
         if !self.places.freight_holder[p].is_none() {
             self.places.active[p] = false;
             return;
@@ -212,20 +213,24 @@ impl ParkingSystem {
         self.places.swap_remove(p);
     }
 
-    /// Draws a hearse standing at home in `dock` with the parked cars (`ECON-74`), or takes it
-    /// away. Derived, never saved: no vehicle of the store and no agent stands there. Its chunk is
+    /// Draws the vehicle of type `parked` standing at home in `dock` with the parked cars, a hearse
+    /// (`ECON-74`) or a garbage truck (`TRAFFIC-61`), or takes it away with none. Derived, never saved: no vehicle of the store and no agent stands there. Its chunk is
     /// built again only when that changed. O(1) amortised.
-    pub fn set_dock_parked(&mut self, dock: Handle<Place>, parked: bool) {
+    pub fn set_dock_parked(&mut self, dock: Handle<Place>, parked: Option<u8>) {
         let Some(p) = self.place_handles.resolve(dock) else {
             return;
         };
-        if parked == (self.places.parked_slot[p] != data::NOT_PARKED) {
+        let stands = self.places.parked_slot[p] != data::NOT_PARKED;
+        if parked.is_some() == stands && parked.is_none_or(|kind| kind == self.places.dock_vehicle[p]) {
             return;
         }
+        self.places.dock_vehicle[p] = parked.unwrap_or(0);
         let [x, _, z] = self.places.position[p];
         let key = chunk_at([x, z]);
         self.chunks.entry(key).or_default();
-        self.set_parked(p, parked);
+        if parked.is_some() != stands {
+            self.set_parked(p, !stands);
+        }
         self.mark_dirty(key);
     }
 
@@ -248,6 +253,11 @@ impl ParkingSystem {
             (nose_x, nose_z) = (-nose_x, -nose_z);
         }
         ([x, self.places.position[p][1], z], (-nose_x).atan2(-nose_z))
+    }
+
+    /// Where a truck stands in `dock`, and its heading as a bay's (its tail's direction). O(1).
+    pub fn dock_place(&self, dock: Handle<Place>) -> Option<([f32; 3], f32)> {
+        self.place_handles.resolve(dock).map(|p| self.dock_stand(p))
     }
 
     /// The building's active docks, in anchor order. O(its docks).

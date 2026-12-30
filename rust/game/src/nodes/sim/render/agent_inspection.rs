@@ -16,7 +16,7 @@ use crate::simulation::economy::agents::{
     ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK, MODE_BIKE,
     MODE_BUS_PASSENGER, MODE_CAR, MODE_TRAIN_PASSENGER, MODE_WALK, TRANSIT_ACCESS_EGRESS,
     TRANSIT_ACCESS_INGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_INTERSECTION,
-    TRANSIT_NETWORK, VEHICLE_HEARSE,
+    TRANSIT_NETWORK, VEHICLE_GARBAGE_TRUCK, VEHICLE_HEARSE,
 };
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::{Lane, LaneSystem};
@@ -99,11 +99,12 @@ pub(crate) fn pick_agent(
     best.map(|(_, _, idx)| idx)
 }
 
-// What the carrier of shipment or hearse trip `trip` is called, empty for any other agent.
+// What the carrier of shipment, hearse trip or round `trip` is called, empty for any other agent.
 fn carrier_label(vehicle_type: u8, trip: u64) -> &'static str {
     match vehicle_type {
         _ if trip == u64::MAX => "",
         VEHICLE_HEARSE => "hearse",
+        VEHICLE_GARBAGE_TRUCK => "garbage truck",
         _ => "freight",
     }
 }

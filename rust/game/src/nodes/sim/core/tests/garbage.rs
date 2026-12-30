@@ -174,7 +174,7 @@ fn truck_collects_partial_spill_after_an_hour() {
     let home = bins[0].at;
     let push = Vector2::new(kerb.x - home.x, kerb.z - home.z).normalized() * 10.0;
     let before = litres(&core, i);
-    core.services.sought.insert(key, core.minutes());
+    core.rounds.sought.insert(key, core.minutes());
     for _ in 0..5 {
         let f = core.push_bin(key, 0, push).unwrap();
         let at = Vector2::new(f.at[0], f.at[2]);
@@ -185,7 +185,7 @@ fn truck_collects_partial_spill_after_an_hour() {
         }
     }
     assert_eq!(litres(&core, i), before);
-    assert!(!core.services.sought.contains_key(&key));
+    assert!(!core.rounds.sought.contains_key(&key));
     assert!(core.garbage_card(i).unwrap().3);
     assert_eq!(core.neglected_buildings(2).len(), 1);
     assert!(!core.bin_litter(key, 0).is_empty());

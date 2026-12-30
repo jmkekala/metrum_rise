@@ -319,6 +319,7 @@ impl ParkingSystem {
                 chunk_slot: chunk.as_ref().map_or(dock_slot, |c| c.places.len()),
                 source_slot: list.len(),
                 parked_slot: super::data::NOT_PARKED,
+                dock_vehicle: 0,
                 ground: [0.0; 12],
                 ground_model: super::data::GROUND_UNSOLVED,
                 ground_follows: false,

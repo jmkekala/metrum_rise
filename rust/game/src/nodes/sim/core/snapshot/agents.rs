@@ -632,6 +632,15 @@ impl SimCore {
         self.snapshot_agent_scratch = scratch;
     }
 
+    /// Where agent `i`'s car is drawn, which way its nose points and whether it is on a lane; `None`
+    /// for a walker. O(1).
+    pub(crate) fn drawn_car_place(&self, i: usize) -> Option<(Vector3, Vector2, bool)> {
+        let everywhere = AgentView { rect: None, eye: None };
+        let car = self.pose_agent(i, everywhere).ok().filter(|agent| agent.car)?;
+        let t = &car.transform;
+        Some((Vector3::new(t[3], t[7], t[11]), -Vector2::new(t[2], t[10]).normalized(), car.ground_flag == 0))
+    }
+
     // The service vehicles after the cars of their buckets. O(service vehicles).
     fn push_service_vehicles(&self, view: AgentView, snapshot: &mut RenderSnapshot) {
         let distance_sq = |at: Vector3, off_lane: bool| {

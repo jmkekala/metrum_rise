@@ -814,9 +814,9 @@ impl AgentSystem {
     }
 
     /// The driver who waits close behind body `id` while the street before it is free: where their
-    /// car is and for how many seconds they have been held, less `AT_JUNCTION_S` where the body may be
-    /// waiting at a junction. `O(bodies + log cars)`.
-    pub fn driver_held_by(&self, id: u32, network: &TransitNetwork) -> Option<(Vector3, f32)> {
+    /// car is, for how many seconds they have been held, less `AT_JUNCTION_S` where the body may be
+    /// waiting at a junction, and which agent it is. `O(bodies + log cars)`.
+    pub fn driver_held_by(&self, id: u32, network: &TransitNetwork) -> Option<(Vector3, f32, usize)> {
         const CLOSE_M: f32 = 8.;
         (self.road_bodies.spans.iter())
             .filter(|s| s.body.id == id && s.blocks(0.) && s.body.speed.abs() < 0.5)
@@ -830,7 +830,7 @@ impl AgentSystem {
                     && self.road_gap_ahead(s.lane, s.d, s.half, id, network) > FREE_M)
                     .then(|| patience_at(lane, s.d + s.half, self.agents.overtake_blocked_time_s[i]))
                     .filter(|&waited| waited > 0.)
-                    .and_then(|waited| Some((agent_lane_position(lane, d, None)?, waited)))
+                    .and_then(|waited| Some((agent_lane_position(lane, d, None)?, waited, i)))
             })
     }
 

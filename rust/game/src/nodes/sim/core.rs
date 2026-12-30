@@ -17,6 +17,7 @@ mod forest_roads;
 mod frame;
 pub(crate) mod garbage;
 pub(crate) mod service_fleet;
+pub(crate) mod service_rounds;
 mod graded_edits;
 mod graded_stage;
 mod happiness;
