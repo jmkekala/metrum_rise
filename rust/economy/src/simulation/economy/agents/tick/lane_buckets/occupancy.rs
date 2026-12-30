@@ -536,8 +536,11 @@ fn fill_lane_range(
                 let max_rear = max_rear.max(0.0 - body.back);
                 lead_held = bucket[j].0 > max_rear;
                 if lead_held {
-                    bucket[j].0 = max_rear;
-                    range.corrections.push((rear, max_rear + body.back));
+                    // The centre is read from the distance written back, as a rebuild reads it:
+                    // `(centre + back) - back` may round a combination's off `centre`.
+                    let lane_distance = max_rear + body.back;
+                    bucket[j].0 = body.centre(lane_distance);
+                    range.corrections.push((rear, lane_distance));
                 }
             }
         }
@@ -611,6 +614,36 @@ mod tests {
         let passing = walkers(1.2);
         for (i, d) in [(1, 49.9), (2, 49.8), (3, 49.7)] {
             assert_eq!(passing.lane_distance[i], d);
+        }
+    }
+
+    // A truck and trailer pushed back in a queue is in its bucket where a rebuild from its lane
+    // distance puts it, to the last bit, wherever the queue stands.
+    #[test]
+    fn a_queued_combination_stands_where_a_rebuild_puts_it() {
+        use crate::simulation::economy::agents::data::AgentSystem;
+        use crate::simulation::economy::agents::{
+            ACCESS_PLAN_VALID, MODE_CAR, TRANSIT_NETWORK, VEHICLE_FREIGHT_COMBINATION,
+        };
+
+        let mut agents = AgentSystem::new();
+        for _ in 0..2 {
+            let i = agents.spawn_border_arrival_agent(usize::MAX, 0, 0.0, 0.0);
+            agents.transit[i] = TRANSIT_NETWORK;
+            agents.transit_mode[i] = MODE_CAR;
+            agents.access_flags[i] = ACCESS_PLAN_VALID;
+            agents.current_lane_id[i] = 0;
+        }
+        agents.vehicle_type[1] = VEHICLE_FREIGHT_COMBINATION;
+        for step in 0..2000 {
+            let lead = 40.0 + step as f32 * 0.5173;
+            agents.lane_distance[0] = lead;
+            agents.lane_distance[1] = lead - 1.0;
+            agents.rebuild_lanes(1, 2);
+            assert!(agents.lane_distance[1] < lead - 1.0, "pushed back at {lead}");
+            let held = agents.lane_buckets[0].clone();
+            agents.fill_lane_buckets(1, 2, false);
+            assert_eq!(agents.lane_buckets[0], held, "behind a car at {lead}");
         }
     }
 }
