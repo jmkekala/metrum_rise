@@ -92,6 +92,13 @@ pub(super) fn build_town(
         roads.push(json!({"points": [[x, 0], [x, 900]]}));
         roads.push(json!({"points": [[x, 0], [x, -900]]}));
     }
+    // The repair town's thousand families are too many for one main street: two more join the ends
+    // of the cross streets (`CIV-03`).
+    if later.is_some() {
+        for z in [-900, 900] {
+            roads.push(json!({"points": [[-1850, z], [homes_x[streets - 1], z]]}));
+        }
+    }
     let lots: Vec<_> = (0..rows)
         .map(|row| {
             json!({"row": vec!["building.residential.rowhouse_1"; 16], "along": -340, "gap": 8,

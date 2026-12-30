@@ -277,8 +277,12 @@ impl GrowthScenario {
     /// homes, out of reach of their smoke, and a school, a churchyard and a waste station stand on
     /// the main street between them from the founding. Panics like [`Self::starter_town`].
     pub fn starter_town_with_services() -> Self {
+        Self::starter_town_with_services_in_world(WORLD_SIZE_M)
+    }
+
+    fn starter_town_with_services_in_world(world_size_m: f32) -> Self {
         let mut scenario = Self::starter_town_on(
-            WORLD_SIZE_M,
+            world_size_m,
             SERVED_CROSS_STREET_X_M,
             SERVED_MAIN_STREET_END_X_M,
             2,

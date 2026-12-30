@@ -24,6 +24,8 @@ const LANDING: &str = "test:log_landing";
 const SAWMILL: &str = "test:sawmill";
 const WORLD_M: f32 = 4096.0;
 const LANDING_X: f32 = -1900.0;
+// Among the works, 600 m from the homes and out of reach of its smoke.
+const SAWMILL_X: f32 = 100.0;
 
 // Registers the landing and the sawmill's building on its profile.
 fn register_forestry(core: &mut SimCore) {
@@ -44,9 +46,9 @@ fn register_forestry(core: &mut SimCore) {
     assert_eq!(register_mill(core, "sawmill", "sawmill_basic"), SAWMILL);
 }
 
-// A town under forest with two forest roads, a landing of 100 ha they cross and a sawmill.
+// A served town (`CIV-03`) under forest with two forest roads, a landing of 100 ha they cross and a sawmill.
 fn forestry_town() -> (GrowthScenario, usize) {
-    let mut town = GrowthScenario::starter_town_in_world(WORLD_M);
+    let mut town = GrowthScenario::starter_town_with_services_in_world(WORLD_M);
     let core = &mut town.core;
     let forest = VegetationConfig {
         coverage: 1.0,
@@ -58,7 +60,7 @@ fn forestry_town() -> (GrowthScenario, usize) {
         lay_road(core, &[(x, 0.0), (x, 850.0)], 1, 1);
     }
     let landing = place_work_area_site(core, LANDING, None, 100.0, LANDING_X);
-    core.place_industry_building_internal(SAWMILL, -700.0, 8.0)
+    core.place_industry_building_internal(SAWMILL, SAWMILL_X, 8.0)
         .expect("the sawmill");
     (town, landing)
 }
@@ -139,7 +141,7 @@ fn a_forestry_town_keeps_its_books_and_saves_the_same_bytes() {
     };
     let (first, second) = (path("first"), path("second"));
     save(&mut town.core, &first);
-    let mut loaded = GrowthScenario::starter_town_in_world(WORLD_M);
+    let mut loaded = GrowthScenario::starter_town_with_services_in_world(WORLD_M);
     register_forestry(&mut loaded.core);
     (loaded.core)
         .load_game_internal(first.to_str().unwrap())
@@ -270,7 +272,7 @@ fn a_pile_is_the_same_after_a_load() {
         let path = std::env::temp_dir()
             .join(format!("metrum-pile-{tonnes}-{}.sqlite", std::process::id()));
         save(&mut town.core, &path);
-        let mut loaded = GrowthScenario::starter_town_in_world(WORLD_M);
+        let mut loaded = GrowthScenario::starter_town_with_services_in_world(WORLD_M);
         register_forestry(&mut loaded.core);
         loaded.core.load_game_internal(path.to_str().unwrap()).unwrap();
         std::fs::remove_file(path).unwrap();
