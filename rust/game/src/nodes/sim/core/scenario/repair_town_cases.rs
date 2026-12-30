@@ -228,12 +228,15 @@ fn digest_records(scenario: &GrowthScenario, records: Vec<GrowthDayRecord>) -> (
 // A school, a churchyard and a waste station, with which nearly no family is unhappy (CIV-03), moved
 // it from 0x7e77_8556_3723_25aa: 39 visits, 81 local, 277 import and 289 export deliveries, no
 // bankruptcies.
+// Garbage trucks that no longer stand for good behind or before a car (TRAFFIC-59) moved it from
+// 0x57d0_dfff_e602_954d: on day 14, 374 households with 757 residents, 616 at work, before 372 with
+// 748 and 620; 645 jobs and 130 buildings both times.
 #[test]
 fn commercial_town_keeps_its_growth_record_without_repairs() {
     let mut scenario = town(true, true, [2, 2, 3], 1);
     serve(&mut scenario.core);
     let (last, digest) = digest(&mut scenario, 12);
-    assert_eq!(digest, 0x57d0_dfff_e602_954d, "{last:?}");
+    assert_eq!(digest, 0x2079_c4b5_9881_5133, "{last:?}");
 }
 
 #[test]
