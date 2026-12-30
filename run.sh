@@ -457,7 +457,8 @@ require_cargo_nextest() {
 # its chain would hang (`CODE-20`). So every Godot test of the gate runs under this guard. It
 # passes the test's output through, stops the test (and gamescope's children) at its first
 # `SCRIPT ERROR:` line or once it has run GODOT_TEST_LIMIT_S seconds, about four times the
-# slowest test's time in a gate, and names the test when it fails. Usage:
+# slowest test's time in a gate, and names the test when it fails. Pass or fail, it ends with the
+# line `godot-test NAME SECONDS`, from which the chains are balanced (`CODE-45`). Usage:
 # run_guarded_godot_test <command...>, the command holding the test's `res://tests/<name>.gd`.
 GODOT_TEST_LIMIT_S=300
 run_guarded_godot_test() {
@@ -469,12 +470,14 @@ import subprocess
 import sys
 import threading
 
+import time
 limit_s = int(sys.argv[1])
 command = sys.argv[2:]
 name = next((arg[len("res://tests/"):-len(".gd")] for arg in command
              if arg.startswith("res://tests/") and arg.endswith(".gd")), " ".join(command))
 script_error = re.compile(rb"^(\x1b\[[0-9;]*m)*SCRIPT ERROR:")
 # Its own session, so a stop reaches every process the command started.
+started = time.monotonic()
 child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, start_new_session=True)
 stopped = []
@@ -520,7 +523,9 @@ except subprocess.TimeoutExpired:
     stop("was still running after {} s".format(limit_s))
     status = child.wait()
 reader.join(timeout=5.0)
+seconds = time.monotonic() - started
 if stopped:
+print("godot-test {} {:.1f}".format(name, seconds), flush=True)
     print("Godot test {} FAILED: it {}; stopped it.".format(name, stopped[0]), flush=True)
     sys.exit(1)
 if status != 0:
@@ -534,8 +539,12 @@ PY
 run_godot_bridge_test() {
     local bridge_test_command=(godot --headless --path "$asset_test_project" --script "res://tests/$1.gd")
     if [ "$1" = simulation_speed_input_test ]; then
-        run_with_test_timeout "${bridge_test_command[@]}" && return 0
-        echo "Godot test $1 FAILED (status $?; 124 is its 15 s timeout)."
+        local started=$SECONDS status
+        run_with_test_timeout "${bridge_test_command[@]}"
+        status=$?
+        echo "godot-test $1 $((SECONDS - started))"
+        [ $status -eq 0 ] && return 0
+        echo "Godot test $1 FAILED (status $status; 124 is its 15 s timeout)."
         return 1
     fi
     run_guarded_godot_test "${bridge_test_command[@]}"
