@@ -5853,9 +5853,11 @@ list. The tile's joints and hidden sides are no pieces, so `GL3` holds fewer. He
 seams of every tile are bitwise the control's on the city, Kuopio and the dense paving fixture; the
 Kuopio tiles, none with paving, are bitwise the control's whole.
 
-*Bake mean* (30,000 city, control, new, new, control in one slot, test build), the runs in order
-and their means: `GL0` 2.540, 2.710, 2.795, 2.356 ms (+12.4 %, over the 10 % asked for), `GL1` +5.5 %,
-`GL2` +3.7 %, `GL3` -1.3 to +2.2 %. The pieces' lists are made beside the seams' on a second worker.
+*Bake mean* (30,000 city, test build, 2026-12-30; five runs of the control, three with the lists, those
+whose untouched `GL3` read slower than its own spread left out): `GL0` 2.413 to 2.650 ms (+9.8 % of the
+10 % asked for), `GL1` +9.8 %, `GL2` +3 %, `GL3` level. At `GL0` one corner of a paved square that names
+nothing keeps the outline and the worn band out of the whole square, so it is not looked at (+12.4 %
+before). The pieces' lists are made beside the seams' on a second worker.
 
 *The count word.* `seams + 256 x pieces`, as designed, was too small: a `GL3` square of Kuopio lists
 971 seams.

@@ -207,7 +207,7 @@ pub(in super::super) fn check_edges(site: &EdgeSite<'_>, standing: Standing<'_>)
             wrong.push(format!("{left_out:.2} m without a kerb: {side:?}"));
         }
     }
-    if checked.sag_m > 0.002 + 1.0e-4 || checked.turn_deg > 12.1 || checked.gap_m > 0.001 {
+    if checked.sag_m > 0.002 || checked.turn_deg > 12.1 || checked.gap_m > 0.001 {
         wrong.push(format!(
             "{} m off an arc, a turn of {} degrees, a joint open by {} m",
             checked.sag_m, checked.turn_deg, checked.gap_m

@@ -17,9 +17,9 @@ use godot::prelude::Vector2;
 use std::cmp::Ordering;
 
 // A stretch of a curve turns by at most this, radians, and its middle lies at most this far from
-// the arc its ends lie on, metres.
+// the arc its ends lie on, metres: 2 mm less what `f32` ends round it by.
 const CURVE_STEP_RAD: f64 = 12.0 * std::f64::consts::PI / 180.0;
-const CURVE_SAG_M: f64 = 0.002;
+const CURVE_SAG_M: f64 = 0.0019;
 // Two sides whose directions differ by less than this where they meet are one line, radians: an
 // arc is tangent to its neighbours to float rounding.
 const SMOOTH_RAD: f64 = 0.035;
