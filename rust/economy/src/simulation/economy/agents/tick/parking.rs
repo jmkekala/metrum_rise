@@ -346,11 +346,12 @@ impl AgentSystem {
         }
     }
 
-    // The bays of agent `i`'s trip by car to `target`: its car's and the first free one there. A
-    // driver on its way home with every bay there taken drives home all the same (`TRAFFIC-64`):
-    // no bay (`Handle::NONE`) then stands for the kerb stop at the door. Not when its car already
-    // stands in one of home's bays, nor for a home without any. O(k).
-    fn departure_bays(
+    // The bays of agent `i`'s trip by car to `target`, asked where it has no walk there and no bay
+    // is free: a driver on its way home then takes its car all the same (`TRAFFIC-64`), and no bay
+    // (`Handle::NONE`) stands for the kerb stop at the door. With a walk home it takes that and
+    // leaves the car where it stands, which keeps the car for its household: one at the kerb goes
+    // off the map until a bay is free. None when the car stands in one of home's bays. O(k).
+    fn kerb_departure(
         &self,
         i: usize,
         target: usize,
@@ -358,20 +359,18 @@ impl AgentSystem {
         allocator: &BuildingAllocator,
     ) -> Option<ParkingTripBays> {
         let (car, driver) = (self.agents.parking_trip[i].vehicle, self.handles.handle(i));
-        let adult = self.agents.age_group[i] != AGE_CHILD;
-        parking_trip_bays(car, driver, adult, target, parking, allocator).or_else(|| {
-            if !adult
-                || target != self.agents.home_building[i]
-                || parking.borrowed_by(car) != Some(driver)
-                || !parking.available_to(car, driver)
-            {
-                return None;
-            }
-            let source = parking.vehicle_place(car)?;
-            let home = parking.catchment(allocator.building_handles.handle(target).to_bits());
-            (!home.is_empty() && home.iter().all(|bay| bay.place != source))
-                .then_some((source, Handle::NONE))
-        })
+        let home = allocator.building_handles.handle(target).to_bits();
+        if self.agents.age_group[i] == AGE_CHILD
+            || target != self.agents.home_building[i]
+            || parking.borrowed_by(car) != Some(driver)
+            || !parking.available_to(car, driver)
+            || parking.first_free_candidate(home).is_some()
+        {
+            return None;
+        }
+        let source = parking.vehicle_place(car)?;
+        (parking.catchment(home).iter().all(|bay| bay.place != source))
+            .then_some((source, Handle::NONE))
     }
 
     // Whether agent `i`, with no itinerary, is due to leave its building. O(1).
@@ -501,7 +500,7 @@ impl AgentSystem {
         let count = &self.pathfind_count;
         let walk_key = LegKey::on_foot(LegEnd::Door(current), LegEnd::Door(target));
         let by_car = self.visit_requires_car(i, allocator, parking);
-        let walk = if by_car {
+        let mut walk = if by_car {
             None
         } else {
             known.leg_or(walk_key, |quotes| {
@@ -514,17 +513,26 @@ impl AgentSystem {
         let origin_handle = allocator.building_handles.handle(current).to_bits();
         let adult = self.agents.age_group[i] != AGE_CHILD;
         // The bays are read now, from what the visits before this one left: the requote rule.
-        let quote = self
-            .departure_bays(i, target, parking, allocator)
-            .and_then(|bays| {
-                let parking = &*parking;
-                known.trip_or(bays, |quotes| {
-                    quote_parking_between_places(
-                        bays.0, bays.1, current, target, parking, allocator, network, graph,
-                        count, quotes,
-                    )
-                })
-            });
+        let mut bays = parking_trip_bays(trip.vehicle, borrower, adult, target, parking, allocator);
+        if bays.is_none()
+            && walk.is_none()
+            && let Some(kerb) = self.kerb_departure(i, target, parking, allocator)
+        {
+            if by_car {
+                // Its prepared visit left the walk out, so the router is asked.
+                walk = quote_parking_leg(MODE_WALK, origin, destination, [0.0; 2], network, graph, count, None);
+            }
+            bays = walk.is_none().then_some(kerb);
+        }
+        let quote = bays.and_then(|bays| {
+            let parking = &*parking;
+            known.trip_or(bays, |quotes| {
+                quote_parking_between_places(
+                    bays.0, bays.1, current, target, parking, allocator, network, graph, count,
+                    quotes,
+                )
+            })
+        });
         // Tentatively `Drove`; corrected below if the drive leg or reservation fails.
         let mut outcome = match &quote {
             None => parking.walk_reason(trip.vehicle, adult, target_handle),
@@ -549,7 +557,7 @@ impl AgentSystem {
                 graph,
             )
         {
-            // With no bay to book the driver has the car already (`departure_bays`).
+            // With no bay to book the driver has the car already (`kerb_departure`).
             if quote.destination.is_none()
                 || parking.reserve_trip(trip.vehicle, borrower, quote.destination)
             {
@@ -590,9 +598,9 @@ impl AgentSystem {
             self.drop_car_visit(i);
             return;
         }
-        // A visitor who cannot drive home now, with no road there for one, walks home as any
+        // A visitor who cannot drive home now, with every bay there taken for one, walks home as any
         // other driver does: waiting at the store would keep it from its work and its shopping.
-        let walk = if by_car {
+        let walk = if by_car && walk.is_none() {
             // Its prepared visit left the walk out, so the router is asked.
             quote_parking_leg(MODE_WALK, origin, destination, [0.0; 2], network, graph, &self.pathfind_count, None)
         } else {

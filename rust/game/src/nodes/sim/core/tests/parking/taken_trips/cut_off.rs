@@ -65,6 +65,15 @@ impl Commute {
         self.c.transit_network.settle_cch();
     }
 
+    // The piece between `a` and `b` loses its sidewalks: cars pass, nobody walks on.
+    fn take_the_sidewalks(&mut self, a: f32, b: f32) {
+        self.cut(a, b);
+        let side = self.side();
+        let none = crate::simulation::network::graph::SidewalkSides::NONE;
+        core_commit_piece(&mut self.c, (side * a, 0.0), (side * b, 0.0), 1, none);
+        self.c.transit_network.settle_cch();
+    }
+
     // The `events` trip-failure lines about the commuter.
     fn failure_lines(&self) -> Vec<String> {
         let row = format!("[row {}]", self.agent);
@@ -662,20 +671,56 @@ fn a_cut_off_car_with_no_bay_at_home_drives_to_its_kerb_once_a_road_leads_there(
     }
 }
 
-// The bays at home go while the driver walks to its car, and while it pulls out: it drives home to
-// the kerb either way.
+// A driver at work with every bay at home taken and no walk there, as over a road without sidewalks:
+// it drives home to the kerb by the door instead of staying at work until a bay is free, and one that
+// comes free fetches the car.
 #[test]
-fn a_driver_whose_home_bays_go_as_it_sets_out_drives_to_its_kerb() {
-    for leg in [ParkingTripPhase::WalkToCar, ParkingTripPhase::PullOut] {
-        let mut t = Commute::new();
+fn a_driver_with_no_walk_to_a_full_home_street_drives_to_its_kerb() {
+    let mut t = Commute::on_roads(&pieces());
+    let (home, work) = (t.home, t.work);
+    t.on_the_road();
+    t.inside(work);
+    let taken = t.fill_home_bays();
+    t.take_the_sidewalks(200.0, 300.0);
+    assert!(t.c.agents.request_parking_fixture_trip(t.agent, home));
+    t.c.agents.release_departure(t.agent);
+    t.drives_home_to_the_kerb();
+    let car = t.car();
+    t.c.parking.release(taken[0]);
+    t.c.parking.rehouse_near([t.c.allocator.buildings[home].center_x, -30.0]);
+    t.c.schedule_stored_parking_arrivals();
+    let next = t.c.time.absolute_slot() + 1;
+    t.c.run_slots_through_for_test(next);
+    t.tick_until("brought the car back", |c, _| c.parking.vehicle_place(car).is_some());
+}
+
+// The bays at home go as the driver sets out. Walking to its car it walks home and leaves it, or
+// drives home to the kerb where no walk leads there; in the car already, pulling out, it drives home.
+#[test]
+fn a_driver_whose_home_bays_go_as_it_sets_out() {
+    for (leg, walk) in [
+        (ParkingTripPhase::WalkToCar, true),
+        (ParkingTripPhase::WalkToCar, false),
+        (ParkingTripPhase::PullOut, true),
+    ] {
+        let mut t = Commute::on_roads(&pieces());
         let (home, work) = (t.home, t.work);
         t.on_the_road();
         t.inside(work);
+        let bay = t.c.parking.vehicle_place(t.car());
+        if !walk {
+            t.take_the_sidewalks(200.0, 300.0);
+        }
         assert!(t.c.agents.request_parking_fixture_trip(t.agent, home));
         t.c.agents.release_departure(t.agent);
         t.tick_until("set out", |c, i| c.agents.parking_trip[i].phase == leg);
         t.join_a_road_at_the_drive(home);
-        t.drives_home_to_the_kerb();
+        if walk && leg == ParkingTripPhase::WalkToCar {
+            t.tick_until("came home", |c, i| c.agents.current_building[i] == home);
+            assert_eq!(t.c.parking.vehicle_place(t.car()), bay, "the car stays at work");
+        } else {
+            t.drives_home_to_the_kerb();
+        }
     }
 }
 

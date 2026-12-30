@@ -231,18 +231,6 @@ impl AgentSystem {
                 release_superseded_links(parking, trip);
                 return;
             }
-            if target == self.agents.home_building[i]
-                && !trip.delivery_only
-                && parking.catchment(trip.target).iter().all(|bay| bay.place != trip.source)
-            {
-                // No bay left by its home: it drives home to the kerb (`TRAFFIC-64`).
-                parking.cancel_reservation(trip.vehicle);
-                trip.destination = Handle::NONE;
-                trip.replan_needed = false;
-                self.agents.parking_trip[i] = trip;
-                release_superseded_links(parking, trip);
-                return;
-            }
             // The reservation vanished before driving. Continue on foot from the actual bay,
             // across the yard to a door of its own building (`PARK-40` round W3).
             let Some(destination) = allocator.entrances.get(target) else {
@@ -262,6 +250,19 @@ impl AgentSystem {
                 &self.pathfind_count,
                 None,
             ) else {
+                if target == self.agents.home_building[i]
+                    && !trip.delivery_only
+                    && parking.catchment(trip.target).iter().all(|bay| bay.place != trip.source)
+                {
+                    // No bay left by its home and no walk there: it drives home to the kerb
+                    // (`TRAFFIC-64`).
+                    parking.cancel_reservation(trip.vehicle);
+                    trip.destination = Handle::NONE;
+                    trip.replan_needed = false;
+                    self.agents.parking_trip[i] = trip;
+                    release_superseded_links(parking, trip);
+                    return;
+                }
                 self.queue_parking_retry(i, 30);
                 return;
             };

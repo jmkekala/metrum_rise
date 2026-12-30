@@ -3680,10 +3680,13 @@ by its home is free. The stop is the drop-off's (`PARK-34`, `kerb_stop_entrance`
 such a trip is told by a car leg that names no bay (`bound_for_kerb`), so nothing new is saved. The
 rule is one for every driver on its way home:
 
-- **setting out** with every bay by its home taken, or losing the last one on the walk to the car
-  or as it pulls out, it takes its car home (`departure_bays`); before, it walked and left the car.
-  A car that already stands in one of home's bays stays there, and a home with no bay at all in its
-  catchment is walked to, as before;
+- **setting out** with every bay by its home taken, or losing the last one on the walk to the car,
+  it walks home and leaves the car in its bay, as before, where its household can use it. Only
+  with no walk home, as over a road without sidewalks, it takes the car (`kerb_departure`); before,
+  it stayed inside until a bay was free. In the car already, pulling out, it drives home. Tried and
+  dropped: taking the car home whatever the walk. The cars then stood off the map each night, and
+  the producer town of the two-year test lost 2.1 % of its residents and the starter town's grocery
+  its trade;
 - **on the way** it books a home bay that comes free whenever its leg is planned again;
 - **cut off** from home by road it waits at its lane's end as in (c), with no bay booked, and drives
   to the kerb once a road leads there;

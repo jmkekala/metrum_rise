@@ -721,36 +721,31 @@ fn car_visits_cannot_use_the_sidewalk_when_the_bays_are_full() {
     street.assert_free_at_home();
 }
 
-// With every bay by its home taken while it was out, a visitor drives home to the kerb by its door
-// and walks in from there (`TRAFFIC-64`); before, it walked home and left its car by the store.
 #[test]
-fn a_car_visitor_with_no_free_bay_at_home_drives_to_its_kerb() {
+fn a_car_visitor_who_cannot_drive_home_walks() {
     use crate::simulation::economy::agents::{MODE_CAR, MODE_WALK};
     let mut street = VisitStreet::new(true);
     street.serve();
     assert!(street.agents.release_visitor(0, &street.allocator, street.parking.as_ref().unwrap()));
     for target in [2, 0] {
-        let (mut drove, mut walked_in) = (false, false);
+        let mode = if target == 2 { MODE_CAR } else { MODE_WALK };
+        let mut seen = false;
         for _ in 0..4_000 {
             street.tick();
             let a = &street.agents;
-            let out = a.transit[0] != TRANSIT_IN_BUILDING;
-            drove |= out && a.transit_mode[0] == MODE_CAR;
-            walked_in |= out && drove && a.transit_mode[0] == MODE_WALK;
+            seen |= a.transit[0] != TRANSIT_IN_BUILDING && a.transit_mode[0] == mode;
+            assert!(target == 2 || a.transit_mode[0] != MODE_CAR || a.transit[0] == TRANSIT_IN_BUILDING);
             if a.transit[0] == TRANSIT_IN_BUILDING && a.current_building[0] == target {
                 break;
             }
         }
-        assert!(drove && walked_in, "target {target}");
+        assert!(seen, "target {target}");
         assert_eq!(street.agents.current_building[0], target);
         if target == 2 {
             assert!(!street.households.end_service_visit(0, &mut street.agents, &street.allocator));
             street.parking.as_mut().unwrap().fill_test_fleet();
         }
     }
-    let car = street.agents.parking_trip[0].vehicle;
-    let parking = street.parking.as_ref().unwrap();
-    assert!(parking.stored_car_home(car).is_some(), "the car waits off the map for a bay");
     street.assert_free_at_home();
 }
 

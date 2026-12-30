@@ -442,26 +442,24 @@ fn a_car_with_no_bay_left_drives_home_to_the_kerb() {
     t.inside(t.home);
 }
 
-// A driver sets out from work for home with every bay there taken: it takes its car and drives home
-// to the kerb (`TRAFFIC-64`), and a bay coming free there fetches the car. Before, it walked home
-// and left the car at work.
+// A driver sets out from work for home with every bay there taken: it walks home and its car stays
+// at work, where its household has it still.
 #[test]
-fn a_driver_leaving_for_a_full_home_street_drives_to_its_kerb() {
+fn a_driver_leaving_for_a_full_home_street_walks_and_leaves_its_car() {
     let mut t = Commute::new();
     let (home, work) = (t.home, t.work);
     t.on_the_road();
     t.inside(work);
-    let taken = t.fill_home_bays();
+    let bay = t.c.parking.vehicle_place(t.car());
+    t.fill_home_bays();
     assert!(t.c.agents.request_parking_fixture_trip(t.agent, home));
     t.c.agents.release_departure(t.agent);
-    t.drives_home_to_the_kerb();
-    let car = t.car();
-    t.c.parking.release(taken[0]);
-    t.c.parking.rehouse_near([t.c.allocator.buildings[home].center_x, -30.0]);
-    t.c.schedule_stored_parking_arrivals();
-    let next = t.c.time.absolute_slot() + 1;
-    t.c.run_slots_through_for_test(next);
-    t.tick_until("brought the car back", |c, _| c.parking.vehicle_place(car).is_some());
+    t.tick_until("came home", |c, i| {
+        assert_ne!(c.agents.parking_trip[i].phase, ParkingTripPhase::WalkToCar);
+        c.agents.current_building[i] == home
+    });
+    assert!(bay.is_some());
+    assert_eq!(t.c.parking.vehicle_place(t.car()), bay);
 }
 
 // A driver with no home goes on to where it was going, which still stands: it parks in the bay it

@@ -141,18 +141,30 @@ fn parking_lot_needs_a_frontage_cars_can_use() {
 }
 
 fn core_commit_walkway(core: &mut SimCore, a: (f32, f32), b: (f32, f32)) {
+    core_commit_piece(core, a, b, 0, Default::default());
+}
+
+// A road of `lanes` lanes a direction, a walkway with none, with sidewalks on `sidewalks`.
+fn core_commit_piece(
+    core: &mut SimCore,
+    a: (f32, f32),
+    b: (f32, f32),
+    lanes: i32,
+    sidewalks: crate::simulation::network::graph::SidewalkSides,
+) {
+    use crate::simulation::network::road_types::RoadAttributes;
     core.precompute_road_mesh_data();
     let outcome = core.commit_road(
         RoadCommitRequest {
             points: vec![Vector3::new(a.0, 0.0, a.1), Vector3::new(b.0, 0.0, b.1)],
-            fwd_lanes: 0,
-            bkw_lanes: 0,
+            fwd_lanes: lanes,
+            bkw_lanes: lanes,
             snap_to_existing_roads: true,
             preview: None,
             profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
             median: None,
             parking: crate::simulation::network::graph::RoadParking::NONE,
-            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+            attributes: RoadAttributes { sidewalks, ..RoadAttributes::DEFAULT },
         },
         Instant::now(),
         RoadEditMetrics::default(),
