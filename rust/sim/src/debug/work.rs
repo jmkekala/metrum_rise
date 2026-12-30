@@ -475,9 +475,12 @@ mod exact_hash_impls {
     use super::{ExactHash, ExactHasher};
     use std::hash::Hasher;
 
+    // A number's own write is always inlined, as the hasher's are: a test build leaves it a call
+    // for each element of a slice (`CODE-45`).
     macro_rules! integers {
         ($($ty:ty => $write:ident),*) => {$(
             impl ExactHash for $ty {
+                #[inline(always)]
                 fn exact_hash(&self, state: &mut ExactHasher) {
                     state.$write(*self);
                 }
@@ -488,30 +491,35 @@ mod exact_hash_impls {
         usize => write_usize, i8 => write_i8, i32 => write_i32, i64 => write_i64);
 
     impl ExactHash for bool {
+        #[inline(always)]
         fn exact_hash(&self, state: &mut ExactHasher) {
             state.write_u8(u8::from(*self));
         }
     }
 
     impl ExactHash for f32 {
+        #[inline(always)]
         fn exact_hash(&self, state: &mut ExactHasher) {
             state.write_u32(self.to_bits());
         }
     }
 
     impl ExactHash for f64 {
+        #[inline(always)]
         fn exact_hash(&self, state: &mut ExactHasher) {
             state.write_u64(self.to_bits());
         }
     }
 
     impl ExactHash for std::num::NonZeroUsize {
+        #[inline(always)]
         fn exact_hash(&self, state: &mut ExactHasher) {
             state.write_usize(self.get());
         }
     }
 
     impl ExactHash for godot::prelude::Vector2 {
+        #[inline(always)]
         fn exact_hash(&self, state: &mut ExactHasher) {
             self.x.exact_hash(state);
             self.y.exact_hash(state);
