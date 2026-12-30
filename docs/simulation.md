@@ -114,6 +114,26 @@ iterating, `-p metrum_rise_economy` runs the economy's own tests alone; an econo
 what `sim`'s tests check. A library test build gives three executables; `tools/game.py build --what test` keeps them as `lib-test`
 (the bridge's), `economy-test` and `sim-test`, side by side, and the runners pick by the test's name.
 
+**The gate's stages** (`CODE-45`). `./run.sh --test` builds everything first, then runs six stages side by side and is as
+long as the longest of them:
+
+| Stage | Runs |
+|---|---|
+| `rust` | the unit tests, at `nice` 10 |
+| `rust-checks` | the integration tests (the two-year towns) |
+| `godot-vehicle` | headless bridge tests of the roads, vehicles, people and buildings |
+| `godot-terrain` | headless terrain and water tests and the loading screen: the tests that hold up to 2 GB, one at a time |
+| `godot-bridge` | the other headless bridge tests |
+| `godot-rendered` | the tests that read a fixture written by Rust, the asset editor's, the model draft's, every rendered test, and a few headless ones that would make another chain too long |
+
+- The unit tests yield, because the other stages run one long test after another and need a full core each.
+- `rust/.config/nextest.toml` starts the longest unit tests first: priority 100 for the tests of 60 CPU seconds or more, by exact
+  name, 50 for the other towns and the slow terrain and road modules. A test that crosses 60 CPU seconds is added there. A renamed
+  test loses its place in the order, never its run.
+- Each Godot chain has its own throwaway profile and stops at its first failure. Each Godot test ends with a line
+  `godot-test NAME SECONDS` in its stage's log. A chain over 300 s by those lines gives headless tests to the shortest one. A fixture
+  generator stands directly before its readers, a trace recorder with its replay, and all rendered tests in one chain.
+
 **Build times of the first cut after a one-line edit** (`CODE-43`, 2026-12-29, one crate at `dev` `442ee330c` against the three
 packages; seconds of cargo alone, build folder in RAM, nothing else running; largest `rustc` in GB):
 
@@ -2939,6 +2959,33 @@ three worker threads, and a save and reload in the middle give the same city.
 
 **Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
 the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
+
+### Landing record of the city's vehicles in traffic (`TRAFFIC-61`, 2026-12-31)
+
+[Garbage trucks and street sweepers](traffic.md#service-vehicles) are carriers like lorries and hearses, and only the player's own
+vehicle is still a body the cars go round; nobody is left standing by a rezoned building or a full home street (`TRAFFIC-63`,
+`TRAFFIC-64`); missing support from the city lowers happiness (`CIV-08`); the phone tells of jobs without a way on foot (`UI-26`);
+the debug console's place (`UI-27`); a lost request for a water mesh (`RENDER-153`); and the first two rounds of the faster gate
+(`CODE-45`). Save format 156. Unprofiled release builds, the same boot, C B B C; the control is `dev` with happiness. Frozen Kuopio
+city of 30,000 residents:
+
+| Row | Control | Landing | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 7.72 and 7.35 | 7.22 and 7.13 | limit 8 |
+| 1x p99.9 / mean, ms | 3.79 / 1.107 | 3.68 / 1.114 | level |
+| 32x worst unpreempted frame, ms | 11.21 and 11.14 | 11.01 and 11.92 | over the limit in both (`PERF-38`, `PERF-48`) |
+| 32x p99.9 / mean, ms | 10.92 / 4.22 | 10.60 / 4.19 | level |
+| K22 click acknowledged, ms | 9.38 | 9.79 | one run each |
+
+The frozen city has no waste station and no street depot, so these rows show what the change costs a city without them.
+
+**City days.** All 56 recorded `SIM-02` days are the same.
+
+**Gate.** Passed whole (5,107 tests, the two-year towns, four Godot chains) except the two tests of the plant pack's art (`VEG-43`,
+`VEG-65`). Its stages took 8 min 16 s; the last gate with the old order took 12 min 1 s.
+
+**Missed, reported:** the streets by the depot are dirtier than with the old fleet (`TRAFFIC-61`); more sweepers follow with
+`TRAFFIC-58`. Not timed: the economy contract and a city with these services. Not run: the macOS build and the release workflow.
 
 ### Landing record of happiness (`CIV-03`, 2026-12-30)
 
