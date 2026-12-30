@@ -22,7 +22,7 @@ use crate::simulation::economy::agents::cycling::{FootWay, foot_speed, foot_way}
 use crate::simulation::economy::agents::data::{AgentSystem, AgentVec, MovementClaimMode};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::network::lanes::{LaneSystem, LaneType};
+use crate::simulation::network::lanes::LaneType;
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -87,13 +87,6 @@ impl<'a> LaneClaimContext<'a> {
     pub(super) fn entry_clear(&self, lane: usize, body: LaneBody, buckets: &[Vec<LaneEntry>]) -> bool {
         lane_entry_slot_clear(lane, body, self.tails, buckets)
             && self.bodies.is_none_or(|b| b.gap(lane, body.centre(0.), body.half, None) >= crate::config::IDM_S_MIN)
-    }
-
-    /// [`Self::entry_clear`] for one that comes onto `lane` from no other lane, as from beyond a
-    /// border: it waits while a service vehicle turns into the lane, whose body swings over the
-    /// lane's start (`TRAFFIC-59`).
-    pub(super) fn arrival_clear(&self, lane: usize, body: LaneBody, lanes: &LaneSystem, buckets: &[Vec<LaneEntry>]) -> bool {
-        self.entry_clear(lane, body, buckets) && self.bodies.is_none_or(|b| !b.turns_into(lane, lanes))
     }
 
     /// [`join_hold`] on `lane`; a car on its way past a body there is let through as well.

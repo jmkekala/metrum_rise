@@ -39,8 +39,7 @@ a helicopter while it is flown or its medics work. The simulation thread reads t
 latest value from a separate mailbox before its next frame. Inputs and temporary
 passing reservations are absent on load.
 
-`road_gap_ahead` returns bumper clearance in metres, ignoring the caller's body id.
-`connector_may_enter` checks the current snapshot without claiming a slot. The road R-tree selects nearby
+The road R-tree selects nearby
 edges. Projecting each rectangle onto the local lane tangent and normal catches
 crosswise vehicles and leaves the centre free when the vehicle is far enough onto
 the kerb. Traffic reads a sorted list of these spans. Work per body is an indexed
@@ -1855,9 +1854,9 @@ the SIM-02 fixed slot `gridlock check`, slot 4 of every game minute
   buckets the last tick left (`rebuild_lanes` at the tick's end); the check is skipped while the
   bucket snapshot does not describe the current lanes. Parked and stored-off-map vehicles have
   no lane-bucket entries. A pull-out held by `ACCESS_LANE_ATTACH_PENDING` has no current lane;
-  it is an entry wait and cannot supply a wait-for edge or confirm a cycle by itself. Nor do a
-  service vehicle, or a car beside one it passes, which stand in mid-lane. The check needs no edge for
-  them: of a passing car, one that joins and a service vehicle one always may go
+  it is an entry wait and cannot supply a wait-for edge or confirm a cycle by itself. Nor do the
+  player's vehicle, or a car beside it on its way past, which stand in mid-lane. The check needs no edge
+  for them: the player waits for nobody, and a car on its way past goes before one that joins
   ([external vehicles](#external-vehicles), `TRAFFIC-59`).
 - **Confirmation.** A cycle's identity is its lanes, rotated to start at the lowest lane id, plus
   every car on them as (agent handle, lane distance bits) in bucket order. A cycle is confirmed
