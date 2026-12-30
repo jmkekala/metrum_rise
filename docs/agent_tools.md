@@ -158,8 +158,8 @@ their `f32` shortest text, so the same answer is the same bytes; times go to sta
 side files, never into a product (`--quiet` drops the time line). The same spec gives the same
 save and products at any worker count (`RAYON_NUM_THREADS`). The simulation's own debug lines
 go to standard output only on a debug channel (`run.sh --debug`, [debug](debug.md)); the tool
-turns none on, so hours of `run` print nothing of their own. Machine readers still use `--out
-FILE`.
+turns on only those `METRUM_DEBUG=1` with `METRUM_DEBUG_FILTER` names, so without them hours of
+`run` print nothing of their own. Machine readers still use `--out FILE`.
 
 **Exit status:** 0 done; 1 the answer is no (`bounds` found differences); 2 usage or failure; 3
 this build lacks the query (a product naming a newer query on an older build); 4 a safety refusal.

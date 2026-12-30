@@ -75,6 +75,7 @@ folder (a copy: never the player's profile). A save's
 packs default to those its scene used (NAME.side.json).
 Output is short text; --json prints JSON; --out FILE writes it and prints a summary.
 Workers: RAYON_NUM_THREADS (the answer is the same bytes at any count).
+METRUM_DEBUG=1 METRUM_DEBUG_FILTER=economy,... prints those debug channels before the answer.
 Exit status: 0 done, 1 the answer is no, 2 usage or failure, 3 this build lacks the query,
 4 a safety refusal.";
 
