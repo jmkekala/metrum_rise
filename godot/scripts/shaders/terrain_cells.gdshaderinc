@@ -461,6 +461,8 @@ const float CELL_TIE_M = 1e-3;
 // How far apart the two sides of a joint may lie, and how far two surfaces of two classes may
 // overlap there (paving_edges.rs `JOINT_M`, both ways).
 const float CELL_JOINT_M = 1e-2;
+// Two lines nearer to each other than this, on whose opposite sides the paving lies, are one.
+const float CELL_CUSP_M = 1e-4;
 
 // The order of `cell_nearer` for a paving's pieces: of two as near, the one whose line is farther.
 bool cell_piece_nearer(CellSeamHit a, CellSeamHit b) {
@@ -472,6 +474,13 @@ bool cell_piece_nearer(CellSeamHit a, CellSeamHit b) {
 // Whether `hit` is as near as the hit `best`, within `tie_m`, and its line no nearer.
 bool cell_as_near(CellSeamHit hit, CellSeamHit best, float tie_m) {
 	return hit.distance <= best.distance + tie_m && hit.line_distance >= best.line_distance - CELL_TIE_M;
+}
+
+// Whether the paving that holds the fragment by `own` ends in a point where the bare piece does: a
+// round corner's arc runs out along the side it ends on, so both have one line there.
+bool cell_cusp(CellSeamHit own, CellSeamHit bare) {
+	return bare.line_distance > CELL_TIE_M
+		&& abs(own.line_distance - bare.line_distance) < CELL_CUSP_M;
 }
 
 // The exact seam mask and the material class at a fragment of a graded cell (docs/terrain.md
@@ -629,7 +638,8 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 				paved_d = min(paved_d, distance(cell_corner_m(frame, i0, c), p));
 			}
 		}
-		bool goes_on = beyond_d > bare.distance + CELL_SAME_M && cell_as_near(own, bare, CELL_TIE_M);
+		bool goes_on = beyond_d > bare.distance + CELL_SAME_M
+			&& cell_as_near(own, bare, CELL_TIE_M) && !cell_cusp(own, bare);
 		if (!settled && !cell_inside_edge(bare) && !goes_on
 			&& bare.distance <= min(paved_d, edge.distance) + CELL_TIE_M) {
 			mask.class_id = 0;

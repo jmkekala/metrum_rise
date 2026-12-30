@@ -341,10 +341,12 @@ fn segment_crosses(seg: [f32; 4], p: [f32; 2], q: [f32; 2]) -> bool {
     (to[0] * a[1] - to[1] * a[0]) * (to[0] * b[1] - to[1] * b[0]) <= 0.0
 }
 
-// The shader's `CELL_SAME_M`, `CELL_TIE_M`, `CELL_JOINT_M`, `cell_piece_nearer` and `cell_as_near`.
+// The shader's `CELL_SAME_M`, `CELL_TIE_M`, `CELL_JOINT_M`, `CELL_CUSP_M`, `cell_piece_nearer`,
+// `cell_as_near` and `cell_cusp`.
 const SAME_M: f32 = 2e-5;
 const TIE_M: f32 = 1e-3;
 const JOINT_M: f32 = 1e-2;
+const CUSP_M: f32 = 1e-4;
 
 fn piece_nearer(a: &Hit, b: &Hit) -> bool {
     if (a.distance - b.distance).abs() > SAME_M {
@@ -356,6 +358,10 @@ fn piece_nearer(a: &Hit, b: &Hit) -> bool {
 
 fn as_near(hit: &Hit, best: &Hit, tie_m: f32) -> bool {
     hit.distance <= best.distance + tie_m && hit.line_distance >= best.line_distance - TIE_M
+}
+
+fn cusp(own: &Hit, bare: &Hit) -> bool {
+    bare.line_distance > TIE_M && (own.line_distance - bare.line_distance).abs() < CUSP_M
 }
 
 // The shader's `cell_corner_m`, after its distance from `p`.
@@ -446,7 +452,9 @@ pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2]) -> PavingMask 
             .filter(|&c| classes[c] > 0)
             .map(|c| corner_distance(frame, (ix, iz), c, p).0)
             .fold(1e30, f32::min);
-        let goes_on = beyond_d > bare.distance + SAME_M && as_near(&own, &bare, TIE_M);
+        let goes_on = beyond_d > bare.distance + SAME_M
+            && as_near(&own, &bare, TIE_M)
+            && !cusp(&own, &bare);
         if !settled
             && !inside_edge(&bare)
             && !goes_on

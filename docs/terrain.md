@@ -5807,7 +5807,9 @@ tells the shader to look. `GL3` has none: there a piece is stored only where a s
   piece that ends at the same corner. Two exceptions. A sample on paving is nearer than the piece:
   an edge must lie between the two, so the fragment is only past the end of a piece whose neighbour
   no sample names. Or the piece ends there and another as near holds the fragment: two surfaces
-  meet, and the other's paving goes on. Of two pieces of one distance (a shared corner, 0.02 mm)
+  meet, and the other's paving goes on. Not so where the two are on one line there (0.1 mm): a round
+  corner's paving ends in a point, its arc running out along the side it ends on (round RYS-S3; read
+  in the shader, drawn by its port). Of two pieces of one distance (a shared corner, 0.02 mm)
   the one whose line is farther counts.
 - Which paving it is, and what lies beside a wall, a road or other paving, the samples say: the
   nearest one the fragment sees, with no named piece between the two; where a piece hides every
