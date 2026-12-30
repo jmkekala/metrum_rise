@@ -407,13 +407,14 @@ pub(super) fn save_world(
         ));
     }
     tx.execute(
-        "INSERT INTO electricity_day_state(singleton, removed_buildings, day_totals, last_day_totals, coal_inventory_kg, city_input_day) VALUES (1, ?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO electricity_day_state(singleton, removed_buildings, day_totals, last_day_totals, coal_inventory_kg, city_input_day, left_by_day) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             to_json(&households.removed_electricity)?,
             to_json(&households.day_totals)?,
             to_json(&households.last_day_totals)?,
             households.coal_inventory_kg,
             to_json(&buildings.city_input_day)?,
+            to_json(&households.left_by_day)?,
         ],
     )?;
     // The hour in progress spans a save: the hourly phases read the last finished hour's totals
@@ -2182,11 +2183,12 @@ pub(super) fn load_food_aid_lines(
 
 pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSystem> {
     let mut households = HouseholdSystem::new();
-    let (removed, day, last_day, coal): (String, String, String, f64) = conn.query_row(
-        "SELECT removed_buildings, day_totals, last_day_totals, coal_inventory_kg FROM electricity_day_state WHERE singleton = 1",
+    let (removed, day, last_day, coal, left): (String, String, String, f64, String) = conn.query_row(
+        "SELECT removed_buildings, day_totals, last_day_totals, coal_inventory_kg, left_by_day FROM electricity_day_state WHERE singleton = 1",
         [],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
     )?;
+    households.left_by_day = from_json(&left)?;
     households.removed_electricity = from_json(&removed)?;
     households.day_totals = from_json(&day)?;
     households.last_day_totals = from_json(&last_day)?;

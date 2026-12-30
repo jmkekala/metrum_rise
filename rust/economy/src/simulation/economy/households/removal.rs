@@ -19,7 +19,8 @@ use crate::simulation::economy::definitions::{
 #[cfg(test)]
 use rayon::prelude::*;
 
-/// Household-specific conditions for leaving after an unsuccessful rehousing period.
+/// Household-specific conditions for leaving: after an unsuccessful rehousing period, or, with a
+/// home, when very unhappy (`leaves_under`, `CIV-03`).
 #[derive(Clone, Copy, Debug)]
 pub struct HouseholdExitPolicy {
     /// Maximum pantry coverage for an early departure due to destitution.
@@ -31,7 +32,7 @@ pub struct HouseholdExitPolicy {
 }
 
 impl HouseholdExitPolicy {
-    /// Rechecks live housing and resources, so recovery cancels a planned departure.
+    /// Rechecks live housing, resources and happiness, so recovery cancels a planned departure. O(1).
     pub(crate) fn is_eligible(
         self,
         household: &Household,
@@ -39,12 +40,16 @@ impl HouseholdExitPolicy {
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
     ) -> bool {
-        household.member_count > 0
-            && !household_is_housed(household, allocator)
-            && (household.unhoused_days_elapsed >= self.max_unhoused_days
-                || (household.unhoused_days_elapsed >= self.destitute_unhoused_days
-                    && household.stock_days <= self.destitute_stock_days
-                    && household_reserve_days(catalog, tuning, household) < 1.0))
+        if household.member_count == 0 {
+            return false;
+        }
+        if household_is_housed(household, allocator) {
+            return household.happiness.score < tuning.happiness.leaves_under;
+        }
+        household.unhoused_days_elapsed >= self.max_unhoused_days
+            || (household.unhoused_days_elapsed >= self.destitute_unhoused_days
+                && household.stock_days <= self.destitute_stock_days
+                && household_reserve_days(catalog, tuning, household) < 1.0)
     }
 }
 
@@ -66,7 +71,8 @@ impl HouseholdSystem {
 
     /// One slot of the `departures` queue (`SIM-02-J`): takes up to `quota` of the households
     /// whose daily phase claimed a departure, oldest first, and removes those still eligible;
-    /// a household that recovered meanwhile stays. The claims are paced by the daily exit
+    /// a household that recovered meanwhile stays. The city remembers those who left
+    /// ([`Self::left_by_day`]). The claims are paced by the daily exit
     /// credit; the caller serves only in the hour's removal window. Returns how many left.
     /// O(1) with nothing queued, else O(quota + members) plus the removal's parallel remaps.
     pub fn serve_departures(
@@ -105,7 +111,9 @@ impl HouseholdSystem {
             return 0;
         }
         self.watch_departures(&ids, allocator.buildings.len());
-        self.remove_households(&mut ids, agents, allocator)
+        let left = self.remove_households(&mut ids, agents, allocator);
+        self.left_by_day[0] += left;
+        left
     }
 
     /// Logs and resets the hour's departure, admission and death queue service, at the hour's
@@ -155,7 +163,7 @@ impl HouseholdSystem {
         let tuning = load_runtime_economy_tuning()
             .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"));
         // Independent eligibility checks use the same policy as the demand snapshot. Only
-        // eligible candidates are ranked; housed and recently displaced households never fill
+        // eligible candidates are ranked; content and recently displaced households never fill
         // an unused departure slot. Reuse the candidate buffer across daily passes.
         let mut candidates = std::mem::take(&mut self.removal_candidates_scratch);
         self.households

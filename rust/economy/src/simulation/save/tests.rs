@@ -703,6 +703,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     (lives.departed, lives.came_of_age, lives.retired) = (4, 5, 6);
     households.last_day_totals.utility_local_revenue = [0.0, 1.5, 0.75];
     households.coal_inventory_kg = 11.0;
+    // Ten days of households that left (`CIV-03`).
+    households.left_by_day = [1, 0, 3, 0, 0, 6, 0, 0, 0, 10];
     // The hour in progress spans a save bit for bit (`SIM-02-I`).
     households.electricity_hour.dispatch = 0.625;
     households.electricity_hour.coverage = 0.875;
@@ -1242,6 +1244,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             serde_json::to_string(saved).unwrap()
         );
     }
+    assert_eq!(loaded.households.left_by_day, households.left_by_day);
     let lives = &loaded.households.last_day_totals;
     assert_eq!(
         lives.private_payroll.to_bits(),

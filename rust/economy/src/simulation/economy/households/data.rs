@@ -362,6 +362,10 @@ pub struct HouseholdSystem {
     pub move_outs_day: MoveOutTotals,
     /// Requests to move out of the last closed calendar day.
     pub last_move_outs: MoveOutTotals,
+    /// Households that left the city for being unhappy or homeless, by calendar day, today first
+    /// (`CIV-03`): the `departures` queue counts, [`Self::close_calendar_day`] moves on. Not
+    /// those who died out, nor homes undone with their placement. Saved.
+    pub left_by_day: [u32; super::happiness::LEFT_DAYS],
     /// The housing reviews of unhappy households in the running calendar day (`CIV-03`).
     pub(super) unhappy_reviews_day: UnhappyReviews,
     /// Those of the last closed calendar day.
@@ -511,6 +515,7 @@ impl HouseholdSystem {
             last_births: BirthTotals::default(),
             move_outs_day: MoveOutTotals::default(),
             last_move_outs: MoveOutTotals::default(),
+            left_by_day: Default::default(),
             unhappy_reviews_day: UnhappyReviews::default(),
             last_unhappy_reviews: UnhappyReviews::default(),
             schooling: Default::default(),
@@ -712,6 +717,7 @@ impl HouseholdSystem {
         self.last_births = BirthTotals::default();
         self.move_outs_day = MoveOutTotals::default();
         self.last_move_outs = MoveOutTotals::default();
+        self.left_by_day = Default::default();
         self.unhappy_reviews_day = UnhappyReviews::default();
         self.last_unhappy_reviews = UnhappyReviews::default();
         self.schooling = Default::default();
@@ -1084,6 +1090,8 @@ impl HouseholdSystem {
             "move_outs_day {:?}",
             self.last_move_outs
         );
+        self.left_by_day.rotate_right(1);
+        self.left_by_day[0] = 0;
         self.last_unhappy_reviews = std::mem::take(&mut self.unhappy_reviews_day);
         crate::debug_log!(
             crate::debug::Channel::EconomyPhases,

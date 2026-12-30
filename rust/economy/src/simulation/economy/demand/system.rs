@@ -28,6 +28,7 @@ use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::economy::hiring::{CensusKey, JobFunding};
 use crate::simulation::economy::households::{HouseholdSystem, LabourBySchooling};
 use crate::simulation::economy::households::HouseholdExitPolicy;
+use crate::simulation::economy::households::happiness::CityHappiness;
 use crate::simulation::economy::logistics::{ShipmentSystem, collect_connected_border_nodes};
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use std::sync::Arc;
@@ -494,9 +495,10 @@ impl DemandSystem {
             self.households_to_admit_today = if snapshot.connected_border_count == 0 {
                 0
             } else {
+                let jobs = snapshot.happiness.jobs_per_newcomer(&economy_tuning.happiness);
                 snapshot
                     .arrival_household_slots()
-                    .min(snapshot.move_in_job_slots.div_ceil(24).max(1))
+                    .min(snapshot.move_in_job_slots.div_ceil(jobs).max(1))
             };
             let mut admission_diagnostics = HouseholdAdmissionDiagnostics::from_snapshot(&snapshot);
             admission_diagnostics.planned_households = self.households_to_admit_today;
@@ -1094,6 +1096,12 @@ impl DemandSystem {
     /// Records how many planned household arrivals actually launched as carriers.
     pub fn record_household_admission_execution(&mut self, launched_households: u32) {
         self.last_admission_diagnostics.launched_households = launched_households;
+    }
+
+    /// How happy the city is by the last finished hour's snapshot, with those who left until now
+    /// (`CIV-03`); newcomers come by it. O(1).
+    pub fn city_happiness(&self, households: &HouseholdSystem) -> CityHappiness {
+        self.snapshot_sweep.happiness(households)
     }
 
     /// Shares the exact departure conditions with execution's live-state recheck.

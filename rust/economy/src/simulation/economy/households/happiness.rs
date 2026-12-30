@@ -20,6 +20,8 @@ use crate::simulation::economy::definitions::{
 use crate::simulation::grid::{noise::NoiseSystem, pollution::PollutionSystem};
 
 const HIGHEST: i32 = 100;
+/// Calendar days the city remembers a household that left, the day it left the first.
+pub const LEFT_DAYS: usize = 10;
 /// The most causes the inspector lists.
 const LISTED: usize = 6;
 
@@ -35,7 +37,7 @@ pub struct HouseholdHappiness {
 
 impl HouseholdHappiness {
     // A new household's.
-    pub(super) fn at_start() -> Self {
+    pub(crate) fn at_start() -> Self {
         let tuning = load_runtime_economy_tuning()
             .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"));
         Self { score: tuning.happiness.start, services_served: 0 }
@@ -234,6 +236,49 @@ pub fn target(inputs: &CauseInputs, tuning: &HappinessRuntimeTuning) -> u8 {
 pub fn step(score: u8, target: u8, tuning: &HappinessRuntimeTuning) -> u8 {
     let most = tuning.step_per_day;
     target.clamp(score.saturating_sub(most), score.saturating_add(most))
+}
+
+/// How happy the city's households are together, and how fast newcomers come by it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CityHappiness {
+    /// Households whose members have arrived.
+    pub households: u32,
+    /// The sum of their scores.
+    pub scores: u32,
+    /// Those with a score under `seeks_home_under`.
+    pub unhappy: u32,
+    /// Households that left the city in the last [`LEFT_DAYS`] days because they were unhappy or
+    /// homeless. Each counts in the mean with score 0, so the mean never rises by their leaving.
+    pub left: u32,
+}
+
+impl CityHappiness {
+    // Households the mean is taken over.
+    fn counted(&self) -> u64 {
+        u64::from(self.households) + u64::from(self.left)
+    }
+
+    /// The mean score of those who live here and those who left; none without either.
+    pub fn mean(&self) -> Option<f32> {
+        (self.counted() > 0).then(|| (f64::from(self.scores) / self.counted() as f64) as f32)
+    }
+
+    /// Open jobs that let one household in an hour (`docs/demand.md`, Household admission). O(1),
+    /// in whole numbers.
+    pub fn jobs_per_newcomer(&self, tuning: &HappinessRuntimeTuning) -> u32 {
+        let [slow, usual, fast] = tuning.newcomer_jobs;
+        let [low, high] = tuning.newcomer_means;
+        let reaches = |mean: u8| u64::from(self.scores) >= u64::from(mean) * self.counted();
+        if self.households < tuning.newcomers_judge_from {
+            usual
+        } else if !reaches(low) {
+            slow
+        } else if reaches(high) {
+            fast
+        } else {
+            usual
+        }
+    }
 }
 
 /// The happiness of the households of one building, for the inspector.

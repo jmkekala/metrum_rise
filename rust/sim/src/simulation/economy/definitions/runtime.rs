@@ -303,6 +303,15 @@ pub struct HappinessRuntimeTuning {
     pub seeks_home_gain: i32,
     /// Points a trip to work costs from which the household looks for a home nearer to it.
     pub seeks_work_cost: i32,
+    /// The score under which a household with a home may leave the city.
+    pub leaves_under: u8,
+    /// The city's mean score under which fewer newcomers come, and from which more do.
+    pub newcomer_means: [u8; 2],
+    /// Open jobs one household is let in for in an hour: under the first mean, between, and from
+    /// the second on.
+    pub newcomer_jobs: [u32; 3],
+    /// Households from which the mean changes the newcomers' pace.
+    pub newcomers_judge_from: u32,
 }
 
 /// Building-side viability thresholds derived from `economy/profiles.toml`.

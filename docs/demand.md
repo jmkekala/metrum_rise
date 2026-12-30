@@ -289,10 +289,13 @@ each daily budget to a credit, and acts on the whole number of actions accumulat
 **Execution capacity.** With at least one connected border:
 
 ```text
-households_to_admit = min(vacant first-level homes, max(1, ceil(net_open_jobs / 24)))
-net_open_jobs = funded jobs not yet filled − workers held over funding elsewhere
-                − existing unemployed adults (including pending arrivals)
+households_to_admit = min(vacant first-level homes, max(1, ceil(move_in_jobs / 24)))
+move_in_jobs = funded jobs not yet filled − workers held over funding elsewhere
+               − existing unemployed adults (including pending arrivals)
 ```
+
+The 24 is 18 in a city whose mean happiness is 65 or more and 36 under 40
+([happiness](happiness.md#what-unhappy-families-do), `CIV-03`).
 
 Both subtractions go by [job level](economy.md#job-levels-econ-35) (`ECON-35`): an adult takes the
 highest open job its schooling allows, a worker held over funding one up to the level of the job
@@ -405,14 +408,15 @@ The **empty-town bootstrap** offers the first home when the city has a border an
 ## Household removal
 
 `demand/system.rs::claim_household_exit` and `households/removal.rs`. Departure eligibility belongs to
-each household (`HouseholdExitPolicy`). A household may leave only while it has no home, and
-then only if one of these holds:
+each household (`HouseholdExitPolicy`). A household with a home may leave only while its
+[happiness](happiness.md#what-unhappy-families-do) is under 20 (`CIV-03`). One without a home may leave
+only if one of these holds:
 
 - it has been unhoused for at least `persistent_exit_max_unhoused_days` (7); or
 - it has been unhoused for at least `persistent_exit_destitute_unhoused_days` (2), its pantry is
   at most 0.25 days and its reserve is under 1 day.
 
-Housed households never qualify, and citywide crisis pressure plays no part. At its daily phase
+Citywide crisis pressure plays no part. At its daily phase
 an eligible household adds 0.25 (`persistent_exit_daily_fraction`) to the exit credit; each whole
 unit of credit releases the household that completed it, at most 48 per calendar day. The
 credit lapses at a calendar close when no household was eligible that day. Each claim is O(1)
@@ -426,7 +430,8 @@ restarts the census nor invalidates the published books
 The next operational hour removes the released households in release order through the
 existing lifecycle, after rechecking the same policy against live state, so a household that
 recovered stays. Departures therefore follow the households' phases, not lowest reserve first.
-Unused releases are never passed to other households.
+Unused releases are never passed to other households. The city's mean happiness remembers those who
+left for ten days.
 
 ## Private construction
 
@@ -1111,6 +1116,8 @@ Debug filters `economy` and `spawn` log the per-pass details.
 The save stores:
 - `households_to_admit_today` and `households_to_remove_today` (departures released today);
 - the household exit credit and whether any household was eligible to leave today;
+- the households that left unhappy or homeless on each of the last ten days, and the sum of scores and
+  count of unhappy families in both snapshot buffers (`CIV-03`);
 - the households released to leave (the `departures` queue) and queued for a housing review, in
   order, by handle (`household_requests`);
 - the level changes (with their permits), building removals and admissions waiting for their

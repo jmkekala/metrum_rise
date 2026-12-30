@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Households' happiness in a living city (`CIV-03`, `docs/happiness.md`): the same scores on any
-//! worker count and across a save, and what a family's own people give its causes.
+//! worker count and across a save, what a family's own people give its causes, and what the city's
+//! happiness does to its newcomers.
 
 use super::super::populated_city::PopulatedCity;
 use super::generated_plot_fixtures::in_pool;
@@ -11,12 +12,15 @@ use crate::simulation::economy::agents::AGE_CHILD;
 use crate::simulation::economy::definitions::{
     EducationTier, load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
-use crate::simulation::economy::households::happiness::CauseInputs;
+use crate::simulation::economy::households::happiness::{CauseInputs, CityHappiness, LEFT_DAYS};
 
-// Each household's score, services and money.
-fn scores(core: &SimCore) -> Vec<(u8, u16, u32)> {
+// Each household's score, services, money and home.
+fn scores(core: &SimCore) -> Vec<(u8, u16, u32, usize)> {
     (core.households.households.iter())
-        .map(|h| (h.happiness.score, h.happiness.services_served, h.budget.to_bits()))
+        .map(|h| {
+            let happiness = h.happiness;
+            (happiness.score, happiness.services_served, h.budget.to_bits(), h.home_building_id)
+        })
         .collect()
 }
 
@@ -26,35 +30,72 @@ fn run_until(core: &mut SimCore, day: u32, hour: u16) {
     }
 }
 
-// Saved at noon and loaded, the city has the unbroken one's scores a day later; on 1 and on 6
-// workers.
-#[test]
-fn scores_are_the_same_on_any_pool_and_across_a_save_at_noon() {
+// What a day after a save shows: the scores, who left by day and how happy the city is.
+type Seen = (Vec<(u8, u16, u32, usize)>, [u32; LEFT_DAYS], CityHappiness);
+
+// Saved at noon after `trouble` and loaded, the city has the unbroken one's scores a day later; on 1
+// and on 6 workers. What the day after shows, and the housing reviews that waited at the save.
+fn same_on_any_pool_and_across_a_save_at_noon(trouble: fn(&mut SimCore)) -> (Seen, usize) {
+    let seen = |core: &SimCore| -> Seen {
+        let city = core.demand.city_happiness(&core.households);
+        (scores(core), core.households.left_by_day, city)
+    };
     let run = |workers: usize| {
         in_pool(workers, || {
             let (mut core, _) = PopulatedCity::build(500).into_core();
             let speed = core.time.speed_multiplier;
             let day = core.time.day_index + 1;
             run_until(&mut core, day, 12);
+            trouble(&mut core);
+            let waiting = core.households.housing_reviews.len();
             let path = std::env::temp_dir()
                 .join(format!("metrum-happiness-{workers}-{}.sqlite", std::process::id()));
             save(&mut core, &path);
-            let at_noon = scores(&core);
+            let at_noon = seen(&core);
             run_until(&mut core, day + 1, 13);
-            let unbroken = scores(&core);
+            let unbroken = seen(&core);
             assert_ne!(at_noon, unbroken);
             core.load_game_internal(path.to_str().unwrap()).unwrap();
             std::fs::remove_file(&path).unwrap();
-            assert_eq!(scores(&core), at_noon, "as saved");
+            assert_eq!(seen(&core), at_noon, "as saved");
             core.time.speed_multiplier = speed;
             run_until(&mut core, day + 1, 13);
-            assert!(scores(&core) == unbroken, "the load moved a score, {workers} workers");
-            unbroken
+            assert!(seen(&core) == unbroken, "the load moved a score, {workers} workers");
+            (unbroken, waiting)
         })
     };
     let alone = run(1);
-    assert!(alone.iter().any(|row| row.0 > 50) && alone.iter().any(|row| row.1 != 0));
     assert!(alone == run(6), "the worker count moved a score");
+    alone
+}
+
+#[test]
+fn scores_are_the_same_on_any_pool_and_across_a_save_at_noon() {
+    let ((scores, ..), _) = same_on_any_pool_and_across_a_save_at_noon(|_| {});
+    assert!(scores.iter().any(|row| row.0 > 50) && scores.iter().any(|row| row.1 != 0));
+}
+
+// The same with heavy smoke over half the city, most families unhappy, some very, families that
+// left on five of the last ten days, and a housing review waiting as the city is saved.
+#[test]
+fn an_unhappy_city_goes_on_from_a_save_as_it_runs() {
+    let ((after, left, city), waiting) = same_on_any_pool_and_across_a_save_at_noon(|core| {
+        core.households.left_by_day = [4, 0, 2, 0, 1, 0, 3, 0, 0, 5];
+        for (id, household) in core.households.households.iter_mut().enumerate() {
+            household.happiness.score = (id % 5 * 10) as u8;
+        }
+        let width = core.pollution.grid.width;
+        for (cell, smoke) in core.pollution.grid.data.iter_mut().enumerate() {
+            *smoke = if cell % width < width / 2 { 90.0 } else { 0.0 };
+        }
+        let slot = core.time.absolute_slot();
+        for id in 0..core.households.households.len() {
+            core.households.request_housing_review(id, slot);
+        }
+    });
+    assert!(waiting > 0, "no review waited at the save");
+    assert!(left[0] > 0 && left[1..] == [left[1], 0, 2, 0, 1, 0, 3, 0, 0], "{left:?}");
+    assert!(city.left > 0 && city.unhappy > 0 && city.households as usize <= after.len());
 }
 
 // Who works at home, as on a farm, has a short trip; a student at a university is no adult

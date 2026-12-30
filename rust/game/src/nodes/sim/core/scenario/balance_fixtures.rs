@@ -30,6 +30,8 @@ pub(super) fn assert_growth_continues_after_reload_into(
         .load_game_internal(path.to_str().unwrap())
         .unwrap();
     loaded.core.time.speed_multiplier = source.core.time.speed_multiplier;
+    // The harness counts departures from its start, and the source has run already.
+    loaded.departures = source.departures;
     assert_eq!(
         source.core.transit_network.frontage_delay_elapsed_s,
         loaded.core.transit_network.frontage_delay_elapsed_s,

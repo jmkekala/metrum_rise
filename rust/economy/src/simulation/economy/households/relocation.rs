@@ -17,6 +17,7 @@ use super::metrics::{
 };
 use super::requests::QueueStats;
 use super::{Household, HouseholdSystem};
+use crate::debug::Channel;
 use crate::debug_log;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator, ChunkBounds};
 use crate::simulation::economy::accessibility::{
@@ -58,6 +59,9 @@ pub(super) struct HousingResolutionDiagnostics {
     relocated_upgrade: u32,
     evicted: u32,
     still_unhoused: u32,
+    // Time of the hour's slots together and of the slowest, taken with `economy_phases` on.
+    service_ms: f64,
+    slowest_ms: f64,
 }
 
 impl HousingResolutionDiagnostics {
@@ -66,7 +70,8 @@ impl HousingResolutionDiagnostics {
             "economy",
             "household housing resolution: scope={} {} rehoused={} checked={} housed={} \
              unhoused_start={} stay_ok={} stay_failed={} waiting={} relocated_unhoused={} \
-             relocated_failed_stay={} relocated_upgrade={} evicted={} still_unhoused={}",
+             relocated_failed_stay={} relocated_upgrade={} evicted={} still_unhoused={} \
+             service_ms={:.3} slowest_slot_ms={:.3}",
             scope,
             self.queue,
             self.rehoused,
@@ -81,6 +86,8 @@ impl HousingResolutionDiagnostics {
             self.relocated_upgrade,
             self.evicted,
             self.still_unhoused,
+            self.service_ms,
+            self.slowest_ms,
         );
     }
 }
@@ -237,6 +244,7 @@ impl HouseholdSystem {
         if self.rehousing.is_empty() && self.housing_reviews.is_empty() {
             return 0;
         }
+        let timing = Channel::EconomyPhases.enabled().then(std::time::Instant::now);
         let catalog = load_runtime_economy_catalog()
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
         let tuning = load_runtime_economy_tuning()
@@ -291,6 +299,11 @@ impl HouseholdSystem {
         diagnostics
             .queue
             .record_slot(served, self.rehousing.len() + self.housing_reviews.len());
+        if let Some(start) = timing {
+            let ms = start.elapsed().as_secs_f64() * 1_000.0;
+            diagnostics.service_ms += ms;
+            diagnostics.slowest_ms = diagnostics.slowest_ms.max(ms);
+        }
         self.housing_diagnostics = diagnostics;
         served
     }

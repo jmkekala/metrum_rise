@@ -28,6 +28,7 @@ use crate::simulation::economy::households::{
 use crate::simulation::economy::schools::SchoolFault;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod leaving_cases;
 mod walk_cases;
 
 const SMALL: &str = "schools:small";

@@ -446,6 +446,7 @@ CREATE TABLE electricity_day_state(
     removed_buildings TEXT NOT NULL,
     day_totals TEXT NOT NULL,
     last_day_totals TEXT NOT NULL,
+    left_by_day TEXT NOT NULL,
     coal_inventory_kg REAL NOT NULL,
     city_input_day TEXT NOT NULL
 );

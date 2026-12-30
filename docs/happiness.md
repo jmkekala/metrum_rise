@@ -1,11 +1,9 @@
 # Happiness
 
-How happy a household is: its score, the causes with their points, and how to add a cause
-(`CIV-03`). Smoke and noise themselves are in [`economy.md`](economy.md#smoke)
+How happy a household is: its score, the causes with their points, what unhappy families do, and
+how to add a cause (`CIV-03`). Smoke and noise themselves are in [`economy.md`](economy.md#smoke)
 ([noise](economy.md#noise)), garbage in [`vehicles.md`](vehicles.md), food aid and the cemeteries
 in [`economy.md`](economy.md).
-
-No rule of the game reads the score yet: families neither move, leave nor arrive by it.
 
 ## The score
 
@@ -65,6 +63,52 @@ walk of receipts the hourly census publication makes anyway, one table lookup a 
   later in the day counts with the next day's.
 - A need met in the ordinary way gives 0, so more causes do not sink a well-run city.
 
+## What unhappy families do
+
+Three rules of the city read the score. Their limits stand beside the causes' points in
+`[runtime_tuning.happiness]`.
+
+**A better home.** At its daily housing review a family that can afford its home and has a score
+under 40 looks for a happier one:
+
+1. Its home's smoke and noise cost 10 points or more: the nearest free home that costs at least 10
+   points less by them.
+2. Else its longest trip to work costs 6 points or more: the free home nearest that workplace, if it
+   is less than half as far from it as its own, in a straight line, and costs no more by smoke and
+   noise.
+
+It takes the highest home level it qualifies for that has such a home, as every move does. Both
+searches stop at 4 rings of 512 m chunks, 2 km and more. Nobody moves for a store, a school, services
+or garbage: the player mends those. A family on a farm moves like any other, and its home takes a new
+one. A smoke move takes 10 points off each time, so a family makes at most a few.
+
+**Leaving the city.** A family with a home and a score under 20 may leave. From 50 that takes at
+least 11 days of causes that lead under 20, so one comparison means "very unhappy for many days". It
+shares the credit, the limit of 48 households a day and the queue of every departure
+([demand](demand.md#household-removal)), and stays when it is at 20 again by its turn. A family without
+a home leaves by its own rules, whatever its score.
+
+**Newcomers.** The city's mean score sets how many open jobs let one household in an hour
+([demand](demand.md#household-admission)): 24, but 18 at a mean of 65 or more and 36 under 40. A city
+of fewer than 50 households always takes 24.
+
+**The city remembers who left**, so that driving out the unhappy lifts nothing. Every household the
+departures queue removes, unhappy or homeless, counts in the mean with score 0 for ten calendar days,
+the day it left the first:
+
+```text
+mean = sum of scores / (households + left in the last 10 days)
+```
+
+Those who died out do not count, nor homes undone with their placement. The memory reaches only the
+newcomers' pace, never a family's score.
+
+Code: `HouseholdSystem::happier_home` (`households/relocation.rs`), `HouseholdExitPolicy::is_eligible`
+(`households/removal.rs`), `CityHappiness` (`households/happiness.rs`), `DemandSystem::city_happiness`.
+Cost: a review of a family of 40 or more is one comparison; under 40 it is O(members) and at most the
+free homes of 81 chunks, two grid reads each, without allocation. The sum of scores is one addition a
+household in the hourly demand snapshot; the memory is ten counts.
+
 ## What the player sees
 
 The card of a home says "Happiness 43", whether it is rising or falling, and at most six causes
@@ -78,8 +122,9 @@ same table, and what the score would be with other trip limits or with the city'
 
 ## Saves
 
-`households.happiness`, `households.services_served` and `graveyard_totals.buried_at_close`, since
-save format 155. The causes are worked out again whenever they are asked for.
+`households.happiness`, `households.services_served`, `graveyard_totals.buried_at_close`, the leavers
+of the last ten days (`electricity_day_state.left_by_day`) and, in the demand snapshot's buffers, the
+sum of scores and the count of families under 40, since save format 155. The causes are worked out again whenever they are asked for.
 
 ## Adding a cause
 

@@ -4,7 +4,9 @@
 
 use super::support::*;
 use super::*;
+use crate::simulation::economy::demand::DemandSystem;
 use crate::simulation::economy::households::UnhappyReviews;
+use crate::simulation::economy::households::happiness::{CityHappiness, LEFT_DAYS};
 use crate::simulation::economy::households::happiness_fixtures::Air;
 
 // Homes of one household along the x axis, all free but the first, and a workplace after them.
@@ -105,4 +107,63 @@ fn an_unhappy_family_with_a_long_trip_moves_nearer_its_work() {
 
     let mut nowhere = Street::new(&[3_000.0, 2_010.0], 1_000.0, 0);
     assert_eq!(nowhere.home_after_review(500), 0);
+}
+
+// Under 20 a family with a home may leave, one without a home by its own rules alone; the queue
+// asks again, and only those it removes for that are remembered, for ten days.
+#[test]
+fn very_unhappy_families_leave_and_are_remembered_for_ten_days() {
+    let policy = DemandSystem::new().household_exit_policy();
+    let mut street = Street::new(&[0.0, 50.0, 100.0], 200.0, 19);
+    let mut also_unhappy = make_household(1, 1, 100.0, 5.0);
+    also_unhappy.happiness.score = 0;
+    let mut homeless = make_household(usize::MAX, 1, 100.0, 5.0);
+    homeless.happiness.score = 0;
+    let mut long_homeless = homeless.clone();
+    long_homeless.happiness.score = 90;
+    long_homeless.unhoused_days_elapsed = policy.max_unhoused_days;
+    let households = &mut street.households;
+    households.households.extend([also_unhappy, homeless, long_homeless]);
+    households.handles.register_appended(4);
+    street.allocator.buildings[1].occupancy = 1;
+    let eligible = |households: &HouseholdSystem, allocator: &BuildingAllocator| -> Vec<bool> {
+        (0..4).map(|id| households.exit_eligible(id, policy, allocator)).collect()
+    };
+    assert_eq!(eligible(households, &street.allocator), [true, true, false, true]);
+    (0..4).for_each(|id| households.queue_exit(id));
+    households.households[0].happiness.score = 20;
+    let left =
+        households.serve_departures(4, policy, &mut street.agents, &mut street.allocator);
+    assert_eq!((left, households.households.len()), (2, 2));
+    assert_eq!(street.allocator.buildings[1].occupancy, 0);
+    // One that died out, or whose home was undone, is not remembered.
+    households.remove_households(&mut vec![1], &mut street.agents, &mut street.allocator);
+    let mut days = Vec::new();
+    for _ in 0..=LEFT_DAYS {
+        days.push(households.left_by_day.iter().sum::<u32>());
+        households.close_calendar_day();
+    }
+    assert_eq!(days, [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0]);
+}
+
+// Fewer newcomers for the same jobs under a mean of 40, more from 65, and the usual pace for a city
+// of under 50 households; those who left count with nothing, so their leaving never lifts the mean.
+#[test]
+fn the_citys_mean_paces_its_newcomers() {
+    let tuning = load_runtime_economy_tuning().unwrap().happiness.clone();
+    let jobs = |households: u32, scores: u32, left: u32| {
+        CityHappiness { households, scores, unhappy: 0, left }.jobs_per_newcomer(&tuning)
+    };
+    assert_eq!(jobs(100, 3_999, 0), 36);
+    assert_eq!(jobs(100, 4_000, 0), 24);
+    assert_eq!(jobs(100, 6_499, 0), 24);
+    assert_eq!(jobs(100, 6_500, 0), 18);
+    assert_eq!([jobs(49, 0, 0), jobs(49, 4_900, 0), jobs(0, 0, 9)], [24; 3]);
+    assert_eq!([jobs(100, 5_000, 25), jobs(100, 5_000, 26)], [24, 36]);
+    let city = CityHappiness { households: 100, scores: 5_000, unhappy: 0, left: 0 };
+    assert_eq!(city.mean(), Some(50.0));
+    // Ten with a score of 5 leave.
+    let after = CityHappiness { households: 90, scores: 4_950, unhappy: 0, left: 10 };
+    assert_eq!(after.mean(), Some(49.5));
+    assert_eq!(CityHappiness::default().mean(), None);
 }

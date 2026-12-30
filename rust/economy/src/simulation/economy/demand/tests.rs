@@ -451,7 +451,7 @@ fn housed_household(
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
         food_aid: Default::default(),
-        happiness: Default::default(),
+        happiness: crate::simulation::economy::households::happiness::HouseholdHappiness::at_start(),
     }
 }
 
@@ -610,6 +610,7 @@ fn vacant_admission_snapshot() -> DailyDemandSnapshot {
         persistent_exit_eligible_household_count: 0,
         unhoused_household_ratio: 0.0,
         zero_budget_household_ratio: 0.0,
+        happiness: Default::default(),
         committed_unmet_commercial_consumer_demand_by_resource: Vec::new(),
         connected_border_count: 1,
         city_treasury_balance: 100_000.0,
