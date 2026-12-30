@@ -19,18 +19,19 @@ use super::super::data::AgentSystem;
 use super::super::{
     ACCESS_WALK_STRANDED, AgentVec, MODE_WALK, TRANSIT_INTERSECTION, TRANSIT_NETWORK,
 };
-use super::lane_nav::lane_terminal_node;
 use super::trip_failures::FailureOutcome;
 use crate::simulation::core::handles::Handle;
-use crate::simulation::network::TransitNetwork;
-use crate::simulation::network::graph::RegionGraph;
 use std::collections::BTreeSet;
 
+// Walkers this near each other are told of as one place.
+const PLACE_RADIUS_M: f32 = 40.0;
+
 /// Where stranded walkers wait, as of the last report.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct StrandedReport {
-    /// `(node, walkers waiting there)`, ascending by node.
-    pub junctions: Vec<(u32, u32)>,
+    /// `([x, z], walkers)`: where one of them stands and how many wait within 40 m of there,
+    /// ascending by x (`TRAFFIC-64`; before, the junctions they last came from).
+    pub places: Vec<([f32; 2], u32)>,
     /// Stranded walkers in all.
     pub walkers: u32,
     /// Walkers waiting on the road for their household's next home (`TRAFFIC-19`).
@@ -42,8 +43,8 @@ pub struct StrandedReport {
 pub(crate) struct StrandedWalkers {
     members: BTreeSet<u64>,
     report: StrandedReport,
-    // The members' nodes, reused by each report.
-    nodes: Vec<u32>,
+    // Where the stranded members stand, reused by each report.
+    at: Vec<[f32; 2]>,
 }
 
 impl AgentSystem {
@@ -82,15 +83,11 @@ impl AgentSystem {
 
     /// Rebuilds the report from the set (the `gridlock check` slot), dropping the walkers that are
     /// neither stranded nor waiting for a home. O(stranded × log stranded).
-    pub fn refresh_stranded_report(
-        &mut self,
-        network: &TransitNetwork,
-        graph: &RegionGraph,
-    ) {
+    pub fn refresh_stranded_report(&mut self) {
         let agents = &self.agents;
         let handles = &self.handles;
         let stranded = &mut self.stranded;
-        stranded.nodes.clear();
+        stranded.at.clear();
         let mut waiting_for_home_count = 0;
         stranded.members.retain(|&bits| {
             let Some(i) = handles.resolve(Handle::from_bits(bits)) else {
@@ -104,35 +101,20 @@ impl AgentSystem {
                 && agents.access_flags[i] & ACCESS_WALK_STRANDED != 0
                 && matches!(agents.transit[i], TRANSIT_NETWORK | TRANSIT_INTERSECTION);
             if waiting {
-                stranded.nodes.push(waiting_node(
-                    agents.current_lane_id[i],
-                    agents.current_node[i],
-                    network,
-                    graph,
-                ));
+                stranded.at.push([agents.pos_x[i], agents.pos_y[i]]);
             }
             waiting
         });
-        stranded.nodes.sort_unstable();
+        stranded.at.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
         let report = &mut stranded.report;
-        report.junctions.clear();
-        for &node in &stranded.nodes {
-            match report.junctions.last_mut() {
-                Some((last, count)) if *last == node => *count += 1,
-                _ => report.junctions.push((node, 1)),
-            }
-        }
-        report.walkers = stranded.nodes.len() as u32;
+        gather(&stranded.at, &mut report.places);
+        report.walkers = stranded.at.len() as u32;
         report.waiting_for_home = waiting_for_home_count;
     }
 
     /// Rebuilds the set and the report from the agents' stranded bits and homeless walkers, after a
     /// load. O(agents).
-    pub fn rebuild_stranded_walkers(
-        &mut self,
-        network: &TransitNetwork,
-        graph: &RegionGraph,
-    ) {
+    pub fn rebuild_stranded_walkers(&mut self) {
         self.handles.register_appended(self.agents.len());
         self.stranded.members.clear();
         for i in 0..self.agents.len() {
@@ -144,7 +126,7 @@ impl AgentSystem {
                     .insert(self.handles.handle(i).to_bits());
             }
         }
-        self.refresh_stranded_report(network, graph);
+        self.refresh_stranded_report();
     }
 }
 
@@ -159,12 +141,37 @@ fn waiting_for_home(agents: &AgentVec, i: usize) -> bool {
         && agents.access_flags[i] & ACCESS_WALK_STRANDED == 0
 }
 
-// The node a stranded walker waits at: the end of its road lane, its connector's junction, or
-// the node it stands at.
-fn waiting_node(lane: usize, node: u32, network: &TransitNetwork, graph: &RegionGraph) -> u32 {
-    match network.lane_system.lanes.get(lane) {
-        Some(value) if value.edge_id == usize::MAX => value.node_id as u32,
-        Some(_) => lane_terminal_node(lane, network, graph).unwrap_or(node),
-        None => node,
+// Gathers `at`, sorted, into places: each opens one or joins the first place within
+// [`PLACE_RADIUS_M`] of it, whose own first walker stands where the place is given.
+// O(n log n), plus the places in the strip of that width beside each.
+fn gather(at: &[[f32; 2]], places: &mut Vec<([f32; 2], u32)>) {
+    places.clear();
+    for &[x, z] in at {
+        let near = places
+            .iter()
+            .rposition(|&([px, _], _)| x - px > PLACE_RADIUS_M)
+            .map_or(0, |k| k + 1);
+        let place = places[near..].iter_mut().find(|&&mut ([px, pz], _)| {
+            (x - px).powi(2) + (z - pz).powi(2) <= PLACE_RADIUS_M * PLACE_RADIUS_M
+        });
+        match place {
+            Some((_, walkers)) => *walkers += 1,
+            None => places.push(([x, z], 1)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn walkers_within_forty_metres_share_one_place() {
+        let mut at: [[f32; 2]; 6] = [[0.0, 0.0], [500.0, 3.0], [39.0, 0.0], [10.0, 90.0], [41.0, 0.0], [20.0, 20.0]];
+        at.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+        let mut places = vec![([9.0; 2], 9)];
+        gather(&at, &mut places);
+        let expected = [([0.0, 0.0], 3), ([10.0, 90.0], 1), ([41.0, 0.0], 1), ([500.0, 3.0], 1)];
+        assert_eq!(places, expected);
     }
 }

@@ -248,13 +248,11 @@ static func jam_row(report: Dictionary) -> Dictionary:
 static func stranded_row(report: Dictionary) -> Dictionary:
 	var walkers := int(report["stranded"])
 	var homeless := int(report.get("waiting_for_home", 0))
-	var junctions: int = report["junctions"].size()
 	var need := "" if homeless == 0 else "%d need%s a home" % [homeless, "s" if homeless == 1 else ""]
-	if junctions == 0:
+	if walkers == 0:
 		return {} if homeless == 0 else {"kind": "stranded", "title": need, "detail": "Waiting on the road"}
-	var where := "At %d junction%s" % [junctions, "" if junctions == 1 else "s"]
 	return {"kind": "stranded", "title": "%d can't get home" % walkers, "at": report["positions"][0],
-		"detail": where if need.is_empty() else where + ", " + need}
+		"detail": "Waiting on foot" if need.is_empty() else "Waiting on foot, " + need}
 
 
 static func lots_row(growth: Dictionary) -> Dictionary:

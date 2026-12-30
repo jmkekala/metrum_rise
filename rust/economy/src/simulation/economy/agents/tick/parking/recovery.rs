@@ -8,6 +8,7 @@ use crate::simulation::economy::agents::tick::lane_nav::{
     car_route_start, is_connector, lane_origin_node, road_lane_ahead,
 };
 use crate::simulation::economy::agents::tick::movement::retry_after_s;
+use crate::simulation::economy::agents::tick::{DROP_OFF_KERB_INSET_M, kerb_stop_entrance};
 use crate::simulation::economy::agents::tick::planning::{
     BuiltNetworkReplan, ReplanFailure, plan_network_replan, quote_parking_leg_from_lane,
 };
@@ -230,6 +231,18 @@ impl AgentSystem {
                 release_superseded_links(parking, trip);
                 return;
             }
+            if target == self.agents.home_building[i]
+                && !trip.delivery_only
+                && parking.catchment(trip.target).iter().all(|bay| bay.place != trip.source)
+            {
+                // No bay left by its home: it drives home to the kerb (`TRAFFIC-64`).
+                parking.cancel_reservation(trip.vehicle);
+                trip.destination = Handle::NONE;
+                trip.replan_needed = false;
+                self.agents.parking_trip[i] = trip;
+                release_superseded_links(parking, trip);
+                return;
+            }
             // The reservation vanished before driving. Continue on foot from the actual bay,
             // across the yard to a door of its own building (`PARK-40` round W3).
             let Some(destination) = allocator.entrances.get(target) else {
@@ -279,19 +292,35 @@ impl AgentSystem {
         ) && !trip.drop_off
             && !parking.trip_reserved(trip.vehicle, trip.destination)
         {
-            let Some(candidate) = parking.first_free_candidate(trip.target) else {
+            if trip.bound_for_kerb() && trip.phase == ParkingTripPhase::PullIn {
+                // Beside its home already.
+                self.get_out_at_the_kerb(i, parking, allocator, network, graph);
+                return;
+            }
+            let candidate = parking.first_free_candidate(trip.target);
+            let to_kerb = trip.bound_for_kerb()
+                // Off the road still, on its way home from its bay (`TRAFFIC-64`).
+                || (trip.phase == ParkingTripPhase::PullOut
+                    && target == self.agents.home_building[i]
+                    && !trip.delivery_only
+                    && self.agents.crossing_lane[i] == u32::MAX);
+            if let Some(candidate) = candidate {
+                if !parking.reserve(trip.vehicle, candidate.place) {
+                    self.retry_clear_of_junction(i, network, graph);
+                    return;
+                }
+                if trip.phase == ParkingTripPhase::PullIn {
+                    trip.source = trip.destination;
+                    trip.phase = ParkingTripPhase::PullOut;
+                }
+                trip.destination = candidate.place;
+            } else if to_kerb {
+                parking.cancel_reservation(trip.vehicle);
+                trip.destination = Handle::NONE;
+            } else {
                 self.no_free_bay(i, target, parking, allocator, network, graph);
                 return;
-            };
-            if !parking.reserve(trip.vehicle, candidate.place) {
-                self.retry_clear_of_junction(i, network, graph);
-                return;
             }
-            if trip.phase == ParkingTripPhase::PullIn {
-                trip.source = trip.destination;
-                trip.phase = ParkingTripPhase::PullOut;
-            }
-            trip.destination = candidate.place;
             self.agents.parking_trip[i] = trip;
             release_superseded_links(parking, trip);
         }
@@ -496,10 +525,12 @@ impl AgentSystem {
 
     // `PARK-59`: car `i`'s booked bay is gone and no bay of where it goes is free. A car standing
     // in the road does not wait there for one: on its drive the driver gives the trip up by the
-    // cut-off rule (`drive_cut_off`), from its road's end or the node it stands at; one caught on
-    // its way across a lane into or out of a bay (`PARK-32`) leaves the road where it stands. A car
-    // off the road, on its way between its lane and a bay, waits there and asks again every 30
-    // game minutes. O(1) plus the cut-off's queries.
+    // cut-off rule (`drive_cut_off`), from its road's end or the node it stands at. One caught on
+    // its way across a lane into or out of a bay (`PARK-32`), or on its way into a bay by its own
+    // home, leaves the road where it stands, unless no walkway is in reach there: it takes its lane
+    // again and gives the trip up by the cut-off rule (`TRAFFIC-64`). Any other car off the road,
+    // on its way between its lane and a bay, waits there and asks again every 30 game minutes.
+    // O(1) plus the cut-off's queries.
     fn no_free_bay(
         &mut self,
         i: usize,
@@ -523,21 +554,91 @@ impl AgentSystem {
                 }
                 return;
             }
-        } else if self.agents.crossing_lane[i] != u32::MAX {
-            self.record_parking_outcome(i, Some(cause), FailureOutcome::ParkingRecovery);
-            self.leave_the_road(i, parking, network, graph);
-            return;
+        } else if self.agents.crossing_lane[i] != u32::MAX
+            || (trip.phase == ParkingTripPhase::PullIn && target == self.agents.home_building[i])
+        {
+            if trip.delivery_only || self.walkway_in_reach(i, network, graph) {
+                self.record_parking_outcome(i, Some(cause), FailureOutcome::ParkingRecovery);
+                self.leave_the_road(i, parking, network, graph);
+                return;
+            }
+            if let Some(start) = self.take_its_lane_again(i, parking, network, graph) {
+                if self.drive_cut_off(
+                    i, target, start, cause, parking, allocator, network, graph,
+                ) {
+                    self.agents.parking_trip[i].ready = false;
+                    self.agents.parking_trip[i].replan_needed = false;
+                    self.agents.next_replan_time[i] = 0.0;
+                }
+                return;
+            }
         }
         self.queue_parking_retry(i, 30);
     }
 
-    // `PARK-59`: car `i` stands in the road and no bay it could park in is free. The car goes off
-    // the map, where the off-map retry brings it back to a bay by its home once one is free, and
-    // the driver goes on to its destination on foot: straight across the ground to the nearest
-    // sidewalk and on from there, by the walker rules (`walk_to_sidewalk`); with none in reach the
-    // movement pass strands it where it stands. A car that carries no driver of its own (a stored
-    // car on its way in) ends its delivery and waits off the map again. O(log W + log roads +
-    // sidewalks in reach).
+    // Whether someone put on foot where agent `i` stands could walk on: a sidewalk within what a
+    // walker crosses the ground (`nearest_sidewalk`). O(log roads + sidewalks in reach).
+    fn walkway_in_reach(&self, i: usize, network: &TransitNetwork, graph: &RegionGraph) -> bool {
+        let at = Vector2::new(self.agents.pos_x[i], self.agents.pos_y[i]);
+        nearest_sidewalk(at, &network.lane_system, graph).is_some()
+    }
+
+    // Car `i`, between its lane and a bay, is held for the lane point it left or was to join and
+    // is on its drive again. Where it then plans from (`drive_start`), or `None`, with nothing
+    // changed, when that lane is gone. O(1).
+    fn take_its_lane_again(
+        &mut self,
+        i: usize,
+        parking: &mut ParkingSystem,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) -> Option<(u32, usize)> {
+        let a = &mut self.agents;
+        let (lane, d, node) = if a.parking_trip[i].phase == ParkingTripPhase::PullIn {
+            (a.planned_detach_lane_id[i], a.planned_detach_lane_d[i], a.planned_detach_node[i])
+        } else {
+            (a.planned_attach_lane_id[i], a.planned_attach_lane_d[i], a.planned_attach_node[i])
+        };
+        let start = car_route_start(lane as usize, network, graph)?;
+        parking.release(a.parking_trip[i].vehicle);
+        a.crossing_lane[i] = u32::MAX;
+        a.crossing_wait_s[i] = 0.0;
+        a.current_building[i] = usize::MAX;
+        a.parking_trip[i].phase = ParkingTripPhase::Drive;
+        a.hold_for_lane_attach(i, &network.lane_system, lane as usize, d, node);
+        Some(start)
+    }
+
+    // `TRAFFIC-64`: car `i` stands at the kerb by the door it drove to for want of a bay. The
+    // driver gets out and walks in, and only now the car goes off the map (`leave_the_road`). One
+    // whose trip was taken as it pulled in goes in all the same, as from a bay. O(as there).
+    pub(super) fn get_out_at_the_kerb(
+        &mut self,
+        i: usize,
+        parking: &mut ParkingSystem,
+        allocator: &BuildingAllocator,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) {
+        let door = allocator
+            .building_handles
+            .resolve(Handle::from_bits(self.agents.parking_trip[i].target));
+        if self.agents.target_building[i] == usize::MAX
+            && let Some(door) = door
+        {
+            self.agents.target_building[i] = door;
+        }
+        self.leave_the_road(i, parking, network, graph);
+    }
+
+    // `PARK-59`: car `i` stands where its driver gets out and no bay it could park in is free: at
+    // the kerb by the door it drove to (`get_out_at_the_kerb`), or on the road with a walkway in
+    // reach, which every caller has seen to (`TRAFFIC-64`). The car goes off the map, where the
+    // off-map retry brings it back to a bay by its home once one is free, and the driver goes on to
+    // its destination on foot: straight across the ground to the nearest sidewalk and on from
+    // there, by the walker rules (`walk_to_sidewalk`). A car that carries no driver of its own (a
+    // stored car on its way in) ends its delivery and waits off the map again. O(log W + log roads
+    // + sidewalks in reach).
     fn leave_the_road(
         &mut self,
         i: usize,
@@ -755,9 +856,13 @@ impl AgentSystem {
     //     stands there for its retry on the stranded walkers' backoff (5 s, 30 s, then every
     //     2 min; the step in `network_replan_failures`), which recovery runs as any other: from
     //     the lane's end, by these same rules;
-    // (d) with no free bay at home, or with no home none where it was going, there is no bay to
-    //     wait for: the car leaves the road and the driver goes on to where it was going on foot
-    //     (`leave_the_road`, `PARK-59`).
+    // (d) with no free bay at home there is none to wait for: it drives home all the same, to the
+    //     kerb by the door, where the driver gets out and only then the car goes off the map
+    //     (`bound_for_kerb`, `TRAFFIC-64`). With home cut off by road it waits as in (c), with
+    //     no bay booked;
+    // (e) with no home, and no free bay where it was going, the car leaves the road and the driver
+    //     goes on foot (`leave_the_road`, `PARK-59`); with no walkway in reach it drives on to the
+    //     kerb by that door instead, as in (d).
     // It never stands in a junction. A failure records once, with what it did:
     // a retry on the backoff records nothing. Returns whether the car has a route. Cost: the
     // searches' route queries, at most one per distinct exit lane of the two catchments (an exit
@@ -802,7 +907,7 @@ impl AgentSystem {
         let home = self.agents.home_building[i];
         if home < allocator.buildings.len() && home != target {
             let handle = allocator.building_handles.handle(home).to_bits();
-            if parking.first_free_candidate(handle).is_none() {
+            if trip.delivery_only && parking.first_free_candidate(handle).is_none() {
                 self.leave_the_road(i, parking, network, graph);
                 return false;
             }
@@ -826,15 +931,36 @@ impl AgentSystem {
             }
         }
         let mut trip = self.agents.parking_trip[i];
-        let Some(bay) = parking.first_free_candidate(trip.target) else {
-            self.leave_the_road(i, parking, network, graph);
-            return false;
-        };
-        if parking.reserve(trip.vehicle, bay.place) {
-            trip.destination = bay.place;
+        if let Some(bay) = parking.first_free_candidate(trip.target) {
+            if parking.reserve(trip.vehicle, bay.place) {
+                trip.destination = bay.place;
+            }
+        } else {
+            let homeless = home >= allocator.buildings.len();
+            // A car that carries no driver goes off the map from anywhere.
+            if trip.delivery_only || (homeless && self.walkway_in_reach(i, network, graph)) {
+                self.leave_the_road(i, parking, network, graph);
+                return false;
+            }
+            trip.destination = Handle::NONE;
         }
         self.agents.parking_trip[i] = trip;
         release_superseded_links(parking, trip);
+        if trip.destination.is_none() {
+            let building = self.agents.target_building[i];
+            let kerb = parking.trip_entrance(trip, false, allocator, network, graph);
+            if let Some(kerb) = kerb
+                && self.plan_drive_from(i, start, building, kerb, allocator, network, graph).is_ok()
+            {
+                let outcome = if building == home {
+                    FailureOutcome::DrivesHome { building }
+                } else {
+                    FailureOutcome::LeavesCar { building }
+                };
+                self.record_parking_outcome(i, None, outcome);
+                return true;
+            }
+        }
         let lane = self.wait_at_lane_end(i, network, graph);
         let after_s = retry_after_s(step);
         self.agents.network_replan_failures[i] = step.saturating_add(1);
@@ -845,9 +971,10 @@ impl AgentSystem {
 
     // `TRAFFIC-34`, the user's rule of 2026-11-10: driver `i` has pulled into its bay (`bay`, its
     // entrance) and finds no walk from there to `target`. It takes the car again and drives home,
-    // to the first free bay of home, as a trip home books one. With home cut off by road too, or
-    // home being where it could not walk to, or no home, the car stays in its bay, off the road,
-    // and the pull-in's next leg is planned again on the stranded walkers' backoff (5 s, 30 s,
+    // to the first free bay of home, as a trip home books one, or with none free to the kerb by the
+    // door (`TRAFFIC-64`). With home cut off by road too, or home being where it could not walk to,
+    // or no home, the car stays in its bay, off the road, and the pull-in's next leg is planned
+    // again on the stranded walkers' backoff (5 s, 30 s,
     // then every 2 min): the walk on if it is back, else the drive home. This replaces the walker
     // rule's walk home or stranding for a driver who came by car. A failure records once: a retry
     // on the backoff records nothing. O(k + Q), one car leg quote.
@@ -870,13 +997,27 @@ impl AgentSystem {
         let handle = (home < allocator.buildings.len() && home != target)
             .then(|| allocator.building_handles.handle(home).to_bits());
         let drive = handle
-            .and_then(|handle| parking.first_free_candidate(handle))
-            .and_then(|candidate| {
-                let destination =
-                    parking.place_entrance(candidate.place, allocator, network, graph)?;
+            .and_then(|handle| {
+                let (place, destination) = match parking.first_free_candidate(handle) {
+                    Some(bay) => (
+                        bay.place,
+                        parking.place_entrance(bay.place, allocator, network, graph)?,
+                    ),
+                    None if parking.catchment(handle).iter().any(|bay| bay.place == trip.destination) => {
+                        return None;
+                    }
+                    None => (
+                        Handle::NONE,
+                        kerb_stop_entrance(
+                            allocator.entrances.get(home)?,
+                            graph,
+                            DROP_OFF_KERB_INSET_M,
+                        )?,
+                    ),
+                };
                 let maneuvers = [
                     parking.maneuver_seconds(trip.destination),
-                    parking.maneuver_seconds(candidate.place),
+                    parking.maneuver_seconds(place),
                 ];
                 let quote = quote_parking_leg(
                     MODE_CAR,
@@ -888,7 +1029,7 @@ impl AgentSystem {
                     &self.pathfind_count,
                     None,
                 )?;
-                Some((candidate.place, quote))
+                Some((place, quote))
             });
         let (Some(handle), Some((home_bay, quote))) = (handle, drive) else {
             let after_s = retry_after_s(step);
@@ -904,7 +1045,7 @@ impl AgentSystem {
         };
         // The car parks in its bay, from which the pull-out leaves for home.
         if !parking.occupy(trip.vehicle, trip.destination)
-            || !parking.reserve(trip.vehicle, home_bay)
+            || (!home_bay.is_none() && !parking.reserve(trip.vehicle, home_bay))
         {
             self.agents.current_path[i] = plan.current_path;
             self.queue_parking_retry(i, 30);

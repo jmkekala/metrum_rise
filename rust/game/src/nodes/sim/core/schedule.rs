@@ -930,7 +930,7 @@ impl SimCore {
                         );
                         // The stranded-walker report shares the slot (`ROAD-74`).
                         self.agents
-                            .refresh_stranded_report(&self.transit_network, &self.region_graph);
+                            .refresh_stranded_report();
                     });
                     report.gridlock_ms += check_start.elapsed().as_secs_f64() * 1000.0;
                 }

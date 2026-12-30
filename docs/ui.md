@@ -531,7 +531,9 @@ opened last stays.
   name; bins that have overflowed for two days or more, as the signs over the buildings count them;
   yesterday's burials outside the city for want of a grave; and no free lot for homes while homes are
   wanted. The city's warnings, which stood on a yellow sign at the top of the screen, are rows here too:
-  junctions where [traffic is locked](traffic.md) and people on foot who cannot get home after the dead,
+  junctions where [traffic is locked](traffic.md) and people on foot who cannot get home after the dead
+  (*5 can't get home*, *Waiting on foot*: the camera and the rings go to where they stand, one ring for
+  all within 40 m, `TRAFFIC-64`),
   hearses that did not fetch yesterday's dead in time and children without a school place after the
   graves. No message stands over the view any more. Of the economy (`UI-25`, `get_city_calls`) it tells what somebody
   would call the mayor about: a business that closes for good unless its day ends better, with what it is

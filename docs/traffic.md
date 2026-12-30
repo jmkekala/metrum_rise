@@ -1318,11 +1318,13 @@ crossings).
     route. No memory added: no column, no save change.
 - **Stranded report.** `AgentVec`'s stranded walkers are a set (`tick/stranded.rs`): a walker
   enters with the record that strands it (O(new strandings) per tick) and leaves when the report
-  finds it no longer stranded. The report, the junctions where stranded walkers wait and how
-  many, is rebuilt from the set in the `gridlock check` slot (once a game minute, O(stranded ×
+  finds it no longer stranded. The report, the places where stranded walkers stand and how
+  many (all within 40 m of one another are one place, `TRAFFIC-64`; before, the junction each last
+  came from, up to 700 m away), is rebuilt from the set in the `gridlock check` slot (once a game minute, O(stranded ×
   log)), published in the render snapshot and read by `get_stranded_walkers_report`; the game
-  rings those junctions (`stranded_display.gd`, the gridlock display's poll and rings) and the
-  [city's phone](ui.md) has a row, "N can't get home" (`city_to_do.gd`). Residents
+  rings those places (`stranded_display.gd`, the gridlock display's poll and rings) and the
+  [city's phone](ui.md) has a row, "N can't get home", which takes the camera to them
+  (`city_to_do.gd`). Residents
   waiting on the road for a home after an eviction are a count of their own in it (round T19b):
   "N need a home". The stranded
   bit, step and time are saved columns already (no new column, save format unchanged at 110;
@@ -1371,8 +1373,8 @@ crossings).
   for 1 and 8 workers. `tests::walk_home` (a block whose crossings are all off splits its inner
   and outer sidewalks): a walker whose shop becomes unreachable gives up and walks home; with no
   way home it is stranded, waits at its lane's end on the 5 s / 30 s / 2 min backoff with one
-  record, the report names its junction, and it walks home once the crossings return; a walker
-  already walking home is stranded at once; the report counts walkers per junction, identical for
+  record, the report gives its place, and it walks home once the crossings return; a walker
+  already walking home is stranded at once; the report counts walkers per place, identical for
   1 and 8 workers. `test_walking_missing_crosswalk_route_waits_at_junction_mouth`: a walker with
   no destination and no home is stranded where it stands, one record, on its backoff.
   `nodes::sim::core::tests::stranded_fixture`: the stranded block city saved mid-backoff and
@@ -3671,21 +3673,39 @@ does not wait in its lane for one (`no_free_bay`): the driver gives the trip up 
 planned from its lane's end or the node it stands at. (a) finds nothing, so it drives home (b);
 with bays free at home but no road there, it waits as in (c).
 
-With no free bay at home either, or with no home none at the destination, there is no bay to wait
-for, and the car leaves the road (`leave_the_road`): it goes off the map, where the off-map retry
-brings it back once a bay by its home is free, and the driver goes on to where it was going on
-foot, across the ground to the nearest sidewalk and on by the walker rules. This holds for a drive
-cut off by road too, which used to book its old bay again and stand at a lane's end. A stored car on
-its way in waits off the map again and its carrier retires; a family moving in walks on to its home.
+With no free bay at home either there is none to wait for, and the driver goes home all the same
+(`TRAFFIC-64`, 2026-12-30, the user's rule): it drives to the kerb by its door, gets out there and
+walks in, and only then the car goes off the map, where the off-map retry brings it back once a bay
+by its home is free. The stop is the drop-off's (`PARK-34`, `kerb_stop_entrance`), out of the lane;
+such a trip is told by a car leg that names no bay (`bound_for_kerb`), so nothing new is saved. The
+rule is one for every driver on its way home:
 
-Between its lane and a bay (`PullOut`, `PullIn`) a car with nothing free stands off the road and asks
-again every 30 game minutes, as before; only one caught on its way across a lane (`PARK-32`), which
-holds that lane, leaves the road as above. The `events` line reads `no free parking place at
-building B`, then `gives up and drives home to building H` or `no free bay to drive home to: its car
-waits off the map for one, and the driver walks on to building B`; one per failure. Nothing new is
-saved, and the cost is the rule's above: once per failure and per backoff step, nothing per tick.
-Before, such a car stood in its lane and asked every 30 game minutes, for good at a building with
-no parking left: in a played city two of them held about 150 cars.
+- **setting out** with every bay by its home taken, or losing the last one on the walk to the car
+  or as it pulls out, it takes its car home (`departure_bays`); before, it walked and left the car.
+  A car that already stands in one of home's bays stays there, and a home with no bay at all in its
+  catchment is walked to, as before;
+- **on the way** it books a home bay that comes free whenever its leg is planned again;
+- **cut off** from home by road it waits at its lane's end as in (c), with no bay booked, and drives
+  to the kerb once a road leads there;
+- **parked with no walk on** (below) it drives home to the kerb too.
+
+Nobody is put on foot on a road without a walkway in reach. `leave_the_road` puts a driver on foot
+from four places: at the kerb by the door it drove to, whose road has a sidewalk as every building's
+has; on its way into a bay by its own home, or caught on its way across a lane (`PARK-32`), only with
+a sidewalk within the 200 m a walker crosses the ground, else it takes its lane again and follows
+the rules here; and on its drive with no home and no free bay where it is going, likewise only with
+a sidewalk in reach, else it drives on to the kerb by that door. A stored car on its way in carries
+no driver: it waits off the map again and its carrier retires. A family moving in stops at the kerb
+by its new home and walks in. Before (`PARK-59`), the car went off the map where it stood and the
+driver walked from there: on a road without sidewalks it stood for good.
+
+Between its lane and a bay (`PullOut`, `PullIn`) away from home, a car with nothing free stands off
+the road and asks again every 30 game minutes, as before. The `events` line reads `no free parking
+place at building B`, then `gives up and drives home to building H`, or without a home `no free bay
+to drive home to: its car waits off the map for one, and the driver walks on to building B`; one per
+failure. The cost is the rule's above, one route query to the kerb more: once per failure and per
+backoff step, nothing per tick. Before, such a car stood in its lane and asked every 30 game minutes,
+for good at a building with no parking left: in a played city two of them held about 150 cars.
 
 **On a junction connector (`TRAFFIC-57`, 2026-12-28).** A car on its drive never stands on a
 connector for a new plan. It has one way out, so its recovery plans from the end of the road that
@@ -3714,8 +3734,8 @@ per retry, nothing per tick.
 
 **No walk on from the bay (the user's rule of 2026-11-10).** A driver whose pull-in ends in its bay
 and who finds no walk from there to its destination (`walk_cut_off`, at the pull-in's next leg)
-takes the car again and drives home: the first free bay of home, as a trip home books one, the car
-parked in its bay and pulled out from it. With home cut off by road too, with home the place it
+takes the car again and drives home: the first free bay of home, as a trip home books one, or with
+none free the kerb by its door (`TRAFFIC-64`), the car parked in its bay and pulled out from it. With home cut off by road too, with home the place it
 could not walk to, or with no home, the car stays in its bay, off the road, and that leg is planned
 again on the walkers' backoff (5 s, 30 s, then every 2 min): the walk on if it is back, else the
 drive home. One record (`no walk from its parking bay to building B`, then `gives up and drives
@@ -3734,8 +3754,8 @@ target has to know it:
   destination the agent holds, a demolition's move home; else its home; else, with no home, the
   building it was going to, which still shelters it until the household's next home. A car still
   on the road moves its reservation to the first free bay there, and with none free keeps the bay
-  it booked, parks there and walks. With no bay at all it leaves the road and the driver walks on
-  (`PARK-59`, above), which is a failure and writes its record; a turn alone writes none. Off a parking leg, in a city with no
+  it booked, parks there and walks. With no bay at all it drives home to the kerb (`TRAFFIC-64`,
+  above), which is a failure and writes its record; a turn alone writes none. Off a parking leg, in a city with no
   parking system, the car sets off for home through the replan gate from the node it reached, and
   with no home stands off the lane for its next one, as a walker waits.
 - **On an access path** the trip stays (`on_access_path`): a pull-in ends in its own bay and a walk

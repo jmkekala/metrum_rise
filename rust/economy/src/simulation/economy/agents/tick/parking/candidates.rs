@@ -105,9 +105,10 @@ impl Default for ParkingWork {
 // A resident's car leg, which holds a reservation. A freight carrier's pull-in holds a dock
 // instead, which no reservation watch reads (`PARK-20`).
 fn on_a_car_leg(trip: &ParkingTrip) -> bool {
-    // A drop-off reserves nothing (`PARK-34`).
+    // A drop-off reserves nothing (`PARK-34`), nor does a car bound for the kerb (`TRAFFIC-64`).
     !trip.freight_gate
         && !trip.drop_off
+        && !trip.bound_for_kerb()
         && matches!(
             trip.phase,
             ParkingTripPhase::PullOut | ParkingTripPhase::Drive | ParkingTripPhase::PullIn

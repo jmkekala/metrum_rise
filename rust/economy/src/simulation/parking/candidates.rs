@@ -491,6 +491,11 @@ impl ParkingSystem {
             .filter(|c| self.free_fitting(c.place, Handle::NONE, Handle::NONE))
     }
 
+    /// The bays of `building`'s catchment, free or not, in its order. O(1).
+    pub(crate) fn catchment(&self, building: u64) -> &[ParkingCandidate] {
+        self.candidates.get(&building).map_or(&[], |list| &list.entries)
+    }
+
     // A bay a car may book: active, fitting, empty or `freed`, and unreserved or reserved by
     // `booked` (`Handle::NONE` for no car). O(1).
     fn free_fitting(
@@ -717,6 +722,10 @@ impl ParkingSystem {
     /// long way's length (`PARK-25`) is read as stored, never summed here: this runs inside the
     /// catchment ordering.
     pub fn maneuver_seconds(&self, place: Handle<Place>) -> f32 {
+        // No place is a kerb stop (`TRAFFIC-64`): beside the lane, no manoeuvre.
+        if place.is_none() {
+            return 0.0;
+        }
         self.place_handles
             .resolve(place)
             .map_or(f32::INFINITY, |p| {

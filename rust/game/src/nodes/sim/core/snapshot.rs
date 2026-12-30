@@ -68,9 +68,10 @@ pub(crate) fn access_phase_target(
         && is_freight_carrier(core.agents.vehicle_type[agent_idx])
         && core.agents.transit_mode[agent_idx] == MODE_CAR;
     if truck_at_kerb
-        || (pulling && trip.drop_off && (if egress { trip.source } else { trip.destination }).is_none())
+        || (pulling && !trip.freight_gate && (if egress { trip.source } else { trip.destination }).is_none())
     {
-        // A drop-off car pulling over to its kerb stop or out of it (`PARK-34`), and a truck at
+        // A drop-off car pulling over to its kerb stop or out of it (`PARK-34`), a driver's own car
+        // pulling over at its home's (`TRAFFIC-64`), and a truck at
         // a kerb stop (`PARK-36`), keep facing along the lane they left or join: one step ahead
         // along that lane.
         let (lane, d) = if egress {
@@ -904,9 +905,9 @@ pub struct RenderSnapshot {
     // their capacity holds the list.
     pub(crate) gridlock: GridlockReport,
     pub(crate) gridlock_junctions: Vec<(u32, Vector3)>,
-    // The last stranded-walker report (`ROAD-74`): `(node, walkers, position)` per junction where
-    // walkers wait with no route home, ascending by node, copied likewise.
-    pub(crate) stranded_junctions: Vec<(u32, u32, Vector3)>,
+    // The last stranded-walker report (`ROAD-74`): `(walkers, position)` per place where walkers
+    // wait with no route home, on the ground there, copied likewise.
+    pub(crate) stranded_places: Vec<(u32, Vector3)>,
     // Walkers waiting on the road for their household's next home (`TRAFFIC-19`), same report.
     pub(crate) waiting_for_home: u32,
     // Yesterday's dead the city warns of (`Graveyards::warnings`, `ECON-74`), copied likewise.
@@ -993,7 +994,7 @@ impl Default for RenderSnapshot {
             treasury_balance: 0.0,
             gridlock: GridlockReport::default(),
             gridlock_junctions: Vec::new(),
-            stranded_junctions: Vec::new(),
+            stranded_places: Vec::new(),
             waiting_for_home: 0,
             burial_warnings: [0; 2],
             schooling_warnings: [0; 2],
@@ -1203,14 +1204,15 @@ impl SimCore {
                 .filter(|&&node| (node as usize) < self.region_graph.node_count())
                 .map(|&node| (node, self.region_graph.node(node).pos)),
         );
-        snapshot.stranded_junctions.clear();
-        snapshot.stranded_junctions.extend(
+        snapshot.stranded_places.clear();
+        snapshot.stranded_places.extend(
             self.agents
                 .stranded_report()
-                .junctions
+                .places
                 .iter()
-                .filter(|&&(node, _)| (node as usize) < self.region_graph.node_count())
-                .map(|&(node, walkers)| (node, walkers, self.region_graph.node(node).pos)),
+                .map(|&([x, z], walkers)| {
+                    (walkers, Vector3::new(x, self.heightmap.sample_height_world(x, z), z))
+                }),
         );
         snapshot.waiting_for_home = self.agents.stranded_report().waiting_for_home;
         snapshot.burial_warnings = self.households.graveyards.warnings(self.time.day_index);

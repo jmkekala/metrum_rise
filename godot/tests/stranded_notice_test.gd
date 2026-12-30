@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## The stranded-walker notice and junction highlight (`ROAD-74`): the game scene shows nothing on
+## The stranded-walker notice and highlight (`ROAD-74`): the game scene shows nothing on
 ## an empty world, and on the stranded block fixture (`METRUM_STRANDED_FIXTURE`, written by the
 ## Rust recorder `record_stranded_walkers_fixture`) the real SimulationNode's report names the
 ## two corners where five walkers wait, the display rings both and the phone's row counts them.
@@ -37,20 +37,24 @@ func _run() -> void:
 		_finish()
 		return
 	display.refresh()
-	_expect(display.shown_junctions.is_empty(), "an empty world shows no stranded walkers")
+	_expect(display.shown_positions.is_empty(), "an empty world shows no stranded walkers")
 
 	var input_manager: Node = main.get_node("InputManager")
 	_expect(input_manager.menu_load_game_from_path(fixture), "the stranded block fixture must load")
 	input_manager.set_simulation_speed(0.0)
 	# The display polls on its own; wait for it rather than calling it.
 	var start := Time.get_ticks_msec()
-	while display.shown_junctions.is_empty() and Time.get_ticks_msec() - start < TIMEOUT_MS:
+	while display.shown_positions.is_empty() and Time.get_ticks_msec() - start < TIMEOUT_MS:
 		await process_frame
-	_expect(display.shown_junctions == PackedInt32Array([1, 2]), "the block's corners 1 and 2 must be highlighted, got %s" % display.shown_junctions)
+	# The block's corners 1 and 2: 120 m apart, the walkers of each within a few metres of it.
+	var rings: PackedVector3Array = display.shown_positions
+	_expect(rings.size() == 2 and rings[0].distance_to(rings[1]) > 80.0, "one ring at each of two corners, got %s" % rings)
 	var report: Dictionary = main.get_node("SimulationNode").get_stranded_walkers_report()
-	_expect(report.get("walkers", PackedInt32Array()) == PackedInt32Array([3, 2]), "Rust must report 3 and 2 walkers, got %s" % report)
+	var walkers := Array(report.get("walkers", PackedInt32Array()))
+	walkers.sort()
+	_expect(walkers == [2, 3], "Rust must report 3 and 2 walkers, got %s" % report)
 	var row := ToDo.stranded_row(report)
-	_expect(row["title"] == "5 can't get home" and row["detail"] == "At 2 junctions", "the phone must count the walkers, got %s" % row)
+	_expect(row["title"] == "5 can't get home" and row["detail"] == "Waiting on foot", "the phone must count the walkers, got %s" % row)
 	# Residents waiting for a home after an eviction are a category of their own (`TRAFFIC-19`).
 	_expect(int(report.get("waiting_for_home", -1)) == 0, "Rust must report no resident waiting for a home on the block, got %s" % report)
 	var gridlock: Node = main.get_node_or_null("GridlockDisplay")

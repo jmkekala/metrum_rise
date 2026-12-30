@@ -9,7 +9,7 @@ use super::super::{
 };
 use super::planning::{
     BuiltTripPlan, ParkingLegQuote, quote_bay_walk, ParkingQuote, SharedNetworkQuotes, TripQueryScratch,
-    parking_trip_bays, quote_parking_between_places, quote_parking_leg,
+    ParkingTripBays, parking_trip_bays, quote_parking_between_places, quote_parking_leg,
 };
 use super::trip_failures::FailureOutcome;
 use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
@@ -88,7 +88,8 @@ fn next_parking_leg(
     let origin = parking.trip_entrance(ParkingTrip { phase, ..trip }, true, allocator, network, graph)?;
     let pulling_out = phase == ParkingTripPhase::PullOut;
     let destination = if pulling_out {
-        parking.place_entrance(trip.destination, allocator, network, graph)?
+        // Its bay's, or the kerb stop's with none (`TRAFFIC-64`).
+        parking.trip_entrance(ParkingTrip { phase, ..trip }, false, allocator, network, graph)?
     } else {
         allocator.entrances.get(target).cloned()?
     };
@@ -99,6 +100,7 @@ fn next_parking_leg(
         .flatten();
     let (mode, maneuvers, key) = if pulling_out {
         let (from, to) = (LegEnd::Bay(trip.source), LegEnd::Bay(trip.destination));
+        let to = if trip.bound_for_kerb() { LegEnd::Kerb(target) } else { to };
         let maneuvers = [
             parking.maneuver_seconds(trip.source),
             parking.maneuver_seconds(trip.destination),
@@ -217,7 +219,8 @@ impl AgentSystem {
         if trip.replan_needed
             || (trip.phase == ParkingTripPhase::WalkToCar
                 && trip.ready
-                && (!parking.trip_reserved(trip.vehicle, trip.destination)
+                && ((!trip.bound_for_kerb()
+                    && !parking.trip_reserved(trip.vehicle, trip.destination))
                     || parking.vehicle_place(trip.vehicle) != Some(trip.source)))
         {
             self.recover_parking_trip(i, parking, allocator, network, graph);
@@ -266,6 +269,10 @@ impl AgentSystem {
             self.agents.parking_trip[i].ready = false;
             self.agents.speed[i] = 0.0;
             self.parked_arrivals.push(self.handles.handle(i));
+            return;
+        }
+        if trip.bound_for_kerb() && trip.phase == ParkingTripPhase::PullIn {
+            self.get_out_at_the_kerb(i, parking, allocator, network, graph);
             return;
         }
         if trip.delivery_only && trip.phase == ParkingTripPhase::PullIn {
@@ -318,7 +325,7 @@ impl AgentSystem {
             return;
         };
         if next == ParkingTripPhase::PullOut {
-            if !parking.trip_reserved(trip.vehicle, trip.destination) {
+            if !trip.bound_for_kerb() && !parking.trip_reserved(trip.vehicle, trip.destination) {
                 self.agents.current_path[i] = plan.current_path;
                 return;
             }
@@ -337,6 +344,34 @@ impl AgentSystem {
         if next == ParkingTripPhase::WalkToDoor && self.agents.pending_household_size[i] > 0 {
             self.parked_arrivals.push(self.handles.handle(i));
         }
+    }
+
+    // The bays of agent `i`'s trip by car to `target`: its car's and the first free one there. A
+    // driver on its way home with every bay there taken drives home all the same (`TRAFFIC-64`):
+    // no bay (`Handle::NONE`) then stands for the kerb stop at the door. Not when its car already
+    // stands in one of home's bays, nor for a home without any. O(k).
+    fn departure_bays(
+        &self,
+        i: usize,
+        target: usize,
+        parking: &ParkingSystem,
+        allocator: &BuildingAllocator,
+    ) -> Option<ParkingTripBays> {
+        let (car, driver) = (self.agents.parking_trip[i].vehicle, self.handles.handle(i));
+        let adult = self.agents.age_group[i] != AGE_CHILD;
+        parking_trip_bays(car, driver, adult, target, parking, allocator).or_else(|| {
+            if !adult
+                || target != self.agents.home_building[i]
+                || parking.borrowed_by(car) != Some(driver)
+                || !parking.available_to(car, driver)
+            {
+                return None;
+            }
+            let source = parking.vehicle_place(car)?;
+            let home = parking.catchment(allocator.building_handles.handle(target).to_bits());
+            (!home.is_empty() && home.iter().all(|bay| bay.place != source))
+                .then_some((source, Handle::NONE))
+        })
     }
 
     // Whether agent `i`, with no itinerary, is due to leave its building. O(1).
@@ -479,7 +514,8 @@ impl AgentSystem {
         let origin_handle = allocator.building_handles.handle(current).to_bits();
         let adult = self.agents.age_group[i] != AGE_CHILD;
         // The bays are read now, from what the visits before this one left: the requote rule.
-        let quote = parking_trip_bays(trip.vehicle, borrower, adult, target, parking, allocator)
+        let quote = self
+            .departure_bays(i, target, parking, allocator)
             .and_then(|bays| {
                 let parking = &*parking;
                 known.trip_or(bays, |quotes| {
@@ -513,7 +549,10 @@ impl AgentSystem {
                 graph,
             )
         {
-            if parking.reserve_trip(trip.vehicle, borrower, quote.destination) {
+            // With no bay to book the driver has the car already (`departure_bays`).
+            if quote.destination.is_none()
+                || parking.reserve_trip(trip.vehicle, borrower, quote.destination)
+            {
                 parking.departures.record(outcome);
                 self.agents.parking_trip[i] = ParkingTrip {
                     vehicle: trip.vehicle,
@@ -551,7 +590,7 @@ impl AgentSystem {
             self.drop_car_visit(i);
             return;
         }
-        // A visitor who cannot drive home now, with every bay there taken for one, walks home as any
+        // A visitor who cannot drive home now, with no road there for one, walks home as any
         // other driver does: waiting at the store would keep it from its work and its shopping.
         let walk = if by_car {
             // Its prepared visit left the walk out, so the router is asked.

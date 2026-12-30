@@ -366,7 +366,7 @@ impl SimCore {
             .prepare_loaded_tick(&self.allocator, &self.transit_network);
         // And the stranded walkers' set and report, from their saved bits (`ROAD-74`).
         self.agents
-            .rebuild_stranded_walkers(&self.transit_network, &self.region_graph);
+            .rebuild_stranded_walkers();
         // The fences of industrial plots are render data, not saved: every one planned again
         // from the loaded plots at the next publication (`PARCEL-13` round P13v); a row house's
         // hedge of a save made before goes (round P13w).

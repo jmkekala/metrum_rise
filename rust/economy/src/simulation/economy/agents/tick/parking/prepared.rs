@@ -29,10 +29,10 @@
 
 use super::super::planning::{
     ParkingLegQuote, ParkingQuote, ParkingTripBays, SharedNetworkQuotes, TripQueryScratch,
-    parking_trip_bays, quote_parking_between_places, quote_parking_leg,
+    quote_parking_between_places, quote_parking_leg,
 };
 use super::{
-    AGE_CHILD, AgentSystem, MODE_WALK, ParkingTripPhase, next_parking_leg, walks_instead,
+    AgentSystem, MODE_WALK, ParkingTripPhase, next_parking_leg, walks_instead,
 };
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
@@ -82,6 +82,8 @@ pub(in crate::simulation::economy::agents) fn take_answer_counts() -> AnswerCoun
 pub(super) enum LegEnd {
     Door(usize),
     Bay(Handle<Place>),
+    /// The kerb stop at a building's door (`TRAFFIC-64`).
+    Kerb(usize),
 }
 
 /// The question a leg's quote answers.
@@ -342,7 +344,8 @@ impl AgentSystem {
                 .flatten();
         }
         if !trip.ready
-            || ((trip.delivery_only || trip.drop_off) && trip.phase == ParkingTripPhase::PullIn)
+            || ((trip.delivery_only || trip.drop_off || trip.bound_for_kerb())
+                && trip.phase == ParkingTripPhase::PullIn)
         {
             return None;
         }
@@ -390,14 +393,7 @@ impl AgentSystem {
         };
         let (car, driver) = (self.agents.parking_trip[i].vehicle, self.handles.handle(i));
         let origin_handle = allocator.building_handles.handle(current).to_bits();
-        let bays = parking_trip_bays(
-            car,
-            driver,
-            self.agents.age_group[i] != AGE_CHILD,
-            target,
-            parking,
-            allocator,
-        );
+        let bays = self.departure_bays(i, target, parking, allocator);
         let trip = bays.map(|bays| {
             let quote = quote_parking_between_places(
                 bays.0, bays.1, current, target, parking, allocator, network, graph, count, shared,

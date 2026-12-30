@@ -427,7 +427,13 @@ fn quote_between_places_within(
     shared: Option<&SharedNetworkQuotes>,
 ) -> Option<ParkingQuote> {
     let from = parking.place_entrance(source, allocator, network, graph)?;
-    let to = parking.place_entrance(target, allocator, network, graph)?;
+    // No bay: the kerb stop at the door (`TRAFFIC-64`), from where the walk in is a few steps.
+    let to = if target.is_none() {
+        let door = allocator.entrances.get(destination)?;
+        super::super::kerb_stop_entrance(door, graph, super::super::DROP_OFF_KERB_INSET_M)?
+    } else {
+        parking.place_entrance(target, allocator, network, graph)?
+    };
     let drive = quote_parking_leg(
         MODE_CAR,
         &from,
@@ -457,20 +463,25 @@ fn quote_between_places_within(
         count,
         shared,
     )?;
-    let to_door = quote_bay_walk(
-        target,
-        &to,
-        destination,
-        allocator.entrances.get(destination)?,
-        true,
-        parking,
-        allocator,
-        network,
-        graph,
-        count,
-        shared,
-    )?;
-    let walking = to_car.seconds() + to_door.seconds();
+    let to_door_s = if target.is_none() {
+        0.0
+    } else {
+        quote_bay_walk(
+            target,
+            &to,
+            destination,
+            allocator.entrances.get(destination)?,
+            true,
+            parking,
+            allocator,
+            network,
+            graph,
+            count,
+            shared,
+        )?
+        .seconds()
+    };
+    let walking = to_car.seconds() + to_door_s;
     Some(ParkingQuote {
         source,
         destination: target,
