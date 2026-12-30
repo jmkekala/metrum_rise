@@ -940,6 +940,23 @@ fn a_corner_at_a_wall_or_a_neighbours_paving_stays_sharp_and_opens_to_a_road() {
 }
 
 #[test]
+fn a_side_with_no_bare_ground_beyond_has_no_fringe() {
+    let beside = quad(10.0, -5.0, 14.0, 11.0);
+    let lot = || Case::new(vec![rect(0.0, 0.0, 10.0, 6.0)]);
+    let walled = Case { walls: vec![beside.to_vec()], ..lot() };
+    let paved = Case { other: vec![beside.to_vec()], ..lot() };
+    let at_a_road = Case { road: Some(beside), ..lot() };
+    for case in [walled, paved, at_a_road] {
+        let ring = &case.rings()[0];
+        let n = ring.points.len();
+        let on_line = |i: usize| (ring.points[i % n].x - 10.0).abs() < 1.0e-3;
+        let sides: Vec<usize> = (0..n).filter(|&i| on_line(i) && on_line(i + 1)).collect();
+        assert!(!sides.is_empty(), "{ring:?}");
+        assert!(sides.iter().all(|&i| ring.runs(i).is_empty()), "{ring:?}");
+    }
+}
+
+#[test]
 fn a_kerb_is_a_hard_edge_and_its_corners_are_as_round() {
     let soft = drive_and_car_park().rings();
     let mut lot = drive_and_car_park();

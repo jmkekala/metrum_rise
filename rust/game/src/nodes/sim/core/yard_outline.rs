@@ -48,6 +48,30 @@ impl SimCore {
         }
     }
 
+    // Every site's outline is the one a fresh plan gives, so the publications before resolved each
+    // site a change reached. Read at a snapshot, not within an edit, which may take buildings away
+    // before its road or give them back before it. The debug tests alone; O(sites).
+    #[cfg(all(test, debug_assertions))]
+    pub(super) fn check_outlines_are_fresh(&self) {
+        let sites = &self.allocator.building_sites;
+        if sites.len() != self.allocator.buildings.len()
+            || !self.allocator.parking_site_changes.is_empty()
+            || !self.allocator.graded_site_changes.is_empty()
+            || self.transit_network.roadbed.terrain_changes_pending()
+        {
+            // Changes that wait for a publication of their own.
+            return;
+        }
+        crate::thread_pools::install(|| {
+            sites.par_iter().enumerate().for_each(|(index, site)| {
+                assert!(
+                    site.outline.as_deref() == self.plan_site_outline(index).as_deref(),
+                    "the outline of site {index} is not the one a fresh plan gives"
+                );
+            });
+        });
+    }
+
     // Resolve the union of the edited sites, their neighbours and the roads' sites. All reads
     // use the final authored inputs, so one outline change cannot trigger another resolve.
     pub(super) fn resolve_publication_outlines(

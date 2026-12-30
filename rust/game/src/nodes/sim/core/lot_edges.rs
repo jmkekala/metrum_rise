@@ -234,6 +234,31 @@ impl SimCore {
         self.lot_edges
             .rows
             .install(built.into_iter().map(|(rows, _)| rows).collect());
+        #[cfg(all(test, debug_assertions))]
+        self.check_lot_edges_are_fresh();
+    }
+
+    // Every building's edge rows are those a fresh plan gives, once none waits to be planned: a
+    // change that reaches a building marks it (`RENDER-108`). The debug tests alone; O(buildings).
+    #[cfg(all(test, debug_assertions))]
+    fn check_lot_edges_are_fresh(&self) {
+        self.check_outlines_are_fresh();
+        if self.lot_edges.has_dirty() {
+            return;
+        }
+        let handles = &self.allocator.building_handles;
+        let live = (0..self.allocator.buildings.len()).map(|i| handles.handle(i).to_bits());
+        for ((id, _, rows), _) in self.plan_lot_edges(live.collect()) {
+            let held = self.lot_edges.rows.rows_of(id);
+            let same = held.iter().map(|v| v.to_bits()).eq(rows.iter().map(|v| v.to_bits()));
+            let building = handles.resolve(Handle::from_bits(id));
+            assert!(
+                same,
+                "building {building:?} holds {} floats of edge rows that a fresh plan of {} does not give",
+                held.len(),
+                rows.len()
+            );
+        }
     }
 
     // Reads the ground under the yard prop parts of the building with handle bits `id` into the

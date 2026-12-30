@@ -237,6 +237,12 @@ impl LotRows {
         self.dirty.iter().copied().collect()
     }
 
+    /// The rows `building` holds, none without any (tests). O(1).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn rows_of(&self, building: u64) -> &[f32] {
+        self.buildings.get(&building).map_or(&[], |(_, rows)| rows)
+    }
+
     /// The next marked buildings, in id order, while their `weight`s sum below `budget` (one
     /// building at least), or every one after [`Self::mark_all`]; the store forgets them.
     /// O(taken x (log marked + their weight)).
