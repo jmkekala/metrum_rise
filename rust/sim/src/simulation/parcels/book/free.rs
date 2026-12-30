@@ -57,6 +57,8 @@ use super::super::land_use::LandUse;
 use super::super::lot::{GroupEnds, beside_cut_stands, plot_cut_stands, runs_with};
 use super::super::place::street_side;
 use super::super::paint::{PaintBlocks, PaintRaster, ScanScratch, TexelChange, outline_spans};
+#[cfg(any(test, feature = "test-support"))]
+use super::super::paint::ChunkKey;
 use super::super::types::{Block, BuiltParcel, Parcel, ParcelKind, Point, SplitMethod};
 use crate::simulation::buildings::allocator::LandId;
 use crate::thread_pools::map_short_on_caller;
@@ -1415,8 +1417,8 @@ fn parcels_under(split: &BoxSplit, at: u32, first: u32) -> Vec<u32> {
 
 /// What [`check_free`] keeps from one call of a book to the next (`CODE-45`): each zoned block's
 /// wanted entry with everything it was cut from, so a block is cut from nothing again only when
-/// that changed. It is no state of the book: never saved, never compared, and a copy of the
-/// book takes a copy that shares the entries.
+/// that changed; and the zoned-land raster those entries give. It is no state of the book: never
+/// saved, never compared, and a copy of the book takes a copy that shares the entries.
 #[cfg(any(test, feature = "test-support"))]
 #[derive(Default)]
 pub(super) struct KeptWanted(std::sync::Mutex<Wanted>);
@@ -1440,6 +1442,8 @@ impl KeptWanted {
 #[derive(Clone, Default)]
 struct Wanted {
     cuts: BTreeMap<u64, std::sync::Arc<WantedCut>>,
+    // the raster written from nothing from `cuts`, equal to the cache's when it was kept
+    raster: Option<PaintRaster>,
 }
 
 // A wanted entry and the block it was cut from with its built parcels and taken land; the
@@ -1451,6 +1455,54 @@ struct WantedCut {
     entry: FreeBlock,
 }
 
+#[cfg(any(test, feature = "test-support"))]
+impl WantedCut {
+    // The chunks the box of the entry's parcels touches: every texel the entry writes lies in
+    // one (a chunk of the raster is a world cell).
+    fn chunks(&self, world: &WorldFrame) -> impl Iterator<Item = ChunkKey> + use<> {
+        let b = (self.entry.cut.parcels.iter())
+            .map(|p| world_bounds(&p.polygon, self.entry.origin))
+            .reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
+        let cells = b.map(|b| (world.cell_of([b[0], b[1]]), world.cell_of([b[2], b[3]])));
+        cells.into_iter().flat_map(|(lo, hi)| {
+            (lo.0..=hi.0).flat_map(move |i| (lo.1..=hi.1).map(move |j| (i, j)))
+        })
+    }
+}
+
+// The zoned-land raster of the entries `want`: every chunk that an entry made, changed or gone
+// since `kept` touches is written from nothing by all the entries that touch it, in the order of
+// the whole raster, by ascending key; the other chunks are `kept`'s. The cost of painting the
+// entries that touch those chunks.
+#[cfg(any(test, feature = "test-support"))]
+fn wanted_raster(
+    want: &BTreeMap<u64, std::sync::Arc<WantedCut>>,
+    kept: Wanted,
+    world: &WorldFrame,
+) -> PaintRaster {
+    let mut stale: BTreeSet<ChunkKey> = BTreeSet::new();
+    for (of, other) in [(&kept.cuts, want), (want, &kept.cuts)] {
+        for (key, cut) in of {
+            if !other.get(key).is_some_and(|o| std::sync::Arc::ptr_eq(o, cut)) {
+                stale.extend(cut.chunks(world));
+            }
+        }
+    }
+    let mut raster = kept.raster.unwrap_or_else(|| PaintRaster::new(*world));
+    if stale.is_empty() {
+        return raster;
+    }
+    let mut scratch = FreeParcels::new(*world);
+    let (mut scan, mut spans, mut written) = (ScanScratch::default(), Vec::new(), Vec::new());
+    for cut in want.values() {
+        if cut.chunks(world).any(|chunk| stale.contains(&chunk)) {
+            scratch.paint(&cut.entry, true, &mut scan, &mut spans, &mut written);
+        }
+    }
+    raster.replace_chunks(&stale, scratch.raster);
+    raster
+}
+
 /// The cache as it must be from nothing (bars W2-1, F2-2 and F2-4): every block of `blocks`
 /// (closed blocks and zoned open blocks from nothing, which the book's land equals) that the
 /// land offers, matched by `lines` and
@@ -1459,7 +1511,9 @@ struct WantedCut {
 /// Panics on the first difference. Every block is matched and its built parcels are gathered from
 /// nothing on every call; its cut is `kept`'s when it was cut from the same inputs, compared in
 /// full. Every entry held is compared with the wanted one on every call, whatever the step
-/// touched. The cost of matching every block and of cutting those whose inputs changed.
+/// touched, and the whole raster with the wanted one, of which the chunks that no changed entry
+/// touches are kept. The cost of matching every block, of cutting those whose inputs changed and
+/// of painting the chunks they touch.
 #[cfg(any(test, feature = "test-support"))]
 pub(super) fn check_free(
     free: &FreeParcels,
@@ -1508,14 +1562,13 @@ pub(super) fn check_free(
         free.by_key == by_key,
         "the free-parcel cache: the index of free parcel keys"
     );
-    let mut scratch = FreeParcels::new(*world);
-    let (mut scan, mut spans, mut written) = (ScanScratch::default(), Vec::new(), Vec::new());
-    for cut in want.values() {
-        scratch.paint(&cut.entry, true, &mut scan, &mut spans, &mut written);
-    }
+    let raster = wanted_raster(&want, kept, world);
     assert!(
-        scratch.raster == free.raster,
+        raster == free.raster,
         "the zoned-land raster against one written from nothing"
     );
-    *keep.lock() = Wanted { cuts: want };
+    *keep.lock() = Wanted {
+        cuts: want,
+        raster: Some(raster),
+    };
 }
