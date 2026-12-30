@@ -5821,8 +5821,7 @@ tells the shader to look. `GL3` has none: there a piece is stored only where a s
   an edge must lie between the two, so the fragment is only past the end of a piece whose neighbour
   no sample names. Or the piece ends there and another as near holds the fragment: two surfaces
   meet, and the other's paving goes on. Not so where the two are on one line there (0.1 mm): a round
-  corner's paving ends in a point, its arc running out along the side it ends on (round RYS-S3; read
-  in the shader, drawn by its port). Of two pieces of one distance (a shared corner, 0.02 mm)
+  corner's paving ends in a point, its arc running out along the side it ends on. Of two pieces of one distance (a shared corner, 0.02 mm)
   the one whose line is farther counts.
 - Which paving it is, and what lies beside a wall, a road or other paving, the samples say: the
   nearest one the fragment sees, with no named piece between the two; where a piece hides every
@@ -5839,26 +5838,22 @@ row reads a named or listed piece, one a four listed numbers, and 16 side tests 
 differ. The rule stands in three places that change together: `paving_edges.rs` (`f64`), the shader,
 and its `f32` port `mask_fixtures.rs`.
 
-**As built, the lists** (`RENDER-108` round RYS-S2, 2026-12-29, branch `soft-yards`, for review).
-*Why points were wrong though a corner named the nearest piece:* a hard and a bare piece end at one
-corner and the hard one's line is farther, so ground outside was not judged open (most of them); two
-surfaces meet and a bare side ends on the other's line, whose paving goes on; a side lies under
-another surface that overlaps it, or a bare stretch runs a few centimetres along the next surface;
-1 mm was too coarse for two pieces of one corner; pieces hide all four samples; a grass strip one
-lattice step wide has its sides on the lattice's lines, so all samples count as paved. The outline
-and the texel's word stay as they were: the rule above and the pieces' cuts (`cut_under`,
-`push_without_joints`) answer them.
+**Proof and cost of the paving's edge** (`RENDER-108`, 2026-12-29). *What the exceptions above and
+the pieces' cuts (`cut_under`, `push_without_joints`) are for:* a hard and a bare piece that end at one
+corner, the hard one's line farther; two surfaces that meet where a bare side ends on the other's
+line; a side under another surface that overlaps it, or a bare stretch that runs a few centimetres
+along the next surface; pieces that hide all four samples; a grass strip one lattice step wide, whose
+sides lie on the lattice's lines, so that all samples count as paved.
 
 *Points on the wrong side* (`the_drawn_paving_is_the_outline`, eight headings, every point within
 1.05 m of a bare edge or a joint on a 0.05 m raster): bundled packs 6,537,981 points a level, none
-wrong at `GL0`, `GL1` and `GL2` (349, 3,070 and 15,666 as recorded the round before, whose test left
-the points out that no corner served), nor any of 975,673,736 a level over a larger set of packs
+wrong at `GL0`, `GL1` and `GL2` (349, 3,070 and 15,666 without the lists), nor any of 975,673,736 a level over a larger set of packs
 (`the_drawn_paving_on_given_packs`). Within a metre of a soft edge the distance is the outline's
 within 1 mm at every one of them. Beside hard bare edges alone nothing
 grows and nothing is worn, no piece is named past one and a half steps, and the distance there is
 not given (1.7, 0.08 and 0.03 % of the points).
 
-*Census* (`graded_slot_rows_census`; control = the commit before the round; `GL0` / `GL1` / `GL2`):
+*Census* (`graded_slot_rows_census`; control = the commit without the lists; `GL0` / `GL1` / `GL2`):
 30,000 city, 8,220 tiles a level: pieces at most 170 / 175 / 183 of 510 (162 / 141 / 124), list
 texels at most 1,578 / 1,162 / 1,183 (1,260 / 906 / 988; capacities 4,800 / 3,200 / 2,600 stay),
 row bytes a tile 7,088 / 6,216 / 6,319 (5,659 / 5,091 / 5,238), at most 11 / 16 / 19 pieces in one
@@ -5872,8 +5867,7 @@ whose untouched `GL3` read slower than its own spread left out): `GL0` 2.413 to 
 nothing keeps the outline and the worn band out of the whole square, so it is not looked at (+12.4 %
 before). The pieces' lists are made beside the seams' on a second worker.
 
-*The count word.* `seams + 256 x pieces`, as designed, was too small: a `GL3` square of Kuopio lists
-971 seams.
+*The count word* holds up to 4,095 seams: a `GL3` square of Kuopio lists 971.
 
 ### Skirts
 

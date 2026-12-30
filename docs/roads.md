@@ -20610,8 +20610,9 @@ meet without a change of colour. The unpaved kinds draw as Finnish light-traffic
     ([`ROAD-148`](#gravel-roads-road-148), `MouthKind` in `edging/mouths.rs`): a strip of the paving
     itself, 0.25 m deep on a sidewalk and 0.5 m on a walkway, wherever the lot's paving or a wall lies
     just outside the edge, with thinning ends. Same store, batch, marks and bound; no road mesh is
-    built again. Every lot that reaches a street with its drive or walk has some now. The
-    placement preview does not show them.
+    built again. The strips follow the lot's paving as drawn, so they are as wide as the flares a
+    drive or a walk opens to the street with ([paving edges](asset_editor.md#paving-edges-render-83)).
+    The placement preview does not show them.
   - **Landing record** (2026-12-26, with `RENDER-107`, `RENDER-108` first part, `PARK-59`,
     `PARCEL-102`, `PARCEL-103`). Level F, unprofiled release builds, the same boot, the frozen
     Kuopio city of 30,000 residents; the control is the landing of forestry (`ECON-82`). Every

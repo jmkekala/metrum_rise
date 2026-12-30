@@ -1159,9 +1159,8 @@ Rules:
 
 Where a site surface meets bare ground, the game lays an edge along its outline, inside the
 polygon, so asphalt and concrete do not stop at grass with nothing between them. No asset models
-it. Planned in Rust from the placed site (`simulation/buildings/allocator/site/edging.rs`, round
-K1) and drawn, previewed in the editor and authored per surface since round K2 (2026-11-29,
-branch `kerbs`, for review).
+it. It is planned in Rust from the placed site (`simulation/buildings/allocator/site/edging.rs`),
+previewed in the editor and authored per surface.
 
 ```toml
 [[site_surfaces]]
@@ -1201,7 +1200,7 @@ vertices = [...]
   a convex right angle, one width past a reflex one); a corner sharper than about 28° ends square.
   Any other end is free, and a free kerb end tapers to the ground over 0.5 m, or over half the
   line when that is shorter.
-- Round corners (`RENDER-108` round RYS-S3): the edge follows the drawn outline below, so a kerb goes
+- Round corners (`RENDER-108`): the edge follows the drawn outline below, so a kerb goes
   round every arc in one line with the ground: corners, fills, the S of a jog, a mouth's flare.
   - Order: the outline finds its runs, ends and corners; the planner (`edging/plan.rs`) lays the edges
     on the bare sides of the rings these make, less the stretches the terrain bake cuts at the
@@ -1260,17 +1259,21 @@ vertices = [...]
     road without one and a gravel road alike: a drive and a walk widen to the street by a flare of 1 m
     either side. Its run along the seam ends at the next paving on it, where the seam leaves the
     crossed segment's line by 2 cm, at the lot's side lines, and 1.5 m on; two mouths facing each
-    other share it by need. A hedge or a fence does not move for a flare: both stand 0.6 m clear of
-    the paving already. A flare is drawn paving on the ground as it is graded, and grades nothing.
+    other share it by need. A hedge does not move for a flare: its row is cut 0.6 m off the
+    paving, and its body stays 0.2 m or more off every flare. A fence's posts and parked leaf at a gate do stand
+    in the flares, at the drive's edge: the outline does not know them, nor the steps of a building's
+    model, so neither makes the edge beside it hard
+    ([what the outline cannot read](#what-the-outline-cannot-read-render-108)). A flare is drawn paving on the ground as it is graded, and grades nothing.
     Its foot goes 2 cm under the road, so that the ground past it is not read as paving.
     The strips that keep the road's grass off a mouth (`edging/mouths.rs`) read the drawn rings, so
     they are as wide as the flares.
   - The arcs are true ones: a ring's side is straight or an arc of a signed radius, tangent to its
-    neighbours. The graded ground takes them as chords of at most 90° (one cut at a right
-    angle) until its shader draws arcs.
+    neighbours. The ground's shader draws each by its exact curve
+    ([`terrain.md`](terrain.md#the-exact-seam-mask)).
   - Each bare stretch carries the width of its grass fringe at both ends: 0.2 m, 0.3 m on gravel,
     nothing at a kerb and within 0.1 m of a wall, full from 0.35 m of the wall and 0.5 m beyond a
-    kerb's end or the entrance walk. No shader reads the widths yet.
+    kerb's end or the entrance walk. The ground's shader draws the fringe and the worn band by them,
+    and the grass blades stand up to it ([`terrain.md`](terrain.md#gpu-grass-prototype)).
 - On the ground: a stretch whose centre line lies at least 0.75 m inside its building's pad (one
   diagonal of the 0.5 m `GL0` lattice, so every ground triangle under it has its corners on the
   pad) stands at the pad's support height and reads no surface; the others stand on the visible
@@ -1332,10 +1335,29 @@ vertices = [...]
   pad no longer reaches the lot line: their paving's outer two metres are a graded tie-in, as
   every other asset's are. A player's edited copy of the pack keeps its own kerbs (Options >
   Mods > Restore, `TOOLS-17`).
+- Checked in the debug tests: whenever a snapshot has planned edges again, every site's outline and,
+  once none waits, every building's edge rows equal a fresh plan's. 1,558 checks in 73 tests of the
+  game package, 7 s of test time in all (2026-12-30).
 - Bounds: planning one site is O(S × (N + W + D + R) + S²) for its S sides and the N paving sides,
   W walls, D Driveways and R road seam segments within reach; laying it O(pieces) height reads
   after one gather; an edit costs the changed site, its touching neighbours and the buildings in a
   changed ground or road rectangle, never the city.
+
+#### What the outline cannot read (`RENDER-108`)
+
+Counted on 2026-12-30: the given packs' 83 authored sites and 640 generated plots, and a 30,000 city of
+9,727 sites with the test fence, yard and lot prop packs.
+
+| What stands there | In a fill | Beside a soft edge | At the resolve |
+|---|---|---|---|
+| Hedge rows | none | no row's line within 0.3 m; 2,171 flares with a body 0.2 to 0.3 m off | laid after it |
+| Fences at a gate | 4,812 fills hold a post or bay, 2,141 a parked leaf | 150 straight sides within 0.3 m of a piece | planned after it |
+| Steps and other low parts of a model | 22 authored, 1,592 generated | within 0.1 m: 71 authored sides, 4,208 generated (64 and 1,456 of them nearest the main door) | only the model has them |
+| Props of generated lots | none of 7,699, nor on an outward arc | none within 0.35 m | planned after it |
+
+Hedges and props need no rule. Fences are planned when the yards are published, after the outline
+resolves, and after a load by an event. A step's shape stands in no manifest: `steps` on an entrance
+is a height along the walk, for the main door alone.
 
 #### Round K1 record (2026-11-28)
 
