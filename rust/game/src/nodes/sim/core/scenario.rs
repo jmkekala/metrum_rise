@@ -269,15 +269,23 @@ impl GrowthScenario {
             CROSS_STREET_X_M,
             MAIN_STREET_END_X_M,
             residential_streets,
+            4,
         )
     }
 
     /// The starter town as a player who looks after it builds it (`CIV-03`,
     /// `docs/happiness.md`): the same streets and zoning, but its works stand 1.1 km from the
-    /// homes, out of reach of their smoke, and a school, a churchyard and a waste station stand on
-    /// the main street between them from the founding. Panics like [`Self::starter_town`].
+    /// homes, out of reach of their smoke, on a quarter less land, so that its families can staff
+    /// them, and a school, a churchyard and a waste station stand on
+    /// the main street between them from the founding. An income tax of 15 % pays for them.
+    /// Panics like [`Self::starter_town`].
     pub fn starter_town_with_services() -> Self {
-        Self::starter_town_with_services_in_world(WORLD_SIZE_M)
+        let mut scenario = Self::starter_town_with_services_in_world(WORLD_SIZE_M);
+        // The usual 12 % leaves so small a town short of its services' wages.
+        let raised = (scenario.core)
+            .set_fiscal_policy_value(crate::simulation::economy::fiscal::POLICY_INCOME_TAX, 0.15);
+        assert!(raised);
+        scenario
     }
 
     fn starter_town_with_services_in_world(world_size_m: f32) -> Self {
@@ -286,16 +294,20 @@ impl GrowthScenario {
             SERVED_CROSS_STREET_X_M,
             SERVED_MAIN_STREET_END_X_M,
             2,
+            3,
         );
         town_services::place(&mut scenario.core, [-340.0, -250.0, 360.0].map(|x| (x, 8.0)));
         scenario
     }
 
+    // Industrial land lies on the first `industrial_stretches` of the works street's four
+    // stretches (north and south, a side's, then the other's).
     fn starter_town_on(
         world_size_m: f32,
         streets_x: [f32; 3],
         main_street_end_x: f32,
         residential_streets: usize,
+        industrial_stretches: usize,
     ) -> Self {
         use crate::simulation::parcels::frontage::LineValue;
         use crate::simulation::parcels::land_use::LandUse;
@@ -325,6 +337,11 @@ impl GrowthScenario {
                 (LandUse::CommercialMedium, (east + 30.0, off), (main_street_end_x - 10.0, off)),
             ]);
         }
+        let mut works = 0;
+        strokes.retain(|stroke| {
+            works += usize::from(stroke.0 == LandUse::IndustrialLow);
+            stroke.0 != LandUse::IndustrialLow || works <= industrial_stretches
+        });
         for (land_use, from, to) in strokes {
             let mm = |(x, z): (f32, f32)| [(x * 1000.0) as i64, (z * 1000.0) as i64];
             let done = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));
