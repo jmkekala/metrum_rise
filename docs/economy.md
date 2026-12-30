@@ -2601,8 +2601,8 @@ price or resident reads the grid yet; the noise view draws it.
   placed or zoned.
 
 - **Count:** a vehicle that drives onto a road adds its weight to that road's day
-  (`RegionGraph::count_traffic`): a car 1, a van or a hearse 3, a box truck 6, a truck and trailer
-  10; the city's street sweeper as a van, 3, its garbage truck as a box truck, 6. Each road
+  (`RegionGraph::count_traffic`): a car 1, a van or a hearse 3, a box truck or a garbage truck 6, a
+  truck and trailer 10; the city's street sweeper as a van, 3. Each road
   between two junctions is entered anew; a lane change, a junction's own lanes and a vehicle that
   a road edit puts back are no entry. Walkers, cyclists and the player's own vehicle add nothing.
 - **Level at the road:** by the day's units and the speed limit, to the nearest whole. Every
