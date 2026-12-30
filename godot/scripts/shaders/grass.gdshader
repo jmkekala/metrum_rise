@@ -255,12 +255,6 @@ void vertex() {
 		vec3 pm = grass_mask_read(textureLod(surface_mask, mask_uv + vec2(guard.x, -guard.y), 0.0).rgb);
 		vec3 mp = grass_mask_read(textureLod(surface_mask, mask_uv + vec2(-guard.x, guard.y), 0.0).rgb);
 		float natural = min(min(pp.r, mm.r), min(pm.r, mp.r));
-		// Up to a yard's edge, though: there the mask is open on both sides, and the distance at the
-		// root itself decides, with the flecks the ground draws (`RENDER-108`).
-		vec3 at_root = grass_mask_read(textureLod(surface_mask, mask_uv, 0.0).rgb);
-		float soft_m = grass_mask_soft_m(at_root);
-		bool clear_of_yard = grass_root_clear(at_root.b, soft_m,
-			soft_m > 0.0 && at_root.b <= GRASS_ROOT_SOFT_M ? yard_ragged(xz, 0.0) : 0.0);
 		drain = max(natural - 1.0, 0.0);
 		// The graded ground's rise against the source heightmap, a cut's negative, as the terrain
 		// draws it beside roads and building sites. The four taps, 0.8 m apart on each axis, give
@@ -270,6 +264,19 @@ void vertex() {
 		surface.yz += vec2(delta.x + delta.z - delta.y - delta.w,
 			delta.x + delta.w - delta.y - delta.z) / 1.6;
 		root_position.y = surface.x - 0.025;
+		// Up to a yard's edge, though: there the mask is open on both sides, and the distance at the
+		// root itself decides, with the flecks the ground draws, which draw back to the edge as a pixel
+		// grows on the ground (`RENDER-108`).
+		vec3 at_root = grass_mask_read(textureLod(surface_mask, mask_uv, 0.0).rgb);
+		float soft_m = grass_mask_soft_m(at_root);
+		float ragged = 0.0;
+		if (soft_m > 0.0 && at_root.b <= GRASS_ROOT_SOFT_M) {
+			vec3 to_camera = CAMERA_POSITION_WORLD - root_position;
+			float pixel_m = yard_pixel_at(-(VIEW_MATRIX * vec4(root_position, 1.0)).z,
+				to_camera.y - dot(surface.yz, to_camera.xz), 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y));
+			ragged = yard_ragged(xz, 0.0) * yard_fade(pixel_m, length(to_camera));
+		}
+		bool clear_of_yard = grass_root_clear(at_root.b, soft_m, ragged);
 		vec2 land_uv = (xz - land_cover_world_bounds.xy) / max(land_cover_world_bounds.zw, vec2(0.001));
 		vec4 land = textureLod(land_cover_texture, land_uv, 0.0);
 		float cover = land.r;

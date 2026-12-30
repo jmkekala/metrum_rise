@@ -366,8 +366,10 @@ is `GameSettings.GRASS_ENABLED`; there is no saved simulation state and no graph
   half way to a neighbour (round a corner the distance is curved) and takes the narrowest fringe
   about it: 16 more masks there, once a render. One tap at the root decides: over 7.5 cm out from a
   hard edge, or out from `0.55 x` the reach of the ground's own flecks less 3 cm on a soft one, so
-  a few blades stand among the flecks and none on bare paving. Paving with no bare edge near stays
-  closed. On exposed rock the four wider taps reach a yard too, so there blades may now stand
+  a few blades stand among the flecks and none on bare paving. With distance that share draws back
+  to the edge as the flecks do, by the same measure, a pixel's size on the ground (`yard_fade`): the
+  vertex takes it from the root's depth and the camera's height over the ground there
+  (`yard_pixel_at`). Paving with no bare edge near stays closed. On exposed rock the four wider taps reach a yard too, so there blades may now stand
   nearer than before up to 2.5 m off.
 - **Graded ground.** The graded cells also write their ground's rise against the source
   heightmap, a cut's negative, into the mask's green channel (an RGBA16F target, 8 MiB a slot; the

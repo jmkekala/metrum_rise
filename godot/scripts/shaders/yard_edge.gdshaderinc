@@ -30,6 +30,14 @@ float yard_fade(float pixel_m, float distance_m) {
 		* (1.0 - smoothstep(YARD_FADE_FAR_M.x, YARD_FADE_FAR_M.y, distance_m));
 }
 
+// The size of a pixel on the ground, metres, where there is no derivative to take it from (a blade's
+// root, which fades with the flecks about it): on flat ground exactly the mean of the pixel's two
+// sides that the ground takes. `depth_m` along the view, `over_m` the camera's height over the
+// ground's plane there, `pixel_share` a pixel's width at a depth of one metre.
+float yard_pixel_at(float depth_m, float over_m, float pixel_share) {
+	return pixel_share * depth_m * sqrt(max(depth_m, 0.0) / max(over_m, 1e-3));
+}
+
 // How far in the grass has come at a point, fringe widths. `aa` is half a pixel's metres.
 float yard_ragged(vec2 world_xz, float aa) {
 	float tufts = fr_tufts(world_xz, aa);
