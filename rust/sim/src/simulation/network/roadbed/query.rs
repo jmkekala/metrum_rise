@@ -1253,6 +1253,21 @@ impl RoadbedSystem {
         self.pieces_in_bounds_by(bounds, [pieces], |grounded, _| grounded.then_some(0));
     }
 
+    /// The pieces of [`Self::grounded_pieces_in_bounds`] (into `pieces`) with their published
+    /// meshes, into `out`: what the graded query's debug reference compares to learn that no
+    /// road near a tile changed. `O(P log P)` for the pieces of the query cells met.
+    #[cfg(debug_assertions)]
+    pub(crate) fn grounded_meshes_in_bounds(
+        &self,
+        bounds: [f64; 4],
+        pieces: &mut Vec<PieceId>,
+        out: &mut Vec<(PieceId, std::sync::Arc<PieceMesh>)>,
+    ) {
+        self.grounded_pieces_in_bounds(bounds, pieces);
+        out.clear();
+        out.extend(pieces.iter().map(|&id| (id, self.pieces[&id].parts().0.clone())));
+    }
+
     // The pieces whose bounds touch the XZ bounds, each into the list of `lists` that its flags
     // `(grounded, buried)` choose (`None`: no list), every list sorted and unique: the query
     // cells' entries carry the flags, so no piece is looked up. `O(P log P)` for the entries of
