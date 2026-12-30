@@ -67,6 +67,7 @@ static func theme(night: bool) -> Theme:
 		"Sheet": sheet,
 		"Plain": _band(Color.TRANSPARENT, PAD, 0.0, 0.0),
 		"Head": _band(Color.TRANSPARENT, PAD, 13.0, 12.0),
+		"RuledHead": _ruled(_band(Color.TRANSPARENT, PAD, 13.0, 12.0), look["rule"]),
 		"Title": _band(Color.TRANSPARENT, PAD, 7.0, 6.0),
 		"Row": _ruled(_band(Color.TRANSPARENT, PAD, 4.0, 4.0), look["rule"]),
 		"Block": _ruled(_band(Color.TRANSPARENT, 0.0, 0.0, 0.0), look["rule"]),

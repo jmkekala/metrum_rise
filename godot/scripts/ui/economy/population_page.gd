@@ -46,14 +46,15 @@ func _init() -> void:
 		var figure := Sheet.figure(feelings, "Stat")
 		figure[1].text = row[1]
 		_happiness[row[0]] = figure[0]
-		# As wide as the age groups below, so that the figures stand in their columns.
+		# As wide as the age groups below.
 		var box: Control = figure[0].get_parent()
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		box.custom_minimum_size.x = Sheet.px(200.0)
 		box.tooltip_text = row[2]
 		box.mouse_filter = Control.MOUSE_FILTER_PASS
-	Sheet.band(self, "Head", feelings)
-	Sheet.band(self, "Plain", _bar)
+	Sheet.band(self, "RuledHead", feelings)
+	var ages := Sheet.down(13.0)
+	ages.add_child(_bar)
 	var groups := Sheet.across()
 	for group: Array in GROUPS:
 		var box := Sheet.down()
@@ -65,7 +66,8 @@ func _init() -> void:
 		box.add_child(DayRange.swatch(group[2], group[1], "Cap"))
 		box.add_child(_shares[-1])
 		groups.add_child(box)
-	Sheet.band(self, "Head", groups)
+	ages.add_child(groups)
+	Sheet.band(self, "RuledHead", ages)
 	var sides := Sheet.columns(self)
 	_change = Sheet.heading(sides[0], "Yesterday")
 	Sheet.heading(sides[1], " ")
