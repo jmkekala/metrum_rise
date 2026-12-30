@@ -963,8 +963,10 @@ available in every build and scene.
   window wide and as tall as the HUD allows. It stays between the visible controls in the
   `debug_console_keep_clear` group that its width overlaps: those in the top half of the window
   push its top edge down to their bottom, and the others stop its bottom edge 8 px above their
-  top. The top menu bar (gameplay and both editors) and the gameplay bottom-left strip with the
-  clock, money and RCI boxes are in the group; where neither exists, it is full height. The rest
+  top. The top menu bar (gameplay and both editors), its status row and the bottom menu's bar, panel
+  and strip are in the group, each itself: a box that fills the window around them would read as a top
+  control and push the console to the bottom (`UI-27`). Where none is visible, it is full height. With
+  too little room between them it covers them rather than lose its title row or command line. The rest
   of the world stays visible and clickable.
 - Dragging the right edge, the bottom edge or the bottom-right grip resizes it, down to
   360 × 240 px and up to the window width and the free height. The size is saved on release in
