@@ -507,7 +507,16 @@ impl SiteBuffer {
         self.draw_outline = true;
         source.sites_in_bounds(rect, self);
         self.complete = true;
-        self.canonicalize();
+        self.order_sites();
+        self.list_edges();
+    }
+
+    /// [`Self::gather`] for a reader of pads and heights alone: the canonical order with the
+    /// authored paving, no drawn ring and no material edge, which costs most of a drawn gather
+    /// (`RENDER-108`). `O(sites log sites)`.
+    pub(super) fn gather_ordered(&mut self, source: &(impl SiteSource + ?Sized), rect: [f64; 4]) {
+        self.gather_unordered(source, rect);
+        self.order_sites();
     }
 
     /// Gathers the sites meeting `rect` from a ready `source` in the source's order, without the
@@ -542,8 +551,8 @@ impl SiteBuffer {
         source.sites_in_bounds_first(rect, first, self);
     }
 
-    // Orders the sites by content and builds the material edge list.
-    fn canonicalize(&mut self) {
+    // Orders the sites by content.
+    fn order_sites(&mut self) {
         self.order.clear();
         self.order.extend(0..self.sites.len() as u32);
         let mut order = std::mem::take(&mut self.order);
@@ -552,6 +561,10 @@ impl SiteBuffer {
             content.compare(&self.sites[a as usize], &self.sites[b as usize])
         });
         self.order = order;
+    }
+
+    // Builds the material edge list. O(edges log edges), and each site's pieces against its rings.
+    fn list_edges(&mut self) {
         let mut edges = std::mem::take(&mut self.edges);
         edges.clear();
         let mut pieces = std::mem::take(&mut self.site_pieces);
