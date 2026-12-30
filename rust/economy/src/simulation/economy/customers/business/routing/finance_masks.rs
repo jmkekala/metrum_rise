@@ -25,6 +25,27 @@ fn account_mask(budgets: &BusinessBudgets, classes: &[Vec<u32>], slot: usize) ->
         })
 }
 
+// Writes the masks of one buyer's ports afresh from its accounts. O(the buyer's accounts).
+fn refresh_buyer_ports(
+    budgets: &BusinessBudgets,
+    classes: &[Vec<u32>],
+    account_ports: &[usize],
+    port_masks: &mut [u64],
+    buyer: usize,
+) {
+    let first = budgets.buyer_accounts[buyer];
+    let mut slot = first;
+    while slot != usize::MAX {
+        port_masks[account_ports[slot]] = 0;
+        slot = budgets.accounts[slot].next_buyer;
+    }
+    slot = first;
+    while slot != usize::MAX {
+        port_masks[account_ports[slot]] |= account_mask(budgets, classes, slot);
+        slot = budgets.accounts[slot].next_buyer;
+    }
+}
+
 impl BusinessMarket {
     // Prices are exact authored f32 values, not intervals: negative stock exposure means
     // goods-price monotonicity is not a valid pruning proof. Overflow/unknown classes use
@@ -118,19 +139,14 @@ impl BusinessMarket {
     pub fn refresh_finance_masks(&mut self) {
         while let Some(buyer) = self.dirty_buyers.pop() {
             self.buyer_dirty[buyer] = false;
-            let first = self.budgets.buyer_accounts[buyer];
-            let mut slot = first;
-            while slot != usize::MAX {
-                self.port_masks[self.account_ports[slot]] = 0;
-                slot = self.budgets.accounts[slot].next_buyer;
-            }
-            slot = first;
-            while slot != usize::MAX {
-                self.port_masks[self.account_ports[slot]] |=
-                    account_mask(&self.budgets, &self.price_classes, slot);
-                slot = self.budgets.accounts[slot].next_buyer;
-            }
-            slot = first;
+            refresh_buyer_ports(
+                &self.budgets,
+                &self.price_classes,
+                &self.account_ports,
+                &mut self.port_masks,
+                buyer,
+            );
+            let mut slot = self.budgets.buyer_accounts[buyer];
             while slot != usize::MAX {
                 let port = self.account_ports[slot];
                 let access = self.port_access[port];
@@ -145,5 +161,37 @@ impl BusinessMarket {
                 slot = self.budgets.accounts[slot].next_buyer;
             }
         }
+    }
+
+    /// The exact port masks and the live indices under them, as [`Self::reset_finance_masks`]
+    /// leaves them, for a fingerprint: nothing but those two is copied (`CODE-45`). Panics when
+    /// a mask the live book holds after its refresh misses a bit of the exact one.
+    /// O(accounts + ports + indexed entries).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn exact_finance_masks_for_test(&self) -> (Vec<u64>, Vec<ReachableBucketIndex>) {
+        let mut cached = self.port_masks.clone();
+        for &buyer in &self.dirty_buyers {
+            refresh_buyer_ports(
+                &self.budgets,
+                &self.price_classes,
+                &self.account_ports,
+                &mut cached,
+                buyer,
+            );
+        }
+        let mut exact = vec![0; self.identities.len()];
+        for slot in 0..self.budgets.accounts.len() {
+            exact[self.account_ports[slot]] |=
+                account_mask(&self.budgets, &self.price_classes, slot);
+        }
+        assert!(
+            cached.iter().zip(&exact).all(|(cached, exact)| cached & exact == *exact),
+            "finance masks may be wider than exact, never narrower"
+        );
+        let mut live = self.indices.live.clone();
+        crate::thread_pools::install(|| {
+            live.par_iter_mut().for_each(|index| index.reset_query_masks(|port| exact[port]));
+        });
+        (exact, live)
     }
 }
