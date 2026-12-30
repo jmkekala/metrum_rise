@@ -253,63 +253,33 @@ fn traffic_bodies_kerb_crosswise_and_gap() {
     let lane = hub.cars.current_lane_id[car];
     let mut body = hub.body(lane, 50., 0.);
     body.dir = Vector2::new(-body.dir.y, body.dir.x);
-    hub.cars.set_road_bodies(&[body]);
-    let gap = |hub: &Hub, ignore| hub.cars.road_gap_ahead(lane, 40., 2., ignore, &hub.network);
-    assert!((gap(&hub, 99) - 7.).abs() < 0.01);
-    assert_eq!(gap(&hub, 17), f32::MAX);
+    let gap = |hub: &mut Hub, bodies: &[RoadBody], ignore| {
+        hub.cars.set_road_bodies(bodies);
+        hub.step();
+        hub.cars.road_bodies.gap(lane, 40., 2., Some(ignore))
+    };
+    assert!((gap(&mut hub, &[body], 99) - 7.).abs() < 0.01);
+    assert_eq!(gap(&mut hub, &[body], 17), f32::MAX);
     let mut kerb = hub.body(lane, 46., 0.);
     kerb.id = 18;
     kerb.pos.x -= kerb.dir.y * 2.2;
     kerb.pos.z += kerb.dir.x * 2.2;
-    hub.cars.set_road_bodies(&[body, kerb]);
-    assert!((gap(&hub, 99) - 7.).abs() < 0.01);
-    hub.cars.set_road_bodies(&[kerb]);
-    assert_eq!(gap(&hub, 99), f32::MAX);
-    hub.step();
-    assert!(hub.cars.road_gap_ahead(lane, 0., 2., 99, &hub.network) < 40.);
+    assert!((gap(&mut hub, &[body, kerb], 99) - 7.).abs() < 0.01);
+    assert_eq!(gap(&mut hub, &[kerb], 99), f32::MAX);
 }
 
 #[test]
-fn junction_body_blocks_agent_and_service() {
+fn junction_body_blocks_a_car() {
     let mut hub = Hub::new(4, false);
     let car = hub.add(0, 2, 8.);
     let turn = hub.cars.planned_connector(car, &hub.network, &hub.graph).unwrap();
     let body = hub.body(turn, hub.network.lane_system.lanes[turn].length * 0.5, 0.);
     hub.cars.set_road_bodies(&[body]);
-    assert!(!hub.cars.connector_may_enter(turn, 2.25, &hub.network, &hub.graph));
     for _ in 0..50 {
         hub.step();
         assert_eq!(hub.cars.current_edge[car], 0);
     }
     hub.cars.set_road_bodies(&[]);
-    assert!(hub.cars.connector_may_enter(turn, 2.25, &hub.network, &hub.graph));
-    for _ in 0..60 {
-        hub.step();
-    }
-    assert_eq!(hub.cars.current_edge[car], 2);
-}
-
-// `TRAFFIC-59`: a service vehicle has its turn from the moment its front is over the line, standing
-// too: a car whose turn crosses it waits, and so does another service vehicle.
-#[test]
-fn a_turn_that_a_service_vehicle_is_on_is_its_own() {
-    let mut hub = Hub::new(4, false);
-    let car = hub.add(0, 2, 8.);
-    let ls = &hub.network.lane_system;
-    let turn = hub.cars.planned_connector(car, &hub.network, &hub.graph).unwrap();
-    let other = ls.movement(turn).unwrap().conflicts[0].other;
-    let from = ls.movement(other).unwrap().from;
-    let body = RoadBody { half_length: 4., ..hub.body(from, ls.lanes[from].length - 2., 0.) };
-    hub.cars.set_road_bodies(&[body]);
-    assert!(hub.cars.connector_may_enter(turn, 4., &hub.network, &hub.graph));
-    hub.cars.take_turn(other);
-    assert!(!hub.cars.connector_may_enter(turn, 4., &hub.network, &hub.graph));
-    for _ in 0..50 {
-        hub.step();
-        assert_eq!(hub.cars.current_edge[car], 0);
-    }
-    hub.cars.set_road_bodies(&[]);
-    hub.cars.hold_turns([].into_iter());
     for _ in 0..60 {
         hub.step();
     }
@@ -505,7 +475,6 @@ fn a_landed_helicopter_and_its_crew_stop_both_directions() {
     let mut medic = hub.body(other, 30., 0.);
     (medic.id, medic.half_length, medic.half_width) = (u32::MAX - 1, 0.6, 0.6);
     hub.cars.set_road_bodies(&[medic, machine]);
-    assert_eq!(hub.cars.player_body().unwrap().id, u32::MAX);
     for _ in 0..400 {
         hub.step();
         assert!(hub.cars.lane_distance[car] < length - 40. - 6.2 - 2.25);
@@ -694,11 +663,11 @@ impl Hub {
     }
 }
 
-// `TRAFFIC-59`: a car on its way past a standing service vehicle and one that wants to join the
+// `TRAFFIC-59`: a car on its way past the player's standing vehicle and one that wants to join the
 // road before it, in either lane, just come or with its stop line out, before the car sets out or
 // while it passes: neither ever waits for the other for good.
 #[test]
-fn a_car_passing_a_service_vehicle_and_one_joining_the_road_both_go() {
+fn a_car_passing_the_player_and_one_joining_the_road_both_go() {
     let mut stood = Vec::new();
     for kind in JOINERS {
         for (own_lane, waited, passes) in [
@@ -741,11 +710,11 @@ fn a_car_passing_a_service_vehicle_and_one_joining_the_road_both_go() {
     assert!(stood.is_empty(), "they stand for good: {stood:?}");
 }
 
-// `TRAFFIC-59`: a service vehicle and one that holds its place to join (`TRAFFIC-45`). Whoever is in
-// the place first goes first: the vehicle whose front is past the stop line when that comes, and the
-// one that joins when the vehicle comes later. `from` is the vehicle's middle at the start.
+// `TRAFFIC-59`: the player's vehicle and one that holds its place to join (`TRAFFIC-45`). The player heeds
+// the cars and no stop line, from wherever they come: neither stands for good. `from` is the
+// vehicle's middle at the start.
 #[test]
-fn a_service_vehicle_and_one_that_holds_its_place_both_go() {
+fn the_player_and_one_that_holds_its_place_both_go() {
     let mut stood = Vec::new();
     for kind in JOINERS {
         for half in [2.31, 4.] {
@@ -757,8 +726,8 @@ fn a_service_vehicle_and_one_that_holds_its_place_both_go() {
                 let joiner = hub.joiner(lane, 45., kind, LINE_S);
                 let (mut at, mut speed, mut joined) = (from, 0.0_f32, false);
                 for _ in 0..600 {
-                    // As `drive_lane` of the service fleet drives.
-                    let free = hub.cars.road_gap_ahead(lane, at, half, 17, &hub.network);
+                    let free = hub.cars.lane_buckets.get(lane).and_then(|b| b.iter().find(|e| e.2 > 0. && e.0 >= at))
+                        .map_or(f32::MAX, |e| (e.0 - e.2 - at - half).max(0.));
                     let most = (4. * (free - 1.5).max(0.)).sqrt().min(9.);
                     speed = (speed + 0.12).min(most);
                     at += (speed * 0.1).min((free - 0.3).max(0.));
@@ -774,4 +743,132 @@ fn a_service_vehicle_and_one_that_holds_its_place_both_go() {
         }
     }
     assert!(stood.is_empty(), "{} stand for good: {:?}", stood.len(), &stood[..stood.len().min(12)]);
+}
+
+// A car right behind the player's standing vehicle, or one that comes up to it, whatever the vehicle's width:
+// it passes where it has room to steer out, and never stops half out at the bumper, where it would
+// close both lanes for good.
+#[test]
+fn a_car_never_stops_half_out_at_the_bumper() {
+    let mut stood = Vec::new();
+    for tight in [false, true] {
+        for width in [0.8, 1., 1.28, 1.6] {
+            for gap in (0..12).map(|k| 1. + 0.4 * k as f32) {
+                let mut hub = Hub::new(4, false);
+                hub.graph.edge_mut(0).speed_limit = 14.;
+                let car = hub.add(0, 2, 95.);
+                let lane = hub.cars.current_lane_id[car];
+                let at = hub.cars.lane_distance[car] + 4.5 + gap + if tight { 0. } else { 25. };
+                if tight {
+                    hub.cars.agents.speed[car] = 0.;
+                }
+                let body = RoadBody { half_width: width, ..hub.body(lane, at, 0.) };
+                hub.cars.set_road_bodies(&[body]);
+                let past = (0..400).any(|_| {
+                    hub.step();
+                    hub.cars.current_lane_id[car] != lane || hub.cars.lane_distance[car] > at
+                });
+                if !past && (!tight || gap > 2.5 || hub.cars.road_offset(car) != 0.) {
+                    stood.push((tight, width, gap, hub.cars.road_offset(car)));
+                }
+            }
+        }
+    }
+    assert!(stood.is_empty(), "{} stand: {:?}", stood.len(), &stood[..stood.len().min(12)]);
+}
+
+// The player drives on as a car is part of the way out past it, or beside it, and stands at the stop line. The
+// car goes back behind it, or on over the junction from beside it, and whoever turns into the other
+// lane gets by. Only one that is in that lane already as the player stops may stand nose to nose with
+// a car beside the player, till the player drives on.
+#[test]
+fn a_car_out_past_a_player_who_goes_to_the_line_frees_the_other_lane() {
+    let (mut stood, mut tried, mut met) = (Vec::new(), 0, 0);
+    for half in [2.25, 4.] {
+        for out in (0..10).map(|k| 0.15 + 0.3 * k as f32) {
+            for to_line in [0.27, 1.5, 4.] {
+                for (pull, early) in [(1., false), (2.5, false), (5., false), (1., true), (2.5, true), (5., true)] {
+                    let mut hub = Hub::new(4, false);
+                    hub.graph.edge_mut(0).speed_limit = 14.;
+                    let car = hub.add(0, 2, 95.);
+                    let ls = &hub.network.lane_system;
+                    let lane = hub.cars.current_lane_id[car];
+                    let other = ls.edge_lanes[&0].iter().copied()
+                        .find(|&id| id != lane && ls.lanes[id].lane_type == LaneType::Vehicle).unwrap();
+                    let length = ls.lanes[other].length;
+                    let line = ls.lanes[lane].length - to_line - half;
+                    let (mut at, mut speed) = (line - 25., 0.0_f32);
+                    let (mut went, mut turning, mut free, mut was) = (false, None, false, 0.);
+                    for _ in 0..900 {
+                        went |= hub.cars.road_offset(car).abs() >= out;
+                        if went {
+                            speed = (speed + pull * 0.1).min(8.).min((2. * pull * (line - at).max(0.)).sqrt());
+                            at = (at + speed * 0.1).min(line);
+                            if line - at < 0.05 {
+                                speed = 0.;
+                            }
+                        }
+                        if went && (early || speed == 0.) && turning.is_none() {
+                            turning = Some(hub.add(1, 0, 20.));
+                        }
+                        let body = RoadBody { half_length: half, half_width: 1.28, ..hub.body(lane, at, speed) };
+                        hub.cars.set_road_bodies(&[body]);
+                        hub.step();
+                        let side = hub.cars.road_offset(car);
+                        assert!((side - was).abs() < 1.2, "jumps from {was} to {side}");
+                        was = side;
+                        let by = turning.is_some_and(|t| hub.cars.current_lane_id[t] == other && hub.cars.lane_distance[t] > 50.);
+                        free = by && side == 0. && speed == 0.;
+                        if free {
+                            break;
+                        }
+                    }
+                    tried += usize::from(went);
+                    let turning = turning.filter(|&t| early && hub.cars.current_lane_id[t] == other);
+                    if turning.is_some_and(|t| length - hub.cars.lane_distance[t] - hub.cars.lane_distance[car] < 6.) {
+                        met += usize::from(!free);
+                    } else if went && !free {
+                        stood.push((half, out, to_line, pull, early));
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("{tried} tried, {met} met nose to nose");
+    assert!(tried > 300 && met <= 5, "{tried} set out, {met} met");
+    assert!(stood.is_empty(), "{} of {tried} stand for good: {:?}", stood.len(), &stood[..stood.len().min(12)]);
+}
+
+// The player's vehicle is never there after a load, but the way back of a car that was passing it is part
+// of the day: it keeps its pace and the other lane until it is across. So the passes are saved.
+#[test]
+fn a_pass_outlives_the_player_and_a_load() {
+    let run = |load: Option<bool>| {
+        let mut hub = Hub::new(4, false);
+        hub.graph.edge_mut(0).speed_limit = 14.;
+        let car = hub.add(0, 2, 95.);
+        let lane = hub.cars.current_lane_id[car];
+        let body = hub.body(lane, 45., 0.);
+        hub.cars.set_road_bodies(&[body]);
+        while hub.cars.road_offset(car).abs() < 3. {
+            hub.step();
+        }
+        hub.cars.set_road_bodies(&[]);
+        hub.step();
+        if let Some(saved) = load {
+            let passes = hub.cars.saved_passes().unwrap();
+            hub.cars.road_bodies = Default::default();
+            if saved {
+                hub.cars.restore_passes(&passes).unwrap();
+            }
+        }
+        (0..60).map(|_| {
+            hub.step();
+            (hub.cars.lane_distance[car].to_bits(), hub.cars.speed[car].to_bits(), hub.cars.road_offset(car).to_bits())
+        }).collect::<Vec<_>>()
+    };
+    let on = run(None);
+    assert_eq!(run(Some(true)), on, "a load goes on the same");
+    let without = run(Some(false));
+    assert!(on.iter().zip(&without).any(|(a, b)| a.0 != b.0), "without its pass the car drives otherwise");
 }

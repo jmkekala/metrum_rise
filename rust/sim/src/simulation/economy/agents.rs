@@ -208,7 +208,7 @@ pub const VEHICLE_GARBAGE_TRUCK: u8 = 11;
 /// ([`service_trip`]) instead of a shipment.
 pub const VEHICLE_SWEEPER: u8 = 12;
 /// How fast a street sweeper drives, m/s.
-pub const SWEEPER_SPEED_MS: f32 = 3.0;
+pub const SWEEPER_SPEED_MS: f32 = 6.0;
 
 /// The most a vehicle type drives on any road, m/s, unbounded for all but a sweeper. One compare.
 #[inline(always)]

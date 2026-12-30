@@ -36,11 +36,11 @@ half dimensions in metres and speed in m/s. Drive mode publishes yaw to
 road to `set_player_scene`: a landed helicopter or parked car beside the one in use, the medics
 and passengers on foot, and the way between the medics' vehicle and the patient. Nobody passes
 a helicopter while it is flown or its medics work. The simulation thread reads the
-latest value from a separate mailbox before its next frame. Inputs and temporary
-passing reservations are absent on load.
+latest value from a separate mailbox before its next frame. The inputs are absent on load. The cars on
+their way past the vehicle are saved: such a pass outlives it by the way back into the lane, at its own
+pace and with the other lane reserved, so a town saved just after the player left goes on the same.
 
-`road_gap_ahead` returns bumper clearance in metres, ignoring the caller's body id.
-`connector_may_enter` checks the current snapshot without claiming a slot. The road R-tree selects nearby
+The road R-tree selects nearby
 edges. Projecting each rectangle onto the local lane tangent and normal catches
 crosswise vehicles and leaves the centre free when the vehicle is far enough onto
 the kerb. Traffic reads a sorted list of these spans. Work per body is an indexed
@@ -74,6 +74,15 @@ the vehicle drives on so that the street, the lane's end or an oncoming car leav
 gives up: one beside it falls back 5 m/s slower (`FALL_BACK_MS`), turns in behind it and opens its
 usual distance over 6 s, and does not try again before. In the borrowed lane it brakes for what stands
 there. Behind a vehicle that stopped right before it, it steers out of the tight space after 8 s.
+
+It sets out only where it can be clear of the vehicle's side 0.7 m before the bumper (`steer_out`, from its
+gap, the vehicle's width and place, and at least 2.5 m for a whole lane), and slowly enough for it. One that is
+up against the bumper with the vehicle still in its way is behind it, not beside it, and goes back
+(`TRAFFIC-61`): it used to count as beside, neither gave up nor got on, and closed both lanes for good. Beside
+a vehicle that stands at the stop line there is no room to turn in before it: the car goes on over the junction
+and turns in on the way (`turn_in`). Nobody enters the junction for a lane that a car passes a body through
+within 6 m of its start (`CLEAR_MOUTH_M`). One case is left: a player who drives on while being passed and
+stops beside the car, with somebody already in the other lane, holds the two nose to nose until driving on.
 
 **Who goes first past a body (`TRAFFIC-59`).** The car that is out passing goes before everybody who
 waits off the road to join it, and both sides read that from its reservation. Nobody joins the
@@ -121,7 +130,11 @@ the side it comes to a kerb from, below. One dispatcher says where each goes nex
   kerb lane is; one served over seven days ago counts as never served. It takes only a building from which
   its route home ends an hour before the night does (`freight_way_m`, `SPARE_MIN`), and with none
   such among the first 8 streets it drives home.
-- **A sweeper's pace** is 3 m/s on every road (`top_speed`), so others queue behind it.
+- **A sweeper's pace** is 6 m/s at most on every road (`top_speed`), so others queue behind it. Over days 13
+  to 26 of the served town the longest queue was 2 cars, where 3 m/s made it 6. **The streets are dirtier
+  than with the old fleet**, which missed the aim: within 700 m of the depot the mean share of dirt is 0.43
+  (0.68 at 3 m/s), before 0.09, when sweepers were out day and night. More bays at the depot or dirt that
+  comes back more slowly would lower it; neither is chosen.
 - **What an edit takes away.** A vehicle whose base or next building is demolished, or that has lost its way,
   is at home again, as a hearse is; what it had aboard is gone.
 - **Drawn** as their own models, or a box truck and a van without one, a truck with its beacon on at the
@@ -1844,9 +1857,9 @@ the SIM-02 fixed slot `gridlock check`, slot 4 of every game minute
   buckets the last tick left (`rebuild_lanes` at the tick's end); the check is skipped while the
   bucket snapshot does not describe the current lanes. Parked and stored-off-map vehicles have
   no lane-bucket entries. A pull-out held by `ACCESS_LANE_ATTACH_PENDING` has no current lane;
-  it is an entry wait and cannot supply a wait-for edge or confirm a cycle by itself. Nor do a
-  service vehicle, or a car beside one it passes, which stand in mid-lane. The check needs no edge for
-  them: of a passing car, one that joins and a service vehicle one always may go
+  it is an entry wait and cannot supply a wait-for edge or confirm a cycle by itself. Nor do the
+  player's vehicle, or a car beside it on its way past, which stand in mid-lane. The check needs no edge
+  for them: the player waits for nobody, and a car on its way past goes before one that joins
   ([external vehicles](#external-vehicles), `TRAFFIC-59`).
 - **Confirmation.** A cycle's identity is its lanes, rotated to start at the lowest lane id, plus
   every car on them as (agent handle, lane distance bits) in bucket order. A cycle is confirmed
