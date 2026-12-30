@@ -6,6 +6,9 @@ The old monolithic ledger and numbered backlog are archived in [`archive/project
 
 ## Snapshot
 
+Yards have round corners and a soft edge where they meet grass, and homes have no raised kerbs (`RENDER-108`, landed
+2026-12-30; [landing record](simulation.md#landing-record-of-the-soft-yards-render-108-2026-12-30)).
+
 The View menu shows [smoke](economy.md#smoke) and [noise](economy.md#noise) over the map with a
 legend (`CIV-02`, 2026-12-29; [landing record](simulation.md#landing-record-of-smoke-and-noise-civ-02-2026-12-29)). Nothing else reads them yet: families react with
 happiness (`CIV-03`). Save format 154.
