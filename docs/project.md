@@ -9,7 +9,7 @@ The old monolithic ledger and numbered backlog are archived in [`archive/project
 The View menu shows [smoke](economy.md#smoke) and [noise](economy.md#noise) over the map with a
 legend (`CIV-02`, 2026-12-29; [landing record](simulation.md#landing-record-of-smoke-and-noise-civ-02-2026-12-29)). Each household has a
 [happiness](happiness.md) score that they and twelve other causes move, shown on its home's card
-(`CIV-03`, branch `happiness`, 2026-12-30); unhappy families move, the very unhappy leave, and the
+and for the whole city on the Population page (`CIV-03`, branch `happiness`, 2026-12-30); unhappy families move, the very unhappy leave, and the
 city's mean paces its newcomers. Save format 155.
 
 [Roadside ditches (ROAD-155)](roads.md#roadside-ditches-road-155) now shape the ground beside gravel and paved shoulders, with rain-darkened bottoms and pipe mouths at through junctions.

@@ -95,9 +95,13 @@ func _check_economy() -> void:
 	var population: Control = window._pages["Population"]
 	population.fill({"children": 25, "adults": 1050, "elders": 25, "mean_age": 41.2, "born": 1, "died": 1250,
 		"buried_in_city": 1180, "buried_outside": 70, "arrived": 3, "departed": 4, "came_of_age": 5, "retired": 6,
-		"households": 2389, "on_food_aid": 43})
-	_expect_texts(population, ["1,100", "41", "25", "1,050", "95%", "+1", "−1,250", "1,180", "70", "+3", "−4", "5", "6", "−1,250", "On food aid", "43 households (1.8%)"], "Population")
-	_expect(simulation.get_population_overview().has_all(["households", "on_food_aid"]), "The page reads the bridge's keys")
+		"households": 2389, "on_food_aid": 43, "happiness": 57, "unhappy_percent": 8, "left_in_ten_days": 1200})
+	_expect_texts(population, ["1,100", "41", "25", "1,050", "95%", "+1", "−1,250", "1,180", "70", "+3", "−4", "5", "6", "−1,250", "On food aid", "43 households (1.8%)",
+		"57", "Happiness", "8%", "Unhappy families", "1,200", "Left in 10 days"], "Population")
+	var nobody: Dictionary = simulation.get_population_overview()
+	_expect(nobody.has_all(["households", "on_food_aid", "happiness", "unhappy_percent", "left_in_ten_days"]), "The page reads the bridge's keys")
+	population.fill(nobody)
+	_expect(population._happiness.values().all(func(figure: Label) -> bool: return figure.text == "–"), "A city without families has no happiness, not 0")
 	var education: Control = window._pages["Education"]
 	var figures: Dictionary = simulation.get_education_overview()
 	var asked := {"school_places": 150, "pupils": 149, "school_age": 171, "university_places": 520,

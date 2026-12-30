@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## The economy window's Population: the residents by age, the households on food aid and yesterday's changes
+## The economy window's Population: the residents by age, the households on food aid, how happy the city's
+## families are and yesterday's changes
 ## (`get_population_overview`).
 extends VBoxContainer
 
@@ -13,10 +14,16 @@ const GROUPS := [["children", "Children, under 18", "b"], ["adults", "Adults, 18
 const CHANGES := [["arrived", "Moved in", 1], ["born", "Born", 1], ["departed", "Moved out", -1], ["died", "Died", -1]]
 const EVENTS := [["came_of_age", "Came of age"], ["retired", "Retired"], ["buried_in_city", "Buried in the city"],
 	["buried_outside", "Buried outside the city"]]
+# How happy the city is: the figure's key, its name and what it says in full (docs/happiness.md).
+const HAPPINESS := [
+	["happiness", "Happiness", "The mean of all families, from 0 to 100.\nFamilies that left unhappy or homeless in the last ten days count as 0.\nA happy city draws newcomers faster, an unhappy one slower."],
+	["unhappy_percent", "Unhappy families", "Families with a happiness under 40."],
+	["left_in_ten_days", "Left in 10 days", "Families that left the city because they were unhappy or had no home."]]
 
 var _people: Array[Label]
 var _age: Array[Label]
 var _aid: Array[Label]
+var _happiness: Dictionary[String, Label] = {}
 var _bar := Meter.new(20.0)
 var _counts: Array[Label] = []
 var _shares: Array[Label] = []
@@ -34,6 +41,18 @@ func _init() -> void:
 	_age[1].text = "Mean age"
 	_aid = Sheet.figure(head, "Stat")
 	_aid[1].text = "On food aid"
+	var feelings := Sheet.across()
+	for row: Array in HAPPINESS:
+		var figure := Sheet.figure(feelings, "Stat")
+		figure[1].text = row[1]
+		_happiness[row[0]] = figure[0]
+		# As wide as the age groups below, so that the figures stand in their columns.
+		var box: Control = figure[0].get_parent()
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		box.custom_minimum_size.x = Sheet.px(200.0)
+		box.tooltip_text = row[2]
+		box.mouse_filter = Control.MOUSE_FILTER_PASS
+	Sheet.band(self, "Head", feelings)
 	Sheet.band(self, "Plain", _bar)
 	var groups := Sheet.across()
 	for group: Array in GROUPS:
@@ -66,6 +85,9 @@ func fill(population: Dictionary) -> void:
 	var aided := int(population.get("on_food_aid", 0))
 	_aid[0].text = "%s %s (%.1f%%)" % [UIStyle.thousands(aided), "household" if aided == 1 else "households",
 		100.0 * aided / maxi(int(population.get("households", 0)), 1)]
+	for key in _happiness:
+		var value: Variant = population.get(key)
+		_happiness[key].text = "–" if value == null else UIStyle.thousands(int(value)) + ("%" if key == "unhappy_percent" else "")
 	var parts: Array[Array] = []
 	for i in GROUPS.size():
 		var count := int(population.get(GROUPS[i][0], 0))

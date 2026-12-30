@@ -178,4 +178,12 @@ fn the_citys_mean_paces_its_newcomers() {
     let after = CityHappiness { households: 90, scores: 4_950, unhappy: 0, left: 10 };
     assert_eq!(after.mean(), Some(49.5));
     assert_eq!(CityHappiness::default().mean(), None);
+    // The page's whole numbers: 5,000 / 101 = 49.5 and 17 of 200 = 8.5 % round up.
+    let page = |households, scores, unhappy, left| {
+        CityHappiness { households, scores, unhappy, left }.shown()
+    };
+    assert_eq!(page(100, 5_000, 0, 1), Some([50, 0]));
+    assert_eq!(page(200, 9_000, 17, 0), Some([45, 9]));
+    assert_eq!(page(3, 60, 3, 0), Some([20, 100]));
+    assert_eq!(page(0, 0, 0, 9), None, "nobody lives here");
 }

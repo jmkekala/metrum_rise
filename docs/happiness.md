@@ -147,6 +147,20 @@ that are not 0, the largest first, in words and points. A building of several fa
 mean and the mean of each cause. Rust gives the keys and points, the words stand in
 `building_inspector.gd`.
 
+The economy window's Population page says how the whole city feels, in three figures under the
+head band, each with a tooltip:
+
+| Figure | What it is |
+|---|---|
+| Happiness | the mean that paces the newcomers, so a family that left in the last ten days counts as 0 |
+| Unhappy families | the share of the families living here with a score under 40, in percent |
+| Left in 10 days | the families that left unhappy or without a home, the city's memory above |
+
+The first two are the last finished hour's, from the demand snapshot, and the third is of now; a
+city without families shows "–" for all three. Whether the city's mean rises or falls is not said:
+yesterday's mean is not kept. Code: `CityHappiness::shown`, `get_population_overview`,
+`population_page.gd`; O(1) beside the page's own count of the residents.
+
 `metrum-game query SAVE happiness` counts the causes and scores of a whole city over days, with the
 same table, and what the score would be with other trip limits or with the city's lacks mended
 ([`agent_tools.md`](agent_tools.md)).

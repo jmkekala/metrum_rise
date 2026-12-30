@@ -266,6 +266,19 @@ impl CityHappiness {
         (self.counted() > 0).then(|| (f64::from(self.scores) / self.counted() as f64) as f32)
     }
 
+    /// The mean score and the share of the families living here that are unhappy, in percent, both
+    /// to the nearest whole, for the population page; none in a city without families. O(1).
+    pub fn shown(&self) -> Option<[u32; 2]> {
+        let nearest = |part: u64, of: u64| ((2 * part + of) / (2 * of)) as u32;
+        let households = u64::from(self.households);
+        (households > 0).then(|| {
+            [
+                nearest(u64::from(self.scores), self.counted()),
+                nearest(100 * u64::from(self.unhappy), households),
+            ]
+        })
+    }
+
     /// The newcomers' pace in thirds of the usual one: 2 in an unhappy city, 3, or 4 in a happy
     /// one. O(1), in whole numbers.
     pub fn newcomer_thirds(&self, tuning: &HappinessRuntimeTuning) -> u32 {

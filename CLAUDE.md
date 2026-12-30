@@ -70,6 +70,7 @@ Player builds come only from GitHub Actions on pushes to `main` ([`docs/release.
 - **`docs/roadmap.md`** — active tracked work, stable IDs, and later priorities. Do not use positional backlog numbering in new docs.
 - **Subsystem docs in `docs/`** — files such as `entrance_and_exit.md`, `economy.md`, `demand.md`, and `zoning.md` own the detailed design/spec contracts for their respective systems. When behavior changes, update both the subsystem spec and the relevant status note in `project.md`.
 - **`CLAUDE.md` / `AGENTS.md`** — contributor guidance, architectural invariants, workflow rules, and sharp edges for coding agents. Keep this file focused on stable guidance rather than exhaustive feature-by-feature implementation history.
+- **A new feature's design states its effect on happiness**, see [`docs/happiness.md`](docs/happiness.md#adding-a-cause).
 - **Do not create additional `*.md` files in `docs/`** unless they have a durable distinct role and are linked from `docs/README.md`. Prefer updating the owning subsystem document rather than piling more detail into `project.md`.
 - **Do not create standalone `*.md` files outside `docs/`** (except `CLAUDE.md`, `README`, `LICENSE.md` and `CREDITS.md`).
 
