@@ -13,6 +13,9 @@
 // A port of both rules: grass_mask_fixtures.rs. Change them together.
 
 const float GRASS_MASK_CLEAR_M = 0.75;
+// Farther from every edge no texel lies beside a root that the clearance decides, metres: the widest
+// reach of a root into the paving and the texels' diagonal, and a little.
+const float GRASS_MASK_FAR_M = 0.95;
 // Small, so that a fringe read as a ditch's depth changes no blade one can see.
 const float GRASS_MASK_SOFT_SCALE = 0.1;
 // The widest fringe (outline.rs `GRAVEL_SOFT_M`), metres; under the least the edge is hard.

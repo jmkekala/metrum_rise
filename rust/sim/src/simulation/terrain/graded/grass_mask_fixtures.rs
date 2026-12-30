@@ -9,6 +9,7 @@ use super::mask_fixtures::{Frame, PavingMask, Slot, mask_sdf, mix, paving_mask};
 /// The mask's texel, metres (`grass.gd`: 1024 over a 512 m patch).
 const TEXEL_M: f32 = 0.5;
 const CLEAR_M: f32 = 0.75;
+const FAR_M: f32 = 0.95;
 const SOFT_SCALE: f32 = 0.1;
 const SOFT_MOST_M: f32 = 0.30;
 const SOFT_LEAST_M: f32 = 0.01;
@@ -118,8 +119,17 @@ fn texel(frame: Frame, slot: &Slot, p: [f32; 2]) -> Texel {
     let mut spare = 0.0;
     if beside_yard {
         let (mut over, mut soft) = (0.0_f32, paving.soft_m);
-        for k in (0..9).filter(|&k| k != 4) {
+        let even = paving.slope != [0.0; 2];
+        let far = !even && paving.edge_m.abs() >= FAR_M;
+        for k in (0..9).filter(|&k| k != 4 && !far) {
             let way = [k % 3 - 1, k / 3 - 1].map(|n| n as f32 * TEXEL_M);
+            if even {
+                let rise = paving.slope[0] * way[0] + paving.slope[1] * way[1];
+                let [half_way, next] =
+                    [0.5, 1.0].map(|t| (t * rise - paving.edge_m).clamp(-CLEAR_M, CLEAR_M));
+                over = over.max(0.5 * (clearance + next) - half_way);
+                continue;
+            }
             let [half_way, next] = [0.5, 1.0].map(|t| mask([p[0] + t * way[0], p[1] + t * way[1]]));
             over = over.max(0.5 * (clearance + clear(&next)) - clear(&half_way));
             for at in [half_way, next].iter().filter(|at| named(at)) {

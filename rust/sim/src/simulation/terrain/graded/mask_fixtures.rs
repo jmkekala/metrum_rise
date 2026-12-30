@@ -382,7 +382,13 @@ pub(crate) struct PavingMask {
     pub(crate) class: i32,
     pub(crate) edge_m: f32,
     pub(crate) soft_m: f32,
+    // The clearance's slope where one straight bare piece alone tells it round the point, else 0.
+    pub(crate) slope: [f32; 2],
 }
+
+/// The shader's `CELL_EVEN_M` and `CELL_EVEN_REACH_M`.
+const EVEN_M: f32 = 0.7072;
+const EVEN_REACH_M: f32 = 1.4572;
 
 // The material half of the shader's `cell_mask`, from the packed slot; with `lawn_edge` the
 // shader's `CELL_LAWN_EDGE`.
@@ -398,7 +404,7 @@ pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2], lawn_edge: boo
     let class = classes[nearest];
     let same = classes == [class; 4];
     let mut mask =
-        PavingMask { class, edge_m: if class > 0 { 1e30 } else { -1e30 }, soft_m: 0.0 };
+        PavingMask { class, edge_m: if class > 0 { 1e30 } else { -1e30 }, soft_m: 0.0, slope: [0.0; 2] };
     let settled = same && listed == 0;
     if (words[0] | words[1] | words[2] | words[3]) < 16 || (!lawn_edge && settled && class == 0) {
         return mask;
@@ -409,6 +415,7 @@ pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2], lawn_edge: boo
     let (mut edge, mut bare, mut own) = (NO_HIT, NO_HIT, NO_HIT);
     let (mut own_least, mut beyond_d) = (1e30_f32, 1e30_f32);
     let (mut own_side, mut bare_side) = ([0.0; 4], [0.0; 4]);
+    let mut in_reach = 0;
     for n in 0..4 + listed as usize {
         let index = match words.get(n) {
             Some(word) => word / 16 - 1,
@@ -420,6 +427,7 @@ pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2], lawn_edge: boo
         let piece = [slot.row(at + 2 * index), slot.row(at + 2 * index + 1)];
         let hit = piece_at(piece, p, index);
         let holds = inside_edge(&hit);
+        in_reach += i32::from(hit.distance < EVEN_REACH_M);
         if n < 4 {
             pieces[n] = Some((piece, index, holds));
         }
@@ -446,6 +454,14 @@ pub(crate) fn paving_mask(frame: Frame, slot: &Slot, p: [f32; 2], lawn_edge: boo
         }
     }
     let named = |hit: &Hit| hit.index < NO_HIT.index;
+    if in_reach == 1 && named(&bare) && bare_side[0] == 0.0 && bare_side[1] == bare_side[2] {
+        let seg = slot.row(at + 2 * bare.index);
+        let ab = [seg[2] - seg[0], seg[3] - seg[1]];
+        let length = (ab[0] * ab[0] + ab[1] * ab[1]).sqrt();
+        if bare.along.min(1.0 - bare.along) * length >= EVEN_M {
+            mask.slope = [ab[1] / length, -ab[0] / length];
+        }
+    }
     if settled && class == 0 {
         mask.edge_m = -edge.distance;
         if named(&bare) {

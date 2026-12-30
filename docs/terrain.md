@@ -355,8 +355,9 @@ is `GameSettings.GRASS_ENABLED`; there is no saved simulation state and no graph
   binding slots instead of one world-wide texture.
 - **Masks.** Roads and building sites are holes in the terrain CDT, and graded frontage uses its
   blue vertex colour. Each binding slot rasterizes that **existing mesh** into a private 1024²
-  top-down GPU coverage mask when the mesh or patch changes; it does not run every frame. Four
-  footprint taps exclude edge roots, wet cells, coal pits and slopes over about 31 degrees.
+  top-down GPU coverage mask when the mesh or patch changes; it does not run every frame. A patch
+  keeps its slot while the window moves on over the patch lines, and one the view shows no cell of
+  waits with its mask until it does (`RENDER-108`). Four footprint taps exclude edge roots, wet cells, coal pits and slopes over about 31 degrees.
 - **Up to a yard's edge** (`RENDER-108`, `grass_mask.gdshaderinc`). The mask's blue channel holds
   the clearance, metres out from the nearest edge of [paving](#the-exact-seam-mask), negative in
   from its nearest bare one, capped at 0.75 m either way; it is linear, so the 0.5 m texels lose
@@ -364,7 +365,9 @@ is `GameSettings.GRASS_ENABLED`; there is no saved simulation state and no graph
   which held every blade 0.4 to 0.8 m off, do not bite there, and it carries a tenth of the grass
   fringe's width over 1. A texel beside a yard gives up twice what the filter would read too much
   half way to a neighbour (round a corner the distance is curved) and takes the narrowest fringe
-  about it: 16 more masks there, once a render. One tap at the root decides: over 7.5 cm out from a
+  about it. Where one straight piece alone tells the distance within 1.46 m, its two ends over
+  0.71 m off along it, that follows from the texel's own distance and slope; elsewhere it takes 16
+  more masks, at `GL0` only (which reaches past the blades) and within 0.95 m of the edge. One tap at the root decides: over 7.5 cm out from a
   hard edge, or out from `0.55 x` the reach of the ground's own flecks less 3 cm on a soft one, so
   a few blades stand among the flecks and none on bare paving. With distance that share draws back
   to the edge as the flecks do, by the same measure, a pixel's size on the ground (`yard_fade`): the
@@ -5839,6 +5842,11 @@ beside a yard the outline does not cross, four fetches and one or two tests; els
 row reads a named or listed piece, one a four listed numbers, and 16 side tests where the samples
 differ. The rule stands in three places that change together: `paving_edges.rs` (`f64`), the shader,
 and its `f32` port `mask_fixtures.rs`.
+`cell_mask` is two halves, the seam's (`cell_seam`) and the paving's (`cell_paving`), and the first
+must hang on no early end of the second: in one function the compiler kept the whole loop over the
+pieces in the depth pass, which asks only for the seam's side (16 reads and 38 branches, 13 and 14
+apart). Where no soft edge is drawn (`yard_fade` 0) a paved square the outline does not cross reads
+no piece.
 
 **Proof and cost of the paving's edge** (`RENDER-108`, 2026-12-29). *What the exceptions above and
 the pieces' cuts (`cut_under`, `push_without_joints`) are for:* a hard and a bare piece that end at one
@@ -5869,20 +5877,42 @@ whose untouched `GL3` read slower than its own spread left out): `GL0` 2.413 to 
 nothing keeps the outline and the worn band out of the whole square, so it is not looked at (+12.4 %
 before). The pieces' lists are made beside the seams' on a second worker.
 
-*Frame* (`stream_benchmark.py series`, C B B C against `dev`, 2026-12-30). Kuopio, which has no yards:
-the GPU within 0.02 ms or faster in every phase, so the longer shader costs nothing where no paving is
-drawn. A low view over a street of homes, standing: GPU 3.70 to 3.81 ms, frame level. **The 30,000 city
-misses its bar**: GPU +0.24 ms standing (spread 0.07), +0.1 to +0.7 in most moving phases; frame p50
-level standing, +0.4 to +0.8 ms in the pans, +2.1 in the zoom in and in the flight from afar. Two costs:
+*Frame* (`stream_benchmark.py`, against `dev`, 2026-12-30). Kuopio, which has no yards: the GPU within
+0.02 ms or faster in every phase (measured before the cuts below, not since). **The 30,000 city still
+misses its bar**, no phase slower than the same binary's own spread:
 
-- *The ground's two passes.* By Godot's pass times the depth pre-pass (1.12 to 1.46 ms) and the opaque
-  pass (3.34 to 3.96) carry it; the graded ground writes `DEPTH`, so it reads the mask in both. Parts
-  taken out one at a time, standing: hard names no square asks for at `GL1` and up -0.01 ms, every
-  settled paved square's reads -0.05, the fringe and the worn band's drawing -0.03, the grass and its
-  masks -0.01. The rest was not split further.
-- *The grass mask's own render*, outside the view's GPU time: 0.10 to 1.03 ms for the worst patch of
-  the low view, and a mask is rendered in about every third moving frame. With `dev`'s masks the night
-  pans gain 0.5 and 0.7 ms of frame time, all they had lost.
+| Phases | GPU, ms | Frame p50, ms |
+|---|---|---|
+| Standing, day | +0.06 (four runs each: `dev` 5.38 to 5.41, here 5.45 to 5.47) | -0.40 |
+| Turns and pans, day | +0.02 to +0.67 | +0.09 to +1.32 |
+| Zooms by the ground | 0.00 to +0.04 | -0.26 to +1.99 |
+| Zoom out from afar | +0.16 | +1.60 (spread 2.49) |
+| Flight in from afar | +0.65 | +2.07 |
+| Standing, night | -0.18 | -0.16 |
+| Turns and pans, night | +0.42 to +0.55 (four runs each) | -0.13 to +1.54 |
+
+*How far to trust it.* The day's moving rows are one C B B C of the tree just before its last cut, which
+split the pieces' loop in two. The same quartet after it read +0.24 to +0.53 GPU in the day's turns and pans,
++0.34 standing: one binary's GPU time stands on either of two levels about 6 % apart from run to run, and
+`dev` alone was on the lower. So two runs a side do not settle 0.3 ms; the rows of four runs, taken in
+turn, are the firm ones. A low view over a street of homes, standing: +0.10 (spread 0.09) after the last
+cut, 0.00 (0.14) before, against +0.11 at first.
+
+What was cut:
+
+- *The depth pass* read the paving's outline though it asks only for the seam's side; the two halves of
+  `cell_mask` took that out, most of the +0.24 ms standing.
+- *The grass mask's own render*, outside the view's GPU time: 0.98 to 1.03 ms for the worst patch of the
+  low view, now 0.25 (`dev` 0.10), and a turn renders about a third as many. It changed which blades
+  stand by a few: 2,029 more of 35.7 million over the bundled packs, none on paving or too near a hard
+  edge there; at eye height four or five tufts on a yard's edge, 510 pixels by more than 5 %.
+
+What is left:
+
+- *Moving at night* the depth pass writes normals and roughness too, so it needs the paving's class and
+  reads the outline a second time. Without any outline read it is level with `dev` in the pans.
+- *The zoom in and the flight from afar* lose frame time, the zoom with its GPU level. The tiles' heavier
+  bake on the workers is the likely cause, not shown: the main thread's graded work is level.
 
 Leaving out the hard names no square asks for was tried and not kept: no gain, and at `GL0` it moved
 blades, whose mask reads a hard edge's distance further in than the ground does.

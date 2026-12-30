@@ -39,12 +39,12 @@ const float WALL_GRASS_CLEAR_M = 0.3;
 // The mask's texel, metres (grass.gd: MASK_SIZE over a patch).
 const float MASK_TEXEL_M = 0.5;
 
-bool beside_yard(CellMask mask) {
+bool beside_yard(CellPaving mask) {
 	return abs(mask.edge_m) < 1e29;
 }
 
-float clearance_m(CellMask mask) {
-	return clamp(-mask.edge_m, -GRASS_MASK_CLEAR_M, GRASS_MASK_CLEAR_M);
+float capped_m(float clearance_m) {
+	return clamp(clearance_m, -GRASS_MASK_CLEAR_M, GRASS_MASK_CLEAR_M);
 }
 
 void vertex() {
@@ -79,29 +79,40 @@ void fragment() {
 		ALBEDO = grass_mask_texel(1.0, 0.0, GRASS_MASK_CLEAR_M);
 	} else {
 		CellFrame frame = cell_frame_from(mask_cell, int(round(terrain_cell_m * 2.0)));
-		CellMask mask = cell_mask(frame, mask_cell_local_m);
+		CellMask here = cell_mask(frame, mask_cell_local_m, true);
+		CellPaving mask = here.paving;
 		// Where a bare edge is named the clearance alone says which side of it a root may stand on;
 		// closed paving there would hold the blades off by the root taps' reach.
 		bool yard = beside_yard(mask);
-		float open_ground = float(mask.sdf >= 0.0 && (mask.class_id == 0 || yard) && !beside_wall);
-		float clearance = clearance_m(mask);
+		float open_ground = float(here.sdf >= 0.0 && (mask.class_id == 0 || yard) && !beside_wall);
+		float clearance = capped_m(-mask.edge_m);
 		// Spare range above one in the floating-point grass mask.
 		float spare = drain_depth;
 		if (yard) {
 			// Half way to each neighbour the filter reads the two texels' mean: this one gives up what
 			// that lies over the distance there, twice, as a point of paving may end nearer to one of
 			// them, and takes the narrowest fringe about it, so none reaches over a hard edge's end.
-			// 16 more masks in the texels beside a yard, once a render.
+			// Along one straight edge the distances follow from this one; about a corner, an end or two
+			// edges it takes 16 more masks. Farther off no root is near enough to read the texel, and
+			// only the finest level's cells lie within the blades' reach.
 			float over_m = 0.0;
 			float soft_m = mask.soft_m;
-			for (int k = 0; k < 9; k++) {
+			bool even = mask.slope != vec2(0.0);
+			bool far = !even && (frame.code != 0 || abs(mask.edge_m) >= GRASS_MASK_FAR_M);
+			for (int k = 0; k < 9 && !far; k++) {
 				vec2 way = vec2(float(k % 3 - 1), float(k / 3 - 1)) * MASK_TEXEL_M;
+				if (even) {
+					float rise_m = dot(mask.slope, way);
+					over_m = max(over_m, 0.5 * (clearance + capped_m(rise_m - mask.edge_m))
+						- capped_m(0.5 * rise_m - mask.edge_m));
+					continue;
+				}
 				if (k == 4) {
 					continue;
 				}
-				CellMask half_way = cell_mask(frame, mask_cell_local_m + 0.5 * way);
-				CellMask next = cell_mask(frame, mask_cell_local_m + way);
-				over_m = max(over_m, 0.5 * (clearance + clearance_m(next)) - clearance_m(half_way));
+				CellPaving half_way = cell_mask(frame, mask_cell_local_m + 0.5 * way, true).paving;
+				CellPaving next = cell_mask(frame, mask_cell_local_m + way, true).paving;
+				over_m = max(over_m, 0.5 * (clearance + capped_m(-next.edge_m)) - capped_m(-half_way.edge_m));
 				soft_m = beside_yard(half_way) ? min(soft_m, half_way.soft_m) : soft_m;
 				soft_m = beside_yard(next) ? min(soft_m, next.soft_m) : soft_m;
 			}
