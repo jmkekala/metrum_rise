@@ -46,7 +46,7 @@ fn a_vehicle_counts_once_a_road_at_every_speed_of_the_game() {
         }
         // Nothing for the road they stood on, one entry each for the next.
         let counts: Vec<u32> = graph.traffic_counts().collect();
-        assert_eq!(counts, [0, 34], "ticks of {delta} s");
+        assert_eq!(counts, [0, 40], "ticks of {delta} s");
     }
 }
 

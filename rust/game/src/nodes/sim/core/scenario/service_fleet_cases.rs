@@ -21,8 +21,8 @@ const BASES: [&str; 2] = [
 ];
 
 // The busy starter town with a depot and a waste station beside its main street, at the noon after
-// they came or as soon after as a garbage truck stands at bins with its check on the way: the bins of
-// its eight days are partly full, some to overflowing.
+// they came or as soon after as a garbage truck stands at bins with its check on the way while a car
+// is passing a sweeper: the bins of its eight days are partly full, some to overflowing.
 fn served_town() -> SimCore {
     let mut core = busy_town().core;
     let mods = concat!(env!("CARGO_MANIFEST_DIR"), "/../../godot/bootstrap/mods");
@@ -40,10 +40,12 @@ fn served_town() -> SimCore {
         assert!(placed.is_some(), "no room for {base}");
     }
     let day = core.time.day_index;
-    let empties = |core: &SimCore| core.seen_services().any(|v| v.works);
-    while core.time.day_index == day || core.time.minute_of_day < 720 || !empties(&core) {
+    let busy = |core: &SimCore| {
+        core.seen_services().any(|v| v.works) && core.agents.saved_passes().unwrap() != "[]"
+    };
+    while core.time.day_index == day || core.time.minute_of_day < 720 || !busy(&core) {
         core.step_frame(FRAME_DT_S);
-        assert!(core.time.day_index < day + 3, "no truck stood at bins");
+        assert!(core.time.day_index < day + 3, "no car passed a sweeper while a truck stood at bins");
     }
     core
 }
