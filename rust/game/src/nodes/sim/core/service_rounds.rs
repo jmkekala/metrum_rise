@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The rounds of the waste stations' garbage trucks (`TRAFFIC-61`, `docs/traffic.md` "Service
-//! vehicles").
+//! The rounds of the city's own vehicles (`TRAFFIC-61`, `docs/traffic.md` "Service vehicles"): the
+//! waste stations' garbage trucks and the depots' street sweepers.
 //!
-//! A truck on the road is an agent, a carrier as a delivery lorry or a hearse is: it drives by the
-//! traffic's rules, leaves its lane for the kerb stop of the building it empties, where nobody
-//! waits behind it, and goes back into its own bay to tip. This module only says where it goes
-//! next. It acts on events alone, one check where each leg ends ([`TripEvent::ServiceCheck`]) and
-//! once a game hour for the trucks at home, reads nothing drawn, and a save keeps it. A truck at
-//! home is no agent: it is drawn in its bay with the parked cars.
+//! One on the road is an agent, a carrier as a delivery lorry or a hearse is: it drives by the
+//! traffic's rules, leaves its lane for the kerb stop of the building it goes to, where nobody
+//! waits behind it, and goes back into its own bay. This module only says where it goes next. It
+//! acts on events alone, one check where each leg ends ([`TripEvent::ServiceCheck`]) and once a game
+//! hour for those at home, reads nothing drawn, and a save keeps it. One at home is no agent: it is
+//! drawn in its bay with the parked cars. Where a sweeper goes is in [`sweeping`]; what it leaves
+//! clean is drawn from where it is, and nothing here knows of it.
+
+mod sweeping;
 
 use std::collections::HashMap;
 
@@ -16,30 +19,18 @@ use godot::prelude::{Vector2, Vector3};
 use serde::{Deserialize, Serialize};
 
 use super::SimCore;
-use super::service_fleet::ServiceFleet;
 use super::trips::TripEvent;
 use crate::nodes::sim::render::agent_inspection::{agent_position, route_lines};
 use crate::simulation::buildings::allocator::Building;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
 use crate::simulation::economy::agents::{
-    AgentHandle, VEHICLE_GARBAGE_TRUCK, hearse_identity, service_base, service_trip,
+    AgentHandle, VEHICLE_GARBAGE_TRUCK, VEHICLE_SWEEPER, hearse_identity, service_base, service_trip,
 };
 use crate::simulation::parking::{ParkingTripPhase, Place};
 
-/// The way through the waste station in its own frame, for the player's truck: the lane in through
-/// its gate, the weighbridge, where a truck turns, where it tips with its nose along +X, and its
-/// gate out.
-pub(crate) const STATION_WAY: [[f32; 3]; 5] = [
-    [5.1, 0.0, 45.0],
-    [5.1, 0.0, 25.5],
-    [15.0, 0.0, 7.0],
-    [-20.2, 0.0, 7.0],
-    [-2.3, 0.0, 45.0],
-];
-
-/// The trucks of a station, each with the bay of its number.
-const TRUCKS: usize = 2;
+/// The vehicles of a base, each with the bay of its number.
+const VEHICLES: usize = 2;
 /// How far a building's middle may be from the kerb its bins are asked for at.
 pub(crate) const LAND_M: f32 = 45.0;
 /// The helper fetches bins brought to the kerb up to this far from the truck.
@@ -50,6 +41,7 @@ const NEAR_M: f32 = 512.0;
 const TRIP_S: f32 = 9.0;
 /// Longer for each bin with its garbage on the ground.
 const SPILL_S: f32 = 3.0;
+/// A vehicle stands in its bay for this long before it is sent out again: a truck tips.
 const TIP_S: f32 = 14.0;
 /// Loads as the player's truck counts them.
 const FULL_LOAD: u32 = 40;
@@ -57,13 +49,11 @@ const FULL_LOAD: u32 = 40;
 const LEFT_FULL_MIN: u32 = 480;
 /// A truck sets out for the same building again after this long.
 const SEEK_AGAIN_MIN: u32 = 1_440;
-/// The buildings without a way there that one check tries before its truck goes home.
+/// The buildings without a way there that one check tries before its vehicle goes home.
 const TRIES: usize = 8;
-/// The first truck's number for the scripts, past every sweeper's and still exact as a float.
-const FIRST_ID: u32 = 1 << 20;
 
 /// What a service vehicle is out for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Duty {
     /// Sweeps the streets.
     Sweep = 0,
@@ -71,10 +61,35 @@ pub(crate) enum Duty {
     Collect = 1,
 }
 
+impl Duty {
+    // The asset its vehicles are based at, without the pack's name.
+    fn base(self) -> &'static str {
+        match self {
+            Self::Sweep => "building.government.katuvarikko",
+            Self::Collect => super::garbage::STATION,
+        }
+    }
+
+    fn vehicle(self) -> u8 {
+        match self {
+            Self::Sweep => VEHICLE_SWEEPER,
+            Self::Collect => VEHICLE_GARBAGE_TRUCK,
+        }
+    }
+
+    // Half its vehicle's length, metres.
+    fn half_length(self) -> f32 {
+        match self {
+            Self::Sweep => 2.31,
+            Self::Collect => 4.0,
+        }
+    }
+}
+
 /// What a service vehicle is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Doing {
-    /// Drives round the streets.
+    /// Sweeps along the streets.
     Round,
     /// On its way to bins.
     ToBins,
@@ -115,21 +130,22 @@ pub(crate) struct Seen {
     pub(crate) on_lane: bool,
 }
 
-// One truck of a station.
+// One vehicle of a base.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct Truck {
+struct Vehicle {
     id: u32,
-    // Its station (`building_key`), and which of the station's trucks and bays it is and has.
+    duty: Duty,
+    // Its base (`building_key`), and which of the base's vehicles and bays it is and has.
     base: i64,
     bay: usize,
     // The bits of its agent's handle, those of none while it is at home.
     agent: u64,
     load: u32,
-    // The building whose bins it drives to or stands at; none on its way home and there.
+    // The building it drives to or stands at; none on its way home and there.
     to: Option<i64>,
 }
 
-impl Truck {
+impl Vehicle {
     fn agent(&self) -> AgentHandle {
         Handle::from_bits(self.agent)
     }
@@ -143,13 +159,16 @@ impl Truck {
     }
 }
 
-/// The waste stations' trucks and where they went.
+/// The bases' vehicles and where they went.
 #[derive(Default)]
 pub(crate) struct ServiceRounds {
-    trucks: Vec<Truck>,
+    vehicles: Vec<Vehicle>,
     // The buildings a truck set out for in the last day, and the minute it did.
     pub(super) sought: HashMap<i64, u32>,
-    next_id: u32,
+    // The minute each street was last served by a sweeper, by `sweeping::street_key`.
+    served: HashMap<u64, u32>,
+    // The last vehicle's number.
+    last_id: u32,
     // Whether the bays show who is at home.
     shown: bool,
     /// The player collects the garbage: the trucks leave the bins alone and go home. Not saved.
@@ -158,136 +177,168 @@ pub(crate) struct ServiceRounds {
 
 /// The rounds as a save holds them.
 #[derive(Serialize, Deserialize)]
-pub(super) struct SavedRounds {
-    trucks: Vec<Truck>,
-    // In order, so that a city saves the same bytes twice.
+pub(crate) struct SavedRounds {
+    vehicles: Vec<Vehicle>,
+    // Both in order, so that a city saves the same bytes twice.
     sought: Vec<(i64, u32)>,
-    next_id: u32,
+    served: Vec<(u64, u32)>,
+    last_id: u32,
+}
+
+impl SavedRounds {
+    /// Reads a save's `text`.
+    pub(crate) fn read(text: &str) -> Result<Self, String> {
+        serde_json::from_str(text).map_err(|e| format!("service vehicles: {e}"))
+    }
+}
+
+fn in_order<K: Ord + Copy>(minutes: &HashMap<K, u32>) -> Vec<(K, u32)> {
+    let mut rows: Vec<_> = minutes.iter().map(|(&key, &since)| (key, since)).collect();
+    rows.sort_unstable();
+    rows
 }
 
 impl ServiceRounds {
-    pub(super) fn saved(&self) -> SavedRounds {
-        let mut sought: Vec<_> = self.sought.iter().map(|(&key, &since)| (key, since)).collect();
-        sought.sort_unstable();
-        SavedRounds { trucks: self.trucks.clone(), sought, next_id: self.next_id }
-    }
-
-    /// The rounds of a loaded city, whose agents have the handles they were saved with.
-    pub(super) fn restored(saved: SavedRounds, player_collects: bool) -> Self {
-        Self {
-            trucks: saved.trucks,
-            sought: saved.sought.into_iter().collect(),
-            next_id: saved.next_id,
-            shown: false,
-            player_collects,
-        }
-    }
-
-    // The truck agent `agent` is. O(trucks).
+    // The vehicle agent `agent` is. O(vehicles).
     fn of_agent(&self, agent: AgentHandle) -> Option<usize> {
-        (!agent.is_none()).then(|| self.trucks.iter().position(|truck| truck.agent() == agent)).flatten()
+        (!agent.is_none()).then(|| self.vehicles.iter().position(|v| v.agent() == agent)).flatten()
+    }
+
+    // Whether truck `k` takes no more bins: it is full, or the player collects them.
+    fn takes_no_more(&self, k: usize) -> bool {
+        self.vehicles[k].load >= FULL_LOAD || self.player_collects
     }
 }
 
 impl SimCore {
-    // The dock of truck `k`: the bay of its number of those its station has published. O(bays).
-    fn truck_dock(&self, k: usize) -> Option<Handle<Place>> {
-        let truck = &self.rounds.trucks[k];
-        self.parking.building_docks(truck.base as u64).nth(truck.bay)
+    /// The rounds as a save keeps them. O(n log n) in the buildings and streets served.
+    pub(crate) fn saved_services(&self) -> Result<String, String> {
+        let rounds = &self.rounds;
+        serde_json::to_string(&SavedRounds {
+            vehicles: rounds.vehicles.clone(),
+            sought: in_order(&rounds.sought),
+            served: in_order(&rounds.served),
+            last_id: rounds.last_id,
+        })
+        .map_err(|e| e.to_string())
     }
 
-    // Gives each finished station its trucks, and takes those of a station that is gone and any
-    // that lost its way off the road. O(buildings), once a game hour.
-    fn staff_stations(&mut self) {
-        let mut stations: Vec<i64> = self.waste_stations().map(|i| self.building_key(i)).collect();
-        stations.retain(|&key| key >= 0);
-        for k in 0..self.rounds.trucks.len() {
-            let truck = &self.rounds.trucks[k];
+    /// Goes on with the rounds of a loaded city, whose agents have the handles they were saved with.
+    pub(crate) fn adopt_loaded_services(&mut self, saved: SavedRounds) {
+        self.rounds = ServiceRounds {
+            vehicles: saved.vehicles,
+            sought: saved.sought.into_iter().collect(),
+            served: saved.served.into_iter().collect(),
+            last_id: saved.last_id,
+            shown: false,
+            player_collects: self.rounds.player_collects,
+        };
+    }
+
+    // The dock of vehicle `k`: the bay of its number of those its base has published. O(bays).
+    fn service_dock(&self, k: usize) -> Option<Handle<Place>> {
+        let v = &self.rounds.vehicles[k];
+        self.parking.building_docks(v.base as u64).nth(v.bay)
+    }
+
+    // Gives each finished base its vehicles, and takes those of a base that is gone and any that
+    // lost its way off the road. O(buildings), once a game hour.
+    fn staff_bases(&mut self) {
+        let core = &*self;
+        let bases: Vec<(Duty, i64)> = [Duty::Collect, Duty::Sweep].into_iter()
+            .flat_map(|duty| core.finished(duty.base()).map(move |i| (duty, core.building_key(i))))
+            .filter(|&(_, key)| key >= 0)
+            .collect();
+        let stands = |v: &Vehicle| bases.contains(&(v.duty, v.base));
+        for k in 0..self.rounds.vehicles.len() {
+            let v = &self.rounds.vehicles[k];
             let on_way = |i: usize| self.agents.target_building[i] != usize::MAX;
-            let lost = !self.agents.resolve_agent(truck.agent()).is_some_and(on_way)
-                || truck.to.is_some_and(|to| self.building_of(to).is_none())
-                || !stations.contains(&truck.base);
-            if lost && !truck.at_home() {
-                self.recall_truck(k);
+            let lost = !self.agents.resolve_agent(v.agent()).is_some_and(on_way)
+                || v.to.is_some_and(|to| self.building_of(to).is_none())
+                || !stands(v);
+            if lost && !v.at_home() {
+                self.recall(k);
             }
         }
-        self.rounds.trucks.retain(|truck| stations.contains(&truck.base));
-        for base in stations {
-            if self.rounds.trucks.iter().any(|truck| truck.base == base) {
+        self.rounds.vehicles.retain(stands);
+        for &(duty, base) in &bases {
+            if self.rounds.vehicles.iter().any(|v| v.base == base) {
                 continue;
             }
-            for bay in 0..TRUCKS {
-                let id = FIRST_ID + self.rounds.next_id;
-                self.rounds.next_id += 1;
-                let agent = AgentHandle::NONE.to_bits();
-                self.rounds.trucks.push(Truck { id, base, bay, agent, load: 0, to: None });
+            for bay in 0..VEHICLES {
+                self.rounds.last_id += 1;
+                let (id, agent) = (self.rounds.last_id, AgentHandle::NONE.to_bits());
+                self.rounds.vehicles.push(Vehicle { id, duty, base, bay, agent, load: 0, to: None });
             }
             self.rounds.shown = false;
         }
     }
 
-    // Truck `k` is at home from now on, its agent taken off the road if it is there. O(1).
-    fn recall_truck(&mut self, k: usize) {
-        let agent = self.rounds.trucks[k].agent();
+    // Vehicle `k` is at home from now on, its agent taken off the road if it is there. O(1).
+    fn recall(&mut self, k: usize) {
+        let agent = self.rounds.vehicles[k].agent();
         if let Some(i) = self.agents.resolve_agent(agent) {
             self.agents.remove_freight_carrier(i, self.agents.freight_shipment_id[i]);
         }
-        self.rounds.trucks[k].come_home();
+        self.rounds.vehicles[k].come_home();
         self.rounds.shown = false;
     }
 
-    /// Takes the trucks off the road that come from, drive to or leave building `index` (its handle
-    /// `handle`), which is about to be removed: before its undo journal, which restores the carriers
-    /// it names. They are at home. O(trucks).
-    pub(crate) fn recall_trucks_of(&mut self, index: usize, handle: Handle<Building>) {
+    /// Takes the vehicles off the road that come from, drive to or leave building `index` (its
+    /// handle `handle`), which is about to be removed: before its undo journal, which restores the
+    /// carriers it names. They are at home. O(vehicles).
+    pub(crate) fn recall_services_of(&mut self, index: usize, handle: Handle<Building>) {
         let key = handle.to_bits() as i64;
-        for k in 0..self.rounds.trucks.len() {
-            let truck = &self.rounds.trucks[k];
-            let leaves = (self.agents.resolve_agent(truck.agent()))
+        for k in 0..self.rounds.vehicles.len() {
+            let v = &self.rounds.vehicles[k];
+            let leaves = (self.agents.resolve_agent(v.agent()))
                 .is_some_and(|i| self.agents.current_building[i] == index);
-            if !truck.at_home() && (truck.base == key || truck.to == Some(key) || leaves) {
-                self.recall_truck(k);
+            if !v.at_home() && (v.base == key || v.to == Some(key) || leaves) {
+                self.recall(k);
             }
         }
     }
 
-    /// Once a game hour: sends out the trucks at home that have bins to empty. O(buildings) a truck
-    /// at home, plus a route plan each one sent.
-    pub(super) fn send_trucks(&mut self) {
-        self.staff_stations();
-        for k in 0..self.rounds.trucks.len() {
-            if self.rounds.trucks[k].at_home() {
+    /// Once a game hour: sends out the vehicles at home that have somewhere to go. O(buildings) a
+    /// vehicle at home, plus a route plan each one sent.
+    pub(super) fn send_services(&mut self) {
+        self.staff_bases();
+        self.forget_streets();
+        for k in 0..self.rounds.vehicles.len() {
+            if self.rounds.vehicles[k].at_home() {
                 self.next_stop(k);
             }
         }
     }
 
-    /// The slot at which truck `i`, whose leg just ended, is to be checked: after the time its
-    /// helper takes at the bins there, or it takes to tip. O(buildings near).
+    /// The slot at which vehicle `i`, whose leg just ended, is to be checked: after the time a
+    /// truck's helper takes at the bins there, or it takes in its bay. A sweeper drives on from a
+    /// kerb at once. O(buildings near).
     pub(super) fn service_check_slot(&self, i: usize, slot: u64) -> u64 {
-        let truck = self.rounds.of_agent(self.agents.handles.handle(i)).map(|k| &self.rounds.trucks[k]);
-        let stand_s = match truck.map(|truck| truck.to.and_then(|to| self.building_of(to))) {
-            Some(Some(building)) => {
+        let v = self.rounds.of_agent(self.agents.handles.handle(i)).map(|k| &self.rounds.vehicles[k]);
+        let stand_s = match v.and_then(|v| Some((v.duty, self.building_of(v.to?)?))) {
+            Some((Duty::Sweep, _)) => 0.0,
+            Some((Duty::Collect, building)) => {
                 let bins = self.bins_in_reach(i, building);
                 let trips = (bins.len() as f32 * 0.5).ceil().clamp(1.0, 2.0);
                 let spilled = |&&(key, k): &&(i64, usize)| self.stored_bins(key)[k].spilled();
                 TRIP_S * trips + SPILL_S * bins.iter().filter(spilled).count() as f32
             }
-            _ => TIP_S,
+            None => TIP_S,
         };
         let minutes = f64::from(stand_s) / self.time.seconds_per_minute();
         slot + (minutes * SLOTS_PER_MINUTE as f64).ceil() as u64
     }
 
-    /// One check of the truck `carrier` where a leg of its round ended: at a kerb its bins are
-    /// empty and it drives on, in its bay it has tipped and is sent out again or stays. Nothing for
-    /// one still on its way, waiting at the gate for a bay, or gone.
-    pub(super) fn check_truck(&mut self, carrier: AgentHandle) {
+    /// One check of the vehicle `carrier` where a leg of its round ended: at a kerb a truck's bins
+    /// are empty and it drives on, in its bay it has tipped and is sent out again or stays. Nothing
+    /// for one still on its way, waiting at the gate for a bay, or gone.
+    pub(super) fn check_service(&mut self, carrier: AgentHandle) {
         let (Some(k), Some(i)) = (self.rounds.of_agent(carrier), self.agents.resolve_agent(carrier))
         else {
             return;
         };
-        let Truck { base, to, .. } = self.rounds.trucks[k];
+        let Vehicle { base, to, duty, .. } = self.rounds.vehicles[k];
         let Some(here) = self.building_of(to.unwrap_or(base)) else {
             return;
         };
@@ -295,10 +346,10 @@ impl SimCore {
             return;
         }
         if to.is_none() {
-            self.rounds.trucks[k].load = 0;
-        } else if !self.rounds.player_collects {
+            self.rounds.vehicles[k].load = 0;
+        } else if duty == Duty::Collect && !self.rounds.player_collects {
             for (key, bin) in self.bins_in_reach(i, here) {
-                self.rounds.trucks[k].load += self.stored_bins(key)[bin].load();
+                self.rounds.vehicles[k].load += self.stored_bins(key)[bin].load();
                 self.truck_empties(key, bin);
             }
         }
@@ -329,36 +380,44 @@ impl SimCore {
             .collect()
     }
 
-    // Sends truck `k`, at home or standing where a leg of its ended, to the next bins; with none
-    // left or a full load home, where it stays.
+    // Sends vehicle `k`, at home or standing where a leg of its ended, to the next bins or street;
+    // with none left or a full load home, where it stays.
     fn next_stop(&mut self, k: usize) {
         let now = self.minutes();
         self.rounds.sought.retain(|_, since| now.saturating_sub(*since) < SEEK_AGAIN_MIN);
-        let dock = self.truck_dock(k);
-        let truck = &self.rounds.trucks[k];
-        let Some(base) = self.building_of(truck.base) else {
+        let dock = self.service_dock(k);
+        let v = &self.rounds.vehicles[k];
+        let duty = v.duty;
+        let Some(base) = self.building_of(v.base) else {
             return;
         };
-        let from = truck.to.and_then(|to| self.building_of(to)).unwrap_or(base);
+        let from = v.to.and_then(|to| self.building_of(to)).unwrap_or(base);
         let trip = service_trip(self.allocator.building_handles.handle(base));
         // Another stands in its bay until it has left.
         let held = |dock| self.agents.holds_freight_dock(self.parking.dock_holder(dock), dock);
-        if truck.at_home() && dock.is_some_and(held) {
+        if v.at_home() && dock.is_some_and(held) {
             return;
         }
         for _ in 0..TRIES {
-            if self.rounds.trucks[k].load >= FULL_LOAD || self.rounds.player_collects {
-                break;
-            }
-            let Some(next) = self.pick_stop(k) else { break };
+            let next = match duty {
+                Duty::Sweep => self.pick_street(base, from),
+                Duty::Collect if self.rounds.takes_no_more(k) => None,
+                Duty::Collect => self.pick_stop(k),
+            };
+            let Some(next) = next else { break };
             let key = self.building_key(next);
-            self.rounds.sought.insert(key, now);
-            let sent = if let Some(i) = self.agents.resolve_agent(self.rounds.trucks[k].agent()) {
-                self.route_truck(i, from, next)
+            match duty {
+                Duty::Sweep => self.serve_street_of(next, now),
+                Duty::Collect => {
+                    self.rounds.sought.insert(key, now);
+                }
+            }
+            let sent = if let Some(i) = self.agents.resolve_agent(self.rounds.vehicles[k].agent()) {
+                self.route_service(i, from, next).then_some(i)
             } else {
                 let sent = self.agents.spawn_city_carrier_in_dock(
                     trip,
-                    VEHICLE_GARBAGE_TRUCK,
+                    duty.vehicle(),
                     base,
                     dock,
                     next,
@@ -368,31 +427,37 @@ impl SimCore {
                     &self.region_graph,
                 );
                 if let Some(i) = sent {
-                    self.rounds.trucks[k].agent = self.agents.agent_handle(i).to_bits();
+                    self.rounds.vehicles[k].agent = self.agents.agent_handle(i).to_bits();
                     self.rounds.shown = false;
                 }
-                sent.is_some()
+                sent
             };
-            if sent {
-                self.rounds.trucks[k].to = Some(key);
+            if let Some(i) = sent {
+                self.rounds.vehicles[k].to = Some(key);
+                if duty == Duty::Sweep {
+                    self.serve_route(i, now);
+                }
                 return;
             }
         }
-        let truck = &self.rounds.trucks[k];
-        if truck.at_home() {
+        let v = &self.rounds.vehicles[k];
+        if v.at_home() {
             return;
         }
-        let i = self.agents.resolve_agent(truck.agent()).filter(|_| truck.to.is_some());
-        if i.is_some_and(|i| self.route_truck(i, from, base)) {
-            self.rounds.trucks[k].to = None;
-            self.name_truck_bay(k);
+        let i = self.agents.resolve_agent(v.agent()).filter(|_| v.to.is_some());
+        if let Some(i) = i.filter(|&i| self.route_service(i, from, base)) {
+            self.rounds.vehicles[k].to = None;
+            self.name_service_bay(k);
+            if duty == Duty::Sweep {
+                self.serve_route(i, now);
+            }
         } else {
             // It stands in its bay, or no road leads there.
-            self.recall_truck(k);
+            self.recall(k);
         }
     }
 
-    fn route_truck(&mut self, i: usize, from: usize, to: usize) -> bool {
+    fn route_service(&mut self, i: usize, from: usize, to: usize) -> bool {
         self.agents.route_freight_carrier_building_to_building(
             i,
             from,
@@ -403,23 +468,23 @@ impl SimCore {
         )
     }
 
-    // Names truck `k` on its way home its own bay. O(bays).
-    fn name_truck_bay(&mut self, k: usize) {
-        let truck = &self.rounds.trucks[k];
-        if let Some(i) = self.agents.resolve_agent(truck.agent())
-            && truck.to.is_none()
+    // Names vehicle `k` on its way home its own bay. O(bays).
+    fn name_service_bay(&mut self, k: usize) {
+        let v = &self.rounds.vehicles[k];
+        if let Some(i) = self.agents.resolve_agent(v.agent())
+            && v.to.is_none()
         {
-            let dock = self.truck_dock(k).unwrap_or(Handle::NONE);
+            let dock = self.service_dock(k).unwrap_or(Handle::NONE);
             self.agents.name_dock_ahead(i, dock);
         }
     }
 
-    /// The docks of `base` were published anew: its trucks on their way home are named theirs, and
-    /// those at home stand in them. O(trucks + bays).
-    pub(super) fn truck_docks_published(&mut self, base: u64) {
-        for k in 0..self.rounds.trucks.len() {
-            if self.rounds.trucks[k].base == base as i64 {
-                self.name_truck_bay(k);
+    /// The docks of `base` were published anew: its vehicles on their way home are named theirs, and
+    /// those at home stand in them. O(vehicles + bays).
+    pub(super) fn service_docks_published(&mut self, base: u64) {
+        for k in 0..self.rounds.vehicles.len() {
+            if self.rounds.vehicles[k].base == base as i64 {
+                self.name_service_bay(k);
                 self.rounds.shown = false;
             }
         }
@@ -430,7 +495,7 @@ impl SimCore {
     // nearest within the building chunks about it; from home, and with none near, the one whose bins
     // are full for longest anywhere. O(buildings of the chunks near), else O(buildings).
     fn pick_stop(&self, k: usize) -> Option<usize> {
-        let truck = &self.rounds.trucks[k];
+        let truck = &self.rounds.vehicles[k];
         let entrances = &self.allocator.entrances;
         let waits = |i: usize| {
             let key = self.building_key(i);
@@ -462,46 +527,46 @@ impl SimCore {
             .map(|(.., b)| b)
     }
 
-    /// Draws the trucks at home in their bays, when one left or came back since the last snapshot.
-    /// O(1), else O(trucks x bays).
-    pub(super) fn show_trucks_at_home(&mut self) {
+    /// Draws the vehicles at home in their bays, when one left or came back since the last snapshot.
+    /// O(1), else O(vehicles x bays).
+    pub(super) fn show_services_at_home(&mut self) {
         if std::mem::replace(&mut self.rounds.shown, true) {
             return;
         }
-        for k in 0..self.rounds.trucks.len() {
-            if let Some(dock) = self.truck_dock(k) {
-                let home = self.rounds.trucks[k].at_home();
-                self.parking.set_dock_parked(dock, home.then_some(VEHICLE_GARBAGE_TRUCK));
+        for k in 0..self.rounds.vehicles.len() {
+            if let Some(dock) = self.service_dock(k) {
+                let v = &self.rounds.vehicles[k];
+                self.parking.set_dock_parked(dock, v.at_home().then_some(v.duty.vehicle()));
             }
         }
     }
 
-    /// The identity garbage truck `i` stands parked in its bay by, so that it keeps its look when it
-    /// leaves; none for a station without bays. O(trucks + bays).
-    pub(crate) fn truck_of_bay(&self, i: usize) -> Option<u64> {
+    /// The identity service vehicle `i` stands parked in its bay by, so that it keeps its look when
+    /// it leaves; none for a base without bays. O(vehicles + bays).
+    pub(crate) fn service_of_bay(&self, i: usize) -> Option<u64> {
         let base = service_base(self.agents.freight_shipment_id[i])?;
         let k = self.rounds.of_agent(self.agents.handles.handle(i))?;
-        Some(hearse_identity(base.to_bits(), self.parking.dock_anchor(self.truck_dock(k)?)?))
+        Some(hearse_identity(base.to_bits(), self.parking.dock_anchor(self.service_dock(k)?)?))
     }
 
-    // Truck `k` for the scripts: its agent as it is drawn, or its bay while it is at home.
-    fn seen_truck(&self, k: usize) -> Option<Seen> {
-        let truck = &self.rounds.trucks[k];
+    // Vehicle `k` for the scripts: its agent as it is drawn, or its bay while it is at home.
+    fn seen_service(&self, k: usize) -> Option<Seen> {
+        let v = &self.rounds.vehicles[k];
         let row = |at, dir, speed, works, on_lane| Seen {
-            id: truck.id,
-            duty: Duty::Collect,
+            id: v.id,
+            duty: v.duty,
             at,
             dir,
             speed,
-            half_length: 4.0,
+            half_length: v.duty.half_length(),
             works,
             on_lane,
         };
-        if let Some(i) = self.agents.resolve_agent(truck.agent()) {
+        if let Some(i) = self.agents.resolve_agent(v.agent()) {
             let (at, dir, on_lane) = self.drawn_car_place(i)?;
             return Some(row(at, dir, self.agents.speed[i], self.empties_bins(i), on_lane));
         }
-        let ([x, y, z], heading) = self.parking.dock_place(self.truck_dock(k)?)?;
+        let ([x, y, z], heading) = self.parking.dock_place(self.service_dock(k)?)?;
         let dir = -Vector2::new(heading.sin(), heading.cos());
         Some(row(Vector3::new(x, y, z), dir, 0.0, false, false))
     }
@@ -513,10 +578,14 @@ impl SimCore {
             && !self.agents.parking_trip[i].freight_gate
     }
 
+    /// Whether agent `i` has its beacon on: a truck at bins, and a sweeper wherever it is out. O(1).
+    pub(crate) fn has_beacon_on(&self, i: usize) -> bool {
+        self.agents.vehicle_type[i] == VEHICLE_SWEEPER || self.empties_bins(i)
+    }
+
     /// The service vehicles, for the game's scripts. O(vehicles).
     pub(crate) fn seen_services(&self) -> impl Iterator<Item = Seen> + '_ {
-        let trucks = (0..self.rounds.trucks.len()).filter_map(|k| self.seen_truck(k));
-        ServiceFleet::seen(&self.services).chain(trucks)
+        (0..self.rounds.vehicles.len()).filter_map(|k| self.seen_service(k))
     }
 
     /// The service vehicle on a street or in its yard nearest `at` within `radius_m`: its id and
@@ -535,43 +604,46 @@ impl SimCore {
 
     /// Vehicle `id` for its card, or `None` once it is gone. O(vehicles + its route).
     pub(crate) fn service_closer(&self, id: u32) -> Option<Closer> {
-        let Some(k) = self.rounds.trucks.iter().position(|truck| truck.id == id) else {
-            return self.sweeper_closer(id);
+        let k = self.rounds.vehicles.iter().position(|v| v.id == id)?;
+        let v = &self.rounds.vehicles[k];
+        let agent = self.agents.resolve_agent(v.agent());
+        let in_yard = |i: usize| {
+            matches!(self.agents.parking_trip[i].phase, ParkingTripPhase::PullIn | ParkingTripPhase::AtDock)
         };
-        let truck = &self.rounds.trucks[k];
-        let agent = self.agents.resolve_agent(truck.agent());
-        let place = self.building_of(truck.to.unwrap_or(truck.base));
         let doing = match agent {
             Some(i) if self.empties_bins(i) => Doing::AtBins,
-            Some(_) if truck.to.is_some() => Doing::ToBins,
-            Some(i) if !self.agents.parking_trip[i].held_dock().is_none() => Doing::AtBase,
+            Some(_) if v.to.is_some() && v.duty == Duty::Sweep => Doing::Round,
+            Some(_) if v.to.is_some() => Doing::ToBins,
+            Some(i) if in_yard(i) => Doing::AtBase,
             Some(_) => Doing::Home,
             None => Doing::AtBase,
         };
         let drives = matches!(doing, Doing::ToBins | Doing::Home);
         Some(Closer {
             render_id: agent.map_or(-1, |i| self.agents.render_id[i] as i64),
-            duty: Duty::Collect,
+            duty: v.duty,
             at: match agent {
                 Some(i) => agent_position(self, i),
-                None => self.seen_truck(k)?.at,
+                None => self.seen_service(k)?.at,
             },
             doing,
-            place,
+            // The building a sweeper turns at is nothing to the player.
+            place: (doing != Doing::Round).then(|| self.building_of(v.to.unwrap_or(v.base))).flatten(),
             left_m: agent.filter(|_| drives).map_or(0.0, |i| route_lines(self, i).remaining_m),
-            load: (truck.load as f32 / FULL_LOAD as f32).min(1.0),
+            load: (v.load as f32 / FULL_LOAD as f32).min(1.0),
         })
     }
 
-    /// Schedules the check of truck `agent`, whose leg just ended (`i`), for when it is done there.
+    /// Schedules the check of vehicle `agent`, whose leg just ended (`i`), for when it is done there.
     pub(super) fn schedule_service_check(&mut self, agent: AgentHandle, i: usize, slot: u64) {
         let at = self.service_check_slot(i, slot);
         self.schedule_trip(at, TripEvent::ServiceCheck { carrier: agent });
     }
 
-    /// What each truck holds, and whether it is at home.
+    /// What each vehicle of a duty holds, and whether it is at home.
     #[cfg(test)]
-    pub(crate) fn truck_loads(&self) -> Vec<(u32, bool)> {
-        self.rounds.trucks.iter().map(|truck| (truck.load, truck.at_home())).collect()
+    pub(crate) fn service_loads(&self, duty: Duty) -> Vec<(u32, bool)> {
+        let of_duty = self.rounds.vehicles.iter().filter(|v| v.duty == duty);
+        of_duty.map(|v| (v.load, v.at_home())).collect()
     }
 }

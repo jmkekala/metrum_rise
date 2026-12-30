@@ -420,9 +420,7 @@ pub struct SimCore {
     pub(crate) taxi_riders: Vec<i64>,
     /// Where the garbage bins stand, which is never saved, and how full they are.
     pub(crate) garbage: super::garbage::GarbageBook,
-    /// The street sweepers and garbage trucks out in the city, saved with it.
-    pub(crate) services: super::service_fleet::ServiceFleet,
-    /// The garbage trucks' rounds (`TRAFFIC-61`).
+    /// The street sweepers' and garbage trucks' rounds (`TRAFFIC-61`), saved with the city.
     pub(crate) rounds: super::service_rounds::ServiceRounds,
     /// Horizontal radius in which off-lane vehicle rendering uses the exact support solve.
     pub(crate) vehicle_ground_full_detail_m: f32,
@@ -574,7 +572,6 @@ impl SimCore {
             agent_draw_eye: None,
             taxi_riders: Vec::new(),
             garbage: Default::default(),
-            services: Default::default(),
             rounds: Default::default(),
             vehicle_ground_full_detail_m:
                 crate::nodes::sim::render::vehicle_ground::VEHICLE_GROUND_FULL_DETAIL_M,

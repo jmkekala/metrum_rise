@@ -4,7 +4,7 @@
 //! and asks who waits behind it.
 
 use super::*;
-use crate::simulation::economy::agents::RoadBody;
+use crate::simulation::economy::agents::{RoadBody, VEHICLE_GARBAGE_TRUCK, VEHICLE_SWEEPER};
 
 #[godot_api(secondary)]
 impl SimulationNode {
@@ -55,8 +55,9 @@ impl SimulationNode {
         let Some(core) = self.try_lock_core() else {
             return false.to_variant();
         };
-        core.driver_held_up()
-            .map_or_else(PackedFloat32Array::new, |(at, s, heavy)| {
+        (core.agents.driver_held_by(u32::MAX, &core.transit_network))
+            .map_or_else(PackedFloat32Array::new, |(at, s, i)| {
+                let heavy = matches!(core.agents.vehicle_type[i], VEHICLE_GARBAGE_TRUCK | VEHICLE_SWEEPER);
                 PackedFloat32Array::from([at.x, at.y, at.z, s, f32::from(u8::from(heavy))])
             })
             .to_variant()

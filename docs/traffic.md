@@ -28,8 +28,9 @@ Implementation lives mainly in:
 
 ### External vehicles
 
-`AgentSystem::set_road_bodies` replaces either the player or service fleet. Give each
-vehicle a distinct id (`u32::MAX` belongs to the player), a centre, unit XZ heading,
+Only the player's vehicle and what stands with it on the road are external: the city's own vehicles are
+agents. `AgentSystem::set_road_bodies` replaces them all. Give each
+vehicle a distinct id (`u32::MAX` belongs to the player's own), a centre, unit XZ heading,
 half dimensions in metres and speed in m/s. Drive mode publishes yaw to
 `set_player_vehicle` or calls `clear_player_vehicle`, and gives what else stands on the
 road to `set_player_scene`: a landed helicopter or parked car beside the one in use, the medics
@@ -39,8 +40,7 @@ latest value from a separate mailbox before its next frame. Inputs and temporary
 passing reservations are absent on load.
 
 `road_gap_ahead` returns bumper clearance in metres, ignoring the caller's body id.
-`connector_may_enter` checks the current snapshot without claiming a slot. Fleet
-controllers must coordinate simultaneous entries. The road R-tree selects nearby
+`connector_may_enter` checks the current snapshot without claiming a slot. The road R-tree selects nearby
 edges. Projecting each rectangle onto the local lane tangent and normal catches
 crosswise vehicles and leaves the centre free when the vehicle is far enough onto
 the kerb. Traffic reads a sorted list of these spans. Work per body is an indexed
@@ -88,76 +88,56 @@ state saved.
 ### Service vehicles
 
 A waste station (`jateasema`) has two garbage trucks and a depot (`katuvarikko`) two street sweepers.
-They drive day and night, cost nothing, and what they do is part of the day (`SAVE-21`): they read
-nothing of what is drawn or looked at, and are [saved](simulation.md#save-bytes-road-68-k16). The two
-kinds differ in what they are to the traffic (`TRAFFIC-61`).
+They cost nothing, and what they do is part of the day (`SAVE-21`): they read nothing of what is drawn
+or looked at, and are [saved](simulation.md#save-bytes-road-68-k16).
 
-**Garbage trucks are carriers** (`rust/game/src/nodes/sim/core/service_rounds.rs`), the agents that
-delivery lorries and [hearses](economy.md#cemeteries-econ-74) are. Every rule of the traffic holds for
-them as for a lorry, and no rule names them on the road.
+**Both kinds are carriers** (`TRAFFIC-61`, `rust/game/src/nodes/sim/core/service_rounds.rs`), the agents
+that delivery lorries and [hearses](economy.md#cemeteries-econ-74) are. A garbage truck is a lorry and a
+sweeper a van in every rule of the traffic, and no rule names one on the road but for a sweeper's pace and
+the side it comes to a kerb from, below. One dispatcher says where each goes next.
 
-- **Bays.** The station has four loading bays, of which each truck has one of its own. At home it is no
-  agent: it is drawn parked there, as a hearse is. A station whose bays no road reaches sends its trucks
-  out from its kerb.
-- **The stop.** At any building but its base a truck uses the kerb stop beside the lane and never a yard
-  or a dock (one condition in `plan_freight_from_building`), so nobody waits behind it or passes it. It
+- **Bays.** The station has four loading bays and the depot two, of which each vehicle has one of its own.
+  At home it is no agent: it is drawn parked there, as a hearse is. A base whose bays no road reaches sends
+  its vehicles out from its kerb.
+- **The stop.** At any building but its base a vehicle uses the kerb stop beside the lane and never a yard
+  or a dock (one condition in `plan_freight_from_building`), so nobody waits behind it or passes it. A truck
   empties the full and the spilled bins of that building, and those of the neighbours on that side of the
   street whose bins are brought to the kerb within 9 m of it. A trip of the helper takes 9 s, two trips a
   stop at most, and a spilled bin 3 s more.
-- **Where to.** It sets out for bins that have been full for 8 hours (`LEFT_FULL_MIN`), so the player finds
+- **Where a truck goes.** It sets out for bins that have been full for 8 hours (`LEFT_FULL_MIN`), so the player finds
   full ones too, or spilled for one. From a kerb it goes to the next building ahead with such bins on the
   same side of the same street, else to the nearest within 512 m, else, and from home, to the one whose bins
   have waited longest anywhere, spilled ones first. No truck sets out for the same building twice in a
   day. With 40 aboard, or no bins left, it drives home into its own bay and tips there for 14 s, then sets
   out again or stays.
-- **When.** One event where each leg ends (`TripEvent::ServiceCheck`), and once a game hour for the trucks at
-  home, which is also when a new station gets its trucks. Nothing polls. While the player drives a garbage
+- **When.** One event where each leg ends (`TripEvent::ServiceCheck`), and once a game hour for those at
+  home, which is also when a new base gets its vehicles. Nothing polls. While the player drives a garbage
   truck, the city's leave the bins alone and drive home.
-- **What an edit takes away.** A truck whose base or next building is demolished, or that has lost its way,
+- **Where a sweeper goes.** Out from 21 to 6 alone (`SWEEP_FROM_H`, `SWEEP_TO_H`), as cars cannot pass one.
+  It takes the street served longest ago of those with a building within 700 m of the depot, then the
+  nearest, and drives to the farthest building along it, on that building's side of the road (`own_side`):
+  what lies on its way is swept too, so every street of its route counts as served. It
+  drives on from the kerb at once. A street is one direction of a road, known by where the middle of its
+  kerb lane is; one served over seven days ago counts as never served. It takes only a building from which
+  its route home ends an hour before the night does (`freight_way_m`, `SPARE_MIN`), and with none
+  such among the first 8 streets it drives home.
+- **A sweeper's pace** is 3 m/s on every road (`top_speed`), so others queue behind it.
+- **What an edit takes away.** A vehicle whose base or next building is demolished, or that has lost its way,
   is at home again, as a hearse is; what it had aboard is gone.
-- **Drawn** as the garbage truck's own model, or a box truck without one, with its beacon on at the bins.
-  While the view is near a helper is drawn carrying them (`city_garbage.gd`); the truck neither waits
-  for them nor leaves the emptying to them.
+- **Drawn** as their own models, or a box truck and a van without one, a truck with its beacon on at the
+  bins and a sweeper wherever it is out. While the view is near a helper is drawn carrying them
+  (`city_garbage.gd`); the truck neither waits for them nor leaves the emptying to them.
 - **Cost.** A check is O(buildings of the chunks near), O(buildings) when none near has full bins, and one
-  route plan; at most 8 buildings without a way are tried. A truck at home costs O(buildings) an hour.
+  route plan; at most 8 buildings without a way are tried. A truck at home costs
+  O(buildings) an hour. A sweeper's pick is O(n log n) in the buildings within 700 m and two route plans for
+  each of at most 8 streets. On the road they cost what a lorry or a van does.
+- **Dirt** is drawn, not simulated. Near the view the sweepers clean what their brushes touch. Swept ground
+  is dirty again after 1,400 to 2,800 s of play, and a city with a depot is less dirty overall (0.55 instead
+  of 0.8), never clean.
 
-**Sweepers are bodies on the road** (`core/service_fleet.rs`) until they become carriers too. They step
-with the agents, and are saved where they drive, with the cars on their way past one. The points below are theirs.
-
-- **Driving.** They move on the lanes after the agents' step, publish themselves as external
-  vehicles, and are drawn with the cars. A sweeper drives 3 m/s, within the
-  street's limit, the bends' speed and the gap ahead. They enter a junction when
-  `connector_may_enter` allows it, wait in their gate for a gap, and turn round in three moves where
-  a street ends.
-- **Where to.** At a lane's end a sweeper takes the street served or chosen longest ago, so
-  two never drive one after the other for long. Beyond 700 m
-  from its base it prefers streets that lead back.
-- **The player in the way.** One stops 4.5 m behind the player's standing vehicle, honks (as a garbage truck does, with a
-  truck's horn), and after 3 s steers round it at up to 4.5 m/s through the lane beside, when that is free
-  for the whole pass (`service_fleet/passing.rs`). Cars keep out of the stretch it needs (`hold_lanes`).
-  With less room it first backs off, unless somebody stands behind; then it steers out sharply after
-  9 s, and may use the lane up to a metre before the junction. Behind a vehicle within 15 m of the end of
-  its street, which may be giving way, drivers honk 4 s later (`patience_at`). The city's cars do the same. If the player drives on, it falls back and turns in behind. A pass costs O(bodies + log cars), and nothing is read while no player's vehicle is within 45 m.
-- **Those who join the road.** The place a vehicle holds to join a lane (`TRAFFIC-45`) stops a service
-  vehicle as it stops a car, 1.5 m short of the line. A vehicle whose front is past the line when it
-  comes drives on (`cars_ahead`, `TRAFFIC-59`): the one that joins waits until it is out of the place.
-  O(1) more a gap query.
-- **On a junction (`TRAFFIC-59`).** A service vehicle has its turn from the moment its front is over the
-  line until its middle is on the next lane, where its rear is in the way as a body (`hold_turns`,
-  `take_turn`). Meanwhile no car sets out over a turn that crosses it, and no other service vehicle over
-  any turn of that junction, as two long ones also touch on turns that cars take side by side. The
-  turn is taken in the step the front passes the line, so of two that arrive together the first in the
-  fleet's order goes. One that may not enter stays before the line, at any step length. Who comes in from
-  beyond a border (`arrival_clear`) waits while one turns into the lane they enter, and a vehicle turns
-  back at a road's end only when nobody stands in the first metres of the lane back, over which its body
-  swings. The order between cars is as it was. O(crossing turns + service vehicles on turns) a vehicle at
-  a line, O(crossing turns * log such vehicles) a car there, O(service vehicles + log cars) at a road's
-  end; nothing allocated, nothing saved: the turns follow from where the vehicles are.
-- **Dirt.** Near the view the sweepers clean what their brushes touch. Swept ground is dirty again
-  after 1,400 to 2,800 s of play, and a city with a depot is less dirty overall (0.55 instead of 0.8),
-  never clean.
-- **Cost.** A frame is O(sweepers), with O(connectors) at a lane's end, and O(buildings) when a building came
-  or went.
+**The player in the way.** The city's cars, lorries and service vehicles alike stop 4.5 m behind the
+player's standing vehicle, honk, and pass it as [above](#external-vehicles); behind one within 15 m of the end
+of its street, which may be giving way, they honk 4 s later (`patience_at`).
 
 ### Shared lane occupancy contract (TRAFFIC-02)
 
@@ -6110,7 +6090,7 @@ The measured ignored tests are
 
 - a body blocking both lanes, a short approach without room to return, or a vehicle
   parked on a conflict can keep traffic waiting. A controller can also move an
-  external vehicle into an already reserved space. Service vehicles supply no route,
+  external vehicle into an already reserved space. The player's vehicle supplies no route,
   so approach checks consider possible turns.
 - normal road bends do not yet use curvature speed limits
 - full IDM approach-speed interaction is not implemented because lead-vehicle speed is not tracked

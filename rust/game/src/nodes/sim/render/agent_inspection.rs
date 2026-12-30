@@ -16,7 +16,7 @@ use crate::simulation::economy::agents::{
     ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK, MODE_BIKE,
     MODE_BUS_PASSENGER, MODE_CAR, MODE_TRAIN_PASSENGER, MODE_WALK, TRANSIT_ACCESS_EGRESS,
     TRANSIT_ACCESS_INGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_INTERSECTION,
-    TRANSIT_NETWORK, VEHICLE_GARBAGE_TRUCK, VEHICLE_HEARSE,
+    TRANSIT_NETWORK, VEHICLE_GARBAGE_TRUCK, VEHICLE_HEARSE, VEHICLE_SWEEPER,
 };
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::{Lane, LaneSystem};
@@ -105,6 +105,7 @@ fn carrier_label(vehicle_type: u8, trip: u64) -> &'static str {
         _ if trip == u64::MAX => "",
         VEHICLE_HEARSE => "hearse",
         VEHICLE_GARBAGE_TRUCK => "garbage truck",
+        VEHICLE_SWEEPER => "street sweeper",
         _ => "freight",
     }
 }

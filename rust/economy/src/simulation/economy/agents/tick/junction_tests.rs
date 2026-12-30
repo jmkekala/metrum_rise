@@ -200,7 +200,7 @@ fn the_wait_of_a_head_at_the_line_goes_on_until_it_has_left_it() {
     panic!("it never went");
 }
 
-use super::{BodySource, RoadBody};
+use super::RoadBody;
 
 impl Hub {
     fn body(&self, lane: usize, d: f32, speed: f32) -> RoadBody {
@@ -229,7 +229,7 @@ fn traffic_body_passes_slow_and_standing_then_returns() {
         for tick in 0..300 {
             let at = 39. + tick as f32 * speed * 0.1;
             let body = hub.body(lane, at, speed);
-            hub.cars.set_road_bodies(BodySource::Service, &[body]);
+            hub.cars.set_road_bodies(&[body]);
             hub.step();
             let d = hub.cars.lane_distance[car];
             let side = hub.cars.road_offset(car).abs();
@@ -247,13 +247,13 @@ fn traffic_body_passes_slow_and_standing_then_returns() {
 }
 
 #[test]
-fn traffic_body_sources_kerb_crosswise_and_service_gap() {
+fn traffic_bodies_kerb_crosswise_and_gap() {
     let mut hub = Hub::new(4, false);
     let car = hub.add(0, 2, 80.);
     let lane = hub.cars.current_lane_id[car];
     let mut body = hub.body(lane, 50., 0.);
     body.dir = Vector2::new(-body.dir.y, body.dir.x);
-    hub.cars.set_road_bodies(BodySource::Service, &[body]);
+    hub.cars.set_road_bodies(&[body]);
     let gap = |hub: &Hub, ignore| hub.cars.road_gap_ahead(lane, 40., 2., ignore, &hub.network);
     assert!((gap(&hub, 99) - 7.).abs() < 0.01);
     assert_eq!(gap(&hub, 17), f32::MAX);
@@ -261,9 +261,9 @@ fn traffic_body_sources_kerb_crosswise_and_service_gap() {
     kerb.id = 18;
     kerb.pos.x -= kerb.dir.y * 2.2;
     kerb.pos.z += kerb.dir.x * 2.2;
-    hub.cars.set_road_bodies(BodySource::Player, &[kerb]);
+    hub.cars.set_road_bodies(&[body, kerb]);
     assert!((gap(&hub, 99) - 7.).abs() < 0.01);
-    hub.cars.set_road_bodies(BodySource::Service, &[]);
+    hub.cars.set_road_bodies(&[kerb]);
     assert_eq!(gap(&hub, 99), f32::MAX);
     hub.step();
     assert!(hub.cars.road_gap_ahead(lane, 0., 2., 99, &hub.network) < 40.);
@@ -275,13 +275,13 @@ fn junction_body_blocks_agent_and_service() {
     let car = hub.add(0, 2, 8.);
     let turn = hub.cars.planned_connector(car, &hub.network, &hub.graph).unwrap();
     let body = hub.body(turn, hub.network.lane_system.lanes[turn].length * 0.5, 0.);
-    hub.cars.set_road_bodies(BodySource::Player, &[body]);
+    hub.cars.set_road_bodies(&[body]);
     assert!(!hub.cars.connector_may_enter(turn, 2.25, &hub.network, &hub.graph));
     for _ in 0..50 {
         hub.step();
         assert_eq!(hub.cars.current_edge[car], 0);
     }
-    hub.cars.set_road_bodies(BodySource::Player, &[]);
+    hub.cars.set_road_bodies(&[]);
     assert!(hub.cars.connector_may_enter(turn, 2.25, &hub.network, &hub.graph));
     for _ in 0..60 {
         hub.step();
@@ -300,7 +300,7 @@ fn a_turn_that_a_service_vehicle_is_on_is_its_own() {
     let other = ls.movement(turn).unwrap().conflicts[0].other;
     let from = ls.movement(other).unwrap().from;
     let body = RoadBody { half_length: 4., ..hub.body(from, ls.lanes[from].length - 2., 0.) };
-    hub.cars.set_road_bodies(BodySource::Service, &[body]);
+    hub.cars.set_road_bodies(&[body]);
     assert!(hub.cars.connector_may_enter(turn, 4., &hub.network, &hub.graph));
     hub.cars.take_turn(other);
     assert!(!hub.cars.connector_may_enter(turn, 4., &hub.network, &hub.graph));
@@ -308,7 +308,7 @@ fn a_turn_that_a_service_vehicle_is_on_is_its_own() {
         hub.step();
         assert_eq!(hub.cars.current_edge[car], 0);
     }
-    hub.cars.set_road_bodies(BodySource::Service, &[]);
+    hub.cars.set_road_bodies(&[]);
     hub.cars.hold_turns([].into_iter());
     for _ in 0..60 {
         hub.step();
@@ -328,14 +328,13 @@ fn traffic_body_pass_waits_for_opposing_corridor() {
     let stopped = hub.body(lane, 39., 0.);
     let mut oncoming = hub.body(other, ls.lanes[other].length - 53., 6.);
     oncoming.id = 21;
-    hub.cars.set_road_bodies(BodySource::Player, &[stopped]);
-    hub.cars.set_road_bodies(BodySource::Service, &[oncoming]);
+    hub.cars.set_road_bodies(&[stopped, oncoming]);
     for _ in 0..85 {
         hub.step();
         assert_eq!(hub.cars.road_offset(car), 0.);
         assert!(hub.cars.lane_distance[car] <= 34.51);
     }
-    hub.cars.set_road_bodies(BodySource::Service, &[]);
+    hub.cars.set_road_bodies(&[stopped]);
     for _ in 0..65 {
         hub.step();
     }
@@ -356,7 +355,7 @@ fn traffic_siren_eases_both_directions_aside_and_back() {
     hub.cars.speed[oncoming] = 7.;
     let mut siren = hub.body(lane, 25., 14.);
     siren.siren = true;
-    hub.cars.set_road_bodies(BodySource::Service, &[siren]);
+    hub.cars.set_road_bodies(&[siren]);
     let mut previous = 0.;
     for _ in 0..18 {
         hub.step();
@@ -369,7 +368,7 @@ fn traffic_siren_eases_both_directions_aside_and_back() {
     assert!(previous + 1.1 < crate::config::LANE_WIDTH * 0.5);
     assert!(hub.cars.speed[car] <= 4.01);
     siren.pos = hub.body(lane, 95., 14.).pos;
-    hub.cars.set_road_bodies(BodySource::Service, &[siren]);
+    hub.cars.set_road_bodies(&[siren]);
     for _ in 0..16 {
         hub.step();
         let now = hub.cars.road_offset(car);
@@ -392,7 +391,7 @@ fn a_siren_in_the_oncoming_lane_still_has_the_car_it_overtakes_aside() {
     let mut siren = hub.body(lane, 45., 14.);
     siren.siren = true;
     siren.pos = hub.body(other, ls.lanes[other].length - 45., 0.).pos;
-    hub.cars.set_road_bodies(BodySource::Player, &[siren]);
+    hub.cars.set_road_bodies(&[siren]);
     for _ in 0..12 {
         hub.step();
     }
@@ -408,13 +407,13 @@ fn junction_siren_holds_crossing_and_car_in_front() {
     let lane = hub.cars.current_lane_id[car];
     let mut siren = hub.body(lane, hub.network.lane_system.lanes[lane].length - 35., 16.);
     siren.siren = true;
-    hub.cars.set_road_bodies(BodySource::Player, &[siren]);
+    hub.cars.set_road_bodies(&[siren]);
     for _ in 0..50 {
         hub.step();
         assert_eq!(hub.cars.current_edge[car], 0);
         assert_eq!(hub.cars.current_edge[other], 1);
     }
-    hub.cars.set_road_bodies(BodySource::Player, &[]);
+    hub.cars.set_road_bodies(&[]);
     for _ in 0..120 {
         hub.step();
     }
@@ -434,14 +433,13 @@ fn the_driver_behind_a_standing_player_is_told() {
     body.id = u32::MAX;
     // Something stands beside it on the other side, so nobody can pass.
     let beside = hub.body(other, ls.lanes[other].length - 39., 0.);
-    hub.cars.set_road_bodies(BodySource::Player, &[body]);
-    hub.cars.set_road_bodies(BodySource::Service, &[beside]);
+    hub.cars.set_road_bodies(&[body, beside]);
     for _ in 0..200 {
         hub.step();
     }
     let held = hub.cars.driver_held_by(u32::MAX, &hub.network);
     assert!(held.is_some_and(|(_, waited, _)| waited > 5.), "{held:?}");
-    hub.cars.set_road_bodies(BodySource::Player, &[]);
+    hub.cars.set_road_bodies(&[beside]);
     hub.step();
     assert!(hub.cars.driver_held_by(u32::MAX, &hub.network).is_none());
 }
@@ -453,7 +451,7 @@ fn a_player_at_the_end_of_the_street_is_honked_at_later() {
     let lane = hub.cars.current_lane_id[car];
     let mut body = hub.body(lane, hub.network.lane_system.lanes[lane].length - 6., 0.);
     body.id = u32::MAX;
-    hub.cars.set_road_bodies(BodySource::Player, &[body]);
+    hub.cars.set_road_bodies(&[body]);
     let mut told = None;
     for _ in 0..400 {
         hub.step();
@@ -475,7 +473,7 @@ fn a_car_that_has_waited_passes_close_before_the_junction() {
     // No lane changes on the last metres, which a car does not pass on at once.
     hub.network.lane_system.lanes[lane].solid_zone_m = 15.;
     let body = hub.body(lane, at, 0.);
-    hub.cars.set_road_bodies(BodySource::Player, &[body]);
+    hub.cars.set_road_bodies(&[body]);
     let mut waited = 0f32;
     for _ in 0..500 {
         hub.step();
@@ -506,7 +504,7 @@ fn a_landed_helicopter_and_its_crew_stop_both_directions() {
     (machine.id, machine.half_length, machine.half_width) = (u32::MAX, 6.2, 3.5);
     let mut medic = hub.body(other, 30., 0.);
     (medic.id, medic.half_length, medic.half_width) = (u32::MAX - 1, 0.6, 0.6);
-    hub.cars.set_road_bodies(BodySource::Player, &[medic, machine]);
+    hub.cars.set_road_bodies(&[medic, machine]);
     assert_eq!(hub.cars.player_body().unwrap().id, u32::MAX);
     for _ in 0..400 {
         hub.step();
@@ -515,7 +513,7 @@ fn a_landed_helicopter_and_its_crew_stop_both_directions() {
         assert_eq!(hub.cars.road_offset(car), 0.);
         assert_eq!(hub.cars.road_offset(against), 0.);
     }
-    hub.cars.set_road_bodies(BodySource::Player, &[]);
+    hub.cars.set_road_bodies(&[]);
     for _ in 0..200 {
         hub.step();
     }
@@ -529,7 +527,7 @@ fn a_car_joins_only_where_no_body_comes() {
     let lane = hub.cars.current_lane_id[car];
     let mut clear = |d: f32, speed: f32| {
         let body = hub.body(lane, d, speed);
-        hub.cars.set_road_bodies(BodySource::Service, &[body]);
+        hub.cars.set_road_bodies(&[body]);
         hub.step();
         hub.cars.road_bodies.join_clear(lane, 40., 2.25)
     };
@@ -549,7 +547,7 @@ fn a_standing_body_is_passed_slowly_on_a_short_stretch() {
     let road = &hub.network.lane_system.lanes[lane];
     let at = road.length - road.solid_zone_m - 21.;
     let body = hub.body(lane, at, 0.);
-    hub.cars.set_road_bodies(BodySource::Player, &[body]);
+    hub.cars.set_road_bodies(&[body]);
     let mut nearest = f32::MAX;
     for _ in 0..400 {
         hub.step();
@@ -596,9 +594,9 @@ fn a_car_that_is_not_let_past_goes_back_behind() {
             // The player drives off the end of the street.
             if at < 105. {
                 let body = hub.body(lane, at, speed);
-                hub.cars.set_road_bodies(BodySource::Player, &[body]);
+                hub.cars.set_road_bodies(&[body]);
             } else {
-                hub.cars.set_road_bodies(BodySource::Player, &[]);
+                hub.cars.set_road_bodies(&[]);
             }
             hub.step();
             if hub.cars.current_lane_id[car] != lane || hub.cars.road_offset(car) == 0. && back {
@@ -716,7 +714,7 @@ fn a_car_passing_a_service_vehicle_and_one_joining_the_road_both_go() {
             let body = RoadBody { half_length: 5.25, half_width: 1.28, ..hub.body(lane, 45., 0.) };
             // Beside the vehicle's front in its own lane, or just past it in the other one.
             let (at, d) = if own_lane { (lane, 49.) } else { (other, ls.lanes[other].length - 58.) };
-            hub.cars.set_road_bodies(BodySource::Service, &[body]);
+            hub.cars.set_road_bodies(&[body]);
             let mut joiner = None;
             let (mut past, mut joined) = (None, None);
             for tick in 0..900 {
@@ -727,7 +725,7 @@ fn a_car_passing_a_service_vehicle_and_one_joining_the_road_both_go() {
                 if past.is_none() && (hub.cars.current_lane_id[car] != lane || hub.cars.lane_distance[car] > 60.) {
                     past = Some(tick);
                     // The vehicle drives on when the car is by.
-                    hub.cars.set_road_bodies(BodySource::Service, &[]);
+                    hub.cars.set_road_bodies(&[]);
                 }
                 if joined.is_none() && joiner.is_some_and(|j| hub.joined(j)) {
                     joined = Some(tick);
@@ -765,7 +763,7 @@ fn a_service_vehicle_and_one_that_holds_its_place_both_go() {
                     speed = (speed + 0.12).min(most);
                     at += (speed * 0.1).min((free - 0.3).max(0.));
                     let body = RoadBody { half_length: half, half_width: 1.28, ..hub.body(lane, at.min(100.), speed) };
-                    hub.cars.set_road_bodies(BodySource::Service, if at < 100. { std::slice::from_ref(&body) } else { &[] });
+                    hub.cars.set_road_bodies(if at < 100. { std::slice::from_ref(&body) } else { &[] });
                     hub.step();
                     joined |= hub.joined(joiner);
                 }

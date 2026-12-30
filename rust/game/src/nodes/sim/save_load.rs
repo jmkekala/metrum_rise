@@ -5,7 +5,7 @@
 use crate::debug_log;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::core::SimEvent;
-use crate::nodes::sim::core::service_fleet::saved::SavedFleet;
+use crate::nodes::sim::core::service_rounds::SavedRounds;
 use crate::simulation::core::time::TimeSystem;
 use crate::simulation::core::timing_wheel::{TimedEvent, TimingWheel};
 use crate::simulation::save::{
@@ -176,10 +176,7 @@ impl SimCore {
         let mut loaded = load_from_sqlite(&PathBuf::from(path), &self.allocator.registry)
             .map_err(|err| err.to_string())?;
         let events = restore_events(&loaded.scheduler, &loaded.time)?;
-        let services = SavedFleet::read(
-            &loaded.services,
-            loaded.transit_network.lane_system.lanes.len(),
-        )?;
+        let services = SavedRounds::read(&loaded.services)?;
         // Vacancy capacity and admission eligibility require the live asset registry; the saved
         // vacancy order is restored over that rebuild (`SIM-02`).
         std::mem::swap(&mut loaded.allocator.registry, &mut self.allocator.registry);

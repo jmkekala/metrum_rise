@@ -245,7 +245,7 @@ impl SimCore {
         if let Some(building) = self.allocator.building_handles.resolve(Handle::from_bits(handle)) {
             // A cemetery's hearses have their bays among them (`ECON-74`).
             (self.households.graveyards).docks_published(building, &mut self.agents, &self.parking);
-            self.truck_docks_published(handle);
+            self.service_docks_published(handle);
         }
         self.derive_dock_classes(handle);
         let before = self.allocator.freight_gates.get(&handle).map(|g| g.arrive.curb_pos);
@@ -721,12 +721,12 @@ impl SimCore {
     /// decides either; a count or a dock that stays as it was marks no row. O(1) with none marked,
     /// else O(log yards) and O(bays × hearses out) a cemetery marked. The log landings' piles go
     /// with them ([`Self::show_changed_piles`]), and the machines in their forest areas
-    /// ([`Self::show_forest_machines`]) and the garbage trucks at home
-    /// ([`Self::show_trucks_at_home`]).
+    /// ([`Self::show_forest_machines`]) and the garbage trucks and sweepers at home
+    /// ([`Self::show_services_at_home`]).
     pub(crate) fn show_changed_yards(&mut self) {
         self.show_changed_piles();
         self.show_forest_machines();
-        self.show_trucks_at_home();
+        self.show_services_at_home();
         while let Some(cemetery) = self.households.graveyards.take_changed() {
             let building = self.allocator.building_handles.resolve(cemetery);
             let Some(yard) = building.and_then(|index| self.households.graveyards.yard(index)) else {
