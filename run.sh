@@ -878,9 +878,12 @@ print(paths.pop())' "$METRUM_LIBRARY_SUFFIX")" || [ ! -f "$gate_library" ]; then
 # The unit tests, or with `-p metrum_rise_checks` the integration tests, under nextest. No doc
 # comment holds a runnable example. Two Rayon workers per test process: at the default size the
 # small test towns spend most of a frame in pool overhead, and no result depends on the pool size.
+# Usage: run_rust_test_stage <niceness> [cargo nextest run arguments...]
 run_rust_test_stage() {
+    local niceness="$1"
+    shift
     cd "$PROJECT_ROOT/rust" || return 1
-    RAYON_NUM_THREADS=2 cargo nextest run "$@"
+    RAYON_NUM_THREADS=2 nice -n "$niceness" cargo nextest run "$@"
 }
 
 # Starts a test stage in the background. Its output goes to <name>.log in $test_log_dir, its exit
@@ -1951,8 +1954,10 @@ if [ $TEST -eq 1 ]; then
     test_stage_pids=()
     test_stage_names=()
     stages_start=$(date +%s)
-    start_test_stage rust run_rust_test_stage
-    start_test_stage rust-checks run_rust_test_stage -p metrum_rise_checks
+    # The unit tests yield: the two-year towns and the Godot chains run one long test after another
+    # and need a full core each, while the many short unit tests fill whatever is left (`CODE-45`).
+    start_test_stage rust run_rust_test_stage 10
+    start_test_stage rust-checks run_rust_test_stage 0 -p metrum_rise_checks
     start_test_stage godot-main run_godot_chain godot_main_chain
     start_test_stage godot-vehicle run_godot_chain godot_vehicle_chain
     # Every stage runs to its end, whatever the others do; the report reads their result files.
