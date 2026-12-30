@@ -2,12 +2,13 @@
 
 //! The causes of happiness and the score's walk (`CIV-03`, `docs/happiness.md`).
 
+use super::support::*;
+use super::*;
 use super::super::happiness::{
     CAUSES, CauseInputs, Felt, HomeHappiness, HomeInputs, Surroundings, step, target,
 };
-use crate::simulation::economy::definitions::{
-    HappinessRuntimeTuning, load_runtime_economy_tuning,
-};
+use crate::simulation::economy::definitions::HappinessRuntimeTuning;
+use crate::simulation::economy::fiscal::CityFiscalPolicy;
 
 fn tuning() -> HappinessRuntimeTuning {
     load_runtime_economy_tuning().unwrap().happiness.clone()
@@ -30,6 +31,7 @@ const WELL: CauseInputs = CauseInputs {
     reserve_days: 14.0,
     adults: 2,
     jobless: 0,
+    support: [0.0, 0.0],
     dead: [0, 0],
     home: Some(HOME),
 };
@@ -123,12 +125,64 @@ fn each_cause_turns_at_its_limits() {
     let one = CauseInputs { jobless: 1, no_food: true, on_food_aid: true, ..WELL };
     assert_eq!(["work", "food", "food_aid"].map(|cause| felt(&one, cause).points), [-8, -15, -6]);
 
+    // Nothing due, all, half, nearly all and nothing paid, and more than the starting rates give.
+    for (support, points) in [
+        ([0.0, 0.0], 0), ([65.0, 65.0], 0), ([35.0, 70.0], -4), ([66.0, 70.0], 0),
+        ([0.0, 30.0], -8), ([120.0, 65.0], 0), ([35.0, 0.0], 0),
+    ] {
+        let felt = felt(&CauseInputs { support, ..WELL }, "support");
+        assert_eq!(felt.points, points, "{support:?}");
+    }
+
     // Yesterday's dead: nobody died, none outside, one of many, half and all outside.
     for (dead, points) in
         [([0, 0], 0), ([0, 7], 0), ([1, 100], -1), ([1, 2], -3), ([5, 10], -3), ([4, 4], -5)]
     {
         assert_eq!(felt(&CauseInputs { dead, ..WELL }, "the_dead").points, points, "{dead:?}");
     }
+}
+
+// `CIV-08`: what the city paid a family on its day against the starting rates, 35 an elder and an
+// adult without a wage, 30 a child, whatever the player's policy is.
+#[test]
+fn support_is_what_the_city_paid_against_the_starting_rates() {
+    let mut allocator = BuildingAllocator::new();
+    let home = register_test_asset(&mut allocator, "test", "support_home", ZoneClass::Residential);
+    allocator.buildings.push(make_building(0.0, ZoneType::Residential, &home, 0.0));
+    let started = CityFiscalPolicy::default();
+    // The points of each of `days` days for a family of children, adults and elders.
+    let course = |[children, adults, elders]: [u16; 3], treasury: f64, policy, days| {
+        let mut households = HouseholdSystem::new();
+        let mut family = make_household(0, children + adults + elders, 0.0, 1.0);
+        (family.child_count, family.adult_count, family.elder_count) = (children, adults, elders);
+        households.households.push(family);
+        (0..days)
+            .map(|_| {
+                households.pay_household_transfers(&allocator, &mut treasury.clone(), &policy);
+                let support = households.daily_ledgers()[0].support;
+                households.open_household_window(0);
+                assert_eq!(households.daily_ledgers()[0].support, support, "kept for the card");
+                felt(&CauseInputs { support, ..WELL }, "support").points
+            })
+            .collect::<Vec<i8>>()
+    };
+    let all = [1, 1, 1];
+    assert_eq!(course(all, 1e6, started, 1), [0]);
+    assert_eq!(course(all, 0.0, started, 1), [-8], "an empty treasury");
+    assert_eq!(course(all, 50.0, started, 1), [-4], "half of it");
+    let no_pension = CityFiscalPolicy { pension_per_elder_per_day: 0.0, ..started };
+    assert_eq!(course(all, 1e6, no_pension, 1), [-3], "35 of 100 missing");
+    assert_eq!(course([0, 0, 1], 1e6, no_pension, 1), [-8], "a rate of 0 is no way out");
+    let generous = CityFiscalPolicy { pension_per_elder_per_day: 90.0, ..started };
+    assert_eq!(course(all, 1e6, generous, 1), [0], "no bonus");
+    // An adult without a wage, for five days, for the usual thirty and for longer.
+    let limit = |days| CityFiscalPolicy { unemployment_max_days: days, ..started };
+    let jobless = [0, 1, 0];
+    let short = course(jobless, 1e6, limit(5), 40);
+    assert!(short[..5] == [0; 5] && short[5..30] == [-8; 25] && short[30..] == [0; 10], "{short:?}");
+    assert_eq!(course(jobless, 1e6, limit(0), 31)[29..], [-8, 0]);
+    assert_eq!(course(jobless, 1e6, limit(60), 70), [0; 70]);
+    assert_eq!(course(jobless, 0.0, started, 31)[29..], [-8, 0], "then nothing is due");
 }
 
 // The homeless have the causes that need no home and "no home" itself, none of the home's own.
