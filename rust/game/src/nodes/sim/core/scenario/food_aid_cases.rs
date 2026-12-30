@@ -13,6 +13,7 @@ use crate::nodes::sim::core::day_record::{
     day_fingerprint, food_aid_counts, semantic_fingerprint, watch_food_aid,
 };
 use crate::nodes::sim::core::populated_city::envelope_fixtures::{MoneyCheck, reference_violations};
+use crate::nodes::sim::core::populated_city::install_city_stock;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
 use crate::simulation::core::time::MINUTES_PER_DAY;
@@ -1131,7 +1132,12 @@ fn a_city_saved_with_a_line_continues_identically() {
     assert!(at < 600 && baskets.families() == 0, "the line stands before the hand-out");
     let path = std::env::temp_dir().join(format!("metrum-aid-line-{}.sqlite", std::process::id()));
     core.save_game_internal(path.to_str().unwrap(), None).unwrap();
-    let (mut loaded, _) = PopulatedCity::build(2_000).into_core();
+    // An empty core on the same world, with the registry the city was built with.
+    let mut loaded = SimCore {
+        benchmark_mode: true,
+        ..SimCore::new(core.config)
+    };
+    install_city_stock(&mut loaded);
     register_church(&mut loaded);
     loaded.load_game_internal(path.to_str().unwrap()).unwrap();
     std::fs::remove_file(path).unwrap();
