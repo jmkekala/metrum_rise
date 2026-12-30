@@ -9,7 +9,9 @@ use godot::prelude::{Vector2, Vector3};
 use super::super::service_fleet::{Doing, Duty};
 use super::super::street_scene::place_explicit;
 use crate::nodes::sim::render::lane_pose::sample_lane_pose;
-use crate::simulation::economy::agents::{BodySource, RoadBody};
+use crate::nodes::sim::core::tests::SimCore;
+use crate::simulation::economy::agents::{BodySource, RoadBody, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN};
+use crate::simulation::network::lanes::LaneType;
 use super::service_fleet_fixtures::{DEPOT, STATION, put, town};
 
 // Along a street with junctions the preview refuses exactly what the click refuses.
@@ -166,6 +168,153 @@ fn a_garbage_truck_gets_past_the_player_or_goes_back_behind() {
         assert!(out > if case == 2 { 1.5 } else { 3.3 }, "{case}: {out} m aside");
         assert_eq!(past, case != 2, "{case}");
     }
+}
+
+// The town with its two garbage trucks out, which have no bins to empty.
+fn two_trucks() -> (SimCore, [u32; 2]) {
+    let mut core = town();
+    put(&mut core, STATION, -180.0);
+    core.services.player_collects = true;
+    core.time.speed_multiplier = 1.0;
+    for _ in 0..4_000 {
+        core.step_frame(0.05);
+        if let [a, b] = core.service_on_lane()[..] {
+            return (core, [a.0, b.0]);
+        }
+    }
+    panic!("the trucks never came out");
+}
+
+// The road node nearest `at`, and the turns over it: the lane in, the turn and the lane out.
+fn turns_at(core: &SimCore, at: Vector2) -> (u32, Vec<[usize; 3]>) {
+    let ends = core.region_graph.edges().iter().filter(|e| !e.deleted).flat_map(|e| [e.start_node, e.end_node]);
+    let off = |n: u32| {
+        let p = core.region_graph.node(n).pos;
+        Vector2::new(p.x, p.z).distance_to(at)
+    };
+    let node = ends.min_by(|&a, &b| off(a).total_cmp(&off(b))).unwrap();
+    let system = &core.transit_network.lane_system;
+    let turns = system.node_lanes[&(node as usize)].iter().copied()
+        .filter(|&turn| system.lanes[turn].lane_type == LaneType::Vehicle)
+        .filter_map(|turn| {
+            let from = system.lanes.iter().position(|lane| lane.next_lanes.contains(&turn))?;
+            Some([from, turn, system.lanes[turn].next_lanes[0]])
+        });
+    (node, turns.collect())
+}
+
+// `TRAFFIC-59`: two garbage trucks that come to one junction, on any two turns and any time apart,
+// both drive on over it and never touch.
+#[test]
+fn two_garbage_trucks_on_any_two_turns_of_a_junction_both_go() {
+    let (mut core, [a, b]) = two_trucks();
+    let (_, turns) = turns_at(&core, Vector2::new(0.0, -120.0));
+    assert!(turns.len() >= 12, "a crossroads: {}", turns.len());
+    let length = |core: &SimCore, lane: usize| core.transit_network.lane_system.lanes[lane].length;
+    let (mut stood, mut touched, mut cases) = (Vec::new(), Vec::new(), 0);
+    for (k, &one) in turns.iter().enumerate() {
+        for &two in turns.iter().skip(k + 1).filter(|two| two[0] != one[0]) {
+            // By the step of the slowest and of the usual speed of the game.
+            for (apart_m, dt) in (-8..=8).flat_map(|m| [(m, 0.1), (m, 0.533)]) {
+                let lead = 1.5 * apart_m as f32;
+                for (id, [from, turn, _], back) in [(a, one, lead.max(0.0)), (b, two, (-lead).max(0.0))] {
+                    let d = length(&core, from) - 9.0 - back;
+                    core.put_service(id, from, d, turn);
+                }
+                cases += 1;
+                let (mut gone, mut near) = ([false; 2], f32::MAX);
+                for _ in 0..(45.0 / dt) as u32 {
+                    core.step_services(dt);
+                    for (n, (id, way)) in [(a, one), (b, two)].into_iter().enumerate() {
+                        gone[n] |= core.service_place(id).is_none_or(|(lane, d)| {
+                            !way.contains(&lane) || (lane == way[2] && d > 8.0)
+                        });
+                    }
+                    let rows: Vec<RoadBody> = (core.seen_services())
+                        .map(|v| RoadBody {
+                            id: v.id, pos: v.at, dir: v.dir, half_length: 4.0, half_width: 1.28,
+                            speed: v.speed, siren: false,
+                        })
+                        .collect();
+                    near = near.min(apart(&rows[0], &rows[1]));
+                    if gone == [true; 2] {
+                        break;
+                    }
+                }
+                if gone != [true; 2] {
+                    stood.push((one, two, lead, dt, core.service_place(a), core.service_place(b)));
+                }
+                if near < 0.0 {
+                    touched.push((one, two, lead, dt, near));
+                }
+            }
+        }
+    }
+    assert!(
+        stood.is_empty() && touched.is_empty(),
+        "of {cases}: {} stand for good {:?}; {} touch {:?}",
+        stood.len(), &stood[..stood.len().min(6)], touched.len(), &touched[..touched.len().min(6)],
+    );
+}
+
+// `TRAFFIC-59`: a garbage truck turns back at a road's end where cars, vans and lorries come in
+// from beyond, at any time before and after, with the street before them free or held for a while:
+// both go.
+#[test]
+fn a_truck_that_turns_back_and_one_that_comes_in_there_both_go() {
+    let (mut core, [a, b]) = two_trucks();
+    let (node, turns) = turns_at(&core, Vector2::new(240.0, -120.0));
+    let &[[from, turn, out]] = &turns[..] else { panic!("a road's end: {turns:?}") };
+    let lanes = &core.transit_network.lane_system.lanes;
+    let (start, room) = (lanes[from].length - 9.0, lanes[out].length);
+    let edge = core.region_graph.edge(lanes[out].edge_id);
+    let inner = if edge.start_node == node { edge.end_node } else { edge.start_node };
+    let [end, ahead] = [0.0, 10.0].map(|d| sample_lane_pose(&lanes[out], d).unwrap());
+    let blocks = RoadBody {
+        id: u32::MAX, pos: ahead.0, dir: Vector2::new(-ahead.1.z, ahead.1.x).normalized(),
+        half_length: 5.0, half_width: 0.9, speed: 0.0, siren: false,
+    };
+    let (_, elsewhere) = turns_at(&core, Vector2::new(-240.0, 120.0));
+    let mut stood = Vec::new();
+    for kind in [0, VEHICLE_FREIGHT_VAN, VEHICLE_FREIGHT_DELIVERY] {
+        for held in [false, true] {
+            for (comes, dt) in (0..80).step_by(2).map(|k| (k, 0.1)).chain((0..16).map(|k| (k, 0.533))) {
+                core.put_service(b, elsewhere[0][0], 5.0, elsewhere[0][1]);
+                core.put_service(a, from, start, turn);
+                core.agents.set_road_bodies(BodySource::Player, if held { std::slice::from_ref(&blocks) } else { &[] });
+                let mut car = None;
+                let (mut truck_gone, mut car_gone) = (false, false);
+                for tick in 0..(60.0 / dt) as u32 {
+                    if tick == comes {
+                        let at = Vector2::new(end.0.x, end.0.z);
+                        let lanes = &core.transit_network.lane_system;
+                        let i = core.agents.spawn_debug_car(vec![node, inner], lanes, out, at);
+                        core.agents.agents.current_lane_id[i] = usize::MAX;
+                        core.agents.agents.vehicle_type[i] = kind;
+                        car = Some(core.agents.agent_handle(i));
+                    }
+                    if tick == (20.0 / dt) as u32 {
+                        core.agents.set_road_bodies(BodySource::Player, &[]);
+                    }
+                    core.step_frame(f64::from(dt));
+                    truck_gone |= core.service_place(a).is_none_or(|(lane, d)| lane == out && d > 15.0);
+                    car_gone |= car.is_some_and(|car| core.agents.resolve_agent(car).is_none_or(|i| {
+                        core.agents.agents.current_lane_id[i] == out && core.agents.agents.lane_distance[i] > 15.0
+                    }));
+                    if truck_gone && car_gone {
+                        break;
+                    }
+                }
+                if !(truck_gone && car_gone) {
+                    stood.push((kind, held, comes, dt, core.service_place(a), truck_gone, car_gone));
+                }
+                if let Some(i) = car.and_then(|car| core.agents.resolve_agent(car)) {
+                    core.agents.kill_agent(i, &mut core.allocator);
+                }
+            }
+        }
+    }
+    assert!(stood.is_empty(), "of {room:.0} m, {} stand for good: {:?}", stood.len(), &stood[..stood.len().min(12)]);
 }
 
 // What the fleet and the bins do in a saved city: `METRUM_SERVICE_SAVE`, `METRUM_SERVICE_MODS`.

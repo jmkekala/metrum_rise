@@ -12,7 +12,7 @@ use super::lane_nav::{
     route_lane_group,
 };
 use super::traffic::{
-    LaneBody, LaneChangeParams, TailRule, choose_lane_change, junction_car_speed,
+    LaneBody, LaneChangeParams, TailRule, choose_lane_change, join_hold, junction_car_speed,
     lane_attach_slot_clear, lane_body, lane_change_finished, lane_entry_slot_clear,
     planned_lane_change_target,
 };
@@ -22,7 +22,7 @@ use crate::simulation::economy::agents::cycling::{FootWay, foot_speed, foot_way}
 use crate::simulation::economy::agents::data::{AgentSystem, AgentVec, MovementClaimMode};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::network::lanes::LaneType;
+use crate::simulation::network::lanes::{LaneSystem, LaneType};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -87,6 +87,33 @@ impl<'a> LaneClaimContext<'a> {
     pub(super) fn entry_clear(&self, lane: usize, body: LaneBody, buckets: &[Vec<LaneEntry>]) -> bool {
         lane_entry_slot_clear(lane, body, self.tails, buckets)
             && self.bodies.is_none_or(|b| b.gap(lane, body.centre(0.), body.half, None) >= crate::config::IDM_S_MIN)
+    }
+
+    /// [`Self::entry_clear`] for one that comes onto `lane` from no other lane, as from beyond a
+    /// border: it waits while a service vehicle turns into the lane, whose body swings over the
+    /// lane's start (`TRAFFIC-59`).
+    pub(super) fn arrival_clear(&self, lane: usize, body: LaneBody, lanes: &LaneSystem, buckets: &[Vec<LaneEntry>]) -> bool {
+        self.entry_clear(lane, body, buckets) && self.bodies.is_none_or(|b| !b.turns_into(lane, lanes))
+    }
+
+    /// [`join_hold`] on `lane`; a car on its way past a body there is let through as well.
+    /// O(log bucket + log passes).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn join_hold(
+        &self,
+        lane: usize,
+        bucket: &[LaneEntry],
+        attach_d: f32,
+        half: f32,
+        me: usize,
+        speed: impl Fn(usize) -> f32,
+        lag: f32,
+    ) -> (f32, bool) {
+        let (stop, ready) = join_hold(bucket, attach_d, half, me, speed, lag);
+        match self.bodies.and_then(|b| b.passer_before(lane, stop)) {
+            Some(rear) => (rear, false),
+            None => (stop, ready),
+        }
     }
 
     pub(super) fn claimed(&self, lane: usize) -> bool {

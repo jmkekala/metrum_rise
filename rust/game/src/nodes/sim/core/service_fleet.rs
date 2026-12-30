@@ -253,6 +253,19 @@ impl ServiceVehicle {
     fn on_street(&self) -> bool {
         self.turns || matches!(self.place, Place::Lane { .. })
     }
+
+    // The turn it is on: from the moment its front is over the line until its middle is on the lane
+    // behind, where its rear is in the way as a body.
+    fn turn(&self, lanes: &LaneSystem) -> Option<usize> {
+        let Place::Lane { lane, d } = self.place else { return None };
+        let is_turn = |id: usize| lanes.lanes.get(id).is_some_and(|l| l.edge_id == usize::MAX);
+        let front = d + TRADES[self.duty as usize].half_length;
+        if is_turn(lane) {
+            Some(lane)
+        } else {
+            (is_turn(self.next) && front > lanes.lanes[lane].length).then_some(self.next)
+        }
+    }
 }
 
 fn flat(p: Vector3) -> Vector2 {
@@ -402,6 +415,8 @@ impl SimCore {
         }));
         if had || !fleet.bodies.is_empty() {
             self.agents.set_road_bodies(BodySource::Service, &fleet.bodies);
+            let lanes = &self.transit_network.lane_system;
+            self.agents.hold_turns(fleet.vehicles.iter().filter_map(|v| v.turn(lanes)));
         }
     }
 
@@ -656,7 +671,16 @@ impl SimCore {
         }
         match v.place {
             Place::Yard { .. } => self.drive_yard(fleet, k, dt),
-            Place::Lane { lane, d } => self.drive_lane(fleet, k, lane, d, dt),
+            Place::Lane { lane, d } => {
+                let had = v.turn(&self.transit_network.lane_system);
+                self.drive_lane(fleet, k, lane, d, dt);
+                // Held at once: another that moves in this step does not set out across it.
+                if let Some(turn) = fleet.vehicles[k].turn(&self.transit_network.lane_system)
+                    && had != Some(turn)
+                {
+                    self.agents.take_turn(turn);
+                }
+            }
         }
     }
 
@@ -815,6 +839,8 @@ impl SimCore {
             agents.road_gap_ahead(id, d, half, v.id, &self.transit_network).min(room)
         });
         let front = lane.length - d - half;
+        // How far it may drive at the most: one that may not enter a turn stays before the line.
+        let mut line = f32::MAX;
         if v.next == usize::MAX {
             free = free.min(front - TURN_ROOM_M + STAND_OFF_M);
             if front < TURN_ROOM_M + 0.5
@@ -833,8 +859,16 @@ impl SimCore {
             // A lane may lead straight on into another without a junction.
             if on_road && next.edge_id == usize::MAX && front > 0.0 {
                 most = most.min(brake_from(connector_turn_speed(next, lanes), front));
-                if !agents.connector_may_enter(v.next, half, &self.transit_network, graph) {
+                // One that turns back swings over the start of the lane back.
+                let swings = |&back: &usize| {
+                    lanes.lanes[back].edge_id == lane.edge_id
+                        && !agents.lane_stretch_is_free(back, 0.0, half, &[v.id], &self.transit_network)
+                };
+                if !agents.connector_may_enter(v.next, half, &self.transit_network, graph)
+                    || next.next_lanes.first().is_some_and(swings)
+                {
                     free = free.min(front + STAND_OFF_M - 0.5);
+                    line = (front - 0.1).max(0.0);
                 }
             }
             // The bins may stand right behind the corner.
@@ -842,8 +876,9 @@ impl SimCore {
                 most = most.min(brake_from(SEEK_MS, front));
             }
             // What stands in the next lane; its own body reaches into it by now.
-            let ahead = agents.road_gap_ahead(v.next, 0.0, 0.0, v.id, &self.transit_network);
-            free = free.min(front.max(0.0) + (ahead - (-front).max(0.0)).max(0.0));
+            let into = (-front).max(0.0);
+            let ahead = agents.road_gap_ahead(v.next, 0.0, into, v.id, &self.transit_network);
+            free = free.min(front.max(0.0) + ahead);
         }
         most = most.min(brake_from(0.0, free - STAND_OFF_M));
         // At the bins, or at the gate of its base.
@@ -864,7 +899,7 @@ impl SimCore {
         }
         v.slows = most < v.speed - 0.05 || most < 0.3;
         v.speed = (v.speed + SPEED_UP_MS2 * dt).min(most);
-        let drove = (v.speed * dt).min((free - 0.3).max(0.0));
+        let drove = (v.speed * dt).min((free - 0.3).max(0.0)).min(line);
         d += drove;
         if v.pass.as_mut().is_some_and(|pass| !pass.steer(drove)) {
             v.pass = None;
@@ -1206,6 +1241,33 @@ impl SimCore {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Puts vehicle `id` on `lane` at `d` with nothing to do but to drive on over `next`.
+    #[cfg(test)]
+    pub(crate) fn put_service(&mut self, id: u32, lane: usize, d: f32, next: usize) {
+        let (at, way) = sample_lane_pose(&self.transit_network.lane_system.lanes[lane], d).unwrap();
+        let v = self.services.vehicles.iter_mut().find(|v| v.id == id).unwrap();
+        (v.at, v.dir, v.rise) = (at, flat(way).normalized(), 0.0);
+        (v.place, v.next, v.speed, v.stand_s, v.turns) = (Place::Lane { lane, d }, next, 0.0, 0.0, false);
+        (v.stop, v.goal, v.gate, v.load) = (None, None, None, 0);
+        v.route.clear();
+        v.bins.clear();
+    }
+
+    /// Moves the service vehicles alone, without the traffic.
+    #[cfg(test)]
+    pub(crate) fn step_services(&mut self, dt: f32) {
+        self.tick_services(dt);
+    }
+
+    /// The lane of vehicle `id`, connectors too, and how far along it its middle is.
+    #[cfg(test)]
+    pub(crate) fn service_place(&self, id: u32) -> Option<(usize, f32)> {
+        self.services.vehicles.iter().find(|v| v.id == id).and_then(|v| match v.place {
+            Place::Lane { lane, d } => Some((lane, d)),
+            Place::Yard { .. } => None,
+        })
     }
 
     /// Where each vehicle on a street is in its lane, and what holds it.

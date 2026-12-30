@@ -8,7 +8,7 @@ mod siren;
 use super::{connector_turn_speed, lane_entry_slot_clear, occupied, occupancy::{LaneBody, ring_entry_clear}, tail::TailRule};
 use crate::config::{IDM_S_MIN, LANE_WIDTH};
 use crate::simulation::buildings::allocator::BuildingAllocator;
-use crate::simulation::economy::agents::{AgentSystem, TRANSIT_NETWORK};
+use crate::simulation::economy::agents::{AgentSystem, LaneEntry, TRANSIT_NETWORK};
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use crate::simulation::network::lanes::{Lane, LaneType, LaneSystem, geometry::agent_lane_position};
 use godot::prelude::{Vector2, Vector3};
@@ -93,6 +93,21 @@ impl Span {
     }
 }
 
+// A service vehicle stops this far before a stop line at the least, metres: a line nearer to its
+// front, or under it, is one it was past already when the line came.
+const PAST_LINE_M: f32 = 0.25;
+
+// Free metres before a service vehicle's front to the next car of `bucket`, or to the next stop line
+// of one that waits to join (`join_hold`) that its front is not past: it waits for the vehicle to
+// be gone from its slot, so the vehicle goes on (`TRAFFIC-59`), as a car across the line does.
+// O(log cars + lines under the vehicle).
+fn cars_ahead(bucket: &[LaneEntry], d: f32, half: f32) -> f32 {
+    let at = bucket.partition_point(|entry| entry.0 < d);
+    (bucket[at..].iter())
+        .find(|&&(x, _, h)| h > 0. || x - d - half >= PAST_LINE_M)
+        .map_or(f32::MAX, |&(x, _, h)| (x - d - h - half).max(0.))
+}
+
 // A car leaves its yard only when a body on the lane is this far away in time, seconds.
 const JOIN_S: f32 = 2.5;
 
@@ -120,6 +135,8 @@ pub(crate) struct RoadBodies {
     guards: Vec<(usize, f32, f32)>,
     // Stretches of lanes that vehicles outside the agent tick pass others in.
     held: Vec<(usize, f32, f32)>,
+    // The turns that service vehicles are on (`hold_turns`), sorted.
+    turns: Vec<usize>,
     dirty: bool,
     sirens: siren::Sirens,
 }
@@ -175,6 +192,23 @@ impl RoadBodies {
         })
     }
 
+    /// Whether a vehicle of half length `half` that waits off the road may join `lane` at `d`:
+    /// [`Self::join_clear`], and nobody passes a body through that stretch of the lane. Whoever
+    /// passes goes first (`TRAFFIC-59`): in front of it the two would wait for each other for good.
+    /// O(log guards + spans of the lane).
+    pub(crate) fn may_join(&self, lane: usize, d: f32, half: f32) -> bool {
+        self.guard(lane).is_none_or(|(start, end)| d + half < start || d - half > end)
+            && self.join_clear(lane, d, half)
+    }
+
+    /// The rear of a car on its way past a body that has still to pass, or to turn in at, the stop
+    /// line `line` of one that waits to join `lane`: it is let through (`TRAFFIC-59`). O(log passes).
+    pub(crate) fn passer_before(&self, lane: usize, line: f32) -> Option<f32> {
+        let i = self.passes.binary_search_by_key(&lane, |p| p.home).ok()?;
+        let (rear, finish) = self.passes[i].stretch;
+        (self.passes[i].out() && rear < line && line < finish).then_some(rear.max(0.))
+    }
+
     pub(crate) fn gap(&self, lane: usize, d: f32, half: f32, ignore: Option<u32>) -> f32 {
         self.on(lane).iter().filter(|s| Some(s.body.id) != ignore && s.blocks(0.))
             .map(|s| s.gap(d, half)).fold(self.guard_gap(lane, d, half), f32::min)
@@ -215,6 +249,21 @@ impl AgentSystem {
         self.road_bodies.held.extend(held);
     }
 
+    /// The turns that service vehicles are on, each from the moment the vehicle's front is over the
+    /// line: nobody else sets out over a turn that crosses one (`TRAFFIC-59`). O(such vehicles).
+    pub fn hold_turns(&mut self, turns: impl Iterator<Item = usize>) {
+        self.road_bodies.turns.clear();
+        self.road_bodies.turns.extend(turns);
+        self.road_bodies.turns.sort_unstable();
+    }
+
+    /// Adds `turn` to [`Self::hold_turns`] as a vehicle's front passes the line, for those that move
+    /// after it in the same step.
+    pub fn take_turn(&mut self, turn: usize) {
+        let turns = &mut self.road_bodies.turns;
+        turns.insert(turns.partition_point(|&t| t < turn), turn);
+    }
+
     /// The player's vehicle, driven or left standing.
     pub fn player_body(&self) -> Option<&RoadBody> {
         self.road_bodies.sources[BodySource::Player as usize].iter().find(|b| b.id == u32::MAX)
@@ -235,8 +284,7 @@ impl AgentSystem {
     ) -> f32 {
         let l = &network.lane_system.lanes[lane];
         let cars = self.lane_buckets.get(lane).map_or(f32::MAX, |bucket| {
-            let at = bucket.partition_point(|entry| entry.0 < d);
-            bucket.get(at).map_or(f32::MAX, |&(x, _, h)| (x - d - h - half).max(0.))
+            cars_ahead(bucket, d, half)
         });
         self.road_bodies.sources[BodySource::Service as usize].iter().filter(|b| b.id != ignore)
             .filter_map(|&b| Span::project(b, l, lane)).filter(|s| s.blocks(0.))
@@ -269,8 +317,7 @@ impl AgentSystem {
     ) -> f32 {
         let Some(l) = network.lane_system.lanes.get(lane) else { return 0. };
         let agents = self.lane_buckets.get(lane).map_or(f32::MAX, |bucket| {
-            let at = bucket.partition_point(|entry| entry.0 < d);
-            bucket.get(at).map_or(f32::MAX, |&(x, _, h)| (x - d - h - half).max(0.))
+            cars_ahead(bucket, d, half)
         });
         let bodies = &self.road_bodies;
         let agents = agents.min(bodies.guard_gap(lane, d, half));
@@ -297,6 +344,13 @@ impl RoadBodies {
         self.on(id).iter().any(|s| s.d >= 0. && s.blocks(0.))
     }
 
+    /// Whether a service vehicle is on a turn into road lane `lane`. O(vehicles on turns).
+    pub(crate) fn turns_into(&self, lane: usize, ls: &LaneSystem) -> bool {
+        self.turns.iter().any(|&turn| ls.lanes.get(turn).is_some_and(|t| t.next_lanes.first() == Some(&lane)))
+    }
+
+    /// Whether a road body is on turn `id` or on its way over one that crosses it.
+    /// O(crossing turns * log turns held + bodies there).
     pub(crate) fn holds_turn(&self, id: usize, ls: &LaneSystem) -> bool {
         if self.spans.is_empty() && !self.dirty {
             return false;
@@ -305,6 +359,11 @@ impl RoadBodies {
             return true;
         }
         let Some(turn) = ls.movement(id) else { return false };
+        if !self.turns.is_empty()
+            && turn.conflicts.iter().any(|z| self.turns.binary_search(&z.other).is_ok())
+        {
+            return true;
+        }
         let speed = connector_turn_speed(&ls.lanes[id], ls);
         turn.conflicts.iter().any(|z| {
             let approach = ls.movement(z.other).unwrap().from;
@@ -330,7 +389,8 @@ impl RoadBodies {
 
 impl AgentSystem {
     /// Tests a service vehicle's entry against the current snapshot. This
-    /// read-only query cannot reserve the turn on the caller's behalf.
+    /// read-only query cannot reserve the turn on the caller's behalf ([`Self::take_turn`]).
+    /// O(crossing turns + service vehicles on turns).
     pub fn connector_may_enter(
         &self, connector: usize, half: f32, network: &TransitNetwork, graph: &RegionGraph,
     ) -> bool {
@@ -345,6 +405,9 @@ impl AgentSystem {
                 || !ring_entry_clear(connector, body, ls, buckets)))
             || occupied(connector, half, ls, buckets).is_some()
             || self.road_bodies.holds_turn(connector, ls)
+            // One service vehicle at a time on a junction: long as they are, two are in each other's
+            // way on turns that do not cross, too.
+            || self.road_bodies.turns.iter().any(|&t| ls.lanes.get(t).is_some_and(|t| t.node_id == lane.node_id))
         {
             return false;
         }
@@ -421,6 +484,9 @@ struct Pass {
     // Where the car was at the last tick.
     last: f32,
     guard: (f32, f32),
+    // The same in its own lane: from its rear to where it is back. Read anew each tick.
+    #[serde(skip)]
+    stretch: (f32, f32),
 }
 
 mod handle_bits {
@@ -579,7 +645,7 @@ impl RoadBodies {
                         .any(|&(x, car, h)| car != i && x > s.d && x - h < finish)
                     && beside(lane, target, d - half, finish).is_some_and(|(start, end)| {
                         !agents.lane_buckets[p.borrowed].iter()
-                            .any(|&(x, _, h)| x + h >= start && x - h <= end)
+                            .any(|&(x, _, h)| h > 0. && x + h >= start && x - h <= end)
                             && !on(p.borrowed).any(|o| o.body.id != p.body
                                 && o.d + o.half >= start && o.d - o.half <= end)
                     });
@@ -611,6 +677,7 @@ impl RoadBodies {
             } else {
                 p.progress = (p.progress + drove / p.steer.max(STEER_S * v)).min(1.);
             }
+            p.stretch = (d - half, finish);
             if let Some(guard) = beside(lane, target, d - half, finish) {
                 p.guard = guard;
             }
@@ -618,7 +685,9 @@ impl RoadBodies {
             if p.progress > 0.3 && let Some((at, _)) = beside(lane, target, d + half, d + half) {
                 let opposed = lane.is_fwd != target.is_fwd;
                 let before = |x: f32, h: f32| if opposed { at - x - h } else { x - h - at };
-                let cars = agents.lane_buckets[p.borrowed].iter().map(|&(x, _, h)| (x, h));
+                // A stop line there (`join_hold`) is no body: who waits behind it lets the car by.
+                let cars = agents.lane_buckets[p.borrowed].iter().map(|&(x, _, h)| (x, h))
+                    .filter(|&(_, h)| h > 0.);
                 let bodies = on(p.borrowed).filter(|o| o.body.id != p.body).map(|o| (o.d, o.half));
                 p.room = cars.chain(bodies)
                     .filter(|&(x, _)| if opposed { x < at } else { x > at })
@@ -712,6 +781,7 @@ impl RoadBodies {
                     home: id, borrowed, body: span.body.id, shift, progress: 0.,
                     steer: (gap / 0.65).clamp(2.5, STEER_M), pace, returning: false, given_up: false,
                     settle: 1., room: f32::MAX, end: back_by, last: d, guard: (start, end),
+                    stretch: (d - half, finish),
                 });
             }
         }
