@@ -778,17 +778,20 @@ impl EconomyObserver for SchoolDays {
     }
 }
 
-// Runs `days` days and follows every resident from day's end to day's end: its school day, its
-// eighteenth and its twenty-second birthday come out as the staff its school had when its day was
-// judged says. On each day every student is a child to its household, nobody with a place works, drives
+// The residents with nine school days or more.
+fn with_nine_days(core: &SimCore) -> BTreeSet<u64> {
+    residents(core).iter().filter(|(_, is)| is.days >= 9).map(|(&handle, _)| handle).collect()
+}
+
+// Runs `days` more days, adds them to `lives` and follows every resident from day's end to day's end:
+// its school day, its eighteenth and its twenty-second birthday come out as the staff its school had
+// when its day was judged says. `brought` holds who had nine school days before its first day here.
+// On each day every student is a child to its household, nobody with a place works, drives
 // or shops, the counts are recounts, the residents changed by the day's born, arrived, died and
 // departed, and no money appeared.
-fn live(town: &mut GrowthScenario, days: u32) -> Lives {
-    let mut lives = Lives::default();
+fn live(town: &mut GrowthScenario, days: u32, lives: &mut Lives, brought: &mut BTreeSet<u64>) {
     let mut money = MoneyCheck::new(&town.core);
     let mut before = residents(&town.core);
-    let mut brought: BTreeSet<u64> =
-        before.iter().filter(|(_, is)| is.days >= 9).map(|(&handle, _)| handle).collect();
     for _ in 0..days {
         let day = town.day();
         let mut school_days = SchoolDays::default();
@@ -905,21 +908,31 @@ fn live(town: &mut GrowthScenario, days: u32) -> Lives {
         }
         before = now;
     }
-    lives
 }
 
 // Sixty days with one staffed school for everybody, opened in a town of ten days whose older
 // children are too late for nine days: each child's days are the days its school had half its
-// staff, and nine of them, no fewer, make its schooling secondary at 18.
+// staff, and nine of them, no fewer, make its schooling secondary at 18. Everybody is an adult on that
+// day until a university of two places opens; then those who finish school while a place is free
+// study, and three days of four make higher education.
 #[test]
-fn a_staffed_school_gives_its_children_secondary_schooling() {
+fn a_town_schools_its_children_and_its_university_takes_two_at_a_time() {
     let mut town = town();
     town.run_days(10);
     place(&mut town.core, TOWN, AT[0]);
-    let lives = live(&mut town, 60);
-    eprintln!("ONE_SCHOOL {lives:?} {:?}", town.record());
-    assert!(lives.finished - lives.brought > 20 && lives.unschooled > 0);
+    let (mut lives, mut brought) = (Lives::default(), with_nine_days(&town.core));
+    live(&mut town, 15, &mut lives, &mut brought);
+    let finished = lives.finished;
+    assert!(finished > 0, "nobody finished school before the university: {lives:?}");
     assert_eq!((lives.placed, lives.most_students), (0, 0), "there is no university");
+    place(&mut town.core, COLLEGE, AT[1]);
+    live(&mut town, 45, &mut lives, &mut brought);
+    eprintln!("SCHOOL_AND_COLLEGE finished_before={finished} {lives:?} {:?}", town.record());
+    assert!(lives.finished - lives.brought > 20 && lives.unschooled > 0);
+    assert_eq!(lives.most_students, 2);
+    assert!(lives.placed >= 6 && lives.placed + 10 < lives.finished - finished);
+    assert!(lives.graduated >= 4);
+    assert_eq!(lives.student_ages, BTreeSet::from([18, 19, 20, 21]));
 }
 
 // Every job of the school asks for higher education, which nobody in this town has: no day
@@ -931,26 +944,12 @@ fn a_school_without_half_its_staff_gives_nothing() {
     let nobody = SchoolingShares::default();
     town.core.demand.set_schooling_for_test("school_professors", professors, nobody);
     place(&mut town.core, PROFESSORS, AT[0]);
-    let lives = live(&mut town, 60);
+    let (mut lives, mut brought) = (Lives::default(), with_nine_days(&town.core));
+    live(&mut town, 60, &mut lives, &mut brought);
     eprintln!("UNSTAFFED_SCHOOL {lives:?} {:?}", town.record());
     assert_eq!(lives.counted, 0);
     assert!(lives.missed > 1_000 && lives.unschooled > 20);
     assert_eq!(lives.finished, lives.brought);
-}
-
-// Sixty days with a school and a university of two places: those who finish school while a place
-// is free study, the others are adults on that day; three days of four make higher education.
-#[test]
-fn a_university_takes_those_who_finish_school_while_it_has_places() {
-    let mut town = town();
-    place(&mut town.core, TOWN, AT[0]);
-    place(&mut town.core, COLLEGE, AT[1]);
-    let lives = live(&mut town, 60);
-    eprintln!("COLLEGE {lives:?} {:?}", town.record());
-    assert_eq!(lives.most_students, 2);
-    assert!(lives.placed >= 6 && lives.placed + 10 < lives.finished);
-    assert!(lives.graduated >= 4);
-    assert_eq!(lives.student_ages, BTreeSet::from([18, 19, 20, 21]));
 }
 
 // A demolished university's students lose their places, and the undo of the same day gives them
