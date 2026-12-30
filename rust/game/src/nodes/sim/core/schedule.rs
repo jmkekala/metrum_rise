@@ -971,7 +971,12 @@ impl SimCore {
                     }
                 }
                 SimSystem::RoadUpkeep => self.road_upkeep.advance(slot, &self.region_graph),
-                SimSystem::Garbage => self.throw_garbage_away(slot),
+                SimSystem::Garbage => {
+                    self.throw_garbage_away(slot);
+                    if slot == event_slot(slot - slot % SLOTS_PER_HOUR) {
+                        self.send_trucks();
+                    }
+                }
                 SimSystem::EnvironmentGrids => self.advance_environment_sweep(slot),
                 SimSystem::FreightSuppliers => self.advance_freight_supplier_sweep(slot),
                 SimSystem::DemandSnapshot => self.advance_demand_snapshot(slot),

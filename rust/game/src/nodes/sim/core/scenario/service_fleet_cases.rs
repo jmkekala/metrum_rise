@@ -5,7 +5,7 @@
 //! looking on must leave the day as it is.
 
 use super::super::frame::FRAME_DT_S;
-use super::super::service_fleet::Duty;
+use super::super::service_rounds::Duty;
 use super::super::street_scene::place_explicit;
 use super::census_fixtures::busy_town;
 use super::save_fixtures::{agent_states, differing_tables, save, save_and_load};
@@ -21,8 +21,8 @@ const BASES: [&str; 2] = [
 ];
 
 // The busy starter town with a depot and a waste station beside its main street, at the noon after
-// they came or as soon after as a car is passing one of the vehicles: the bins of its eight days are
-// partly full, some to overflowing.
+// they came or as soon after as a garbage truck stands at bins with its check on the way while a car
+// is passing a sweeper: the bins of its eight days are partly full, some to overflowing.
 fn served_town() -> SimCore {
     let mut core = busy_town().core;
     let mods = concat!(env!("CARGO_MANIFEST_DIR"), "/../../godot/bootstrap/mods");
@@ -40,10 +40,12 @@ fn served_town() -> SimCore {
         assert!(placed.is_some(), "no room for {base}");
     }
     let day = core.time.day_index;
-    let passes = |core: &SimCore| core.agents.saved_passes().unwrap() != "[]";
-    while core.time.day_index == day || core.time.minute_of_day < 720 || !passes(&core) {
+    let busy = |core: &SimCore| {
+        core.seen_services().any(|v| v.works) && core.agents.saved_passes().unwrap() != "[]"
+    };
+    while core.time.day_index == day || core.time.minute_of_day < 720 || !busy(&core) {
         core.step_frame(FRAME_DT_S);
-        assert!(core.time.day_index < day + 3, "no car passed a service vehicle");
+        assert!(core.time.day_index < day + 3, "no car passed a sweeper while a truck stood at bins");
     }
     core
 }
@@ -60,7 +62,7 @@ fn state(core: &mut SimCore, file: &Path) -> [u64; 4] {
     let vehicles: Vec<_> = (core.seen_services())
         .map(|v| (v.id, v.duty, v.at, v.dir, v.speed.to_bits(), v.works))
         .collect();
-    let vehicles = hash(format!("{vehicles:?} {:?}", core.service_loads()));
+    let vehicles = hash(format!("{vehicles:?} {:?}", core.truck_loads()));
     save(core, file);
     [agents, bins, vehicles, fnv1a(&std::fs::read(file).unwrap())]
 }
@@ -96,7 +98,7 @@ fn a_served_towns_day_is_the_same_after_a_load_on_any_workers_and_with_somebody_
     };
 
     let start = state(&mut core, &live_file);
-    let loads = core.service_loads();
+    let loads = core.truck_loads();
     for hour in 0..=24 {
         if hour > 0 {
             run_hour(&mut core, |_| {});
@@ -117,9 +119,9 @@ fn a_served_towns_day_is_the_same_after_a_load_on_any_workers_and_with_somebody_
         // What is drawn may lay yards, which a save holds; nothing the day is made of may change.
         assert_eq!(live[..3], state(&mut seen, &file)[..3], "looked at, hour {hour}");
     }
-    // The trucks have worked and there was traffic to brake for them.
+    // The trucks have worked.
     assert!(core.seen_services().any(|v| v.duty == Duty::Collect));
-    assert!(loads != core.service_loads() && start[1] != state(&mut core, &live_file)[1]);
+    assert!(loads != core.truck_loads() && start[1] != state(&mut core, &live_file)[1]);
     for file in [live_file, file] {
         let _ = std::fs::remove_file(file);
     }

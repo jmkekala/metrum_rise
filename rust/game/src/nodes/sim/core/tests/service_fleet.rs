@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use godot::prelude::{Vector2, Vector3};
 
-use super::super::service_fleet::{Doing, Duty};
+use super::super::service_rounds::{Doing, Duty};
 use super::super::street_scene::place_explicit;
 use crate::nodes::sim::render::lane_pose::sample_lane_pose;
 use crate::nodes::sim::core::tests::SimCore;
@@ -39,7 +39,7 @@ fn a_preview_near_a_junction_says_what_the_click_does() {
 }
 
 #[test]
-fn each_base_has_two_vehicles_out_and_they_keep_apart() {
+fn a_depot_has_two_sweepers_out_and_a_station_two_trucks_at_home() {
     let mut core = town();
     put(&mut core, DEPOT, 165.0);
     put(&mut core, STATION, -180.0);
@@ -75,7 +75,9 @@ fn each_base_has_two_vehicles_out_and_they_keep_apart() {
     for (id, squares) in &streets {
         assert!(squares.len() >= 12, "vehicle {id} saw only {} places", squares.len());
     }
-    assert_eq!(streets.len(), 4);
+    // With no bins to empty the trucks never left their bays, where they are drawn.
+    assert_eq!(streets.len(), 2);
+    assert_eq!(core.truck_loads(), [(0, true); 2]);
 }
 
 #[test]
@@ -94,6 +96,9 @@ fn a_base_that_goes_takes_its_vehicles_along() {
     assert_eq!(core.seen_services().count(), 0);
 }
 
+// Half a sweeper's length.
+const HALF_M: f32 = 2.31;
+
 // How far apart two rectangles on the ground are along the axis that parts them most.
 fn apart(a: &RoadBody, b: &RoadBody) -> f32 {
     let off = Vector2::new(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
@@ -105,16 +110,14 @@ fn apart(a: &RoadBody, b: &RoadBody) -> f32 {
         .fold(f32::MIN, f32::max)
 }
 
-// The player stops well ahead of a truck (0) or right before its bumper (1), or drives on as it
+// The player stops well ahead of a sweeper (0) or right before its bumper (1), or drives on as it
 // comes out beside them (2).
 #[test]
-fn a_garbage_truck_gets_past_the_player_or_goes_back_behind() {
+fn a_sweeper_gets_past_the_player_or_goes_back_behind() {
     for case in 0..3 {
         let mut core = town();
-        put(&mut core, STATION, -180.0);
+        put(&mut core, DEPOT, 165.0);
         core.time.speed_multiplier = 1.0;
-        // The trucks have nothing to stop for.
-        core.services.player_collects = true;
         let mut player: Option<RoadBody> = None;
         let (mut truck, mut waited, mut held) = (0, 0.0_f32, false);
         let (mut out, mut past, mut away) = (0.0_f32, false, false);
@@ -122,11 +125,11 @@ fn a_garbage_truck_gets_past_the_player_or_goes_back_behind() {
             core.step_frame(0.05);
             let Some(p) = &mut player else {
                 let found = core.service_on_lane().into_iter()
-                    .find(|&(_, _, d, left, speed)| d > 25.0 && left > 110.0 && speed > 8.0);
+                    .find(|&(_, _, d, left, speed)| d > 25.0 && left > 110.0 && speed > 2.8);
                 let Some((id, lane, d, ..)) = found else { continue };
                 let gap = if case == 1 { 0.0 } else { 26.0 };
                 let lane = &core.transit_network.lane_system.lanes[lane];
-                let (pos, way) = sample_lane_pose(lane, d + 4.0 + 2.3 + 1.2 + gap).unwrap();
+                let (pos, way) = sample_lane_pose(lane, d + HALF_M + 2.3 + 1.2 + gap).unwrap();
                 let body = RoadBody {
                     id: u32::MAX, pos, dir: Vector2::new(way.x, way.z).normalized(),
                     half_length: 2.3, half_width: 0.92, speed: 0.0, siren: false,
@@ -138,7 +141,7 @@ fn a_garbage_truck_gets_past_the_player_or_goes_back_behind() {
             };
             let v = core.seen_services().find(|v| v.id == truck).unwrap();
             let body = RoadBody {
-                id: truck, pos: v.at, dir: v.dir, half_length: 4.0, half_width: 1.28, speed: v.speed, siren: false,
+                id: truck, pos: v.at, dir: v.dir, half_length: HALF_M, half_width: 0.93, speed: v.speed, siren: false,
             };
             let off = Vector2::new(v.at.x - p.pos.x, v.at.z - p.pos.z);
             let (ahead, side) = (off.dot(p.dir), p.dir.cross(off).abs());
@@ -170,11 +173,10 @@ fn a_garbage_truck_gets_past_the_player_or_goes_back_behind() {
     }
 }
 
-// The town with its two garbage trucks out, which have no bins to empty.
-fn two_trucks() -> (SimCore, [u32; 2]) {
+// The town with its two sweepers out.
+fn two_sweepers() -> (SimCore, [u32; 2]) {
     let mut core = town();
-    put(&mut core, STATION, -180.0);
-    core.services.player_collects = true;
+    put(&mut core, DEPOT, 165.0);
     core.time.speed_multiplier = 1.0;
     for _ in 0..4_000 {
         core.step_frame(0.05);
@@ -182,7 +184,7 @@ fn two_trucks() -> (SimCore, [u32; 2]) {
             return (core, [a.0, b.0]);
         }
     }
-    panic!("the trucks never came out");
+    panic!("the sweepers never came out");
 }
 
 // The road node nearest `at`, and the turns over it: the lane in, the turn and the lane out.
@@ -203,11 +205,11 @@ fn turns_at(core: &SimCore, at: Vector2) -> (u32, Vec<[usize; 3]>) {
     (node, turns.collect())
 }
 
-// `TRAFFIC-59`: two garbage trucks that come to one junction, on any two turns and any time apart,
+// `TRAFFIC-59`: two sweepers that come to one junction, on any two turns and any time apart,
 // both drive on over it and never touch.
 #[test]
-fn two_garbage_trucks_on_any_two_turns_of_a_junction_both_go() {
-    let (mut core, [a, b]) = two_trucks();
+fn two_sweepers_on_any_two_turns_of_a_junction_both_go() {
+    let (mut core, [a, b]) = two_sweepers();
     let (_, turns) = turns_at(&core, Vector2::new(0.0, -120.0));
     assert!(turns.len() >= 12, "a crossroads: {}", turns.len());
     let length = |core: &SimCore, lane: usize| core.transit_network.lane_system.lanes[lane].length;
@@ -232,7 +234,7 @@ fn two_garbage_trucks_on_any_two_turns_of_a_junction_both_go() {
                     }
                     let rows: Vec<RoadBody> = (core.seen_services())
                         .map(|v| RoadBody {
-                            id: v.id, pos: v.at, dir: v.dir, half_length: 4.0, half_width: 1.28,
+                            id: v.id, pos: v.at, dir: v.dir, half_length: HALF_M, half_width: 0.93,
                             speed: v.speed, siren: false,
                         })
                         .collect();
@@ -257,12 +259,12 @@ fn two_garbage_trucks_on_any_two_turns_of_a_junction_both_go() {
     );
 }
 
-// `TRAFFIC-59`: a garbage truck turns back at a road's end where cars, vans and lorries come in
+// `TRAFFIC-59`: a sweeper turns back at a road's end where cars, vans and lorries come in
 // from beyond, at any time before and after, with the street before them free or held for a while:
 // both go.
 #[test]
-fn a_truck_that_turns_back_and_one_that_comes_in_there_both_go() {
-    let (mut core, [a, b]) = two_trucks();
+fn a_sweeper_that_turns_back_and_one_that_comes_in_there_both_go() {
+    let (mut core, [a, b]) = two_sweepers();
     let (node, turns) = turns_at(&core, Vector2::new(240.0, -120.0));
     let &[[from, turn, out]] = &turns[..] else { panic!("a road's end: {turns:?}") };
     let lanes = &core.transit_network.lane_system.lanes;
@@ -388,7 +390,7 @@ fn the_fleet_in_a_saved_city() {
                     )
                 })
                 .collect();
-            eprintln!("{:>4} s loads {:?}: {}", frame / 30, core.service_loads(), rows.join("; "));
+            eprintln!("{:>4} s loads {:?}: {}", frame / 30, core.truck_loads(), rows.join("; "));
         }
     }
     eprintln!("frames with an overlap {overlaps}, deepest {deepest:.1} m");

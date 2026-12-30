@@ -1264,11 +1264,13 @@ impl SimCore {
 
     // Gives up the open fetches of the removed `buildings`, as their cemetery and as the home
     // (`ECON-74`), before the first of their undo journals: a journal restores the carriers it
-    // names, and a hearse does not come back with an undo. O(buildings x (yards + open fetches)).
+    // names, and a hearse does not come back with an undo. So do the garbage trucks on their way from
+    // or to them (`TRAFFIC-61`). O(buildings x (yards + open fetches + trucks)).
     fn give_up_fetches(&mut self, buildings: &[usize]) {
         for &index in buildings {
             let handle = self.allocator.building_handles.handle(index);
             (self.households.graveyards).give_up_building(index, handle, &mut self.agents);
+            self.recall_trucks_of(index, handle);
         }
     }
 

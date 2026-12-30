@@ -179,7 +179,6 @@ impl SimCore {
         let services = SavedFleet::read(
             &loaded.services,
             loaded.transit_network.lane_system.lanes.len(),
-            loaded.graph.edge_count(),
         )?;
         // Vacancy capacity and admission eligibility require the live asset registry; the saved
         // vacancy order is restored over that rebuild (`SIM-02`).

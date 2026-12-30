@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The city's service vehicles and the cars on their way past one (save format 152): one row of
-//! JSON texts. Cars brake for them, so a loaded city goes on with each where it was. Lanes and
+//! The city's service vehicles, the garbage trucks' rounds (save format 156) and the cars on their
+//! way past a sweeper: one row of JSON texts. Cars brake for them, so a loaded city goes on with each where it was. Lanes and
 //! edges are named by id, which a save keeps (`SAVE-11`). O(vehicles + the streets they served).
 
 use rusqlite::{Connection, Transaction, params};

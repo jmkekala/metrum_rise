@@ -5,7 +5,7 @@
 
 use super::support::*;
 use super::*;
-use crate::simulation::economy::agents::{VEHICLE_HEARSE, traffic_weight};
+use crate::simulation::economy::agents::{VEHICLE_GARBAGE_TRUCK, VEHICLE_HEARSE, traffic_weight};
 
 #[test]
 fn a_vehicle_counts_once_a_road_at_every_speed_of_the_game() {
@@ -14,6 +14,7 @@ fn a_vehicle_counts_once_a_road_at_every_speed_of_the_game() {
         (3, 1),
         (VEHICLE_FREIGHT_VAN, 3),
         (VEHICLE_HEARSE, 3),
+        (VEHICLE_GARBAGE_TRUCK, 6),
         (VEHICLE_FREIGHT_DELIVERY, 6),
         (VEHICLE_FREIGHT_COMBINATION, 10),
         (VEHICLE_FREIGHT_BULK_COMBINATION, 10),
@@ -45,7 +46,7 @@ fn a_vehicle_counts_once_a_road_at_every_speed_of_the_game() {
         }
         // Nothing for the road they stood on, one entry each for the next.
         let counts: Vec<u32> = graph.traffic_counts().collect();
-        assert_eq!(counts, [0, 34], "ticks of {delta} s");
+        assert_eq!(counts, [0, 40], "ticks of {delta} s");
     }
 }
 

@@ -6,6 +6,7 @@ use super::SimCore;
 use crate::assets::AnchorType;
 use crate::simulation::buildings::allocator::RimEnd;
 use crate::simulation::core::handles::Handle;
+use crate::simulation::economy::agents::VEHICLE_HEARSE;
 use crate::simulation::network::types::EdgeClass;
 use crate::simulation::parking::validation::is_combination_class;
 use crate::simulation::parking::kerb::{KerbBlocker, kerb_bays, kerb_blockers};
@@ -244,6 +245,7 @@ impl SimCore {
         if let Some(building) = self.allocator.building_handles.resolve(Handle::from_bits(handle)) {
             // A cemetery's hearses have their bays among them (`ECON-74`).
             (self.households.graveyards).docks_published(building, &mut self.agents, &self.parking);
+            self.truck_docks_published(handle);
         }
         self.derive_dock_classes(handle);
         let before = self.allocator.freight_gates.get(&handle).map(|g| g.arrive.curb_pos);
@@ -719,10 +721,12 @@ impl SimCore {
     /// decides either; a count or a dock that stays as it was marks no row. O(1) with none marked,
     /// else O(log yards) and O(bays × hearses out) a cemetery marked. The log landings' piles go
     /// with them ([`Self::show_changed_piles`]), and the machines in their forest areas
-    /// ([`Self::show_forest_machines`]).
+    /// ([`Self::show_forest_machines`]) and the garbage trucks at home
+    /// ([`Self::show_trucks_at_home`]).
     pub(crate) fn show_changed_yards(&mut self) {
         self.show_changed_piles();
         self.show_forest_machines();
+        self.show_trucks_at_home();
         while let Some(cemetery) = self.households.graveyards.take_changed() {
             let building = self.allocator.building_handles.resolve(cemetery);
             let Some(yard) = building.and_then(|index| self.households.graveyards.yard(index)) else {
@@ -740,7 +744,7 @@ impl SimCore {
             for dock in docks {
                 let bay = self.parking.dock_anchor(dock);
                 let at_home = bay.is_some_and(|bay| yard.hearse_at_home(bay));
-                self.parking.set_dock_parked(dock, at_home);
+                self.parking.set_dock_parked(dock, at_home.then_some(VEHICLE_HEARSE));
             }
         }
     }

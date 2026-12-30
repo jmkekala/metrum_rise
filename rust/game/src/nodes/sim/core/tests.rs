@@ -66,6 +66,7 @@ mod road_tunnels;
 mod garbage;
 mod service_fleet_fixtures;
 mod service_fleet;
+mod service_rounds;
 mod road_turning_circles;
 mod strand_dump_fixtures;
 mod strand_dump;

@@ -4,14 +4,14 @@
 //! doings (who collects, a vehicle's way round the player's), as the player's vehicle is not saved.
 
 use super::*;
+use crate::nodes::sim::core::service_rounds::{SavedRounds, ServiceRounds};
 
 /// The fleet as a save holds it; `V` is the vehicles, lent or owned.
 #[derive(Serialize, Deserialize)]
 struct Saved<V> {
     vehicles: V,
     // In order, so that a city saves the same bytes twice.
-    served: Vec<(u8, u64, u64)>,
-    sought: Vec<(i64, u32)>,
+    served: Vec<(u64, u64)>,
     choices: u64,
     next_id: u32,
     // Whether the fleet had read the city's buildings and lanes as they are saved; otherwise the
@@ -20,13 +20,13 @@ struct Saved<V> {
     knows_lanes: bool,
 }
 
-/// The fleet read from a save.
-pub(crate) struct SavedFleet(Saved<Vec<ServiceVehicle>>);
+/// The sweepers and the garbage trucks' rounds read from a save.
+pub(crate) struct SavedFleet(Saved<Vec<ServiceVehicle>>, SavedRounds);
 
 impl SavedFleet {
-    /// Reads `text` for a city of so many lanes and edges.
-    pub(crate) fn read(text: &str, lanes: usize, edges: usize) -> Result<Self, String> {
-        let fleet: Saved<Vec<ServiceVehicle>> =
+    /// Reads `text` for a city of so many lanes.
+    pub(crate) fn read(text: &str, lanes: usize) -> Result<Self, String> {
+        let (fleet, rounds): (Saved<Vec<ServiceVehicle>>, SavedRounds) =
             serde_json::from_str(text).map_err(|e| format!("service vehicles: {e}"))?;
         let fits = |v: &ServiceVehicle| {
             let on_way = match &v.place {
@@ -35,55 +35,50 @@ impl SavedFleet {
                     !legs.is_empty() && legs.iter().all(|leg| !leg.line.is_empty())
                 }
             };
-            on_way
-                && (v.next < lanes || v.next == usize::MAX)
-                && v.route.iter().all(|&edge| edge < edges)
+            on_way && (v.next < lanes || v.next == usize::MAX)
         };
         if !fleet.vehicles.iter().all(fits) {
             return Err("a saved service vehicle is on no road of the city".into());
         }
-        Ok(Self(fleet))
+        Ok(Self(fleet, rounds))
     }
 }
 
 impl SimCore {
-    /// The service vehicles as a save keeps them. O(vehicles + the streets they served).
+    /// The service vehicles as a save keeps them. O(vehicles + the streets they served +
+    /// the buildings the trucks went to).
     pub(crate) fn saved_services(&self) -> Result<String, String> {
         let fleet = &self.services;
         let mut served: Vec<_> =
-            fleet.served.iter().map(|(&(duty, street), &at)| (duty, street, at)).collect();
+            fleet.served.iter().map(|(&street, &at)| (street, at)).collect();
         served.sort_unstable();
-        let mut sought: Vec<_> = fleet.sought.iter().map(|(&key, &since)| (key, since)).collect();
-        sought.sort_unstable();
-        serde_json::to_string(&Saved {
+        let fleet = Saved {
             vehicles: &fleet.vehicles,
             served,
-            sought,
             choices: fleet.choices,
             next_id: fleet.next_id,
             knows_buildings: fleet.buildings == Some(self.buildings_revision()),
             knows_lanes: fleet.lanes == self.transit_network.lane_system.revision(),
-        })
-        .map_err(|e| e.to_string())
+        };
+        serde_json::to_string(&(fleet, self.rounds.saved())).map_err(|e| e.to_string())
     }
 
     /// Puts the vehicles of a loaded city back where they were, once its buildings, lanes and
     /// agents are in place.
-    pub(crate) fn adopt_loaded_services(&mut self, SavedFleet(saved): SavedFleet) {
+    pub(crate) fn adopt_loaded_services(&mut self, SavedFleet(saved, rounds): SavedFleet) {
         let lanes = self.transit_network.lane_system.revision();
         let mut fleet = ServiceFleet {
             vehicles: saved.vehicles,
-            served: saved.served.into_iter().map(|(duty, street, at)| ((duty, street), at)).collect(),
-            sought: saved.sought.into_iter().collect(),
+            served: saved.served.into_iter().collect(),
             choices: saved.choices,
             next_id: saved.next_id,
             buildings: saved.knows_buildings.then(|| self.buildings_revision()),
             lanes: if saved.knows_lanes { lanes } else { u64::MAX },
-            player_collects: self.services.player_collects,
             ..Default::default()
         };
         self.publish_services(&mut fleet);
         self.services = fleet;
+        self.rounds = ServiceRounds::restored(rounds, self.rounds.player_collects);
     }
 }
 

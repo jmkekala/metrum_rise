@@ -89,6 +89,9 @@ pub struct Place {
     pub source_slot: usize,
     /// Derived, never saved: this bay's slot in its chunk's `parked` list, or `NOT_PARKED`.
     pub parked_slot: u32,
+    /// The type of the vehicle drawn at home in a dock while it is on the parked list
+    /// (`ParkingSystem::set_dock_parked`), else 0. Derived.
+    pub dock_vehicle: u8,
     /// Derived, never saved: the row-major pose of `ground_model` standing here on the ground as
     /// it is now. A car's contacts belong to its model, so the pose is one model's.
     pub ground: [f32; 12],

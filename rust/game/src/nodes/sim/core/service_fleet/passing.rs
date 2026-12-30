@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::config::LANE_WIDTH;
+use crate::simulation::economy::agents::VEHICLE_GARBAGE_TRUCK;
 use crate::simulation::economy::agents::tick::{OnLane, patience_at};
 
 /// Left behind the player's vehicle, enough to steer out from.
@@ -70,7 +71,7 @@ fn stretch(lane: &Lane, target: &Lane, from: f32, to: f32) -> Option<(f32, f32)>
 impl SimCore {
     /// The player's vehicle on the lane before `v`, near enough to matter.
     pub(super) fn player_before(&self, v: &ServiceVehicle, id: usize, d: f32) -> Option<OnLane> {
-        let half = TRADES[v.duty as usize].half_length;
+        let half = SWEEPER.half_length;
         let near = self.agents.player_body().is_some_and(|body| flat(body.pos).distance_to(flat(v.at)) < 45.0);
         near.then(|| self.agents.player_on_lane(id, &self.transit_network))
             .flatten()
@@ -87,7 +88,7 @@ impl SimCore {
         player: Option<OnLane>,
         dt: f32,
     ) -> (f32, Option<f32>) {
-        let trade = &TRADES[v.duty as usize];
+        let trade = &SWEEPER;
         let half = trade.half_length;
         let lanes = &self.transit_network.lane_system.lanes;
         let Some(pass) = &mut v.pass else {
@@ -105,11 +106,6 @@ impl SimCore {
                     self.back_off(v, id, d, dt);
                 } else {
                     v.pass = self.plan_pass(v, id, *d, p);
-                    if v.pass.is_some() {
-                        v.stop = None;
-                        v.bins.clear();
-                        v.bins_load = 0;
-                    }
                 }
             }
             return (f32::MAX, None);
@@ -146,10 +142,10 @@ impl SimCore {
 
     // Backwards for room to steer out, as far as nobody stands behind.
     fn back_off(&self, v: &ServiceVehicle, id: usize, d: &mut f32, dt: f32) {
-        let trade = &TRADES[v.duty as usize];
+        let trade = &SWEEPER;
         let tail = *d - trade.half_length;
         let clear = self.agents.lane_stretch_is_free(
-            id, tail - trade.rear_room - 2.0, tail - 0.1, &[v.id, u32::MAX], &self.transit_network,
+            id, tail - 2.0, tail - 0.1, &[v.id, u32::MAX], &self.transit_network,
         );
         if tail > 1.0 && clear {
             *d -= BACK_MS * dt;
@@ -158,7 +154,7 @@ impl SimCore {
 
     // The way round through a lane beside its own that is free for as long as it takes.
     fn plan_pass(&self, v: &ServiceVehicle, id: usize, d: f32, p: OnLane) -> Option<Pass> {
-        let trade = &TRADES[v.duty as usize];
+        let trade = &SWEEPER;
         let half = trade.half_length;
         let system = &self.transit_network.lane_system;
         let lane = &system.lanes[id];
@@ -169,10 +165,9 @@ impl SimCore {
         let gap = p.d - p.half - d - half;
         let steer = (gap * 2.2).clamp(SHARPEST_M, STEER_M);
         let finish = p.d + p.half + CLEAR_M + 2.0 * half + steer;
-        let gate = v.gate.is_some_and(|(at, leave)| at == id && leave < finish);
         // One that has waited long may use the street up to the junction.
         let end = if v.waited_s < TIGHT_AFTER_S { lane.length - lane.solid_zone_m } else { lane.length - 1.0 };
-        if finish > end || gate {
+        if finish > end {
             return None;
         }
         let others = [v.id, u32::MAX];
@@ -209,8 +204,8 @@ impl SimCore {
     /// where, for how many seconds, and whether in one of the city's own vehicles. O(bodies).
     pub(crate) fn driver_held_up(&self) -> Option<(Vector3, f32, bool)> {
         let network = &self.transit_network;
-        if let Some((at, waited)) = self.agents.driver_held_by(u32::MAX, network) {
-            return Some((at, waited, false));
+        if let Some((at, waited, i)) = self.agents.driver_held_by(u32::MAX, network) {
+            return Some((at, waited, self.agents.vehicle_type[i] == VEHICLE_GARBAGE_TRUCK));
         }
         self.services.vehicles.iter().find_map(|v| {
             let Place::Lane { lane, .. } = v.place else { return None };
