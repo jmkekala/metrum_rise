@@ -359,7 +359,6 @@ impl SimCore {
                 &self.time,
                 &mut self.parking,
             );
-            self.tick_services(dt);
             self.schedule_parking_retries();
             self.agents.remove_completed_parking_deliveries();
             self.settle_parked_arrivals();

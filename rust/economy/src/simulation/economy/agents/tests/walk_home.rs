@@ -294,15 +294,14 @@ fn a_walker_with_no_way_home_waits_on_its_backoff_and_walks_home_once_it_has_one
     for (wait, expected) in waits.iter().zip([5.0, 30.0, 120.0, 120.0, 120.0]) {
         assert!((wait - expected).abs() < 0.15, "waits {waits:?}");
     }
-    // It waits at the end of its lane, and the report names that junction.
-    let node = block.graph.edge(1).end_node;
+    // It waits at the end of its lane, and the report gives its place.
     assert_eq!(agents.current_lane_id[idx], lane);
     assert_eq!(
         agents.lane_distance[idx],
         block.network.lane_system.lanes[lane].length
     );
-    agents.refresh_stranded_report(&block.network, &block.graph);
-    assert_eq!(agents.stranded_report().junctions, vec![(node, 1)]);
+    agents.refresh_stranded_report();
+    assert_eq!(agents.stranded_report().places, [([agents.pos_x[idx], agents.pos_y[idx]], 1)]);
     let lines = &agents.trip_failures.lines;
     assert_eq!(
         lines.len(),
@@ -318,8 +317,8 @@ fn a_walker_with_no_way_home_waits_on_its_backoff_and_walks_home_once_it_has_one
         walk_until(&mut block, &mut agents, idx, 400.0, |a| at_home(a, idx)),
         "it walks home"
     );
-    agents.refresh_stranded_report(&block.network, &block.graph);
-    assert!(agents.stranded_report().junctions.is_empty());
+    agents.refresh_stranded_report();
+    assert!(agents.stranded_report().places.is_empty());
     assert_eq!(agents.trip_failures.lines.len(), 1, "no record per retry");
 }
 
@@ -337,11 +336,14 @@ fn a_walker_already_walking_home_is_stranded_when_home_becomes_unreachable() {
     assert!(lines[0].contains("stranded with no way home"), "{lines:#?}");
 }
 
+// The stranded report's places.
+type Places = Vec<([f32; 2], u32)>;
+
 // Walkers stranded at two corners of the block; returns each walker's final state and the report.
 // (lane, distance bits, next plan time bits, backoff step, flags, x bits) per walker.
 type WalkerState = (usize, u32, u32, u8, u8, u32);
 
-fn strand_at_two_corners(workers: usize) -> (Vec<WalkerState>, Vec<(u32, u32)>) {
+fn strand_at_two_corners(workers: usize) -> (Vec<WalkerState>, Places) {
     rayon::ThreadPoolBuilder::new()
         .num_threads(workers)
         .build()
@@ -372,7 +374,7 @@ fn strand_at_two_corners(workers: usize) -> (Vec<WalkerState>, Vec<(u32, u32)>) 
             for _ in 0..1000 {
                 block.tick(&mut agents);
             }
-            agents.refresh_stranded_report(&block.network, &block.graph);
+            agents.refresh_stranded_report();
             let state = ids
                 .iter()
                 .map(|&idx| {
@@ -386,15 +388,17 @@ fn strand_at_two_corners(workers: usize) -> (Vec<WalkerState>, Vec<(u32, u32)>) 
                     )
                 })
                 .collect();
-            (state, agents.stranded_report().junctions.clone())
+            (state, agents.stranded_report().places.clone())
         })
 }
 
 #[test]
-fn the_report_names_each_junction_with_its_stranded_walkers_for_1_and_8_workers() {
+fn the_report_gives_the_places_of_its_stranded_walkers_for_1_and_8_workers() {
     let serial = strand_at_two_corners(1);
-    // Road 1's walkers wait at node 2, road 0's at node 1.
-    assert_eq!(serial.1, vec![(1, 4), (2, 12)]);
+    // Road 1's walkers wait beside node 2, road 0's beside node 1, a place each.
+    let mut walkers: Vec<u32> = serial.1.iter().map(|&(_, walkers)| walkers).collect();
+    walkers.sort_unstable();
+    assert_eq!(walkers, [4, 12], "{:?}", serial.1);
     assert!(
         serial
             .0
@@ -544,8 +548,8 @@ fn a_walker_at_a_node_with_no_sidewalk_is_stranded_there_reported_and_walks_home
     for (wait, expected) in waits.iter().zip([5.0, 30.0, 120.0]) {
         assert!((wait - expected).abs() < 0.15, "waits {waits:?}");
     }
-    agents.refresh_stranded_report(&block.network, &block.graph);
-    assert_eq!(agents.stranded_report().junctions, vec![(node, 1)]);
+    agents.refresh_stranded_report();
+    assert_eq!(agents.stranded_report().places, [([agents.pos_x[idx], agents.pos_y[idx]], 1)]);
     let lines = &agents.trip_failures.lines;
     assert_eq!(lines.len(), 1, "{lines:#?}");
     assert!(lines[0].contains("stranded with no way home"), "{lines:#?}");
@@ -671,8 +675,8 @@ fn a_walker_beyond_the_walk_bound_of_every_sidewalk_is_stranded_where_it_stands(
         agents.network_replan_failures[idx] >= 2,
         "it waits on its backoff"
     );
-    agents.refresh_stranded_report(&block.network, &block.graph);
-    assert_eq!(agents.stranded_report().junctions, vec![(2, 1)]);
+    agents.refresh_stranded_report();
+    assert_eq!(agents.stranded_report().places, [([agents.pos_x[idx], agents.pos_y[idx]], 1)]);
     let lines = &agents.trip_failures.lines;
     assert_eq!(lines.len(), 1, "{lines:#?}");
     assert!(
@@ -684,7 +688,7 @@ fn a_walker_beyond_the_walk_bound_of_every_sidewalk_is_stranded_where_it_stands(
 // Walkers left at nodes with no lane and on sidewalks of the crossing-free block, with trips
 // in and out of reach, plus filler agents for the parallel pass. Returns each walker's final
 // state, the report and the records.
-fn crossings_off_run(workers: usize) -> (Vec<WalkerState>, Vec<(u32, u32)>, Vec<String>) {
+fn crossings_off_run(workers: usize) -> (Vec<WalkerState>, Places, Vec<String>) {
     rayon::ThreadPoolBuilder::new()
         .num_threads(workers)
         .build()
@@ -744,7 +748,7 @@ fn crossings_off_run(workers: usize) -> (Vec<WalkerState>, Vec<(u32, u32)>, Vec<
                     last[k] = now;
                 }
             }
-            agents.refresh_stranded_report(&block.network, &block.graph);
+            agents.refresh_stranded_report();
             let state = ids
                 .iter()
                 .map(|&idx| {
@@ -760,7 +764,7 @@ fn crossings_off_run(workers: usize) -> (Vec<WalkerState>, Vec<(u32, u32)>, Vec<
                 .collect();
             (
                 state,
-                agents.stranded_report().junctions.clone(),
+                agents.stranded_report().places.clone(),
                 agents.trip_failures.lines.clone(),
             )
         })
@@ -788,7 +792,7 @@ fn no_walker_teleports_in_a_crossing_free_block_and_the_run_is_the_same_for_1_an
         serial.2
     );
     assert!(
-        serial.1.iter().any(|&(node, _)| node == 4),
+        serial.1.iter().any(|&(at, _)| at == [-60.0, 0.0]),
         "the walker at the sidewalk-free node is reported there: {:?}",
         serial.1
     );
@@ -825,13 +829,13 @@ fn an_evicted_walker_keeps_its_lane_at_its_path_end_and_walks_from_it_when_rehou
     );
     assert_eq!(agents.transit[idx], TRANSIT_NETWORK);
     // It waits reported, as a resident waiting for a home, not a stranded walker.
-    agents.refresh_stranded_report(&block.network, &block.graph);
+    agents.refresh_stranded_report();
     assert_eq!(agents.stranded_report().waiting_for_home, 1);
-    assert!(agents.stranded_report().junctions.is_empty());
+    assert!(agents.stranded_report().places.is_empty());
     // Rehoused in the shop's building across the block, which the crossings reach.
     agents.relocate_household_member_home(idx, 0, 1, false);
     assert_eq!(agents.target_building[idx], 1);
-    agents.refresh_stranded_report(&block.network, &block.graph);
+    agents.refresh_stranded_report();
     assert_eq!(agents.stranded_report().waiting_for_home, 0);
     // It sets off from the end of its lane, where its pose regains its sideways offset: no step
     // on the road longer than that.
@@ -1002,7 +1006,7 @@ fn a_walker_with_no_home_whose_job_ends_on_the_way_waits_at_its_lane_end() {
     assert_eq!(agents.access_flags[idx], 0, "no plan, not stranded");
     assert!(agents.trip_failures.lines.is_empty());
     // The stranded report counts it as waiting for a home.
-    agents.refresh_stranded_report(&block.network, &block.graph);
+    agents.refresh_stranded_report();
     assert_eq!(agents.stranded_report().waiting_for_home, 1);
 }
 
@@ -1162,7 +1166,7 @@ fn a_moving_in_walker_whose_home_a_road_takes_becomes_an_unhoused_household_and_
         "{:#?}",
         agents.trip_failures.lines
     );
-    agents.refresh_stranded_report(&block.network, &block.graph);
+    agents.refresh_stranded_report();
     assert_eq!(agents.stranded_report().waiting_for_home, 1);
 
     // Its hourly phase queues its rehousing. The housing queue's own rule (`affordable_home`):

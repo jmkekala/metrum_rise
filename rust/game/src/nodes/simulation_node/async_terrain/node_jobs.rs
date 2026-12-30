@@ -179,6 +179,18 @@ impl SimulationNode {
         requests
     }
 
+    // The patches in flat (x, z) pairs; a pair outside the unsigned range is left out.
+    pub(in crate::nodes::simulation_node) fn patch_keys_from_flat(
+        flat: &PackedInt32Array,
+    ) -> Vec<(usize, usize)> {
+        flat.as_slice()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .filter_map(|&[x, z]| Some((usize::try_from(x).ok()?, usize::try_from(z).ok()?)))
+            .collect()
+    }
+
     pub(in crate::nodes::simulation_node) fn terrain_patch_payload_keys_from_flat(
         flat_requests: &PackedInt32Array,
     ) -> Vec<TerrainPatchPayloadKey> {

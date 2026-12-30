@@ -930,7 +930,7 @@ impl SimCore {
                         );
                         // The stranded-walker report shares the slot (`ROAD-74`).
                         self.agents
-                            .refresh_stranded_report(&self.transit_network, &self.region_graph);
+                            .refresh_stranded_report();
                     });
                     report.gridlock_ms += check_start.elapsed().as_secs_f64() * 1000.0;
                 }
@@ -971,7 +971,12 @@ impl SimCore {
                     }
                 }
                 SimSystem::RoadUpkeep => self.road_upkeep.advance(slot, &self.region_graph),
-                SimSystem::Garbage => self.throw_garbage_away(slot),
+                SimSystem::Garbage => {
+                    self.throw_garbage_away(slot);
+                    if slot == event_slot(slot - slot % SLOTS_PER_HOUR) {
+                        self.send_services();
+                    }
+                }
                 SimSystem::EnvironmentGrids => self.advance_environment_sweep(slot),
                 SimSystem::FreightSuppliers => self.advance_freight_supplier_sweep(slot),
                 SimSystem::DemandSnapshot => self.advance_demand_snapshot(slot),

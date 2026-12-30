@@ -69,11 +69,12 @@ func attach_road_builder(road_builder: Node) -> void:
 
 func _ready() -> void:
 	add_to_group(GROUP)
-	add_to_group("debug_console_keep_clear")
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_apply_look()
 	for sheet: Control in [panel, strip, bar]:
 		sheet.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		# Each sheet, never this box: it fills the window whatever it shows (`UI-27`).
+		sheet.add_to_group("debug_console_keep_clear")
 		add_child(sheet)
 	panel.hide()
 	strip.hide()

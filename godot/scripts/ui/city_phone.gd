@@ -24,6 +24,7 @@ const ICONS := {
 	"hearses": preload("res://assets/ui/icons/cross.svg"),
 	"school": preload("res://assets/ui/icons/education.svg"),
 	"closing": preload("res://assets/ui/icons/commercial.svg"),
+	"cut_off": preload("res://assets/ui/icons/agents.svg"),
 	"loss": preload("res://assets/ui/icons/menu/budget.svg"),
 	"jobs": preload("res://assets/ui/icons/job_slots.svg"),
 	"shops": preload("res://assets/ui/icons/commercial.svg"),
@@ -42,18 +43,19 @@ const TINTS := {
 	"hearses": Color(0.36, 0.38, 0.46),
 	"school": Color(0.72, 0.56, 0.14),
 	"closing": Color(0.76, 0.30, 0.24),
+	"cut_off": Color(0.22, 0.50, 0.72),
 	"loss": Color(0.76, 0.30, 0.24),
 	"jobs": Color(0.72, 0.56, 0.14),
 	"shops": Color(0.27, 0.46, 0.80),
 }
 # Who tells of it.
 const FROM := {
-	"dead": "Undertaker", "jam": "Police", "stranded": "Police", "closing": "Owner", "loss": "Treasurer", "bins": "Residents",
+	"dead": "Undertaker", "jam": "Police", "stranded": "Police", "closing": "Owner", "cut_off": "Job seekers", "loss": "Treasurer", "bins": "Residents",
 	"graves": "Cemetery", "hearses": "Cemetery", "school": "Parents", "jobs": "Employers", "lots": "Residents", "shops": "Residents",
 }
 # What a mute of it is said to be of.
 const MUTES := {
-	"dead": "Deaths", "jam": "Traffic jams", "stranded": "Stranded people", "closing": "Closures", "loss": "City money", "bins": "Garbage",
+	"dead": "Deaths", "jam": "Traffic jams", "stranded": "Stranded people", "closing": "Closures", "cut_off": "Ways to work", "loss": "City money", "bins": "Garbage",
 	"graves": "Full cemetery", "hearses": "Late hearses", "school": "School places", "jobs": "Open jobs", "lots": "New homes", "shops": "New shops",
 }
 # The zones on the City screen: Rust's key (`get_growth_overview`), the name, the icon, the colour

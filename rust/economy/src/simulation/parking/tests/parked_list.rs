@@ -6,6 +6,7 @@
 use super::render::{ParkedChunk, flat_pose};
 use super::*;
 use crate::simulation::core::stable_hash64;
+use crate::simulation::economy::agents::VEHICLE_HEARSE;
 use crate::simulation::zoning::profiles::ZoneDensity;
 use std::collections::BTreeMap;
 
@@ -376,7 +377,7 @@ fn hearses_stand_in_their_docks_as_parked_cars_do() {
     assert_eq!((s.published_hearses().len(), alone.len()), (0, 1));
     let handles: Vec<_> = s.building_docks(9).collect();
     for &dock in &handles {
-        s.set_dock_parked(dock, true);
+        s.set_dock_parked(dock, Some(VEHICLE_HEARSE));
     }
     s.build_dirty_chunks();
     let mut hearses = s.published_hearses();
@@ -387,7 +388,7 @@ fn hearses_stand_in_their_docks_as_parked_cars_do() {
     for (gone, left) in [(true, 13), (false, 14)] {
         let was = version(&s);
         for _ in 0..2 {
-            s.set_dock_parked(handles[4], !gone);
+            s.set_dock_parked(handles[4], (!gone).then_some(VEHICLE_HEARSE));
             s.build_dirty_chunks();
         }
         assert_eq!((s.published_hearses().len(), version(&s) - was), (left, 1));

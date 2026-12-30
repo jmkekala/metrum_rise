@@ -91,7 +91,7 @@ impl SimulationNode {
         drop(snapshot);
         let mut mesh_jobs = self.lock_water_patch_mesh_jobs();
         for (patch_x, patch_z) in acknowledged_keys {
-            mesh_jobs.forget_patch(patch_x, patch_z);
+            mesh_jobs.forget_unrequested(patch_x, patch_z);
         }
         true
     }
@@ -340,25 +340,23 @@ impl SimulationNode {
         out
     }
 
-    /// Clears cached water mesh variants for flat `(patch_x, patch_z)` patch keys.
+    /// Drops every water mesh and mesh request of the released patches in flat `(patch_x, patch_z)`
+    /// keys.
     #[func]
     pub fn clear_water_patch_mesh_cache(&mut self, flat_patch_keys: PackedInt32Array) {
-        let values = flat_patch_keys.as_slice();
-        let mut patch_keys = Vec::new();
-        for chunk in values.as_chunks::<2>().0 {
-            let Ok(patch_x) = usize::try_from(chunk[0]) else {
-                continue;
-            };
-            let Ok(patch_z) = usize::try_from(chunk[1]) else {
-                continue;
-            };
-            patch_keys.push((patch_x, patch_z));
+        let mut jobs = self.lock_water_patch_mesh_jobs();
+        for (patch_x, patch_z) in Self::patch_keys_from_flat(&flat_patch_keys) {
+            jobs.forget_patch(patch_x, patch_z);
         }
-        if !patch_keys.is_empty() {
-            let mut jobs = self.lock_water_patch_mesh_jobs();
-            for (patch_x, patch_z) in patch_keys {
-                jobs.forget_patch(patch_x, patch_z);
-            }
+    }
+
+    /// Drops the water meshes nobody waits for of the patches in flat `(patch_x, patch_z)` keys,
+    /// whose roads changed; a mesh asked for and not yet handed back stays (`RENDER-153`).
+    #[func]
+    pub fn drop_unrequested_water_patch_meshes(&mut self, flat_patch_keys: PackedInt32Array) {
+        let mut jobs = self.lock_water_patch_mesh_jobs();
+        for (patch_x, patch_z) in Self::patch_keys_from_flat(&flat_patch_keys) {
+            jobs.forget_unrequested(patch_x, patch_z);
         }
     }
 
@@ -387,7 +385,12 @@ impl SimulationNode {
         let mut build_queued_count = 0_usize;
         let mut build_inputs = Vec::new();
         {
-            let Some(mut core) = self.try_lock_core() else {
+            // Without a current roadbed no mesh has a key yet: asked again, as with a busy core
+            // (a request not taken was never asked again, `RENDER-153`).
+            let Some(mut core) = self
+                .try_lock_core()
+                .filter(|core| core.transit_network.roadbed.is_current())
+            else {
                 stats.set("core_busy", true);
                 return stats;
             };

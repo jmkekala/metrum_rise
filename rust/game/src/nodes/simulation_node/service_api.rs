@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The service vehicles (`docs/traffic.md` "Service vehicles") as drive mode and the street
-//! sweeping see them; the rules are in [`crate::nodes::sim::core::service_fleet`].
+//! sweeping see them; the rules are in [`crate::nodes::sim::core::service_rounds`].
 
 use super::*;
-use crate::nodes::sim::core::service_fleet::Doing;
+use crate::nodes::sim::core::service_rounds::Doing;
 use crate::nodes::sim::render::agent_inspection::building_details;
 
 #[godot_api(secondary)]
@@ -93,7 +93,7 @@ impl SimulationNode {
         let Some(mut core) = self.try_lock_core() else {
             return false;
         };
-        core.services.player_collects = collects;
+        core.rounds.player_collects = collects;
         true
     }
 }

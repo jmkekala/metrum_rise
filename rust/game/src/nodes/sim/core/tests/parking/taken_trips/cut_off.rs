@@ -4,8 +4,8 @@
 //! `TRAFFIC-34`): it parks in the nearest bay it can reach and walks on, or drives home, or, with
 //! home cut off too, waits at a lane's end and retries home on the stranded walkers' backoff; a
 //! driver whose walk from its bay is cut drives home or stays parked. A driver whose bay is gone
-//! with none free in its place drives home too, and with none at home leaves the car and walks on
-//! (`PARK-59`). Each failure logs one `events` line.
+//! with none free in its place drives home too (`PARK-59`), and with none at home to the kerb by its
+//! door (`TRAFFIC-64`). Each failure logs one `events` line.
 
 use super::*;
 use crate::simulation::economy::agents::ACCESS_LANE_ATTACH_PENDING;
@@ -62,6 +62,15 @@ impl Commute {
         self.cut(a, b);
         let side = self.side();
         core_commit_walkway(&mut self.c, (side * a, 0.0), (side * b, 0.0));
+        self.c.transit_network.settle_cch();
+    }
+
+    // The piece between `a` and `b` loses its sidewalks: cars pass, nobody walks on.
+    fn take_the_sidewalks(&mut self, a: f32, b: f32) {
+        self.cut(a, b);
+        let side = self.side();
+        let none = crate::simulation::network::graph::SidewalkSides::NONE;
+        core_commit_piece(&mut self.c, (side * a, 0.0), (side * b, 0.0), 1, none);
         self.c.transit_network.settle_cch();
     }
 
@@ -570,19 +579,45 @@ fn a_driver_whose_bays_go_drives_home() {
     );
 }
 
-// As above with every bay at home taken, or with no home: there is no bay to wait for, so the car
-// leaves the road and waits off the map, from where a bay coming free at home fetches it, and the driver
-// walks on to work. A save on the walk loads as it stands.
+// As above with every bay at home taken, the whole city full: it drives home to the kerb by the door
+// (`TRAFFIC-64`), and a bay coming free there fetches the car.
 #[test]
-fn a_driver_with_no_bay_at_home_either_leaves_its_car_and_walks_on() {
-    for homeless in [false, true] {
+fn a_driver_with_no_bay_at_home_either_drives_home_to_the_kerb() {
+    let mut t = Commute::on_roads(&pieces());
+    let (home, work) = (t.home, t.work);
+    t.short_of_the_junction();
+    let taken = t.fill_home_bays();
+    t.join_a_road_at_the_drive(work);
+    t.tick_until("gave its trip up", |c, i| c.agents.target_building[i] == home);
+    t.continues_across_a_save("no-bay-at-home", 100);
+    t.drives_home_to_the_kerb();
+    let lines = t.failure_lines();
+    assert_eq!(lines.len(), 1, "{lines:#?}");
+    assert!(
+        lines[0].contains(&format!("no free parking place at building {work}"))
+            && lines[0].ends_with(&format!("gives up and drives home to building {home}")),
+        "{}",
+        lines[0]
+    );
+    let car = t.car();
+    t.c.parking.release(taken[0]);
+    t.c.parking.rehouse_near([t.c.allocator.buildings[home].center_x, -30.0]);
+    t.c.schedule_stored_parking_arrivals();
+    let next = t.c.time.absolute_slot() + 1;
+    t.c.run_slots_through_for_test(next);
+    t.tick_until("brought the car back", |c, _| c.parking.vehicle_place(car).is_some());
+}
+
+// As above with no home: there is no bay to wait for, so the car leaves the road and waits off the
+// map, and the driver walks on to work, a sidewalk beside it. A save on the walk loads as it stands.
+#[test]
+fn a_driver_with_no_home_and_no_bay_leaves_its_car_and_walks_on() {
+    {
         let mut t = Commute::on_roads(&pieces());
         let work = t.work;
         t.short_of_the_junction();
-        let taken = t.fill_home_bays();
-        if homeless {
-            t.lose_home();
-        }
+        t.fill_home_bays();
+        t.lose_home();
         t.join_a_road_at_the_drive(work);
         let stood = t.position();
         for _ in 0..3 {
@@ -602,32 +637,91 @@ fn a_driver_with_no_bay_at_home_either_leaves_its_car_and_walks_on() {
             "{}",
             lines[0]
         );
-        if !homeless {
-            let car = t.car();
-            t.c.parking.release(taken[0]);
-            t.c.parking.rehouse_near([t.c.allocator.buildings[t.home].center_x, -30.0]);
-            t.c.schedule_stored_parking_arrivals();
-            let next = t.c.time.absolute_slot() + 1;
-            t.c.run_slots_through_for_test(next);
-            t.tick_until("brought the car back", |c, _| c.parking.vehicle_place(car).is_some());
-        }
     }
 }
 
-// The road home cut off with every bay there taken: no bay to wait for at the lane's end, so the
-// car leaves the road (`TRAFFIC-34` (c) keeps the case of a free bay it cannot reach).
+// The road to work cut off with every bay at home taken: it drives home to the kerb. With the road
+// home cut as well it waits at the end of its lane and tries again, with no bay booked
+// (`TRAFFIC-34` (c)), and drives home to the kerb once the road is back.
 #[test]
-fn a_cut_off_car_with_no_bay_at_home_leaves_the_road() {
+fn a_cut_off_car_with_no_bay_at_home_drives_to_its_kerb_once_a_road_leads_there() {
+    for cut_home in [false, true] {
+        let mut t = Commute::on_roads(&pieces());
+        t.short_of_the_junction();
+        let side = t.side();
+        t.tick_until("left its home behind", |c, i| c.agents.pos_x[i] * side > -250.0);
+        t.fill_home_bays();
+        t.cut(300.0, 400.0);
+        if cut_home {
+            t.cut(-400.0, -300.0);
+            t.tick_until("stood at its lane's end", |c, i| {
+                c.agents.parking_trip[i].ready && c.agents.network_replan_failures[i] > 1
+            });
+            assert!(t.c.agents.parking_trip[t.agent].destination.is_none());
+            let lanes = &t.c.transit_network.lane_system.lanes;
+            let a = &t.c.agents;
+            assert_eq!(a.lane_distance[t.agent], lanes[a.current_lane_id[t.agent]].length);
+            t.continues_across_a_save("full-home-cut-off", 100);
+            t.rebuild(-400.0, -300.0);
+        }
+        t.drives_home_to_the_kerb();
+        let lines = t.failure_lines();
+        let told = if cut_home { "no way home: stops at the end of lane" } else { "drives home to building" };
+        assert!(lines[0].contains("no route from node") && lines[0].contains(told), "{lines:#?}");
+    }
+}
+
+// A driver at work with every bay at home taken and no walk there, as over a road without sidewalks:
+// it drives home to the kerb by the door instead of staying at work until a bay is free, and one that
+// comes free fetches the car.
+#[test]
+fn a_driver_with_no_walk_to_a_full_home_street_drives_to_its_kerb() {
     let mut t = Commute::on_roads(&pieces());
-    t.short_of_the_junction();
-    t.fill_home_bays();
-    t.cut(300.0, 400.0);
-    t.left_its_car();
-    let lines = t.failure_lines();
-    assert!(
-        lines[0].contains("no route from node") && lines[0].contains("its car waits off the map"),
-        "{lines:#?}"
-    );
+    let (home, work) = (t.home, t.work);
+    t.on_the_road();
+    t.inside(work);
+    let taken = t.fill_home_bays();
+    t.take_the_sidewalks(200.0, 300.0);
+    assert!(t.c.agents.request_parking_fixture_trip(t.agent, home));
+    t.c.agents.release_departure(t.agent);
+    t.drives_home_to_the_kerb();
+    let car = t.car();
+    t.c.parking.release(taken[0]);
+    t.c.parking.rehouse_near([t.c.allocator.buildings[home].center_x, -30.0]);
+    t.c.schedule_stored_parking_arrivals();
+    let next = t.c.time.absolute_slot() + 1;
+    t.c.run_slots_through_for_test(next);
+    t.tick_until("brought the car back", |c, _| c.parking.vehicle_place(car).is_some());
+}
+
+// The bays at home go as the driver sets out. Walking to its car it walks home and leaves it, or
+// drives home to the kerb where no walk leads there; in the car already, pulling out, it drives home.
+#[test]
+fn a_driver_whose_home_bays_go_as_it_sets_out() {
+    for (leg, walk) in [
+        (ParkingTripPhase::WalkToCar, true),
+        (ParkingTripPhase::WalkToCar, false),
+        (ParkingTripPhase::PullOut, true),
+    ] {
+        let mut t = Commute::on_roads(&pieces());
+        let (home, work) = (t.home, t.work);
+        t.on_the_road();
+        t.inside(work);
+        let bay = t.c.parking.vehicle_place(t.car());
+        if !walk {
+            t.take_the_sidewalks(200.0, 300.0);
+        }
+        assert!(t.c.agents.request_parking_fixture_trip(t.agent, home));
+        t.c.agents.release_departure(t.agent);
+        t.tick_until("set out", |c, i| c.agents.parking_trip[i].phase == leg);
+        t.join_a_road_at_the_drive(home);
+        if walk && leg == ParkingTripPhase::WalkToCar {
+            t.tick_until("came home", |c, i| c.agents.current_building[i] == home);
+            assert_eq!(t.c.parking.vehicle_place(t.car()), bay, "the car stays at work");
+        } else {
+            t.drives_home_to_the_kerb();
+        }
+    }
 }
 
 // A car caught on its way out across a lane (`PARK-32`) with its bay gone and none free stands in

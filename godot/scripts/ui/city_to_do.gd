@@ -18,7 +18,7 @@ signal changed
 ## Everything was read again.
 signal asked
 
-const KINDS: Array[String] = ["dead", "jam", "stranded", "closing", "loss", "bins", "graves", "hearses", "school", "jobs", "lots", "shops"]
+const KINDS: Array[String] = ["dead", "jam", "stranded", "closing", "cut_off", "loss", "bins", "graves", "hearses", "school", "jobs", "lots", "shops"]
 const ASK_OPEN_S := 1.0
 const ASK_DOWN_S := 4.0
 # Bins count from so many days on, as the signs over the buildings do.
@@ -33,6 +33,8 @@ const HOMES := "value:1"
 const SHOPS := {"low": "value:4", "medium": "value:5", "high": "value:6"}
 # So few jobs nobody may hold are no reason to call.
 const FEWEST_JOBS := 5
+# The path a player lays to them, as the menu knows it.
+const FOOTPATH := "type:builtin:walkway"
 # A longer name would push the rest of the line out.
 const LONGEST_NAME := 13
 # What Rust's words are called here.
@@ -109,6 +111,7 @@ func ask() -> void:
 	var calls: Variant = simulation_node.get_city_calls()
 	if calls is Dictionary:
 		_found["closing"] = closing_row(calls["closing"])
+		_found["cut_off"] = cut_off_row(calls["cut_off"])
 		_found["loss"] = loss_row(calls["loss"])
 		_found["shops"] = shops_row(calls["shop"])
 	_found["lots"] = lots_row(simulation_node.get_growth_overview())
@@ -211,6 +214,13 @@ static func jobs_row(warnings: Dictionary) -> Dictionary:
 	return {} if count < FEWEST_JOBS else {"kind": "jobs", "title": "%d jobs stay empty" % count, "detail": "Nobody has the schooling"}
 
 
+## Adults without a job whom no way on foot leads to jobs they could have.
+static func cut_off_row(cut_off: Dictionary) -> Dictionary:
+	var count := int(cut_off.get("count", 0))
+	return {} if count < FEWEST_JOBS else {"kind": "cut_off", "title": "%d people can't get to work" % count, "at": cut_off["at"],
+		"detail": "No way there on foot", "deed": {"text": "Build a footpath", "page": "roads", "key": FOOTPATH}}
+
+
 ## The businesses that close for good unless the day ends better, and what the first is short of.
 static func closing_row(closing: Dictionary) -> Dictionary:
 	if closing.is_empty():
@@ -248,13 +258,11 @@ static func jam_row(report: Dictionary) -> Dictionary:
 static func stranded_row(report: Dictionary) -> Dictionary:
 	var walkers := int(report["stranded"])
 	var homeless := int(report.get("waiting_for_home", 0))
-	var junctions: int = report["junctions"].size()
 	var need := "" if homeless == 0 else "%d need%s a home" % [homeless, "s" if homeless == 1 else ""]
-	if junctions == 0:
+	if walkers == 0:
 		return {} if homeless == 0 else {"kind": "stranded", "title": need, "detail": "Waiting on the road"}
-	var where := "At %d junction%s" % [junctions, "" if junctions == 1 else "s"]
 	return {"kind": "stranded", "title": "%d can't get home" % walkers, "at": report["positions"][0],
-		"detail": where if need.is_empty() else where + ", " + need}
+		"detail": "Waiting on foot" if need.is_empty() else "Waiting on foot, " + need}
 
 
 static func lots_row(growth: Dictionary) -> Dictionary:

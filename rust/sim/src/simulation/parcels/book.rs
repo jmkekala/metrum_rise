@@ -185,6 +185,9 @@ pub struct Contents {
     // the keys of the blocks the store's updates changed since the last take, for the border
     // of a generated plot whose frontage a road edit moved (round P13k)
     road_changed: Vec<u64>,
+    // what the test builds' check of the free parcels keeps between two steps (`CODE-45`)
+    #[cfg(any(test, feature = "test-support"))]
+    kept_wanted: free::KeptWanted,
 }
 
 impl Contents {
@@ -384,7 +387,8 @@ impl Contents {
         };
         let closed = (blocks.blocks.iter()).filter(|b| b.land == super::blocks::BlockLand::Closed);
         let all: Vec<&RoadBlock> = closed.chain(open.iter()).collect();
-        free::check_free(&self.free, &all, self.land(), &self.lines, &self.built, world);
+        let (lines, built) = (&self.lines, &self.built);
+        free::check_free(&self.free, &all, self.land(), lines, built, world, &self.kept_wanted);
     }
 }
 
@@ -539,6 +543,8 @@ impl ParcelBook {
                 open_pending: true,
                 zoned: ZonedCounters::default(),
                 road_changed: Vec::new(),
+                #[cfg(any(test, feature = "test-support"))]
+                kept_wanted: free::KeptWanted::default(),
             }),
             job: None,
             marks: RebuiltOwners::default(),

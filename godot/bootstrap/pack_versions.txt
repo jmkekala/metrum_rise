@@ -3,5 +3,5 @@
 0.1.2  mods/leisure
 0.1.0  mods/music
 0.3.1  mods/parking
-0.3.4  mods/upkeep
+0.3.6  mods/upkeep
 0.8.1  mods/vehicles

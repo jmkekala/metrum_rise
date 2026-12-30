@@ -393,6 +393,7 @@ const HAPPINESS_WORDS := {
 	"power_unpaid": "Unpaid power bill",
 	"no_work": "No work",
 	"some_without_work": "One adult without work",
+	"little_support": "Little support from the city",
 	"trip_short": "Short trip to work",
 	"trip_long": "Long trip to work",
 	"trip_very_long": "Very long trip to work",

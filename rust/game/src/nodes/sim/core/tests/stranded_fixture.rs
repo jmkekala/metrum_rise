@@ -171,12 +171,29 @@ fn stranded_core_with(spur: bool) -> SimCore {
     core
 }
 
-// Steps `core` until the stranded report names every walker, and returns the frames stepped.
+// The walkers waiting at each node of the block (4: the spur's end), of `core`'s report, once each
+// stands at its lane's end beside its corner; `None` while one still walks there.
+fn walkers_by_corner(core: &SimCore) -> Option<Vec<(usize, u32)>> {
+    let nodes = [corner(0), corner(1), corner(2), corner(3), corner(0) - Vector3::new(60.0, 0.0, 0.0)];
+    let mut at = [0; 5];
+    for &([x, z], walkers) in &core.agents.stranded_report().places {
+        let near = |k: &usize| (nodes[*k].x - x).hypot(nodes[*k].z - z);
+        let k = (0..5).min_by(|a, b| near(a).total_cmp(&near(b))).unwrap();
+        if near(&k) > 20.0 {
+            return None;
+        }
+        at[k] += walkers;
+    }
+    Some(at.into_iter().enumerate().filter(|&(_, walkers)| walkers > 0).collect())
+}
+
+// Steps `core` until the stranded report names every walker at its corner, and returns the frames stepped.
 fn run_until_reported(core: &mut SimCore) -> usize {
     let walkers: usize = WALKERS.iter().map(|&(_, count)| count).sum();
     for frame in 1..=MAX_FRAMES {
         core.step_frame(FRAME_DT_S);
-        if core.agents.stranded_report().walkers as usize == walkers {
+        if core.agents.stranded_report().walkers as usize == walkers && walkers_by_corner(core).is_some()
+        {
             return frame;
         }
     }
@@ -208,7 +225,8 @@ fn stranded_walkers_wait_and_continue_across_a_save_file() {
     let mut continuous = stranded_core();
     run_until_reported(&mut continuous);
     let report = continuous.agents.stranded_report().clone();
-    assert_eq!(report.junctions, [(1, 3), (2, 2)], "{report:?}");
+    assert_eq!(walkers_by_corner(&continuous).unwrap(), [(1, 3), (2, 2)], "{report:?}");
+    assert_eq!(report.places.len(), 2, "a place each: {report:?}");
     assert!(
         (0..continuous.agents.len())
             .all(|i| continuous.agents.access_flags[i] & ACCESS_WALK_STRANDED != 0)
@@ -291,7 +309,7 @@ fn walkers_at_nodes_without_a_lane_strand_in_place_and_continue_across_a_save_fi
     }
     let walkers = continuous.agents.len() as u32;
     let mut frames = 0;
-    while continuous.agents.stranded_report().walkers < walkers {
+    while continuous.agents.stranded_report().walkers < walkers || walkers_by_corner(&continuous).is_none() {
         continuous.step_frame(FRAME_DT_S);
         frames += 1;
         assert!(
@@ -301,7 +319,7 @@ fn walkers_at_nodes_without_a_lane_strand_in_place_and_continue_across_a_save_fi
         );
     }
     assert_eq!(
-        continuous.agents.stranded_report().junctions,
+        walkers_by_corner(&continuous).unwrap(),
         [(1, 3), (2, 2), (3, 2), (4, 1)]
     );
     for &(i, pos) in &at_nodes {
@@ -554,6 +572,6 @@ fn record_stranded_walkers_fixture() {
     eprintln!(
         "STRANDED_FIXTURE {}",
         serde_json::json!({"path": path, "frames": frames, "agents": core.agents.len(),
-            "junctions": report.junctions, "walkers": report.walkers})
+            "places": report.places, "walkers": report.walkers})
     );
 }

@@ -193,6 +193,7 @@ impl ParkingSystem {
             chunk_slot: chunk.places.len(),
             source_slot: source_list.len(),
             parked_slot: data::NOT_PARKED,
+            dock_vehicle: 0,
             ground: [0.0; 12],
             ground_model: data::GROUND_UNSOLVED,
             ground_follows: false,

@@ -15,7 +15,7 @@ use super::road_tool_context::{RoadToolPublication, RoadToolShared};
 use super::snapshot::RenderSnapshot;
 use super::state::SimCore;
 use super::turnstile::CoreTurnstile;
-use crate::simulation::economy::agents::{BodySource, RoadBody};
+use crate::simulation::economy::agents::RoadBody;
 use crate::debug::{CrashCommand, CrashSimSnapshot};
 use crate::nodes::sim::editing::BulldozeTarget;
 
@@ -538,7 +538,7 @@ pub(crate) fn run_sim_thread(
             if tick_due {
                 if let Some(input) = &player_vehicle {
                     let latest = input.lock().unwrap_or_else(|e| e.into_inner());
-                    core.agents.set_road_bodies(BodySource::Player, &latest);
+                    core.agents.set_road_bodies(&latest);
                 }
                 step = core.step_frame(FRAME_DT_S);
                 adoption_completion = core.transit_network.cch_adoption_completion();

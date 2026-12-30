@@ -20,9 +20,10 @@ const RING_COLOR := Color(1.0, 0.25, 0.15, 0.95)
 var ring_color := RING_COLOR
 
 var simulation_node: Node
-## The junction node ids the highlight shows, ascending.
+## The junction node ids the highlight shows, ascending; none for a report of places.
 var shown_junctions := PackedInt32Array()
-var _shown_positions := PackedVector3Array()
+## Where the rings stand.
+var shown_positions := PackedVector3Array()
 
 var _mesh := ArrayMesh.new()
 var _elapsed_s := POLL_S
@@ -52,14 +53,14 @@ func _process(delta: float) -> void:
 func refresh() -> void:
 	# From the render snapshot: never waits for the simulation core.
 	var report: Dictionary = read_report()
-	var junctions: PackedInt32Array = report["junctions"]
+	var junctions: PackedInt32Array = report.get("junctions", PackedInt32Array())
 	var positions: PackedVector3Array = report["positions"]
-	if junctions != shown_junctions or positions != _shown_positions:
+	if junctions != shown_junctions or positions != shown_positions:
 		shown_junctions = junctions
-		_shown_positions = positions
+		shown_positions = positions
 		_rebuild_rings(positions)
 
-## The report the display shows: `junctions` (node ids) and `positions` at least.
+## The report the display shows: `positions` at least, and `junctions` (node ids) if it names any.
 func read_report() -> Dictionary:
 	return simulation_node.get_gridlock_report()
 

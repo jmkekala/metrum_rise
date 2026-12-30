@@ -85,7 +85,7 @@
 //! | | `poll_ready_water_patch_payloads` | `water.gd` |
 //! | | `request_water_patch_meshes` | `water.gd` |
 //! | | `poll_ready_water_patch_meshes` | `water.gd` |
-//! | | `clear_water_patch_mesh_cache` | `water.gd` |
+//! | | `clear_water_patch_mesh_cache`, `drop_unrequested_water_patch_meshes` | `water.gd` |
 //! | | `get_water_patch_debug` | `water.gd` |
 //! | | `get_water_patch_authored_fill_debug` | `water.gd` |
 //! | | `get_water_border_depths` | `water.gd` |

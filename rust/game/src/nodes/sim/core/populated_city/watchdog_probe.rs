@@ -88,7 +88,7 @@ fn end_state(city: &mut PopulatedCity) {
     };
     let core = &mut city.core;
     core.agents
-        .refresh_stranded_report(&core.transit_network, &core.region_graph);
+        .refresh_stranded_report();
     let agents = &core.agents;
     let (mut at_node, mut off, mut walking) = (0, Vec::new(), 0);
     for i in 0..agents.len() {

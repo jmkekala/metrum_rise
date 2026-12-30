@@ -11662,8 +11662,8 @@ crossings and its legacy migration.
   ([`traffic.md`](traffic.md#walkers-follow-their-routes-sidewalks-road-74), round R6b). A
   walker whose crossing is removed under it replans from its own lane; with no route it gives the
   trip up and walks home, and with no way home either it is stranded at the end of its lane and
-  plans home again after 5 s, 30 s, then every 2 min, shown to the player as "N pedestrians
-  stranded at M junctions" ([`traffic.md`](traffic.md#walkers-follow-their-routes-sidewalks-road-74));
+  plans home again after 5 s, 30 s, then every 2 min, shown to the player as "N can't
+  get home" ([`traffic.md`](traffic.md#walkers-follow-their-routes-sidewalks-road-74));
   nothing teleports it, and no hidden crossing is made
   (`a_walk_between_split_walk_networks_has_no_route`,
   `test_walking_missing_crosswalk_route_waits_at_junction_mouth`).

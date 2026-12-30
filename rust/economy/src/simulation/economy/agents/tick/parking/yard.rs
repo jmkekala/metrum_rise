@@ -37,7 +37,7 @@
 //! (`access_state.rs` `stand_in_yard`, `plan_way_out_of_dock` below).
 
 use super::super::super::{
-    AgentHandle, AgentSystem, TRANSIT_ACCESS_INGRESS, TRANSIT_NETWORK, VEHICLE_HEARSE,
+    AgentHandle, AgentSystem, TRANSIT_ACCESS_INGRESS, TRANSIT_NETWORK, has_own_bay,
     is_combination,
 };
 use crate::simulation::buildings::allocator::BuildingAllocator;
@@ -121,7 +121,7 @@ impl AgentSystem {
     // drive-through dock with room while nobody of the building waits at the kerb, else the line
     // at the kerb: it leaves the lane where it stands and waits its turn beside the lane point it
     // left. Never the door. O(docks of the building × (W + way points)) for W trucks waiting this
-    // tick. A dock named to it on its way (a hearse's own bay, `ECON-74`) is as one granted.
+    // tick. A dock named to it on its way (the own bay of a hearse, `ECON-74`, or of a garbage truck) is as one granted.
     fn commit_freight_gate(
         &mut self,
         i: usize,
@@ -134,9 +134,9 @@ impl AgentSystem {
         let me = self.handles.handle(i);
         let on_lane = self.agents.transit[i] == TRANSIT_NETWORK;
         let granted = self.agents.parking_trip[i].destination;
-        // One named to a hearse on its way (`name_dock_ahead`) has no holder until here.
+        // One named to a hearse or a garbage truck on its way (`name_dock_ahead`) has no holder until here.
         let holder = parking.dock_holder(granted);
-        let named = self.agents.vehicle_type[i] == VEHICLE_HEARSE;
+        let named = has_own_bay(self.agents.vehicle_type[i]);
         let granted = (!granted.is_none()
             && (holder == me || named && !self.holds_freight_dock(holder, granted))
             && parking.building_docks(building).any(|dock| dock == granted))

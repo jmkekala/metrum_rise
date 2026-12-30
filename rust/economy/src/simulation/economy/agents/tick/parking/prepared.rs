@@ -82,6 +82,8 @@ pub(in crate::simulation::economy::agents) fn take_answer_counts() -> AnswerCoun
 pub(super) enum LegEnd {
     Door(usize),
     Bay(Handle<Place>),
+    /// The kerb stop at a building's door (`TRAFFIC-64`).
+    Kerb(usize),
 }
 
 /// The question a leg's quote answers.
@@ -342,7 +344,8 @@ impl AgentSystem {
                 .flatten();
         }
         if !trip.ready
-            || ((trip.delivery_only || trip.drop_off) && trip.phase == ParkingTripPhase::PullIn)
+            || ((trip.delivery_only || trip.drop_off || trip.bound_for_kerb())
+                && trip.phase == ParkingTripPhase::PullIn)
         {
             return None;
         }
@@ -383,21 +386,21 @@ impl AgentSystem {
         let count = &self.pathfind_count;
         let key = LegKey::on_foot(LegEnd::Door(current), LegEnd::Door(target));
         let shared = Some(quotes);
-        let walk = if self.visit_requires_car(i, allocator, parking) {
+        let by_car = self.visit_requires_car(i, allocator, parking);
+        let walk = if by_car {
             None
         } else {
             quote_parking_leg(MODE_WALK, origin, destination, [0.0; 2], network, graph, count, shared)
         };
         let (car, driver) = (self.agents.parking_trip[i].vehicle, self.handles.handle(i));
         let origin_handle = allocator.building_handles.handle(current).to_bits();
-        let bays = parking_trip_bays(
-            car,
-            driver,
-            self.agents.age_group[i] != AGE_CHILD,
-            target,
-            parking,
-            allocator,
-        );
+        let adult = self.agents.age_group[i] != AGE_CHILD;
+        let bays = parking_trip_bays(car, driver, adult, target, parking, allocator).or_else(|| {
+            // A visit by car quoted no walk: its commit asks for one first (`TRAFFIC-64`).
+            (walk.is_none() && !by_car)
+                .then(|| self.kerb_departure(i, target, parking, allocator))
+                .flatten()
+        });
         let trip = bays.map(|bays| {
             let quote = quote_parking_between_places(
                 bays.0, bays.1, current, target, parking, allocator, network, graph, count, shared,

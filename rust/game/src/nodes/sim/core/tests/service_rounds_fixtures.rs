@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Helpers of `service_fleet` that other test modules use too.
+//! Helpers of `service_rounds` that other test modules use too.
 
 use crate::nodes::sim::core::street_scene::{add_street, blank_world_of, place_explicit, plane};
 use crate::nodes::sim::core::tests::SimCore;

@@ -86,7 +86,7 @@ enum By { CAR, FOOT, AIR, WATER }
 
 # After the input manager (-300), before the camera settles (-200).
 const PROCESS_PRIORITY := -250
-# What the traffic leaves free behind the garbage truck (`rear_room` in service_fleet.rs).
+# What the traffic leaves free behind the player's garbage truck.
 const GARBAGE_ROOM_M := 2.5
 const HEARSE_ROOM_M := 4.0
 

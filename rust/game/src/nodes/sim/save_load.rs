@@ -5,7 +5,7 @@
 use crate::debug_log;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::core::SimEvent;
-use crate::nodes::sim::core::service_fleet::saved::SavedFleet;
+use crate::nodes::sim::core::service_rounds::SavedRounds;
 use crate::simulation::core::time::TimeSystem;
 use crate::simulation::core::timing_wheel::{TimedEvent, TimingWheel};
 use crate::simulation::save::{
@@ -176,11 +176,7 @@ impl SimCore {
         let mut loaded = load_from_sqlite(&PathBuf::from(path), &self.allocator.registry)
             .map_err(|err| err.to_string())?;
         let events = restore_events(&loaded.scheduler, &loaded.time)?;
-        let services = SavedFleet::read(
-            &loaded.services,
-            loaded.transit_network.lane_system.lanes.len(),
-            loaded.graph.edge_count(),
-        )?;
+        let services = SavedRounds::read(&loaded.services)?;
         // Vacancy capacity and admission eligibility require the live asset registry; the saved
         // vacancy order is restored over that rebuild (`SIM-02`).
         std::mem::swap(&mut loaded.allocator.registry, &mut self.allocator.registry);
@@ -339,6 +335,7 @@ impl SimCore {
         self.demand.hold_parcel_owners(false);
         // What the player reads of yesterday's schooling is counted, not saved (`ECON-78`).
         self.demand.count_loaded_labour(&self.allocator, &self.households, &self.fiscal_policy);
+        self.count_cut_off_jobs();
         self.households.open_loaded_schooling_day(
             self.time.day_index,
             &self.agents,
@@ -366,7 +363,7 @@ impl SimCore {
             .prepare_loaded_tick(&self.allocator, &self.transit_network);
         // And the stranded walkers' set and report, from their saved bits (`ROAD-74`).
         self.agents
-            .rebuild_stranded_walkers(&self.transit_network, &self.region_graph);
+            .rebuild_stranded_walkers();
         // The fences of industrial plots are render data, not saved: every one planned again
         // from the loaded plots at the next publication (`PARCEL-13` round P13v); a row house's
         // hedge of a save made before goes (round P13w).

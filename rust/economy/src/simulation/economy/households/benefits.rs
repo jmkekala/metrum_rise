@@ -5,6 +5,7 @@
 use super::HouseholdSystem;
 use crate::debug_log;
 use crate::simulation::buildings::allocator::BuildingAllocator;
+use crate::simulation::economy::definitions::RuntimeEconomyTuning;
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 
 impl HouseholdSystem {
@@ -30,22 +31,25 @@ impl HouseholdSystem {
         treasury_balance: &mut f64,
         policy: &CityFiscalPolicy,
     ) {
+        let tuning = crate::simulation::economy::definitions::load_runtime_economy_tuning().unwrap();
         self.ensure_daily_ledger_len();
         for household_id in 0..self.households.len() {
-            self.pay_household_transfer(household_id, allocator, treasury_balance, policy);
+            self.pay_household_transfer(household_id, allocator, treasury_balance, policy, &tuning);
         }
     }
 
     /// Pays household `household_id`'s daily transfers at its daily phase (`SIM-02-G`):
     /// unemployment benefit for its adults not paid a wage in its window, pensions and child
     /// support, while the treasury holds cash. When the treasury runs out, slot order
-    /// decides who is paid. O(1).
+    /// decides who is paid. Notes what it paid beside what the starting rates of `tuning` would
+    /// have given (`CIV-08`). O(1).
     pub(super) fn pay_household_transfer(
         &mut self,
         household_id: usize,
         allocator: &BuildingAllocator,
         treasury_balance: &mut f64,
         policy: &CityFiscalPolicy,
+        tuning: &RuntimeEconomyTuning,
     ) {
         let household = &mut self.households[household_id];
         if household.member_count == 0 {
@@ -57,19 +61,27 @@ impl HouseholdSystem {
         // not pay before it closed (`SIM-02-G`).
         let unemployed = household.adult_count.saturating_sub(ledger.paid_workers);
         ledger.unemployed_adults = unemployed;
-        let unemployment_claim = if allocator.household_capacity(household.home_building_id) == 0 {
-            0.0
-        } else if unemployed == 0 {
-            household.unemployment_days_elapsed = 0;
-            0.0
-        } else if household.unemployment_days_elapsed >= policy.unemployment_max_days {
-            // Benefit exhausted; household is emigration-eligible via removal pressure.
-            0.0
-        } else {
-            household.unemployment_days_elapsed =
-                household.unemployment_days_elapsed.saturating_add(1);
-            unemployed as f32 * policy.unemployment_benefit_per_adult_per_day.max(0.0)
-        };
+        // Adults due a benefit today by the policy, and by its starting value.
+        let mut due = [0; 2];
+        if allocator.household_capacity(household.home_building_id) > 0 {
+            if unemployed == 0 {
+                household.unemployment_days_elapsed = 0;
+            } else {
+                let days = household.unemployment_days_elapsed;
+                let limits = [policy.unemployment_max_days, tuning.unemployment_max_days];
+                due = limits.map(|limit| if days < limit { unemployed } else { 0 });
+                // A shorter limit of the player's does not stop the count: without a benefit the
+                // family counts as short of support to the end of the usual days, not for good.
+                if days < limits[0].max(limits[1]) {
+                    household.unemployment_days_elapsed = days + 1;
+                }
+            }
+        }
+        let unemployment_claim =
+            f32::from(due[0]) * policy.unemployment_benefit_per_adult_per_day.max(0.0);
+        let normal = f32::from(due[1]) * tuning.unemployment_daily_benefit_per_member
+            + f32::from(household.elder_count) * tuning.pension_daily_benefit_per_elder
+            + f32::from(household.child_count) * tuning.child_support_daily_benefit_per_child;
         let pension_claim =
             household.elder_count as f32 * policy.pension_per_elder_per_day.max(0.0);
         let child_support_claim =
@@ -79,6 +91,7 @@ impl HouseholdSystem {
         let pension_paid = pay_transfer_claim(treasury_balance, pension_claim);
         let child_support_paid = pay_transfer_claim(treasury_balance, child_support_claim);
         let paid = unemployment_paid + pension_paid + child_support_paid;
+        ledger.support = [paid, normal];
         if paid <= 0.0 {
             return;
         }

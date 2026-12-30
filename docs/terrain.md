@@ -18361,6 +18361,18 @@ a world load under a budget of their own (below). The rules and constants are th
   first, so the repeated ones could keep the rest waiting for good: a filled or drained lake that
   never changed on screen. `O(dirty patches)` a frame while an edit is pending, as before.
   Guard: `water_kept_mesh_test.gd` `_test_dirty_patches_all_drawn`.
+- **A mesh asked for is never dropped (`RENDER-153`, 2026-12-30).** The renderer asks once for a
+  mesh and waits. Acknowledging a water edit dropped the patch's meshes together with its requests,
+  and the acknowledgement comes a few frames late when the core is locked: the request for the new
+  depth, sent in between, was lost and the patch never got its mesh. Now an acknowledgement and a
+  road change drop only meshes nobody waits for (`forget_unrequested`); a release still drops
+  everything. Two more ways to wait for good are closed: a shown patch whose cover or depth changed
+  while its mesh was out took the old request for the new one's, and a request made while the
+  roadbed was not current was neither taken nor asked again (now answered as a busy core). Cost as
+  before, `O(work in flight)`. With every acknowledgement held back until a request was out, the
+  old code failed three runs of three and the new code none. Guards:
+  `a_late_acknowledgement_keeps_the_mesh_the_renderer_waits_for`,
+  `_test_shown_patch_changed_while_its_mesh_is_out`.
 - **A payload request's life (`TERRAIN-35`, 2026-11-25).** Three books hold a request: the core
   marks the patch requested (`REQUESTED`, until news), the script tracks it with the generation the
   payload jobs took it at (`patch_payload_requested`; the water's a set), and the payload jobs

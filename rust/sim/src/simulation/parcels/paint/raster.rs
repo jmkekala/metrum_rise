@@ -289,6 +289,24 @@ impl PaintRaster {
         window
     }
 
+    /// Puts the chunks `keys` of `from`, a raster over the same world, in place of this one's: a
+    /// chunk `from` does not hold is given up here too. The test builds' check of the zoned land
+    /// writes only the chunks a step's blocks touch from nothing. `O(k log C)`, no texel copied.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn replace_chunks(
+        &mut self,
+        keys: &std::collections::BTreeSet<ChunkKey>,
+        mut from: PaintRaster,
+    ) {
+        debug_assert!(self.world == from.world, "rasters over two worlds");
+        for key in keys {
+            match from.chunks.remove(key) {
+                Some(chunk) => self.chunks.insert(*key, chunk),
+                None => self.chunks.remove(key),
+            };
+        }
+    }
+
     /// A hash of every value: FNV-1a over each held chunk in order, its key's two numbers
     /// (little-endian) and its bytes. Equal values give equal hashes, whatever order they were
     /// written in, since a chunk of "none" is not held. `O(chunks x 32 KiB)`; for tests.

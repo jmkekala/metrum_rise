@@ -8,7 +8,7 @@
 
 use super::data::{GROUND_UNSOLVED, NOT_PARKED};
 use super::*;
-use crate::simulation::economy::agents::{VEHICLE_HEARSE, hearse_identity};
+use crate::simulation::economy::agents::hearse_identity;
 use rayon::prelude::*;
 use std::cell::Cell;
 use std::cmp::Reverse;
@@ -413,7 +413,7 @@ impl ParkingSystem {
     }
 
     // What stands on a spot, drawn by the same identity as when it drives
-    // (`SimCore::drawn_car`): a car's handle, or in a dock the hearse of that bay. O(1).
+    // (`SimCore::drawn_car`): a car's handle, or in a dock the hearse or garbage truck of that bay. O(1).
     fn body_on(&self, chunk: &data::Chunk, spot: Spot) -> Body {
         let p = match spot {
             Spot::Place(p) => p,
@@ -425,7 +425,7 @@ impl ParkingSystem {
         };
         if let PlaceSource::Dock { building, anchor } = self.places.source[p] {
             let identity = hearse_identity(building, anchor);
-            return Body { model: VEHICLE_HEARSE, colour: 0, identity, empty: false };
+            return Body { model: self.places.dock_vehicle[p], colour: 0, identity, empty: false };
         }
         let v = self
             .vehicle_handles

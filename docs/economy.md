@@ -973,7 +973,8 @@ while no store sells the other four.
   rule. Otherwise the request counts as `no_car` and ends without a retry or another draw.
   The search reads only car lists and ranks the outward drive after proving both directions,
   including the walks between doors and bays. If the car goes before departure, the visitor
-  stays free at home; if the drive home is impossible, it walks home as any driver. Store profile and activity determine the mode without new saved state.
+  stays free at home; if the drive home is impossible, it walks home as any driver, and with no walk
+  there it drives to the kerb by its door (`TRAFFIC-64`). Store profile and activity determine the mode without new saved state.
 - **Cost.** O(visited services) a household-hour. The catalog compiles the rates and driving rule.
   The rule adds O(1) per request or departure and no allocation. Each car candidate uses at most
   two drive quotes within the existing scan cap. The sweep tests each building once per visited service.
@@ -2601,8 +2602,8 @@ price or resident reads the grid yet; the noise view draws it.
   placed or zoned.
 
 - **Count:** a vehicle that drives onto a road adds its weight to that road's day
-  (`RegionGraph::count_traffic`): a car 1, a van or a hearse 3, a box truck 6, a truck and trailer
-  10; the city's street sweeper as a van, 3, its garbage truck as a box truck, 6. Each road
+  (`RegionGraph::count_traffic`): a car 1, a van or a hearse 3, a box truck or a garbage truck 6, a
+  truck and trailer 10; the city's street sweeper as a van, 3. Each road
   between two junctions is entered anew; a lane change, a junction's own lanes and a vehicle that
   a road edit puts back are no entry. Walkers, cyclists and the player's own vehicle add nothing.
 - **Level at the road:** by the day's units and the speed limit, to the nearest whole. Every

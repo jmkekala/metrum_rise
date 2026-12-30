@@ -113,7 +113,7 @@ fn follow_the_households_whose_homes_the_walkway_took() {
         vacancies(&core)
     );
     core.agents
-        .refresh_stranded_report(&core.transit_network, &core.region_graph);
+        .refresh_stranded_report();
     eprintln!("STRANDED REPORT {:?}", core.agents.stranded_report());
     let homeless = homeless_carriers(&core, &source);
     for &i in &homeless {
@@ -247,7 +247,7 @@ fn follow_the_households_whose_homes_the_walkway_took() {
         .filter(|&i| core.agents.transit[i] != TRANSIT_IN_BUILDING)
         .count();
     core.agents
-        .refresh_stranded_report(&core.transit_network, &core.region_graph);
+        .refresh_stranded_report();
     core.households.recount_pending_arrivals(&mut core.agents);
     eprintln!(
         "RESULT frames {frames} t {:.1}: queued {} (carriers {}) carriers materialized {arrived} still on the road {still_on_road}; households {} -> {}; pending arrivals {:?}; stranded {:?}",

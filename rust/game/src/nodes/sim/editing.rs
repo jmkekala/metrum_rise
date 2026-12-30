@@ -472,7 +472,7 @@ impl SimCore {
     /// Removes every building among `candidates` (ascending; the whole city with `None`) whose
     /// road an edit removed (`SAVE-07`), as the stale building cleanup removes it at its next
     /// daily phase, but now: the cleanup's removal (`remove_incompatible_building`: occupants
-    /// evicted, households, freight and electricity settled, the swap remapped through every
+    /// put out at the street, households, freight and electricity settled, the swap remapped through every
     /// store), in descending order so no swap moves a building still to be removed, then once
     /// the building revision, the entrance cache and the site publication. Every edit that
     /// deletes edges calls it after its attachment repair, which reattaches the buildings a live
@@ -573,6 +573,18 @@ impl SimCore {
             return;
         }
         crate::thread_pools::install(|| {
+            // Everyone leaves before the first removal, so that no household moves into another
+            // of these buildings (`TRAFFIC-63`).
+            let candidates = self.agents.agents_referencing_any_building(stale);
+            self.agents.evacuate_buildings_among(
+                stale,
+                &candidates,
+                &mut self.households,
+                &mut self.allocator,
+                &self.transit_network,
+                &self.region_graph,
+                self.time.day_index,
+            );
             for &building_idx in stale.iter().rev() {
                 // The edit takes or retires their lots itself (`ZONE-09`).
                 self.allocator.remove_incompatible_building(
@@ -581,6 +593,8 @@ impl SimCore {
                     &mut self.households,
                     &mut self.logistics,
                     &mut self.treasury.balance,
+                    &self.region_graph,
+                    &self.transit_network,
                     self.time.day_index,
                 );
             }
@@ -1250,11 +1264,13 @@ impl SimCore {
 
     // Gives up the open fetches of the removed `buildings`, as their cemetery and as the home
     // (`ECON-74`), before the first of their undo journals: a journal restores the carriers it
-    // names, and a hearse does not come back with an undo. O(buildings x (yards + open fetches)).
+    // names, and a hearse does not come back with an undo. So do the service vehicles on their way
+    // from or to them (`TRAFFIC-61`). O(buildings x (yards + open fetches + service vehicles)).
     fn give_up_fetches(&mut self, buildings: &[usize]) {
         for &index in buildings {
             let handle = self.allocator.building_handles.handle(index);
             (self.households.graveyards).give_up_building(index, handle, &mut self.agents);
+            self.recall_services_of(index, handle);
         }
     }
 

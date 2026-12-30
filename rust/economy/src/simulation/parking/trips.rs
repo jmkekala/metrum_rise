@@ -135,6 +135,18 @@ pub(crate) fn route_budget(nodes: usize) -> u32 {
 }
 
 impl ParkingTrip {
+    /// Whether a driver's own car goes to the kerb stop at its target's door, with no bay booked
+    /// (`TRAFFIC-64`): every bay there was taken. The driver gets out at the stop and walks in, and
+    /// the car goes off the map. The stop is the drop-off's ([`ParkingSystem::trip_entrance`]);
+    /// told by the car leg that names no `destination`, so nothing new is saved. O(1).
+    pub(crate) fn bound_for_kerb(&self) -> bool {
+        use ParkingTripPhase::*;
+        self.destination.is_none()
+            && !self.freight_gate
+            && !self.drop_off
+            && matches!(self.phase, WalkToCar | PullOut | Drive | PullIn)
+    }
+
     /// A freight carrier's pull-out of `dock`, its plan ending at the freight gate of the
     /// building whose handle bits `gate` names, or at a door or border with none (`PARK-20`).
     pub(crate) fn freight_pull_out(dock: Handle<Place>, gate: Option<u64>) -> Self {
@@ -150,7 +162,7 @@ impl ParkingTrip {
     /// The dock a freight carrier's yard trip holds (`PARK-20`): the one it pulls into or stands
     /// in (`destination`), or was granted at the kerb and drives to (`PARK-36`), or the one it
     /// pulls out of (`source`). None for every other row. O(1).
-    pub(crate) fn held_dock(&self) -> Handle<Place> {
+    pub fn held_dock(&self) -> Handle<Place> {
         match self.phase {
             _ if !self.freight_gate => Handle::NONE,
             // Granted at the kerb and on its way to the gate (`PARK-36`): none otherwise.
@@ -528,9 +540,14 @@ impl ParkingSystem {
             (true, PullOut) if trip.freight_gate => {
                 return self.dock_departure(trip.source, network, graph);
             }
-            // A drop-off without a place stops at the kerb before its target's door (`PARK-34`).
-            (true, WalkToDoor | PullOut) | (false, Drive | PullIn)
-                if trip.drop_off && trip.destination.is_none() && trip.source.is_none() =>
+            // A drop-off without a place stops at the kerb before its target's door (`PARK-34`),
+            // and so does a driver's own car with no bay free there (`TRAFFIC-64`).
+            (origin, WalkToDoor | PullOut | Drive | PullIn)
+                if (trip.drop_off
+                    && trip.destination.is_none()
+                    && trip.source.is_none()
+                    && origin == matches!(trip.phase, WalkToDoor | PullOut))
+                    || (!origin && trip.bound_for_kerb()) =>
             {
                 let home = allocator.building_handles.resolve(Handle::from_bits(trip.target))?;
                 return crate::simulation::economy::agents::tick::kerb_stop_entrance(

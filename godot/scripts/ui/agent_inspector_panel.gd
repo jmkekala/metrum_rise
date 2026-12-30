@@ -60,7 +60,8 @@ const SERVICE_DOING := {
 	"home": "Taking its load away",
 	"at_base": "At the waste station",
 }
-const SWEEPER_DOING := {"round": "Sweeping the streets", "at_base": "At the depot"}
+const SWEEPER_DOING := {"round": "Sweeping the streets", "home": "On its way to the depot",
+	"at_base": "At the depot"}
 
 ## Schooling by tier, as Rust numbers it: none, secondary, higher (`ECON-35`).
 const SCHOOLING := ["None", "Secondary", "University"]
@@ -128,7 +129,7 @@ func show_agent(details: Dictionary, route: Dictionary) -> void:
 	var work: Dictionary = {} if freight else details.get("work", {})
 	var left_m := float(route.get("remaining_m", 0.0))
 	var goes := not is_inside and not to.is_empty()
-	(_parts["title"] as Label).text = "Hearse" if hearse else "Lorry" if freight else DriveTaxi.name_of(
+	(_parts["title"] as Label).text = "Hearse" if hearse else "Garbage truck" if carrier == "garbage truck" else "Lorry" if freight else DriveTaxi.name_of(
 		int(details.get("render_id", 0)), int(details.get("figure", 0)))
 	(_parts["subtitle"] as Label).text = _subtitle(details, is_inside, inside, home, work)
 	var trouble := ""
@@ -340,7 +341,7 @@ func _subtitle(details: Dictionary, is_inside: bool, inside: Dictionary, home: D
 		return "At %s" % place if not place.is_empty() else ""
 	var carrier := String(details.get("carrier", ""))
 	if not carrier.is_empty():
-		return "To the cemetery" if carrier == "hearse" else "Delivery"
+		return "To the cemetery" if carrier == "hearse" else "Collecting garbage" if carrier == "garbage truck" else "Delivery"
 	if String(details.get("state", "")) == "moving into the city":
 		return "Moving in"
 	return String(TRAVEL.get(details.get("mode", ""), ""))

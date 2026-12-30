@@ -29,7 +29,7 @@ use crate::simulation::core::scheduler::{
     SLOTS_PER_HOUR, SLOTS_PER_MINUTE, TRIP_CHECK_SLOTS, day_of_slot, paced_slot,
     spread_slot,
 };
-use crate::simulation::economy::agents::{AgentHandle, TRANSIT_IN_BUILDING, hearse_cemetery};
+use crate::simulation::economy::agents::{AgentHandle, TRANSIT_IN_BUILDING, hearse_cemetery, service_base};
 use crate::simulation::economy::fiscal::FiscalRevenue;
 use crate::simulation::economy::households::Household;
 use crate::simulation::economy::logistics::Shipment;
@@ -61,6 +61,9 @@ pub(crate) enum TripEvent {
     /// Checks where the hearse `carrier` stands: at the home it turns back, back at its cemetery
     /// its fetch is done (`ECON-74`).
     HearseCheck { carrier: AgentHandle },
+    /// Checks where the garbage truck `carrier` stands once its time there is over: it drives on, or
+    /// stays in its bay (`TRAFFIC-61`).
+    ServiceCheck { carrier: AgentHandle },
     /// The next family in the food aid line of `church` is served (`ECON-62`).
     AidServe { church: Handle<Building> },
 }
@@ -81,11 +84,12 @@ impl TripEvent {
             Self::ArrivalDeparture { .. } => "trip: arrival departure",
             Self::ArrivalCheck { .. } => "trip: arrival check",
             Self::HearseCheck { .. } => "trip: hearse check",
+            Self::ServiceCheck { .. } => "trip: service check",
             Self::AidServe { .. } => "trip: food aid serving",
         }
     }
 
-    // Saved kinds 2..=13 follow the construction events in `SimEvent::to_saved`.
+    // Saved kinds 2..=14 follow the construction events in `SimEvent::to_saved`.
     pub(super) fn to_saved(self) -> (u16, u64) {
         match self {
             Self::ParkingRetry { agent } => (10, agent.to_bits()),
@@ -100,6 +104,7 @@ impl TripEvent {
             Self::ArrivalCheck { carrier } => (9, carrier.to_bits()),
             Self::HearseCheck { carrier } => (12, carrier.to_bits()),
             Self::AidServe { church } => (13, church.to_bits()),
+            Self::ServiceCheck { carrier } => (14, carrier.to_bits()),
         }
     }
 
@@ -132,6 +137,9 @@ impl TripEvent {
             },
             13 => Self::AidServe {
                 church: Handle::from_bits(a),
+            },
+            14 => Self::ServiceCheck {
+                carrier: Handle::from_bits(a),
             },
             _ => return None,
         })
@@ -388,8 +396,8 @@ impl SimCore {
 
     /// Schedules at the next slot the check of each trip whose agent the last tick noted where
     /// its leg ends (`PERF-40`), when that check would settle the leg: a carrier at its
-    /// shipment's endpoint (a truck at a kerb stop after its stand's floor), a hearse, an
-    /// arrival carrier at its home or a drop-off driver done, a shopper where its leg ends, a
+    /// shipment's endpoint (a truck at a kerb stop after its stand's floor), a hearse, a
+    /// garbage truck after its time there, an arrival carrier at its home or a drop-off driver done, a shopper where its leg ends, a
     /// visitor whose visit ran its hour on the way. The tick drained its notes in agent order, so
     /// the events are the same at any worker count. Runs after the tick, after the frame's slots
     /// and at the start of a frame and of a settled save, for notes taken outside the tick (a
@@ -414,6 +422,10 @@ impl SimCore {
         if hearse_cemetery(shipment).is_some() {
             let at = self.kerb_stand_floor(i, slot).unwrap_or(slot);
             self.schedule_trip(at, TripEvent::HearseCheck { carrier: agent });
+            return;
+        }
+        if service_base(shipment).is_some() {
+            self.schedule_service_check(agent, i, slot);
             return;
         }
         if shipment != u64::MAX {
@@ -632,6 +644,10 @@ impl SimCore {
                     &self.transit_network,
                     &self.region_graph,
                 );
+            }
+            TripEvent::ServiceCheck { carrier } => {
+                crate::debug::work::add(crate::debug::work::Work::TripChecks, 1);
+                self.check_service(carrier);
             }
             TripEvent::ShopperDeparture { household } => {
                 if let Some(hid) = self.households.handles.resolve(household)

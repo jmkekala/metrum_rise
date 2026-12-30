@@ -207,16 +207,20 @@ fn a_drop_off_that_loses_its_place_on_a_connector_stops_at_the_kerb() {
 }
 
 // With no bay free where it goes, at home or at the lot, and the road on to work and home cut off:
-// the car leaves the road and the driver walks on (`PARK-59`).
+// the car clears the junction, waits at the end of the road ahead with no bay booked, and drives
+// home to the kerb once a road leads there (`TRAFFIC-64`).
 #[test]
-fn a_car_with_no_bay_anywhere_and_no_route_leaves_the_junction() {
+fn a_car_with_no_bay_anywhere_and_no_route_clears_the_junction_and_waits() {
     let (mut t, _) = Commute::turning_for_the_lot(&BOTH_WAYS);
     t.fill_home_bays();
     t.lose_the_lot();
     t.fail_its_replan();
     t.tick();
-    t.left_its_car();
+    t.clears_the_junction();
+    t.tick_until("stood at the road's end", |c, i| c.agents.parking_trip[i].ready);
     assert_eq!(t.failure_lines().len(), 1, "{:#?}", t.failure_lines());
+    t.rebuild(-400.0, -300.0);
+    t.drives_home_to_the_kerb();
 }
 
 // As above with a bay free at home that no road reaches: it waits at the end of the road ahead

@@ -627,29 +627,17 @@ impl SimCore {
         {
             scratch.line_work = (scratch.lines.len(), _seen);
         }
-        self.push_service_vehicles(view, snapshot);
         self.ground_off_lane_cars_cached(snapshot, &mut scratch.ground);
         self.snapshot_agent_scratch = scratch;
     }
 
-    // The service vehicles after the cars of their buckets. O(service vehicles).
-    fn push_service_vehicles(&self, view: AgentView, snapshot: &mut RenderSnapshot) {
-        let distance_sq = |at: Vector3, off_lane: bool| {
-            let y = (!off_lane).then_some(at.y);
-            let cut = view.cut_point(at.x, y, at.z, true);
-            cut.is_none().then(|| view.eye.map_or(0.0, |eye| eye.distance_sq(at.x, y, at.z)))
-        };
-        self.service_rows(distance_sq, |key, off_lane, id, at, nose, custom| {
-            let y = if off_lane { 0.0 } else { at.y + AGENT_SURFACE_CLEARANCE_M };
-            let row = transform_floats(
-                model_basis(-nose),
-                Vector3::new(at.x, y, at.z),
-            );
-            snapshot.car_transforms.entry(key).or_default().extend(row);
-            snapshot.car_custom.entry(key).or_default().extend(custom);
-            snapshot.car_render_ids.entry(key).or_default().push(id);
-            snapshot.car_ground_flags.entry(key).or_default().push(u8::from(off_lane));
-        });
+    /// Where agent `i`'s car is drawn, which way its nose points and whether it is on a lane; `None`
+    /// for a walker. O(1).
+    pub(crate) fn drawn_car_place(&self, i: usize) -> Option<(Vector3, Vector2, bool)> {
+        let everywhere = AgentView { rect: None, eye: None };
+        let car = self.pose_agent(i, everywhere).ok().filter(|agent| agent.car)?;
+        let t = &car.transform;
+        Some((Vector3::new(t[3], t[7], t[11]), -Vector2::new(t[2], t[10]).normalized(), car.ground_flag == 0))
     }
 
     // Whether drive mode draws walker `i` itself. O(riders): none but while the taxi is driven.

@@ -268,6 +268,8 @@ impl SimCore {
                             &mut self.households,
                             &mut self.logistics,
                             &mut self.treasury.balance,
+                            &self.region_graph,
+                            &self.transit_network,
                             day,
                         );
                     }

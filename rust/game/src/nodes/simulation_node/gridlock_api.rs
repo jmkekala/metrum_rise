@@ -2,7 +2,7 @@
 
 //! The gridlock report (`TRAFFIC-14`): the junctions of the wait-for cycles the last gridlock
 //! check confirmed and could not detour, for the player's notice and overlay; and the stranded
-//! walkers report (`ROAD-74`): the junctions where walkers wait with no route home. Read-only and
+//! walkers report (`ROAD-74`): the places where walkers wait with no route home. Read-only and
 //! read from the render snapshot, so they never wait for the core; both reports are built in the
 //! simulation's `gridlock check` slot.
 
@@ -33,19 +33,18 @@ impl SimulationNode {
     }
 
     /// The last stranded-walker report (`ROAD-74`), as of the latest render snapshot:
-    /// `junctions` (node ids where walkers wait with no route home, ascending), `walkers` (how
-    /// many wait at each, same order), `positions` (their world positions, same order),
+    /// `positions` (where walkers wait with no route home: one for all within 40 m, where one of
+    /// them stands, `TRAFFIC-64`), `walkers` (how many wait at each, same order),
     /// `stranded` (walkers in all) and `waiting_for_home` (walkers whose household was evicted
     /// while they walked, waiting on the road for its next home or its departure, `TRAFFIC-19`).
     #[func]
     pub fn get_stranded_walkers_report(&self) -> VarDictionary {
         let snapshot = self.snapshot.read().unwrap();
-        let junctions = &snapshot.stranded_junctions;
+        let places = &snapshot.stranded_places;
         vdict! {
-            "junctions": junctions.iter().map(|&(node, _, _)| node as i32).collect::<PackedInt32Array>(),
-            "walkers": junctions.iter().map(|&(_, walkers, _)| walkers as i32).collect::<PackedInt32Array>(),
-            "positions": junctions.iter().map(|&(_, _, pos)| pos).collect::<PackedVector3Array>(),
-            "stranded": junctions.iter().map(|&(_, walkers, _)| i64::from(walkers)).sum::<i64>(),
+            "positions": places.iter().map(|&(_, pos)| pos).collect::<PackedVector3Array>(),
+            "walkers": places.iter().map(|&(walkers, _)| walkers as i32).collect::<PackedInt32Array>(),
+            "stranded": places.iter().map(|&(walkers, _)| i64::from(walkers)).sum::<i64>(),
             "waiting_for_home": i64::from(snapshot.waiting_for_home),
         }
     }

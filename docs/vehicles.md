@@ -2392,7 +2392,8 @@ and where their lids are hinged. The packer goes with the tailgate and has no mo
 ### Waste station
 
 `building.government.jateasema`, in `upkeep`, under Services: a lot of 9 × 9 cells by a street with a
-weighbridge, a tipping hall, containers and a mound. `STATION_WAY` in `bins_api.rs` has the way through it:
+weighbridge, a tipping hall, containers and a mound, and four loading bays where its
+[garbage trucks](traffic.md#service-vehicles) stand and tip. `STATION_WAY` in `service_rounds.rs` has the way through it for the player's truck:
 in at the gate, over the weighbridge, a turn, and backwards into the hall. It costs and does nothing else yet.
 
 ### Hospital

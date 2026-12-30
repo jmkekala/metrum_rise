@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 155;
+pub const SAVE_VERSION: i64 = 156;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -18,7 +18,7 @@ CREATE TABLE building_detached_poses(building_id INTEGER PRIMARY KEY, center_x R
 CREATE TABLE parking_state(singleton INTEGER PRIMARY KEY CHECK(singleton = 1), data TEXT NOT NULL);
 CREATE TABLE garbage_sweep(buildings INTEGER NOT NULL, households INTEGER NOT NULL);
 CREATE TABLE garbage_bins(building_id INTEGER PRIMARY KEY, household INTEGER NOT NULL, bins BLOB NOT NULL, falls BLOB);
-CREATE TABLE service_fleet(singleton INTEGER PRIMARY KEY CHECK(singleton = 1), fleet TEXT NOT NULL, passes TEXT NOT NULL);
+CREATE TABLE service_rounds(singleton INTEGER PRIMARY KEY CHECK(singleton = 1), rounds TEXT NOT NULL, passes TEXT NOT NULL);
 CREATE TABLE save_meta(
     version INTEGER NOT NULL,
     saved_at_unix INTEGER NOT NULL,

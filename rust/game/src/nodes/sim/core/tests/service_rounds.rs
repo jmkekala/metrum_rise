@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The garbage trucks' and street sweepers' rounds in a small town (`TRAFFIC-61`).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use godot::prelude::Vector2;
+
+use super::super::service_rounds::{Doing, Duty};
+use super::super::street_scene::place_explicit;
+use super::SimCore;
+use super::service_rounds_fixtures::{DEPOT, STATION, put, town};
+use crate::simulation::buildings::bin_fill::FilledBin;
+use crate::simulation::core::scheduler::SLOTS_PER_DAY;
+use crate::simulation::economy::agents::{SWEEPER_SPEED_MS, TRANSIT_NETWORK, VEHICLE_GARBAGE_TRUCK};
+use crate::simulation::parking::ParkingTripPhase;
+use crate::simulation::zoning::ZoneType;
+
+fn trucks(core: &SimCore) -> Vec<usize> {
+    (0..core.agents.len()).filter(|&i| core.agents.vehicle_type[i] == VEHICLE_GARBAGE_TRUCK).collect()
+}
+
+fn full_bins(core: &SimCore, i: usize) -> usize {
+    core.stored_bins(core.building_key(i)).iter().filter(|bin| FilledBin::is_ready(bin)).count()
+}
+
+// The station's yard under another name, `test:docked`: a building with docks and no vehicles.
+fn add_docked(core: &mut SimCore) {
+    let entry = core.allocator.registry.get(STATION).unwrap();
+    let (mut manifest, dir) = (entry.manifest.clone(), entry.asset_dir.clone());
+    manifest.asset_id = "docked".into();
+    core.allocator.registry.register("test", manifest, dir);
+    core.refresh_after_asset_registry();
+}
+
+// Along a street with junctions the preview refuses exactly what the click refuses.
+#[test]
+fn a_preview_near_a_junction_says_what_the_click_does() {
+    let mut core = town();
+    let mut answers = BTreeMap::new();
+    for asset in [STATION, DEPOT] {
+        for (k, z) in (0..100).flat_map(|k| [(k, -180.0), (k, -90.0)]) {
+            let at = Vector2::new(-200.0 + 4.0 * k as f32, z);
+            core.adopt_book_and_seal_take();
+            let shown = core
+                .get_service_building_placement_preview_internal(asset, at.x, at.y)
+                .map(|hover| hover.preview.rejection.map(|r| format!("{r:?}")))
+                .unwrap_or_else(|refused| Some(format!("{refused:?}")));
+            let built = place_explicit(&mut core, asset, at);
+            assert_eq!(shown, built.as_ref().err().cloned(), "{asset} at {at}");
+            *answers.entry(shown).or_insert(0) += 1;
+            if let Ok(index) = built {
+                assert!(core.bulldoze_building(index));
+            }
+        }
+    }
+    assert!(answers.len() > 1 && answers.contains_key(&None), "some are refused, some not: {answers:?}");
+}
+
+// From the evening to the next morning: by day both sweepers stand in their bays, where a click
+// finds them, at night both are out on several streets at their own pace, off the
+// lane where they turn in at a kerb, and at six they are home.
+#[test]
+fn sweepers_are_out_at_night_alone_and_home_by_morning() {
+    let mut core = town();
+    let depot = put(&mut core, DEPOT, 165.0);
+    add_docked(&mut core);
+    for z in [-180.0, -60.0, 60.0] {
+        put(&mut core, "test:docked", z);
+    }
+    core.time.minute_of_day = 19 * 60;
+    core.time.speed_multiplier = 1.0;
+    let docks = core.parking.building_docks(core.building_key(depot) as u64).count();
+    assert_eq!(docks, 2, "the depot's bays");
+    let mut squares: HashMap<u32, HashSet<(i32, i32)>> = HashMap::new();
+    // How long each has been on the lane: one joins it as every car does, at the yard's pace.
+    let mut since: HashMap<u32, u32> = HashMap::new();
+    let (mut by_day, mut kerbs) = (0, 0);
+    while core.time.minute_of_day != 8 * 60 {
+        core.step_frame(0.05);
+        let hour = core.time.minute_of_day / 60;
+        let night = !(6..21).contains(&hour);
+        for v in core.seen_services().collect::<Vec<_>>() {
+            assert_eq!((v.duty, v.works), (Duty::Sweep, false));
+            let frames = since.entry(v.id).or_default();
+            *frames = if v.on_lane { *frames + 1 } else { 0 };
+            assert!(*frames < 40 || v.speed <= SWEEPER_SPEED_MS + 0.001, "{} m/s", v.speed);
+            let card = core.service_closer(v.id).unwrap();
+            if v.on_lane {
+                assert!(night, "sweeper {} is on the road at {hour}", v.id);
+                // It has its bay as soon as it turns in at the gate, with its rear on the lane.
+                let gate = core.allocator.entrances[depot].curb_pos;
+                let turns_in = card.doing == Doing::AtBase
+                    && gate.distance_to(Vector2::new(v.at.x, v.at.z)) < 30.0;
+                assert!(turns_in || matches!(card.doing, Doing::Round | Doing::Home), "{:?}", card.doing);
+                let square = ((v.at.x / 60.0).round() as i32, (v.at.z / 60.0).round() as i32);
+                squares.entry(v.id).or_default().insert(square);
+            } else if !night {
+                assert_eq!((card.doing, card.render_id, card.place), (Doing::AtBase, -1, Some(depot)));
+                assert_eq!(core.service_near(Vector2::new(v.at.x, v.at.z), 1.0).unwrap().0, v.id);
+                by_day += 1;
+            } else if card.doing == Doing::Round {
+                let gate = core.allocator.entrances[depot].curb_pos;
+                kerbs += usize::from(gate.distance_to(Vector2::new(v.at.x, v.at.z)) > 60.0);
+            }
+        }
+    }
+    assert!(by_day > 0 && kerbs > 0, "{by_day} by day, {kerbs} at kerbs");
+    assert_eq!(squares.len(), 2, "both were out");
+    for (id, squares) in &squares {
+        assert!(squares.len() >= 8, "sweeper {id} saw only {} places", squares.len());
+    }
+    assert!(core.service_near(Vector2::new(0.0, 480.0), 3.0).is_none());
+    assert!(core.service_closer(9_999).is_none());
+}
+
+// Two workplaces with full bins, one of them with a truck's gate and docks of its own, and a
+// station: the trucks leave their bays, stand off the lane at each kerb and never at the other's
+// dock, empty the bins, tip in their own bays and stay there.
+#[test]
+fn trucks_empty_bins_from_the_kerb_and_stay_in_their_bays() {
+    let mut core = town();
+    let station = put(&mut core, STATION, -180.0);
+    let depot = put(&mut core, DEPOT, 165.0);
+    add_docked(&mut core);
+    let docked = put(&mut core, "test:docked", -60.0);
+    for i in [depot, docked] {
+        let building = &mut core.allocator.buildings[i];
+        (building.zone_type, building.worker_count) = (ZoneType::Commercial, 40);
+    }
+    for slot in 0..4 * SLOTS_PER_DAY {
+        core.throw_garbage_away(slot);
+    }
+    for i in [depot, docked] {
+        core.allocator.buildings[i].worker_count = 0;
+        assert!(full_bins(&core, i) > 0);
+    }
+    core.time.day_index += 2;
+    core.time.speed_multiplier = 1.0;
+    let gates = |core: &SimCore, i: usize| {
+        core.parking.building_docks(core.building_key(i) as u64).count()
+    };
+    assert_eq!((gates(&core, station), gates(&core, docked)), (4, 4), "both have docks");
+    let (mut stood, mut on_road, mut tipped) = (Vec::new(), false, 0);
+    for _ in 0..20_000 {
+        core.step_frame(0.05);
+        let out = trucks(&core);
+        for &i in &out {
+            let (trip, at) = (&core.agents.parking_trip[i], &core.agents);
+            on_road |= at.transit[i] == TRANSIT_NETWORK;
+            if core.empties_bins(i) {
+                assert_ne!(at.transit[i], TRANSIT_NETWORK, "it stands out of the lane");
+                if !stood.contains(&trip.target) {
+                    stood.push(trip.target);
+                }
+            }
+            if trip.phase == ParkingTripPhase::AtDock {
+                assert_eq!(trip.target as i64, core.building_key(station), "only its own base's");
+                tipped += 1;
+            }
+        }
+        if out.is_empty() && !stood.is_empty() && [depot, docked].iter().all(|&i| full_bins(&core, i) == 0) {
+            break;
+        }
+    }
+    assert!(on_road && tipped > 0);
+    let mut both = [depot, docked].map(|i| core.building_key(i) as u64);
+    both.sort_unstable();
+    stood.sort_unstable();
+    assert_eq!(stood, both, "each kerb once");
+    assert_eq!(core.service_loads(Duty::Collect), [(0, true); 2]);
+    // At home both are drawn in their bays, and a click finds them.
+    core.show_changed_yards();
+    for v in core.seen_services().filter(|v| v.duty == Duty::Collect).collect::<Vec<_>>() {
+        assert!(!v.on_lane && !v.works);
+        assert_eq!(core.service_near(Vector2::new(v.at.x, v.at.z), 1.0).unwrap().0, v.id);
+    }
+}
+
+// A truck whose next stop is pulled down goes home, and one whose station goes is gone with it.
+#[test]
+fn a_removed_building_takes_the_trucks_bound_for_it_off_the_road() {
+    let mut core = town();
+    let station = put(&mut core, STATION, -180.0);
+    let depot = put(&mut core, DEPOT, 165.0);
+    core.allocator.buildings[depot].zone_type = ZoneType::Commercial;
+    core.allocator.buildings[depot].worker_count = 40;
+    for slot in 0..4 * SLOTS_PER_DAY {
+        core.throw_garbage_away(slot);
+    }
+    core.time.day_index += 2;
+    core.time.speed_multiplier = 1.0;
+    // The routes and the docks are ready after some frames.
+    for _ in 0..40 {
+        core.step_frame(0.05);
+    }
+    core.send_services();
+    assert_eq!(trucks(&core).len(), 1, "one building, one truck");
+    let key = core.building_key(station);
+    assert!(core.bulldoze_building(depot));
+    assert_eq!((trucks(&core).len(), core.service_loads(Duty::Collect)), (0, vec![(0, true); 2]));
+    let station = core.allocator.building_handles
+        .resolve(crate::simulation::core::handles::Handle::from_bits(key as u64)).unwrap();
+    assert!(core.bulldoze_building(station));
+    core.send_services();
+    assert_eq!(core.seen_services().count(), 0, "neither base has vehicles left");
+}

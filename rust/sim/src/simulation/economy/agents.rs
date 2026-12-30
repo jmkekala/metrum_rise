@@ -200,6 +200,21 @@ pub const VEHICLE_HEARSE: u8 = 8;
 pub const VEHICLE_HARVESTER: u8 = 9;
 /// A forwarder standing in a cut (`ECON-82`): only drawn, never an agent's type.
 pub const VEHICLE_FORWARDER: u8 = 10;
+/// A waste station's garbage truck (`TRAFFIC-61`): a box truck in every rule and in its lane
+/// length, on a round ([`service_trip`]) instead of a shipment.
+pub const VEHICLE_GARBAGE_TRUCK: u8 = 11;
+/// A depot's street sweeper (`TRAFFIC-61`): a delivery van in its lane length and in every rule but
+/// two, its [`top_speed`] and that it stops at its own side's kerb alone; on a round
+/// ([`service_trip`]) instead of a shipment.
+pub const VEHICLE_SWEEPER: u8 = 12;
+/// How fast a street sweeper drives, m/s.
+pub const SWEEPER_SPEED_MS: f32 = 6.0;
+
+/// The most a vehicle type drives on any road, m/s, unbounded for all but a sweeper. One compare.
+#[inline(always)]
+pub fn top_speed(vehicle_type: u8) -> f32 {
+    if vehicle_type == VEHICLE_SWEEPER { SWEEPER_SPEED_MS } else { f32::INFINITY }
+}
 
 // The bit of a carrier's `freight_shipment_id` that marks a hearse: shipment ids count up from
 // zero and never reach it, and with it set the id still fits a save's signed column.
@@ -218,14 +233,39 @@ pub fn hearse_cemetery(trip: u64) -> Option<Handle<Building>> {
     (trip >> 62 == 1).then(|| Handle::from_bits(trip & !HEARSE_TRIP))
 }
 
+// The bit of a carrier's `freight_shipment_id` that marks one of the city's own vehicles out on
+// its round, below the hearse's: a hearse's id never has it, as a building's slot stays below it.
+const SERVICE_TRIP: u64 = 1 << 61;
+
+/// The `freight_shipment_id` of a vehicle on a round from the building `base` (`TRAFFIC-61`), as
+/// [`hearse_trip`]'s is a hearse's.
+pub fn service_trip(base: Handle<Building>) -> u64 {
+    debug_assert!(base.to_bits() < SERVICE_TRIP, "half a billion building slots");
+    SERVICE_TRIP | base.to_bits()
+}
+
+/// The base of the vehicle on a round that has the `freight_shipment_id` `trip`, or none for any
+/// other agent. O(1).
+#[inline]
+pub fn service_base(trip: u64) -> Option<Handle<Building>> {
+    (trip >> 61 == 1).then(|| Handle::from_bits(trip & !SERVICE_TRIP))
+}
+
+/// Whether a vehicle type belongs to one bay of its building, drawn there while it is at home, and
+/// goes back into that very bay: a hearse, a garbage truck or a sweeper. O(1).
+#[inline(always)]
+pub fn has_own_bay(vehicle_type: u8) -> bool {
+    matches!(vehicle_type, VEHICLE_HEARSE | VEHICLE_GARBAGE_TRUCK | VEHICLE_SWEEPER)
+}
+
 /// The identity the hearse of the loading bay `anchor` of the cemetery `cemetery` (handle bits)
-/// is drawn by (`ECON-74`), driving and standing in its bay alike; bit 62, a parking car's, is
+/// is drawn by (`ECON-74`), or the garbage truck of a waste station's (`TRAFFIC-61`), driving and standing in its bay alike; bit 62, a parking car's, is
 /// clear. O(1).
 pub fn hearse_identity(cemetery: u64, anchor: u32) -> u64 {
     (cemetery ^ (u64::from(anchor) << 40)) & !(1 << 62)
 }
 
-/// Whether a vehicle type is a carrier: a shipment's truck or van, or a hearse. All use the same
+/// Whether a vehicle type is a carrier: a shipment's truck or van, a hearse or a garbage truck. All use the same
 /// docks, gates, kerb stops and waiting places; only the lane length and the drawn model differ.
 #[inline(always)]
 pub fn is_freight_carrier(vehicle_type: u8) -> bool {
@@ -240,12 +280,13 @@ pub fn is_combination(vehicle_type: u8) -> bool {
 }
 
 /// What a vehicle type adds to the day's traffic of a road it drives onto, by how loud it is
-/// (`CIV-02`): a car 1, a van or a hearse 3, a box truck 6, a truck and trailer 10.
+/// (`CIV-02`): a car 1, a van, a hearse or a sweeper 3, a box truck or a garbage truck 6, a truck and
+/// trailer 10.
 #[inline]
 pub fn traffic_weight(vehicle_type: u8) -> u32 {
     match vehicle_type {
-        VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE => 3,
-        VEHICLE_FREIGHT_DELIVERY => 6,
+        VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE | VEHICLE_SWEEPER => 3,
+        VEHICLE_FREIGHT_DELIVERY | VEHICLE_GARBAGE_TRUCK => 6,
         VEHICLE_FREIGHT_COMBINATION | VEHICLE_FREIGHT_BULK_COMBINATION => 10,
         _ => 1,
     }

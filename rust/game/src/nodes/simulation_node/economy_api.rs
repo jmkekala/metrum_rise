@@ -211,7 +211,9 @@ impl SimulationNode {
     /// day ends better, and of the first its `name`, `at` and `cause`, "workers" (with `workers` and
     /// `jobs`), "inputs", "customers" or "costs". `loss`: what running the city loses a `day` and its
     /// largest `cost`, when the money lasts less than a month. `shop`: the `good` residents miss a shop
-    /// for and the `density` of one, while no free lot can take it. Each is empty when there is none.
+    /// for and the `density` of one, while no free lot can take it. `cut_off`: the `count` of adults
+    /// without a job who have no way on foot to open jobs, as counted in the last hour, and `at` the
+    /// workplace with the most of those (`UI-26`). Each is empty when there is none.
     /// O(buildings), in parallel.
     #[func]
     pub fn get_city_calls(&self) -> Variant {
@@ -270,7 +272,15 @@ impl SimulationNode {
             shop.set("good", good);
             shop.set("density", density.unwrap_or("low"));
         }
-        vdict! { "closing": closing, "loss": loss, "shop": shop }.to_variant()
+        let mut cut_off = VarDictionary::new();
+        let jobs = core.households.cut_off_jobs;
+        if jobs.people() > 0
+            && let Some(index) = core.allocator.building_handles.resolve(jobs.workplace)
+        {
+            cut_off.set("count", i64::from(jobs.people()));
+            cut_off.set("at", building_details(&core, index).get("position").unwrap_or_default());
+        }
+        vdict! { "closing": closing, "loss": loss, "shop": shop, "cut_off": cut_off }.to_variant()
     }
 
     /// Applies a live city service funding value. Returns `false` for unknown service ids.

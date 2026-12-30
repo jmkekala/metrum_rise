@@ -195,10 +195,12 @@ func _layout() -> void:
 	var wanted := _chosen_size if _chosen_size != Vector2.ZERO else Vector2(floorf(viewport_size.x / 3.0), INF)
 	var width := clampf(wanted.x, minf(MIN_SIZE.x, viewport_size.x), viewport_size.x)
 	var span := _free_span(width, viewport_size.y)
-	_top = span.x
 	var free_height := span.y - span.x
 	var height := clampf(wanted.y, minf(MIN_SIZE.y, free_height), free_height)
 	_view.size = Vector2(width, height)
+	# Never lower than its title row, a tab and the command line, its least height, need: with too
+	# little room between the HUD controls it covers them.
+	_top = maxf(minf(span.x, viewport_size.y - _view.size.y), 0.0)
 	_view.position = Vector2(0.0, _top if _open else -viewport_size.y)
 
 # The free vertical span (top, bottom) between the visible keep-clear controls the console's

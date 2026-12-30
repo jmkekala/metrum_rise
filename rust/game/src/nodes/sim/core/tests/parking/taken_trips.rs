@@ -262,6 +262,30 @@ impl Commute {
         assert!(parking.stored_car_home(car).is_some(), "the car waits off the map");
     }
 
+    // The driver comes home by car with no bay free there, gets out at the kerb by the door and
+    // walks in, and only then the car goes off the map (`TRAFFIC-64`). It is never on foot, nor
+    // without its car, anywhere else on the way.
+    fn drives_home_to_the_kerb(&mut self) {
+        let home = self.home;
+        self.tick_until("stood at the kerb", |c, i| {
+            let (a, trip) = (&c.agents, c.agents.parking_trip[i]);
+            assert!(
+                a.transit_mode[i] == MODE_CAR
+                    || trip.phase == ParkingTripPhase::WalkToCar
+                    || a.transit[i] == TRANSIT_IN_BUILDING
+            );
+            a.transit[i] == TRANSIT_ACCESS_INGRESS && trip.phase == ParkingTripPhase::PullIn
+        });
+        assert!(self.c.agents.parking_trip[self.agent].destination.is_none(), "no bay is booked");
+        self.left_its_car();
+        let (a, i) = (&self.c.agents, self.agent);
+        let door = self.c.allocator.entrances[home].door_pos;
+        let away = (a.pos_x[i] - door.x).hypot(a.pos_y[i] - door.y);
+        assert!(away < 40.0, "{away} m from its door");
+        assert_eq!(a.target_building[i], home);
+        self.inside(home);
+    }
+
     // The agent's whole row as a load must leave it.
     fn row(&self) -> impl PartialEq + std::fmt::Debug + use<> {
         let (a, i) = (&self.c.agents, self.agent);
@@ -395,21 +419,47 @@ fn a_driver_with_no_bay_at_home_parks_where_it_booked_and_walks() {
     t.inside(home);
 }
 
-// No bay anywhere it can go: the car does not wait in the road for one (`PARK-59`). It goes off the
-// map and the driver walks home; a load on the way leaves the row as it stands. Before, the car
-// stood in its lane and asked again every 30 game minutes.
+// No bay anywhere it can go: the car does not wait in the road for one (`PARK-59`), and its driver
+// is not put on foot there (`TRAFFIC-64`). It drives home to the kerb by the door; a load in the
+// middle of the drive and one at the stop leave the row as it stands.
 #[test]
-fn a_car_with_no_bay_left_leaves_the_road_and_its_driver_walks_home() {
+fn a_car_with_no_bay_left_drives_home_to_the_kerb() {
     let mut t = Commute::new();
     t.on_the_road();
     t.fill_home_bays();
     t.end_job();
     assert!(t.c.bulldoze_building(t.work));
-    t.left_its_car();
-    let home = t.c.agents.home_building[t.agent];
-    assert_eq!(t.c.agents.target_building[t.agent], home);
+    t.home = t.c.agents.home_building[t.agent];
+    let home = t.building_handle(t.home);
+    t.tick_until("turned for the kerb at home", |c, i| {
+        let trip = c.agents.parking_trip[i];
+        trip.target == home && trip.destination.is_none() && !trip.ready
+    });
     t.continues_exactly_across_a_save("taken-trip-no-bay", 50);
-    t.inside(home);
+    t.tick_until("pulled over", |c, i| c.agents.parking_trip[i].phase == ParkingTripPhase::PullIn);
+    t.continues_exactly_across_a_save("taken-trip-at-the-kerb", 50);
+    assert_eq!(t.c.agents.transit_mode[t.agent], MODE_WALK, "it got out within 5 s");
+    t.inside(t.home);
+}
+
+// A driver sets out from work for home with every bay there taken: it walks home and its car stays
+// at work, where its household has it still.
+#[test]
+fn a_driver_leaving_for_a_full_home_street_walks_and_leaves_its_car() {
+    let mut t = Commute::new();
+    let (home, work) = (t.home, t.work);
+    t.on_the_road();
+    t.inside(work);
+    let bay = t.c.parking.vehicle_place(t.car());
+    t.fill_home_bays();
+    assert!(t.c.agents.request_parking_fixture_trip(t.agent, home));
+    t.c.agents.release_departure(t.agent);
+    t.tick_until("came home", |c, i| {
+        assert_ne!(c.agents.parking_trip[i].phase, ParkingTripPhase::WalkToCar);
+        c.agents.current_building[i] == home
+    });
+    assert!(bay.is_some());
+    assert_eq!(t.c.parking.vehicle_place(t.car()), bay);
 }
 
 // A driver with no home goes on to where it was going, which still stands: it parks in the bay it

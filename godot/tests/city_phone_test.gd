@@ -18,9 +18,9 @@ class City extends Node:
 	var not_fetched := 0
 	var children := 0
 	var jobs := 0
-	var calls := {"closing": {}, "loss": {}, "shop": {}}
+	var calls := {"closing": {}, "loss": {}, "shop": {}, "cut_off": {}}
 	var jam := {"junctions": PackedInt32Array(), "positions": PackedVector3Array()}
-	var stranded := {"junctions": PackedInt32Array(), "positions": PackedVector3Array(), "stranded": 0, "waiting_for_home": 0}
+	var stranded := {"positions": PackedVector3Array(), "stranded": 0, "waiting_for_home": 0}
 	var figures := {}
 	var is_busy := false
 	var is_told := false
@@ -240,23 +240,27 @@ func _test_warnings(phone: CityPhone, city: City) -> void:
 	city.not_fetched = 1
 	city.children = 22
 	city.jam = {"junctions": PackedInt32Array([4, 9]), "positions": PackedVector3Array([Vector3(3.0, 0.0, 4.0), Vector3.ONE])}
-	city.stranded = {"junctions": PackedInt32Array([1]), "positions": PackedVector3Array([Vector3.ONE]), "stranded": 5, "waiting_for_home": 1}
+	city.stranded = {"positions": PackedVector3Array([Vector3.ONE]), "stranded": 5, "waiting_for_home": 1}
 	city.jobs = 12
 	city.calls = {"closing": {"count": 1, "name": "Barber", "at": Vector3(7.0, 0.0, 7.0), "cause": "customers"},
-		"loss": {"day": 927.4, "cost": "electricity"}, "shop": {"good": "health_essentials", "density": "medium"}}
+		"loss": {"day": 927.4, "cost": "electricity"}, "shop": {"good": "health_essentials", "density": "medium"},
+		"cut_off": {"count": 150, "at": Vector3(9.0, 0.0, 2.0)}}
 	phone.to_do.ask()
 	_expect(_kinds(phone) == Array(ToDo.KINDS), "every kind has its row, in order: %s" % [_kinds(phone)])
 	var said := phone.to_do.rows.map(func(row: Dictionary) -> String: return row["title"] + ": " + row["detail"])
-	for line in ["Traffic is stuck: At 2 junctions", "5 can't get home: At 1 junction, 1 needs a home", "Too few hearses: 1 not fetched in time",
+	for line in ["Traffic is stuck: At 2 junctions", "5 can't get home: Waiting on foot, 1 needs a home", "Too few hearses: 1 not fetched in time",
 			"Too few schools: 22 without a place", "12 jobs stay empty: Nobody has the schooling", "Barber may close: Too few customers",
-			"Losing $927 a day: Biggest cost: electricity", "People want a pharmacy: No free lots for shops"]:
+			"Losing $927 a day: Biggest cost: electricity", "150 people can't get to work: No way there on foot",
+			"People want a pharmacy: No free lots for shops"]:
 		_expect(line in said, "it says %s: %s" % [line, said])
-	_expect(ToDo.stranded_row({"junctions": [], "positions": [], "stranded": 0, "waiting_for_home": 3})["title"] == "3 need a home", "without a home alone")
+	_expect(ToDo.stranded_row({"positions": [], "stranded": 0, "waiting_for_home": 3})["title"] == "3 need a home", "without a home alone")
 	var row_of := func(kind: String) -> Dictionary: return phone.to_do.rows[ToDo.KINDS.find(kind)]
 	_expect(row_of.call("school")["deed"]["key"] == "a:a:building.education.school", "a school for children, no university")
 	_expect(row_of.call("shops")["deed"]["key"] == "value:5", "the density the shop needs")
 	_expect(ToDo.closing_row({"count": 3, "name": "Barber", "at": Vector3.ZERO, "cause": "workers", "workers": 3, "jobs": 16})["detail"] == "One: only 3 of 16 workers", "several")
 	_expect(ToDo.closing_row({"count": 1, "name": "Machinery Factory", "at": Vector3.ZERO, "cause": "workers", "workers": 0, "jobs": 16})["title"] == "A business may close", "a long name is left out")
+	_expect(row_of.call("cut_off")["at"] == Vector3(9.0, 0.0, 2.0) and row_of.call("cut_off")["deed"] == {"text": "Build a footpath", "page": "roads", "key": "type:builtin:walkway"}, "the works, and the footpath")
+	_expect(ToDo.cut_off_row({"count": 4, "at": Vector3.ZERO}).is_empty() and not ToDo.cut_off_row({"count": 5, "at": Vector3.ZERO}).is_empty(), "from five people on")
 	_expect(ToDo.jobs_row({"jobs": 4}).is_empty(), "a few jobs are no reason to call")
 	for kind in ToDo.KINDS:
 		_expect(CityPhone.FROM.has(kind) and CityPhone.ICONS.has(kind) and CityPhone.TINTS.has(kind) and CityPhone.MUTES.has(kind), "%s has a sender, an icon, a colour and a name to mute" % kind)
@@ -286,13 +290,13 @@ func _test_warnings(phone: CityPhone, city: City) -> void:
 	phone.close()
 	phone._peeked = ""
 	city.jam = {"junctions": PackedInt32Array(), "positions": PackedVector3Array()}
-	city.stranded = {"junctions": PackedInt32Array(), "positions": PackedVector3Array(), "stranded": 0, "waiting_for_home": 0}
+	city.stranded = {"positions": PackedVector3Array(), "stranded": 0, "waiting_for_home": 0}
 	city.dead = []
 	city.streets = []
 	city.no_grave = 0
 	city.not_fetched = 0
 	city.jobs = 0
-	city.calls = {"closing": {}, "loss": {}, "shop": city.calls["shop"]}
+	city.calls = {"closing": {}, "loss": {}, "shop": city.calls["shop"], "cut_off": {}}
 	phone.to_do.ask()
 	_expect(phone._peeked == "" and _kinds(phone) == ["school", "lots", "shops"], "neither it nor a wish rings, and the rows stay")
 	phone.open()
@@ -300,7 +304,7 @@ func _test_warnings(phone: CityPhone, city: City) -> void:
 	_click(phone, "mute")
 	_expect(not phone.is_muted("school") and phone._rows() == phone.to_do.rows, "and back")
 	city.children = 0
-	city.calls = {"closing": {}, "loss": {}, "shop": {}}
+	city.calls = {"closing": {}, "loss": {}, "shop": {}, "cut_off": {}}
 	phone.to_do.ask()
 
 

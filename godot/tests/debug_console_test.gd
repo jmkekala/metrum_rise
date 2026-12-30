@@ -83,6 +83,59 @@ func _check_size(console: Node, viewport: Vector2) -> void:
 	await process_frame
 	console._layout()
 
+# Under the real bottom menu, whose box fills the window (`UI-27`): the console hangs from the bar
+# at the top, whole, with the menu closed or a panel open, at its default and at a kept size.
+func _check_under_bottom_menu(console: Node) -> void:
+	root.size = Vector2i(3840, 2160)
+	var main: Node = load("res://scenes/Main.tscn").instantiate()
+	# The scene without its launch flow; the bar the launch adds stands in.
+	main.set_script(null)
+	root.add_child(main)
+	var bar := ColorRect.new()
+	bar.size = Vector2(3840.0, 28.0)
+	bar.add_to_group(DebugConsole.KEEP_CLEAR_GROUP)
+	root.add_child(bar)
+	await process_frame
+	await process_frame
+	var menu: Control = main.get_node("MainUI").build_menu
+	# It takes the bar's height only inside the real bar.
+	main.get_node("MainUI")._top_status.hide()
+	var kept: Vector2 = console._chosen_size
+	for category: String in ["", "roads", "buildings"]:
+		if category != "":
+			menu.press(category)
+			await process_frame
+			await process_frame
+		var sheet: Control = menu.bar if category == "" else menu.panel
+		for size: Vector2 in [Vector2.ZERO, Vector2(900.0, 700.0), Vector2(3000.0, 2100.0)]:
+			console._chosen_size = size
+			console._layout()
+			var view := Rect2(console._view.position, console._view.size)
+			var what := "menu '%s', kept %s: %s beside %s" % [category, size, view, sheet.get_global_rect()]
+			_expect(view.position.y == 28.0, "it hangs from the bar, " + what)
+			_expect(view.size.y >= 500.0 and view.end.y <= 2160.0, "with all its rows in view, " + what)
+			_expect(not view.intersects(sheet.get_global_rect()), "clear of the menu, " + what)
+			_expect(size != Vector2(900.0, 700.0) or view.size == size, "at the size it was kept, " + what)
+	# A window too low for both, where even the panel is nearer the top: still whole, over the menu.
+	menu.press("roads")
+	root.size = Vector2i(1280, 300)
+	await process_frame
+	await process_frame
+	console._chosen_size = Vector2(1280.0, 240.0)
+	console._layout()
+	await process_frame
+	var view: Rect2 = console._view.get_global_rect()
+	var command: Rect2 = console._view._command.get_global_rect()
+	_expect(menu.panel.visible and view.position.y >= 0.0 and view.end.y <= 300.0 and view.encloses(command),
+		"never without its title row and command line: %s, %s" % [view, command])
+	console._chosen_size = kept
+	main.queue_free()
+	bar.queue_free()
+	root.size = Vector2i(1280, 720)
+	await process_frame
+	await process_frame
+	console._layout()
+
 func _messages_since(seq: int, channel: String) -> PackedStringArray:
 	var batch: Dictionary = MetrumDebug.read_since(seq, 4096)
 	var out := PackedStringArray()
@@ -162,6 +215,7 @@ func _run() -> void:
 	_expect(console._view.size.x <= visible_size.x / 3.0 + 0.5, "the console must use at most a third of the width")
 	_expect(console._view.size.y == visible_size.y and console._view.position.x == 0.0, "without HUD strips the console must be full height on the left")
 	await _check_size(console, visible_size)
+	await _check_under_bottom_menu(console)
 	console._run_command("channel %s off" % PROBE_CHANNEL)
 	_expect(not MetrumDebug.is_enabled(PROBE_CHANNEL), "the channel command must switch channels")
 	# A stand-in gameplay scene, so Dump also saves the running game.

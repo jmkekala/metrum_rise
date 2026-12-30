@@ -91,6 +91,47 @@ impl Street {
     }
 }
 
+// `UI-26`: a works in a street beyond a road without sidewalks. Its jobs count while no
+// adult on foot who may hold them can walk there, with the adults on foot who may.
+#[test]
+fn jobs_beyond_a_road_without_sidewalks_are_cut_off_until_it_has_one() {
+    use crate::simulation::network::graph::SidewalkSides;
+    // One job of each level at the works, one without schooling in the street.
+    let mut street = Street::new(&[("restaurant_small", 3), ("grocery_basic", 1)]);
+    const WORKS: usize = 1;
+    let ends = [500.0, 900.0]
+        .map(|x| street.graph.add_node(Vector3::new(x, 0.0, 0.0), NodeType::Junction));
+    street.graph.add_edge(make_road_edge(1, ends[0], 240.0, 500.0));
+    street.graph.add_edge(make_road_edge(ends[0], ends[1], 500.0, 900.0));
+    let works = &mut street.allocator.buildings[WORKS];
+    (works.edge_idx, works.center_x) = (2, 700.0);
+    street.allocator.building_handles.register_appended(3);
+    let adults = [NONE, NONE, SCHOOL].map(|schooling| street.move_in(schooling, 0));
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let count = |sidewalks, drivers: &[usize], street: &mut Street| {
+        street.graph.edge_mut(1).set_sidewalks(sidewalks);
+        street.graph.rebuild_adjacency_list();
+        street.network.lane_system.rebuild(&mut street.graph);
+        street.network.cch_graph = CchGraph::build(&street.graph);
+        street.allocator.rebuild_entrance_cache(&street.graph, &street.network.lane_system);
+        let households = &mut street.households;
+        households.destination_topology = Default::default();
+        households.destination_topology.refresh(&street.network, &street.graph);
+        households.job_board = Default::default();
+        households.job_board.members_for(7, &street.allocator, &catalog);
+        let found = households.find_cut_off_jobs(
+            &street.agents, &street.allocator, &street.graph, &catalog,
+            |adult| drivers.contains(&adult),
+        );
+        assert!(found.jobs == 0 || found.workplace == street.allocator.building_handles.handle(WORKS));
+        (found.adults, found.jobs, found.people())
+    };
+    assert_eq!(count(SidewalkSides::NONE, &[], &mut street), (3, 2, 2), "nobody has a degree");
+    assert_eq!(count(SidewalkSides::NONE, &adults[2..], &mut street), (2, 1, 1), "one may drive");
+    assert_eq!(count(SidewalkSides::NONE, &adults, &mut street), (0, 0, 0));
+    assert_eq!(count(SidewalkSides::BOTH, &[], &mut street), (0, 0, 0), "joined");
+}
+
 // The design's four small cases: a workplace with one job of each level, who works there and
 // whom it still hires.
 #[test]

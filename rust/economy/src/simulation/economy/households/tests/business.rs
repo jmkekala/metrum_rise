@@ -74,9 +74,7 @@ fn adults_not_paid_a_wage_in_the_window_draw_unemployment_benefit() {
         ..Default::default()
     };
     let mut treasury = 1_000.0;
-    for household_id in 0..3 {
-        households.pay_household_transfer(household_id, &allocator, &mut treasury, &policy);
-    }
+    households.pay_household_transfers(&allocator, &mut treasury, &policy);
     let benefit = |id: usize| households.daily_ledgers()[id].unemployment_benefit_income;
     assert_eq!([benefit(0), benefit(1), benefit(2)], [60.0, 30.0, 0.0]);
     assert_eq!(households.households[2].unemployment_days_elapsed, 0);
