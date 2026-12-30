@@ -14,7 +14,8 @@
 //! a walk's mouth, it makes an inward corner with the road's outer seam ([`add_mouths`]), whose free
 //! part is its other run: the fill is the flare the drive meets the street with. A corner at a wall
 //! or other paving has no such pair and stays sharp. So does one within 0.8 m of where the entrance
-//! walk leaves the paving, and one where a run keeps its raised kerb.
+//! walk leaves the paving. A raised kerb changes no corner: it goes round the arc
+//! ([`super::edging`]).
 //!
 //! **Which radius**: 0.6 m outward, 1.0 m inward, less where the arc's tangent points would lie
 //! farther from the corner than what stands there (`allowed_tangent`; paving that only touches the
@@ -31,16 +32,16 @@
 //! 0.35 m.
 //!
 //! For the site's S sides, the N paving sides, W wall sides and R road seam segments within reach
-//! and P things standing on it: the sweep of the sides and of their kerbs is the planner's bound
-//! ([`super::edging`]); pairing E bare run ends costs O(E^2), the mouths O(E x (R + N)) for each
-//! seam segment within a flare's reach, bounding C corners O(C x (W + N + P)), the widths O(E x (W +
-//! K)) for K kerb stretches and, a run, the square of the few walls and kerbs within half a metre of
-//! it.
+//! and P things standing on it: the sweep of the sides costs O(S x (N + W + R)); pairing E bare run
+//! ends O(E^2), the mouths O(E x (R + N)) for each seam segment within a flare's reach, bounding C
+//! corners O(C x (W + N + P)), the widths O(E x (W + K)) for K kerb stretches and, a run, the square
+//! of the few walls and kerbs within half a metre of it. A kerbed site's rings are made twice, for
+//! the kerbs to stand on and then with the fringe they leave.
 
 use super::BuildingSiteSurfaceClient;
 use super::edging::{
-    CORNER_EPS_M, ENTRANCE_GAP_HALF_M, EdgeSite, MIN_STRETCH_M, PROBE_M, TAPER_M, bare_runs,
-    crossing, plan_edges,
+    CORNER_EPS_M, ENTRANCE_GAP_HALF_M, EdgeSite, EdgeStretch, MIN_STRETCH_M, PROBE_M, TAPER_M,
+    bare_runs, crossing, plan,
 };
 use super::geometry::local_cross;
 use crate::assets::{SiteSurfaceEdge, SiteSurfaceMaterial};
@@ -61,6 +62,9 @@ const TIE_SLACK_M: f64 = 1.0e-3;
 // The turns that are rounded, degrees.
 const LEAST_TURN_DEG: f64 = 20.0;
 const MOST_TURN_DEG: f64 = 150.0;
+// The entrance walk crosses no side it makes a smaller angle with, as its sine: where it runs along
+// one, float rounding would choose the place.
+pub(super) const ALONG_SINE: f64 = 0.035;
 // Things are authored flush with a side, which at a turned lot lies to either side of it by
 // rounding: what touches a corner's wedge within this has its [`Flush`] rule.
 const WEDGE_SLACK_M: f64 = 5.0e-3;
@@ -87,8 +91,8 @@ const JOIN_M: f64 = 0.01;
 const SKEW_M: f64 = PROBE_M as f64 * 2.75;
 // How far from a wall it starts.
 const WALL_HARD_M: f64 = 0.10;
-// A kerb stretch lies this near its side's own line at most (the planner rounds a line's offset
-// to 1 cm), so the fringe is 0 all along it.
+// A kerb stretch lies this near its side's own line at most (two sides within 1 cm of one line are
+// one kerb, and round an arc it is up to 2 mm off), so the fringe is 0 all along it.
 const KERB_LINE_M: f64 = 0.02;
 // Two breaks of the fringe's width this close are one, and one this near the line between its
 // neighbours is none.
@@ -242,8 +246,6 @@ pub struct Standing<'a> {
 /// Why a corner between two bare runs stays sharp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Sharp {
-    /// A run keeps its raised kerb, which does not bend yet.
-    Kerb,
     /// It turns by less than 20 or more than 150 degrees.
     Turn,
     /// The entrance walk leaves the paving within 0.8 m.
@@ -325,7 +327,7 @@ struct Corner {
     leans: Option<(usize, (usize, usize))>,
 }
 
-// The bare runs of a site, its corners and what its fringe keeps off.
+// The bare runs of a site, its corners and what its fringe keeps off beside its kerbs.
 struct Plan {
     runs: Vec<Run>,
     corners: Vec<Corner>,
@@ -341,11 +343,40 @@ struct Plan {
 /// and, but for the surface a fill takes, for any order of the surfaces. The module's bound.
 pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Vec<OutlineRing>> {
     let wound = wound(site.surfaces);
-    let site = EdgeSite {
-        surfaces: wound.as_deref().unwrap_or(site.surfaces),
-        ..*site
-    };
-    let Plan { mut runs, mut corners, hard } = plan(&site, standing);
+    let site = EdgeSite { surfaces: wound.as_deref().unwrap_or(site.surfaces), ..*site };
+    let mut arcs = arcs(&site, standing)?;
+    if site.kinds.contains(&SiteSurfaceEdge::Kerb) {
+        let kerbs = plan::lay(&site, &drawn_rings(&site, &arcs, &[]));
+        arcs.hard.extend(kerbs.iter().filter(|s| s.kind == SiteSurfaceEdge::Kerb).map(|kerb| Hard {
+            ends: [kerb.from, kerb.to].map(|[x, z]| DVec2::new(f64::from(x), f64::from(z))),
+            reach: [KERB_LINE_M, f64::from(TAPER_M)],
+        }));
+    }
+    Some(drawn_rings(&site, &arcs, &arcs.hard))
+}
+
+/// The edges along `site`'s drawn paving ([`super::edging::plan_edges`]).
+pub(super) fn laid_edges(site: &EdgeSite<'_>, standing: Standing<'_>) -> Vec<EdgeStretch> {
+    let wound = wound(site.surfaces);
+    let site = EdgeSite { surfaces: wound.as_deref().unwrap_or(site.surfaces), ..*site };
+    arcs(&site, standing)
+        .map_or_else(Vec::new, |arcs| plan::lay(&site, &drawn_rings(&site, &arcs, &[])))
+}
+
+// The corners of a site that have an arc and its bare runs without what the fills take of them:
+// all its rings are drawn from but the fringe's widths.
+struct Arcs {
+    runs: Vec<Run>,
+    // the corners two surfaces make first, then each polygon's in its own order
+    corners: Vec<Corner>,
+    // how many those first ones are
+    fills: usize,
+    hard: Vec<Hard>,
+}
+
+// The arcs of `site`, its polygons counter-clockwise; none where no side meets bare ground.
+fn arcs(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Arcs> {
+    let Plan { mut runs, mut corners, hard } = runs_and_corners(site, standing);
     if runs.is_empty() {
         return None;
     }
@@ -371,7 +402,14 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
             corner.drawn_at = None;
         }
     }
-    let mut fringe = Fringe { hard: &hard, near: Vec::new(), breaks: Vec::new() };
+    Some(Arcs { runs, corners, fills, hard })
+}
+
+// The rings `arcs` make, whose fringe keeps off the lines `hard`. O(sides x corners), and the
+// widths' bound.
+fn drawn_rings(site: &EdgeSite<'_>, arcs: &Arcs, hard: &[Hard]) -> Vec<OutlineRing> {
+    let &Arcs { ref runs, ref corners, fills, .. } = arcs;
+    let mut fringe = Fringe { hard, near: Vec::new(), breaks: Vec::new() };
     let full = |surface: usize| match site.surfaces[surface].material {
         SiteSurfaceMaterial::Gravel => GRAVEL_SOFT_M,
         _ => PAVED_SOFT_M,
@@ -477,7 +515,7 @@ pub fn rounded_outline(site: &EdgeSite<'_>, standing: Standing<'_>) -> Option<Ve
         rings.push(ring);
     }
     rings.iter_mut().for_each(OutlineRing::seal);
-    Some(rings)
+    rings
 }
 
 // The surfaces with every polygon counter-clockwise; none when they are already.
@@ -506,8 +544,9 @@ fn twice_area(polygon: &[Vector2]) -> f32 {
         .sum()
 }
 
-// The runs and corners of `site`, its polygons counter-clockwise, and what its fringe keeps off.
-fn plan(site: &EdgeSite<'_>, standing: Standing<'_>) -> Plan {
+// The runs and corners of `site`, its polygons counter-clockwise, and what its fringe keeps off
+// beside its kerbs, which stand on the rings these make.
+fn runs_and_corners(site: &EdgeSite<'_>, standing: Standing<'_>) -> Plan {
     let mut runs = Vec::new();
     let mut ends = Vec::new();
     let mut hard = Vec::new();
@@ -533,7 +572,12 @@ fn plan(site: &EdgeSite<'_>, standing: Standing<'_>) -> Plan {
             bare_runs(site, surface, p, q, true, &mut cuts, &mut bare);
             let (start, length) = (to_f64(p), to_f64(p).distance(to_f64(q)));
             let along = (to_f64(q) - start).normalize_or_zero();
-            let door = walk.and_then(|[door, front]| {
+            // A walk along a side leaves the paving at that side's end, not somewhere on it.
+            let across = |[door, front]: &[Vector2; 2]| {
+                let way = (to_f64(*front) - to_f64(*door)).normalize_or_zero();
+                along.perp_dot(way).abs() > ALONG_SINE
+            };
+            let door = walk.filter(across).and_then(|[door, front]| {
                 let [a, b] = longer([p, q].map(to_f64));
                 crossing(a, b, door, front).map(|t| f64::from(t) * (length + 2.0 * eps) - eps)
             });
@@ -575,13 +619,6 @@ fn plan(site: &EdgeSite<'_>, standing: Standing<'_>) -> Plan {
             }
         }
     }
-    if site.kinds.contains(&SiteSurfaceEdge::Kerb) {
-        let kerbs = plan_edges(site).into_iter().filter(|s| s.kind == SiteSurfaceEdge::Kerb);
-        hard.extend(kerbs.map(|kerb| Hard {
-            ends: [kerb.from, kerb.to].map(|[x, z]| DVec2::new(f64::from(x), f64::from(z))),
-            reach: [KERB_LINE_M, f64::from(TAPER_M)],
-        }));
-    }
     for wall in site.walls {
         hard.extend((0..wall.len()).map(|i| Hard {
             ends: [wall[i], wall[(i + 1) % wall.len()]].map(to_f64),
@@ -598,11 +635,12 @@ fn plan(site: &EdgeSite<'_>, standing: Standing<'_>) -> Plan {
     Plan { runs, corners, hard }
 }
 
-// The one other end within `CORNER_EPS_M` of end `i`; none with none or with several. O(ends).
+// The one other end within `CORNER_EPS_M` of end `i`, or a tie's width more: packs overlap two
+// pavings by just that. None with none or with several. O(ends).
 fn partner(ends: &[RunEnd], i: usize) -> Option<usize> {
-    let mut near = (0..ends.len()).filter(|&j| {
-        j != i && ends[j].point.distance(ends[i].point) <= f64::from(CORNER_EPS_M)
-    });
+    let most = f64::from(CORNER_EPS_M) + TIE_SLACK_M;
+    let mut near =
+        (0..ends.len()).filter(|&j| j != i && ends[j].point.distance(ends[i].point) <= most);
     near.next().filter(|_| near.next().is_none())
 }
 
@@ -898,15 +936,12 @@ fn wanted_tangent(
     site: &EdgeSite<'_>,
     standing: Standing<'_>,
 ) -> Result<f64, Sharp> {
-    let kerbed = |run: usize| site.kinds.get(runs[run].surface) == Some(&SiteSurfaceEdge::Kerb);
     let at_door = |&(run, door): &(usize, DVec2)| {
         let half = f64::from(ENTRANCE_GAP_HALF_M) - WEDGE_SLACK_M;
         corner.runs.contains(&run) && corner.at.distance(door) < half
     };
     if !(LEAST_TURN_DEG..=MOST_TURN_DEG).contains(&corner.turn.to_degrees()) {
         Err(Sharp::Turn)
-    } else if corner.runs.into_iter().any(kerbed) {
-        Err(Sharp::Kerb)
     } else if corner.vertex.is_none() && corner.outward {
         Err(Sharp::TwoSurfaces)
     } else if doors.iter().any(at_door) {
@@ -1006,6 +1041,18 @@ impl Shares {
         let (length, other) = (self.length(corner, k), self.beside(corner, k));
         (length * 0.5).max(length - other.map_or(0.0, |j| self.needs[j]))
     }
+
+    // What the inward corner `i` that leans may take of its other run `k`. Its arc reaches farther
+    // there than the corner needs, which is all that another inward one at the run's far end leaves
+    // it; two that lean, so `tight`, have half each at most.
+    fn beside_a_lean(&self, corners: &[Corner], i: usize, k: usize, tight: &[[bool; 2]]) -> f64 {
+        let Some(j) = self.beside(&corners[i], k).filter(|&j| !corners[j].outward) else {
+            return f64::INFINITY;
+        };
+        let length = self.length(&corners[i], k);
+        let sure = self.needs[i].max(length - self.needs[j]);
+        if tight[j] == [false; 2] { sure } else { sure.min(length * 0.5) }
+    }
 }
 
 // Cuts what the corners want to what their runs hold (the module's "Which radius"). Two outward or
@@ -1066,7 +1113,7 @@ fn share_runs(corners: &mut [Corner], runs: &[Run]) {
         let Some(jog) = (0..2).find(|&k| tight[i][k] && !twice(i)) else { continue };
         let j = shares.beside(corner, jog).expect("a tight run has two corners");
         // How far it may reach along its other run.
-        let most = shares.wants[i].min(rooms[1 - jog]);
+        let most = shares.wants[i].min(rooms[1 - jog]).min(shares.beside_a_lean(corners, i, 1 - jog, &tight));
         if twice(j) || most - rooms[jog] <= MEET_M {
             continue;
         }

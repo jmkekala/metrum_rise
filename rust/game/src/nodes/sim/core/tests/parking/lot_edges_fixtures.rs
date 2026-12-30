@@ -19,6 +19,6 @@ pub(in crate::nodes::sim::core::tests) fn deep_on_pad(row: &[f32], pad: &[Vector
         SiteSurfaceEdge::None
     };
     let inward = if row.len() > 12 { [row[2], row[10]] } else { [0.0, 0.0] };
-    let stretch = EdgeStretch { kind, from, to, inward, ends: [EdgeEnd::Free; 2] };
+    let stretch = EdgeStretch { kind, from, to, inward, ends: [EdgeEnd::Free; 2], curve: false };
     edging::deep_on_pad(&stretch, pad)
 }

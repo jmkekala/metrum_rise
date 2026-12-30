@@ -7,7 +7,10 @@
 //   x, y: the inner edge's mitre run past the start and the end (metres, signed);
 //   z: flags, 1 the start at the ground, 2 the end at the ground (a taper: the stone above the
 //      ground scales down to nothing at that end), 4 on a pad (it keeps its height under a held
-//      terrain stroke; every other piece follows the stroke's live ground, `TERRAIN-74`);
+//      terrain stroke; every other piece follows the stroke's live ground, `TERRAIN-74`), 8 one of
+//      the straight pieces a kerb goes round an arc in (`RENDER-108`): each is cut at both ends along
+//      the arc's spokes, so its mitres say how far the arc turns from the piece's middle to either
+//      end, and its normals turn with it: the stone shades as one curve;
 //   w: the kind, 0 kerb, 1 flush row, 2 a gravel mouth, 3 a sidewalk's, 4 a walkway's.
 // A gravel mouth (`ROAD-148`, `edging/mouths.rs`) is a strip of a gravel road's own surface over
 // the grass its outer edge thins into, beside a lot's paving: x along the road's edge, z into the
@@ -28,6 +31,9 @@ render_mode cull_disabled, depth_draw_opaque;
 const float KERB_WIDTH_M = 0.15;
 const float FLUSH_WIDTH_M = 0.14;
 
+// The steepest an arc's piece is cut at its ends, as a tangent: 6 degrees and a little. A steeper cut
+// is a corner the arc ends at, which says nothing of the arc.
+const float ARC_CUT_MOST = 0.12;
 // The top face's depth in the unit mesh, metres.
 const float TOP_DEPTH_M = 0.13;
 // A gravel strip's height over the road, metres: at a thinned end, and how much more where it is
@@ -80,9 +86,17 @@ void vertex() {
 		n = vec3(-n.y * p.y * slope, n.y, n.z * scale);
 		p.y *= scale;
 	}
+	float length_m = max(length(MODEL_MATRIX[0].xz), 1.0e-4);
+	// A piece of an arc: at either end each upright face looks along the arc's own spoke there. The
+	// turn is a tangent, positive towards x for the inner face; a unit of x is the piece's length.
+	if (custom.w < 0.5 && (flags & 8) != 0) {
+		vec2 cut = custom.xy / KERB_WIDTH_M;
+		cut *= step(abs(cut), vec2(ARC_CUT_MOST));
+		float turn = mix(-cut.x, cut.y, p.x + 0.5);
+		n = vec3(n.z * turn * length_m, n.y * sqrt(1.0 + turn * turn), n.z);
+	}
 	// A mitre: the stone across its width runs past the end in proportion to its depth in, the
 	// outer line ending at the corner and the inner edge at the inner edges' crossing.
-	float length_m = max(length(MODEL_MATRIX[0].xz), 1.0e-4);
 	float depth = clamp(p.z / (gravel ? TOP_DEPTH_M : (flush ? FLUSH_WIDTH_M : KERB_WIDTH_M)), 0.0, 1.0);
 	p.x += p.x < 0.0 ? -custom.x * depth / length_m : custom.y * depth / length_m;
 	if ((flags & 4) == 0 && terrain_stroke_change_grid.w > 0.0) {

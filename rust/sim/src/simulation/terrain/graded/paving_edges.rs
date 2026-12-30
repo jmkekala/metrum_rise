@@ -7,9 +7,11 @@
 //! rule stands in three places: [`EdgePiece::at`] here (`f64`), `cell_piece_at` in
 //! `terrain_cells.gdshaderinc` and its `f32` port in `mask_fixtures.rs`. Change all three.
 
-use super::graded_sites::polygon_holds;
+use super::graded_sites::{material_class, polygon_holds};
 use super::seams::{SeamAt, segment_at};
 use super::tile::Level;
+use crate::assets::SiteSurfaceMaterial;
+use crate::simulation::buildings::allocator::outline::OutlineRing;
 
 /// The mark a bare piece's code adds to its paving's class: open ground lies beyond it.
 pub(super) const BARE_BIT: u8 = 8;
@@ -337,11 +339,16 @@ pub(super) fn cut_under(pieces: &mut Vec<(EdgePiece, u32)>, cover: &Cover<'_>, c
 /// ground is the same on both, so such a line draws nothing, but it would be the nearest piece to
 /// ground beside an arc and hide it (a corner two surfaces make is filled by a third). Between two
 /// classes both sides stay, neither of them bare: a bare stretch may run a little past the corner
-/// where the next surface begins. What is left of a side keeps its own ends' bits. O(pieces^2).
-pub(super) fn push_without_joints(pieces: &[(EdgePiece, u32)], mut push: impl FnMut(EdgePiece)) {
+/// where the next surface begins. What is left of a side keeps its own ends' bits. Each is pushed
+/// with its surface. O(pieces^2).
+pub(super) fn push_without_joints(
+    pieces: &[(EdgePiece, u32)],
+    mut push: impl FnMut(EdgePiece, u32),
+) {
     let class = |piece: &EdgePiece| piece.code & !BARE_BIT;
     let straight = |piece: &&EdgePiece| piece.radius == 0.0;
-    for (piece, _) in pieces {
+    for (piece, owner) in pieces {
+        let mut push = |part: EdgePiece| push(part, *owner);
         if !straight(&piece) {
             push(*piece);
             continue;
@@ -396,6 +403,66 @@ pub(super) fn push_without_joints(pieces: &[(EdgePiece, u32)], mut push: impl Fn
             done = to;
         }
     }
+}
+
+/// A stretch of a drawn paving's edge with bare ground beyond it, the paving on its left.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BareSide {
+    /// The authored surface whose ring it is of.
+    pub(crate) surface: usize,
+    /// Its two ends, world `[x, z]`.
+    pub(crate) a: [f64; 2],
+    /// Its end.
+    pub(crate) b: [f64; 2],
+    /// The signed radius of the arc it is, as [`OutlineRing::radii`] has it; 0 for a straight one.
+    pub(crate) radius: f64,
+}
+
+/// The bare stretches of a site's drawn `rings` as the bake draws them, each surface of the material
+/// `material` gives: without its joints and what lies under another surface ([`cut_under`],
+/// [`push_without_joints`]). What a raised kerb stands on (`edging.rs`). O(sides x rings + pieces^2).
+pub(crate) fn bare_sides(
+    rings: &[OutlineRing],
+    material: impl Fn(usize) -> SiteSurfaceMaterial,
+) -> Vec<BareSide> {
+    let mut pieces = Vec::new();
+    let mut corners: Vec<Vec<[f64; 2]>> = Vec::with_capacity(rings.len());
+    for (number, ring) in rings.iter().enumerate() {
+        let class = material_class(material(ring.surface));
+        let points: Vec<_> = ring.points.iter().map(|p| [p.x, p.y].map(f64::from)).collect();
+        for (i, &a) in points.iter().enumerate() {
+            let b = points[(i + 1) % points.len()];
+            let side = (a, b, f64::from(ring.radii[i]));
+            let runs = ring.runs(i).iter().copied();
+            push_side_pieces(side, class, runs, |piece| pieces.push((piece, number as u32)));
+        }
+        corners.push(points);
+    }
+    let mut cuts = Vec::new();
+    for (number, (ring, points)) in rings.iter().zip(&corners).enumerate() {
+        let n = points.len();
+        let arcs: Vec<Arc> = (0..n)
+            .filter_map(|i| Arc::new(points[i], points[(i + 1) % n], f64::from(ring.radii[i])))
+            .collect();
+        let mut bounds = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        for [x0, z0, x1, z1] in
+            points.iter().map(|&[x, z]| [x, z, x, z]).chain(arcs.iter().map(Arc::bounds))
+        {
+            let [a, b, c, d] = bounds;
+            bounds = [a.min(x0), b.min(z0), c.max(x1), d.max(z1)];
+        }
+        let class = material_class(material(ring.surface));
+        let cover = Cover { surface: number as u32, class, ring: points, arcs: &arcs, bounds };
+        cut_under(&mut pieces, &cover, &mut cuts);
+    }
+    let mut sides = Vec::new();
+    push_without_joints(&pieces, |piece, number| {
+        if piece.is_bare() {
+            let surface = rings[number as usize].surface;
+            sides.push(BareSide { surface, a: piece.a, b: piece.b, radius: piece.radius });
+        }
+    });
+    sides
 }
 
 // The code of a piece with paving beyond it.
@@ -617,7 +684,7 @@ mod tests {
             let mut out = Vec::new();
             let pieces = (0..).zip(std::iter::once(long).chain(others.iter().copied()));
             let pieces: Vec<_> = pieces.map(|(k, piece)| (piece, k)).collect();
-            push_without_joints(&pieces, |piece| out.push(piece));
+            push_without_joints(&pieces, |piece, _| out.push(piece));
             out
         };
         // the middle of the side is a joint, and the other side of it goes too

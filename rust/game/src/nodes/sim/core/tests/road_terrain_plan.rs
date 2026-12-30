@@ -708,6 +708,7 @@ fn hash_ground(
 // `GL3` step, baked one tile at a time as the residency bakes them: the largest seam and edge
 // rows and every tile a level cannot represent. The save comes from `METRUM_GRADED_ROWS_SAVE`.
 // With `METRUM_GRADED_ROWS_AUTHORED` set, the same save bakes with its authored paving.
+// `GRADED_ROWS_KERBS` counts the kerb pieces and road mouths laid on the same city (`RENDER-108`).
 #[test]
 #[ignore = "manual graded slot-row census"]
 fn graded_slot_rows_census() {
@@ -735,6 +736,20 @@ fn graded_slot_rows_census() {
             site.outline = None;
         }
     }
+    core.prepare_site_queries();
+    core.mark_all_lot_edges();
+    core.build_lot_edges();
+    let kerbs = core.lot_edges.publication();
+    let (mut kinds, mut curved, mut fullest) = ([0usize; 2], 0, 0);
+    for chunk in kerbs.chunks.values() {
+        let rows = chunk.rows();
+        fullest = fullest.max(rows.len() / 16);
+        for row in rows.chunks(16) {
+            kinds[usize::from(row[15] > 0.0)] += 1;
+            curved += usize::from(row[15] == 0.0 && row[14] as u32 & 8 != 0);
+        }
+    }
+    eprintln!("GRADED_ROWS_KERBS kerb={} on_arcs={curved} mouths={} fullest_chunk={fullest}", kinds[0], kinds[1]);
     let (terrain, roadbed, sites) = (
         &core.heightmap,
         &core.transit_network.roadbed,

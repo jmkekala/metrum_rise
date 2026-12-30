@@ -970,7 +970,7 @@ fn document_is_home(params: &Value) -> bool {
 impl EditorLot<'_> {
     // The paving edges a placed lot of this asset plans, laid on level ground (`RENDER-83`):
     // the game's planner and rows over the paving (each surface's `edge`, absent: its material's
-    // default), the mesh parts' walls, the Driveways, the entrance walk to the street edge and
+    // default), the mesh parts' walls, the Driveways, the places, the entrance walk to the street edge and
     // the assumed streets as the road, cut at their edge. Asset-local rows at height 0.
     // O(the planner's bound + pieces).
     fn edge_rows(&self, params: &Value) -> Vec<f32> {
@@ -991,7 +991,9 @@ impl EditorLot<'_> {
         params: &Value,
     ) -> Vec<crate::simulation::buildings::allocator::edging::EdgeStretch> {
         use crate::assets::{SiteSurfaceEdge, SiteSurfaceMaterial};
+        use crate::assets::asset::{plan_rectangle, structure_footprint};
         use crate::simulation::buildings::allocator::edging::{self, EdgeSite};
+        use crate::simulation::buildings::allocator::outline::Standing;
         let mut surfaces = Vec::new();
         let mut kinds = Vec::new();
         for surface in params["site_surfaces"].as_array().into_iter().flatten() {
@@ -1054,7 +1056,30 @@ impl EditorLot<'_> {
                 crate::simulation::buildings::allocator::site_footprint_contains(road, p)
             })
         };
-        edging::plan_edges(&EdgeSite {
+        // What a rounded corner keeps its paving under, as `Site::standing_on_paving` lists it, and
+        // the lot.
+        let places = (self.anchors.iter())
+            .filter(|a| a["anchor_type"] == "parking" || a["anchor_type"] == "loading_bay")
+            .filter_map(|a| {
+                crate::assets::asset::validation::anchor_rectangle(
+                    triple(&a["position"], [0.0; 3]),
+                    triple(&a["forward"], [0.0; 3]),
+                    number(a, "width_m", 0.0),
+                    number(a, "length_m", 0.0),
+                )
+            });
+        let low = (self.parts.iter())
+            .filter(|part| structure_footprint(part).is_none())
+            .filter_map(plan_rectangle)
+            .map(|[a, b]| [a, [b[0], a[1]], b, [a[0], b[1]]]);
+        let on_paving: Vec<[Vector2; 4]> =
+            places.chain(low).map(|corners| corners.map(|[x, z]| Vector2::new(x, z))).collect();
+        let lot = self.street.map(|(_, half)| {
+            [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                .map(|(x, z)| Vector2::new(x * half.x, z * half.y))
+        });
+        let standing = Standing { on_paving: &on_paving, lot };
+        let site = EdgeSite {
             surfaces: &surfaces,
             kinds: &kinds,
             other_paving: &[],
@@ -1063,7 +1088,8 @@ impl EditorLot<'_> {
             entrance_walk,
             road_seams: &seams,
             on_road: &on_road,
-        })
+        };
+        edging::plan_edges(&site, standing)
     }
 }
 

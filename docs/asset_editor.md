@@ -1194,13 +1194,28 @@ vertices = [...]
      (Kuopio `house_1`) stays open.
   A `flush` row runs on across Driveways and the entrance walk.
 - Collinear pieces of one kind with the paving on the same side merge where they overlap or touch
-  (1 cm), a kerb wins where a flush row lies on the same line, and stretches under 0.3 m go. The
+  (1 cm), and a line under 0.3 m goes, measured with the arcs it runs on into. The
   result is sorted and does not depend on the order of surfaces, vertices, neighbours or walls.
 - Corners: two stretches of one kind ending within 2 cm of each other meet in a mitre: both run to
   the outer corner and the inner edge runs to where the two inner edges cross (one width short of
   a convex right angle, one width past a reflex one); a corner sharper than about 28° ends square.
   Any other end is free, and a free kerb end tapers to the ground over 0.5 m, or over half the
-  stretch when that is shorter.
+  line when that is shorter.
+- Round corners (`RENDER-108` round RYS-S3): the edge follows the drawn outline below, so a kerb goes
+  round every arc in one line with the ground: corners, fills, the S of a jog, a mouth's flare.
+  - Order: the outline finds its runs, ends and corners; the planner (`edging/plan.rs`) lays the edges
+    on the bare sides of the rings these make, less the stretches the terrain bake cuts at the
+    surfaces' joints (`graded::bare_sides`, the bake's own two cuts); then the outline reads where the
+    kerbs stand and gives the grass fringe its widths. No radius depends on a kerb.
+  - An arc is straight pieces whose ends lie on it, each turning by at most 12° and at most 2 mm off:
+    8 for a right angle at 0.3 m, 10 at 0.6 m, 13 at 1 m. The two pieces of a joint are cut along the
+    arc's spoke and read one height.
+  - Round a flare the kerb goes to the road's seam and is down at the ground there. A taper that runs
+    over a joint sinks the pieces evenly into the ground (0.12 m at the end); one on a straight side is
+    the shader's, as before.
+  - A Driveway's gap that reaches an arc's end takes the arc: a drive that is all Driveway opens to the
+    street without a kerb on its flares, a wider one keeps it. The entrance walk's 0.8 m run on round
+    an arc.
 - Homes (`RENDER-108`): a residential building of one household has no raised kerb and no white bay
   lines, in the game and in the editor's preview; its parking places are what they were
   (`BuildingData::is_home`, `edging::laid_edge`). The flush stone row is laid nowhere: `flush`, the
@@ -1217,8 +1232,8 @@ vertices = [...]
 - Rounded corners and soft edges (`RENDER-108`, `site/outline.rs`): the resolved outline, for drawing
   alone. A corner is rounded where two runs that rules 1 to 3 leave bare end within 2 cm of each other
   and turn by 20° to 150°, and where one ends at a road (the mouth of a drive or a walk). At a wall or
-  other paving it stays sharp, and so it does where a run keeps its raised kerb and within 0.8 m of
-  where the entrance walk leaves the paving.
+  other paving it stays sharp, and so it does within 0.8 m of where the entrance walk leaves the
+  paving.
   - An outward corner takes a radius of 0.6 m, an inward one 1 m. An inward corner two surfaces make
     (a drive against a car park) is filled with the earlier surface's material. Where the corner is
     one of that surface's polygon, or of the other's when the two have one material and edge kind,
@@ -1271,7 +1286,8 @@ vertices = [...]
   with the paving on its left), then custom data: the inner edge's
   mitre run at the start and at the end (metres, signed, on a stretch's first and last piece), the
   flags (1 the start at the ground, 2 the end at the ground: a taper; 4 the piece's middle on the
-  building's pad, which a held terrain stroke does not move, `TERRAIN-74`) and the kind (0 kerb,
+  building's pad, which a held terrain stroke does not move, `TERRAIN-74`; 8 a piece of an arc, whose
+  normals the shader turns along it, from the one mitre to the other) and the kind (0 kerb,
   1 flush; 2 a strip of a gravel road's surface at the lot's mouth, with flags of its own,
   [`ROAD-148`](roads.md#gravel-roads-road-148); 3 and 4 the same of a sidewalk's and a walkway's
   paving, `RENDER-106`).

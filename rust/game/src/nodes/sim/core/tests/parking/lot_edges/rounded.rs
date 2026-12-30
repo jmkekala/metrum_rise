@@ -8,7 +8,7 @@ use crate::simulation::buildings::allocator::site_footprint_contains;
 use crate::simulation::terrain::graded::{GroundClass, Level, TileKey, TilePayload, bake_tiles};
 use std::sync::Arc;
 
-// The lot paved to its side lines, without a kerb: its corners round (a kerbed one's do not).
+// The lot paved to its side lines, without a kerb.
 fn soft_lot(core: &mut SimCore) -> String {
     let id = wide_lot(core);
     let mut manifest = core.allocator.registry.get(&id).unwrap().manifest.clone();
@@ -195,19 +195,61 @@ fn a_mouths_flares_follow_the_road_and_the_lot_beside_it() {
     assert_eq!(rings(&core, lot), narrow);
 }
 
+// The kerb's stretches and rows are those of a plan of every building, as a load makes, through every
+// edit that moves the outline they stand on: a neighbour's paving beside a flare, a road's edge, an
+// undo. A load itself: `a_placed_lots_edges_survive_a_load_and_go_with_the_lot`.
 #[test]
-fn kerbed_paving_stays_sharp_and_exports_its_ring() {
+fn a_bent_kerb_follows_every_change_of_its_outline() {
+    let mut core = street(4.0);
+    let id = open_lot(&mut core);
+    let mut manifest = core.allocator.registry.get(&id).unwrap().manifest.clone();
+    manifest.site_surfaces[0].edge = Some(SiteSurfaceEdge::Kerb);
+    (core.allocator.registry).register("parking", manifest, String::new());
+    let lot = place(&mut core, &id, -10.0);
+    let kerb = |core: &SimCore| core.lot_edge_stretches(handle(core, lot));
+    // The rows the edits left standing are those of a plan of every building.
+    let settled = |core: &mut SimCore, what: &str| {
+        built(core);
+        let live = publication_bits(core);
+        core.resolve_all_site_outlines();
+        core.mark_all_lot_edges();
+        core.build_lot_edges();
+        assert!(live == publication_bits(core), "{what}");
+        kerb(core)
+    };
+    let alone = settled(&mut core, "placed");
+    // On the paving's front line, not farther back: a post on the paving's side ends the kerb there too.
+    let at_seam = |s: &EdgeStretch| {
+        let down = |end: &EdgeEnd| matches!(end, EdgeEnd::Joint { sunk_m, .. } if *sunk_m > 0.119);
+        s.curve && s.from[1].max(s.to[1]) > -7.6 && s.ends.iter().any(down)
+    };
+    let feet = |stretches: &[EdgeStretch]| stretches.iter().filter(|s| at_seam(s)).count();
+    assert_eq!(feet(&alone), 2, "a foot at either flare");
+    let beside = place(&mut core, &id, 10.0);
+    settled(&mut core, "a neighbour");
+    assert!(core.bulldoze_building(beside));
+    assert_eq!(settled(&mut core, "the neighbour gone"), alone);
+    road_width(&mut core, 1.5);
+    let narrow = settled(&mut core, "a narrower road");
+    assert_ne!(narrow, alone);
+    assert_eq!(feet(&narrow), 0, "no flare without a road");
+    road_width(&mut core, 4.0);
+    assert_eq!(settled(&mut core, "the road as before"), alone);
+    assert!(core.undo_action_internal());
+    assert_eq!(settled(&mut core, "the road undone"), narrow);
+}
+
+#[test]
+fn kerbed_paving_exports_its_round_ring() {
     let mut core = street(2.0);
     let id = register_lot(&mut core);
     let index = place(&mut core, &id, 0.0);
     core.prepare_site_queries();
     let site = &core.allocator.building_sites[index];
     let rings = site.outline.as_ref().expect("bare sides");
-    assert_eq!(rings.len(), 1);
-    assert_eq!(rings[0].points, site.surfaces[0].vertices_world);
-    assert_eq!(rings[0].radii, [0.0; 4]);
-    let runs: Vec<_> = (0..4).flat_map(|i| rings[0].runs(i)).collect();
-    assert!(!runs.is_empty() && runs.iter().all(|run| run[2..] == [0.0; 2]), "{runs:?}");
+    assert!(rings[0].radii.iter().any(|&r| r > 0.0) && rings.iter().any(|r| r.radii.iter().any(|&r| r < 0.0)));
+    let widths = rings[0].points.iter().enumerate().flat_map(|(i, _)| rings[0].runs(i));
+    assert!(widths.clone().count() > 0 && widths.clone().all(|run| run[2..] == [0.0; 2]));
     let tile = TileKey::at(0.0, -30.0);
     let mut expected = Vec::new();
     let corners = |out: &mut Vec<u32>, points: &[Vector2]| {
@@ -218,14 +260,16 @@ fn kerbed_paving_stays_sharp_and_exports_its_ring() {
     expected.push(site.support_height_m.to_bits());
     let ramps = site.ramps.iter().count() as u32;
     assert!(ramps > 0, "the fixture also exercises ramp words");
-    expected.push(1 | (1 << 31)); // One surface plus the marker for ramp words.
-    expected.push(4 | (1 << 31)); // LotAsphalt plus the marker of a drawn ring.
-    corners(&mut expected, &site.surfaces[0].vertices_world);
-    // The ring's straight sides, then its bare stretches, each by its side.
-    expected.extend([0.0f32.to_bits(); 4]);
-    expected.push(runs.len() as u32);
-    for side in 0..4 {
-        for run in rings[0].runs(side) {
+    expected.push(rings.len() as u32 | (1 << 31)); // The rings plus the marker for ramp words.
+    for ring in rings.iter() {
+        expected.push(4 | (1 << 31)); // LotAsphalt plus the marker of a drawn ring.
+        corners(&mut expected, &ring.points);
+        // The ring's radii, then its bare stretches, each by its side.
+        expected.extend(ring.radii.iter().map(|r| r.to_bits()));
+        let runs: Vec<_> =
+            (0..ring.points.len()).flat_map(|i| ring.runs(i).iter().map(move |run| (i, run))).collect();
+        expected.push(runs.len() as u32);
+        for (side, run) in runs {
             expected.push(side as u32);
             expected.extend(run.iter().flat_map(|v| [v.to_bits() as u32, (v.to_bits() >> 32) as u32]));
         }
@@ -402,5 +446,6 @@ fn a_homes_yard_has_neither_kerb_nor_bay_lines_and_keeps_its_places() {
     assert!(!home.2.is_empty());
     assert_eq!(home.2, flats.2);
     assert!(home.3[0].radii.iter().any(|&r| r > 0.0), "{:?}", home.3);
-    assert!(flats.3[0].radii.iter().all(|&r| r == 0.0));
+    let radii = |rings: &[OutlineRing]| rings.iter().flat_map(|r| r.radii.clone()).collect::<Vec<_>>();
+    assert_eq!(radii(&home.3), radii(&flats.3), "the kerb is as round as the home's yard");
 }

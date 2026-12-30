@@ -598,7 +598,7 @@ impl SiteBuffer {
                 };
                 cut_under(&mut pieces, &cover, &mut self.cuts);
             }
-            push_without_joints(&pieces, |piece| edges.push(piece));
+            push_without_joints(&pieces, |piece, _| edges.push(piece));
         }
         self.site_pieces = pieces;
         edges.sort_unstable_by_key(EdgePiece::key);

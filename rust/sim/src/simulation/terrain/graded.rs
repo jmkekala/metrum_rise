@@ -40,6 +40,7 @@ mod walls;
 
 pub use grade::{CAP_M, TIE_IN_SLOPE};
 pub use grade::{INSIDE_REACH_M, overlap};
+pub(crate) use paving_edges::bare_sides;
 pub use query::{GradedSurface, GroundClass, QueryScratch};
 pub use query::{LatticeBlock, clip_xz, ray_triangle, walk_cells};
 pub use query_index::{GRADED_CHANGE_REACH_M, TerrainQueryIndex};

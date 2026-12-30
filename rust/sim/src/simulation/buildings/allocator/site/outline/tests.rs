@@ -2,6 +2,7 @@
 
 //! The drawn outline's rules on hand-made sites and its properties on packs (`RENDER-108`).
 
+use super::super::edging::line_fixtures::check_edges;
 use super::super::geometry::point_in_polygon_slice;
 use super::super::pack_fixtures::{PackSite, TURNS, pack_sites};
 use super::*;
@@ -118,7 +119,7 @@ impl Case {
 fn corners_of(site: &EdgeSite<'_>, standing: Standing<'_>) -> Vec<Corner> {
     let wound = wound(site.surfaces);
     let surfaces = wound.as_deref().unwrap_or(site.surfaces);
-    plan(&EdgeSite { surfaces, ..*site }, standing).corners
+    runs_and_corners(&EdgeSite { surfaces, ..*site }, standing).corners
 }
 
 impl Corner {
@@ -939,31 +940,40 @@ fn a_corner_at_a_wall_or_a_neighbours_paving_stays_sharp_and_opens_to_a_road() {
 }
 
 #[test]
-fn a_kerb_is_a_hard_edge_with_sharp_corners() {
+fn a_kerb_is_a_hard_edge_and_its_corners_are_as_round() {
+    let soft = drive_and_car_park().rings();
     let mut lot = drive_and_car_park();
     lot.kinds[0] = SiteSurfaceEdge::Kerb;
     let rings = lot.rings();
-    assert_eq!(rings.len(), 2, "no fill where one side keeps its kerb");
-    assert_eq!(rings[0].radii, [0.0; 4]);
-    for i in 0..4 {
-        assert!(!rings[0].runs(i).is_empty());
-        assert!(rings[0].runs(i).iter().all(|run| run[2] == 0.0 && run[3] == 0.0), "{rings:?}");
+    let arcs = |rings: &[OutlineRing]| -> Vec<u32> {
+        let mut arcs: Vec<u32> = (rings.iter().flat_map(|r| &r.radii)).map(|r| r.to_bits()).collect();
+        arcs.retain(|&r| r != 0);
+        arcs.sort_unstable();
+        arcs
+    };
+    assert_eq!(arcs(&rings), arcs(&soft), "the kerb changes no radius");
+    for ring in rings.iter().filter(|ring| ring.surface == 0) {
+        let mut runs = (0..ring.points.len()).flat_map(|i| ring.runs(i));
+        assert!(runs.all(|run| run[2] < 1.0e-6 && run[3] < 1.0e-6), "{rings:?}");
     }
-    // The drive's fringe grows from the kerb's end along half a metre.
+    // The kerb goes round the fill of the corner between the two, a metre down the drive; from its
+    // end the drive's fringe grows along half a metre.
     let side = (0..rings[1].points.len()).find(|&i| close(rings[1].points[i], v(11.0, -5.0))).unwrap();
     let runs = rings[1].runs(side);
     let end = runs.last().unwrap();
     assert!(end[3] < 0.01, "{runs:?}");
-    assert!(runs.iter().any(|r| (r[1] - 4.5).abs() < 0.01 && r[3] == PAVED_SOFT_M), "{runs:?}");
-    // The car park's own end at a road keeps its kerb, and so its corner.
+    assert!(runs.iter().any(|r| (r[1] - 3.5).abs() < 0.01 && r[3] == PAVED_SOFT_M), "{runs:?}");
+    // The car park's own end at a road opens as a drive does, its kerb round the flares.
     let mut end = Case::new(vec![rect(0.0, 0.0, 10.0, 6.0)]);
     end.kinds[0] = SiteSurfaceEdge::Kerb;
     end.road = Some(quad(-9.0, -9.0, 19.0, 0.0));
-    assert_eq!(end.radii(&[v(0.0, 0.0), v(10.0, 0.0)]), [None; 2]);
+    assert_eq!(end.radii(&[v(0.0, 0.0), v(10.0, 0.0)]), [Some(1.0); 2]);
     // A gap at a Driveway is soft, but for the kerb's two tapers.
     lot.driveways = vec![quad(14.0, 9.0, 18.0, 12.0)];
-    let gap = lot.rings()[0].runs(2).to_vec();
-    assert!(gap.iter().any(|r| r[2] == PAVED_SOFT_M && r[3] == PAVED_SOFT_M), "{gap:?}");
+    let ring = &lot.rings()[0];
+    let soft = |r: &&[f64; 4]| r[2] == PAVED_SOFT_M && r[3] == PAVED_SOFT_M;
+    let gap: f64 = (0..ring.points.len()).flat_map(|i| ring.runs(i)).filter(soft).map(|r| r[1] - r[0]).sum();
+    assert!((gap - 3.0).abs() < 0.05, "{gap} m of {ring:?}");
 }
 
 #[test]
@@ -1057,11 +1067,14 @@ fn slight_and_sharp_turns_stay_as_they_are() {
     assert_eq!(enclosed.with(rounded_outline), None);
 }
 
+// A lot, and each of its corners with the radius of the round it shows, 0 for a sharp one.
+type Chosen = (&'static str, Case, Vec<([f32; 2], f64)>);
+
 // Four lots of the installed packs as [`PackSite`] reads them (house_1 plot 5, house_4 plot 0,
 // house_3_level_2 plot 1, restaurant_1), and the corners of theirs that were sharper than the
 // pictures the look was chosen by: each with the radius of the round it shows, which for one of an
 // S is what its distance to the drawn outline makes.
-fn chosen_lots() -> [(&'static str, Case, Vec<([f32; 2], f64)>); 4] {
+fn chosen_lots() -> [Chosen; 4] {
     let rects = |all: &[[f32; 4]]| all.iter().map(|&[a, b, c, d]| rect(a, b, c, d)).collect::<Vec<_>>();
     let ring = |points: &[[f32; 2]]| points.iter().map(|&[x, z]| v(x, z)).collect::<Vec<_>>();
     let lot = |[x0, z0, x1, z1]: [f32; 4]| (quad(x0, z0, x1, z1), quad(x0 - 20.0, z1, x1 + 20.0, z1 + 20.0));
@@ -1243,11 +1256,64 @@ fn the_chosen_lots_are_as_round_as_their_pictures() {
     assert_eq!(met, 20);
 }
 
+// The corners beside a kerb that stay sharp, each by its reason.
+fn sharp_with_a_kerb(site: &EdgeSite<'_>, standing: Standing<'_>) -> Vec<String> {
+    let wound = wound(site.surfaces);
+    let surfaces = wound.as_deref().unwrap_or(site.surfaces);
+    let Plan { runs, corners, .. } = runs_and_corners(&EdgeSite { surfaces, ..*site }, standing);
+    let kerbed = |run: &usize| site.kinds[runs[*run].surface] == SiteSurfaceEdge::Kerb;
+    let sharp = corners.iter().filter(|c| c.turn > 0.02 && c.runs.iter().any(kerbed));
+    let named = sharp.filter_map(|corner| {
+        let way = if corner.outward { "outward" } else { "inward" };
+        let what = match corner.bend.err()? {
+            Sharp::Standing => bounds(corner, site, standing),
+            Sharp::Turn => format!("a turn of {:.0} degrees", corner.turn.to_degrees()),
+            reason => format!("{reason:?}"),
+        };
+        Some(format!("KERBED, {way}, sharp: {what}"))
+    });
+    named.collect()
+}
+
+// What names the bound of a sharp corner: the kinds of thing that leave it less than the least arc.
+fn bounds(corner: &Corner, site: &EdgeSite<'_>, standing: Standing<'_>) -> String {
+    let least = corner.least_tangent();
+    let near = |polygon: &[Vector2], flush: Flush| corner.distance_in_wedge(polygon, least, flush) < least;
+    let mut names = Vec::new();
+    if site.walls.iter().any(|wall| near(wall, Flush::Stands)) {
+        names.push("a wall");
+    }
+    if corner.outward {
+        if standing.on_paving.iter().any(|quad| near(quad, Flush::Stands)) {
+            names.push("a place");
+        }
+        if site.driveways.iter().any(|quad| near(quad, Flush::Stands)) {
+            names.push("a Driveway");
+        }
+        if site.entrance_walk.and_then(walk_strip).is_some_and(|strip| near(&strip, Flush::Stands)) {
+            names.push("the walk");
+        }
+    } else {
+        let paving = site.surfaces.iter().map(|s| &s.vertices_world[..]);
+        if paving.chain(site.other_paving.iter().copied()).any(|p| near(p, Flush::Touches)) {
+            names.push("paving");
+        }
+        let line = |lot: [Vector2; 4]| {
+            let sides = (0..4).map(|i| segment_distance(corner.at, [lot[i], lot[(i + 1) % 4]].map(to_f64)));
+            sides.fold(f64::INFINITY, f64::min)
+        };
+        if standing.lot.is_some_and(|lot| line(lot) < least) {
+            names.push("the lot line");
+        }
+    }
+    names.join(", ")
+}
+
 // The bare runs that end at the road's seam without a corner there.
 fn unopened(site: &EdgeSite<'_>, standing: Standing<'_>) -> Vec<String> {
     let wound = wound(site.surfaces);
     let surfaces = wound.as_deref().unwrap_or(site.surfaces);
-    let Plan { runs, corners, .. } = plan(&EdgeSite { surfaces, ..*site }, standing);
+    let Plan { runs, corners, .. } = runs_and_corners(&EdgeSite { surfaces, ..*site }, standing);
     let mut out = Vec::new();
     for run in runs.iter().filter(|run| run.side != SEAM && run.to - run.from >= 0.3) {
         for end in [run.from, run.to].map(|s| run.start + run.along * s) {
@@ -1278,6 +1344,10 @@ struct Census {
     sides: usize,
     ground: Vec<String>,
     wrong: Vec<String>,
+    // the kerbs at the first turn: stretches, pieces of curves, ends at a road, metres left out
+    kerbs: (usize, usize, usize, f64),
+    // the most a curve's piece lies off its arc, a joint turns and opens, at every turn
+    worst: [f64; 3],
 }
 
 impl Census {
@@ -1292,12 +1362,23 @@ impl Census {
                 self.wrong.extend(checked.wrong.into_iter().map(here));
                 let corners = corners_of(edges, standing);
                 self.wrong.extend(unopened(edges, standing).into_iter().map(here));
+                let kerbs = check_edges(edges, standing);
+                self.wrong.extend(kerbs.wrong.into_iter().map(here));
+                if site.home && kerbs.stretches != 0 {
+                    self.wrong.push(here("a kerb on a home".to_owned()));
+                }
+                let worst = [kerbs.sag_m, kerbs.turn_deg, kerbs.gap_m];
+                self.worst = std::array::from_fn(|i| self.worst[i].max(worst[i]));
                 let rounded: Vec<(DVec2, bool, f64)> = (corners.iter())
                     .filter(|c| c.bend.is_ok())
                     .map(|c| (c.at, c.outward, c.radius()))
                     .collect();
                 if turn == 0 {
                     self.kink = self.kink.max(checked.kink);
+                    self.kerbs.0 += kerbs.stretches;
+                    self.kerbs.1 += kerbs.curved;
+                    self.kerbs.2 += kerbs.at_road;
+                    self.kerbs.3 += kerbs.left_out_m;
                     self.ground.push(format!(
                         "{} {}: {} arcs, {} leaning, {:.2} m2 lost, {:.2} m2 gained",
                         site.name,
@@ -1322,6 +1403,9 @@ impl Census {
                         };
                         *self.corners.entry(format!("{way}{made}: {became}")).or_default() += 1;
                     }
+                    for why in sharp_with_a_kerb(edges, standing) {
+                        *self.corners.entry(why).or_default() += 1;
+                    }
                     for ring in rounded_outline(edges, standing).into_iter().flatten() {
                         self.sides += ring.points.len();
                         self.stretches += ring.runs.len();
@@ -1338,8 +1422,10 @@ impl Census {
                         p.distance(at) < 0.01 && o == outward && (r - radius).abs() < 0.01
                     })
                 };
-                if first.len() != rounded.len() || !first.iter().all(same) {
-                    self.wrong.push(here(format!("rounds {rounded:?}, not {first:?}")));
+                let other: Vec<_> = first.iter().filter(|corner| !same(corner)).collect();
+                if first.len() != rounded.len() || !other.is_empty() {
+                    let counts = [rounded.len(), first.len()];
+                    self.wrong.push(here(format!("rounds {counts:?} corners, not alike {other:?}")));
                 }
             });
         }
@@ -1361,6 +1447,17 @@ impl Census {
             println!("  {count:6} {what}");
         }
         println!("  {:6} sharp by paving that only touches", self.touched);
+        println!(
+            "  kerbs: {} stretches, {} of them on arcs, {} ends at a road, {:.2} m left out; at most {:.2} mm \
+             off an arc, {:.2} degrees and {:.2} mm at a joint",
+            self.kerbs.0,
+            self.kerbs.1,
+            self.kerbs.2,
+            self.kerbs.3,
+            self.worst[0] * 1000.0,
+            self.worst[1],
+            self.worst[2] * 1000.0
+        );
         self.ground.iter().for_each(|line| println!("  {line}"));
         self.wrong.iter().take(400).for_each(|line| println!("  WRONG {line}"));
     }
@@ -1412,7 +1509,7 @@ fn record_the_packs_kerb_rows() {
         for site in packs.iter().filter(|s| s.generated == generated) {
             sites += 1;
             for turn in 0..TURNS {
-                let planned = site.placed(turn).with(|edges, _| plan_edges(edges));
+                let planned = site.placed(turn).with(plan_edges);
                 stretches += planned.len();
                 for tilt in [0.0, 0.07] {
                     let mut rows = Vec::new();
