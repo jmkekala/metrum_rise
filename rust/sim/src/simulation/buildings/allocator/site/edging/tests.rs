@@ -2,8 +2,10 @@
 
 //! The paving-edge planner's rules on hand-made sites (`RENDER-83`).
 
+use super::line_fixtures::check_edges;
 use super::*;
 use crate::assets::SiteSurfaceMaterial;
+use crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M;
 
 fn v(x: f32, z: f32) -> Vector2 {
     Vector2::new(x, z)
@@ -34,6 +36,9 @@ struct Case {
     driveways: Vec<[Vector2; 4]>,
     walk: Option<[Vector2; 2]>,
     seams: Vec<[Vector2; 2]>,
+    // what stands on the paving: a corner under one stays sharp
+    places: Vec<[Vector2; 4]>,
+    lot: Option<[Vector2; 4]>,
 }
 
 impl Case {
@@ -47,13 +52,22 @@ impl Case {
             driveways: Vec::new(),
             walk: None,
             seams: Vec::new(),
+            places: Vec::new(),
+            lot: None,
         }
+    }
+
+    // The same site with a post at every corner of its paving, so that the outward ones stay sharp.
+    fn sharp(mut self) -> Self {
+        let corners = self.surfaces.iter().flat_map(|s| s.vertices_world.iter());
+        self.places = corners.map(|p| rect(p.x - 0.1, p.y - 0.1, p.x + 0.1, p.y + 0.1)).collect();
+        self
     }
 
     fn plan_with(&self, on_road: &(dyn Fn(Vector2) -> bool + Sync)) -> Vec<EdgeStretch> {
         let other: Vec<&[Vector2]> = self.other.iter().map(|p| &p[..]).collect();
         let walls: Vec<&[Vector2]> = self.walls.iter().map(|w| &w[..]).collect();
-        plan_edges(&EdgeSite {
+        let site = EdgeSite {
             surfaces: &self.surfaces,
             kinds: &self.kinds,
             other_paving: &other,
@@ -62,7 +76,11 @@ impl Case {
             entrance_walk: self.walk,
             road_seams: &self.seams,
             on_road,
-        })
+        };
+        let standing = Standing { on_paving: &self.places, lot: self.lot };
+        let checked = check_edges(&site, standing);
+        assert!(checked.wrong.is_empty(), "{checked:#?}");
+        plan_edges(&site, standing)
     }
 
     fn plan(&self) -> Vec<EdgeStretch> {
@@ -100,6 +118,7 @@ fn a_lone_lot_is_edged_all_round_with_mitred_corners() {
         (10.0, 6.0),
         (0.0, 6.0),
     ])])
+    .sharp()
     .plan();
     assert_eq!(stretches.len(), 4);
     assert!(close(total(&stretches), 32.0));
@@ -126,8 +145,103 @@ fn a_lone_lot_is_edged_all_round_with_mitred_corners() {
         (10.0, 0.0),
         (0.0, 0.0),
     ])])
+    .sharp()
     .plan();
     assert_eq!(reversed, stretches);
+}
+
+// The lot of the sheets' look D (`RENDER-108`): the kerb goes round every corner with the ground.
+#[test]
+fn a_kerb_goes_round_the_arcs_in_one_closed_line() {
+    let case = Case::new(vec![surface(&[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)])]);
+    let stretches = case.plan();
+    // A right angle at 0.6 m takes 10 pieces.
+    assert_eq!(stretches.iter().filter(|s| s.curve).count(), 40);
+    assert_eq!(stretches.len(), 44);
+    let round = 2.0 * std::f32::consts::PI * 0.6;
+    assert!((total(&stretches) - (32.0 - 4.8 + round)).abs() < 0.01);
+    let whole = |end: &EdgeEnd| matches!(end, EdgeEnd::Joint { sunk_m: 0.0, .. });
+    assert!(stretches.iter().all(|s| s.ends.iter().all(whole)));
+    // On a slope the pieces of a joint stand at one height, and each arc's says it is one.
+    let mut rows = Vec::new();
+    edge_rows(&stretches, |_, x, z| x * 0.08 + z * z * 0.01, |_| false, &mut rows);
+    let ends: Vec<[glam::Vec3; 2]> = (rows.chunks(STRIDE))
+        .map(|r| {
+            let (at, half) = (glam::vec3(r[3], r[7], r[11]), glam::vec3(r[0], r[4], r[8]) * 0.5);
+            [at - half, at + half]
+        })
+        .collect();
+    for [_, end] in &ends {
+        assert!(ends.iter().any(|[start, _]| start.distance(*end) < 1.0e-3), "an open joint at {end}");
+    }
+    let arcs = rows.chunks(STRIDE).filter(|r| r[14] as u32 & FLAG_ARC != 0).count();
+    assert_eq!(arcs, 40);
+}
+
+// A drive that ends at a road: the kerb goes round the flare and is down where the arc meets the
+// road's seam, over half a metre of the arc.
+#[test]
+fn a_kerb_goes_round_a_flare_and_down_at_the_road() {
+    let mut case = Case::new(vec![surface(&[(0.0, -9.0), (4.0, -9.0), (4.0, 6.1), (0.0, 6.1)])]);
+    case.seams.push([v(-20.0, 6.0), v(20.0, 6.0)]);
+    let stretches = case.plan_with(&|p| p.y >= 6.0);
+    for x in [-1.0, 5.0] {
+        let at = |s: &&EdgeStretch| {
+            [s.from, s.to].iter().any(|p| vec2(*p).distance_to(v(x, 6.0)) < 1.0e-3)
+        };
+        let foot = stretches.iter().find(at).expect("the kerb reaches the seam");
+        let down = |end: &EdgeEnd| matches!(end, EdgeEnd::Joint { sunk_m, .. } if *sunk_m == CURB_STEP_HEIGHT_M);
+        assert!(foot.curve && foot.ends.iter().filter(|end| down(end)).count() == 1, "{foot:?}");
+    }
+    // Every sunk joint lies within the taper's length of the seam's end, and the stone falls evenly.
+    for s in &stretches {
+        for (p, end) in [s.from, s.to].into_iter().zip(s.ends) {
+            let EdgeEnd::Joint { sunk_m, .. } = end else { continue };
+            let foot = [-1.0, 5.0].map(|x| vec2(p).distance_to(v(x, 6.0)));
+            let foot = foot[0].min(foot[1]);
+            assert!((sunk_m > 0.0) == (foot < TAPER_M - 0.02), "{s:?}");
+            // The way along the arc is the chord's and a little.
+            let most = (1.0 - foot / TAPER_M) * CURB_STEP_HEIGHT_M;
+            assert!(sunk_m == 0.0 || (0.0..0.003).contains(&(most - sunk_m)), "{s:?}");
+        }
+    }
+    // The rows say so: the top of the stone meets the ground at the seam.
+    let mut rows = Vec::new();
+    edge_rows(&stretches, |_, _, _| 0.0, |_| true, &mut rows);
+    let least = rows.chunks(STRIDE).map(|r| r[7] - r[4].abs() * 0.5).fold(0.0, f32::min);
+    assert!(close(least, -CURB_STEP_HEIGHT_M), "{least}");
+}
+
+// Where a Driveway or the entrance walk opens the kerb over an arc, it ends on the arc and tapers
+// there; where a short straight side lies between two arcs, the kerb runs on.
+#[test]
+fn a_gap_may_end_on_an_arc_and_a_short_side_between_arcs_keeps_its_kerb() {
+    // An L of two arms, the walk crossing the fill of its inward corner.
+    let l = [(0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (4.0, 4.0), (4.0, 10.0), (0.0, 10.0)];
+    let mut case = Case::new(vec![surface(&l)]);
+    case.walk = Some([v(4.9, -3.0), v(4.9, 12.0)]);
+    let stretches = case.plan();
+    assert!(!stretches.iter().any(|s| {
+        let p = (vec2(s.from) + vec2(s.to)) * 0.5;
+        p.y > 3.9 && (4.3..5.6).contains(&p.x)
+    }));
+    let down = |s: &&EdgeStretch| {
+        s.curve && s.ends.iter().any(|e| matches!(e, EdgeEnd::Joint { sunk_m: CURB_STEP_HEIGHT_M, .. }))
+    };
+    assert_eq!(stretches.iter().filter(down).count(), 1, "{stretches:#?}");
+    // 1.4 m wide: 0.2 m straight between two arcs of 0.6 m.
+    let walk = Case::new(vec![surface(&[(0.0, 0.0), (9.0, 0.0), (9.0, 1.4), (0.0, 1.4)])]).plan();
+    let short = walk.iter().filter(|s| !s.curve && close(length(s), 0.2)).count();
+    assert_eq!((short, walk.len()), (2, 44));
+}
+
+// Round a jog the kerb is one line, an S.
+#[test]
+fn a_kerb_follows_a_jog_without_a_corner() {
+    let jog = [(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (5.0, 6.0), (5.0, 5.4), (0.0, 5.4)];
+    let stretches = Case::new(vec![surface(&jog)]).plan();
+    let whole = |end: &EdgeEnd| matches!(end, EdgeEnd::Joint { sunk_m: 0.0, .. });
+    assert!(stretches.iter().all(|s| s.ends.iter().all(whole)), "{stretches:#?}");
 }
 
 #[test]
@@ -140,7 +254,7 @@ fn two_lots_paved_to_a_shared_line_have_no_edge_between_them() {
     ])]);
     // The neighbour's paving, a few millimetres off the line, as two placed lots are.
     case.other.push(rect(10.004, 0.0, 20.0, 6.0).to_vec());
-    let stretches = case.plan();
+    let stretches = case.sharp().plan();
     assert!(!covered(&stretches, v(10.0, 3.0)), "{stretches:#?}");
     assert!(close(total(&stretches), 26.0));
     // The two sides that ran into the shared line now end free there.
@@ -158,7 +272,7 @@ fn two_lots_paved_to_a_shared_line_have_no_edge_between_them() {
         (0.0, 6.0),
     ])]);
     case.other.push(rect(10.0, 2.0, 20.0, 4.0).to_vec());
-    let stretches = case.plan();
+    let stretches = case.sharp().plan();
     assert!(covered(&stretches, v(10.0, 1.0)) && covered(&stretches, v(10.0, 5.0)));
     assert!(!covered(&stretches, v(10.0, 3.0)));
 }
@@ -174,14 +288,20 @@ fn a_reflex_corner_mitres_outward_and_an_l_is_one_outline() {
         (4.0, 10.0),
         (0.0, 10.0),
     ];
-    let stretches = Case::new(vec![surface(&l)]).plan();
+    // A post beyond it keeps its corner sharp, as those on the paving keep the others.
+    let plan = |surfaces: Vec<BuildingSiteSurfaceClient>| {
+        let mut case = Case::new(surfaces).sharp();
+        case.walls.push(rect(4.06, 4.06, 4.16, 4.16));
+        case.plan()
+    };
+    let stretches = plan(vec![surface(&l)]);
     assert_eq!(stretches.len(), 6);
     let mitres: Vec<f32> = stretches
         .iter()
         .flat_map(|s| s.ends)
         .map(|end| match end {
             EdgeEnd::Corner { mitre_m } => mitre_m,
-            EdgeEnd::Free => panic!("a closed outline has no free end"),
+            _ => panic!("a closed outline has no free end"),
         })
         .collect();
     assert_eq!(
@@ -193,11 +313,10 @@ fn a_reflex_corner_mitres_outward_and_an_l_is_one_outline() {
         10
     );
     // The same L as two rectangles of one asset: one outline, no edge inside it.
-    let parts = Case::new(vec![
+    let parts = plan(vec![
         surface(&[(0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (0.0, 4.0)]),
         surface(&[(0.0, 4.0), (4.0, 4.0), (4.0, 10.0), (0.0, 10.0)]),
-    ])
-    .plan();
+    ]);
     assert!(close(total(&parts), total(&stretches)), "{parts:#?}");
     assert!(!covered(&parts, v(2.0, 4.0)));
     assert_eq!(
@@ -213,7 +332,7 @@ fn a_reflex_corner_mitres_outward_and_an_l_is_one_outline() {
 #[test]
 fn a_driveway_and_the_entrance_walk_leave_gaps_in_a_kerb_only() {
     let lot = [(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)];
-    let mut case = Case::new(vec![surface(&lot)]);
+    let mut case = Case::new(vec![surface(&lot)]).sharp();
     // A 3 m Driveway through the side z = 6, its rectangle reaching into the lot.
     case.driveways.push(rect(2.0, 1.8, 5.0, 6.0));
     // A walk from a door at (8, -3) north to the lot's front line at z = 6.
@@ -269,6 +388,9 @@ fn a_road_cuts_the_edge_at_its_outer_seam() {
         (0.0, 6.1),
     ])]);
     case.seams.push([v(-20.0, 6.0), v(20.0, 6.0)]);
+    // The lot is as wide as the drive, so that no flare opens it.
+    case.lot = Some(rect(0.0, -9.0, 4.0, 6.0));
+    let case = case.sharp();
     let road = |p: Vector2| p.y >= 6.0;
     let stretches = case.plan_with(&road);
     assert_eq!(stretches.len(), 3, "{stretches:#?}");
@@ -352,7 +474,7 @@ fn rows_halve_on_a_slope_and_taper_free_ends() {
         (0.0, 4.0),
     ])]);
     case.other.push(rect(-4.0, 0.0, 0.0, 4.0).to_vec());
-    let stretches = case.plan();
+    let stretches = case.sharp().plan();
     // Level ground: every stretch one piece, plus a taper at each of the two free ends.
     let mut rows = Vec::new();
     let off_pad = edge_rows(&stretches, |_, _, _| 0.0, |_| true, &mut rows);
@@ -407,6 +529,7 @@ fn planar_halves_merge_and_only_deep_stretches_skip_the_ground() {
         to: [8.0, 0.0],
         inward: [0.0, 1.0],
         ends: [EdgeEnd::Corner { mitre_m: 0.0 }; 2],
+        curve: false,
     };
     // Level to x = 6, then bending up: the halving keeps [0, 4] and [4, 6] apart, which are one
     // plane, so they are one piece.

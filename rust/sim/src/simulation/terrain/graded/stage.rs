@@ -100,7 +100,7 @@ impl TileStage {
             .iter()
             .map(|held| {
                 let payload = &held.payload;
-                16 * (payload.texels.len() + payload.seams.len() + payload.edges.len())
+                16 * (payload.texels.len() + payload.seams.len() + 2 * payload.edges.len())
             })
             .sum()
     }
@@ -300,32 +300,31 @@ impl StageScratch {
         &self.wanted
     }
 
-    /// [`Self::select_road_edit`] with the tiles the site changes `ramps` that ride on the road
-    /// edit can alter (`TERRAIN-78` round R2: the ramps of the sites in front of the changed
-    /// pieces, which follow the road's edge), each at the level `rule` gives it
+    /// [`Self::select_road_edit`] with the tiles the ramps and paving outlines changed by
+    /// the road edit can alter, each at the level `rule` gives it
     /// ([`dirty_tiles_for_site_changes`] over the sites after the edit), merged in `(level,
-    /// tile)` order. The road tool's preview, the commit, its undo and the edit journal's record
-    /// select alike, so the preview's tiles are the commit's. `O(one road selection + one site
+    /// tile)` order. The road tool's preview stages its ramps. The commit, undo and edit journal
+    /// also take outlines changed by the installed road. `O(one road selection + one site
     /// selection at each level the changes' tiles may take)`.
     #[allow(clippy::too_many_arguments)]
-    pub fn select_road_and_ramp_edit(
+    pub fn select_road_and_site_edit(
         &mut self,
         terrain: &TerrainSystem,
         before: &RoadbedSystem,
         after: &RoadbedSystem,
         sites: &impl SiteSource,
         changes: &TerrainChanges,
-        ramps: &[SiteChange],
+        site_changes: &[SiteChange],
         rule: &LevelRule,
     ) -> &[(Level, TileKey)] {
         self.select_road_edit(terrain, before, after, sites, changes, rule);
-        if ramps.is_empty() {
+        if site_changes.is_empty() {
             return &self.wanted;
         }
         let start = self.wanted.len();
         let cell_m = f64::from(terrain.cell_size_m());
         for level in ALL_LEVELS {
-            let Some(extent) = site_change_extent(ramps, level, cell_m) else {
+            let Some(extent) = site_change_extent(site_changes, level, cell_m) else {
                 break;
             };
             if !rule.may_take(level, extent) {
@@ -338,7 +337,7 @@ impl StageScratch {
                 terrain,
                 after,
                 sites,
-                ramps,
+                site_changes,
                 level,
                 |tile| rule.level_of(tile) == level && road.binary_search(&(level, tile)).is_err(),
                 &mut self.select,

@@ -29,6 +29,9 @@ use crate::simulation::buildings::allocator::edging::mouths::{
     self, MouthKind, MouthPiece, OuterSeam,
 };
 use crate::simulation::buildings::allocator::edging::{self, EdgeSite};
+use crate::simulation::buildings::allocator::outline::{
+    FLARE_REACH_M, OutlineRing, Standing, rounded_outline,
+};
 use crate::simulation::buildings::allocator::{
     Building, building_local_xz_pos, site_footprint_contains,
 };
@@ -40,9 +43,10 @@ use crate::simulation::network::roadbed::{BandKind, PieceId};
 // The surface sides of the marked buildings one snapshot plans at most (one building at least);
 // the others wait, in id order, for the next snapshots, still drawn as they were.
 const EDGE_SIDES_PER_SNAPSHOT: usize = 96;
-// How far around a site its neighbours' paving and walls are read, and how far around a change a
-// touching site is marked: beyond the planner's probe.
-const NEIGHBOUR_REACH_M: f32 = 0.1;
+/// The reach past a site's bounds for its neighbours' paving and walls, beyond the probe.
+pub(super) const NEIGHBOUR_REACH_M: f32 = 0.1;
+// The chords the road's surface follows a flare by, radians: a sixteenth of a right angle.
+const FLARE_CHORD_RAD: f64 = std::f64::consts::FRAC_PI_2 / 16.0;
 // How far inside a road's outer edge its band is read, metres: within the narrowest pavement.
 const INSIDE_M: f64 = 0.05;
 // How far a yard prop part may stand from its site's bounds, metres, for an edit of the ground
@@ -76,7 +80,8 @@ impl LotEdges {
     }
 }
 
-fn grown(rect: [f32; 4], by: f32) -> [f32; 4] {
+/// Grows a world XZ rectangle by `by` metres on every side.
+pub(super) fn grown(rect: [f32; 4], by: f32) -> [f32; 4] {
     [rect[0] - by, rect[1] - by, rect[2] + by, rect[3] + by]
 }
 
@@ -94,6 +99,11 @@ fn building_chunk(building: &Building) -> (i32, i32) {
 }
 
 impl SimCore {
+    /// Marks just the site whose drawn outline changed.
+    pub(super) fn mark_lot_edge_site(&mut self, handle: Handle<Building>) {
+        self.lot_edges.rows.mark(handle.to_bits());
+    }
+
     // The live buildings whose site bounds meet `rect`, by handle bits. O(sites in its cells).
     fn visit_sites_meeting(&self, rect: [f32; 4], mut visit: impl FnMut(usize, u64)) {
         self.allocator.site_cells.visit(rect, |index| {
@@ -224,6 +234,31 @@ impl SimCore {
         self.lot_edges
             .rows
             .install(built.into_iter().map(|(rows, _)| rows).collect());
+        #[cfg(all(test, debug_assertions))]
+        self.check_lot_edges_are_fresh();
+    }
+
+    // Every building's edge rows are those a fresh plan gives, once none waits to be planned: a
+    // change that reaches a building marks it (`RENDER-108`). The debug tests alone; O(buildings).
+    #[cfg(all(test, debug_assertions))]
+    fn check_lot_edges_are_fresh(&self) {
+        self.check_outlines_are_fresh();
+        if self.lot_edges.has_dirty() {
+            return;
+        }
+        let handles = &self.allocator.building_handles;
+        let live = (0..self.allocator.buildings.len()).map(|i| handles.handle(i).to_bits());
+        for ((id, _, rows), _) in self.plan_lot_edges(live.collect()) {
+            let held = self.lot_edges.rows.rows_of(id);
+            let same = held.iter().map(|v| v.to_bits()).eq(rows.iter().map(|v| v.to_bits()));
+            let building = handles.resolve(Handle::from_bits(id));
+            assert!(
+                same,
+                "building {building:?} holds {} floats of edge rows that a fresh plan of {} does not give",
+                held.len(),
+                rows.len()
+            );
+        }
     }
 
     // Reads the ground under the yard prop parts of the building with handle bits `id` into the
@@ -317,18 +352,39 @@ impl SimCore {
     /// The planned stretches of the building with handle bits `id`, on its site as placed;
     /// nothing for a removed building or one without paving. O(planning, the module's bound).
     pub(crate) fn lot_edge_stretches(&self, id: u64) -> Vec<edging::EdgeStretch> {
-        let allocator = &self.allocator;
-        let Some(index) = allocator.building_handles.resolve(Handle::from_bits(id)) else {
+        let Some(index) = self.allocator.building_handles.resolve(Handle::from_bits(id)) else {
             return Vec::new();
         };
-        let site = &allocator.building_sites[index];
-        if site.surfaces.is_empty() {
+        if self.allocator.building_sites[index].surfaces.is_empty() {
             return Vec::new();
         }
+        self.with_lot_edge_site(index, edging::plan_edges)
+    }
+
+    /// Resolves the drawn rings from the live site's authored surfaces and local obstructions.
+    /// The corner planner's bound, plus the candidates in the site's existing spatial cells.
+    pub(super) fn plan_site_outline(&self, index: usize) -> Option<Vec<OutlineRing>> {
+        let site = &self.allocator.building_sites[index];
+        if site.surfaces.is_empty() {
+            return None;
+        }
+        self.with_lot_edge_site(index, rounded_outline)
+    }
+
+    // The outline and the edges along it are planned from the same Driveways, entrance walk, things
+    // standing on the paving, grounded road seams and neighbours within a flare's reach of the
+    // site's bounds.
+    fn with_lot_edge_site<T>(
+        &self,
+        index: usize,
+        plan: impl FnOnce(&EdgeSite<'_>, Standing<'_>) -> T,
+    ) -> T {
+        let allocator = &self.allocator;
+        let site = &allocator.building_sites[index];
         let building = &allocator.buildings[index];
-        // The building's site (`PARCEL-13` round P13b): its surfaces' edges, Driveways, door
-        // and lot; `site` above is its derived client.
+        // The asset's surfaces carry the authored edge kinds (`PARCEL-13` round P13b).
         let parts = allocator.site_of(index);
+        let home = parts.as_ref().is_some_and(|p| p.asset.manifest.is_home());
         let kinds: Vec<SiteSurfaceEdge> = site
             .surfaces
             .iter()
@@ -336,23 +392,15 @@ impl SimCore {
             .map(|(i, surface)| match surface.material {
                 // whatever edge it has on a paved street (`RENDER-107`)
                 SiteSurfaceMaterial::Gravel => SiteSurfaceEdge::None,
-                material => (parts.as_ref().and_then(|p| p.surfaces.get(i)))
-                    .map_or(material.default_edge(), |authored| authored.edge_kind()),
+                material => edging::laid_edge(
+                    (parts.as_ref().and_then(|p| p.surfaces.get(i)))
+                        .map_or(material.default_edge(), |authored| authored.edge_kind()),
+                    home,
+                ),
             })
             .collect();
-        let (min_x, min_z, max_x, max_z) = site.bounds();
-        let reach = grown([min_x, min_z, max_x, max_z], NEIGHBOUR_REACH_M);
-        let mut other_paving: Vec<&[Vector2]> = Vec::new();
-        let mut walls: Vec<&[Vector2]> = site.yard_walls().collect();
-        allocator.site_cells.visit(reach, |other| {
-            if other == index || other >= allocator.building_sites.len() {
-                return;
-            }
-            let neighbour = &allocator.building_sites[other];
-            other_paving.extend(neighbour.surfaces.iter().map(|s| &s.vertices_world[..]));
-            walls.extend(neighbour.yard_walls());
-        });
         let mut driveways = Vec::new();
+        let mut on_paving = Vec::new();
         let mut entrance_walk = None;
         if let Some(parts) = &parts {
             let forward = parts.asset.manifest.building_frontage_forward();
@@ -365,6 +413,7 @@ impl SimCore {
                     .filter_map(crate::assets::asset::validation::site_anchor_footprint)
                     .map(|corners| corners.map(world)),
             );
+            on_paving.extend(parts.standing_on_paving().map(|corners| corners.map(world)));
             entrance_walk = parts.main_entrance().and_then(|door| {
                 let door = building_local_xz_pos(building, door.position, forward);
                 let facing = building.facing_dir.normalized();
@@ -382,6 +431,18 @@ impl SimCore {
                 (run > 0.0).then(|| [door, door + facing * run])
             });
         }
+        let (min_x, min_z, max_x, max_z) = site.bounds();
+        let reach = grown([min_x, min_z, max_x, max_z], FLARE_REACH_M);
+        let mut other_paving: Vec<&[Vector2]> = Vec::new();
+        let mut walls: Vec<&[Vector2]> = site.yard_walls().collect();
+        allocator.site_cells.visit(reach, |other| {
+            if other == index || other >= allocator.building_sites.len() {
+                return;
+            }
+            let neighbour = &allocator.building_sites[other];
+            other_paving.extend(neighbour.surfaces.iter().map(|s| &s.vertices_world[..]));
+            walls.extend(neighbour.yard_walls());
+        });
         let roadbed = &self.transit_network.roadbed;
         let mut seams = Vec::new();
         let mut pieces = Vec::new();
@@ -389,16 +450,19 @@ impl SimCore {
             seams.push([a, b].map(|p| Vector2::new(p.x as f32, p.z as f32)));
         });
         let on_road = |p: Vector2| roadbed.grounded_height_at(p.x, p.y).is_some();
-        edging::plan_edges(&EdgeSite {
-            surfaces: &site.surfaces,
-            kinds: &kinds,
-            other_paving: &other_paving,
-            walls: &walls,
-            driveways: &driveways,
-            entrance_walk,
-            road_seams: &seams,
-            on_road: &on_road,
-        })
+        plan(
+            &EdgeSite {
+                surfaces: &site.surfaces,
+                kinds: &kinds,
+                other_paving: &other_paving,
+                walls: &walls,
+                driveways: &driveways,
+                entrance_walk,
+                road_seams: &seams,
+                on_road: &on_road,
+            },
+            Standing { on_paving: &on_paving, lot: Some(site.lot_footprint_world) },
+        )
     }
 
     /// The road's own surface laid over its grass fringe where the paving of the building with
@@ -416,7 +480,8 @@ impl SimCore {
             return Vec::new();
         }
         let (min_x, min_z, max_x, max_z) = site.bounds();
-        let reach = grown([min_x, min_z, max_x, max_z], mouths::FADE_M).map(f64::from);
+        let reach = [min_x, min_z, max_x, max_z];
+        let reach = grown(reach, FLARE_REACH_M + mouths::FADE_M).map(f64::from);
         let roadbed = &self.transit_network.roadbed;
         let mut pieces = Vec::new();
         roadbed.grounded_pieces_in_bounds(reach, &mut pieces);
@@ -451,7 +516,13 @@ impl SimCore {
                 });
             });
         }
-        mouths::plan_mouths(&site.surfaces, site.yard_walls(), &seams)
+        // The paving as it is drawn, its flares fine enough for their run along the road to be
+        // within a centimetre.
+        let drawn: Vec<Vec<Vector2>> = match &site.outline {
+            Some(rings) => rings.iter().map(|ring| ring.chords(FLARE_CHORD_RAD).collect()).collect(),
+            None => site.surfaces.iter().map(|s| s.vertices_world.clone()).collect(),
+        };
+        mouths::plan_mouths(drawn.iter().map(|ring| &ring[..]), site.yard_walls(), &seams)
     }
 
     // One building's rows on the visible ground, and the bounds of its pieces off its pad. A

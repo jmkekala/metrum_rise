@@ -803,12 +803,16 @@ impl SimCore {
             buildings
                 .into_par_iter()
                 .map(|building| {
-                    // No line is painted on gravel (`RENDER-107`). O(surface corners) a place.
-                    let site = (self.allocator.building_handles)
-                        .resolve(Handle::from_bits(building))
-                        .and_then(|index| self.allocator.building_sites.get(index));
+                    // No line is painted on gravel (`RENDER-107`) or on a home's yard
+                    // (`RENDER-108`). O(surface corners) a place.
+                    let index = self.allocator.building_handles.resolve(Handle::from_bits(building));
+                    let site = index.and_then(|index| self.allocator.building_sites.get(index));
+                    let home = index.is_some_and(|index| {
+                        let asset = &self.allocator.buildings[index].asset_id;
+                        self.allocator.registry.get(asset).is_some_and(|e| e.manifest.is_home())
+                    });
                     let (lines, chunk) = self.parking.paint_lines(building, |[x, z]| {
-                        !site.is_some_and(|s| s.gravel_at(godot::prelude::Vector2::new(x, z)))
+                        !home && !site.is_some_and(|s| s.gravel_at(godot::prelude::Vector2::new(x, z)))
                     });
                     let mut rows = Vec::with_capacity(lines.len() * paint::STRIDE);
                     if let Some(([x, z], reach)) = paint::gather_square(&lines) {

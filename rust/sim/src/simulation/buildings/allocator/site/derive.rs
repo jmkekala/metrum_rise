@@ -388,6 +388,7 @@ impl BuildingAllocator {
             front_dir: building.facing_dir,
             ramps: Default::default(),
             yard: Default::default(),
+            outline: None,
             placed: building.parcel_id.is_none(),
         }
     }
@@ -469,6 +470,11 @@ fn carry_ramps(old: &mut BuildingSiteClient, new: &mut BuildingSiteClient) -> bo
         // The same site on the same street (`site/gravel.rs`); derived for a paved one, so none of
         // `new` turns back.
         super::gravel::lay_surfaces(&mut new.surfaces, old.on_gravel(), 0);
+        // An identical surface list can still have changed edge kinds or anchors at an
+        // asset reload. Its outline is held until the publication resolves those inputs.
+        if old.surfaces[..old.surfaces.len() - usize::from(old.yard.surfaces)] == new.surfaces {
+            new.outline = old.outline.take();
+        }
         new.ramps = std::mem::take(&mut old.ramps);
         // The yard reads the same pad, height and facing (`site/paving.rs`); its land is the
         // building's own, which no re-derivation moves.

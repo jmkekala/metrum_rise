@@ -166,7 +166,8 @@ pub fn payload_digest<'a>(payloads: impl IntoIterator<Item = &'a TilePayload>) -
         for texel in &payload.texels {
             words(texel, &mut hasher);
         }
-        for row in payload.seams.iter().chain(&payload.edges).chain(&payload.pad_rows) {
+        let edges = payload.edges.iter().flatten();
+        for row in payload.seams.iter().chain(edges).chain(&payload.pad_rows) {
             words(row, &mut hasher);
         }
         for wall in payload.walls.iter().chain(&payload.pad_walls) {
@@ -195,7 +196,7 @@ pub(super) fn assert_same(a: &TilePayload, b: &TilePayload, what: &str) {
     };
     assert!(rows(a) == rows(b), "{what}: seam rows of {:?}", a.tile);
     let edges = |p: &TilePayload| -> Vec<[u32; 4]> {
-        p.edges.iter().map(|r| r.map(f32::to_bits)).collect()
+        p.edges.iter().flatten().map(|r| r.map(f32::to_bits)).collect()
     };
     assert!(edges(a) == edges(b), "{what}: edge rows of {:?}", a.tile);
     let pads = |p: &TilePayload| -> Vec<[u32; 4]> {
@@ -372,7 +373,7 @@ pub fn graded_stage(
     let undo_bytes: usize = replaced
         .clone()
         .map(|payload| {
-            let rows = 2 * payload.seams.len() + payload.edges.len() + payload.extras.len();
+            let rows = 2 * (payload.seams.len() + payload.edges.len()) + payload.extras.len();
             16 * (payload.texels.len() + rows)
         })
         .sum();

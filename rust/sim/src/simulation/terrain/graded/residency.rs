@@ -136,9 +136,7 @@ pub fn graded_tiles_in_rect(
     }
     let edges = scratch.sites.edges();
     for tile in scratch.tiles.iter_mut().filter(|tile| !tile.graded) {
-        tile.graded = edges.iter().any(|&[ax, az, bx, bz]| {
-            meets([ax.min(bx), az.min(bz), ax.max(bx), az.max(bz)], tile.rect)
-        });
+        tile.graded = edges.iter().any(|edge| meets(edge.bounds(), tile.rect));
     }
     for tile in scratch.tiles.iter_mut().filter(|tile| !tile.graded) {
         // No footprint side or surface edge meets the tile, so each polygon holds all of it or
@@ -242,7 +240,7 @@ pub fn seam_channel(row: f32, first_texel: u32) -> f32 {
 /// of the seams' heights and of the extra candidate lists. Godot writes the first atlas layer of
 /// the tile's run into the header's first channel before the upload.
 ///
-/// `rows` is the tile's run: the seams from row 0, then the edges, the heights `(a, b, 0, 0)`, the
+/// `rows` is the tile's run: the seams from row 0, then the edges, two texels a piece, the heights `(a, b, 0, 0)`, the
 /// walled pad sides' rows (`TERRAIN-83`, from row `heights + edges`) and the squares' extra
 /// candidate lists, each right after the last, zero-padded to whole layers of
 /// [`ATLAS_WIDTH`] texels (empty when the tile has no rows). The buffers are resized and
@@ -268,7 +266,7 @@ pub fn pack_slot(payload: &TilePayload, side: usize, texels: &mut Vec<u8>, rows:
         texels[at..at + 4].copy_from_slice(&channel.to_le_bytes());
     }
     let edges_at = payload.seams.len();
-    let heights_at = edges_at + payload.edges.len();
+    let heights_at = edges_at + 2 * payload.edges.len();
     // The walled pad sides' rows (`TERRAIN-83`) follow the heights: the shader finds them at
     // `heights + edges` (the header's `z + y`, as the seams count the heights).
     let pads_at = heights_at + payload.seam_heights.len();
@@ -286,7 +284,7 @@ pub fn pack_slot(payload: &TilePayload, side: usize, texels: &mut Vec<u8>, rows:
         .seams
         .iter()
         .copied()
-        .chain(payload.edges.iter().copied())
+        .chain(payload.edges.iter().flatten().copied())
         .chain(heights)
         .chain(payload.pad_rows.iter().copied())
         .chain(payload.extras.iter().copied());

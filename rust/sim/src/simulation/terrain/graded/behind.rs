@@ -10,6 +10,7 @@
 //! that part's ends. A tile is flagged where that difference is positive at such an end for any
 //! seam the mask may take in the square (its corners' named rows and its extra candidates).
 
+use super::paving_lists::seams_listed;
 use super::tile::TilePayload;
 use rayon::prelude::*;
 
@@ -61,7 +62,7 @@ pub(super) fn rises_above_a_seam(
             let (first, count) = match squares.peek() {
                 Some(&&(at, first)) if at == point => {
                     squares.next();
-                    (first as usize, payload.extras[first as usize][0] as usize)
+                    (first as usize, seams_listed(payload.extras[first as usize][0]))
                 }
                 _ => (0, 0),
             };

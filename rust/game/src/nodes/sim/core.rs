@@ -46,6 +46,7 @@ mod thread;
 mod trips;
 mod turnstile;
 mod water_preview;
+pub(crate) mod yard_outline;
 mod yard_paving;
 
 pub use lot_fences::grave_row_build;

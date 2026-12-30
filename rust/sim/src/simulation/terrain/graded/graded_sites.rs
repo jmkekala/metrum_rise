@@ -19,8 +19,12 @@
 //! and its outer rulings are polylines through that profile.
 
 use super::grade::{may_bind, may_lift};
+use super::paving_edges::{
+    Arc, Cover, EdgePiece, NamingReach, cut_under, may_lie_under, push_side_pieces,
+    push_without_joints, ring_holds,
+};
 use super::prune::box_distance;
-use super::seams::{Seam, SeamAt, SeamKind, segment_at};
+use super::seams::{Seam, SeamKind};
 use crate::assets::SiteSurfaceMaterial;
 use crate::simulation::buildings::allocator::site_footprint_contains;
 use godot::prelude::Vector2;
@@ -47,6 +51,9 @@ const SPAN_MARGIN_M: f64 = 0.01;
 // The marker of an eased ramp in its words (`ramp_words`): the ruling count's high bit, so a
 // straight ramp's words are as before `BUILD-05`.
 const EASED_BIT: u32 = 1 << 31;
+// The marker of a drawn ring in its words (`surface_words`): the material word's high bit, so an
+// authored surface's words are as before the soft yards.
+const RING_BIT: u32 = 1 << 31;
 // The segments of an eased ramp's outer ruling over each end's ease: 0.5 m long over the 2 m
 // ease, within 3 mm of the profile at a 15 % grade; shorter over a shorter one.
 const EASE_SEGMENTS: usize = 4;
@@ -257,12 +264,16 @@ struct RulingRecord {
     source: RampRuling,
 }
 
-// One surface polygon: its material, corners and XZ bounds.
+// One surface polygon: its material, corners and XZ bounds, its arcs' included. A drawn ring
+// (`RENDER-108`) also has a signed radius per side, from `radii`, and its bare stretches; a
+// surface pushed as a plain polygon has straight sides and no bare one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct SurfaceRecord {
     material: SiteSurfaceMaterial,
     points: (u32, u32),
     bounds: [f64; 4],
+    radii: Option<u32>,
+    runs: (u32, u32),
 }
 
 /// The building sites of one window, filled by a [`SiteSource`] and put in canonical order by
@@ -274,20 +285,31 @@ pub struct SiteBuffer {
     pub(super) lots: Vec<[Vector2; 4]>,
     points: Vec<Vector2>,
     surfaces: Vec<SurfaceRecord>,
+    // The drawn rings' radii, one a side, and bare stretches, each with its side's index.
+    radii: Vec<f32>,
+    runs: Vec<(u32, [f64; 4])>,
+    // The boxes of the authored surfaces, which roadside ditches keep off.
+    authored: Vec<[f64; 4]>,
     ramps: Vec<RampRecord>,
     rulings: Vec<RulingRecord>,
     // The heights of the ramp samples [`Self::rasterize_pads`] named (`RAMP_BIT`).
     ramp_heights: Vec<f64>,
     // Site positions in canonical order.
     order: Vec<u32>,
-    // Material edges, oriented with the surface's interior on the left, sorted by key and
-    // unique: `[ax, az, bx, bz]`.
-    edges: Vec<[f64; 4]>,
-    edge_keys: Vec<([u64; 4], usize)>,
+    // The pieces of the material edges, the surface's interior on the left, sorted by key and
+    // unique.
+    edges: Vec<EdgePiece>,
+    // One site's pieces, each with its surface, before those that draw nothing are left out, and
+    // where one of them crosses a ring.
+    site_pieces: Vec<(EdgePiece, u32)>,
+    cuts: Vec<f64>,
     ring: Vec<[f64; 2]>,
+    arcs: Vec<Arc>,
     // Whether the last gather holds every site of its rectangle: a full gather, or a first-pass
     // gather from a source that keeps every site.
     complete: bool,
+    // The two render gathers read the derived outline. Point queries keep authored paving.
+    draw_outline: bool,
 }
 
 impl SiteBuffer {
@@ -297,7 +319,7 @@ impl SiteBuffer {
     }
 
     pub(super) fn obstacles(&self) -> impl Iterator<Item = [f64; 4]> + '_ {
-        self.sites.iter().map(|s| s.seam_bounds).chain(self.surfaces.iter().map(|s| s.bounds))
+        self.sites.iter().map(|s| s.seam_bounds).chain(self.authored.iter().copied())
     }
 
     /// Adds one site: its support footprint corners (world XZ) and flat support height. Its
@@ -361,18 +383,70 @@ impl SiteBuffer {
         site.seam_heights = heights;
     }
 
-    /// Adds a surface polygon (world XZ) to the last site, after its earlier surfaces.
+    /// Adds a surface polygon (world XZ) to the last site, after its earlier surfaces: straight
+    /// hard sides.
     pub fn push_surface(&mut self, material: SiteSurfaceMaterial, polygon: &[Vector2]) {
+        self.push_authored_box(polygon);
+        self.push_polygon(material, polygon, None);
+    }
+
+    /// Adds a ring of a site's drawn paving (`RENDER-108`), counter-clockwise, to the last site:
+    /// its corners, per side the signed radius of its arc (0 straight) and its bare stretches,
+    /// each with its side's index, in order. The authored surfaces it stands for go to
+    /// [`Self::push_authored_box`].
+    pub(crate) fn push_ring(
+        &mut self,
+        material: SiteSurfaceMaterial,
+        points: &[Vector2],
+        radii: &[f32],
+        runs: impl Iterator<Item = (u32, [f64; 4])>,
+    ) {
+        debug_assert_eq!(points.len(), radii.len(), "a radius a side");
+        let (radius_at, first) = (self.radii.len() as u32, self.runs.len() as u32);
+        self.radii.extend_from_slice(radii);
+        self.runs.extend(runs);
+        self.push_polygon(material, points, Some((radius_at, (first, self.runs.len() as u32))));
+    }
+
+    /// The box of an authored surface: the ground a roadside ditch keeps off, whatever its drawn
+    /// edge, so the drawing moves no height.
+    pub(crate) fn push_authored_box(&mut self, polygon: &[Vector2]) {
+        self.authored.push(bounds_of(polygon));
+    }
+
+    fn push_polygon(
+        &mut self,
+        material: SiteSurfaceMaterial,
+        polygon: &[Vector2],
+        drawn: Option<(u32, (u32, u32))>,
+    ) {
         let start = self.points.len() as u32;
         self.points.extend_from_slice(polygon);
-        self.surfaces.push(SurfaceRecord {
+        let mut record = SurfaceRecord {
             material,
             points: (start, self.points.len() as u32),
             bounds: bounds_of(polygon),
-        });
+            radii: drawn.map(|(radii, _)| radii),
+            runs: drawn.map_or((0, 0), |(_, runs)| runs),
+        };
+        for arc in self.arcs_of(&record) {
+            record.bounds = union_bounds(record.bounds, arc.bounds());
+        }
+        self.surfaces.push(record);
         if let Some(site) = self.sites.last_mut() {
             site.surfaces.1 = self.surfaces.len() as u32;
         }
+    }
+
+    // The curved sides of a drawn ring.
+    fn arcs_of(&self, surface: &SurfaceRecord) -> impl Iterator<Item = Arc> + '_ {
+        let points = &self.points[surface.points.0 as usize..surface.points.1 as usize];
+        let radii = surface.radii.map_or(&[][..], |at| &self.radii[at as usize..][..points.len()]);
+        radii.iter().enumerate().filter(|(_, r)| **r != 0.0).filter_map(|(i, &radius)| {
+            let ends = [points[i], points[(i + 1) % points.len()]];
+            let [a, b] = ends.map(|p| [f64::from(p.x), f64::from(p.y)]);
+            Arc::new(a, b, f64::from(radius))
+        })
     }
 
     pub(super) fn clear(&mut self) {
@@ -380,12 +454,21 @@ impl SiteBuffer {
         self.lots.clear();
         self.points.clear();
         self.surfaces.clear();
+        self.radii.clear();
+        self.runs.clear();
+        self.authored.clear();
         self.ramps.clear();
         self.rulings.clear();
         self.ramp_heights.clear();
         self.order.clear();
         self.edges.clear();
         self.complete = false;
+        self.draw_outline = false;
+    }
+
+    /// Whether this gather reads drawn paving, for the bake and tile residency.
+    pub(crate) fn draws_outline(&self) -> bool {
+        self.draw_outline
     }
 
     /// Whether the last gather holds every site of its rectangle, not only a first pass's.
@@ -414,10 +497,26 @@ impl SiteBuffer {
     }
 
     /// Gathers the sites meeting `rect` from a ready `source` in canonical order, with their
-    /// edges. `O(sites log sites + edges log edges)`.
+    /// drawn edges. `O(sites log sites + edges log edges)`.
     pub(super) fn gather(&mut self, source: &(impl SiteSource + ?Sized), rect: [f64; 4]) {
+        debug_assert!(
+            source.ready(),
+            "graded terrain sites read from an unready source"
+        );
+        self.clear();
+        self.draw_outline = true;
+        source.sites_in_bounds(rect, self);
+        self.complete = true;
+        self.order_sites();
+        self.list_edges();
+    }
+
+    /// [`Self::gather`] for a reader of pads and heights alone: the canonical order with the
+    /// authored paving, no drawn ring and no material edge, which costs most of a drawn gather
+    /// (`RENDER-108`). `O(sites log sites)`.
+    pub(super) fn gather_ordered(&mut self, source: &(impl SiteSource + ?Sized), rect: [f64; 4]) {
         self.gather_unordered(source, rect);
-        self.canonicalize();
+        self.order_sites();
     }
 
     /// Gathers the sites meeting `rect` from a ready `source` in the source's order, without the
@@ -452,8 +551,8 @@ impl SiteBuffer {
         source.sites_in_bounds_first(rect, first, self);
     }
 
-    // Orders the sites by content and builds the material edge list.
-    fn canonicalize(&mut self) {
+    // Orders the sites by content.
+    fn order_sites(&mut self) {
         self.order.clear();
         self.order.extend(0..self.sites.len() as u32);
         let mut order = std::mem::take(&mut self.order);
@@ -462,27 +561,71 @@ impl SiteBuffer {
             content.compare(&self.sites[a as usize], &self.sites[b as usize])
         });
         self.order = order;
-        self.edge_keys.clear();
-        for surface in 0..self.surfaces.len() {
-            self.oriented_ring(self.surfaces[surface].points);
-            let n = self.ring.len();
-            if n < 2 {
-                continue;
+    }
+
+    // Builds the material edge list. O(edges log edges), and each site's pieces against its rings.
+    fn list_edges(&mut self) {
+        let mut edges = std::mem::take(&mut self.edges);
+        edges.clear();
+        let mut pieces = std::mem::take(&mut self.site_pieces);
+        for site in 0..self.sites.len() {
+            let (from, to) = self.sites[site].surfaces;
+            pieces.clear();
+            for surface in from..to {
+                let record = self.surfaces[surface as usize];
+                self.oriented_ring(record.points);
+                let n = self.ring.len();
+                if n < 2 {
+                    continue;
+                }
+                let class = material_class(record.material);
+                let mut runs = &self.runs[record.runs.0 as usize..record.runs.1 as usize];
+                for i in 0..n {
+                    let radius = record.radii.map_or(0.0, |at| f64::from(self.radii[at as usize + i]));
+                    let own = runs.iter().take_while(|(side, _)| *side as usize == i).count();
+                    let (here, rest) = runs.split_at(own);
+                    runs = rest;
+                    push_side_pieces(
+                        (self.ring[i], self.ring[(i + 1) % n], radius),
+                        class,
+                        here.iter().map(|(_, run)| *run),
+                        |piece| pieces.push((piece, surface)),
+                    );
+                }
             }
-            for i in 0..n {
-                let ([ax, az], [bx, bz]) = (self.ring[i], self.ring[(i + 1) % n]);
-                self.edge_keys
-                    .push(([ax, az, bx, bz].map(f64::to_bits), surface));
+            for surface in from..to {
+                let record = self.surfaces[surface as usize];
+                let class = material_class(record.material);
+                if !pieces.iter().any(|(piece, owner)| {
+                    *owner != surface && may_lie_under(piece, class, record.bounds)
+                }) {
+                    continue;
+                }
+                self.surface_ring(&record);
+                let cover = Cover {
+                    surface,
+                    class,
+                    ring: &self.ring,
+                    arcs: &self.arcs,
+                    bounds: record.bounds,
+                };
+                cut_under(&mut pieces, &cover, &mut self.cuts);
             }
+            push_without_joints(&pieces, |piece, _| edges.push(piece));
         }
-        self.edge_keys.sort_unstable_by_key(|&(key, _)| key);
-        self.edge_keys.dedup_by_key(|(key, _)| *key);
-        self.edges.clear();
-        self.edges.extend(
-            self.edge_keys
-                .iter()
-                .map(|(key, _)| key.map(f64::from_bits)),
-        );
+        self.site_pieces = pieces;
+        edges.sort_unstable_by_key(EdgePiece::key);
+        edges.dedup_by_key(|piece| piece.key());
+        self.edges = edges;
+    }
+
+    // The corners of a surface into `self.ring` and its arcs into `self.arcs`.
+    fn surface_ring(&mut self, surface: &SurfaceRecord) {
+        self.oriented_ring(surface.points);
+        let mut arcs = std::mem::take(&mut self.arcs);
+        arcs.clear();
+        arcs.extend(self.arcs_of(surface));
+        self.arcs = arcs;
     }
 
     // The f64 corners of `points`, oriented with positive signed area (the material partition's
@@ -522,6 +665,8 @@ impl SiteBuffer {
         Content {
             points: &self.points,
             surfaces: &self.surfaces,
+            radii: &self.radii,
+            runs: &self.runs,
             ramps: &self.ramps,
             rulings: &self.rulings,
         }
@@ -540,8 +685,8 @@ impl SiteBuffer {
         &self.rulings[ramp.rulings.0 as usize..ramp.rulings.1 as usize]
     }
 
-    /// The material edges, sorted by key: `[ax, az, bx, bz]`, interior on the left.
-    pub(super) fn edges(&self) -> &[[f64; 4]] {
+    /// The pieces of the material edges, sorted by key, interior on the left.
+    pub(super) fn edges(&self) -> &[EdgePiece] {
         &self.edges
     }
 
@@ -738,8 +883,8 @@ impl SiteBuffer {
             for surface in site.surfaces.0..site.surfaces.1 {
                 let record = self.surfaces[surface as usize];
                 if inside_box(record.bounds, x, z, SURFACE_PAD_M) {
-                    self.oriented_ring(record.points);
-                    if polygon_holds(&self.ring, x, z) {
+                    self.surface_ring(&record);
+                    if ring_holds(&self.ring, &self.arcs, x, z) {
                         if first.is_none_or(|(first, _)| self.precedes(index, first)) {
                             first = Some((index, record.material));
                         }
@@ -773,7 +918,7 @@ impl SiteBuffer {
             }
             self.oriented_ring(site.footprint);
             let (ring, footprint) = (&self.ring, self.footprint(&site));
-            for_each_span_point(xs, zs, ring, FOOTPRINT_PAD_M, prune, |k, x, z, sure| {
+            for_each_span_point(xs, zs, (ring, &[]), FOOTPRINT_PAD_M, prune, |k, x, z, sure| {
                 if pads[k] == NO_SITE
                     && (sure
                         || site_footprint_contains(footprint, Vector2::new(x as f32, z as f32)))
@@ -877,10 +1022,12 @@ impl SiteBuffer {
             let site = *self.ranked(rank);
             for surface in site.surfaces.0..site.surfaces.1 {
                 let record = self.surfaces[surface as usize];
-                self.oriented_ring(record.points);
-                let (ring, class) = (&self.ring, material_class(record.material));
-                for_each_span_point(xs, zs, ring, SURFACE_PAD_M, prune, |k, x, z, sure| {
-                    if classes[k] == 0 && (sure || polygon_holds(ring, x, z)) {
+                self.surface_ring(&record);
+                let (ring, arcs) = (&self.ring, &self.arcs);
+                let class = material_class(record.material);
+                let shape = (&ring[..], &arcs[..]);
+                for_each_span_point(xs, zs, shape, SURFACE_PAD_M, prune, |k, x, z, sure| {
+                    if classes[k] == 0 && (sure || ring_holds(ring, arcs, x, z)) {
                         classes[k] = class;
                     }
                 });
@@ -888,18 +1035,20 @@ impl SiteBuffer {
         }
     }
 
-    /// The nearest material edge of every lattice point within `band`, by the seams' total
-    /// order (smaller distance, then the larger distance to the edge's line, then the smaller
-    /// key): `nearest[k]` its index in [`Self::edges`], else [`NO_SITE`]; `nearest` holds the
-    /// `xs` x `zs` points (any run of a lattice's rows, `TERRAIN-07-E`), each set to
-    /// `(NO_SITE, inf)` first. Each point takes the edges in index order, so a run of rows
-    /// equals the same rows of the whole lattice. Pruned, each edge visits the points of each
-    /// row its band can reach; unpruned, every point. `O(points within the edges' bands)`.
+    /// The material edge piece every lattice point names: the nearest of those whose reach
+    /// ([`NamingReach`]: `near`, and for a soft piece from a point on paving `soft`) holds the
+    /// point, by the seams' total order (smaller distance, then the larger distance to the
+    /// piece's line, then the smaller key). `nearest[k]` is its index in [`Self::edges`], else
+    /// [`NO_SITE`]; `nearest` and `classes` hold the `xs` x `zs` points (any run of a lattice's
+    /// rows, `TERRAIN-07-E`), each entry set to `(NO_SITE, inf)` first. Each point takes the
+    /// pieces in index order, so a run of rows equals the same rows of the whole lattice.
+    /// Pruned, each piece visits the points of each row its reach can hold; unpruned, every
+    /// point. `O(points within the pieces' reaches)`.
     pub(super) fn nearest_edges(
         &self,
-        xs: &[f64],
-        zs: &[f64],
-        band: f64,
+        (xs, zs): (&[f64], &[f64]),
+        reach: NamingReach,
+        classes: &[u8],
         prune: bool,
         nearest: &mut [(u32, f64)],
     ) {
@@ -908,17 +1057,17 @@ impl SiteBuffer {
         let width = xs.len();
         for (index, edge) in self.edges.iter().enumerate() {
             let index = index as u32;
-            let (a, b) = edge_points(edge);
+            let band = edge.reach(reach);
             let mut visit = |k: usize, x: f64, z: f64| {
-                let at = segment_at(a, b, x, z);
-                if at.distance >= band {
+                let (at, _) = edge.at(x, z);
+                if at.distance >= if classes[k] == 0 { reach.near } else { band } {
                     return;
                 }
                 let (best, best_distance) = nearest[k];
                 let nearer = best == NO_SITE
                     || at.distance < best_distance
                     || (at.distance == best_distance
-                        && at.nearer_than(index, &self.edge_at(best, x, z), best));
+                        && at.nearer_than(index, &self.edges[best as usize].at(x, z).0, best));
                 if nearer {
                     nearest[k] = (index, at.distance);
                 }
@@ -931,16 +1080,24 @@ impl SiteBuffer {
                 }
                 continue;
             }
+            let bounds = edge.bounds();
             let (z0, z1) = (
-                edge[1].min(edge[3]) - band - SURFACE_PAD_M,
-                edge[1].max(edge[3]) + band + SURFACE_PAD_M,
+                bounds[1] - band - SURFACE_PAD_M,
+                bounds[3] + band + SURFACE_PAD_M,
             );
             let (j0, j1) = (
                 zs.partition_point(|&z| z < z0),
                 zs.partition_point(|&z| z <= z1),
             );
             for (j, &z) in zs.iter().enumerate().take(j1).skip(j0) {
-                let Some((x0, x1)) = band_span(edge, band, z) else {
+                // An arc's box is small; a straight piece may run slantwise over the tile.
+                let span = if edge.radius == 0.0 {
+                    band_span(&[edge.a[0], edge.a[1], edge.b[0], edge.b[1]], band, z)
+                } else {
+                    let grown = band + SURFACE_PAD_M;
+                    Some((bounds[0] - grown, bounds[2] + grown))
+                };
+                let Some((x0, x1)) = span else {
                     continue;
                 };
                 let (i0, i1) = (
@@ -954,14 +1111,10 @@ impl SiteBuffer {
         }
     }
 
-    fn edge_at(&self, index: u32, x: f64, z: f64) -> SeamAt {
-        let (a, b) = edge_points(&self.edges[index as usize]);
-        segment_at(a, b, x, z)
-    }
-
     /// The sites' inputs for adoption, in canonical order: per site the footprint's corner count
     /// and bits, the support height's bits, the surface count (with `RAMP_BIT` where the site has
-    /// ramps) and per surface its material, corner count and bits, then for a site with ramps
+    /// ramps) and per surface its material, corner count and bits (and a drawn ring's radii and
+    /// bare stretches, `surface_words`), then for a site with ramps
     /// their count and per ramp its facing's bits, ruling count and rulings' bits. Exact,
     /// compared as words.
     pub(super) fn inputs(&self, out: &mut Vec<u32>) {
@@ -977,11 +1130,7 @@ impl SiteBuffer {
             let ramps = site.ramps.1 - site.ramps.0;
             out.push((site.surfaces.1 - site.surfaces.0) | if ramps > 0 { RAMP_BIT } else { 0 });
             for surface in &self.surfaces[site.surfaces.0 as usize..site.surfaces.1 as usize] {
-                out.push(u32::from(material_class(surface.material)));
-                bits(
-                    &self.points[surface.points.0 as usize..surface.points.1 as usize],
-                    out,
-                );
+                out.extend(self.content().surface_words(surface));
             }
             if ramps > 0 {
                 out.push(ramps);
@@ -1002,15 +1151,12 @@ pub(super) fn material_class(material: SiteSurfaceMaterial) -> u8 {
     }
 }
 
-// An edge's endpoints as seam points at height 0.
-fn edge_points(edge: &[f64; 4]) -> ([f64; 3], [f64; 3]) {
-    ([edge[0], 0.0, edge[1]], [edge[2], 0.0, edge[3]])
-}
-
 // What the content order of sites reads of a buffer.
 struct Content<'a> {
     points: &'a [Vector2],
     surfaces: &'a [SurfaceRecord],
+    radii: &'a [f32],
+    runs: &'a [(u32, [f64; 4])],
     ramps: &'a [RampRecord],
     rulings: &'a [RulingRecord],
 }
@@ -1029,11 +1175,7 @@ impl Content<'_> {
         let surface_list = |site: &SiteRecord| {
             self.surfaces[site.surfaces.0 as usize..site.surfaces.1 as usize]
                 .iter()
-                .flat_map(move |surface| {
-                    std::iter::once(u32::from(material_class(surface.material)))
-                        .chain(std::iter::once(surface.points.1 - surface.points.0))
-                        .chain(corners(surface.points))
-                })
+                .flat_map(|surface| self.surface_words(surface))
         };
         (a.footprint.1 - a.footprint.0)
             .cmp(&(b.footprint.1 - b.footprint.0))
@@ -1042,6 +1184,29 @@ impl Content<'_> {
             .then_with(|| surface_list(a).cmp(surface_list(b)))
             .then_with(|| (a.ramps.1 - a.ramps.0).cmp(&(b.ramps.1 - b.ramps.0)))
             .then_with(|| self.ramp_words(a).cmp(self.ramp_words(b)))
+    }
+
+    // A surface as words: its material (`RING_BIT` for a drawn ring), corner count and corners'
+    // bits, then a ring's radii, its stretches' count and per stretch its side and four values.
+    fn surface_words(&self, surface: &SurfaceRecord) -> impl Iterator<Item = u32> + '_ {
+        let points = &self.points[surface.points.0 as usize..surface.points.1 as usize];
+        let ring = surface.radii.map(|at| {
+            let runs = &self.runs[surface.runs.0 as usize..surface.runs.1 as usize];
+            (&self.radii[at as usize..][..points.len()], runs)
+        });
+        let class = u32::from(material_class(surface.material));
+        [class | if ring.is_some() { RING_BIT } else { 0 }, points.len() as u32]
+            .into_iter()
+            .chain(points.iter().flat_map(|p| [p.x.to_bits(), p.y.to_bits()]))
+            .chain(ring.into_iter().flat_map(|(radii, runs)| {
+                let stretches = runs.iter().flat_map(|(side, run)| {
+                    let halves = |v: f64| [v.to_bits() as u32, (v.to_bits() >> 32) as u32];
+                    std::iter::once(*side).chain(run.iter().copied().flat_map(halves))
+                });
+                (radii.iter().map(|r| r.to_bits()))
+                    .chain(std::iter::once(runs.len() as u32))
+                    .chain(stretches)
+            }))
     }
 
     // A site's ramps as words: per ramp its facing's bits, its ruling count (`EASED_BIT` for an
@@ -1255,12 +1420,13 @@ fn union_bounds(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
 // outside points farther than it are skipped. A row within the margin of a corner's z visits
 // every point of the box unsure, so every side a point there can be near crosses the row
 // transversally, and a point is within the margin of a crossing side only if it is within
-// `margin / |sin|` of the crossing in x. Unpruned, every point is visited unsure.
-// `O(points in the box)` with `O(crossings)` per point.
+// `margin / |sin|` of the crossing in x. With curved sides `arcs` the ring is their chords', and a
+// point in the box of an arc is unsure. Unpruned, every point is visited unsure.
+// `O(points in the box)` with `O(crossings + arcs on the row)` per point.
 fn for_each_span_point(
     xs: &[f64],
     zs: &[f64],
-    ring: &[[f64; 2]],
+    (ring, arcs): (&[[f64; 2]], &[Arc]),
     pad: f64,
     prune: bool,
     mut visit: impl FnMut(usize, f64, f64, bool),
@@ -1275,6 +1441,7 @@ fn for_each_span_point(
         ],
         |[a, b, c, d], p| [a.min(p[0]), b.min(p[1]), c.max(p[0]), d.max(p[1])],
     );
+    let area = arcs.iter().fold(area, |area, arc| union_bounds(area, arc.bounds()));
     if !prune {
         for (j, &z) in zs.iter().enumerate() {
             for (i, &x) in xs.iter().enumerate() {
@@ -1295,11 +1462,25 @@ fn for_each_span_point(
     // Per crossing side: its x on the row and the x distance within which a point may lie within
     // the margin of it. At most a few per row for the footprints and surfaces of sites.
     let mut crossings = [(0.0f64, 0.0f64); 16];
+    // The arcs' boxes on the row, as x ranges.
+    let mut curved = [(0.0f64, 0.0f64); 16];
     let n = ring.len();
     for (j, &z) in zs.iter().enumerate().take(j1).skip(j0) {
         let risky = ring.iter().any(|p| (p[1] - z).abs() <= SPAN_MARGIN_M);
         let mut count = 0;
-        if !risky {
+        let mut boxes = 0;
+        for arc in arcs {
+            let b = arc.bounds();
+            if b[1] - pad <= z && z <= b[3] + pad {
+                if boxes == curved.len() {
+                    count = usize::MAX;
+                    break;
+                }
+                curved[boxes] = (b[0] - pad, b[2] + pad);
+                boxes += 1;
+            }
+        }
+        if !risky && count == 0 {
             for e in 0..n {
                 let (a, b) = (ring[e], ring[(e + 1) % n]);
                 if (a[1] < z) != (b[1] < z) {
@@ -1322,7 +1503,8 @@ fn for_each_span_point(
             }
             let near = crossings[..count]
                 .iter()
-                .any(|&(cx, margin)| (x - cx).abs() <= margin);
+                .any(|&(cx, margin)| (x - cx).abs() <= margin)
+                || curved[..boxes].iter().any(|&(x0, x1)| x0 <= x && x <= x1);
             if near {
                 visit(k, x, z, false);
                 continue;
@@ -1341,7 +1523,7 @@ fn for_each_span_point(
 // is the hull of the three parts' chords. Padded for rounding: every point the exact test
 // `segment_at(..).distance < band` accepts lies inside, so the span only bounds the pairs
 // visited. `None` where the row misses the band.
-fn band_span(edge: &[f64; 4], band: f64, z: f64) -> Option<(f64, f64)> {
+pub(super) fn band_span(edge: &[f64; 4], band: f64, z: f64) -> Option<(f64, f64)> {
     let [ax, az, bx, bz] = *edge;
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
     let mut hull = |a: f64, b: f64| {

@@ -355,10 +355,28 @@ is `GameSettings.GRASS_ENABLED`; there is no saved simulation state and no graph
   binding slots instead of one world-wide texture.
 - **Masks.** Roads and building sites are holes in the terrain CDT, and graded frontage uses its
   blue vertex colour. Each binding slot rasterizes that **existing mesh** into a private 1024²
-  top-down GPU coverage mask when the mesh or patch changes; it does not run every frame. Four
-  footprint taps exclude edge roots, wet cells, coal pits and slopes over about 31 degrees.
-- **Graded ground.** The graded cells also write their ground's rise and cut against the source
-  heightmap into the mask's green and blue channels (an RGBA16F target, 8 MiB a slot). The same
+  top-down GPU coverage mask when the mesh or patch changes; it does not run every frame. A patch
+  keeps its slot while the window moves on over the patch lines, and one the view shows no cell of
+  waits with its mask until it does (`RENDER-108`). Four footprint taps exclude edge roots, wet cells, coal pits and slopes over about 31 degrees.
+- **Up to a yard's edge** (`RENDER-108`, `grass_mask.gdshaderinc`). The mask's blue channel holds
+  the clearance, metres out from the nearest edge of [paving](#the-exact-seam-mask), negative in
+  from its nearest bare one, capped at 0.75 m either way; it is linear, so the 0.5 m texels lose
+  little of it. Where a bare edge is named the red channel is open on both sides, so the four taps,
+  which held every blade 0.4 to 0.8 m off, do not bite there, and it carries a tenth of the grass
+  fringe's width over 1. A texel beside a yard gives up twice what the filter would read too much
+  half way to a neighbour (round a corner the distance is curved) and takes the narrowest fringe
+  about it. Where one straight piece alone tells the distance within 1.46 m, its two ends over
+  0.71 m off along it, that follows from the texel's own distance and slope; elsewhere it takes 16
+  more masks, at `GL0` only (which reaches past the blades) and within 0.95 m of the edge. One tap at the root decides: over 7.5 cm out from a
+  hard edge, or out from `0.55 x` the reach of the ground's own flecks less 3 cm on a soft one, so
+  a few blades stand among the flecks and none on bare paving. With distance that share draws back
+  to the edge as the flecks do, by the same measure, a pixel's size on the ground (`yard_fade`): the
+  vertex takes it from the root's depth and the camera's height over the ground there
+  (`yard_pixel_at`). Paving with no bare edge near stays closed. On exposed rock the four wider taps reach a yard too, so there blades may now stand
+  nearer than before up to 2.5 m off.
+- **Graded ground.** The graded cells also write their ground's rise against the source
+  heightmap, a cut's negative, into the mask's green channel (an RGBA16F target, 8 MiB a slot; the
+  Compatibility renderer's targets hold no negative value, so it stores both higher). The same
   four taps give each root its graded height and slope, so blades on the cut or fill beside a
   road or building site stand on the ground the terrain draws (`VEG-37`). The rendered
   `graded_tile_renderer_test` matches the mask to `get_world_surface_height` within 5 cm on a
@@ -5127,14 +5145,16 @@ sample is bitwise the base (a half-float delta between 16 m and 32 m rounds to 1
 **Rows.** Per tile and level: the road seams the texels name, tile-local `[ax, az, bx, bz]`
 (`f32`, metres from the tile origin), sorted by key; then the material edges likewise.
 Capacities at least twice the measured maxima ([T7](#terrain-07-open-questions)): 512 seams and
-256 edges at `GL0`, `GL1` and `GL2`, 128/128 at `GL3` (its lattice bound). Measured
+256 edges at `GL0`, `GL1` and `GL2`, 128/128 at `GL3` (its lattice bound); since `RENDER-108`
+510 edges, the texel's field, at `GL0`-`GL2`, two row texels each. Measured
 (`TERRAIN-07-D` round 6, every listed tile of the 14,000-resident populated save at every level):
 seams 242, 244 and 212, edges 102, 108 and 119 at `GL0`-`GL2`; the 100k city's `GL0` 245 seams and
 113 edges. A wider band names more edges, so `GL2`, with the widest, names the most; its
 proposed 64 edges failed 1,079 of the save's 1,580 tiles.
 
 **Extra candidates** (T48 (a), `TERRAIN-07-G` round 4). After the seam heights, the squares'
-extra candidate lists of [the exact seam mask](#the-exact-seam-mask). The seams they list are
+extra candidate lists of [the exact seam mask](#the-exact-seam-mask), each with the square's
+[pieces of paving edges](#the-exact-seam-mask) behind its seams (`RENDER-108`). The seams they list are
 rows too, which raised `GL3`'s seam rows past its lattice bound. Round 4 census
 (`graded_slot_rows_census`, every listed tile at every level of the Kuopio reference save, the
 14,000-resident populated save and the 100k city): list texels at most 2,343 (`GL0`, Kuopio), 1,546
@@ -5777,17 +5797,127 @@ that does not fall, and bounds the push before the division. Ground whose push w
 range is discarded as before; ground the old guard discarded at `0 < ray_fall < 1e-3` with a push
 inside the range is now kept behind the road.
 
-The material class uses the same pattern with the material edges. Where the four samples hold one
-class, that is the fragment's. Otherwise it is the class of the nearest sample the fragment sees: no
-edge the four samples name lies between the two (they are on different sides of the edge's line, and
-the edge's ends on different sides of the line joining them; `RENDER-108`). Where an edge hides
-every sample, it is the class of the nearest sample on the fragment's side of the nearest edge, the
-whole rule before `RENDER-108`: near a paving's corner such a sample may lie round the corner, which
-drew green triangles on the paving and grey ones on the grass. A sample on the edge's line between
-its ends counts as the surface's (`RENDER-103`). A hidden edge inside another surface then has the
-same class on both sides and draws nothing. Cost: at most four row reads, as before, and 16 side
-tests where the samples differ. What stays wrong lies at corners where no sample names the edge
-between; that needs extra candidate lists for the material edges, as the road seams have.
+**The paving's edge** (`RENDER-108`). A paving's outline reaches the shader as pieces, two row
+texels each: `[ax, az, bx, bz]` in the tile's frame, then `[bend, soft_a, soft_b, code]`. `bend` is
+the tangent of a quarter of the arc's angle, 0 for a straight piece, positive with the centre on
+the paving's side; `soft_a` and `soft_b` are the grass fringe's widths at the two ends; `code` is
+the paving's class, plus 8 where open ground lies beyond (a bare piece). A stretch where two
+surfaces of one site and one class lie against each other has no piece, and neither has one that
+lies under the other: it draws nothing, and it would hide the arc of a corner they make together or
+turn the ground beside it to open. Where the two are of two classes the stretch stays and is not
+bare. A sample names its nearest piece within one and a half lattice steps, and a sample on paving
+its nearest soft piece up to 1.75 m in, so the worn band has its distance at every level.
+
+**The squares' lists** (`paving_lists.rs`). A square also lists the pieces some point of it needs
+and no corner names, behind its seams' extra candidates in one list, whose first value counts
+`seams + 4096 x pieces` (a square of `GL3` lists over 255 seams). A point needs the piece nearest to it, and on paving within 1 m of a soft
+edge the nearest bare one. The distance to any piece changes by at most the distance moved, so a
+piece farther from a square's centre than the nearest one by more than the square's diagonal is
+nearest nowhere in it; that bound, taken over the square and over its quarters, holds for arcs and
+segments alike and misses nothing. A square whose four samples agree has a list only where the
+outline passes through it or a worn band reaches a piece no corner names, so the list is also what
+tells the shader to look. `GL3` has none: there a piece is stored only where a sample names it.
+
+- No sample names a piece: the nearest sample's class. Four samples of one class and no listed
+  piece: that class; on paving the named pieces then only give the distance to the edge.
+- Else the nearest of the named and listed pieces, by its exact curve. Where a bare one is as near
+  as any (1 mm) and the fragment lies beyond it, the ground is open, whatever the line of a hard
+  piece that ends at the same corner. Two exceptions. A sample on paving is nearer than the piece:
+  an edge must lie between the two, so the fragment is only past the end of a piece whose neighbour
+  no sample names. Or the piece ends there and another as near holds the fragment: two surfaces
+  meet, and the other's paving goes on. Not so where the two are on one line there (0.1 mm): a round
+  corner's paving ends in a point, its arc running out along the side it ends on. Of two pieces of one distance (a shared corner, 0.02 mm)
+  the one whose line is farther counts.
+- Which paving it is, and what lies beside a wall, a road or other paving, the samples say: the
+  nearest one the fragment sees, with no named piece between the two; where a piece hides every
+  sample, the nearest on the fragment's side of the nearest piece. Open ground at that sample but
+  paving on the fragment's side of the nearest piece (or of one within 1 cm, a joint's other side),
+  or no sample to go by: the class of the piece that holds the fragment.
+
+`cell_mask` answers the distance to the nearest bare piece (`edge_m`, metres into the paving,
+negative outside) and the fringe's width there (`soft_m`). `yard_edge.gdshaderinc` holds what is
+drawn with them: the grass fringe over the paving's edge and the worn band inside it, both fading
+with the pixel's size on the ground and gone by 230 m. Cost: ground far from any piece, and lawn
+beside a yard the outline does not cross, four fetches and one or two tests; else the header, two
+row reads a named or listed piece, one a four listed numbers, and 16 side tests where the samples
+differ. The rule stands in three places that change together: `paving_edges.rs` (`f64`), the shader,
+and its `f32` port `mask_fixtures.rs`.
+`cell_mask` is two halves, the seam's (`cell_seam`) and the paving's (`cell_paving`), and the first
+must hang on no early end of the second: in one function the compiler kept the whole loop over the
+pieces in the depth pass, which asks only for the seam's side (16 reads and 38 branches, 13 and 14
+apart). Where no soft edge is drawn (`yard_fade` 0) a paved square the outline does not cross reads
+no piece.
+
+**Proof and cost of the paving's edge** (`RENDER-108`, 2026-12-29). *What the exceptions above and
+the pieces' cuts (`cut_under`, `push_without_joints`) are for:* a hard and a bare piece that end at one
+corner, the hard one's line farther; two surfaces that meet where a bare side ends on the other's
+line; a side under another surface that overlaps it, or a bare stretch that runs a few centimetres
+along the next surface; pieces that hide all four samples; a grass strip one lattice step wide, whose
+sides lie on the lattice's lines, so that all samples count as paved.
+
+*Points on the wrong side* (`the_drawn_paving_is_the_outline`, eight headings, every point within
+1.05 m of a bare edge or a joint on a 0.05 m raster): bundled packs 6,537,981 points a level, none
+wrong at `GL0`, `GL1` and `GL2` (349, 3,070 and 15,666 without the lists), and over a larger set of packs
+(`the_drawn_paving_on_given_packs`) 2, 2 and 4 of 821,596,830 at one heading, open (2026-12-30). Within a metre of a soft edge the distance is the outline's
+within 1 mm at every one of them. Beside hard bare edges alone nothing
+grows and nothing is worn, no piece is named past one and a half steps, and the distance there is
+not given (1.7, 0.08 and 0.03 % of the points).
+
+*Census* (`graded_slot_rows_census`; control = the commit without the lists; `GL0` / `GL1` / `GL2`):
+30,000 city, 8,220 tiles a level: pieces at most 170 / 175 / 183 of 510 (162 / 141 / 124), list
+texels at most 1,578 / 1,162 / 1,183 (1,260 / 906 / 988; capacities 4,800 / 3,200 / 2,600 stay),
+row bytes a tile 7,088 / 6,216 / 6,319 (5,659 / 5,091 / 5,238), at most 11 / 16 / 19 pieces in one
+list. The tile's joints and hidden sides are no pieces, so `GL3` holds fewer. Heights, pads and
+seams of every tile are bitwise the control's on the city, Kuopio and the dense paving fixture; the
+Kuopio tiles, none with paving, are bitwise the control's whole.
+
+*Bake mean* (30,000 city, test build, 2026-12-30; five runs of the control, three with the lists, those
+whose untouched `GL3` read slower than its own spread left out): `GL0` 2.413 to 2.650 ms (+9.8 % of the
+10 % asked for), `GL1` +9.8 %, `GL2` +3 %, `GL3` level. At `GL0` one corner of a paved square that names
+nothing keeps the outline and the worn band out of the whole square, so it is not looked at (+12.4 %
+before). The pieces' lists are made beside the seams' on a second worker.
+
+*Frame* (`stream_benchmark.py`, against `dev`, 2026-12-30). Kuopio, which has no yards: the GPU within
+0.02 ms or faster in every phase (measured before the cuts below, not since). **The 30,000 city still
+misses its bar**, no phase slower than the same binary's own spread:
+
+| Phases | GPU, ms | Frame p50, ms |
+|---|---|---|
+| Standing, day | +0.06 (four runs each: `dev` 5.38 to 5.41, here 5.45 to 5.47) | -0.40 |
+| Turns and pans, day | +0.02 to +0.67 | +0.09 to +1.32 |
+| Zooms by the ground | 0.00 to +0.04 | -0.26 to +1.99 |
+| Zoom out from afar | +0.16 | +1.60 (spread 2.49) |
+| Flight in from afar | +0.65 | +2.07 |
+| Standing, night | -0.18 | -0.16 |
+| Turns and pans, night | +0.42 to +0.55 (four runs each) | -0.13 to +1.54 |
+
+*How far to trust it.* The day's moving rows are one C B B C of the tree just before its last cut, which
+split the pieces' loop in two. The same quartet after it read +0.24 to +0.53 GPU in the day's turns and pans,
++0.34 standing: one binary's GPU time stands on either of two levels about 6 % apart from run to run, and
+`dev` alone was on the lower. So two runs a side do not settle 0.3 ms; the rows of four runs, taken in
+turn, are the firm ones. A low view over a street of homes, standing: +0.10 (spread 0.09) after the last
+cut, 0.00 (0.14) before, against +0.11 at first.
+
+What was cut:
+
+- *The depth pass* read the paving's outline though it asks only for the seam's side; the two halves of
+  `cell_mask` took that out, most of the +0.24 ms standing.
+- *The grass mask's own render*, outside the view's GPU time: 0.98 to 1.03 ms for the worst patch of the
+  low view, now 0.25 (`dev` 0.10), and a turn renders about a third as many. It changed which blades
+  stand by a few: 2,029 more of 35.7 million over the bundled packs, none on paving or too near a hard
+  edge there; at eye height four or five tufts on a yard's edge, 510 pixels by more than 5 %.
+
+What is left:
+
+- *Moving at night* the depth pass writes normals and roughness too, so it needs the paving's class and
+  reads the outline a second time. Without any outline read it is level with `dev` in the pans.
+- *The zoom in and the flight from afar* lose frame time, the zoom with its GPU level. The tiles' heavier
+  bake on the workers is the likely cause, not shown: the main thread's graded work is level.
+
+Leaving out the hard names no square asks for was tried and not kept: no gain, and at `GL0` it moved
+blades, whose mask reads a hard edge's distance further in than the ground does.
+
+*The count word* holds up to 4,095 seams: a `GL3` square of Kuopio lists 971.
 
 ### Skirts
 
@@ -6639,7 +6769,7 @@ km.
   sampling of the water texture and the cloud shadow in `light()`.
   The mask and the class read a tile's rows from its page's atlas through the slot's header
   texel (round 8): row `i` at `(i & 255, first + (i >> 8))`, the edges, heights and lists at the
-  header's offsets. `render_tests.rs` ports this addressing over the packed bytes, so
+  header's offsets. `mask_fixtures.rs` ports this addressing over the packed bytes, so
   `the_exact_mask_equals_coverage` and the bend and cap checks run on what the shader reads.
 - **No plain cells** ([T35](#terrain-07-open-questions) (b), built in `TERRAIN-07-D` round 9,
   reverted in round 11). Drawing the tiles whose samples are none covered, named or painted with

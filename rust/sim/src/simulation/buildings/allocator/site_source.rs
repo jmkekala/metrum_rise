@@ -18,9 +18,10 @@
 use std::borrow::Cow;
 
 use super::Building;
-use crate::assets::asset::{YardHedge, YardPlanting};
+use crate::assets::asset::validation::site_anchor_footprint;
+use crate::assets::asset::{YardHedge, YardPlanting, plan_rectangle, structure_footprint};
 use crate::assets::registry::AssetEntry;
-use crate::assets::{Anchor, AssetRegistry, SiteSurface};
+use crate::assets::{Anchor, AnchorType, AssetRegistry, SiteSurface};
 use crate::simulation::parcels::plot::PlotChoice;
 
 /// A lot rectangle in asset-local metres `[x, z]`, by its two corners, `min` below `max` on both
@@ -343,6 +344,20 @@ impl<'a> Site<'a> {
     /// more than one. O(anchors).
     pub fn main_entrance(&self) -> Option<&Anchor> {
         super::main_entrance_anchor(&self.anchors)
+    }
+
+    /// The corners `[x, z]`, asset-local metres, of what stands on the paving beside the walls
+    /// and the Driveways: the parking places, the loading bays and the plan boxes of the parts
+    /// too low to be walls. What a rounded corner keeps its paving under
+    /// ([`super::outline::Standing`]). O(anchors + parts).
+    pub fn standing_on_paving(&self) -> impl Iterator<Item = [[f32; 2]; 4]> + '_ {
+        let kept = |a: &&Anchor| matches!(a.anchor_type, AnchorType::Parking | AnchorType::LoadingBay);
+        let places = self.anchors.iter().filter(kept).filter_map(site_anchor_footprint);
+        let low = (self.asset.manifest.mesh_parts.iter())
+            .filter(|part| structure_footprint(part).is_none())
+            .filter_map(plan_rectangle)
+            .map(|[a, b]| [a, [b[0], a[1]], b, [a[0], b[1]]]);
+        places.chain(low)
     }
 }
 

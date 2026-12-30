@@ -739,8 +739,8 @@ impl GradedSurface<'_> {
     }
 
     /// What the point is, in this order: road where a grounded road top triangle covers it, pad
-    /// inside a site's support footprint, paved on a site surface, graded where the graded value differs
-    /// from the base, else natural.
+    /// inside a site's support footprint, paved on an authored site surface, graded where the
+    /// graded value differs from the base, else natural.
     pub fn mask_at(&self, x: f64, z: f64, scratch: &mut QueryScratch) -> GroundClass {
         let answer = self.mask_at_unchecked(x, z, scratch);
         self.debug_reference(x, z, answer, scratch, |surface, reference| {

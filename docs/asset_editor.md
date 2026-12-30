@@ -1159,9 +1159,8 @@ Rules:
 
 Where a site surface meets bare ground, the game lays an edge along its outline, inside the
 polygon, so asphalt and concrete do not stop at grass with nothing between them. No asset models
-it. Planned in Rust from the placed site (`simulation/buildings/allocator/site/edging.rs`, round
-K1) and drawn, previewed in the editor and authored per surface since round K2 (2026-11-29,
-branch `kerbs`, for review).
+it. It is planned in Rust from the placed site (`simulation/buildings/allocator/site/edging.rs`),
+previewed in the editor and authored per surface.
 
 ```toml
 [[site_surfaces]]
@@ -1194,13 +1193,87 @@ vertices = [...]
      (Kuopio `house_1`) stays open.
   A `flush` row runs on across Driveways and the entrance walk.
 - Collinear pieces of one kind with the paving on the same side merge where they overlap or touch
-  (1 cm), a kerb wins where a flush row lies on the same line, and stretches under 0.3 m go. The
+  (1 cm), and a line under 0.3 m goes, measured with the arcs it runs on into. The
   result is sorted and does not depend on the order of surfaces, vertices, neighbours or walls.
 - Corners: two stretches of one kind ending within 2 cm of each other meet in a mitre: both run to
   the outer corner and the inner edge runs to where the two inner edges cross (one width short of
   a convex right angle, one width past a reflex one); a corner sharper than about 28° ends square.
   Any other end is free, and a free kerb end tapers to the ground over 0.5 m, or over half the
-  stretch when that is shorter.
+  line when that is shorter.
+- Round corners (`RENDER-108`): the edge follows the drawn outline below, so a kerb goes
+  round every arc in one line with the ground: corners, fills, the S of a jog, a mouth's flare.
+  - Order: the outline finds its runs, ends and corners; the planner (`edging/plan.rs`) lays the edges
+    on the bare sides of the rings these make, less the stretches the terrain bake cuts at the
+    surfaces' joints (`graded::bare_sides`, the bake's own two cuts); then the outline reads where the
+    kerbs stand and gives the grass fringe its widths. No radius depends on a kerb.
+  - An arc is straight pieces whose ends lie on it, each turning by at most 12° and at most 2 mm off:
+    8 for a right angle at 0.3 m, 10 at 0.6 m, 13 at 1 m. The two pieces of a joint are cut along the
+    arc's spoke and read one height.
+  - Round a flare the kerb goes to the road's seam and is down at the ground there. A taper that runs
+    over a joint sinks the pieces evenly into the ground (0.12 m at the end); one on a straight side is
+    the shader's, as before.
+  - A Driveway's gap that reaches an arc's end takes the arc: a drive that is all Driveway opens to the
+    street without a kerb on its flares, a wider one keeps it. The entrance walk's 0.8 m run on round
+    an arc.
+- Homes (`RENDER-108`): a residential building of one household has no raised kerb and no white bay
+  lines, in the game and in the editor's preview; its parking places are what they were
+  (`BuildingData::is_home`, `edging::laid_edge`). The flush stone row is laid nowhere: `flush`, the
+  default of `concrete`, reads as `none` until the field goes.
+  Pieces planned by `record_the_packs_kerb_rows` (eight headings, level and sloped ground), before
+  and after, each with its hash:
+
+  | Sites | Before | After |
+  |---|---|---|
+  | bundled packs, 8 authored | 3,266 `a963ca95573ae875` | 2,701 `37feeb3f501da85c` |
+  | Kuopio packs, 83 authored | 43,642 `07c51af1550233e7` | 22,949 `fb5ac271d661f243` |
+  | Kuopio packs, 640 generated | 312,720 `10a7cf64e2ec8f0d` | 59,036 `a9a611c1cd5eb700` |
+
+- Rounded corners and soft edges (`RENDER-108`, `site/outline.rs`): the resolved outline, for drawing
+  alone. A corner is rounded where two runs that rules 1 to 3 leave bare end within 2 cm of each other
+  and turn by 20° to 150°, and where one ends at a road (the mouth of a drive or a walk). At a wall or
+  other paving it stays sharp, and so it does within 0.8 m of where the entrance walk leaves the
+  paving.
+  - An outward corner takes a radius of 0.6 m, an inward one 1 m. An inward corner two surfaces make
+    (a drive against a car park) is filled with the earlier surface's material. Where the corner is
+    one of that surface's polygon, or of the other's when the two have one material and edge kind,
+    that surface's own ring draws the fill: an arc, and a leg to the corner unless the next side runs
+    on in its line. Else it is a small ring of its own, three sides. An outward corner two surfaces
+    share stays sharp.
+  - Two corners share a run by need: a corner's tangent point may lie anywhere on a run that ends
+    square, at a wall for one; on a run with another arc at its far end it leaves that arc what it
+    needs, but takes half of the run when it wants it. So a walk 1.2 m wide ends in a half circle and
+    0.8 m in one of 0.4 m, whatever the order of the corners.
+  - A short jog, a run between an outward and an inward corner, becomes an S: the outward arc takes
+    what it wants, and an inward arc left too little leans on it, a circle of up to 1 m tangent to its
+    other run and, from outside, to the outward arc. On a jog of 0.6 m the two are 0.6 and 1 m, the
+    inward one 0.65 m along its other run. What stands within that reach makes it smaller. Where a
+    corner has such a jog on either side, or no circle fits, the two share the jog as two of a kind.
+    A leaning fill has no ring of its own: the surface whose side the jog is draws it, in its material.
+  - An outward arc keeps every parking place, loading bay, Driveway, low part, wall and the
+    entrance walk's 0.6 m on the paving; an inward one stays short of walls, other paving and the lot
+    line. At a mouth the lot's two side lines bound it, carried on to the road, and its front line
+    does not. Paving that only touches a fill's corner or lies flush along one of its legs, as a pad in
+    a drive's line does, bounds nothing: it must reach 5 mm into the fill's ground. A corner left
+    with less than 0.15 m stays sharp.
+  - A mouth is an inward corner between the paving's side and the road's outer seam, on a sidewalk, a
+    road without one and a gravel road alike: a drive and a walk widen to the street by a flare of 1 m
+    either side. Its run along the seam ends at the next paving on it, where the seam leaves the
+    crossed segment's line by 2 cm, at the lot's side lines, and 1.5 m on; two mouths facing each
+    other share it by need. A hedge does not move for a flare: its row is cut 0.6 m off the
+    paving, and its body stays 0.2 m or more off every flare. A fence's posts and parked leaf at a gate do stand
+    in the flares, at the drive's edge: the outline does not know them, nor the steps of a building's
+    model, so neither makes the edge beside it hard
+    ([what the outline cannot read](#what-the-outline-cannot-read-render-108)). A flare is drawn paving on the ground as it is graded, and grades nothing.
+    Its foot goes 2 cm under the road, so that the ground past it is not read as paving.
+    The strips that keep the road's grass off a mouth (`edging/mouths.rs`) read the drawn rings, so
+    they are as wide as the flares.
+  - The arcs are true ones: a ring's side is straight or an arc of a signed radius, tangent to its
+    neighbours. The ground's shader draws each by its exact curve
+    ([`terrain.md`](terrain.md#the-exact-seam-mask)).
+  - Each bare stretch carries the width of its grass fringe at both ends: 0.2 m, 0.3 m on gravel,
+    nothing at a kerb and within 0.1 m of a wall, full from 0.35 m of the wall and 0.5 m beyond a
+    kerb's end or the entrance walk. The ground's shader draws the fringe and the worn band by them,
+    and the grass blades stand up to it ([`terrain.md`](terrain.md#gpu-grass-prototype)).
 - On the ground: a stretch whose centre line lies at least 0.75 m inside its building's pad (one
   diagonal of the 0.5 m `GL0` lattice, so every ground triangle under it has its corners on the
   pad) stands at the pad's support height and reads no surface; the others stand on the visible
@@ -1216,7 +1289,8 @@ vertices = [...]
   with the paving on its left), then custom data: the inner edge's
   mitre run at the start and at the end (metres, signed, on a stretch's first and last piece), the
   flags (1 the start at the ground, 2 the end at the ground: a taper; 4 the piece's middle on the
-  building's pad, which a held terrain stroke does not move, `TERRAIN-74`) and the kind (0 kerb,
+  building's pad, which a held terrain stroke does not move, `TERRAIN-74`; 8 a piece of an arc, whose
+  normals the shader turns along it, from the one mitre to the other) and the kind (0 kerb,
   1 flush; 2 a strip of a gravel road's surface at the lot's mouth, with flags of its own,
   [`ROAD-148`](roads.md#gravel-roads-road-148); 3 and 4 the same of a sidewalk's and a walkway's
   paving, `RENDER-106`).
@@ -1261,10 +1335,29 @@ vertices = [...]
   pad no longer reaches the lot line: their paving's outer two metres are a graded tie-in, as
   every other asset's are. A player's edited copy of the pack keeps its own kerbs (Options >
   Mods > Restore, `TOOLS-17`).
+- Checked in the debug tests: whenever a snapshot has planned edges again, every site's outline and,
+  once none waits, every building's edge rows equal a fresh plan's. 1,558 checks in 73 tests of the
+  game package, 7 s of test time in all (2026-12-30).
 - Bounds: planning one site is O(S × (N + W + D + R) + S²) for its S sides and the N paving sides,
   W walls, D Driveways and R road seam segments within reach; laying it O(pieces) height reads
   after one gather; an edit costs the changed site, its touching neighbours and the buildings in a
   changed ground or road rectangle, never the city.
+
+#### What the outline cannot read (`RENDER-108`)
+
+Counted on 2026-12-30: the given packs' 83 authored sites and 640 generated plots, and a 30,000 city of
+9,727 sites with the test fence, yard and lot prop packs.
+
+| What stands there | In a fill | Beside a soft edge | At the resolve |
+|---|---|---|---|
+| Hedge rows | none | no row's line within 0.3 m; 2,171 flares with a body 0.2 to 0.3 m off | laid after it |
+| Fences at a gate | 4,812 fills hold a post or bay, 2,141 a parked leaf | 150 straight sides within 0.3 m of a piece | planned after it |
+| Steps and other low parts of a model | 22 authored, 1,592 generated | within 0.1 m: 71 authored sides, 4,208 generated (64 and 1,456 of them nearest the main door) | only the model has them |
+| Props of generated lots | none of 7,699, nor on an outward arc | none within 0.35 m | planned after it |
+
+Hedges and props need no rule. Fences are planned when the yards are published, after the outline
+resolves, and after a load by an event. A step's shape stands in no manifest: `steps` on an entrance
+is a height along the walk, for the main door alone.
 
 #### Round K1 record (2026-11-28)
 

@@ -6,6 +6,7 @@ use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::terrain::graded::grade::CAP_M;
 use crate::simulation::terrain::graded::graded_sites::SiteSource;
+use crate::simulation::terrain::graded::paving_lists::seams_listed;
 use crate::simulation::terrain::graded::sample::BaseWindow;
 use crate::simulation::terrain::graded::tile::{Level, TileKey, TilePayload, bake_tiles, lattice};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -81,7 +82,7 @@ fn worst_rise(
                 .ok()
                 .map(|at| payload.square_extras[at].1 as usize);
             let (first, count) =
-                listed.map_or((0, 0), |first| (first, payload.extras[first][0] as usize));
+                listed.map_or((0, 0), |first| (first, seams_listed(payload.extras[first][0])));
             let extras = (1..=count).map(|k| payload.extras[first + k / 4][k % 4]);
             let vertices =
                 corners.map(|(i, j)| [xs[i] - origin[0], zs[j] - origin[1], height(i, j)]);
@@ -186,6 +187,7 @@ pub fn edge_census(
                     payload
                         .edges
                         .iter()
+                        .flatten()
                         .map(|s| s.map(f32::to_bits))
                         .collect::<Vec<_>>(),
                     payload

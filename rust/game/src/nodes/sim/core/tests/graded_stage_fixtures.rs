@@ -65,7 +65,7 @@ fn tile_bits(payload: &TilePayload) -> TileBits {
     (
         bits(&payload.texels),
         bits(&payload.seams),
-        bits(&payload.edges),
+        bits(payload.edges.as_flattened()),
         // `Debug` prints each float's shortest round-trip form: equal text is equal bits.
         format!("{:?}", payload.walls),
         payload.graded,

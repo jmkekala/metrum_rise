@@ -3,6 +3,7 @@
 //! Helpers of `site_tests` that other test modules use too.
 
 use crate::assets::SiteSurfaceMaterial;
+use crate::simulation::buildings::allocator::outline::OutlineRing;
 use crate::simulation::buildings::allocator::{BuildingSiteSurfaceClient, SiteChange};
 #[cfg(test)]
 use crate::simulation::buildings::allocator::SiteRamp;
@@ -17,8 +18,9 @@ use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::terrain::graded::fixtures::bake_with;
 use crate::simulation::terrain::graded::grade::{CAP_M, TIE_IN_SLOPE};
 use crate::simulation::terrain::graded::graded_sites::{SiteBuffer, SiteSource, polygon_holds};
+use crate::simulation::terrain::graded::paving_edges::{Arc, ring_holds};
 use crate::simulation::terrain::graded::query::{GradedSurface, QueryScratch};
-use crate::simulation::terrain::graded::seams::Seam;
+use crate::simulation::terrain::graded::seams::{Seam, segment_at};
 use crate::simulation::terrain::graded::select::{SelectScratch, dirty_tiles_for_site_changes};
 use crate::simulation::terrain::graded::tile::{
     Evaluation, Level, TILE_M, TileKey, TilePayload, bake_tiles, lattice,
@@ -186,6 +188,114 @@ fn class_of(material: Option<SiteSurfaceMaterial>) -> u8 {
         Some(SiteSurfaceMaterial::Gravel) => 3,
         Some(SiteSurfaceMaterial::LotAsphalt) => 4,
     }
+}
+
+// A partition ring in the coordinates the lattice tests use, with its curved sides.
+type MaterialRing = (SiteSurfaceMaterial, Vec<[f64; 2]>, Vec<Arc>);
+
+fn world_ring(points: &[Vector2]) -> Vec<[f64; 2]> {
+    points.iter().map(|p| [f64::from(p.x), f64::from(p.y)]).collect()
+}
+
+fn partition_at(rings: &[MaterialRing], x: f64, z: f64) -> Option<SiteSurfaceMaterial> {
+    rings
+        .iter()
+        .find(|(_, ring, arcs)| ring_holds(ring, arcs, x, z))
+        .map(|(material, ..)| *material)
+}
+
+// Each curved side of a primary ring replaces one vertex of `authored`: the triangle of its two ends
+// and that vertex bounds the cut or fill. An extra ring is itself a corner fill.
+fn corner_patches(authored: &[[f64; 2]], ring: &OutlineRing, out: &mut Vec<Vec<[f64; 2]>>) {
+    for i in (0..ring.points.len()).filter(|&i| ring.radii[i] != 0.0) {
+        let ends = world_ring(&[ring.points[i], ring.points[(i + 1) % ring.points.len()]]);
+        // The vertex lies where the ends' tangents meet, equally far from both.
+        let legs = |p: &[f64; 2]| {
+            let leg = |e: [f64; 2]| (p[0] - e[0]).hypot(p[1] - e[1]);
+            (leg(ends[0]) - leg(ends[1])).abs() + leg(ends[0])
+        };
+        let corner = (authored.iter().copied())
+            .min_by(|a, b| legs(a).total_cmp(&legs(b)))
+            .expect("a polygon has corners");
+        out.push(vec![corner, ends[0], ends[1]]);
+    }
+}
+
+/// Checks the authored point reader and the drawn raster against their respective polygons at
+/// every sample, and proves every class change lies in a corner's cut or fill.
+pub fn assert_paving_partitions<'a>(
+    terrain: &TerrainSystem,
+    payloads: &[TilePayload],
+    level: Level,
+    source: &impl SiteSource,
+    sites: impl IntoIterator<Item = (&'a [BuildingSiteSurfaceClient], Option<&'a [OutlineRing]>)>,
+) -> (usize, usize, usize) {
+    let (mut authored, mut drawn, mut patches) = (Vec::new(), Vec::new(), Vec::new());
+    for (surfaces, outline) in sites {
+        let surfaces_as_rings = || {
+            surfaces.iter().map(|s| (s.material, world_ring(&s.vertices_world), Vec::new()))
+        };
+        authored.extend(surfaces_as_rings());
+        let vertices: Vec<[f64; 2]> =
+            surfaces.iter().flat_map(|s| world_ring(&s.vertices_world)).collect();
+        if let Some(rings) = outline {
+            for (i, ring) in rings.iter().enumerate() {
+                let surface = &surfaces[ring.surface];
+                let polygon = world_ring(&ring.points);
+                let arcs = (0..polygon.len()).filter_map(|k| {
+                    let next = polygon[(k + 1) % polygon.len()];
+                    Arc::new(polygon[k], next, f64::from(ring.radii[k]))
+                });
+                let arcs = arcs.collect();
+                if i < surfaces.len() {
+                    assert_eq!(ring.surface, i);
+                    corner_patches(&world_ring(&surface.vertices_world), ring, &mut patches);
+                    // The fill of a jog lies at another surface's vertex.
+                    corner_patches(&vertices, ring, &mut patches);
+                } else {
+                    patches.push(polygon.clone());
+                }
+                drawn.push((surface.material, polygon, arcs));
+            }
+        } else {
+            drawn.extend(surfaces_as_rings());
+        }
+    }
+    let (mut xs, mut zs) = (Vec::new(), Vec::new());
+    let mut reader = SiteBuffer::default();
+    let (mut authored_paved, mut drawn_paved, mut changed) = (0, 0, 0);
+    for payload in payloads {
+        lattice(terrain, payload.tile, level, &mut xs, &mut zs);
+        reader.gather_unordered(source, [xs[0], zs[0], xs[xs.len() - 1], zs[zs.len() - 1]]);
+        for (j, &z) in zs.iter().enumerate() {
+            for (i, &x) in xs.iter().enumerate() {
+                let want_authored = partition_at(&authored, x, z);
+                let want_drawn = partition_at(&drawn, x, z);
+                assert_eq!(reader.material_at(x, z), want_authored, "authored class at ({x}, {z})");
+                let (class, _) = material_word(payload.texels[j * xs.len() + i]);
+                assert_eq!(class, class_of(want_drawn), "drawn class at ({x}, {z})");
+                authored_paved += usize::from(want_authored.is_some());
+                drawn_paved += usize::from(class != 0);
+                if want_authored != want_drawn {
+                    // Its sides too: a flare's foot goes 2 cm past the one on the road's seam.
+                    let holds = |patch: &Vec<[f64; 2]>| {
+                        let sides = patch.iter().zip(patch.iter().cycle().skip(1));
+                        let near = |(a, b): (&[f64; 2], &[f64; 2])| {
+                            let ends = [[a[0], 0.0, a[1]], [b[0], 0.0, b[1]]];
+                            segment_at(ends[0], ends[1], x, z).distance <= 0.02
+                        };
+                        polygon_holds(patch, x, z) || sides.into_iter().any(near)
+                    };
+                    assert!(
+                        patches.iter().any(holds),
+                        "class at ({x}, {z}) changed from {want_authored:?} to {want_drawn:?} outside every corner",
+                    );
+                    changed += 1;
+                }
+            }
+        }
+    }
+    (authored_paved, drawn_paved, changed)
 }
 
 /// Asserts that every lattice point of `payloads` (at `level` over `terrain`) inside `area`
@@ -437,15 +547,14 @@ pub fn site_stage(
 /// `TERRAIN-07-C` on an allocator's placed sites (the Kuopio yard fixture, the hillside houses):
 /// for every site, the tiles within the cap of its bounds bake without errors at every level;
 /// at `GL0` every uncovered lattice point in its support footprint holds its support height
-/// bitwise, and every lattice point of the tiles meeting its surfaces takes the legacy
-/// partition's material (the surfaces the legacy terrain snapshot hands the partition, in
-/// building order). The allocator's site index must be ready. Returns the tiles baked, the pad
-/// samples and the paved samples.
+/// bitwise. Every lattice point of the tiles meeting its surfaces is checked against the
+/// authored and drawn partitions. The allocator's site index must be ready. Returns the tiles
+/// baked, the pad samples and the two partitions' paved samples and differences.
 pub fn assert_allocator_sites_bake(
     terrain: &TerrainSystem,
     roadbed: &RoadbedSystem,
     allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
-) -> (usize, usize, usize) {
+) -> (usize, usize, [usize; 3]) {
     assert!(allocator.ready(), "the site index is ready");
     let surface = GradedSurface {
         terrain,
@@ -454,7 +563,7 @@ pub fn assert_allocator_sites_bake(
         query_index: None,
     };
     let mut scratch = QueryScratch::default();
-    let (mut baked, mut pad_samples, mut paved) = (0, 0, 0);
+    let (mut baked, mut pad_samples, mut paving) = (0, 0, [0; 3]);
     let (mut xs, mut zs) = (Vec::new(), Vec::new());
     let tiles_of = |b: [f64; 4], grow: f64| {
         let (first, last) = (
@@ -524,25 +633,19 @@ pub fn assert_allocator_sites_bake(
         );
         let snapshot =
             allocator.terrain_site_snapshot_for_world_bounds(rect[0], rect[1], rect[2], rect[3]);
-        let surfaces = snapshot.paving_surfaces();
-        if surfaces.is_empty() {
+        if snapshot.paving_sites().all(|(surfaces, _)| surfaces.is_empty()) {
             continue;
         }
-        let area = surfaces
-            .iter()
-            .flat_map(|surface| &surface.vertices_world)
-            .fold(
-                [
-                    f32::INFINITY,
-                    f32::INFINITY,
-                    f32::NEG_INFINITY,
-                    f32::NEG_INFINITY,
-                ],
-                |[a, b, c, d], p| [a.min(p.x), b.min(p.y), c.max(p.x), d.max(p.y)],
-            );
-        let (_, site_paved) =
-            assert_classes_match_partition(terrain, &payloads, Level::Gl0, &surfaces, area);
-        paved += site_paved;
+        let (authored, drawn, changed) = assert_paving_partitions(
+            terrain,
+            &payloads,
+            Level::Gl0,
+            allocator,
+            snapshot.paving_sites(),
+        );
+        for (total, count) in paving.iter_mut().zip([authored, drawn, changed]) {
+            *total += count;
+        }
     }
-    (baked, pad_samples, paved)
+    (baked, pad_samples, paving)
 }

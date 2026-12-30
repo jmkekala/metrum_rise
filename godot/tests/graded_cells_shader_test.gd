@@ -64,19 +64,21 @@ func _slot_pools() -> Array[Texture2DArray]:
 
 # One GL0 slot without a seam and with one material edge: paving (class 1) west of and on
 # x = PAVING_EDGE_M, the edge past both tile sides with the paving on its left (from north to
-# south), named by every sample within 2 m of it.
+# south), named by every sample within 0.75 m of it.
 func _paving_pools() -> Array[Texture2DArray]:
 	var texels := Image.create_empty(SIDE, SIDE + 1, false, Image.FORMAT_RGBAF)
 	for j in SIDE:
 		for i in SIDE:
 			var x := float(i - 1) * 0.5
 			var paving := 1.0 if x <= PAVING_EDGE_M else 0.0
-			var edge := 16.0 if absf(x - PAVING_EDGE_M) <= 2.0 else 0.0
+			var edge := 16.0 if absf(x - PAVING_EDGE_M) < 0.75 else 0.0
 			texels.set_pixel(i, j, Color(0.0, 2.0, -1.0, edge + paving))
-	# The run at atlas layer 0: its edges from row 0, no seams, no lists.
-	texels.set_pixel(0, SIDE, Color(0.0, 0.0, 1.0, 1.0))
+	# The run at atlas layer 0: its edges from row 0, two texels a piece, no seams, no lists.
+	texels.set_pixel(0, SIDE, Color(0.0, 0.0, 2.0, 2.0))
 	var rows := Image.create_empty(ATLAS_WIDTH, 1, false, Image.FORMAT_RGBAF)
 	rows.set_pixel(0, 0, Color(PAVING_EDGE_M, -1.5, PAVING_EDGE_M, 59.0))
+	# Straight, no grass fringe, class 1 with open ground beyond (8).
+	rows.set_pixel(1, 0, Color(0.0, 0.0, 0.0, 9.0))
 	var texel_array := Texture2DArray.new()
 	texel_array.create_from_images([texels])
 	var row_array := Texture2DArray.new()
@@ -190,9 +192,12 @@ func _run() -> void:
 	for y in range(4, 60, 7):
 		for x in range(4, 60, 7):
 			_expect(not _is_background(image.get_pixel(x, y)), "a base cell must draw pixel %d,%d" % [x, y])
-	# The paving's side of its edge, through the grass mask (red: grass, class 0), which shares
-	# `cell_mask` with the terrain. The columns' centres stand 1/16 m on either side of the line;
-	# between the edge's ends (the rows below z = 59 lie past it).
+	# The paving's side of its edge, through the grass mask, which shares `cell_mask` with the
+	# terrain: blue is the clearance, metres out from the edge, stored on this renderer 1 higher
+	# (grass_mask.gdshaderinc `GRASS_MASK_BIAS`), so full where the ground is open and less on paving.
+	# The columns' centres stand 1/16 m on either side of the line; between the edge's ends (the
+	# rows below z = 59 lie past it). Red, where grass may grow, is open on both sides beside the
+	# edge and closed on the paving farther in (`RENDER-108`).
 	var paving := _cells(tiles._meshes[0], _material("res://scripts/shaders/grass_graded_mask.gdshader", _paving_pools()), Color(0.0, 0.0, 0.0, 0.0), 0.0)
 	image = await _render(paving, PAVING_SIZE_PX)
 	var px_per_m := PAVING_SIZE_PX / 64
@@ -200,8 +205,14 @@ func _run() -> void:
 	var toothed := 0
 	var paved := 0
 	for y in range(4 * px_per_m, 58 * px_per_m):
-		toothed += int(image.get_pixel(outside, y).r < 0.5)
-		paved += int(image.get_pixel(outside - 1, y).r < 0.5)
+		toothed += int(image.get_pixel(outside, y).b < 0.99)
+		paved += int(image.get_pixel(outside - 1, y).b < 0.985)
+		_expect(image.get_pixel(outside, y).r > 0.5 and image.get_pixel(outside - 1, y).r > 0.5,
+			"the grass mask must be open on both sides of the edge in row %d" % y)
+		_expect(image.get_pixel(outside - 2 * px_per_m, y).r < 0.5,
+			"the grass mask must be closed on the paving in row %d" % y)
+		if _failures > 8:
+			break
 	_expect(toothed == 0, "the paving must end on its edge: %d of %d pixel rows outside it are paved" % [toothed, 54 * px_per_m])
 	_expect(paved == 54 * px_per_m, "the paving must reach its edge: %d of %d pixel rows" % [paved, 54 * px_per_m])
 	_expect(_shader_errors.count == 0, "every terrain shader must compile and link")

@@ -199,6 +199,23 @@ fn an_asset_without_a_loading_bay_or_passage_gets_the_car_payload_alone() {
     assert_eq!(payload, editor_payload(&params, &[]));
 }
 
+// `RENDER-108`: the preview of a home's yard has neither kerb nor bay lines; its spots, and all
+// of a house of two households, stay as they were.
+#[test]
+fn a_homes_preview_has_neither_kerb_nor_bay_lines() {
+    let mut params = driveway_lot(15.0);
+    let plain = editor_lot_payload(&params, &[]);
+    assert!(!plain["edge_rows"].as_array().unwrap().is_empty());
+    params["zone_type"] = json!("residential");
+    params["household_capacity"] = json!(2);
+    assert_eq!(editor_lot_payload(&params, &[]), plain);
+    params["household_capacity"] = json!(1);
+    let mut home = plain.clone();
+    home["edge_rows"] = json!([]);
+    home["paint_rows"] = json!([]);
+    assert_eq!(editor_lot_payload(&params, &[]), home);
+}
+
 #[test]
 fn a_passage_leaving_its_part_is_an_issue() {
     let (mut params, bounds) = yard(gate(6.0, "freight"), true);

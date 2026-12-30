@@ -31,6 +31,7 @@ fn site_radius_is_measured_from_the_indexed_lot_center() {
         front_dir: Default::default(),
         ramps: Default::default(),
         yard: Default::default(),
+        outline: None,
         placed: false,
         planting_world: Vec::new(),
         footprint_world: vec![
@@ -382,6 +383,7 @@ fn square_site_with_surface() -> BuildingSiteClient {
         front_dir: Default::default(),
         ramps: Default::default(),
         yard: Default::default(),
+        outline: None,
         placed: false,
         planting_world: Vec::new(),
         footprint_world: vec![
@@ -863,6 +865,7 @@ fn yard_site(footprint: Vec<Vec<[f32; 2]>>) -> BuildingSiteClient {
         front_dir: Default::default(),
         ramps: Default::default(),
         yard: Default::default(),
+        outline: None,
         placed: false,
         planting_world: Vec::new(),
         footprint_world: square(20.0),
@@ -902,6 +905,7 @@ fn a_yard_plant_keeps_off_the_outer_wall_inside_the_box_and_off_solids() {
 #[test]
 fn a_kerb_runs_to_the_wall_not_to_the_eave_line() {
     use super::edging::{EdgeSite, plan_edges};
+    use super::outline::Standing;
     use crate::assets::SiteSurfaceEdge;
     // A walk from the wall (z 8) out past the box's edge (z 12, the canopy's eave line) to z 14.
     let walk = BuildingSiteSurfaceClient {
@@ -910,9 +914,14 @@ fn a_kerb_runs_to_the_wall_not_to_the_eave_line() {
         name: String::new(),
         vertices_world: vec![Vector2::new(-1.0, 8.0), Vector2::new(1.0, 8.0), Vector2::new(1.0, 14.0), Vector2::new(-1.0, 14.0)],
     };
+    // A post on each outer corner keeps it sharp.
+    let post = |x: f32| {
+        [(-0.1, 13.9), (0.1, 13.9), (0.1, 14.1), (-0.1, 14.1)].map(|(dx, z)| Vector2::new(x + dx, z))
+    };
+    let posts = [post(-1.0), post(1.0)];
     let side_kerb = |site: &BuildingSiteClient| {
         let walls: Vec<&[Vector2]> = site.yard_walls().collect();
-        let stretches = plan_edges(&EdgeSite {
+        let edge_site = EdgeSite {
             surfaces: std::slice::from_ref(&walk),
             kinds: &[SiteSurfaceEdge::Kerb],
             other_paving: &[],
@@ -921,7 +930,8 @@ fn a_kerb_runs_to_the_wall_not_to_the_eave_line() {
             entrance_walk: None,
             road_seams: &[],
             on_road: &|_| false,
-        });
+        };
+        let stretches = plan_edges(&edge_site, Standing { on_paving: &posts, lot: None });
         // No kerb where the walk meets the wall, at z 8.
         assert!(stretches.iter().all(|s| s.from[1].max(s.to[1]) > 8.2), "{stretches:?}");
         stretches

@@ -1,283 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! `TERRAIN-07-D` acceptance on the Rust side: the graded patch tile lists against the bake, the
-//! slot packing, and a port of the Godot cell shader's arithmetic
-//! (`godot/scripts/shaders/terrain_cells.gdshaderinc`) checked against the bake: the cell
-//! lattices equal the bake's, stitched borders share their vertices and texel values bitwise,
-//! and the exact seam mask equals coverage. The port mirrors the shader line by line (integer
-//! half-metres, `f32` for the mask); change both together.
+//! slot packing, and the port of the Godot cell shader's arithmetic (`mask_fixtures.rs`)
+//! checked against the bake: the cell lattices equal the bake's, stitched borders share their
+//! vertices and texel values bitwise, and the exact seam mask equals coverage.
 
 use super::coverage::covered_height_at;
 use super::fixtures::{LEVELS, compiled, fixtures, window_tiles};
+use super::grass_mask_fixtures::GrassMask;
+use super::mask_fixtures::*;
 use super::tile::{Evaluation, bake_tiles_with, lattice};
 use super::*;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
 use crate::simulation::terrain::TerrainSystem;
-
-const SIDE_HM: i32 = 128;
-
-// --- The shader's lattice arithmetic, ported. ---
-
-fn code_spacing_hm(code: i32, cell_hm: i32) -> i32 {
-    if code < 3 {
-        1 << code
-    } else {
-        cell_hm << (code - 3)
-    }
-}
-
-// The world rules put every code's lattice in phase with the tile (a line at every multiple of
-// its spacing from the tile's origin), so one index rule serves every code (grid alignment A3).
-fn vertex_hm(code: i32, k: i32, spacing: i32) -> i32 {
-    if code < 3 {
-        k * spacing
-    } else {
-        (spacing * (k - 1)).clamp(0, SIDE_HM)
-    }
-}
-
-fn snap_hm(p: i32, spacing: i32) -> i32 {
-    p / spacing * spacing
-}
-
-fn index_at(p: i32, spacing: i32) -> i32 {
-    1 + p / spacing
-}
-
-fn index_hm(idx: i32, spacing: i32) -> i32 {
-    (idx - 1) * spacing
-}
-
-// One cell's lattice frame, as the shader's `CellFrame`.
-#[derive(Clone, Copy, Debug)]
-struct Frame {
-    code: i32,
-    spacing: i32,
-}
-
-fn frame(code: i32, cell_hm: i32) -> Frame {
-    Frame {
-        code,
-        spacing: code_spacing_hm(code, cell_hm),
-    }
-}
-
-// Side codes west, east, south, north; the shader's `cell_vertex_position_hm`.
-fn vertex_position_hm(frame: Frame, k: [i32; 2], sides: [i32; 4], cell_hm: i32) -> [i32; 2] {
-    let mut p = [0, 1].map(|axis| vertex_hm(frame.code, k[axis], frame.spacing));
-    if p[0] == 0 || p[0] == SIDE_HM {
-        let side = if p[0] == 0 { sides[0] } else { sides[1] };
-        p[1] = snap_hm(p[1], code_spacing_hm(side, cell_hm));
-    }
-    if p[1] == 0 || p[1] == SIDE_HM {
-        let side = if p[1] == 0 { sides[2] } else { sides[3] };
-        p[0] = snap_hm(p[0], code_spacing_hm(side, cell_hm));
-    }
-    p
-}
-
-// Mesh vertices per axis for a code, as terrain_graded_tiles.gd builds the meshes.
-fn mesh_vertices(code: i32, cell_hm: i32) -> i32 {
-    let spacing = code_spacing_hm(code, cell_hm);
-    if code < 3 {
-        SIDE_HM / spacing + 1
-    } else {
-        (SIDE_HM + spacing - 1) / spacing + 2
-    }
-}
-
-fn level_code(level: Level) -> i32 {
-    match level {
-        Level::Gl0 => 0,
-        Level::Gl1 => 1,
-        Level::Gl2 => 2,
-        Level::Gl3 { step } => 3 + i32::from(step).trailing_zeros() as i32,
-    }
-}
-
-fn cell_hm(terrain: &TerrainSystem) -> i32 {
-    (f64::from(terrain.cell_size_m()) * 2.0).round() as i32
-}
-
-// --- The shader's exact seam mask, ported (`f32`, tile-frame metres). ---
-
-#[derive(Clone, Copy, Debug)]
-struct Hit {
-    distance: f32,
-    line_distance: f32,
-    signed_distance: f32,
-    index: i32,
-}
-
-const NO_HIT: Hit = Hit {
-    distance: 1e30,
-    line_distance: 0.0,
-    signed_distance: 1e30,
-    index: 1 << 30,
-};
-
-fn segment_at(seg: [f32; 4], p: [f32; 2], index: i32) -> Hit {
-    let a = [seg[0], seg[1]];
-    let ab = [seg[2] - seg[0], seg[3] - seg[1]];
-    let len2 = ab[0] * ab[0] + ab[1] * ab[1];
-    let mut q = a;
-    let mut cross = 0.0;
-    if len2 > 0.0 {
-        let t = ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / len2;
-        cross = ab[0] * (p[1] - a[1]) - ab[1] * (p[0] - a[0]);
-        q = if t <= 0.0 {
-            a
-        } else if t >= 1.0 {
-            [seg[2], seg[3]]
-        } else {
-            [a[0] + ab[0] * t, a[1] + ab[1] * t]
-        };
-    }
-    let (ex, ez) = (p[0] - q[0], p[1] - q[1]);
-    let d = (ex * ex + ez * ez).sqrt();
-    let line = if len2 > 0.0 {
-        cross.abs() / len2.sqrt()
-    } else {
-        0.0
-    };
-    Hit {
-        distance: d,
-        line_distance: line,
-        signed_distance: if cross > 0.0 { -d } else { d },
-        index,
-    }
-}
-
-fn nearer(a: &Hit, b: &Hit) -> bool {
-    if a.distance != b.distance {
-        return a.distance < b.distance;
-    }
-    if a.line_distance != b.line_distance {
-        return a.line_distance > b.line_distance;
-    }
-    a.index < b.index
-}
-
-fn mix(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
-}
-
-// The fragment's axis stop: the index at or before `x` and the fraction to the next sample.
-fn axis_stop(frame: Frame, x: f32) -> (i32, f32) {
-    let p = ((x * 2.0).floor() as i32).clamp(0, SIDE_HM - 1);
-    let index = index_at(p, frame.spacing);
-    let p0 = index_hm(index, frame.spacing) as f32 * 0.5;
-    let p1 = index_hm(index + 1, frame.spacing) as f32 * 0.5;
-    (index, ((x - p0) / (p1 - p0).max(1e-6)).clamp(0.0, 1.0))
-}
-
-// The first atlas layer of a tested tile's row run, as Godot writes it into the header: not 0,
-// so the port exercises the run's offset.
-const ATLAS_FIRST: usize = 3;
-
-fn decode(bytes: &[u8]) -> Vec<[f32; 4]> {
-    bytes
-        .as_chunks::<16>()
-        .0
-        .iter()
-        .map(|texel| {
-            std::array::from_fn(|c| f32::from_le_bytes(texel[c * 4..c * 4 + 4].try_into().unwrap()))
-        })
-        .collect()
-}
-
-// A baked tile as a page holds it (docs/terrain.md "Pages and the row atlas"), read back from the
-// bytes `pack_slot` packs: its slot layer, the header's first atlas layer written as Godot writes
-// it, and its row run placed at that layer of an atlas.
-struct Slot {
-    side: usize,
-    texels: Vec<[f32; 4]>,
-    atlas: Vec<[f32; 4]>,
-}
-
-impl Slot {
-    fn packed(payload: &TilePayload, cell_m: f64) -> Self {
-        let side = slot_side(payload.level, cell_m);
-        let (mut texels, mut rows) = (Vec::new(), Vec::new());
-        pack_slot(payload, side, &mut texels, &mut rows);
-        let mut texels = decode(&texels);
-        texels[side * side][0] = ATLAS_FIRST as f32;
-        let mut atlas = vec![[0.0; 4]; ATLAS_FIRST * ATLAS_WIDTH];
-        atlas.extend(decode(&rows));
-        Self {
-            side,
-            texels,
-            atlas,
-        }
-    }
-
-    // The shader's `cell_texel`.
-    fn texel(&self, i: i32, j: i32) -> [f32; 4] {
-        self.texels[j as usize * self.side + i as usize]
-    }
-
-    // The header texel: (first atlas layer, edges, heights, lists).
-    fn header(&self) -> [f32; 4] {
-        self.texels[self.side * self.side]
-    }
-
-    // The shader's `cell_row`: row `i` of the tile's run, from the header's first layer.
-    fn row(&self, i: i32) -> [f32; 4] {
-        let layer = self.header()[0] as i32 + (i >> 8);
-        self.atlas[layer as usize * ATLAS_WIDTH + (i & 255) as usize]
-    }
-}
-
-// The shader's `cell_seam_list` and `cell_seam_row`.
-fn seam_list(channel: f32) -> i32 {
-    (channel as i32 + 1) >> 11
-}
-
-fn seam_row(channel: f32) -> i32 {
-    channel as i32 - (seam_list(channel) << 11)
-}
-
-// The signed distance the shader's `cell_mask` tests against zero, from the packed slot.
-fn mask_sdf(frame: Frame, slot: &Slot, p: [f32; 2]) -> f32 {
-    let (ix, fx) = axis_stop(frame, p[0]);
-    let (iz, fz) = axis_stop(frame, p[1]);
-    let t: [[f32; 4]; 4] =
-        std::array::from_fn(|c| slot.texel(ix + (c & 1) as i32, iz + (c >> 1) as i32));
-    let mut sdf = mix(mix(t[0][1], t[1][1], fx), mix(t[2][1], t[3][1], fx), fz);
-    let spacing_m = frame.spacing as f32 * 0.5;
-    if sdf.abs() < 2.0 * spacing_m {
-        let mut best = NO_HIT;
-        for texel in &t {
-            let index = seam_row(texel[2]);
-            if index < 0 {
-                continue;
-            }
-            let hit = segment_at(slot.row(index), p, index);
-            if nearer(&hit, &best) {
-                best = hit;
-            }
-        }
-        // The square's extra candidates (T48 (a)), by the same order: (count, row, row, row),
-        // then four rows a texel, from the header's lists offset.
-        let list = seam_list(t[0][2]);
-        if list > 0 {
-            let at = slot.header()[3] as i32 + list - 1;
-            let count = slot.row(at)[0] as i32;
-            for k in 1..=count {
-                let index = slot.row(at + k / 4)[(k % 4) as usize] as i32;
-                let hit = segment_at(slot.row(index), p, index);
-                if nearer(&hit, &best) {
-                    best = hit;
-                }
-            }
-        }
-        if best.index < NO_HIT.index {
-            sdf = best.signed_distance;
-        }
-    }
-    sdf
-}
 
 fn bake_level(
     terrain: &TerrainSystem,
@@ -553,6 +289,39 @@ fn the_exact_mask_equals_coverage() {
     }
 }
 
+// The clearance to a yard's edge (`RENDER-108`) leaves the grass beside roads as it was: no blade's
+// root there stands otherwise than by the four guard taps alone.
+#[test]
+fn the_grass_beside_roads_stands_as_before() {
+    for (name, graph, terrain) in fixtures() {
+        let roadbed = compiled(&graph);
+        let tiles = window_tiles();
+        let payloads = bake_level(&terrain, &roadbed, &tiles, Level::Gl0);
+        let cell_m = f64::from(terrain.cell_size_m());
+        let slots: Vec<Slot> = payloads.iter().map(|p| Slot::packed(p, cell_m)).collect();
+        let frame = frame(level_code(Level::Gl0), cell_hm(&terrain));
+        let mask = GrassMask::over([-70.0, -70.0, 70.0, 70.0], frame, |[x, z]| {
+            let tile = TileKey::at(x, z);
+            let [ox, oz] = tile.origin();
+            let slot = payloads.iter().position(|p| p.tile == tile).expect("a baked tile");
+            (&slots[slot], [(x - ox) as f32, (z - oz) as f32])
+        });
+        let (mut standing, mut held) = (0, 0);
+        for j in 0..365 {
+            for i in 0..365 {
+                let p = [i, j].map(|n| -67.4 + 0.37 * f64::from(n));
+                for rock in [false, true] {
+                    let root = mask.root(p, rock);
+                    assert_eq!(root.now, root.before, "{name} at {p:?}, rock {rock}");
+                    standing += usize::from(root.now);
+                    held += usize::from(!root.now);
+                }
+            }
+        }
+        assert!(standing > 0 && held > 0, "{name}: roots stand and are held off the road");
+    }
+}
+
 // The exact mask against the roadbed's closed coverage predicate on a dense `step` grid over
 // the world rectangle `area` (`[x0, z0, x1, z1]`), at `level`, flat ground: every point's tile
 // baked once. A grid through a straight edge's line samples its boundary, where the closed
@@ -803,8 +572,7 @@ fn packed_slots_hold_the_payload_bitwise() {
             let (mut texels, mut rows) = (Vec::new(), Vec::new());
             pack_slot(&payload, side, &mut texels, &mut rows);
             assert_eq!(texels.len(), side * (side + 1) * 16);
-            let rows_needed = 2 * payload.seams.len()
-                + payload.edges.len()
+            let rows_needed = 2 * (payload.seams.len() + payload.edges.len())
                 + payload.pad_rows.len()
                 + payload.extras.len();
             assert_eq!(rows.len(), rows_needed.div_ceil(ATLAS_WIDTH) * ATLAS_WIDTH * 16);
@@ -833,7 +601,7 @@ fn packed_slots_hold_the_payload_bitwise() {
             let header = texels[side * side];
             let (seams, edges, pads) = (
                 payload.seams.len(),
-                payload.edges.len(),
+                2 * payload.edges.len(),
                 payload.pad_rows.len(),
             );
             let at = [seams, seams + edges, 2 * seams + edges + pads];
@@ -841,7 +609,7 @@ fn packed_slots_hold_the_payload_bitwise() {
             for (index, &seam) in payload.seams.iter().enumerate() {
                 assert_eq!(bits(rows[index]), bits(seam));
             }
-            for (index, &edge) in payload.edges.iter().enumerate() {
+            for (index, &edge) in payload.edges.iter().flatten().enumerate() {
                 assert_eq!(bits(rows[at[0] + index]), bits(edge));
             }
             assert_eq!(payload.seam_heights.len(), seams);

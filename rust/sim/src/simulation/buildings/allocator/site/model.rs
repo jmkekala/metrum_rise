@@ -2,7 +2,9 @@
 
 //! Building-site runtime data shared by derivation, queries, and terrain export.
 
+use super::edging::CORNER_EPS_M;
 use super::geometry::polygon_slice_bounds;
+use super::outline::FLARE_REACH_M;
 use crate::assets::SiteSurfaceMaterial;
 use crate::simulation::terrain::graded::{RampRuling, SiteBuffer};
 use godot::prelude::Vector2;
@@ -56,6 +58,9 @@ pub struct BuildingSiteClient {
     /// from the land, the pad and the ground, never saved; none until resolved, held like the
     /// ramps between a mutator and its publication.
     pub yard: SiteYard,
+    /// The drawn paving rings (`RENDER-108`), resolved after the yard and never saved.
+    /// None means the drawn and authored polygons coincide.
+    pub outline: Option<std::sync::Arc<[super::outline::OutlineRing]>>,
     /// Whether the player placed the building, on no land of its own: its lot then reads as
     /// zoned land does to the wild vegetation (`VEG-44`, [`Self::holds_placed_lot`]).
     pub placed: bool,
@@ -299,6 +304,7 @@ pub(super) struct BuildingSiteTerrainClient {
     pub(super) footprint_world: Vec<Vector2>,
     pub(super) support_height_m: f32,
     pub(super) surfaces: Vec<BuildingSiteSurfaceClient>,
+    pub(super) outline: Option<std::sync::Arc<[super::outline::OutlineRing]>>,
     pub(super) ramps: SiteRamps,
     // What the ramps are resolved from besides the footprint (`TERRAIN-78`): the road tool's
     // preview resolves them against its pose's roadbed.
@@ -346,9 +352,10 @@ impl BuildingSiteClient {
         polygon_slice_bounds(&self.lot_footprint_world)
     }
 
-    /// The graded terrain also reads the occupied frontage beyond the pad.
+    /// The graded terrain also reads the occupied frontage beyond the pad, and the flares of the
+    /// drives and walks past it.
     pub(super) fn grading_bounds(&self) -> (f32, f32, f32, f32) {
-        with_lot(self.bounds(), &self.lot_footprint_world)
+        grading_bounds(self.ramp_inputs(), &self.ramps)
     }
 
     pub(super) fn overlaps_bounds(&self, min_x: f32, min_z: f32, max_x: f32, max_z: f32) -> bool {
@@ -357,12 +364,27 @@ impl BuildingSiteClient {
     }
 }
 
-pub(super) fn with_lot(
-    a: (f32, f32, f32, f32),
-    lot: &[Vector2; 4],
+/// The bounds of a site's pad, paving, `ramps` and lot, and round the paving's corners past the
+/// lot's front line, where a drive or a walk meets the road, as far as its flares reach
+/// ([`FLARE_REACH_M`]). O(corners + rulings).
+pub(super) fn grading_bounds(
+    site: super::ramp::RampInputs<'_>,
+    ramps: &SiteRamps,
 ) -> (f32, f32, f32, f32) {
-    let b = polygon_slice_bounds(lot);
-    (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
+    let union = |a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)| {
+        (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
+    };
+    let bounds = union(
+        site_surface_bounds(site.footprint, site.surfaces, ramps),
+        polygon_slice_bounds(site.lot),
+    );
+    let ahead = |p: &Vector2| p.dot(site.front_dir);
+    let front = site.lot.iter().map(ahead).fold(f32::NEG_INFINITY, f32::max) + CORNER_EPS_M;
+    let mouths = site.surfaces.iter().flat_map(|s| &s.vertices_world).filter(|p| ahead(p) > front);
+    mouths.fold(bounds, |bounds, p| {
+        let [low, high] = [-FLARE_REACH_M, FLARE_REACH_M];
+        union(bounds, (p.x + low, p.y + low, p.x + high, p.y + high))
+    })
 }
 
 pub(super) fn site_surface_bounds(

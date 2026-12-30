@@ -499,8 +499,8 @@ impl SimulationNode {
     /// The graded tile slot layout Godot sizes its pools by: `tile_m`, and per level code
     /// (0-2 `GL0`-`GL2`, 3 `GL3`) a dictionary with `spacing_m` (`GL3`: at its finest step),
     /// `side` (texel layer side, apron included; a slot layer is `side` by `side + 1`, its last
-    /// line the header), `max_row_texels` (the most rows a tile of the level can hold: its seam,
-    /// edge and list capacities) and `band_m`; plus `gl3_steps` and `atlas_width` (the texels of
+    /// line the header), `max_row_texels` (the row texels a page sets aside per slot,
+    /// [`Level::page_row_texels`]) and `band_m`; plus `gl3_steps` and `atlas_width` (the texels of
     /// a row atlas layer, docs/terrain.md "Pages and the row atlas").
     #[func]
     pub fn get_graded_tile_layout(&self) -> VarDictionary {
@@ -514,8 +514,7 @@ impl SimulationNode {
             dict.set("code", code);
             dict.set("spacing_m", level.spacing_m(cell_m));
             dict.set("side", slot_side(level, cell_m) as i64);
-            let max_rows = 2 * level.seam_capacity() + level.edge_capacity() + level.extra_capacity();
-            dict.set("max_row_texels", max_rows as i64);
+            dict.set("max_row_texels", level.page_row_texels() as i64);
             dict.set("band_m", level.band_m(cell_m));
             levels.push(&dict.to_variant());
         }

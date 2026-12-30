@@ -2782,6 +2782,7 @@ mod tests {
                 front_dir: Default::default(),
                 ramps: Default::default(),
                 yard: Default::default(),
+                outline: None,
                 placed: false,
                 planting_world: Vec::new(),
                 footprint_world: square_footprint(0.0, 0.0, 10.0, 10.0),

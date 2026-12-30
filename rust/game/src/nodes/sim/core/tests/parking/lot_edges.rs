@@ -11,14 +11,22 @@ use crate::simulation::network::road_types::RoadAttributes;
 use godot::prelude::Vector2;
 use super::lot_edges_fixtures::deep_on_pad;
 
+mod rounded;
+
 fn handle(c: &SimCore, index: usize) -> u64 {
     c.allocator.building_handles.handle(index).to_bits()
 }
 
 // A 1+1 street along x at z = 0 with sidewalks `width` metres wide on both sides.
 fn street(width: f32) -> SimCore {
-    let mut c =
-        SimCore::new(WorldConfig::new(512.0, 512.0, 16.0, 10.0).with_terrain_resolution(2.0));
+    street_in_world(
+        width,
+        WorldConfig::new(512.0, 512.0, 16.0, 10.0).with_terrain_resolution(2.0),
+    )
+}
+
+fn street_in_world(width: f32, config: WorldConfig) -> SimCore {
+    let mut c = SimCore::new(config);
     c.treasury.balance = 1_000_000.0;
     c.precompute_road_mesh_data();
     c.allocator
@@ -80,8 +88,8 @@ fn v(p: [f32; 2]) -> Vector2 {
     Vector2::new(p[0], p[1])
 }
 
-// The free ends of `stretches` that lie at a road: each with the unit direction out of its
-// stretch there.
+// The ends of `stretches` that lie at a road, down at the ground there: each with the unit
+// direction out of its stretch.
 fn road_ends(c: &SimCore, stretches: &[EdgeStretch]) -> Vec<(Vector2, Vector2)> {
     stretches
         .iter()
@@ -89,14 +97,19 @@ fn road_ends(c: &SimCore, stretches: &[EdgeStretch]) -> Vec<(Vector2, Vector2)> 
             let d = (v(s.to) - v(s.from)).normalized();
             [(v(s.from), -d, s.ends[0]), (v(s.to), d, s.ends[1])]
         })
-        .filter(|&(p, d, end)| end == EdgeEnd::Free && on_road(c, p + d * 0.06))
+        .filter(|&(p, d, end)| {
+            // An arc runs along the seam at its end.
+            let beside = [d, d.orthogonal(), -d.orthogonal()].map(|way| p + way * 0.06);
+            let down = matches!(end, EdgeEnd::Joint { sunk_m, .. } if sunk_m > 0.119);
+            (end == EdgeEnd::Free || down) && beside.into_iter().any(|p| on_road(c, p))
+        })
         .map(|(p, d, _)| (p, d))
         .collect()
 }
 
 // The bundled small lot on a street with 1.5, 3 and 4 m sidewalks: a kerb on the back and both
-// sides, none along the front where the paving meets the sidewalk, and both sides stop exactly
-// at the roadbed's outer seam, wherever the wider sidewalk puts it.
+// sides, none along the front where the paving meets the sidewalk, and both sides go round the
+// lot's flares and stop exactly at the roadbed's outer seam, wherever the wider sidewalk puts it.
 #[test]
 fn a_lot_kerb_stops_at_the_roads_outer_seam_at_every_sidewalk_width() {
     let mut seams = Vec::new();
@@ -107,18 +120,20 @@ fn a_lot_kerb_stops_at_the_roads_outer_seam_at_every_sidewalk_width() {
         built(&mut c);
         let stretches = c.lot_edge_stretches(handle(&c, 0));
         assert_eq!(
-            stretches.len(),
+            stretches.iter().filter(|s| !s.curve).count(),
             3,
             "back and sides at {width} m: {stretches:#?}"
         );
         assert!(stretches.iter().all(|s| s.kind == SiteSurfaceEdge::Kerb));
-        // No stone on the road, sidewalk or its kerb.
+        // No stone on the road, sidewalk or its kerb. A flare's runs out along the seam: there the
+        // line it stands by is off the road, and its body goes down into the ground over the seam.
         for s in &stretches {
             // Every point at least a centimetre from the ends, which lie on the seam.
             let length = v(s.to).distance_to(v(s.from));
+            let depth = if s.curve { 0.0 } else { 0.02 };
             for t in 0..=20 {
                 let along = 0.01 + (length - 0.02) * (t as f32 / 20.0);
-                let p = v(s.from) + (v(s.to) - v(s.from)).normalized() * along + v(s.inward) * 0.02;
+                let p = v(s.from) + (v(s.to) - v(s.from)).normalized() * along + v(s.inward) * depth;
                 assert!(!on_road(&c, p), "a kerb on the road at {p:?}, {width} m");
             }
         }
@@ -135,8 +150,7 @@ fn a_lot_kerb_stops_at_the_roads_outer_seam_at_every_sidewalk_width() {
             );
         }
         seams.push(ends[0].0.y.abs());
-        // The rows publish in the lot's chunk; the two seam ends are tapers (the driveway's
-        // mouth on the sidewalk, `RENDER-106`, thins out with the same flags).
+        // The rows publish in the lot's chunk, each arc's piece by its flag.
         let rows: Vec<f32> = c
             .lot_edges
             .publication()
@@ -144,12 +158,12 @@ fn a_lot_kerb_stops_at_the_roads_outer_seam_at_every_sidewalk_width() {
             .values()
             .flat_map(|k| k.rows())
             .collect();
-        let tapers = rows
+        let arcs = rows
             .chunks(STRIDE)
             .filter(|row| row[15] < edging::KIND_GRAVEL)
-            .filter(|row| row[14] as u32 & (edging::FLAG_START_LOW | edging::FLAG_END_LOW) != 0)
+            .filter(|row| row[14] as u32 & edging::FLAG_ARC != 0)
             .count();
-        assert_eq!(tapers, 2);
+        assert!(arcs > 0 && arcs == stretches.iter().filter(|s| s.curve).count());
     }
     // The seam moves out with the sidewalk.
     assert!(
@@ -471,24 +485,28 @@ fn the_editor_previews_the_edges_a_placed_lot_plans() {
             let d = v(p) - o;
             [d.dot(x_axis), d.dot(z_axis)]
         };
-        // Each stretch by its ends (sorted, to the centimetre), its kind and its end types.
-        let key = |s: &EdgeStretch, world: bool| {
-            let (mut a, mut b) = (s.from, s.to);
-            if world {
-                (a, b) = (local(a), local(b));
-            }
-            let cm = |p: [f32; 2]| p.map(|v| (v * 100.0).round() as i64);
-            let mut ends = [(cm(a), format!("{:?}", s.ends[0])), (cm(b), format!("{:?}", s.ends[1]))];
-            ends.sort();
-            format!("{:?} {ends:?}", s.kind)
+        // Each stretch's ends in the asset's frame, how each is cut and how far it is down.
+        let look = |s: &EdgeStretch, world: bool| {
+            let ends = [s.from, s.to].map(|p| if world { local(p) } else { p });
+            let cut = s.ends.map(|end| match end {
+                EdgeEnd::Free => [9.0, 9.0],
+                EdgeEnd::Corner { mitre_m } => [mitre_m, 9.0],
+                EdgeEnd::Joint { mitre_m, sunk_m, .. } => [mitre_m, sunk_m],
+            });
+            [ends[0], ends[1], cut[0], cut[1]]
         };
-        let mut game: Vec<String> = c.lot_edge_stretches(handle(&c, 0)).iter().map(|s| key(s, true)).collect();
+        let game: Vec<_> = c.lot_edge_stretches(handle(&c, 0)).iter().map(|s| look(s, true)).collect();
         let stretches = crate::simulation::parking::validation::editor_lot_edges(&params, &bounds);
-        let mut editor: Vec<String> = stretches.iter().map(|s| key(s, false)).collect();
-        game.sort();
-        editor.sort();
-        assert!(!editor.is_empty());
-        assert_eq!(game, editor);
+        let editor: Vec<_> = stretches.iter().map(|s| look(s, false)).collect();
+        assert!(!editor.is_empty() && stretches.iter().any(|s| s.curve));
+        assert_eq!(game.len(), editor.len());
+        for theirs in &editor {
+            let off = |ours: &[[f32; 2]; 4]| {
+                let pairs = ours.iter().flatten().zip(theirs.iter().flatten());
+                pairs.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
+            };
+            assert!(game.iter().any(|ours| off(ours) < 5.0e-3), "{theirs:?} is not in {game:?}");
+        }
         let payload = crate::simulation::parking::validation::editor_lot_payload(&params, &bounds);
         let mut level = Vec::new();
         edging::edge_rows(&stretches, |_, _, _| 0.0, |_| true, &mut level);

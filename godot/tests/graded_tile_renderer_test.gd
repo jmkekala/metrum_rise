@@ -731,9 +731,9 @@ func _check_grass_cards(grass: Node3D) -> void:
 	_expect(light.contains("if (LIGHT_IS_DIRECTIONAL)") and light.contains("* soft_facing * grass_cloud_sun;"),
 		"the grass's light() dims only the sun by the clouds")
 
-# VEG-23: the grass masks carry the graded ground's rise and cut against the source heightmap. A
-# hill raised beside the main road is cut back to the road's level, and the blades on that cut
-# stand on the ground the terrain draws, not on the hill the source heightmap still holds.
+# VEG-23: the grass masks carry the graded ground's rise against the source heightmap (green, a cut's
+# negative: grass_mask.gdshaderinc). A hill raised beside the main road is cut back to the road's
+# level, and the blades on that cut stand on the ground the terrain draws, not on the hill the source heightmap still holds.
 func _check_grass_ground(grass: Node3D, simulation: SimulationNode, terrain) -> void:
 	simulation.sculpt_terrain(Vector2(60.0, 30.0), 16.0, 5.0)
 	_expect(await _settle_production(terrain, simulation, simulation.get_graded_edit_serial()),
@@ -769,8 +769,7 @@ func _check_grass_ground(grass: Node3D, simulation: SimulationNode, terrain) -> 
 				var p11 := image.get_pixelv(t0 + Vector2i(1, 1))
 				# Off the road's surface and paving only; the mask's own rule decides that.
 				if minf(minf(p00.r, p10.r), minf(p01.r, p11.r)) > 0.99:
-					var rise := lerpf(lerpf(p00.g - p00.b, p10.g - p10.b, f.x),
-						lerpf(p01.g - p01.b, p11.g - p11.b, f.x), f.y)
+					var rise := lerpf(lerpf(p00.g, p10.g, f.x), lerpf(p01.g, p11.g, f.x), f.y)
 					checked += 1
 					worst = maxf(worst, absf(rise - delta))
 				break

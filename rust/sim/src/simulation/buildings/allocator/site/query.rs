@@ -10,8 +10,9 @@ use crate::assets::asset::walls::PLANT_WALL_CLEARANCE_M;
 use super::geometry::update_site_plane_ray_hit;
 use super::model::{
     BuildingSiteClient, BuildingSiteSurfaceClient, BuildingSiteTerrainClient,
-    BuildingSiteTerrainSnapshot, SiteChange, SiteRamps, site_surface_bounds, with_lot,
+    BuildingSiteTerrainSnapshot, SiteChange, SiteRamps, grading_bounds,
 };
+use super::outline::{OutlineRing, PreviousOutline};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::terrain::graded::{FirstPass, SiteBuffer, SiteSource};
@@ -271,6 +272,16 @@ impl BuildingAllocator {
     /// record); `None` while the site index is being rebuilt. `O(sites meeting each rectangle)`,
     /// each site copied once.
     pub fn graded_site_snapshot(&self, rects: Vec<[f64; 4]>) -> Option<SiteSnapshot> {
+        self.graded_site_snapshot_with_previous_outlines(rects, &[])
+    }
+
+    /// Copies the graded sites with earlier drawn outlines for the given handles, sorted by
+    /// handle bits. A road commit uses it for the tiles its undo keeps.
+    pub fn graded_site_snapshot_with_previous_outlines(
+        &self,
+        rects: Vec<[f64; 4]>,
+        previous: &[PreviousOutline],
+    ) -> Option<SiteSnapshot> {
         if !self.building_site_query_index_ready() {
             return None;
         }
@@ -295,7 +306,16 @@ impl BuildingAllocator {
             max_site_radius_m: self.max_site_radius_m,
             sites: indices
                 .into_iter()
-                .map(|idx| self.building_sites[idx].clone())
+                .map(|idx| {
+                    let mut site = self.building_sites[idx].clone();
+                    if !previous.is_empty() {
+                        let handle = self.building_handles.handle(idx).to_bits();
+                        if let Ok(i) = previous.binary_search_by_key(&handle, |(h, _)| h.to_bits()) {
+                            site.outline = previous[i].1.clone();
+                        }
+                    }
+                    site
+                })
                 .collect(),
             buckets: Default::default(),
             pending: self.changes_pending(),
@@ -480,12 +500,7 @@ impl BuildingSiteTerrainSnapshot {
                         .iter()
                         .enumerate()
                         .filter(|(_, site)| {
-                            let bounds = |ramps| {
-                                with_lot(
-                                    site_surface_bounds(&site.footprint_world, &site.surfaces, ramps),
-                                    &site.lot_footprint_world,
-                                )
-                            };
+                            let bounds = |ramps| grading_bounds(site.ramp_inputs(), ramps);
                             match overrides.ramps_at(site.lot_center) {
                                 None => query.holds_parts(site.lot_center, || bounds(&site.ramps)),
                                 Some(ramps) => query.meets(bounds(ramps)),
@@ -494,9 +509,10 @@ impl BuildingSiteTerrainSnapshot {
                         .map(|(site, _)| (index as u32, site as u32)),
                 );
             }
+            let draw_outline = out.draws_outline();
             let order = |a: &(u32, u32), b: &(u32, u32)| {
                 let (a, b) = (client(a), client(b));
-                a.graded_content_cmp(ramps(overrides, a), b, ramps(overrides, b))
+                a.graded_content_cmp(ramps(overrides, a), b, ramps(overrides, b), draw_outline)
             };
             candidates.sort_unstable_by(order);
             candidates.dedup_by(|a, b| order(a, b).is_eq());
@@ -506,6 +522,7 @@ impl BuildingSiteTerrainSnapshot {
                 push_site_parts(
                     (&site.footprint_world, site.support_height_m),
                     &site.surfaces,
+                    site.outline.as_deref(),
                     ramps(overrides, site),
                     out,
                 );
@@ -523,6 +540,7 @@ impl BuildingSiteTerrainClient {
         ramps: &SiteRamps,
         other: &Self,
         other_ramps: &SiteRamps,
+        draw_outline: bool,
     ) -> std::cmp::Ordering {
         fn bits(points: &[Vector2]) -> impl Iterator<Item = [u32; 2]> + '_ {
             points.iter().map(|p| [p.x.to_bits(), p.y.to_bits()])
@@ -545,6 +563,29 @@ impl BuildingSiteTerrainClient {
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
             .then_with(|| ramp_bits(ramps).cmp(ramp_bits(other_ramps)))
+            .then_with(|| {
+                if draw_outline {
+                    // This order is only used to collapse identical sites across patch snapshots.
+                    fn words(rings: &[OutlineRing]) -> impl Iterator<Item = u32> + '_ {
+                        rings.iter().flat_map(|ring| {
+                            [ring.surface as u32, ring.points.len() as u32]
+                                .into_iter()
+                                .chain(ring.points.iter().zip(&ring.radii).flat_map(|(p, r)| {
+                                    [p.x.to_bits(), p.y.to_bits(), r.to_bits()]
+                                }))
+                                .chain(ring.side_runs().flat_map(|(side, run)| {
+                                    let halves =
+                                        |v: f64| [v.to_bits() as u32, (v.to_bits() >> 32) as u32];
+                                    std::iter::once(side).chain(run.into_iter().flat_map(halves))
+                                }))
+                        })
+                    }
+                    words(self.outline.as_deref().unwrap_or_default())
+                        .cmp(words(other.outline.as_deref().unwrap_or_default()))
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
             .then_with(|| bits(&self.lot_footprint_world).cmp(bits(&other.lot_footprint_world)))
     }
 }
@@ -578,23 +619,36 @@ fn push_graded_site(site: &BuildingSiteClient, out: &mut SiteBuffer) {
     push_site_parts(
         (&site.footprint_world, site.support_height_m),
         &site.surfaces,
+        site.outline.as_deref(),
         &site.ramps,
         out,
     );
 }
 
-// One site as the graded terrain reads it: its pad, its surfaces in authored order and its ramps.
+// One site as the graded terrain reads it: its pad, its surfaces in authored order (or the rings
+// drawn for them) and its ramps.
 // Inlined into `sites_in_bounds`, the graded queries' per-frame site gather (round R1c).
 #[inline]
-fn push_site_parts(
+pub(super) fn push_site_parts(
     (footprint, support_height_m): (&[Vector2], f32),
     surfaces: &[BuildingSiteSurfaceClient],
+    outline: Option<&[OutlineRing]>,
     ramps: &SiteRamps,
     out: &mut SiteBuffer,
 ) {
     out.push_site(footprint, support_height_m);
-    for surface in surfaces {
-        out.push_surface(surface.material, &surface.vertices_world);
+    if let Some(rings) = outline.filter(|_| out.draws_outline()) {
+        for ring in rings {
+            let material = surfaces[ring.surface].material;
+            out.push_ring(material, &ring.points, &ring.radii, ring.side_runs());
+        }
+        for surface in surfaces {
+            out.push_authored_box(&surface.vertices_world);
+        }
+    } else {
+        for surface in surfaces {
+            out.push_surface(surface.material, &surface.vertices_world);
+        }
     }
     ramps.push_to(out);
 }
@@ -621,6 +675,7 @@ impl BuildingAllocator {
                         footprint_world: site.footprint_world.clone(),
                         support_height_m: site.support_height_m,
                         surfaces: site.surfaces.clone(),
+                        outline: site.outline.clone(),
                         ramps: site.ramps.clone(),
                         lot_footprint_world: site.lot_footprint_world,
                         front_dir: site.front_dir,
@@ -674,13 +729,14 @@ impl BuildingAllocator {
 }
 
 impl BuildingSiteTerrainSnapshot {
-    /// Returns ordered paving regions from the captured local sites.
+    /// Returns each captured site's authored paving and optional resolved rings in building order.
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn paving_surfaces(&self) -> Vec<super::model::BuildingSiteSurfaceClient> {
+    pub(crate) fn paving_sites(
+        &self,
+    ) -> impl Iterator<Item = (&[BuildingSiteSurfaceClient], Option<&[OutlineRing]>)> {
         self.sites
             .iter()
-            .flat_map(|site| site.surfaces.iter().cloned())
-            .collect()
+            .map(|site| (site.surfaces.as_slice(), site.outline.as_deref()))
     }
 }
 
@@ -1040,6 +1096,13 @@ impl BuildingAllocator {
         if let Some(bounds) = bounds {
             self.building_site_dirty_bounds.push(bounds);
         }
+    }
+
+    /// Publishes a site again as it stands, for the tests of the packages above.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn republish_site(&mut self, building_idx: usize) {
+        let unchanged = self.site_change(building_idx);
+        self.record_building_site_change(building_idx, unchanged);
     }
 
     /// Records terrain changes for every site and cell exclusions only for explicit sites:

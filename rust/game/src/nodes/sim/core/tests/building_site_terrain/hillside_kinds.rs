@@ -21,7 +21,7 @@ use crate::nodes::sim::core::street_scene::register_entries;
 use crate::assets::test_pack::{frozen_entries, town_entries};
 use crate::assets::{SiteSurfaceEdge, SiteSurfaceMaterial};
 use crate::simulation::buildings::allocator::{BuildingSiteSurfaceClient, edging};
-use crate::simulation::terrain::graded::site_fixtures::assert_classes_match_partition;
+use crate::simulation::terrain::graded::site_fixtures::assert_paving_partitions;
 use crate::simulation::terrain::graded::{Level, TileKey, bake_tiles};
 use std::collections::HashMap;
 use super::hillside_kinds_fixtures::{
@@ -217,7 +217,8 @@ fn yard_look(core: &mut SimCore, idx: usize) -> YardLook {
         }
     }
     assert!(core.allocator.wrongly_laid_sites(&core.region_graph).is_empty());
-    let surfaces = core.allocator.building_sites[idx].surfaces.clone();
+    let site = &core.allocator.building_sites[idx];
+    let surfaces = site.surfaces.clone();
     let area = (surfaces.iter().flat_map(|s| &s.vertices_world)).fold(
         [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
         |b, p| [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)],
@@ -233,7 +234,13 @@ fn yard_look(core: &mut SimCore, idx: usize) -> YardLook {
             &mut payload,
         )
         .expect("bake");
-        assert_classes_match_partition(&core.heightmap, &payload, Level::Gl0, &surfaces, area);
+        assert_paving_partitions(
+            &core.heightmap,
+            &payload,
+            Level::Gl0,
+            &core.allocator,
+            [(surfaces.as_slice(), site.outline.as_deref())],
+        );
     }
     let id = core.allocator.building_handles.handle(idx).to_bits();
     let rows = |publication: &crate::simulation::buildings::lot_rows::RowsPublication| {

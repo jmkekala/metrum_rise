@@ -295,7 +295,7 @@ impl PoseSet {
             captured,
             ramps: &self.ramps.ramps,
         };
-        self.scratch.select_road_and_ramp_edit(
+        self.scratch.select_road_and_site_edit(
             &pose.terrain,
             &pose.before,
             &pose.after,
@@ -740,17 +740,26 @@ impl SimCore {
             allocator,
             last_road_terrain_changes,
             last_road_ramp_changes,
+            last_road_outline_changes,
             graded_scratch,
             ..
         } = self;
         let roadbed = &transit_network.roadbed;
-        graded_scratch.select_road_and_ramp_edit(
+        let mut combined = Vec::new();
+        let site_changes = if last_road_outline_changes.sites.is_empty() {
+            last_road_ramp_changes.as_slice()
+        } else {
+            combined.extend_from_slice(last_road_ramp_changes);
+            combined.extend_from_slice(&last_road_outline_changes.sites);
+            &combined
+        };
+        graded_scratch.select_road_and_site_edit(
             heightmap,
             before,
             roadbed,
             &*allocator,
             last_road_terrain_changes,
-            last_road_ramp_changes,
+            site_changes,
             rule,
         );
         let select_ms = select_start.elapsed().as_secs_f64() * 1000.0;
@@ -821,9 +830,9 @@ impl SimCore {
         if self.benchmark_mode {
             return None;
         }
-        // The tiles the commit replaced: the same dirty tiles over the pre-commit roadbed and
-        // the same sites (a commit changes none but their ramps, which the job resolves against
-        // that roadbed again, `TERRAIN-78` round R2), baked off the frame on the background pool.
+        // The tiles the commit replaced: the same dirty tiles over the pre-commit roadbed.
+        // Restore the earlier outlines and resolve the ramps against that roadbed again.
+        // The bake runs off the frame on the background pool.
         // That pool shares the CPUs with the commit's later stages, so the commit queues the
         // job after its last stage (`ROAD-68-G` part 10): queued here, the bake took their
         // cores, up to 9.7 ms of a 100k commit's agent pass.
@@ -832,7 +841,10 @@ impl SimCore {
             .iter()
             .map(|&(level, tile)| bake_window(&self.heightmap, tile, level))
             .collect();
-        let sites = self.allocator.graded_site_snapshot(windows);
+        let sites = self.allocator.graded_site_snapshot_with_previous_outlines(
+            windows,
+            &self.last_road_outline_changes.previous,
+        );
         let pieces = (!self.last_road_ramp_changes.is_empty())
             .then(|| self.last_road_terrain_changes.pieces.clone());
         let terrain = self.heightmap.clone();

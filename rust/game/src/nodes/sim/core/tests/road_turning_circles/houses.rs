@@ -28,6 +28,7 @@ use crate::simulation::parking::ParkingTripPhase;
 use std::collections::BTreeMap;
 
 mod ending;
+mod flares;
 
 const STREET_2L: &str = "builtin:road_2l";
 const GRAVEL: &str = "builtin:gravel";

@@ -22,6 +22,8 @@ mod extras;
 #[cfg(any(test, feature = "test-support"))]
 pub mod full_compare;
 mod grade;
+mod paving_edges;
+mod paving_lists;
 mod portal;
 mod prune;
 mod query;
@@ -38,6 +40,7 @@ mod walls;
 
 pub use grade::{CAP_M, TIE_IN_SLOPE};
 pub use grade::{INSIDE_REACH_M, overlap};
+pub(crate) use paving_edges::bare_sides;
 pub use query::{GradedSurface, GroundClass, QueryScratch};
 pub use query::{LatticeBlock, clip_xz, ray_triangle, walk_cells};
 pub use query_index::{GRADED_CHANGE_REACH_M, TerrainQueryIndex};
@@ -79,6 +82,10 @@ pub(crate) mod edge_census;
 mod edge_tests;
 #[cfg(test)]
 mod portal_tests;
+#[cfg(test)]
+pub(crate) mod mask_fixtures;
+#[cfg(test)]
+pub(crate) mod grass_mask_fixtures;
 #[cfg(test)]
 mod render_tests;
 #[cfg(any(test, feature = "test-support"))]

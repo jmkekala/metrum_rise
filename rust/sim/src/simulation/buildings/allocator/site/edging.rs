@@ -15,23 +15,30 @@
 //! walkway road (the roadbed's grounded top, cut exactly at its outer seam, at any sidewalk width,
 //! rule 2) or a wall (a mesh part's footprint, rule 3); a kerb also leaves out what lies in a
 //! Driveway's rectangle (rule 4) and `ENTRANCE_GAP_HALF_M` either side of where the line from
-//! the main entrance to the lot's front crosses the side (rule 5). Collinear pieces of one kind
-//! that touch merge, a kerb wins where a flush row lies on the same line, and stretches under
-//! `MIN_STRETCH_M` go. Two stretches of one kind ending at one point meet in a mitre; any other
-//! end is free, where a kerb tapers to the ground over `TAPER_M` or half the stretch.
+//! the main entrance to the lot's front crosses the side (rule 5).
 //!
-//! Planning one site is O(S x (N + W + D + R)) for its S polygon sides and the N paving sides,
-//! W walls, D Driveways and R road seam segments within reach, plus O(S^2) for the corner
-//! matching; laying it is O(pieces) height reads after one graded gather.
+//! What is laid follows the drawn outline (`RENDER-108`, [`outline`](super::outline)): the outline
+//! finds its runs, ends and corners first, the edges stand on the bare sides of its rings
+//! ([`plan`]), and only then does the outline read where they stand, for its grass fringe. So an
+//! edge goes round every arc with the ground, in straight stretches whose ends lie on the arc,
+//! each turning by at most 12 degrees and at most 2 mm off it, and round a mouth's flare to the
+//! road's seam. Collinear sides of one kind that touch merge, and a line under `MIN_STRETCH_M` with
+//! its arcs goes. Two lines ending at one point meet in a mitre; any other end is free, where a
+//! kerb tapers to the ground over `TAPER_M` or half the line, over the joints of an arc too.
+//!
+//! Planning one site is the outline's bound, plus O(E^2 + E x D) for its E bare sides and D
+//! Driveways; laying it is O(pieces) height reads after one graded gather.
 //!
 //! Where the paving meets a gravel road instead, [`mouths`] lays the road's gravel over the grass
 //! its outer edge thins into (`ROAD-148`), in rows of the same store and draw.
 
 pub mod mouths;
+pub(super) mod plan;
 
 use super::model::BuildingSiteSurfaceClient;
+use super::outline::Standing;
 use crate::assets::SiteSurfaceEdge;
-use crate::simulation::buildings::lot_rows::{OnLine, ground_pieces};
+use crate::simulation::buildings::lot_rows::ground_pieces;
 use godot::prelude::Vector2;
 
 /// Width of a raised kerb, metres: the road kerb's (`CURB_BAND_WIDTH_M`).
@@ -51,6 +58,9 @@ pub const FLAG_END_LOW: u32 = 2;
 /// Custom-data flag: the piece's midpoint lies on the building's pad, which a held terrain
 /// stroke does not move (`TERRAIN-74`).
 pub(crate) const FLAG_ON_PAD: u32 = 4;
+/// Custom-data flag: the piece is one of a curve's. Its faces turn along it, from the direction its
+/// start's mitre is cut in to its end's.
+pub const FLAG_ARC: u32 = 8;
 /// Custom-data kind code of a raised kerb's piece.
 pub const KIND_KERB: f32 = 0.0;
 /// Custom-data kind code of a flush row's piece.
@@ -61,14 +71,17 @@ pub const KIND_GRAVEL: f32 = 2.0;
 // How far beyond a side the planner looks for what lies there. Paving, a road or a wall within
 // it counts as touching: authored paving stops a centimetre or two short of a line by hand, and
 // the lot line meets the sidewalk's back edge to float rounding.
-const PROBE_M: f32 = 0.05;
+pub(super) const PROBE_M: f32 = 0.05;
+// A probe can run along a wall edge. Keep its crossings with the adjoining sides even if
+// world-space roundoff puts them just past the endpoints that bound the covered run.
+const WALL_PROBE_END_SLACK_M: f32 = super::geometry::SITE_POINT_EPS_M;
 // The walkway gap a kerb leaves at the entrance walk: the yard hedge's own.
-const ENTRANCE_GAP_HALF_M: f32 = 0.8;
-// Shortest stretch kept, metres.
-const MIN_STRETCH_M: f32 = 0.3;
-// Collinear intervals this close merge; stretch ends this close meet in a corner.
+pub(super) const ENTRANCE_GAP_HALF_M: f32 = 0.8;
+// Shortest line kept, metres; the stretches it is made of round an arc are shorter.
+pub(super) const MIN_STRETCH_M: f32 = 0.3;
+// Collinear sides this close merge; ends this close meet in a corner.
 const MERGE_GAP_M: f32 = 0.01;
-const CORNER_EPS_M: f32 = 0.02;
+pub(super) const CORNER_EPS_M: f32 = 0.02;
 // A Driveway's rectangle, grown by this, holds a side lying on its edge.
 const DRIVEWAY_EPS_M: f32 = 0.01;
 // A mitre longer than this many widths (a corner sharper than about 28 degrees) ends square.
@@ -99,6 +112,16 @@ pub enum EdgeEnd {
         /// Signed run of the inner edge past the end, metres.
         mitre_m: f32,
     },
+    /// The edge goes on, round a curve or out of a taper that runs over the joint: the next stretch
+    /// starts here, cut along the same line. Or it ends so far down, where such a taper ends.
+    Joint {
+        /// Signed run of the inner edge past the end, metres.
+        mitre_m: f32,
+        /// World `[x, z]` where the two stretches read their one height, on their centre line.
+        height_at: [f32; 2],
+        /// How far under its full height the stone stands here, metres.
+        sunk_m: f32,
+    },
 }
 
 /// One planned edge: its kind, its outer line on the polygon side (`from` to `to`), the
@@ -115,6 +138,18 @@ pub struct EdgeStretch {
     pub inward: [f32; 2],
     /// How it ends at `from` and at `to`.
     pub ends: [EdgeEnd; 2],
+    /// Whether it is a piece of a curve: its two ends lie on an arc.
+    pub curve: bool,
+}
+
+/// The edge the game lays along a surface of edge kind `kind` (`RENDER-108`): a raised kerb,
+/// except on a home's lot ([`crate::assets::AssetManifest::is_home`]); every other edge is soft,
+/// grass grown over the paving's rim ([`super::outline`]), and no stone row is laid. O(1).
+pub fn laid_edge(kind: SiteSurfaceEdge, home: bool) -> SiteSurfaceEdge {
+    match kind {
+        SiteSurfaceEdge::Kerb if !home => SiteSurfaceEdge::Kerb,
+        _ => SiteSurfaceEdge::None,
+    }
 }
 
 /// The width of an edge kind, metres; nothing for `None`.
@@ -130,7 +165,7 @@ pub(crate) fn edge_width(kind: SiteSurfaceEdge) -> f32 {
 pub struct EdgeSite<'a> {
     /// The site's surfaces, in authored order.
     pub surfaces: &'a [BuildingSiteSurfaceClient],
-    /// Each surface's edge kind ([`crate::assets::SiteSurface::edge_kind`]).
+    /// Each surface's edge kind as the game lays it ([`laid_edge`]).
     pub kinds: &'a [SiteSurfaceEdge],
     /// The neighbours' surface polygons within reach, in any order.
     pub other_paving: &'a [&'a [Vector2]],
@@ -150,96 +185,32 @@ fn vec2(p: [f32; 2]) -> Vector2 {
     Vector2::new(p[0], p[1])
 }
 
-/// One kept piece of a side before merging: its kind, its line (whose key and interval merge it),
-/// whether the paving lies left of the line's direction, and the side's own geometry: the piece's
-/// end where the line's interval starts and its unit direction along the line, from which a
-/// merged stretch takes its points (the line's direction is rounded to 1e-4 rad).
-#[derive(Clone, Copy)]
-pub struct Piece {
-    kind: SiteSurfaceEdge,
-    line: OnLine,
-    left: bool,
-    anchor: [f32; 2],
-    along: [f32; 2],
-}
-
-impl Piece {
-    // The stretch's ends on the side's own line, at the interval's start and end.
-    fn segment(&self) -> [[f32; 2]; 2] {
-        let direction = self.line.direction;
-        let base = self.anchor[0] * direction[0] + self.anchor[1] * direction[1];
-        let rate = self.along[0] * direction[0] + self.along[1] * direction[1];
-        let at = |u: f32| {
-            let s = (u - base) / rate;
-            [
-                self.anchor[0] + self.along[0] * s,
-                self.anchor[1] + self.along[1] * s,
-            ]
-        };
-        [at(self.line.start), at(self.line.end)]
+/// Plans the edges of `site`, along the outline its paving is drawn with ([`super::outline`]),
+/// sorted by kind and place, the same for any order of its surfaces, its neighbours' paving and
+/// walls. Nothing for a site without an edge kind. The module's bound.
+pub fn plan_edges(site: &EdgeSite<'_>, standing: Standing<'_>) -> Vec<EdgeStretch> {
+    if site.kinds.iter().all(|kind| *kind == SiteSurfaceEdge::None) {
+        return Vec::new();
     }
+    super::outline::laid_edges(site, standing)
 }
 
-/// Plans the edges of `site`, sorted by kind, line and position, the same for any order of its
-/// neighbours' paving and walls. O(S x (N + W + D + R) + S^2) as the module says.
-pub fn plan_edges(site: &EdgeSite<'_>) -> Vec<EdgeStretch> {
-    let mut pieces = Vec::new();
-    let mut cuts = Vec::new();
-    let mut kept = Vec::new();
-    for (index, surface) in site.surfaces.iter().enumerate() {
-        let kind = site
-            .kinds
-            .get(index)
-            .copied()
-            .unwrap_or(SiteSurfaceEdge::None);
-        let polygon = &surface.vertices_world;
-        if kind == SiteSurfaceEdge::None || polygon.len() < 3 {
-            continue;
-        }
-        // The paving lies left of each side when the polygon winds counter-clockwise in x-z.
-        let left = super::geometry::signed_polygon_area(polygon) > 0.0;
-        for i in 0..polygon.len() {
-            let (p, q) = (polygon[i], polygon[(i + 1) % polygon.len()]);
-            side_intervals(site, index, kind, p, q, left, &mut cuts, &mut kept);
-            for &(t0, t1) in &kept {
-                // The side's own corners where the piece reaches them, so either winding of a
-                // polygon gives the same points.
-                let a = if t0 <= 0.0 { p } else { p + (q - p) * t0 };
-                let b = if t1 >= 1.0 { q } else { p + (q - p) * t1 };
-                let Some(line) = OnLine::of([[a.x, a.y], [b.x, b.y]]) else {
-                    continue;
-                };
-                // Whether the side runs the line's own way, and so the paving lies left of it.
-                let d = (q - p).normalized();
-                let same = d.x * line.direction[0] + d.y * line.direction[1] > 0.0;
-                let (anchor, along) = if same { (a, d) } else { (b, -d) };
-                pieces.push(Piece {
-                    kind,
-                    line,
-                    left: left == same,
-                    anchor: [anchor.x, anchor.y],
-                    along: [along.x, along.y],
-                });
-            }
-        }
-    }
-    let lines = merge_pieces(pieces);
-    corners(lines)
-}
-
-// The kept intervals (fractions of the side `p`-`q` of surface `index`) after rules 1 to 5.
-#[allow(clippy::too_many_arguments)]
-fn side_intervals(
+/// Fills `runs` with the bare runs of the side `p`-`q` of surface `index` (fractions of it, sorted
+/// and disjoint): the parts left by rules 1 to 3, with no other paving, wall or road just
+/// beyond. The paving lies left of the side when `left`. What the kerb planner cuts its rows from
+/// and the rounded outline ([`super::outline`]) finds its corners by. `cuts` is a buffer.
+/// O(N + W + R) for the N paving sides, W wall sides and R road seam segments within reach, and
+/// again for each stretch they cut the side into.
+pub(super) fn bare_runs(
     site: &EdgeSite<'_>,
     index: usize,
-    kind: SiteSurfaceEdge,
     p: Vector2,
     q: Vector2,
     left: bool,
     cuts: &mut Vec<f32>,
-    kept: &mut Vec<(f32, f32)>,
+    runs: &mut Vec<(f32, f32)>,
 ) {
-    kept.clear();
+    runs.clear();
     let d = q - p;
     let length = d.length();
     if length <= f32::EPSILON {
@@ -265,7 +236,7 @@ fn side_intervals(
         polygon_crossings(pa, pb, polygon, cuts);
     }
     for wall in site.walls {
-        polygon_crossings(pa, pb, wall, cuts);
+        polygon_crossings_with_slack(pa, pb, wall, WALL_PROBE_END_SLACK_M, cuts);
     }
     for &[c, e] in site.road_seams {
         if let Some(t) = crossing(pa, pb, c, e) {
@@ -287,33 +258,30 @@ fn side_intervals(
     };
     for pair in cuts.windows(2) {
         if !beyond((pair[0] + pair[1]) * 0.5) {
-            match kept.last_mut() {
+            match runs.last_mut() {
                 Some(run) if run.1 >= pair[0] => run.1 = pair[1],
-                _ => kept.push((pair[0], pair[1])),
+                _ => runs.push((pair[0], pair[1])),
             }
         }
-    }
-    if kind != SiteSurfaceEdge::Kerb {
-        return;
-    }
-    // A car never drives through a kerb at a Driveway, nor a walker at the entrance walk.
-    for driveway in site.driveways {
-        if let Some(gap) = clip_convex(p, q, driveway, DRIVEWAY_EPS_M / length) {
-            subtract(kept, gap);
-        }
-    }
-    if let Some([door, front]) = site.entrance_walk
-        && let Some(t) = crossing(p, q, door, front)
-    {
-        let half = ENTRANCE_GAP_HALF_M / length;
-        subtract(kept, (t - half, t + half));
     }
 }
 
 // Pushes the parameters along `a`-`b` where it crosses the closed polygon's sides.
 fn polygon_crossings(a: Vector2, b: Vector2, polygon: &[Vector2], cuts: &mut Vec<f32>) {
+    polygon_crossings_with_slack(a, b, polygon, 0.0, cuts);
+}
+
+fn polygon_crossings_with_slack(
+    a: Vector2,
+    b: Vector2,
+    polygon: &[Vector2],
+    end_slack_m: f32,
+    cuts: &mut Vec<f32>,
+) {
     for i in 0..polygon.len() {
-        if let Some(t) = crossing(a, b, polygon[i], polygon[(i + 1) % polygon.len()]) {
+        if let Some(t) =
+            crossing_with_slack(a, b, polygon[i], polygon[(i + 1) % polygon.len()], end_slack_m)
+        {
             cuts.push(t);
         }
     }
@@ -321,7 +289,17 @@ fn polygon_crossings(a: Vector2, b: Vector2, polygon: &[Vector2], cuts: &mut Vec
 
 // The parameter along `a`-`b` where it crosses the segment `c`-`e`, both closed; none for
 // parallel segments, whose overlap the interval classification handles.
-fn crossing(a: Vector2, b: Vector2, c: Vector2, e: Vector2) -> Option<f32> {
+pub(super) fn crossing(a: Vector2, b: Vector2, c: Vector2, e: Vector2) -> Option<f32> {
+    crossing_with_slack(a, b, c, e, 0.0)
+}
+
+fn crossing_with_slack(
+    a: Vector2,
+    b: Vector2,
+    c: Vector2,
+    e: Vector2,
+    end_slack_m: f32,
+) -> Option<f32> {
     let (r, s) = (b - a, e - c);
     let denominator = r.cross(s);
     if denominator.abs() <= 1.0e-9 {
@@ -329,216 +307,15 @@ fn crossing(a: Vector2, b: Vector2, c: Vector2, e: Vector2) -> Option<f32> {
     }
     let t = (c - a).cross(s) / denominator;
     let u = (c - a).cross(r) / denominator;
-    ((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some(t)
-}
-
-// The interval of `p`-`q` inside the convex quad `quad` grown by `grow` (a fraction of the
-// segment's length), Cyrus-Beck; none when they share no part.
-fn clip_convex(p: Vector2, q: Vector2, quad: &[Vector2; 4], grow: f32) -> Option<(f32, f32)> {
-    let area = super::geometry::signed_polygon_area(quad);
-    if area.abs() <= f32::EPSILON {
+    if !(0.0..=1.0).contains(&t) {
         return None;
     }
-    let d = q - p;
-    let length = d.length();
-    let (mut t0, mut t1) = (0.0_f32, 1.0_f32);
-    for i in 0..4 {
-        let (c, e) = (quad[i], quad[(i + 1) % 4]);
-        let edge = e - c;
-        let edge_length = edge.length();
-        if edge_length <= f32::EPSILON {
-            continue;
-        }
-        // Signed distance inside this edge's line, positive inside, grown outward.
-        let normal = if area > 0.0 {
-            Vector2::new(-edge.y, edge.x)
-        } else {
-            Vector2::new(edge.y, -edge.x)
-        } / edge_length;
-        let start = (p - c).dot(normal) + grow * length;
-        let rate = d.dot(normal);
-        if rate.abs() <= 1.0e-9 {
-            if start < 0.0 {
-                return None;
-            }
-            continue;
-        }
-        let t = -start / rate;
-        if rate > 0.0 {
-            t0 = t0.max(t);
-        } else {
-            t1 = t1.min(t);
-        }
-        if t0 > t1 {
-            return None;
-        }
-    }
-    Some((t0, t1))
-}
-
-// Takes `gap` out of the sorted, disjoint intervals `kept`.
-fn subtract(kept: &mut Vec<(f32, f32)>, (g0, g1): (f32, f32)) {
-    let mut out = Vec::with_capacity(kept.len() + 1);
-    for &(a, b) in kept.iter() {
-        if b <= g0 || a >= g1 {
-            out.push((a, b));
-            continue;
-        }
-        if a < g0 {
-            out.push((a, g0));
-        }
-        if b > g1 {
-            out.push((g1, b));
-        }
-    }
-    *kept = out;
-}
-
-/// A merged stretch before its ends are known: kind, line (interval and offset), paving side.
-pub type Line = Piece;
-
-// Merges pieces of one kind on one line with the paving on one side where they overlap or
-// touch, takes the kerbs' intervals out of flush rows on the same line and side, and drops
-// stretches under `MIN_STRETCH_M`. Sorted by kind, line, side and start, so the result does not
-// depend on the order of surfaces or sides; a stretch keeps the offset of its line's first
-// piece in that order. O(P log P) for P pieces.
-fn merge_pieces(mut pieces: Vec<Piece>) -> Vec<Line> {
-    let rank = |kind: SiteSurfaceEdge| kind as u8;
-    pieces.sort_unstable_by(|x, y| {
-        x.line
-            .key
-            .cmp(&y.line.key)
-            .then(x.left.cmp(&y.left))
-            .then(rank(x.kind).cmp(&rank(y.kind)))
-            .then(x.line.start.total_cmp(&y.line.start))
-            .then(x.line.end.total_cmp(&y.line.end))
-            .then(x.line.offset.total_cmp(&y.line.offset))
-    });
-    let mut merged: Vec<Line> = Vec::new();
-    let mut first = 0;
-    while first < pieces.len() {
-        let head = pieces[first];
-        let last = pieces[first..]
-            .iter()
-            .position(|p| p.line.key != head.line.key || p.left != head.left)
-            .map_or(pieces.len(), |n| first + n);
-        // One line and side: kerbs first (the kind order), then flush rows less the kerbs.
-        let mut kerbs: Vec<(f32, f32)> = Vec::new();
-        for kind in [SiteSurfaceEdge::Kerb, SiteSurfaceEdge::Flush] {
-            let mut runs: Vec<(f32, f32)> = Vec::new();
-            for piece in pieces[first..last].iter().filter(|p| p.kind == kind) {
-                match runs.last_mut() {
-                    Some(run) if piece.line.start <= run.1 + MERGE_GAP_M => {
-                        run.1 = run.1.max(piece.line.end)
-                    }
-                    _ => runs.push((piece.line.start, piece.line.end)),
-                }
-            }
-            if kind == SiteSurfaceEdge::Flush {
-                for &gap in &kerbs {
-                    subtract(&mut runs, gap);
-                }
-            }
-            for &(start, end) in &runs {
-                if end - start >= MIN_STRETCH_M {
-                    merged.push(Piece {
-                        kind,
-                        line: OnLine {
-                            start,
-                            end,
-                            ..head.line
-                        },
-                        ..head
-                    });
-                }
-            }
-            if kind == SiteSurfaceEdge::Kerb {
-                kerbs = runs;
-            }
-        }
-        first = last;
-    }
-    merged
-}
-
-// The stretches of the merged lines with their ends: two ends of one kind on different lines
-// within `CORNER_EPS_M` meet in a mitre (each end once, the first in the lines' order); every
-// other end is free. O(L^2) for L lines.
-fn corners(lines: Vec<Line>) -> Vec<EdgeStretch> {
-    let mut stretches: Vec<EdgeStretch> = lines
-        .iter()
-        .map(|line| {
-            let [from, to] = line.segment();
-            let normal = OnLine::normal(line.line.direction);
-            let inward = if line.left {
-                normal
-            } else {
-                [-normal[0], -normal[1]]
-            };
-            EdgeStretch {
-                kind: line.kind,
-                from,
-                to,
-                inward,
-                ends: [EdgeEnd::Free; 2],
-            }
-        })
-        .collect();
-    let point = |s: &EdgeStretch, end: usize| vec2(if end == 0 { s.from } else { s.to });
-    let mut taken = vec![[false; 2]; stretches.len()];
-    for a in 0..stretches.len() {
-        for end_a in 0..2 {
-            if taken[a][end_a] {
-                continue;
-            }
-            let at = point(&stretches[a], end_a);
-            let partner = (a + 1..stretches.len())
-                .flat_map(|b| [(b, 0), (b, 1)])
-                .find(|&(b, end_b)| {
-                    !taken[b][end_b]
-                        && stretches[b].kind == stretches[a].kind
-                        && lines[b].line.key != lines[a].line.key
-                        && point(&stretches[b], end_b).distance_to(at) <= CORNER_EPS_M
-                });
-            let Some((b, end_b)) = partner else {
-                continue;
-            };
-            taken[a][end_a] = true;
-            taken[b][end_b] = true;
-            let width = edge_width(stretches[a].kind);
-            let (mitre_a, mitre_b) = mitre(&stretches[a], end_a, &stretches[b], end_b, width);
-            stretches[a].ends[end_a] = EdgeEnd::Corner { mitre_m: mitre_a };
-            stretches[b].ends[end_b] = EdgeEnd::Corner { mitre_m: mitre_b };
-        }
-    }
-    stretches
-}
-
-// The mitre of two stretches meeting at their ends `end_a` and `end_b`: how far each one's
-// inner edge (its outer line moved `width` inward) runs past its end to where the two inner
-// edges cross. Square (0, 0) for parallel lines and for a corner sharper than the cap.
-fn mitre(a: &EdgeStretch, end_a: usize, b: &EdgeStretch, end_b: usize, width: f32) -> (f32, f32) {
-    // Each one's direction out of its body at the shared end.
-    let out = |s: &EdgeStretch, end: usize| {
-        let d = vec2(s.to) - vec2(s.from);
-        let d = d / d.length();
-        if end == 0 { -d } else { d }
+    let on_segment = (0.0..=1.0).contains(&u);
+    let at_end = || {
+        let past = (u - u.clamp(0.0, 1.0)) * s;
+        past.length_squared() <= end_slack_m * end_slack_m
     };
-    let (da, db) = (out(a, end_a), out(b, end_b));
-    let (na, nb) = (vec2(a.inward), vec2(b.inward));
-    // E + na w + t da = E + nb w + u db, so t da - u db = (nb - na) w.
-    let rhs = (nb - na) * width;
-    let det = da.cross(-db);
-    if det.abs() <= 1.0e-3 {
-        return (0.0, 0.0);
-    }
-    let t = rhs.cross(-db) / det;
-    let u = da.cross(rhs) / det;
-    let cap = MAX_MITRE_WIDTHS * width;
-    if t.abs() > cap || u.abs() > cap {
-        return (0.0, 0.0);
-    }
-    (t, u)
+    (on_segment || end_slack_m > 0.0 && at_end()).then_some(t)
 }
 
 // A stretch's centre line, where its heights are read: the outer line moved half its width in.
@@ -583,13 +360,20 @@ pub fn deep_on_pad(stretch: &EdgeStretch, footprint: &[Vector2]) -> bool {
 }
 
 /// The square a graded gather covers for every height [`edge_rows`] reads on `stretches`: the
-/// centre lines' ends. O(stretches).
+/// centre lines' ends and the joints. O(stretches).
 pub fn edge_gather_square<'a>(
     stretches: impl IntoIterator<Item = &'a EdgeStretch>,
 ) -> Option<([f64; 2], f64)> {
     let points: Vec<[f32; 2]> = stretches
         .into_iter()
-        .flat_map(centre_line)
+        .flat_map(|stretch| {
+            let line = centre_line(stretch);
+            let joint = |end: usize| match stretch.ends[end] {
+                EdgeEnd::Joint { height_at, .. } => height_at,
+                _ => line[end],
+            };
+            [line[0], line[1], joint(0), joint(1)]
+        })
         .collect();
     crate::simulation::buildings::lot_rows::gather_square(&points)
 }
@@ -600,7 +384,9 @@ pub fn edge_gather_square<'a>(
 /// `x`, `z` to `y`) along its centre line: a free kerb end is a taper piece of `TAPER_M` or half
 /// the stretch, and the rest is one piece where the ground is straight under it, else halved
 /// where it bends by more than 2 cm, down to 0.5 m pieces (the bay markings' rule), and two
-/// halves meeting where the ground is planar across them (`PLANAR_MERGE_M`) one piece again.
+/// halves meeting where the ground is planar across them (`PLANAR_MERGE_M`) one piece again. A
+/// joint's height is read once for both its stretches, less what a taper over it has taken; a
+/// curve's stretch and a sunk one are one piece.
 /// `on_pad` tells a point on a pad. Each piece is one row: the unit profile's x along the
 /// piece's outer line (its length, tilted with the ground), y up, z into the paving (one metre;
 /// the profile is authored in metres), the origin at the outer line's middle on the ground; then
@@ -644,11 +430,18 @@ pub fn edge_rows(
         let (t0, t1) = (taper(0), taper(1));
         pieces.clear();
         let (m0, m1) = (at(t0), at(length - t1));
-        let (h0, h1) = (height(m0[0], m0[1]), height(m1[0], m1[1]));
+        let mut end_height = |end: usize, m: [f32; 2]| match stretch.ends[end] {
+            EdgeEnd::Joint { height_at: [x, z], sunk_m, .. } => height(x, z) - sunk_m,
+            _ => height(m[0], m[1]),
+        };
+        let (h0, h1) = (end_height(0, m0), end_height(1, m1));
+        let sunk = |end: EdgeEnd| matches!(end, EdgeEnd::Joint { sunk_m, .. } if sunk_m > 0.0);
         if t0 > 0.0 {
             pieces.push((a, m0, height(a[0], a[1]), h0, FLAG_START_LOW));
         }
-        if length - t1 - t0 > 1.0e-4 {
+        if stretch.curve || stretch.ends.into_iter().any(sunk) {
+            pieces.push((m0, m1, h0, h1, if stretch.curve { FLAG_ARC } else { 0 }));
+        } else if length - t1 - t0 > 1.0e-4 {
             ground_pieces(
                 m0,
                 m1,
@@ -676,7 +469,7 @@ pub fn edge_rows(
             pieces.push((m1, b, h1, height(b[0], b[1]), FLAG_END_LOW));
         }
         let mitre = |end: usize| match stretch.ends[end] {
-            EdgeEnd::Corner { mitre_m } => mitre_m,
+            EdgeEnd::Corner { mitre_m } | EdgeEnd::Joint { mitre_m, .. } => mitre_m,
             EdgeEnd::Free => 0.0,
         };
         let count = pieces.len();
@@ -784,5 +577,7 @@ fn push_instance(
     ]);
 }
 
+#[cfg(test)]
+pub(super) mod line_fixtures;
 #[cfg(test)]
 mod tests;

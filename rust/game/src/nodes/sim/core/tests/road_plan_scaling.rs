@@ -2,12 +2,12 @@
 
 //! Isolated populated-city planning benchmark; fixture construction is never timed.
 
+use super::road_plan_scaling_fixtures::insert_populated_site;
 use super::*;
 use crate::nodes::sim::core::RoadEditPlan;
 use crate::simulation::network::graph::SidewalkSides;
 use godot::prelude::Vector2;
 use std::time::Instant;
-use crate::simulation::buildings::allocator::LandId;
 
 // The measured stroke: the T's side road on flat ground, a tunnel through the hill south of the
 // T, a road over that tunnel (`ROAD-61` round R8h), or a road under a bridge south of the T on
@@ -1405,36 +1405,6 @@ fn measure_ring_join(core: &mut SimCore, remote_buildings: usize, remote_roads: 
         })
     );
     products
-}
-
-// A populated site: `building` on a hand-made built parcel of the parcel book, the square one
-// zoning cell wide centred on the building (`PARCEL-12` round Z3a: the rectangle store this
-// seeded is gone), and its residents. The building goes in where it is given and is bound to
-// its parcel as the allocator's placement binds one (`index_built_land`).
-fn insert_populated_site(core: &mut SimCore, mut building: Building) {
-    use crate::simulation::parcels::book::BuiltRecord;
-    use crate::simulation::parcels::land_use::LandUse;
-    let p = Vector2::new(building.center_x, building.center_y);
-    let half = core.config.zone_cell_m * 0.5;
-    let mm = |m: f32| (f64::from(m) * 1000.0).round() as i64;
-    let ([x0, z0], [x1, z1]) = ([p.x - half, p.y - half].map(mm), [p.x + half, p.y + half].map(mm));
-    // counter-clockwise from the smallest vertex
-    let polygon = vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
-    core.adopt_parcel_book();
-    let id = core.parcels.add_built(BuiltRecord {
-        polygon: polygon.clone(),
-        land_use: LandUse::ResidentialLow,
-        build_generation: 0,
-    });
-    building.parcel_id = LandId::built(id);
-    let index = core.allocator.buildings.len();
-    for _ in 0..building.occupancy {
-        core.agents.spawn_housed_agent(index, p.x, p.y);
-    }
-    core.allocator.buildings.push(building);
-    core.allocator.building_handles.register_appended(index + 1);
-    let handle = core.allocator.building_handles.handle(index);
-    core.allocator.index_built_land(id, handle, &polygon);
 }
 
 // The built parcels of the book, for the records' `"parcels"` value.
