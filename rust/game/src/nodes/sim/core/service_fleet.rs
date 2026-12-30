@@ -842,8 +842,9 @@ impl SimCore {
                 most = most.min(brake_from(SEEK_MS, front));
             }
             // What stands in the next lane; its own body reaches into it by now.
-            let ahead = agents.road_gap_ahead(v.next, 0.0, 0.0, v.id, &self.transit_network);
-            free = free.min(front.max(0.0) + (ahead - (-front).max(0.0)).max(0.0));
+            let into = (-front).max(0.0);
+            let ahead = agents.road_gap_ahead(v.next, 0.0, into, v.id, &self.transit_network);
+            free = free.min(front.max(0.0) + ahead);
         }
         most = most.min(brake_from(0.0, free - STAND_OFF_M));
         // At the bins, or at the gate of its base.

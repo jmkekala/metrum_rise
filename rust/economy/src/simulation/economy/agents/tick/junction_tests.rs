@@ -3,6 +3,7 @@
 //! Junction priority and throughput on the real roadbed and movement pass.
 
 use super::AgentSystem;
+use crate::simulation::economy::agents::{VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN, VEHICLE_HEARSE};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::time::TimeSystem;
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph, lanes::LaneType};
@@ -638,4 +639,114 @@ fn junction_presses_on_only_from_a_standing_queue() {
     };
     assert!(!presses(5), "right of way holds with a short queue");
     assert!(presses(9), "a jammed approach goes on");
+}
+
+// The vehicles that join a road from beside it.
+const JOINERS: [u8; 5] = [0, VEHICLE_FREIGHT_VAN, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_COMBINATION, VEHICLE_HEARSE];
+// Waited this long, one takes its place with a stop line in the next tick (`CROSSING_GIVE_UP_S`).
+const LINE_S: f32 = 29.95;
+
+impl Hub {
+    // One off the road that has waited `waited` seconds to join `lane` at `d`.
+    fn joiner(&mut self, lane: usize, d: f32, kind: u8, waited: f32) -> usize {
+        let ls = &self.network.lane_system;
+        let edge = self.graph.edge(ls.lanes[lane].edge_id);
+        let mut path = vec![edge.start_node, edge.end_node];
+        if !ls.lanes[lane].is_fwd {
+            path.reverse();
+        }
+        let from = path[0];
+        let id = self.cars.spawn_debug_car(path, ls, lane, Vector2::ZERO);
+        let a = &mut self.cars.agents;
+        a.vehicle_type[id] = kind;
+        a.hold_for_lane_attach(id, ls, lane, d, from);
+        a.crossing_wait_s[id] = waited;
+        id
+    }
+
+    fn joined(&self, car: usize) -> bool {
+        self.cars.agents.current_lane_id[car] != usize::MAX
+    }
+}
+
+// `TRAFFIC-59`: a car on its way past a standing service vehicle and one that wants to join the
+// road before it, in either lane, just come or with its stop line out, before the car sets out or
+// while it passes: neither ever waits for the other for good.
+#[test]
+fn a_car_passing_a_service_vehicle_and_one_joining_the_road_both_go() {
+    let mut stood = Vec::new();
+    for kind in JOINERS {
+        for (own_lane, waited, passes) in [
+            (false, 0., true), (false, LINE_S, true), (false, 0., false), (false, LINE_S, false), (true, LINE_S, true),
+        ] {
+            let mut hub = Hub::new(4, false);
+            hub.graph.edge_mut(0).speed_limit = 14.;
+            let car = hub.add(0, 2, 95.);
+            let ls = &hub.network.lane_system;
+            let lane = hub.cars.current_lane_id[car];
+            let other = ls.edge_lanes[&0].iter().copied()
+                .find(|&id| id != lane && ls.lanes[id].lane_type == LaneType::Vehicle).unwrap();
+            let body = RoadBody { half_length: 5.25, half_width: 1.28, ..hub.body(lane, 45., 0.) };
+            // Beside the vehicle's front in its own lane, or just past it in the other one.
+            let (at, d) = if own_lane { (lane, 49.) } else { (other, ls.lanes[other].length - 58.) };
+            hub.cars.set_road_bodies(BodySource::Service, &[body]);
+            let mut joiner = None;
+            let (mut past, mut joined) = (None, None);
+            for tick in 0..900 {
+                if joiner.is_none() && (!passes || hub.cars.road_offset(car).abs() > 1.) {
+                    joiner = Some(hub.joiner(at, d, kind, waited));
+                }
+                hub.step();
+                if past.is_none() && (hub.cars.current_lane_id[car] != lane || hub.cars.lane_distance[car] > 60.) {
+                    past = Some(tick);
+                    // The vehicle drives on when the car is by.
+                    hub.cars.set_road_bodies(BodySource::Service, &[]);
+                }
+                if joined.is_none() && joiner.is_some_and(|j| hub.joined(j)) {
+                    joined = Some(tick);
+                }
+            }
+            let (Some(past), Some(joined)) = (past, joined) else {
+                stood.push((kind, own_lane, waited, passes, past, joined));
+                continue;
+            };
+            assert_eq!(joined > past, passes, "{kind} {own_lane} {waited}: who is on the road goes first");
+        }
+    }
+    assert!(stood.is_empty(), "they stand for good: {stood:?}");
+}
+
+// `TRAFFIC-59`: a service vehicle and one that holds its place to join (`TRAFFIC-45`). Whoever is in
+// the place first goes first: the vehicle whose front is past the stop line when that comes, and the
+// one that joins when the vehicle comes later. `from` is the vehicle's middle at the start.
+#[test]
+fn a_service_vehicle_and_one_that_holds_its_place_both_go() {
+    let mut stood = Vec::new();
+    for kind in JOINERS {
+        for half in [2.31, 4.] {
+            for from in (0..60).map(|k| 25. + 0.5 * k as f32) {
+                let mut hub = Hub::new(4, false);
+                let ls = &hub.network.lane_system;
+                let lane = ls.edge_lanes[&0].iter().copied()
+                    .find(|&id| ls.lanes[id].lane_type == LaneType::Vehicle).unwrap();
+                let joiner = hub.joiner(lane, 45., kind, LINE_S);
+                let (mut at, mut speed, mut joined) = (from, 0.0_f32, false);
+                for _ in 0..600 {
+                    // As `drive_lane` of the service fleet drives.
+                    let free = hub.cars.road_gap_ahead(lane, at, half, 17, &hub.network);
+                    let most = (4. * (free - 1.5).max(0.)).sqrt().min(9.);
+                    speed = (speed + 0.12).min(most);
+                    at += (speed * 0.1).min((free - 0.3).max(0.));
+                    let body = RoadBody { half_length: half, half_width: 1.28, ..hub.body(lane, at.min(100.), speed) };
+                    hub.cars.set_road_bodies(BodySource::Service, if at < 100. { std::slice::from_ref(&body) } else { &[] });
+                    hub.step();
+                    joined |= hub.joined(joiner);
+                }
+                if at < 100. || !joined {
+                    stood.push((kind, half, from, at));
+                }
+            }
+        }
+    }
+    assert!(stood.is_empty(), "{} stand for good: {:?}", stood.len(), &stood[..stood.len().min(12)]);
 }

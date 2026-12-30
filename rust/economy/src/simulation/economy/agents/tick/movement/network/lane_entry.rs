@@ -12,7 +12,7 @@ use super::super::super::planning::{plan_border_network_replan, plan_network_rep
 use super::super::super::slices::{MovementSlices, enter_lane};
 use super::super::super::access::CROSSING_GIVE_UP_S;
 use super::super::super::traffic::{
-    claim_lane_entry, join_hold, lane_attach_slot_clear, lane_body,
+    claim_lane_entry, lane_attach_slot_clear, lane_body,
 };
 use super::super::super::trip_failures::FailureCause;
 use super::super::super::walk_lanes::WalkFrom;
@@ -91,7 +91,7 @@ pub(super) unsafe fn try_pending_lane_attach(
         // its line in this tick is let through.
         let hold = |lag: f32| {
             lane_buckets.get(lane_id).map(|bucket| {
-                join_hold(bucket, centre, body.half, i, |agent| *slices.speed.get(agent), lag)
+                lane_claims.join_hold(lane_id, bucket, centre, body.half, i, |agent| *slices.speed.get(agent), lag)
             })
         };
         let clear = if waited >= CROSSING_GIVE_UP_S {
@@ -101,7 +101,7 @@ pub(super) unsafe fn try_pending_lane_attach(
                 .get(lane_id)
                 .is_some_and(|bucket| lane_attach_slot_clear(bucket, centre, body.half))
         };
-        if !clear || lane_claims.bodies.is_some_and(|b| !b.join_clear(lane_id, centre, body.half))
+        if !clear || lane_claims.bodies.is_some_and(|b| !b.may_join(lane_id, centre, body.half))
             || !claim_lane_entry(i, lane_id, lane_claims) {
             *slices.speed.get_mut(i) = 0.0;
             *slices.crossing_wait.get_mut(i) = waited + delta;

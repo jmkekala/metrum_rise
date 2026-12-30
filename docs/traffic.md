@@ -75,6 +75,16 @@ gives up: one beside it falls back 5 m/s slower (`FALL_BACK_MS`), turns in behin
 usual distance over 6 s, and does not try again before. In the borrowed lane it brakes for what stands
 there. Behind a vehicle that stopped right before it, it steers out of the tight space after 8 s.
 
+**Who goes first past a body (`TRAFFIC-59`).** The car that is out passing goes before everybody who
+waits off the road to join it, and both sides read that from its reservation. Nobody joins the
+borrowed lane within the reserved stretch (`RoadBodies::may_join`: a vehicle held at its lane point, one
+at its lane point on its access leg, one at its mouth for its far lane; one already across the road goes
+on). The stop lines of those who wait ([`TRAFFIC-45`](entrance_and_exit.md#joining-a-queued-lane-traffic-45-as-built))
+do not hold it: in the borrowed lane it reads bodies only, and in its own a line stands at its rear until
+it is by (`passer_before`), as for any body that is let through. Before a car sets out it is the other
+way round: a stop line in the stretch keeps it behind the body. O(log passes) for each join asked, no
+state saved.
+
 ### Service vehicles
 
 A depot (`katuvarikko`) keeps two street sweepers out and a waste station (`jateasema`) two garbage
@@ -100,6 +110,10 @@ they step with the agents by the simulation's time, read nothing of what is draw
   9 s, and may use the lane up to a metre before the junction. Behind a vehicle within 15 m of the end of
   its street, which may be giving way, drivers honk 4 s later (`patience_at`). The city's cars do the same. If the player drives on, it falls back and turns in behind. It gives up a stop at bins it is held
   up before. A pass costs O(bodies + log cars), and nothing is read while no player's vehicle is within 45 m.
+- **Those who join the road.** The place a vehicle holds to join a lane (`TRAFFIC-45`) stops a service
+  vehicle as it stops a car, 1.5 m short of the line. A vehicle whose front is past the line when it
+  comes drives on (`cars_ahead`, `TRAFFIC-59`): the one that joins waits until it is out of the place.
+  O(1) more a gap query.
 - **Garbage.** The traffic leaves 2.5 m more behind a truck in a lane, where the helper tips the
   bins. A truck stops with its rear beside bins on its right that have been full for 8 hours
   (`LEFT_FULL_MIN`), so the player finds full ones too, and empties them after 9 s a trip.
@@ -1817,7 +1831,10 @@ the SIM-02 fixed slot `gridlock check`, slot 4 of every game minute
   buckets the last tick left (`rebuild_lanes` at the tick's end); the check is skipped while the
   bucket snapshot does not describe the current lanes. Parked and stored-off-map vehicles have
   no lane-bucket entries. A pull-out held by `ACCESS_LANE_ATTACH_PENDING` has no current lane;
-  it is an entry wait and cannot supply a wait-for edge or confirm a cycle by itself.
+  it is an entry wait and cannot supply a wait-for edge or confirm a cycle by itself. Nor do a
+  service vehicle, or a car beside one it passes, which stand in mid-lane. The check needs no edge for
+  them: of a passing car, one that joins and a service vehicle one always may go
+  ([external vehicles](#external-vehicles), `TRAFFIC-59`).
 - **Confirmation.** A cycle's identity is its lanes, rotated to start at the lowest lane id, plus
   every car on them as (agent handle, lane distance bits) in bucket order. A cycle is confirmed
   when the previous check held one with the same lanes and the same cars at the same distances:

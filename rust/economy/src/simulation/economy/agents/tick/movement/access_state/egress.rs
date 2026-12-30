@@ -20,7 +20,7 @@ use super::super::super::planning::plan_network_replan;
 use super::super::network::apply_network_replan;
 use super::super::super::slices::{MovementSlices, enter_lane, hold_for_lane_attach};
 use super::super::super::traffic::{
-    claim_lane_entry, join_hold, lane_attach_slot_clear, lane_body, LaneBody,
+    claim_lane_entry, lane_attach_slot_clear, lane_body, LaneBody,
 };
 use super::super::super::trip_failures::{FailureCause, FailureOutcome, record_failure};
 use super::super::{BUILDING_REPLAN_DELAY_S, transit_mode_label};
@@ -292,15 +292,17 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 let placed = waited >= CROSSING_GIVE_UP_S && *slices.lane_d.get(i) >= 0.0;
                 let hold = |lag: f32| {
                     lane_buckets.get(attach_lane_id).map(|bucket| {
-                        join_hold(bucket, attach_centre, body.half, i, |agent| *s_speed.get(agent), lag)
+                        lane_claims.join_hold(attach_lane_id, bucket, attach_centre, body.half, i, |agent| *s_speed.get(agent), lag)
                     })
                 };
                 let target_open = || {
-                    if placed {
+                    let slot = if placed {
                         hold(0.0).is_some_and(|(_, ready)| ready)
                     } else {
                         clear(attach_lane_id, attach_centre)
-                    }
+                    };
+                    slot && lane_claims.bodies
+                        .is_none_or(|b| b.may_join(attach_lane_id, attach_centre, body.half))
                 };
                 if !defer
                     && clear(crossed, crossed_d)
@@ -400,7 +402,7 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 let holding = *slices.crossing_wait.get(i) >= CROSSING_GIVE_UP_S;
                 let hold = |lag: f32| {
                     lane_buckets.get(attach_lane_id).map(|bucket| {
-                        join_hold(bucket, attach_centre, body.half, i, |agent| *s_speed.get(agent), lag)
+                        lane_claims.join_hold(attach_lane_id, bucket, attach_centre, body.half, i, |agent| *s_speed.get(agent), lag)
                     })
                 };
                 let attach_allowed = if *s_tmode.get(i) == MODE_CAR {
@@ -411,7 +413,14 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                             .get(attach_lane_id)
                             .is_some_and(|bucket| lane_attach_slot_clear(bucket, attach_centre, body.half))
                     };
-                    open && lane_claims.bodies.is_none_or(|b| b.join_clear(attach_lane_id, attach_centre, body.half))
+                    // One that crosses the road has asked at its mouth whether anybody passes
+                    // there: it goes on, for it stands across the other lane.
+                    let crosses = *slices.crossing_lane.get(i) != u32::MAX;
+                    open && lane_claims.bodies.is_none_or(|b| if crosses {
+                        b.join_clear(attach_lane_id, attach_centre, body.half)
+                    } else {
+                        b.may_join(attach_lane_id, attach_centre, body.half)
+                    })
                         && claim_lane_entry(i, attach_lane_id, lane_claims)
                 } else {
                     true
