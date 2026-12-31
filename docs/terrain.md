@@ -27512,6 +27512,50 @@ stroke is changing. The layers go free once the floor has nothing left to build.
 before that takes the oldest layer. Lilies stay at the water's level. Undo has no live change: the
 floor over undone ground stands at the stroke's height until its chunks are rebuilt.
 
+**The live change always ends (`TERRAIN-81`, round T81, 2026-12-31).** The change stopped only
+when a patch that drew the stroke's live heights committed its payload or was freed
+(`_stroke_change_patch_done`). Three orders of events leave no such patch, and the change then
+stayed on for good, which lifts hedges, parked cars and bay lines by the stroke's height:
+
+- No patch under the stroke is drawn: `apply_game_terrain_heights` skips a patch that is not
+  resident (or whose texture has another size), `apply_game_terrain_change` shows the change all
+  the same. This is the rendered `terrain_brush_tool_test`'s failure "The committed terrain should
+  end the live change": it presses three frames after it makes the scene, and under load no patch
+  under the brush is resident before the release.
+- The last patch drawing live heights is freed while the stroke is held, and a later frame of the
+  stroke shows the change again (read in code, not forced).
+- The terrain is rebuilt (a load) between a release and its payloads: `_clear_patches` freed the
+  patches without their ends.
+
+`finish_game_terrain_heights` now ends the change when no patch draws live heights, and
+`_clear_patches` ends it with the patches it frees (`_end_stroke_change_if_none_live`, O(1)). A
+patch that arrives later is built from the published heights, so nothing waits for the change.
+While held, such a stroke still shows its change; only its end is new.
+
+Evidence, 2026-12-31, the test alone in gamescope's headless backend on a debug library, two to
+four runs side by side: beside a test build 13 of 40 runs failed before the mend, exactly the 13
+that released with no patch drawing live heights, and the 27 others passed; beside the Rust suite
+7 of 19 failed, the same 7. `terrain_brush_tool_test` forces the first and the third order
+(`_lost_live_change_ends`: a change without live heights, then a resident patch given live
+heights and released into `rebuild_from_simulation_state`, with no stroke in the simulation);
+without the mend both checks failed 10 of 10 runs. With the mend the first stroke's check failed
+0 of 169 loaded runs; of the 113 that printed the release's state, 34 released with no patch
+drawn. The whole test with the forced checks passed 50 of 50 loaded runs.
+
+Open, found by this round and not part of it (`TERRAIN-111`): the debug assertion of `TERRAIN-35` ("a tracked
+terrain payload request the payload jobs no longer hold", `_poll_ready_terrain_patch_payloads`)
+fired in 5 of the 169 mended runs and in none of 77 without the mend, each time under the
+heaviest load and after a stroke was begun or ended while the terrain's payload requests were in
+flight. A first form of the rebuild check held a real stroke until a patch drew it: in 2 of its 94
+runs the terrain then never arrived, the assertion firing every frame, and 2 more printed it for
+a frame or two; that form was dropped. With the final checks 1 of 46 runs printed it once, after
+the test's second press and tool switch that followed the forced rebuild, and passed. The forced
+checks therefore stand last on the blank world, where the fixture's load rebuilds the terrain
+anyway (4 of 4 loaded runs clean, too few to count). The gate stops a test at its first script
+error, so a sighting there fails it. Before the mend the test either waited for a drawn patch's
+commit or failed, so it never went on with no terrain drawn. The step that breaks the request
+books is not attributed.
+
 The main thread's visits to the simulation core (round TB1, `CODE-26`'s rule): a hover frame
 reads the hit from the published surface and the preview (status, mask, Flatten's target)
 through `try_lock_core`, keeping the last preview while the core is busy, so it never waits;

@@ -109,6 +109,46 @@ func _probed_changes(probe: SubViewport) -> PackedFloat32Array:
 		changes.append(q * 0.001 - 64.0)
 	return changes
 
+# The ends of a live change that no patch's commit brings (`TERRAIN-81`), each forced: after
+# them the items' lookup reads no change. Lost, an end left the stroke's whole change on for good.
+func _lost_live_change_ends(terrain: Node, probe: SubViewport) -> void:
+	_expect(terrain._stroke_change_live.is_empty(), "No patch should draw live heights between strokes")
+	# A stroke none of whose patches is drawn, as on ground that is not resident yet: its change
+	# arrives without live heights. One raised sample at the far point, away from the brush.
+	var far := CHANGE_POINTS.size() - 1
+	var rows := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0])
+	var change := {"origin": CHANGE_POINTS[far] - Vector2(2.0, 2.0), "cell_m": 2.0,
+		"size": Vector2i(3, 3), "bytes": rows.to_byte_array()}
+	terrain.apply_game_terrain_change(change)
+	var held: PackedFloat32Array = await _probed_changes(probe)
+	_expect(absf(held[far] - 0.5) < 0.001, "The forced stroke should show its change while held: %.4f" % held[far])
+	terrain.finish_game_terrain_heights()
+	var ended: PackedFloat32Array = await _probed_changes(probe)
+	_expect(ended[far] == 0.0,
+		"A stroke with no patch drawing live heights should end its change at release: %.4f" % ended[far])
+	# A rebuild (a load) between a release and its payloads: the patch that draws live heights
+	# goes, and no commit of its comes. A resident patch takes live heights of its own size
+	# (zeros: it is freed before a frame draws them) and the same change, with no stroke in the
+	# simulation: a held one would move the ground under payload requests still in flight.
+	var deadline := Time.get_ticks_msec() + 20000
+	while terrain.patches.is_empty() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_expect(not terrain.patches.is_empty(), "A terrain patch should become resident")
+	if terrain.patches.is_empty():
+		return
+	var key: Vector2i = terrain.patches.keys()[0]
+	var texture: Texture2D = terrain.get_patch_height_texture(key)
+	var size := Vector2i(texture.get_width(), texture.get_height())
+	var heights := PackedByteArray()
+	heights.resize(size.x * size.y * 4)
+	terrain.apply_game_terrain_heights([{"key": key, "size": size, "bytes": heights}])
+	terrain.apply_game_terrain_change(change)
+	terrain.finish_game_terrain_heights()
+	_expect(not terrain._stroke_change_live.is_empty(), "The released patch should wait for its payload")
+	terrain.rebuild_from_simulation_state()
+	var rebuilt: PackedFloat32Array = await _probed_changes(probe)
+	_expect(rebuilt[far] == 0.0, "A rebuilt terrain should keep no live change: %.4f" % rebuilt[far])
+
 # The drawn height of the building part nearest `at` (XZ) in the LOD batches, or NAN. The
 # dummy renderer keeps no MultiMesh buffers, so only a rendered run reads one.
 func _drawn_building_y(buildings: Node, at: Vector2) -> float:
@@ -435,6 +475,10 @@ func _run() -> void:
 		"Right mouse should invert Raise")
 	manager._on_camera_focus_exited()
 	_expect(tool.stroke_button == MOUSE_BUTTON_NONE, "Focus loss should close the stroke")
+	# Last on the blank world: the rebuild in it asks for every patch again, and the street
+	# fixture's load below rebuilds the terrain anyway.
+	if change_probe != null:
+		await _lost_live_change_ends(manager.terrain_node, change_probe)
 	await _street_follow(scene, manager, camera, sim, tool)
 	tool.select_mode(tool.Mode.SMOOTH)
 	scene.queue_free()

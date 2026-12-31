@@ -1201,7 +1201,8 @@ func apply_game_terrain_heights(updates: Array) -> void:
 
 ## Installs a held stroke's live change (`game_terrain_stroke_frame`'s "change": the first
 ## sample's world XZ, the spacing, the size and the R32F rows), which the graded pads, the
-## vegetation, the parked cars and the bay paint read until the last live patch commits.
+## vegetation, the parked cars and the bay paint read until the last live patch commits, or,
+## when no patch draws the live heights, until the release (`TERRAIN-81`).
 ## The rows go into one corner of the stroke's layer, zeros around them. O(a layer's texels): one
 ## upload.
 func apply_game_terrain_change(change: Dictionary) -> void:
@@ -1257,6 +1258,10 @@ func _install_stroke_change(side: int) -> void:
 # The live patch `key` committed or left: the change stops once no patch draws live heights.
 func _stroke_change_patch_done(key: Vector2i) -> void:
 	_stroke_change_live.erase(key)
+	_end_stroke_change_if_none_live()
+
+# Stops the change when no patch draws live heights, so that no commit is left to stop it. O(1).
+func _end_stroke_change_if_none_live() -> void:
 	if _stroke_change_shown and _stroke_change_live.is_empty():
 		_stroke_change_shown = false
 		RenderingServer.global_shader_parameter_set(STROKE_CHANGE_GRID, Vector4.ZERO)
@@ -1267,6 +1272,9 @@ func finish_game_terrain_heights() -> void:
 		if patches.has(key):
 			patches[key]["live_brush_generation"] = simulation_node.game_terrain_patch_generation(key)
 	_game_brush_keys.clear()
+	# A stroke none of whose patches drew its live heights (none resident yet, or the last one
+	# freed while it was held) has no commit to wait for: its change ends with it (`TERRAIN-81`).
+	_end_stroke_change_if_none_live()
 	_stroke_held = false
 	_stroke_released_ms = Time.get_ticks_msec()
 	held_stroke_rect = Rect2()
@@ -1633,6 +1641,9 @@ func _free_patch(key: Vector2i) -> void:
 
 func _clear_patches() -> void:
 	_game_brush_keys.clear()
+	# The patches that drew live heights go without a commit: the change ends here (`TERRAIN-81`).
+	_stroke_change_live.clear()
+	_end_stroke_change_if_none_live()
 	patches_will_reset.emit()
 	if graded_tiles != null:
 		graded_tiles.clear()
