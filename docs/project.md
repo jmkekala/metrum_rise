@@ -19,6 +19,8 @@ city's mean paces its newcomers. A home rises a level only while its families ar
 Garbage trucks and street sweepers drive in the traffic like any lorry and stand at their base when idle (`TRAFFIC-61`, landed
 2026-12-31; [landing record](simulation.md#landing-record-of-the-citys-vehicles-in-traffic-traffic-61-2026-12-31)).
 A waste station has four trucks and a street depot four sweepers, one for each bay ([measured](traffic.md#service-vehicles), `TRAFFIC-58`).
+A truck goes to the nearest full bins (`TRAFFIC-65`), and a car whose bay is taken away stays with its driver (`TRAFFIC-66`; 2026-12-31;
+[landing record](simulation.md#landing-record-of-the-nearest-bins-cars-without-a-bay-and-dirty-streets-civ-10-2026-12-31)).
 
 The full gate takes half the time it took on 2026-12-30, and a list with a ceiling keeps new test towns out (`CODE-45`;
 [landing record](simulation.md#landing-record-of-the-faster-gate-code-45-2026-12-31)).
