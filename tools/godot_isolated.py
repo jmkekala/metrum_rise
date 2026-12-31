@@ -134,7 +134,7 @@ def copy_city_packs(godot_dir, user):
         ids.append(folder.name)
     quoted = ", ".join(f'"{pack}"' for pack in ids)
     (Path(user) / "active_packs.cfg").write_text(
-        f'[packs]\n\nenabled=[{quoted}]\nbundled_offered=["aviation", "healthcare", "leisure", "music", "parking", "upkeep", "vehicles"]\n')
+        f'[packs]\n\nenabled=[{quoted}]\nbundled_offered=["aviation", "healthcare", "leisure", "parking", "upkeep", "vehicles"]\n')
     return ids
 
 
