@@ -2406,10 +2406,14 @@ roof, 27 m up. The deck is a mesh part of its own (`tools/helipad_models.py`), a
 is where the [ambulance](#emergency-calls) stops. The city runs it as a
 [service](economy.md#the-hospital) with 60 beds.
 
+The building comes from the models repository (`CIV-04`), its facts in the pack's `model_sources/`. It
+draws in four steps of detail that change at 124, 275 and 549 m, and the deck lies 5 cm over the model's
+own pad. The model's twelve edge lamps stand 1 cm out of the deck up to 124 m, between the deck's twelve. The facts list
+sixteen balconies; [nothing in the game reads them](buildings.md#balconies), so they stay empty.
+
 Four loading bays of 3.5 × 8 m for the city's own ambulances (`CIV-04`) stand side by side against the
 back edge of the lot, straight ahead of the ambulance way in: middles at x 20.25, 23.75, 27.25 and
-30.75, mouths at z −21.75, on a strip of asphalt behind the yard. They took no parking place and
-no change of the model. An ambulance drives in nose first by "ambulance in", past the emergency door;
+30.75, mouths at z −21.75, on a strip of asphalt behind the yard. They took no parking place. An ambulance drives in nose first by "ambulance in", past the emergency door;
 bays 3 and 4 have a way in of their own (`route_in`), as the straight one would cut the island. It
 backs out of the bay, stops, and drives forward to "ambulance out"
 ([out in reverse](traffic.md#stage-b-drive-through-routes-park-21-as-built), `PARK-61`). Nothing stands in the

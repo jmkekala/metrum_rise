@@ -25,21 +25,21 @@ footprint = [
 [[mesh_parts.lods]]
 file = "sairaala_ela_lod0.glb"
 distance_min_m = 0
-distance_max_m = 60
+distance_max_m = 124
 
 [[mesh_parts.lods]]
 file = "sairaala_ela_lod1.glb"
-distance_min_m = 60
-distance_max_m = 130
+distance_min_m = 124
+distance_max_m = 275
 
 [[mesh_parts.lods]]
 file = "sairaala_ela_lod2.glb"
-distance_min_m = 130
-distance_max_m = 260
+distance_min_m = 275
+distance_max_m = 549
 
 [[mesh_parts.lods]]
 file = "sairaala_ela_lod3.glb"
-distance_min_m = 260
+distance_min_m = 549
 
 [[mesh_parts]]
 name = "roof deck"
