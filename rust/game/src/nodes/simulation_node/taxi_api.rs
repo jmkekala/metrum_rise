@@ -698,6 +698,11 @@ mod tests {
         )))
         .unwrap();
         manifest.validate().unwrap();
+        // It runs as the city's hospital, with a bay for each of four ambulances (`CIV-04`).
+        let building = manifest.building.as_ref().unwrap();
+        assert_eq!(building.economy_profile.as_deref(), Some("hospital_city"));
+        let bays = manifest.anchors.iter().filter(|a| a.anchor_type == AnchorType::LoadingBay);
+        assert_eq!(bays.count(), 4);
         let mut hospital = crate::simulation::buildings::allocator::indexed_test_building(
             manifest.asset_id.clone(),
             ZoneType::None,

@@ -1645,6 +1645,7 @@ pub(super) fn load_buildings(
             schooled_workers: [0; 2],
             ill_workers: 0,
             enrolled: 0,
+            patients: 0,
             service_funding_override: row.get::<_, f32>(10)?.clamp(-1.0, 1.0),
             asset_id,
             revenue: row.get(11)?,

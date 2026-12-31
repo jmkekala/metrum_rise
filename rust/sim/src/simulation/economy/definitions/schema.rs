@@ -18,6 +18,7 @@ pub(super) const PROFILE_KIND_UTILITY_PRODUCER: &str = "utility_producer";
 pub(super) const PROFILE_KIND_UTILITY_PROCESSOR: &str = "utility_processor";
 pub(super) const PROFILE_KIND_CEMETERY: &str = "cemetery";
 pub(super) const PROFILE_KIND_SCHOOL: &str = "school";
+pub(super) const PROFILE_KIND_HOSPITAL: &str = "hospital";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AuthoredProfileKind {
@@ -32,6 +33,7 @@ pub(super) enum AuthoredProfileKind {
     UtilityProcessor,
     Cemetery,
     School,
+    Hospital,
     Unsupported,
 }
 
@@ -49,6 +51,7 @@ impl AuthoredProfileKind {
             PROFILE_KIND_UTILITY_PROCESSOR => Self::UtilityProcessor,
             PROFILE_KIND_CEMETERY => Self::Cemetery,
             PROFILE_KIND_SCHOOL => Self::School,
+            PROFILE_KIND_HOSPITAL => Self::Hospital,
             _ => Self::Unsupported,
         }
     }
@@ -167,6 +170,9 @@ pub(super) struct EconomyProfile {
     /// Schooling a school gives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) gives: Option<SchoolGives>,
+    /// A hospital's beds (`CIV-04`); only for the kind `hospital`, which needs them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) beds: Option<u32>,
     /// Households a worker hands food aid to in an hour (`ECON-62`); only for the kind `cemetery`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) food_aid_serves_per_worker_hour: Option<u32>,

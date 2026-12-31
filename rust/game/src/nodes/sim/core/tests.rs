@@ -1106,6 +1106,7 @@ fn add_test_complete_building(core: &mut SimCore, asset_id: String, zone_type: Z
         schooled_workers: [0; 2],
         ill_workers: 0,
         enrolled: 0,
+        patients: 0,
         service_funding_override: -1.0,
         asset_id,
         level: 1,

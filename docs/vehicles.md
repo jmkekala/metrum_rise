@@ -2403,8 +2403,16 @@ of 9 × 6 cells by a street: a brick base of two floors, a ward block of four, 2
 covered ambulance bay on the right with its own way in and out, and a helicopter deck of 22 m on the
 roof, 27 m up. The deck is a mesh part of its own (`tools/helipad_models.py`), and the helicopter lands on it as on any flat roof; its
 `helipad` anchor makes it the end of [medical flights](#medical-flights), and its `ambulance_bay` anchor
-is where the [ambulance](#emergency-calls) stops. The hospital costs and does
-nothing else yet.
+is where the [ambulance](#emergency-calls) stops. The city runs it as a
+[service](economy.md#the-hospital) with 60 beds.
+
+Four loading bays of 3.5 × 8 m for the city's own ambulances (`CIV-04`) stand side by side against the
+back edge of the lot, straight ahead of the ambulance way in: middles at x 20.25, 23.75, 27.25 and
+30.75, mouths at z −21.75, on a strip of asphalt behind the yard. They took no parking place and
+no change of the model. An ambulance drives in nose first by "ambulance in", past the emergency door;
+bays 3 and 4 have a way in of their own (`route_in`), as the straight one would cut the island. It
+backs out and leaves by the same gate: a bay entered nose first cannot name "ambulance out" as its
+exit yet. Nothing stands in the bays until the ambulances come.
 
 ### Dirt on the driven vehicle
 

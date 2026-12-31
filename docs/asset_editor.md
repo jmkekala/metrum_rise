@@ -1724,6 +1724,8 @@ anything else (`ECON-74`, [economy.md](economy.md#cemeteries-econ-74)).
 
 A school is the building class `education`, with a profile of the kind `school` (`school_town` by
 default); neither goes without the other (`ECON-78`, [economy.md](economy.md#schools-econ-78)).
+A hospital is the class `healthcare` with a profile of the kind `hospital` (`hospital_city`) by the
+same rule (`CIV-04`, [economy.md](economy.md#the-hospital)).
 
 The building, a placed one (`placement_mode = "explicit"`), states up to 32 beds:
 

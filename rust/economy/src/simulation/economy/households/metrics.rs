@@ -457,8 +457,8 @@ impl ServiceFundingBasis {
         else {
             return ServiceFunding::Full;
         };
-        if let Some(school) = &profile.school {
-            return ServiceFunding::Positions(school.positions(building.enrolled));
+        if let Some(positions) = positions_for_people_served(building, profile) {
+            return ServiceFunding::Positions(positions);
         }
         if profile.utility_service.as_deref() == Some(UTILITY_SERVICE_POWER) {
             return ServiceFunding::Share(effective_service_funding(

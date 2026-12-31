@@ -15,7 +15,7 @@ use crate::simulation::economy::definitions::{
 use crate::simulation::economy::fiscal::FiscalRevenue;
 use crate::simulation::economy::households::{
     ServiceFunding, ServiceFundingBasis, active_worker_capacity_for_profile_with_floor_scale,
-    effective_service_funding,
+    effective_service_funding, positions_for_people_served,
     scaled_output_buffer_capacity_units_for_building, scaled_output_units_per_day_for_building,
     service_funded_worker_capacity, write_service_funding_by_building,
 };
@@ -181,6 +181,7 @@ fn daily_city_flow_work_bucket(
                 EconomyProfileRuntimeKind::UtilityProducer
                     | EconomyProfileRuntimeKind::UtilityProcessor
                     | EconomyProfileRuntimeKind::Cemetery
+                    | EconomyProfileRuntimeKind::Hospital
             ) {
                 Some(DailyCityFlowWorkBucket::Service)
             } else {
@@ -355,8 +356,8 @@ impl SimCore {
                 ServiceFunding::Positions(profile.shift_crew())
             } else if profile.utility_service.as_deref() == Some("power") {
                 ServiceFunding::Share(self.effective_electricity_funding_for_building(building_idx))
-            } else if let Some(school) = &profile.school {
-                ServiceFunding::Positions(school.positions(building.enrolled))
+            } else if let Some(positions) = positions_for_people_served(building, profile) {
+                ServiceFunding::Positions(positions)
             } else {
                 ServiceFunding::Full
             };

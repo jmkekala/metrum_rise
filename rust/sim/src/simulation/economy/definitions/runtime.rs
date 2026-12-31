@@ -558,6 +558,8 @@ pub enum EconomyProfileRuntimeKind {
     Cemetery,
     /// City school or university (`ECON-78`): jobs for its pupils and electricity.
     School,
+    /// City hospital (`CIV-04`): jobs for its patients and electricity.
+    Hospital,
     /// Authored profile kind that the live starter runtime does not execute yet.
     Unsupported,
 }
@@ -579,6 +581,21 @@ impl SchoolProfile {
     /// the profile's workers. O(1).
     pub fn positions(&self, enrolled: u32) -> u32 {
         enrolled.div_ceil(PUPILS_PER_WORKER)
+    }
+}
+
+/// What a hospital profile states (`CIV-04`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HospitalProfile {
+    /// Patients it has room for.
+    pub beds: u32,
+}
+
+impl HospitalProfile {
+    /// Jobs funded for `patients`: one for each bed in use; the caller keeps them within the
+    /// profile's workers. O(1).
+    pub fn positions(&self, patients: u32) -> u32 {
+        patients.min(self.beds)
     }
 }
 
@@ -701,6 +718,9 @@ pub struct EconomyProfileRuntime {
     /// A school's places and what it gives (`ECON-78`): `Some` for the kind
     /// [`EconomyProfileRuntimeKind::School`] and for no other.
     pub school: Option<SchoolProfile>,
+    /// A hospital's beds (`CIV-04`): `Some` for the kind [`EconomyProfileRuntimeKind::Hospital`]
+    /// and for no other.
+    pub hospital: Option<HospitalProfile>,
     /// The food aid it hands out; `None` for every profile that states none.
     pub food_aid: Option<FoodAidProfile>,
     /// The smoke it gives off; `None` for every profile that states none.

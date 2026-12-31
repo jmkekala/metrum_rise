@@ -446,6 +446,7 @@ fn shipped_job_shares_and_wage_bands_match_the_table() {
         ("office_small", (50, 50), (80.0, 100.0)),
         ("school_town", (50, 40), (80.0, 100.0)),
         ("university", (60, 30), (80.0, 100.0)),
+        ("hospital_city", (30, 50), (80.0, 100.0)),
     ];
     let catalog = super::load_runtime_economy_catalog().unwrap();
     for (id, (higher, secondary), band) in table {
@@ -1106,6 +1107,42 @@ fn a_school_has_places_and_jobs_and_no_goods() {
         (format!("{source}\n[[profiles.outputs]]\nresource = \"machinery\"\nunits_per_day = 1.0\n"), "school requires"),
         (format!("{source}utility_service = \"water\"\nutility_quantity_unit = \"m3\"\n"), "school requires"),
         (source.replace("kind = \"cemetery\"\n", "kind = \"cemetery\"\nplaces = 5\n"), "require the kind 'school'"),
+    ] {
+        assert_ne!(bad, source);
+        let Err(error) = super::compile_test_catalog(&bad) else {
+            panic!("the load must fail: {says}");
+        };
+        assert!(error.contains(says), "{error}");
+    }
+}
+
+// `CIV-04`: a hospital has beds and jobs, one for each bed in use, no more; one without either or
+// with goods fails the load, and so do beds on another kind. One is shipped.
+#[test]
+fn a_hospital_has_beds_and_jobs_and_no_goods() {
+    use super::EconomyProfileRuntimeKind::Hospital;
+    let shipped = super::load_runtime_economy_catalog().unwrap();
+    for profile in shipped.all_profiles() {
+        assert_eq!(profile.hospital.is_some(), profile.kind == Hospital, "{}", profile.id);
+        assert_eq!(profile.kind == Hospital, profile.id == "hospital_city", "{}", profile.id);
+    }
+    let profile = shipped.profile_for_id("hospital_city").unwrap();
+    assert!(profile.runtime_supported);
+    assert_eq!((profile.average_daily_wage(), profile.jobs_by_level(60)), (90.0, [12, 30, 18]));
+    let hospital = profile.hospital.unwrap();
+    assert_eq!([0, 1, 59, 60, 61].map(|patients| hospital.positions(patients)), [0, 1, 59, 60, 60]);
+
+    let source = include_str!("../../../../../../economy/profiles.toml");
+    let with = |more: &str| source.replace("beds = 60\n", &format!("beds = 60\n{more}\n"));
+    for (bad, says) in [
+        (source.replace("beds = 60\n", ""), "hospital requires"),
+        (source.replace("beds = 60\n", "beds = 0\n"), "hospital requires"),
+        (source.replace("beds = 60\nworker_capacity = 60\n", "beds = 60\n"), "hospital requires"),
+        (with("inputs = [{ resource = \"machinery\", units_per_day = 1.0 }]"), "hospital requires"),
+        (with("outputs = [{ resource = \"machinery\", units_per_day = 1.0 }]"), "hospital requires"),
+        (with("utility_service = \"water\"\nutility_quantity_unit = \"m3\""), "hospital requires"),
+        (with("places = 5"), "require the kind 'school'"),
+        (source.replace("places = 150\n", "places = 150\nbeds = 5\n"), "require the kind 'hospital'"),
     ] {
         assert_ne!(bad, source);
         let Err(error) = super::compile_test_catalog(&bad) else {
