@@ -2600,7 +2600,7 @@ which chimneys smoke (`render/chimney_smoke.rs`), `chimney_smoke.gd` and its sha
 
 | Chimney | On | Smokes |
 |---|---|---|
-| `factory` | a workplace whose profile states `smoke` | round the clock, as strong as `recent_activity`, in the profile's `smoke_tone` (0 white steam to 1 black, pale grey, 0.12, when not stated): a long plume that leans with the wind, and from a `smoke` of 60 a power plant's, over twice as long |
+| `factory` | a workplace whose profile states `smoke` | round the clock, as strong as `recent_activity`, in the profile's `smoke_tone` (0 white steam to 1 black, pale grey, 0.12, when not stated): a long plume that leans with the wind, and from an opening of 2 m a tall stack's, over twice as long |
 | `house` | a building with residents | thinly, one day in three by the chimney's seed, 6 to 9 and 17 to 23 |
 | `factory` or `house` | any other workplace, and a `house` one at a works | thinly, round the clock, when it worked yesterday |
 | `vent` | anything | never |

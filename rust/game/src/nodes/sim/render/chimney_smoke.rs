@@ -24,9 +24,7 @@ use crate::nodes::sim::render::building_lod::pack_transform;
 use crate::nodes::sim::render::building_lod::spatial::placed_part;
 use crate::nodes::sim::render::building_lod::window_lighting::mix;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
-use crate::simulation::economy::definitions::{
-    EconomyProfileRuntime, RuntimeEconomyCatalog, load_runtime_economy_catalog,
-};
+use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, load_runtime_economy_catalog};
 use crate::simulation::network::graph::RegionGraph;
 use glam::{Mat4, Vec3};
 use godot::prelude::Vector3;
@@ -41,11 +39,11 @@ pub(crate) const WORKS: f32 = 0.0;
 pub(crate) const HOME: f32 = 1.0;
 /// Kind: the thin smoke of a workplace that gives off none by its profile, round the clock.
 pub(crate) const SMALL: f32 = 2.0;
-/// Kind: the plume of a works whose profile states a `smoke` of [`GREAT_SMOKE`] or more.
+/// Kind: the plume of a works' stack with an opening of [`GREAT_WIDTH_M`] or more.
 pub(crate) const GREAT: f32 = 3.0;
 
-// The `smoke` of a profile, 0 to 100, from which its works has a power plant's plume.
-const GREAT_SMOKE: f32 = 60.0;
+// The opening from which a works' chimney is a big power plant's or mill's stack, with its plume.
+const GREAT_WIDTH_M: f32 = 2.0;
 // The strength and tone of a home's and a small workplace's smoke; its kind makes it thin.
 const THIN_STRENGTH: f32 = 1.0;
 const THIN_TONE: f32 = 0.12;
@@ -82,23 +80,20 @@ fn seed(building: &Building, number: u64) -> f32 {
 // Strength, tone and kind.
 type Plume = [f32; 3];
 
-// The tone and kind of the plumes of a works of `profile`; `None` when it states no smoke.
-fn works_plume(profile: &EconomyProfileRuntime) -> Option<[f32; 2]> {
-    let kind = if profile.smoke?.strength >= GREAT_SMOKE { GREAT } else { WORKS };
-    Some([profile.smoke_tone, kind])
-}
-
-// What rises from a chimney of `kind` on `building`, whose profile gives `works` ([`works_plume`]).
-// O(1).
-fn plume(building: &Building, works: Option<[f32; 2]>, kind: ChimneyKind) -> Option<Plume> {
+// What rises from a chimney of `kind`, `width` metres wide, on `building`, whose profile gives its
+// smoke `tone` or states none. O(1).
+fn plume(building: &Building, tone: Option<f32>, kind: ChimneyKind, width: f32) -> Option<Plume> {
     if building.broken || building.is_deserted || building.is_under_construction() {
         return None;
     }
     let worked = building.recent_activity;
-    match (kind, works) {
+    match (kind, tone) {
         (ChimneyKind::Vent, _) => None,
         (ChimneyKind::House, _) if building.occupancy > 0 => Some([THIN_STRENGTH, THIN_TONE, HOME]),
-        (ChimneyKind::Factory, Some([tone, size])) => (worked > 0.0).then_some([worked, tone, size]),
+        (ChimneyKind::Factory, Some(tone)) => {
+            let size = if width >= GREAT_WIDTH_M { GREAT } else { WORKS };
+            (worked > 0.0).then_some([worked, tone, size])
+        }
         _ => (worked > 0.0).then_some([THIN_STRENGTH, THIN_TONE, SMALL]),
     }
 }
@@ -322,9 +317,9 @@ fn gather(
             lived_in: building.occupancy > 0,
             worked: building.recent_activity,
         });
-        let works = catalog
+        let tone = catalog
             .and_then(|catalog| catalog.profile_by_runtime_id(building.economy_profile_runtime_id))
-            .and_then(works_plume);
+            .and_then(|profile| profile.smoke.map(|_| profile.smoke_tone));
         let mut number = 0;
         for (part_index, part) in entry.manifest.mesh_parts.iter().enumerate() {
             if part.chimneys.is_empty() {
@@ -334,11 +329,11 @@ fn gather(
             for chimney in &part.chimneys {
                 let seed = seed(building, number);
                 number += 1;
-                let Some([strength, tone, kind]) = plume(building, works, chimney.kind) else {
+                let width = chimney.width_m * placed.y_axis.y;
+                let Some([strength, tone, kind]) = plume(building, tone, chimney.kind, width) else {
                     continue;
                 };
                 let top = placed.transform_point3(Vec3::from_array(chimney.top));
-                let width = chimney.width_m * placed.y_axis.y;
                 let rows = if [WORKS, GREAT].contains(&kind) { &mut chunk.rows } else { &mut thin };
                 rows.extend(pack_transform(
                     Mat4::from_translation(top) * Mat4::from_scale(Vec3::splat(width)),

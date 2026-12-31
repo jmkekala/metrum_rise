@@ -114,12 +114,17 @@ fn a_chimney_smokes_by_its_kind_and_what_its_building_did() {
     assert_eq!(smoke(&works(1.0))[0][0], 1.0);
     assert!(tone("pulp_mill_basic") < tone(WORKS_PROFILE), "white steam and pale smoke");
     assert!(smoke(&works(0.0)).is_empty(), "it stood still yesterday");
-    // The works that give off most have the great plume, in their own colour too.
-    let great = ["power_plant_basic", "peat_power_plant_basic", "pulp_mill_basic", "steel_mill_basic"];
-    for id in great {
-        assert_eq!(smoke(&of(id, 0.4)), [[0.4, tone(id), GREAT], small], "{id}");
+    // A wide stack of a works has the great plume, a wide flue of a home stays thin.
+    for (width, size) in [(1.99, WORKS), (GREAT_WIDTH_M, GREAT)] {
+        let (mut city, id) = city();
+        let mut manifest = city.registry.get(&id).unwrap().manifest.clone();
+        manifest.mesh_parts[0].chimneys.iter_mut().for_each(|chimney| chimney.width_m = width);
+        city.registry.register("test", manifest, String::new());
+        put(&mut city, &id, 0);
+        works(0.4)(&mut city.buildings[0]);
+        city.rebuild_zone_index();
+        assert_eq!(drawn(&city).plumes(), [[0.4, tone(WORKS_PROFILE), size], small]);
     }
-    assert_eq!(smoke(&of("coal_mine_basic", 0.4))[0][2], WORKS);
     // A workplace whose profile states no smoke: both thin, when it worked.
     let clean = |worked: f32| of(CLEAN_PROFILE, worked);
     assert_eq!(smoke(&clean(0.4)), [small, small]);
