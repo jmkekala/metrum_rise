@@ -241,20 +241,4 @@ mod tests {
         assert_eq!(whole.path("a.mp3"), mods.join("b-whole/music/a.mp3"));
         std::fs::remove_dir_all(mods).unwrap();
     }
-
-    // The songs ship under CC BY 4.0, whose terms are met only while each is credited in both
-    // the pack and CREDITS.md.
-    #[test]
-    fn the_bundled_songs_are_credited() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let pack = read_music_pack(&root.join("godot/bootstrap/mods/music")).unwrap().unwrap();
-        assert_eq!(pack.manifest.songs[0].title, "Castles in the Sky");
-        let credits = std::fs::read_to_string(root.join("CREDITS.md")).unwrap();
-        let notice = std::fs::read_to_string(pack.path("credits.txt")).unwrap();
-        for song in &pack.manifest.songs {
-            assert!(credits.contains(&song.credit), "CREDITS.md lacks: {}", song.credit);
-            assert!(notice.contains(&song.credit), "credits.txt lacks: {}", song.credit);
-            assert!(song.license_url.is_some() && song.source.is_some(), "{}", song.title);
-        }
-    }
 }

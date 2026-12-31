@@ -345,8 +345,8 @@ bank's problems.
 
 The game plays songs one after another (`SOUND-03`). `scripts/audio/music.gd`, the autoload
 `Music`, plays them, `playlist.gd` picks the next one and `scripts/ui/music_panel.gd` is what the
-player sees. The songs are the player's own files and those of installed music packs, one of which
-comes with the game. It plays MP3, Ogg Vorbis, WAV and FLAC.
+player sees. The songs are the player's own files and those of installed music packs. It plays
+MP3, Ogg Vorbis, WAV and FLAC.
 
 **Your music.** Options > Sound lists folders and M3U playlists (`.m3u`, `.m3u8`) on the player's
 disk; Apply saves their paths (setting `sound/music_sources`) and starts the player over with them,
@@ -384,11 +384,8 @@ licence or credit, or whose files are missing or outside `music/`; the reason go
 log. The pack is imported, enabled and exported as any other (Options > Mods; enabling takes effect
 at the next start), and everything in `music/` travels with it, so a `credits.txt` there does too.
 
-**The game's songs.** The bundled pack `music` (`godot/bootstrap/mods/music/`, enabled by default)
-holds 'Castles in the Sky', first in its list, 'Reverie' and 'Growing Up', by Scott Buckley under
-CC BY 4.0, unchanged and without covers, which that licence does not clearly include. Each is
-credited in the pack's `credits.txt`, in the card's credits and in `CREDITS.md`
-(`the_bundled_songs_are_credited`). The files are in Git LFS.
+**No songs of its own.** The game bundles no music since 2026-12-31: a player without music of
+their own or a music pack hears none, and the note icon stays hidden.
 
 **Playlist.** One list: the player's own music in the order it is listed, then every enabled music
 pack in the order of their ids. It wraps at both ends. Every launch starts at the top of the list,
