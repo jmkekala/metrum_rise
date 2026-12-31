@@ -34,10 +34,12 @@ impl AgentSystem {
             shards.resize_with(rayon::current_num_threads(), Default::default);
             shards.par_iter_mut().for_each(|scratch| {
                 scratch.prepare_routes(transit_network, graph);
+                scratch.keep_parking_ends();
             })
         });
         self.movement_serial_query
             .prepare_routes(transit_network, graph);
+        self.movement_serial_query.keep_parking_ends();
         self.parking_work.quotes.sync(transit_network);
     }
 
@@ -60,6 +62,7 @@ impl AgentSystem {
         } else {
             self.movement_serial_query
                 .prepare_routes(transit_network, graph);
+            self.movement_serial_query.keep_parking_ends();
         }
 
         let mut slices = MovementSlices::new(&mut self.agents);

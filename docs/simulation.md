@@ -1241,7 +1241,8 @@ handle slot over the hour's slots and published at its last slot for the next ho
     2 MB, whatever the city's size; a collision projects again. Not saved.
     The movement shards keep theirs in the same way (`CODE-45`): a resident leaves and enters the
     same doors and bays every day, and in the test town of 2,200 residents nine ends of ten are
-    read. The slots of a shard are allocated at its first quote; a road change empties them.
+    read. A shard's slots are allocated at load. A road change empties them at no cost: it raises the
+    number an end must have been kept under.
   - **What a search still costs:** O(workplaces within reach), with no allocation: the ring scan
     stops only at the straight line at the fastest road's speed, which in a city this size is
     nearly the whole board. In a city of 1,000,000 with the same share of open workplaces the

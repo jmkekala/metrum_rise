@@ -43,8 +43,10 @@ pub struct TripQueryScratch {
     batch_revision: [Option<(u64, usize)>; 2],
     batch_sources: [[BatchSource; 2]; 2],
     // Ends of parking legs a workplace or movement shard has projected (`PERF-49`), by their key's
-    // hash, under `quote_revision`; empty until the shard asks for one.
+    // hash; empty in every other scratch (`keep_parking_ends`).
     kept_ends: Vec<Option<KeptEnds>>,
+    // The change of `quote_revision` an end must have been kept under to be read.
+    kept_ends_epoch: u32,
     // Metres a second no walk between two nodes beats, straight across; `None` until a workplace
     // shard needs it under this revision (`PERF-49`).
     walk_crossing_ms: Option<f32>,
@@ -61,6 +63,7 @@ type KeptEndsKey = (u8, bool, u32, BuildingEntranceKey);
 
 #[derive(Clone, Copy)]
 struct KeptEnds {
+    epoch: u32,
     key: KeptEndsKey,
     ends: [Option<TripEnd>; 2],
 }
@@ -626,6 +629,7 @@ impl TripQueryScratch {
         self.discard_deferred_quotes();
         self.deferred_shared = true;
         self.prepare(network, graph);
+        self.keep_parking_ends();
         self.walk_crossing_ms.get_or_insert_with(|| walk_crossing_ms(graph));
         if self.dirty_quote_flags.len() != self.network_quotes.len() {
             self.dirty_quote_flags
@@ -652,13 +656,21 @@ impl TripQueryScratch {
         self.discard_deferred_quotes();
     }
 
+    /// Lets this scratch keep the ends [`Self::kept_parking_ends`] projects. Allocates about 2 MB
+    /// the first time, so loading calls it and no tick has to; O(1) after.
+    pub(in super::super::super) fn keep_parking_ends(&mut self) {
+        if self.kept_ends.is_empty() {
+            self.kept_ends.resize(KEPT_ENDS, None);
+        }
+    }
+
     /// The two ends `build` projects for a parking leg at `entrance`, kept while the network's
     /// revision holds in the scratch of a workplace shard (`PERF-49`) or a movement shard
     /// (`CODE-45`): a job search quotes hundreds of workplaces from one home, and the next search
     /// mostly the same ones; a resident asks for the same doors and bays every day. The key holds
     /// every bit `build` reads of its door or bay, so a kept end is the one it would return; a
-    /// scratch not prepared for `network` as it is now keeps nothing. O(1), plus `build` for an
-    /// end not kept; the first end after a road change allocates the slots.
+    /// scratch not prepared for `network` as it is now keeps nothing. O(1) and no allocation, plus
+    /// `build` for an end not kept.
     pub(super) fn kept_parking_ends(
         mode: u8,
         entrance: &BuildingEntrance,
@@ -668,16 +680,16 @@ impl TripQueryScratch {
         build: impl FnOnce() -> [Option<TripEnd>; 2],
     ) -> [Option<TripEnd>; 2] {
         QUERY.with_borrow_mut(|scratch| {
-            if scratch.quote_revision != Some(network_quote_revision(network)) {
+            if scratch.kept_ends.is_empty()
+                || scratch.quote_revision != Some(network_quote_revision(network))
+            {
                 return build();
-            }
-            if scratch.kept_ends.is_empty() {
-                scratch.kept_ends.resize(KEPT_ENDS, None);
             }
             let key = (mode, departing, maneuver_s.to_bits(), BuildingEntranceKey::new(entrance));
             let slot = foldhash::fast::FixedState::default().hash_one(key) as usize
                 & (scratch.kept_ends.len() - 1);
             if let Some(kept) = &scratch.kept_ends[slot]
+                && kept.epoch == scratch.kept_ends_epoch
                 && kept.key == key
             {
                 return kept.ends;
@@ -687,7 +699,7 @@ impl TripQueryScratch {
                 scratch.ends_projected += 1;
             }
             let ends = build();
-            scratch.kept_ends[slot] = Some(KeptEnds { key, ends });
+            scratch.kept_ends[slot] = Some(KeptEnds { epoch: scratch.kept_ends_epoch, key, ends });
             ends
         })
     }
@@ -739,7 +751,7 @@ impl TripQueryScratch {
             self.network_quotes.resize(slots, None);
             self.network_quotes.fill(None);
             self.quote_revision = Some(quote_revision);
-            self.kept_ends.clear();
+            self.kept_ends_epoch = self.kept_ends_epoch.wrapping_add(1);
             self.walk_crossing_ms = None;
         }
         let revision = (
@@ -1758,6 +1770,10 @@ mod tests {
         };
         assert!(projects(&mut shard, &network, 0.0), "nothing is kept before it is prepared");
         shard.prepare(&network, &graph);
+        for _ in 0..2 {
+            assert!(projects(&mut shard, &network, 0.0), "a scratch keeps no end unasked");
+        }
+        shard.keep_parking_ends();
         assert!(projects(&mut shard, &network, 0.0));
         assert!(!projects(&mut shard, &network, 0.0));
         assert!(projects(&mut shard, &network, 1.0), "another bay's manoeuvre");
