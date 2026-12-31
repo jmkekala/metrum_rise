@@ -164,6 +164,7 @@ pub fn document_mesh_parts(
                     .map(|v| triple(v, [0.0; 3])),
                 lods: Vec::new(),
                 passages,
+                chimneys: Vec::new(),
                 footprint: crate::assets::authoring::export_issues::part_footprint(part)
                     .unwrap_or_else(|error| {
                         footprint_errors.push((index, error));
