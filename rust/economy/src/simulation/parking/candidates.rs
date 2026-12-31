@@ -496,6 +496,12 @@ impl ParkingSystem {
         self.candidates.get(&building).map_or(&[], |list| &list.entries)
     }
 
+    /// Test builds: the bays of `building`'s catchment, free or not. O(k).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn catchment_places(&self, building: u64) -> Vec<Handle<Place>> {
+        self.catchment(building).iter().map(|bay| bay.place).collect()
+    }
+
     // A bay a car may book: active, fitting, empty or `freed`, and unreserved or reserved by
     // `booked` (`Handle::NONE` for no car). O(1).
     fn free_fitting(

@@ -871,7 +871,7 @@ pub(in crate::simulation::economy::agents) struct LaneReattachCandidate {
     pub(in crate::simulation::economy::agents) edge_id: usize,
     pub(in crate::simulation::economy::agents) origin_node: u32,
     pub(in crate::simulation::economy::agents) lane_d: f32,
-    pos: Vector2,
+    pub(in crate::simulation::economy::agents) pos: Vector2,
     pub(in crate::simulation::economy::agents) dist_sq: f32,
 }
 
@@ -907,12 +907,23 @@ pub(in crate::simulation::economy::agents) const OFF_NETWORK_WALK_MAX_M: f32 = 2
 // any road's half width plus its sidewalk.
 const SIDEWALK_QUERY_MARGIN_M: f32 = 50.0;
 
-/// The sidewalk point nearest `pos` within [`OFF_NETWORK_WALK_MAX_M`], by the road edit's own
-/// reattach rule (nearest foot lane point, ties by lane id), over the edges the road-edge R-tree
-/// finds in the reach's box. Independent of the tree's visiting order. O(log edges + edges in the
-/// box × their lanes' vertices), no allocation; run once per walker that leaves the network.
+/// The sidewalk point nearest `pos` within [`OFF_NETWORK_WALK_MAX_M`] ([`nearest_lane`]).
 pub(in crate::simulation::economy::agents) fn nearest_sidewalk(
     pos: Vector2,
+    lane_system: &LaneSystem,
+    graph: &RegionGraph,
+) -> Option<LaneReattachCandidate> {
+    nearest_lane(pos, LaneType::Foot, lane_system, graph)
+}
+
+/// The point nearest `pos` within [`OFF_NETWORK_WALK_MAX_M`] on a road lane of type `lane_type`,
+/// by the road edit's own reattach rule (nearest lane point, ties by lane id), over the edges the
+/// road-edge R-tree finds in the reach's box. Independent of the tree's visiting order.
+/// O(log edges + edges in the box × their lanes' vertices), no allocation; run once per agent that
+/// leaves the network.
+pub(in crate::simulation::economy::agents) fn nearest_lane(
+    pos: Vector2,
+    lane_type: LaneType,
     lane_system: &LaneSystem,
     graph: &RegionGraph,
 ) -> Option<LaneReattachCandidate> {
@@ -926,7 +937,7 @@ pub(in crate::simulation::economy::agents) fn nearest_sidewalk(
             take_nearer_lane(
                 &mut best,
                 pos,
-                LaneType::Foot,
+                lane_type,
                 edge_id,
                 lane_system,
                 graph,

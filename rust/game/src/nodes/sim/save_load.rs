@@ -46,6 +46,7 @@ impl SimCore {
         self.transit_network.settle_cch();
         self.publish_deferred_parking_frontages();
         self.complete_parking_economy_publication();
+        self.settle_displaced_cars();
         self.clear_every_left_dock_holder();
         // Arrivals an edit noted since the last frame, as that frame's start would (`PERF-40`).
         self.schedule_trip_arrivals();
@@ -88,6 +89,10 @@ impl SimCore {
         debug_assert!(
             !self.parking.frontages_deferred(),
             "a save publishes a commit's parking first (save_game_settled)"
+        );
+        debug_assert!(
+            !self.agents.displaced_cars_wait(&self.parking),
+            "a save settles the cars an edit displaced first (save_game_settled)"
         );
         let path = PathBuf::from(path);
         let events = self.aligned_events();

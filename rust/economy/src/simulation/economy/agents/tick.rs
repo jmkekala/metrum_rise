@@ -163,6 +163,7 @@ impl AgentSystem {
     pub fn tick_with_parking(
         &mut self, allocator: &BuildingAllocator, transit_network: &mut TransitNetwork, graph: &mut RegionGraph, delta: f32, time: &TimeSystem, parking: &mut crate::simulation::parking::ParkingSystem,
     ) {
+        self.settle_displaced_cars(parking, allocator, transit_network, graph);
         self.tick_internal(allocator, transit_network, graph, delta, time, Some(parking));
     }
 

@@ -3638,7 +3638,7 @@ has just ended, may be found there.
 Removing a reserved bay cancels its claim. A bounded three-handle reverse link keeps disabled
 endpoint geometry only while its borrower needs it; it is excluded from usable supply. Every
 recovery that rewrites the itinerary drops the links it no longer names, in O(1)
-(`retain_retired_places`), so a superseded destination gives its slot back. One edit can still
+(`retain_retired_places`), so a superseded destination gives its slot back. Edits in a paused game can still
 tow a borrowed car through more bays than there are slots with no recovery between; with every
 slot taken the newest bay goes unretained, since no trip names a bay it was towed through and a
 destination recovery replaces anyway. Evicting the oldest instead would drop the bay the walker
@@ -3650,6 +3650,30 @@ parking leg asks for this ordered recovery, so the stuck-agent watchdog does not
 the recovery then does (`TRAFFIC-32`, 2026-11-10: the movement pass records it with a placeholder
 outcome and the same tick's commit fills in replans, a retry, or the cut-off rule's outcome below;
 before, a parking leg's failure wrote no line). A displaced resident with a persistent car and no home left walks.
+
+**A car whose bay goes stays with its driver (`TRAFFIC-66`, 2026-12-31).** Before, a removed bay
+sent its parked car home while the driver was still out with it, and a driver put out of a removed
+building walked. Where nobody can walk home, they stood for good. Now a parked car goes home by
+itself only when nobody is out with it. An edit works in steps (the evacuation, the site's bays, the
+kerbs), so none of them decides: such a car waits in no bay on `ParkingSystem::displaced`, the
+drivers put out on `AgentSystem::put_out`, and `settle_displaced_cars` settles both once the edit is
+over and its routing adopted, before the next tick, frame or save, so neither list is ever saved.
+
+- The car is set down in the free bay nearest the lost one, within 300 m, that its driver can walk
+  to and drive home from. With none, and the driver still in the building, it goes home as any
+  other, and the driver walks home at the day's end.
+- A driver put out of a building that goes makes the ordinary trip home from the car's bay, booked
+  at home or bound for the kerb there (`TRAFFIC-64`). With no such bay it sets out in the car at
+  once from the road by the door. One whose car already stands by its home walks, as does one with
+  no home, and one for whom no road leads home.
+- An undo that gives a driver's row back from before it drove off stops its car and settles it the
+  same way.
+
+The rule holds for every removal of a building or bay, since all pass through `evacuate_referencing`
+and `remove_place`: the bulldozer, a road or walkpath, a wider road, rezoning, abandonment. The free
+bays come from the nine parking chunks round the lost one, at most eight tried: O(bays of those
+chunks) plus a few route queries per car, O(1) in a tick with nothing to settle. A walker on its way
+to its car that comes back onto a sidewalk from open ground is planned to the car, not to a door.
 
 A trip waiting for its retry shows the same replan time as a departure held at a border. A mover-in
 whose new home went while its drive waited was therefore taken for one that never set out: it was
@@ -3833,7 +3857,8 @@ one route query in the commit, plus O(k) for the bay; nothing scans or polls.
 out at the street before the building goes, by one evacuation (`evacuate_building_among`): the
 bulldozer, a road edit, a site cleared for another building, and a removal because the building no
 longer fits its land (`remove_incompatible_building`: rezoned past its days of grace, its road gone,
-its asset broken). Each walks home, or waits for a home when it has none. The last kind used to
+its asset broken). Each walks home, or waits for a home when it has none; who came by car goes home
+by it (`TRAFFIC-66`, above). The last kind used to
 evict without it and left the people in no building with no trip, where no departure is ever
 planned: they stood for good. A load sends home any resident with a home that a save holds like
 that (`free_resident_left_by_its_building`); a running game makes none.

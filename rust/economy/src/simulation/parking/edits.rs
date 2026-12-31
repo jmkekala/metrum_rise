@@ -6,7 +6,9 @@ use super::*;
 
 impl ParkingSystem {
     /// Removes one bay and its claims; O(1) index work, plus a bounded local tow query.
-    /// Never refuses an edit. Off-map cars remain persistent and are indexed by home chunk.
+    /// Never refuses an edit. Off-map cars remain persistent and are indexed by home chunk. A
+    /// parked car that nobody has out goes home; one with a borrower waits on `displaced` for the
+    /// end of the edit (`TRAFFIC-66`, `AgentSystem::settle_displaced_cars`).
     pub(crate) fn remove_place(&mut self, handle: Handle<Place>) {
         let Some(p) = self.place_handles.resolve(handle) else {
             return;
@@ -34,11 +36,11 @@ impl ParkingSystem {
             if let Some(v) = self.vehicle_handles.resolve(car)
                 && !self.vehicles.moving[v]
             {
-                let home = self.vehicles.home[v];
-                if let Some(destination) = self.home_place(v) {
-                    self.occupy(car, destination);
+                if self.vehicles.borrower[v].is_none() {
+                    self.send_home(car);
                 } else {
-                    self.stored.entry(chunk_at(home)).or_default().insert(car);
+                    let [x, _, z] = self.places.position[p];
+                    self.displaced.push((car, [x, z]));
                 }
             }
         }
@@ -74,6 +76,67 @@ impl ParkingSystem {
         self.place_handles.swap_remove(p, self.places.len());
         self.places.swap_remove(p);
         self.mark_dirty(key);
+    }
+
+    /// Tows a car without a bay to the first free one by its home, or off the map until one is
+    /// free. O(k + log W).
+    pub(crate) fn send_home(&mut self, car: Handle<Vehicle>) {
+        let Some(v) = self.vehicle_handles.resolve(car) else {
+            return;
+        };
+        if let Some(destination) = self.home_place(v) {
+            self.tow_stored_car(car, destination);
+        } else {
+            let home = chunk_at(self.vehicles.home[v]);
+            self.stored.entry(home).or_default().insert(car);
+        }
+    }
+
+    /// Whether `car` stands in no bay and is not on its way: off the map, or on `displaced`. O(1).
+    pub(crate) fn has_no_bay(&self, car: Handle<Vehicle>) -> bool {
+        (self.vehicle_handles.resolve(car))
+            .is_some_and(|v| self.vehicles.place[v].is_none() && !self.vehicles.moving[v])
+    }
+
+    /// Whether the middle of bay `place` lies within `reach` metres of `at`. O(1).
+    pub(crate) fn place_within(&self, place: Handle<Place>, at: [f32; 2], reach: f32) -> bool {
+        self.place_handles.resolve(place).is_some_and(|p| {
+            let [x, _, z] = self.places.position[p];
+            (x - at[0]).powi(2) + (z - at[1]).powi(2) <= reach * reach
+        })
+    }
+
+    /// Whether `car` is on its way rather than parked. O(1).
+    pub(crate) fn is_moving(&self, car: Handle<Vehicle>) -> bool {
+        self.vehicle_handles.resolve(car).is_some_and(|v| self.vehicles.moving[v])
+    }
+
+    /// `car`'s driver gets in where it stands in the street (`TRAFFIC-66`): it leaves its bay or
+    /// the off-map list and is on its way, with nothing booked. O(log W).
+    pub(crate) fn board(&mut self, car: Handle<Vehicle>) {
+        let Some(v) = self.vehicle_handles.resolve(car) else {
+            return;
+        };
+        self.cancel_reservation(car);
+        self.clear_retired_places(car);
+        self.release(car);
+        if let Some(waiting) = self.stored.get_mut(&chunk_at(self.vehicles.home[v])) {
+            waiting.remove(&car);
+        }
+        self.set_moving(car, true);
+    }
+
+    /// Parks `car` for a driver whom an undo put back where it was before it drove off
+    /// (`TRAFFIC-66`): its booking ends, and from the road it is set down near `at` with the cars
+    /// whose bay went. O(1).
+    pub fn recall(&mut self, car: Handle<Vehicle>, at: [f32; 2]) {
+        self.cancel_reservation(car);
+        if self.is_moving(car) {
+            self.set_moving(car, false);
+            if self.has_no_bay(car) {
+                self.displaced.push((car, at));
+            }
+        }
     }
 
     /// Reconciles one owner's geometry, keeping identical poses and live custody. O(old log old + new)

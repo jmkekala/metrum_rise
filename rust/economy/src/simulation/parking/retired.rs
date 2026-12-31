@@ -11,8 +11,8 @@ impl ParkingSystem {
     // A borrower can reference the origin, destination and one pedestrian recovery origin.
     // The three reverse links are fixed-size; removing supply never scans vehicles or agents.
     // Recovery drops every link its trip no longer names, so links beyond those three are only
-    // the bays a towed car passed through since it last ran: no trip names them. One edit that
-    // removes a row of bays can tow a borrowed car through more of them than there are slots.
+    // the bays a towed car passed through since it last ran: no trip names them. Edits in a paused
+    // game, each settled, can tow a borrowed car through more of them than there are slots.
     // With every slot taken the newest bay is such a pass-through or a destination recovery
     // replaces anyway, so it goes unretained. Evicting the oldest link instead would drop the
     // bay the walker is heading for and leave it retrying for good.

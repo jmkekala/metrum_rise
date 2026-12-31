@@ -257,6 +257,8 @@ fn a_town_saved_at_mid_day_continues_identically() {
     assert_eq!(core.allocator.buildings[SMALL_SCHOOL].asset_id, SMALL);
     let buildings = core.allocator.buildings.len();
     assert!(core.bulldoze_building(SMALL_SCHOOL));
+    // As the game's own save and its next frame do first (`TRAFFIC-66`).
+    core.settle_displaced_cars();
     assert_eq!(core.allocator.buildings.len(), buildings - 1);
     let sent_home = pupils.iter().all(|&pupil| {
         let i = core.agents.resolve_agent(pupil).unwrap();

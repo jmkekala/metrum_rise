@@ -11,6 +11,7 @@ use super::*;
 use crate::simulation::economy::agents::ACCESS_LANE_ATTACH_PENDING;
 
 mod connector;
+mod put_out;
 
 // The commute's road in 100 m pieces with a side road at x = 0: the junction the car crosses on a
 // connector.

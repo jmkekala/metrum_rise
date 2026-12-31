@@ -1527,6 +1527,8 @@ impl SimCore {
             }
             agent.parking_trip.prepare_route_buffer(&mut agent.current_path);
             self.agents.agents.replace(agent_idx, agent);
+            // One that has driven off since stands where it stood, and so does its car.
+            self.agents.recall_restored_car(agent_idx, &mut self.parking);
             // A restored row may stand where its leg ends with no step to note it (`PERF-40`).
             self.agents.note_trip_arrival_outside_tick(agent_idx);
         }

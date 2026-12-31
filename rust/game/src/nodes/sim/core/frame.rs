@@ -311,6 +311,8 @@ impl SimCore {
             report.adoption_ms = adoption_start.elapsed().as_secs_f64() * 1000.0;
         }
         self.complete_parking_economy_publication();
+        // A paused game shows an edit's cars and drivers where they go at once (`TRAFFIC-66`).
+        self.settle_displaced_cars();
         self.plan_wanted_garbage();
         let speed = self.time.speed_multiplier;
         if speed <= 0.0 {

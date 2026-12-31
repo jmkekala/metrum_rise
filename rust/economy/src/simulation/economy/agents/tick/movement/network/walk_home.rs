@@ -666,6 +666,14 @@ pub(super) unsafe fn walk_to_sidewalk(
         if target == usize::MAX {
             return true;
         }
+        let trip = slices.parking_trip.get_mut(i);
+        if trip.phase == ParkingTripPhase::WalkToCar && !trip.freight_gate {
+            // Its way leads to its car, not to a door (`TRAFFIC-66`): the leg's recovery plans it
+            // from this lane in the commit of this same tick.
+            trip.ready = true;
+            trip.replan_needed = true;
+            return true;
+        }
         match plan_from_lane(
             i,
             node,
