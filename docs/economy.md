@@ -1744,6 +1744,9 @@ line in front of the church and are served one family after another.
     paving onto the way and along it to that place, in the time the simulated walk to the door
     takes. The simulated walk itself still ends at the door.
   - Whoever else walks the way, those served among them, passes the line 0.65 m beside it.
+    The line's end, in the yard and on the street, moves on with whoever comes to it (`reach_m`):
+    it reaches that one's place once it stands there, and falls short of it before by what is
+    left of its walk. So nobody who passes the end is moved aside in one frame.
   - The pose is the walk model's rest mesh, a person standing. The whole part of the drawn walk
     phase says how much of it a walker takes, in sixteenths (`pedestrian_walk.gdshader`).
   - The agent inspector marks a person in line at its place. A click finds agents on road and

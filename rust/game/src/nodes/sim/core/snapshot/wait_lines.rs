@@ -14,7 +14,9 @@
 //!   drawn onto the way and along it to that place, in the time the simulated walk to the door
 //!   takes.
 //! - Whoever else walks the way passes the line [`CLEAR_M`] beside it, on the street at the road's
-//!   side. A walker on a lane along the line is found through that lane's bucket.
+//!   side. A walker on a lane along the line is found through that lane's bucket. The end of the
+//!   line moves on with whoever comes to it, not by a whole place at once ([`reach_m`]), so nobody
+//!   who passes there is moved aside in one frame.
 //! - Who comes along the line stops at its place on the street. Who comes to the gate from
 //!   elsewhere has the line still before it: it is drawn walking along the line to its place at
 //!   its own pace, however soon the simulated walk ends. How far it got is remembered from one
@@ -60,6 +62,8 @@ const CLEAR_M: f32 = 0.65;
 const TURN_IN_M: f32 = 2.0;
 // The step of the search along a yard's walk for that point, metres.
 const TURN_SEARCH_M: f32 = 0.5;
+// Where a line on the street ends without anybody in it: before every place.
+const NOBODY: f32 = f32::NEG_INFINITY;
 // Rounding of a place's distance against the way's length, metres.
 const ROUNDING_M: f32 = 1e-3;
 // Who comes along the street steps into the line over its last metres before its place.
@@ -179,6 +183,12 @@ fn beside(way: &[Vector2], d: f32, off: f32) -> Vector2 {
     point_at(way, d).0 + left_of(chord.normalized_or_zero()) * off
 }
 
+// How far a line reaches with one who comes to its place at `place`, now at `from`, in metres from
+// the line's head: to that place for one who is there, short of it by what it has still to walk.
+fn reach_m(place: f32, from: f32) -> f32 {
+    place - (from - place).max(0.0)
+}
+
 // The left of `direction` on the ground, seen from above.
 fn left_of(direction: Vector2) -> Vector2 {
     Vector2::new(direction.y, -direction.x)
@@ -237,12 +247,16 @@ impl LineInView {
         Some(Stand { at, faces: -outward, street_m: Some(s) })
     }
 
-    // How far from the gate the last one in line stands, below 0 in the yard; `None` without
-    // anybody or without a way along the street.
-    fn street_end_m(&self) -> Option<f32> {
-        let street = self.street.as_ref()?;
-        let last = self.waiting.checked_sub(1)?;
-        place_from_gate_m(street, last.min(street.yard_places + street.spots.len() - 1))
+    // How far from the door the last one in line stands now; a place before the door without
+    // anybody, where nobody needs to pass.
+    fn end_m(&self) -> f32 {
+        self.place_m(self.waiting) - PLACE_SPACING_M
+    }
+
+    // How far from the gate somebody `d` metres from the door is on the yard's way, below 0;
+    // [`NOBODY`] without a way along the street.
+    fn gate_m(&self, d: f32) -> f32 {
+        self.street.as_ref().map_or(NOBODY, |street| d - street.turn_m)
     }
 
     // How far from the door who is at place `k` stands now, metres.
@@ -524,9 +538,8 @@ impl SimCore {
             let (of_line, others) = rest.split_at(rest.partition_point(|n| n.line as usize == at));
             rest = others;
             let (joining, passing) = of_line.split_at(of_line.partition_point(|n| !n.passes));
-            // Where the line ends: its last place with somebody at it.
-            let mut end = (line.waiting > 0).then(|| line.place_m(line.waiting - 1));
-            let mut street_end = line.street_end_m();
+            // How far the line reaches, from the door and from the gate, with those who come to it.
+            let (mut end, mut street_end) = (line.end_m(), NOBODY);
             let church = self.allocator.building_handles.handle(line.building).to_bits();
             let to_street = StreetEntry {
                 church,
@@ -538,29 +551,34 @@ impl SimCore {
                     break;
                 };
                 seen += 1;
+                let place = stand.street_m.unwrap_or_else(|| line.gate_m(line.place_m(k)));
                 let Some(agent) = self.households.shopper_in_line(family, &self.agents) else {
+                    street_end = street_end.max(place);
                     continue;
                 };
                 if stand.street_m.is_some() && !on_street.walks.is_empty() {
                     let waits = Bound { agent, k, comes: None, may_start: false };
-                    self.push_to_street(view, line, &to_street, waits, on_street, snapshot);
+                    let s = self.push_to_street(view, line, &to_street, waits, on_street, snapshot);
+                    street_end = street_end.max(s);
                 } else {
+                    street_end = street_end.max(place);
                     self.push_standing(view, line, k, agent, snapshot);
                 }
             }
             for (ahead, walker) in joining.iter().enumerate() {
                 let k = line.waiting + ahead;
-                let stand = line.stand(k);
                 if line.street.is_some() && (walker.lane.is_some() || !self.in_yard(line, k)) {
-                    let on = self.push_joining_street(view, line, &to_street, k, walker, on_street, snapshot);
-                    if on {
-                        street_end = stand.and_then(|stand| stand.street_m).or(street_end);
-                    }
-                    continue;
+                    let reach = self.push_joining_street(
+                        view, line, &to_street, k, walker, street_end, on_street, snapshot,
+                    );
+                    street_end = street_end.max(reach);
+                } else {
+                    self.push_joining(view, line, k, walker, snapshot);
                 }
-                if self.push_joining(view, line, k, walker, snapshot) {
-                    end = Some(line.place_m(k));
-                    street_end = stand.and(line.street.as_ref()).and_then(|way| place_from_gate_m(way, k));
+                if self.in_yard(line, k) {
+                    let reach = reach_m(line.place_m(k), walker.left_m);
+                    end = end.max(reach);
+                    street_end = street_end.max(line.gate_m(reach));
                 }
             }
             for walker in passing {
@@ -620,8 +638,8 @@ impl SimCore {
     }
 
     // `who` on its way to its place on the street, or there: as far on from where it was last
-    // drawn as it walks meanwhile, at the road's side of the line but for the last step. O(way
-    // points).
+    // drawn as it walks meanwhile, at the road's side of the line but for the last step. Returns
+    // how far from the gate it is now. O(way points).
     fn push_to_street(
         &self,
         view: AgentView,
@@ -630,10 +648,10 @@ impl SimCore {
         who: Bound,
         on_street: &mut StreetLines,
         snapshot: &mut RenderSnapshot,
-    ) {
+    ) -> f32 {
         let Bound { agent: i, k, comes, may_start } = who;
         let (Some(street), Some(stand)) = (&line.street, line.stand(k)) else {
-            return;
+            return NOBODY;
         };
         let place = stand.street_m.unwrap_or(0.0);
         let render_id = self.agents.render_id[i];
@@ -658,16 +676,18 @@ impl SimCore {
         }
         if stands {
             self.push_walker(view, i, at, stand.faces, line.step(k), None, snapshot);
-            return;
+            return s;
         }
         // A step or two back it takes without turning round.
         let faces = if place - s > 1.5 * PLACE_SPACING_M { street.point(s).1 } else { stand.faces };
         let phase = s * WALK_PHASE_CYCLES_PER_METER + walker_step_beat(seed);
         self.push_walker(view, i, at, faces, phase.rem_euclid(1.0).min(0.999), None, snapshot);
+        s
     }
 
     // `walker`, bound for place `k` of `line`, which it comes to along the street or which lies
-    // there; whether it stands there or walks beside the line to it.
+    // there. The line before it ends `end` metres from the gate; returns how far it reaches on the
+    // street with this one.
     #[allow(clippy::too_many_arguments)]
     fn push_joining_street(
         &self,
@@ -676,11 +696,12 @@ impl SimCore {
         entry: &StreetEntry,
         k: usize,
         walker: &NearLine,
+        end: f32,
         on_street: &mut StreetLines,
         snapshot: &mut RenderSnapshot,
-    ) -> bool {
+    ) -> f32 {
         let i = walker.agent as usize;
-        let Some(street) = &line.street else { return false };
+        let Some(street) = &line.street else { return NOBODY };
         let place = line.stand(k).filter(|_| !self.in_yard(line, k));
         let place = place.map(|stand| stand.street_m.unwrap_or(0.0));
         let gate = || {
@@ -700,7 +721,7 @@ impl SimCore {
                 let drawn = yard_detour(yard.as_slice(), &line.way, past, walker.left_m);
                 if let Some((at, forward)) = drawn {
                     let (d, _) = project(line.way.points(), at);
-                    let at = at + self.kerb_shift(line, d, Some(0.0));
+                    let at = at + self.kerb_shift(line, d, 0.0);
                     let ride = ride_of(&self.agents, i);
                     self.push_walker(view, i, at, forward, self.walker_step(i), ride, snapshot);
                 }
@@ -708,21 +729,21 @@ impl SimCore {
                 let render_id = self.agents.render_id[i];
                 let at = street.beside(s, off);
                 on_street.next.push(Walk { church: entry.church, render_id, s, off, at });
-                return false;
+                return place.map_or(NOBODY, |place| s.min(place) - walker.left_m);
             }
-            if place.is_some() {
-                let who = Bound { agent: i, k, comes: Some(gate()), may_start: entry.was_in_view };
-                self.push_to_street(view, line, entry, who, on_street, snapshot);
+            if place.is_none() {
+                return NOBODY;
             }
-            return place.is_some();
+            let who = Bound { agent: i, k, comes: Some(gate()), may_start: entry.was_in_view };
+            return self.push_to_street(view, line, entry, who, on_street, snapshot);
         };
-        let Ok(posed) = self.pose_agent(i, view) else { return false };
+        let Ok(posed) = self.pose_agent(i, view) else { return NOBODY };
         let points = street.lanes[lane as usize].points.clone();
         let (s, off) = street.project(posed.ground(), points);
         let Some(place) = place else {
             // Its place is in the yard, or there is none: it goes on to the gate.
-            self.push_passing_street(view, street, lane, line.street_end_m(), i, snapshot);
-            return false;
+            self.push_passing_street(view, street, lane, end, i, snapshot);
+            return NOBODY;
         };
         let been = on_street.walk_of(entry.church, self.agents.render_id[i]);
         if s > place && been.is_none_or(|walk| walk.s >= place) {
@@ -731,11 +752,10 @@ impl SimCore {
             let render_id = self.agents.render_id[i];
             on_street.next.push(Walk { church: entry.church, render_id, s, off, at });
             posed.moved_to(at).push_walker(snapshot);
-            return false;
+            return reach_m(place, s);
         }
         let who = Bound { agent: i, k, comes: Some((s, off)), may_start: entry.was_in_view };
-        self.push_to_street(view, line, entry, who, on_street, snapshot);
-        true
+        self.push_to_street(view, line, entry, who, on_street, snapshot)
     }
 
     // Agent `i` on lane `lane` of `street`, moved to the road's side of the line as far as that
@@ -745,24 +765,23 @@ impl SimCore {
         view: AgentView,
         street: &StreetWay,
         lane: u32,
-        end: Option<f32>,
+        end: f32,
         i: usize,
         snapshot: &mut RenderSnapshot,
     ) {
         let Ok(posed) = self.pose_agent(i, view) else { return };
         let here = posed.ground();
-        let at = end.map_or(here, |end| street.passing(here, &street.lanes[lane as usize], end, CLEAR_M));
+        let at = street.passing(here, &street.lanes[lane as usize], end, CLEAR_M);
         posed.moved_to(at).push_walker(snapshot);
     }
 
     // How far somebody on the yard's way, `d` metres from the door, is drawn beside it as it comes
     // to the kerb point, for a line that stands on the street up to `end`: at the kerb point where
     // the sidewalk's own walkers are drawn. O(points at the gate).
-    fn kerb_shift(&self, line: &LineInView, d: f32, end: Option<f32>) -> Vector2 {
-        let (Some(street), Some(end)) = (&line.street, end) else {
-            return Vector2::ZERO;
-        };
-        let Some(lane) = street.lanes.first() else {
+    fn kerb_shift(&self, line: &LineInView, d: f32, end: f32) -> Vector2 {
+        let Some((street, lane)) =
+            line.street.as_ref().and_then(|street| Some((street, street.lanes.first()?)))
+        else {
             return Vector2::ZERO;
         };
         let kerb = line.way.points[line.way.count - 1];
@@ -770,8 +789,8 @@ impl SimCore {
         (street.passing(kerb, lane, end, CLEAR_M) - kerb) * share
     }
 
-    // `walker`, on its way to place `k` of `line`; whether it stands there already. O(way
-    // points), and O(way length) for the search along a yard's walk.
+    // `walker`, on its way to place `k` of `line` or there already. O(way points), and O(way
+    // length) for the search along a yard's walk.
     fn push_joining(
         &self,
         view: AgentView,
@@ -779,7 +798,7 @@ impl SimCore {
         k: usize,
         walker: &NearLine,
         snapshot: &mut RenderSnapshot,
-    ) -> bool {
+    ) {
         let i = walker.agent as usize;
         let place = line.place_m(k);
         let yard = (walker.left_m > 0.0)
@@ -788,39 +807,36 @@ impl SimCore {
         let Some(yard) = yard else {
             if walker.left_m > place {
                 self.push_as_walking(view, i, snapshot);
-                return false;
-            }
-            if line.way.holds(place) {
+            } else if line.way.holds(place) {
                 self.push_standing(view, line, k, i, snapshot);
             }
-            return true;
+            return;
         };
         let drawn = yard_detour(yard.as_slice(), &line.way, place, walker.left_m);
         if let Some((at, forward)) = drawn {
             let step = self.walker_step(i);
             self.push_walker(view, i, at, forward, step, ride_of(&self.agents, i), snapshot);
         }
-        false
     }
 
-    // Agent `i` as it walks, moved beside `line` as far as somebody stands there, the last one
-    // `end` metres from the door. It keeps right, and who crosses the yard keeps to the side its
-    // car stands on; with a line that goes on along the street, `street_end` metres far, it keeps
-    // to the side away from there. O(way points).
+    // Agent `i` as it walks, moved beside `line` as far as that reaches, `end` metres from the
+    // door. It keeps right, and who crosses the yard keeps to the side its car stands on; with a
+    // line that goes on along the street, `street_end` metres far, it keeps to the side away from
+    // there. O(way points).
     #[allow(clippy::too_many_arguments)]
     fn push_passing(
         &self,
         view: AgentView,
         line: &LineInView,
-        end: Option<f32>,
-        street_end: Option<f32>,
+        end: f32,
+        street_end: f32,
         i: usize,
         snapshot: &mut RenderSnapshot,
     ) {
         let here = Vector2::new(self.agents.pos_x[i], self.agents.pos_y[i]);
         let way = line.way.points();
         let (d, off) = project(way, here);
-        let clear = end.map_or(0.0, |end| line.way.clear_m(d, end));
+        let clear = line.way.clear_m(d, end);
         let side = match yard_walk_path(&self.agents, i, &self.parking) {
             Some(yard) => yard_side(yard.as_slice(), way),
             None if line.street.is_some() => line.street_side(),
