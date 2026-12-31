@@ -486,10 +486,10 @@ const LIFE: [(&str, f32, Fate, Edit); 28] = [
 
 // Every edit that touches a circle's road or its disc: the circle goes or stays as `LIFE` says,
 // the city saves and loads after it, and its one undo brings back the city with the circle.
-#[test]
-fn an_edit_that_ends_a_circle_clears_it_and_undo_brings_it_back() {
+// Every third edit of `LIFE` from `part` on.
+fn assert_an_edits_circle_and_its_undo(part: usize) {
     let mut wrong = Vec::new();
-    for (what, diameter_m, fate, edit) in LIFE {
+    for (what, diameter_m, fate, edit) in LIFE.into_iter().skip(part).step_by(3) {
         let (mut core, node, side) = side_road_circle(diameter_m);
         let before = state(&mut core);
         let undo_records = core.undo_stack.len();
@@ -511,6 +511,21 @@ fn an_edit_that_ends_a_circle_clears_it_and_undo_brings_it_back() {
         same_state(&mut core, &before, what);
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn an_edit_that_ends_a_circle_clears_it_and_undo_brings_it_back_1() {
+    assert_an_edits_circle_and_its_undo(0);
+}
+
+#[test]
+fn an_edit_that_ends_a_circle_clears_it_and_undo_brings_it_back_2() {
+    assert_an_edits_circle_and_its_undo(1);
+}
+
+#[test]
+fn an_edit_that_ends_a_circle_clears_it_and_undo_brings_it_back_3() {
+    assert_an_edits_circle_and_its_undo(2);
 }
 
 // A closed block with a side street into it, and the side street's end.

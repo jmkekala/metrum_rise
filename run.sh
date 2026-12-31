@@ -847,7 +847,8 @@ build_gate_targets() {
     if ! python3 -m unittest discover -s "$PROJECT_ROOT/tools" -p test_game.py; then
         return 1
     fi
-    # No Rust test file lends to another module (docs/simulation.md, "Crates").
+    # No Rust test file lends to another module, and every test that runs a town is listed
+    # (docs/simulation.md, "Crates").
     if ! python3 -m unittest discover -s "$PROJECT_ROOT/tools" -p test_rust_test_modules.py; then
         return 1
     fi

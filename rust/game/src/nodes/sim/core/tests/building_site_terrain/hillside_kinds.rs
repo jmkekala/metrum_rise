@@ -152,33 +152,56 @@ const GRAVEL_HILLS: [(f32, f32); 4] = [(0.0, 0.0), (0.04, 0.0), (0.0, 0.1), (0.1
 /// rules it meets a street by ([`judge`]: its ramps within 1:2 and none dropped, no wall face at
 /// the road over 5 cm, parked poses within 12 degrees), and builds where it builds on a street
 /// of the same section, on both sides.
-#[test]
-fn every_building_kind_meets_a_gravel_road_as_its_street() {
+///
+/// On one of [`GRAVEL_HILLS`], where at least `least` sites build on gravel.
+fn assert_every_kind_meets_a_gravel_road(hill: usize, least: usize) {
     let ids = register_every_building(&mut test_core());
     let street = attributes_of("builtin:road_2l");
     let mut built = 0;
-    for (climb, across) in GRAVEL_HILLS {
-        for asset in &ids {
-            let verdicts = [street, gravel()].map(|attributes| {
-                let mut core = hillside_road(climb, across, attributes);
-                register_every_building(&mut core);
-                let tiles = tiles_about([-60.0, -70.0, 60.0, 70.0]);
-                let mut before = walls(&mut core, &tiles);
-                [1.0, -1.0].map(|side| {
-                    let label = format!(
-                        "gravel {} climb {climb} across {across} side {side:+} {asset}",
-                        attributes.gravel
-                    );
-                    let placed = place_kind(&mut core, asset, side);
-                    judge(&mut core, &label, placed, &tiles, &mut before)
-                })
-            });
-            assert_eq!(verdicts[0], verdicts[1], "{asset} climb {climb} across {across}");
-            built += verdicts[1].iter().filter(|&&built| built).count();
-        }
+    let (climb, across) = GRAVEL_HILLS[hill];
+    for asset in &ids {
+        let verdicts = [street, gravel()].map(|attributes| {
+            let mut core = hillside_road(climb, across, attributes);
+            register_every_building(&mut core);
+            let tiles = tiles_about([-60.0, -70.0, 60.0, 70.0]);
+            let mut before = walls(&mut core, &tiles);
+            [1.0, -1.0].map(|side| {
+                let label = format!(
+                    "gravel {} climb {climb} across {across} side {side:+} {asset}",
+                    attributes.gravel
+                );
+                let placed = place_kind(&mut core, asset, side);
+                judge(&mut core, &label, placed, &tiles, &mut before)
+            })
+        });
+        assert_eq!(verdicts[0], verdicts[1], "{asset} climb {climb} across {across}");
+        built += verdicts[1].iter().filter(|&&built| built).count();
     }
-    eprintln!("ROAD-148 kinds: {} kinds, {built} sites built on gravel", ids.len());
-    assert!(built > ids.len(), "{built} sites of {} kinds", ids.len());
+    eprintln!(
+        "ROAD-148 kinds, climb {climb} across {across}: {} kinds, {built} sites built on gravel",
+        ids.len()
+    );
+    assert!(built >= least, "{built} sites of {} kinds", ids.len());
+}
+
+#[test]
+fn every_building_kind_meets_a_gravel_road_as_its_street_on_the_flat() {
+    assert_every_kind_meets_a_gravel_road(0, 58);
+}
+
+#[test]
+fn every_building_kind_meets_a_gravel_road_as_its_street_climbing() {
+    assert_every_kind_meets_a_gravel_road(1, 56);
+}
+
+#[test]
+fn every_building_kind_meets_a_gravel_road_as_its_street_across_a_slope() {
+    assert_every_kind_meets_a_gravel_road(2, 58);
+}
+
+#[test]
+fn every_building_kind_meets_a_gravel_road_as_its_street_climbing_across_a_slope() {
+    assert_every_kind_meets_a_gravel_road(3, 38);
 }
 
 // What building `idx` stands on: its place, lot, pad, ramps and doors.

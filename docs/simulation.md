@@ -137,6 +137,12 @@ long as the longest of them:
   family gone, a school demolished with its pupils inside) and the second evening (growth and a contest store queued). Each names
   what is under way before it saves, then steps the saved and the loaded town side by side for 30 days. A new system joins one
   of the three moments. The shipped economy has its own, `busy_city_continues_identically_after_save_load`.
+- The tests that run a town are listed in `tools/town_tests.txt`, whose first line is their ceiling. `tools/rust_test_modules.py` finds
+  them in the source at the start of the gate: a test that is not ignored and reaches a town's fixture, a helper that runs a city for
+  hours or days, a loop over a day's frames or a scene with a `run` step (`TOWN_ROOTS` and its neighbours there). A new town fails the
+  gate: the check goes into a town that runs already, or the test gets its line and a higher ceiling, with the reason in the commit. A
+  town that is gone takes its line and one of the ceiling with it. `--towns` prints each with the way to its root.
+- A long loop without a town is a test for each case or part, so that no single one holds up the stage.
 - Each Godot chain has its own throwaway profile and stops at its first failure. Each Godot test ends with a line
   `godot-test NAME SECONDS` in its stage's log. A chain over 300 s by those lines gives headless tests to the shortest one. A fixture
   generator stands directly before its readers, a trace recorder with its replay, and all rendered tests in one chain.

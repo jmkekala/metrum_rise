@@ -194,8 +194,8 @@ fn built_row(
 // built past 5 %. So is the power plant (`BUILD-07` A3): one cell deeper, it builds alone to 8 %,
 // and three of its 90 m lots on the 4 % and 8 % streets put the middle pad 3.3 and 6.9 m from its
 // neighbours'; the plant it replaced built only on the flat.
-#[test]
-fn rows_of_every_kind_keep_the_neighbour_rule() {
+// On the streets `across` percent across.
+fn assert_rows_keep_the_neighbour_rule(across: i32) {
     let ids = register_kinds(&mut test_core());
     let every = register_every_kind(&mut test_core());
     let short = |id: &str| id.rsplit('.').next().unwrap().to_string();
@@ -213,29 +213,28 @@ fn rows_of_every_kind_keep_the_neighbour_rule() {
         ],
     ];
     let mut refused = Vec::new();
-    for across in [0.0, 0.1] {
-        for climb in CLIMBS {
-            for side in [1.0, -1.0] {
-                for asset in &ids {
-                    let label = format!(
-                        "climb {:.0} % across {:.0} % side {side:+} {}",
-                        climb * 100.0,
-                        across * 100.0,
-                        short(asset)
-                    );
-                    refused.extend(row(climb, across, &[asset, asset, asset], side, &label));
-                }
-                for assets in &mixed {
-                    let names: Vec<_> = assets.iter().map(|a| short(a)).collect();
-                    let label = format!(
-                        "climb {:.0} % across {:.0} % side {side:+} {}",
-                        climb * 100.0,
-                        across * 100.0,
-                        names.join("+")
-                    );
-                    let assets: Vec<&str> = assets.iter().map(String::as_str).collect();
-                    refused.extend(row(climb, across, &assets, side, &label));
-                }
+    let slope = across as f32 / 100.0;
+    for climb in CLIMBS {
+        for side in [1.0, -1.0] {
+            for asset in &ids {
+                let label = format!(
+                    "climb {:.0} % across {:.0} % side {side:+} {}",
+                    climb * 100.0,
+                    slope * 100.0,
+                    short(asset)
+                );
+                refused.extend(row(climb, slope, &[asset, asset, asset], side, &label));
+            }
+            for assets in &mixed {
+                let names: Vec<_> = assets.iter().map(|a| short(a)).collect();
+                let label = format!(
+                    "climb {:.0} % across {:.0} % side {side:+} {}",
+                    climb * 100.0,
+                    slope * 100.0,
+                    names.join("+")
+                );
+                let assets: Vec<&str> = assets.iter().map(String::as_str).collect();
+                refused.extend(row(climb, slope, &assets, side, &label));
             }
         }
     }
@@ -245,34 +244,42 @@ fn rows_of_every_kind_keep_the_neighbour_rule() {
     // that row's lots is refused on the 12 % and 25 % streets.
     const MIXED: &str = "house_1+rowhouse_1+house_1";
     let mut expected = Vec::new();
-    for across in [0, 10] {
-        let rowhouse_12 = if across == 0 {
-            ("residential.rowhouse_1", "+0")
-        } else {
-            ("residential.house_1", "+30")
-        };
-        for (climb, side, label, asset, at) in [
-            (4, "+1", "power_plant_1", "power.power_plant_1", "+0"),
-            (4, "-1", "power_plant_1", "power.power_plant_1", "+0"),
-            (8, "+1", "power_plant_1", "power.power_plant_1", "+0"),
-            (8, "-1", "power_plant_1", "power.power_plant_1", "+0"),
-            (12, "+1", "grocery_store_1", "commercial.grocery_store_1", "+0"),
-            (12, "+1", MIXED, rowhouse_12.0, rowhouse_12.1),
-            (12, "-1", "grocery_store_1", "commercial.grocery_store_1", "+0"),
-            (12, "-1", MIXED, "residential.house_1", "+30"),
-            (25, "+1", "house_1", "residential.house_1", "+19"),
-            (25, "+1", "pharmacy_1", "commercial.pharmacy_1", "+0"),
-            (25, "+1", MIXED, "residential.house_1", "+30"),
-            (25, "-1", "house_1", "residential.house_1", "+0"),
-            (25, "-1", "pharmacy_1", "commercial.pharmacy_1", "+0"),
-            (25, "-1", MIXED, "residential.house_1", "+30"),
-        ] {
-            expected.push(format!(
-                "climb {climb} % across {across} % side {side} {label}: kuopio-test:building.{asset} at {at} m"
-            ));
-        }
+    let rowhouse_12 = if across == 0 {
+        ("residential.rowhouse_1", "+0")
+    } else {
+        ("residential.house_1", "+30")
+    };
+    for (climb, side, label, asset, at) in [
+        (4, "+1", "power_plant_1", "power.power_plant_1", "+0"),
+        (4, "-1", "power_plant_1", "power.power_plant_1", "+0"),
+        (8, "+1", "power_plant_1", "power.power_plant_1", "+0"),
+        (8, "-1", "power_plant_1", "power.power_plant_1", "+0"),
+        (12, "+1", "grocery_store_1", "commercial.grocery_store_1", "+0"),
+        (12, "+1", MIXED, rowhouse_12.0, rowhouse_12.1),
+        (12, "-1", "grocery_store_1", "commercial.grocery_store_1", "+0"),
+        (12, "-1", MIXED, "residential.house_1", "+30"),
+        (25, "+1", "house_1", "residential.house_1", "+19"),
+        (25, "+1", "pharmacy_1", "commercial.pharmacy_1", "+0"),
+        (25, "+1", MIXED, "residential.house_1", "+30"),
+        (25, "-1", "house_1", "residential.house_1", "+0"),
+        (25, "-1", "pharmacy_1", "commercial.pharmacy_1", "+0"),
+        (25, "-1", MIXED, "residential.house_1", "+30"),
+    ] {
+        expected.push(format!(
+            "climb {climb} % across {across} % side {side} {label}: kuopio-test:building.{asset} at {at} m"
+        ));
     }
     assert_eq!(refused, expected, "lots the neighbour rule refused");
+}
+
+#[test]
+fn rows_of_every_kind_keep_the_neighbour_rule() {
+    assert_rows_keep_the_neighbour_rule(0);
+}
+
+#[test]
+fn rows_of_every_kind_keep_the_neighbour_rule_across_a_slope() {
+    assert_rows_keep_the_neighbour_rule(10);
 }
 
 // The land a block's lots stand on: the free parcels of their stations' strokes (`PARCEL-12`
