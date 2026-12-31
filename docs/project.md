@@ -21,6 +21,8 @@ Garbage trucks and street sweepers drive in the traffic like any lorry and stand
 The full gate takes half the time it took on 2026-12-30, and a list with a ceiling keeps new test towns out (`CODE-45`;
 [landing record](simulation.md#landing-record-of-the-faster-gate-code-45-2026-12-31)).
 
+[Smoke](economy.md#chimney-smoke) rises from works' and homes' chimneys, looks only (`CIV-07`, 2026-12-31, for review); it needs a pack whose assets state their chimneys.
+
 [Roadside ditches (ROAD-155)](roads.md#roadside-ditches-road-155) now shape the ground beside gravel and paved shoulders, with rain-darkened bottoms and pipe mouths at through junctions.
 
 Rain collects around some [street drains](roads.md#finnish-road-surface-and-markings-road-56).

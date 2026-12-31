@@ -323,6 +323,10 @@ func _load(save: String, is_world: bool, shot_visual: Dictionary, vegetation: Di
 	# So are the people and the fittings of gyms, building sites and kiosks.
 	for people: String in ["gym_people", "site_people", "kiosk_people"]:
 		_scene.add_child(load("res://scripts/renderers/%s.gd" % people).new(_scene.get_node("SimulationNode")))
+	# And the smoke over the chimneys, which a side from before it does not have.
+	var smoke := "res://scripts/renderers/chimney_smoke.gd"
+	if ResourceLoader.exists(smoke):
+		_scene.add_child(load(smoke).new(_scene.get_node("SimulationNode")))
 	root.add_child(_scene)
 	current_scene = _scene
 	await process_frame
