@@ -96,7 +96,8 @@ state saved.
 
 ### Service vehicles
 
-A waste station (`jateasema`) has two garbage trucks and a depot (`katuvarikko`) two street sweepers.
+A waste station (`jateasema`) has four garbage trucks and a depot (`katuvarikko`) four street sweepers, one for
+each loading bay of its asset (`service_bays`, `TRAFFIC-58`).
 They cost nothing, and what they do is part of the day (`SAVE-21`): they read nothing of what is drawn
 or looked at, and are [saved](simulation.md#save-bytes-road-68-k16).
 
@@ -105,7 +106,9 @@ that delivery lorries and [hearses](economy.md#cemeteries-econ-74) are. A garbag
 sweeper a van in every rule of the traffic, and no rule names one on the road but for a sweeper's pace and
 the side it comes to a kerb from, below. One dispatcher says where each goes next.
 
-- **Bays.** The station has four loading bays and the depot two, of which each vehicle has one of its own.
+- **Bays.** The station and the depot have four loading bays each: the depot's are in its garage, before the shut
+  door, and two side by side in the yard's front corner. Each vehicle has one of its own, and a base loaded with
+  fewer vehicles than its asset has bays has the others an hour later.
   At home it is no agent: it is drawn parked there, as a hearse is. A base whose bays no road reaches sends
   its vehicles out from its kerb.
 - **The stop.** At any building but its base a vehicle uses the kerb stop beside the lane and never a yard
@@ -130,11 +133,34 @@ the side it comes to a kerb from, below. One dispatcher says where each goes nex
   kerb lane is; one served over seven days ago counts as never served. It takes only a building from which
   its route home ends an hour before the night does (`freight_way_m`, `SPARE_MIN`), and with none
   such among the first 8 streets it drives home.
-- **A sweeper's pace** is 6 m/s at most on every road (`top_speed`), so others queue behind it. Over days 13
-  to 26 of the served town the longest queue was 2 cars, where 3 m/s made it 6. **The streets are dirtier
-  than with the old fleet**, which missed the aim: within 700 m of the depot the mean share of dirt is 0.43
-  (0.68 at 3 m/s), before 0.09, when sweepers were out day and night. More bays at the depot or dirt that
-  comes back more slowly would lower it; neither is chosen.
+- **A sweeper's pace** is 6 m/s at most on every road (`top_speed`), so others queue behind it. Two a depot
+  left the streets dirtier than the old fleet had, whose sweepers were out day and night (a mean share of dirt of
+  0.09 within 700 m of the depot). Four come near it, as measured below.
+- **What they get done** (`TRAFFIC-58`, 2026-12-31). The served town, 400 people, days 13 to 26; a street is one
+  direction of a road, and the 16 with a building within 700 m of the depot are counted:
+
+  | | two sweepers | four |
+  |---|---|---|
+  | Mean dirt within 700 m of the depot | 0.43 | 0.16 |
+  | Streets swept every night | 25 % | 88 % |
+  | Streets never unswept two nights running | 100 % | 100 % |
+  | Nights a street was swept, of all | 64 % | 99 % |
+  | Unswept nights in a row, median and worst street | 1 and 1 | 0 and 1 |
+  | Longest queue behind a sweeper | 3 cars | 4 cars |
+
+  The benchmark cities with a station on a border road, days 11 to 20; "left" are homes whose garbage has lain for
+  two days, as [happiness](happiness.md) counts them:
+
+  | | two trucks | four | two stations, four each |
+  |---|---|---|---|
+  | 1,600 people: left within 1 km, and 1 to 2 km away | 18 %, 15 % | 0, 0 | |
+  | 1,600 people: bins emptied a day | 74 | 112 | |
+  | 13,000 people: left within 1 km, and 3 to 5 km away | 97 %, 96 % | 94 %, 95 % | 87 %, 85 % |
+  | 13,000 people: bins emptied a day | 24 | 52 | 51 and 52 |
+
+  One station keeps a town of 1,600 clean and is far too little for 13,000, near by as well: from its base a truck
+  goes to the bins that have waited longest anywhere, so in a large city it drives most of the day and empties 13
+  bins, against 28 in the small one. No vehicle stood over 240 s in any of these towns while the base worked.
 - **What an edit takes away.** A vehicle whose base or next building is demolished, or that has lost its way,
   is at home again, as a hearse is; what it had aboard is gone.
 - **Drawn** as their own models, or a box truck and a van without one, a truck with its beacon on at the
