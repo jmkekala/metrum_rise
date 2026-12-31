@@ -80,11 +80,14 @@ pub(super) unsafe fn handle_in_building(
             && curr_bldg != usize::MAX
             && curr_bldg < allocator.buildings.len()
             && let Some((work, work_activity)) = if age_group_can_work(*s_age_group.get(i)) {
-                Some((*s_work.get(i), ACTIVITY_WORK))
+                // The ill have neither work nor school to go to (`CIV-04`): away from home they go
+                // home, at home they stay.
+                let work = if *slices.ill.get(i) == 0 { *s_work.get(i) } else { usize::MAX };
+                Some((work, ACTIVITY_WORK))
             } else {
                 // A pupil's work is its school (`ECON-78`). Away from home anyone may have
                 // nothing more to do there (`PARK-54`).
-                let school = *slices.school.get(i);
+                let school = if *slices.ill.get(i) == 0 { *slices.school.get(i) } else { usize::MAX };
                 #[cfg(any(test, feature = "test-support"))]
                 let school = if slices.pupils_stay_home { usize::MAX } else { school };
                 (school != usize::MAX || curr_bldg != *s_home.get(i))

@@ -16,6 +16,7 @@ fn validate_happiness(happiness: &HappinessRuntimeTuning) -> Result<(), String> 
         h.no_food, h.food_aid, h.savings_low, h.power_unpaid, h.no_work, h.some_without_work,
         h.trip_long, h.trip_very_long, h.store_far, h.no_store, h.no_school_place, h.smoke,
         h.noise, h.no_home, h.garbage_left, h.dirty_streets, h.dead_outside, h.support_missing,
+        h.ill_without_care,
     ];
     let goods = [h.savings_good, h.trip_short, h.store_near, h.service_near];
     let limits = [h.savings_good_days, h.power_unpaid_from, h.store_near_m, h.smoke_full];
@@ -60,6 +61,14 @@ fn validate_happiness(happiness: &HappinessRuntimeTuning) -> Result<(), String> 
 pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
     tuning: &RuntimeEconomyTuning,
 ) -> Result<(), String> {
+    let illness = &tuning.illness;
+    if illness.chance.max(illness.elder_chance) > 5_000 || illness.days == 0 {
+        return Err(
+            "runtime_tuning.illness: a chance doubles, so it must be at most 5000 in 10000, and \
+             days above 0"
+                .to_owned(),
+        );
+    }
     let education = &tuning.education;
     if !(education.secondary_wage_factor >= 1.0
         && education.higher_wage_factor >= education.secondary_wage_factor

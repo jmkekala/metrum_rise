@@ -24,6 +24,7 @@ pub mod happiness;
 #[cfg(test)]
 pub(crate) mod happiness_fixtures;
 mod home_level;
+mod illness;
 mod job_board;
 mod job_targets;
 mod membership;

@@ -121,6 +121,8 @@ pub struct CauseInputs {
     pub support: [f32; 2],
     /// Of yesterday's dead of the city, those buried outside it, and all.
     pub dead: [u32; 2],
+    /// A member has been ill for more than a day.
+    pub ill_untreated: bool,
     /// Its home; none for a homeless household, which no cause of a home then touches.
     pub home: Option<HomeInputs>,
 }
@@ -139,7 +141,7 @@ pub struct Felt {
 pub type Cause = (&'static str, fn(&CauseInputs, &HappinessRuntimeTuning) -> Felt);
 
 /// Every cause of happiness, in the order of `docs/happiness.md`.
-pub const CAUSES: [Cause; 16] = [
+pub const CAUSES: [Cause; 17] = [
     ("food", |c, t| when(c.no_food, "no_food", t.no_food)),
     ("food_aid", |c, t| when(c.on_food_aid, "food_aid", t.food_aid)),
     ("savings", savings),
@@ -181,6 +183,7 @@ pub const CAUSES: [Cause; 16] = [
         let points = (u32::from(t.dead_outside.unsigned_abs()) * outside).div_ceil(all.max(1));
         when(outside > 0, "dead_outside", -(points as i8))
     }),
+    ("illness", |c, t| when(c.ill_untreated, "ill_without_care", t.ill_without_care)),
 ];
 
 fn felt(word: &'static str, points: i8) -> Felt {
@@ -411,6 +414,9 @@ impl HouseholdSystem {
             // A restored household has no ledger before its next day.
             support: self.daily_ledgers.get(household_id).map_or([0.0; 2], |day| day.support),
             dead: self.graveyards.dead_of_yesterday(),
+            // From the second day: a household's phase always falls between a member's falling ill and
+            // its healing a day later (`CIV-04`).
+            ill_untreated: agents.household_members(household_id).any(|i| agents.ill[i] > 1),
             home: housed.then(|| {
                 let home = home_inputs(household, catalog, tuning, allocator);
                 let trip_minutes = longest_trip(household_id, agents).map(|(minutes, _)| minutes);

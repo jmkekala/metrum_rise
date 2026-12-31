@@ -408,6 +408,7 @@ const HAPPINESS_WORDS := {
 	"garbage_left": "Garbage not collected",
 	"dirty_streets": "Dirty streets",
 	"dead_outside": "Dead not buried in the city",
+	"ill_without_care": "Ill without care",
 }
 
 # How happy its households are and why, the largest cause first; Rust gives the means of several.

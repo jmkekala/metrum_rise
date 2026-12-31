@@ -13,7 +13,8 @@ use crate::debug::work::Work;
 use crate::nodes::sim::core::populated_city::envelope_fixtures::MoneyCheck;
 use crate::simulation::economy::agents::ages::death_age;
 use crate::simulation::economy::agents::{
-    ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, NO_BIRTH_DAY, TRANSIT_IN_BUILDING,
+    ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, NO_BIRTH_DAY,
+    TRANSIT_IN_BUILDING,
 };
 use crate::simulation::economy::definitions::{
     EducationTier, RuntimeEconomyCatalog, TestEconomy, load_runtime_economy_catalog,
@@ -406,6 +407,75 @@ impl Fetches {
     }
 }
 
+// The ill from day to day (`CIV-04`): nobody is ill for more than five days, the day's counts are the
+// changes of those who live there, and who has been ill for a day or more is not at work or school
+// nor on the way there.
+#[derive(Default)]
+struct Ill {
+    days: HashMap<u64, u8>,
+    // Who fell ill and recovered in the open day, as of the last reading.
+    after_close: [u32; 2],
+    counts: [u32; 2],
+    // The ill and the residents, summed over the days' ends.
+    ill_days: [usize; 2],
+}
+
+impl Ill {
+    fn day_closed(&mut self, core: &SimCore) {
+        let (a, day) = (&core.agents, core.time.day_index);
+        let mut now = HashMap::new();
+        for i in (0..a.len()).filter(|&i| a.birth_day[i] != NO_BIRTH_DAY) {
+            assert!(a.ill[i] <= 5, "day {day}: {i} is ill for {} days", a.ill[i]);
+            now.insert(a.handles.handle(i).to_bits(), a.ill[i]);
+            let home = a.home_building[i];
+            if a.ill[i] < 2 || home == usize::MAX {
+                continue;
+            }
+            let place = if a.transit[i] == TRANSIT_IN_BUILDING {
+                a.current_building[i]
+            } else {
+                a.target_building[i]
+            };
+            let day_place = [ACTIVITY_WORK, ACTIVITY_SCHOOL].contains(&a.activity[i]);
+            assert!(
+                !day_place && (place == home || a.activity[i] == ACTIVITY_SHOPPING || place == usize::MAX),
+                "day {day}: {i}, ill for {} days, is at or on its way to {place}, activity {}, home {home}",
+                a.ill[i],
+                a.activity[i]
+            );
+        }
+        let [totals, open] = [&core.households.last_day_totals, &core.households.day_totals]
+            .map(|totals| [totals.fell_ill, totals.recovered]);
+        let mut seen = [0_u32; 2];
+        for (person, &ill) in &now {
+            let before = self.days.get(person).copied().unwrap_or(0);
+            seen[0] += u32::from(ill > 0 && (before == 0 || ill < before));
+            seen[1] += u32::from(ill < before);
+        }
+        // Who left or died may have fallen ill or recovered on its last day.
+        let gone = self.days.keys().filter(|person| !now.contains_key(person)).count() as u32;
+        for kind in 0..2 {
+            let counted = totals[kind] + open[kind] - self.after_close[kind];
+            assert!(
+                (seen[kind]..=seen[kind] + gone).contains(&counted),
+                "day {day}: {counted} counted, {} seen, {gone} gone",
+                seen[kind]
+            );
+            self.counts[kind] += counted;
+        }
+        self.ill_days[0] += now.values().filter(|&&ill| ill > 0).count();
+        self.ill_days[1] += now.len();
+        (self.days, self.after_close) = (now, open);
+    }
+
+    fn end(&self) {
+        let [fell_ill, recovered] = self.counts;
+        let percent = 100.0 * self.ill_days[0] as f64 / self.ill_days[1] as f64;
+        eprintln!("ILL fell_ill={fell_ill} recovered={recovered} at once {percent:.1} %");
+        assert!(recovered > 50 && fell_ill >= recovered);
+    }
+}
+
 // The hearses are followed frame by frame from the founding, the lives and the jobs day by day once
 // the town is busy with homes and businesses.
 #[test]
@@ -413,6 +483,7 @@ fn a_town_lives_a_hundred_days_and_its_books_stay_whole() {
     let mut town = with_yards(town_on(TestEconomy::WholeTown), "graves:cemetery");
     let mut residents = Residents::new(&town.core);
     let mut fetches = Fetches::default();
+    let mut ill = Ill::default();
     let mut counted: Option<(Lives, Jobs)> = None;
     let mut freight = false;
     for day in 1..=RUN_IN_DAYS + DAYS {
@@ -421,6 +492,7 @@ fn a_town_lives_a_hundred_days_and_its_books_stay_whole() {
         let core = &town.core;
         fetches.day_closed(core);
         residents.day_closed(core);
+        ill.day_closed(core);
         freight |= core.logistics.shipments.iter().any(|shipment| shipment.status.reserves_cargo());
         if let Some((lives, jobs)) = &mut counted {
             lives.day_closed(core, &record);
@@ -435,5 +507,6 @@ fn a_town_lives_a_hundred_days_and_its_books_stay_whole() {
     lives.end(&town.core);
     jobs.end();
     fetches.end(&town.core);
+    ill.end();
     assert!(freight, "no freight was on the road at any day's end");
 }

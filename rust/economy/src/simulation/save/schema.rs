@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 157;
+pub const SAVE_VERSION: i64 = 158;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -860,7 +860,8 @@ CREATE TABLE agents(
     schooling INTEGER NOT NULL,
     job_level INTEGER NOT NULL,
     school_building INTEGER NOT NULL,
-    school_asks INTEGER NOT NULL
+    school_asks INTEGER NOT NULL,
+    ill INTEGER NOT NULL
 );
 CREATE TABLE agent_crossings(
     agent_id INTEGER PRIMARY KEY,

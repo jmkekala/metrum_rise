@@ -889,6 +889,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             education: 1,
             schooling: 2,
             job_level: 3,
+            ill: 4,
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,
@@ -948,6 +949,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             education: 0,
             schooling: 0,
             job_level: 0,
+            ill: 0,
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,
@@ -1718,6 +1720,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.agents.education[..], [1, 0]);
     assert_eq!(loaded.agents.schooling[..], [2, 0]);
     assert_eq!(loaded.agents.job_level[..], [3, 0]);
+    assert_eq!(loaded.agents.ill[..], [4, 0]);
     assert_eq!(loaded.agents.current_path[0], vec![0, 1]);
     assert_eq!(loaded.agents.transit[1], TRANSIT_NETWORK);
     assert_eq!(loaded.agents.current_lane_id[1], usize::MAX);
@@ -2978,7 +2981,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 157);
+    assert_eq!(SAVE_VERSION, 158);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

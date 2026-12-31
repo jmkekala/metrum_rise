@@ -150,6 +150,10 @@ pub struct CityDayTotals {
     pub arrived: u32,
     /// Members of the households that left the city, alive.
     pub departed: u32,
+    /// Residents who fell ill (`CIV-04`).
+    pub fell_ill: u32,
+    /// Residents whose illness ended.
+    pub recovered: u32,
     /// Food aid baskets paid from the treasury, VAT included (`ECON-62`).
     pub food_aid: f64,
     /// Households served at a church, one for each basket.

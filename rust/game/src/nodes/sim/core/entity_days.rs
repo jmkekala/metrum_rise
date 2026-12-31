@@ -6,7 +6,7 @@
 //! instead of all at midnight: a building's zoning check (an expired one queues its removal,
 //! `SIM-02-J`), bankruptcy, taxes, bills and distress; a household's transfers, taxes and bills, its housing review and exit check; a
 //! worker's wage, a child's school day and request for a school (`ECON-78`), and a resident's
-//! age, children and wish to move out (`ECON-69`). Each slot visits the
+//! illness (`CIV-04`), age, children and wish to move out (`ECON-69`). Each slot visits the
 //! entities of one daily phase in handle order, about N / 23,040 of them. The calendar close in
 //! `state.rs` only rolls the city's day totals.
 
@@ -20,6 +20,7 @@ use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 use crate::simulation::economy::households::attend_school;
+use crate::simulation::economy::households::happiness::CityAir;
 
 // Daily phase of `slot`.
 fn day_phase(slot: u64) -> u32 {
@@ -131,7 +132,7 @@ impl SimCore {
     }
 
     /// The day of the agents whose daily phase is `slot`'s: wages, school days, requests for
-    /// a school, age, births and requests to move out. A child born here joins
+    /// a school, illness, age, births and requests to move out. A child born here joins
     /// the store at its end with its handle, outside the handles this slot visits.
     pub(super) fn run_agent_days(&mut self, slot: u64, observer: &mut impl EconomyObserver) {
         self.agents.handles.register_appended(self.agents.len());
@@ -145,11 +146,10 @@ impl SimCore {
             let catalog = load_runtime_economy_catalog().unwrap_or_else(|err| {
                 panic!("could not load built-in runtime economy catalog: {err}")
             });
-            let liquidation = load_runtime_economy_tuning()
-                .unwrap_or_else(|err| {
-                    panic!("could not load built-in economy runtime tuning: {err}")
-                })
-                .owa_distress_liquidation_multiplier;
+            let tuning = load_runtime_economy_tuning().unwrap_or_else(|err| {
+                panic!("could not load built-in economy runtime tuning: {err}")
+            });
+            let liquidation = tuning.owa_distress_liquidation_multiplier;
             let day = day_of_slot(slot);
             // Opened by the slot's first request for a school.
             let mut enrolment = None;
@@ -198,6 +198,17 @@ impl SimCore {
                     }
                     self.households.note_school_request(agent_idx, &self.agents);
                 }
+                let air =
+                    CityAir { config: &self.config, smoke: &self.pollution, noise: &self.noise };
+                self.households.live_illness(
+                    agent_idx,
+                    day,
+                    &mut self.agents,
+                    &self.allocator,
+                    air,
+                    &catalog,
+                    &tuning,
+                );
                 // After the last wage: a retirement ends the job.
                 if self.households.age_resident(
                     agent_idx,

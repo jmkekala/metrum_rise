@@ -221,6 +221,7 @@ fn busy_city_continues_identically_after_save_load() {
             .iter()
             .any(|lane| lane.live_frontage_delay_s > 0.0)
     );
+    assert!(source.core.agents.ill.iter().any(|&day| day > 0), "nobody is ill at the save");
     assert_growth_continues_after_reload_into(source, GrowthScenario::starter_town);
 }
 

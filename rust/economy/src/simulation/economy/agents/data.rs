@@ -53,6 +53,9 @@ pub struct Agent {
     pub schooling: u8,
     /// Level of the job held, an `EducationTier`, set at hiring; zero without a job.
     pub job_level: u8,
+    /// The day of its illness, 1 for the first, 0 for a well resident (`CIV-04`). Who is ill starts
+    /// no trip to work or school.
+    pub ill: u8,
     /// Pending resident count carried by a border-origin household arrival car; `0` for normal
     /// agents.
     pub pending_household_size: u16,

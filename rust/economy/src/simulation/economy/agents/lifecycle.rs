@@ -1343,6 +1343,7 @@ impl AgentSystem {
             education: 0,
             schooling: 0,
             job_level: 0,
+            ill: 0,
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,

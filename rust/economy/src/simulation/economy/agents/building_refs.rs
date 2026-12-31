@@ -444,6 +444,29 @@ impl AgentSystem {
         }
     }
 
+    /// The first day of resident `agent_idx`'s illness (`CIV-04`). A trip to work or school it has
+    /// not set off on is off, and one at work in its own home, as a farmer, stops; one on the road
+    /// ends its trip as ever. The schedule sends it home from anywhere else and keeps it there. O(1).
+    pub(crate) fn fall_ill(&mut self, agent_idx: usize) {
+        let by_day = |activity| matches!(activity, ACTIVITY_WORK | ACTIVITY_SCHOOL);
+        self.agents.ill[agent_idx] = 1;
+        if self.agents.transit[agent_idx] != TRANSIT_IN_BUILDING {
+            return;
+        }
+        if self.agents.planned_target_building[agent_idx] != usize::MAX
+            && by_day(self.agents.planned_activity[agent_idx])
+        {
+            self.agents.planned_target_building[agent_idx] = usize::MAX;
+            self.clear_plan_in_place(agent_idx);
+            self.agents.next_replan_time[agent_idx] = 0.0;
+        }
+        if self.agents.current_building[agent_idx] == self.agents.home_building[agent_idx]
+            && by_day(self.agents.activity[agent_idx])
+        {
+            self.agents.activity[agent_idx] = ACTIVITY_HOME;
+        }
+    }
+
     /// Assigns or clears an agent's workplace and invalidates derived work-trip caches. The job is
     /// one that asks for no schooling; hiring sets another level after this.
     pub fn assign_work_building(

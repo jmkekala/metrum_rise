@@ -77,6 +77,7 @@ pub(super) fn assert_growth_continues_after_reload_into(
         assert_eq!(a.agents.school_asks, b.agents.school_asks);
         assert_eq!(a.agents.schooling, b.agents.schooling);
         assert_eq!(a.agents.education, b.agents.education);
+        assert_eq!(a.agents.ill, b.agents.ill);
         for (a, b) in [
             (&a.households.day_totals, &b.households.day_totals),
             (&a.households.last_day_totals, &b.households.last_day_totals),
@@ -89,6 +90,7 @@ pub(super) fn assert_growth_continues_after_reload_into(
                 (a.born, a.arrived, a.departed),
                 (b.born, b.arrived, b.departed)
             );
+            assert_eq!((a.fell_ill, a.recovered), (b.fell_ill, b.recovered));
         }
         // The refused births' log figures are not saved: whole days after the load agree.
         if a.time.day_index > target_day - 29 {

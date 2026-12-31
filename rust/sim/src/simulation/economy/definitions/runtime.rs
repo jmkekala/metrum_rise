@@ -18,6 +18,8 @@ pub struct RuntimeEconomyTuning {
     pub households: HouseholdRuntimeTuning,
     /// The happiness score of a household and the points of its causes (`CIV-03`).
     pub happiness: HappinessRuntimeTuning,
+    /// How often residents fall ill and for how long (`CIV-04`).
+    pub illness: IllnessRuntimeTuning,
     /// Building viability thresholds used by demand-owned level changes.
     pub viability: BuildingViabilityRuntimeTuning,
     /// Freight batching, border terminal, and failure escalation limits.
@@ -303,6 +305,8 @@ pub struct HappinessRuntimeTuning {
     pub dirty_streets_days: u32,
     /// All of yesterday's dead were buried outside the city, in proportion to their share.
     pub dead_outside: i8,
+    /// A member has been ill for more than a day (`CIV-04`).
+    pub ill_without_care: i8,
     /// The score under which a household looks for a better home.
     pub seeks_home_under: u8,
     /// Points of smoke and noise a home must cost less than the household's own to be better, and
@@ -325,6 +329,17 @@ impl HappinessRuntimeTuning {
     pub fn home_rises_from(&self, level: u8) -> u8 {
         self.home_rises_from[usize::from(level > 2)]
     }
+}
+
+/// How often residents fall ill and for how long (`CIV-04`, `docs/economy.md`).
+#[derive(Clone, Copy, Serialize, Deserialize, Debug)]
+pub struct IllnessRuntimeTuning {
+    /// Chance in 10,000 a day that a well resident under 65 falls ill.
+    pub chance: u32,
+    /// The same from 65 on.
+    pub elder_chance: u32,
+    /// Days after which an illness ends by itself.
+    pub days: u8,
 }
 
 /// Building-side viability thresholds derived from `economy/profiles.toml`.
