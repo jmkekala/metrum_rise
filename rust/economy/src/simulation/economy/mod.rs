@@ -24,6 +24,7 @@ pub mod building_lifecycle;
 pub mod city_books;
 pub(crate) mod customers;
 pub mod demand;
+pub(crate) mod fetches;
 pub mod fiscal;
 pub mod graveyards;
 pub mod hiring;

@@ -20,7 +20,7 @@ use crate::simulation::economy::demand::{
     ConstructionPermit, DemandBuildingActionKey, DemandLevelChangeAction, DemandSpawnAction,
     DemandSystem, SpawnPermit,
 };
-use crate::simulation::economy::graveyards::{Fetch, GRAVE_REST_DAYS, Graveyards, Yard};
+use crate::simulation::economy::graveyards::{Body, BodyFetch, GRAVE_REST_DAYS, Graveyards, Yard};
 use crate::simulation::economy::households::{
     DestinationRoll, Household, HouseholdSystem, JobBoardRoll, PendingHouseholdArrivals,
     SavedDestination, SavedDestinationRoll, SavedDestinationSweep, SavedJobBoard,
@@ -2033,13 +2033,13 @@ fn save_graveyards(tx: &Transaction, graveyards: &Graveyards) -> SaveLoadResult<
     for yard in graveyards.yards() {
         stmt.execute(params![usize_to_i64(yard.building)?, pack_u16_slice(&yard.ring)])?;
         for (sequence, fetch) in yard.fetches_to_save().iter().enumerate() {
-            let (home, hearse) = (handle_to_db(fetch.home), handle_to_db(fetch.hearse));
+            let (home, hearse) = (handle_to_db(fetch.home), handle_to_db(fetch.vehicle));
             fetch_stmt.execute(params![
                 usize_to_i64(yard.building)?,
                 usize_to_i64(sequence)?,
                 home.0,
                 home.1,
-                fetch.death_day,
+                fetch.who.death_day,
                 hearse.0,
                 hearse.1,
                 fetch.bay,
@@ -2084,10 +2084,10 @@ pub(super) fn load_graveyards(
             *grave = grave
                 .checked_sub(1)
                 .ok_or_else(|| SaveLoadError::custom("invalid graveyard fetch"))?;
-            fetches.push(Fetch {
+            fetches.push(BodyFetch {
                 home: handle_from_db(row.get(0)?, row.get(1)?)?,
-                death_day,
-                hearse: handle_from_db(row.get(3)?, row.get(4)?)?,
+                who: Body { death_day },
+                vehicle: handle_from_db(row.get(3)?, row.get(4)?)?,
                 bay: row.get(5)?,
             });
         }

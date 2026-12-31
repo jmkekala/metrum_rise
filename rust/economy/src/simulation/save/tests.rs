@@ -23,7 +23,7 @@ use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::economy::demand::{DemandSpawnAction, DemandSystem};
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::core::wait_line::WaitLine;
-use crate::simulation::economy::graveyards::{Fetch, Graveyards, Yard};
+use crate::simulation::economy::graveyards::{Body, BodyFetch, Graveyards, Yard};
 use crate::simulation::economy::households::food_aid::HouseholdFoodAid;
 use crate::simulation::economy::households::happiness::HouseholdHappiness;
 use crate::simulation::economy::households::{
@@ -807,7 +807,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     let ring = std::array::from_fn(|day| 300 + day as u16);
     // One body with the hearse of bay 6 out, one waiting (`ECON-74`).
     let home = Handle::from_parts(0, 0);
-    let fetch = |hearse, bay| Fetch { home, death_day: 4, hearse, bay };
+    let who = Body { death_day: 4 };
+    let fetch = |vehicle, bay| BodyFetch { home, who, vehicle, bay };
     let fetches = vec![fetch(Handle::from_parts(1, 0), 6), fetch(Handle::NONE, 0)];
     households.graveyards =
         Graveyards::restore(vec![Yard::restore(0, ring, fetches)], [7, 9], [3, 5]);

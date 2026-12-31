@@ -1698,7 +1698,9 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
 - **Hearse** (CH-H1): a cemetery has as many hearses as it has published loading bays, each belonging
   to one bay (CH-S1); one without a bay buries without a hearse. A burial from a home leaves a
   **fetch** in its yard: the home's handle, the day of the death, the hearse out for it and its bay
-  (the asset's anchor), or none. No shipment is made: nothing enters the
+  (the asset's anchor), or none. The open fetches of a building, sending for them, the turn back and
+  the giving up are a piece of their own that knows no graves (`Fetches`,
+  `simulation/economy/fetches.rs`). No shipment is made: nothing enters the
   trade books, quotes or goods statistics, no money moves, and staff is not read.
 - **The trip** is a delivery van's ([vehicles](vehicles.md#lane-length-by-body-class-traffic-38)): from
   its own bay in traffic to the home's kerb stop, a van's stand there (`KERB_STAND_FLOOR_MINUTES`),

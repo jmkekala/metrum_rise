@@ -157,7 +157,7 @@ pub(in crate::nodes::sim::core) fn reference_violations(
             let cemetery = core.allocator.building_handles.resolve(cemetery);
             let owned = (core.households.graveyards.yards().iter())
                 .filter(|yard| Some(yard.building) == cemetery)
-                .any(|yard| yard.fetches().iter().any(|fetch| fetch.hearse == hearse));
+                .any(|yard| yard.fetches().iter().any(|fetch| fetch.vehicle == hearse));
             if !owned {
                 fail("hearse_fetch", format!("hearse {i} has no fetch"));
             }

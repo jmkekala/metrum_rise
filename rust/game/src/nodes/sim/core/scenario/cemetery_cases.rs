@@ -198,8 +198,8 @@ fn two_hearses_fetch_three_dead() {
     let fetches = core.households.graveyards.yards()[0].fetches().to_vec();
     assert_eq!(core.households.graveyards.yards()[0].fetches().as_ptr(), rows, "it had room");
     assert_eq!((fetches.len(), hearses(&core).len(), bays(&core, 0)), (3, 2, (2, 0)));
-    assert!(!fetches[0].hearse.is_none() && !fetches[1].hearse.is_none());
-    assert!(fetches[2].hearse.is_none(), "it waits");
+    assert!(!fetches[0].vehicle.is_none() && !fetches[1].vehicle.is_none());
+    assert!(fetches[2].vehicle.is_none(), "it waits");
     // What each hearse was seen doing, in order: the phase, and whether at its home.
     type Step = (ParkingTripPhase, bool);
     let mut seen: Vec<(AgentHandle, usize, Vec<Step>)> = Vec::new();
@@ -207,14 +207,14 @@ fn two_hearses_fetch_three_dead() {
     for frame in 0..60_000 {
         let before = core.households.graveyards.yards()[0].fetches().to_vec();
         for fetch in &before {
-            let Some(i) = core.agents.resolve_agent(fetch.hearse) else { continue };
+            let Some(i) = core.agents.resolve_agent(fetch.vehicle) else { continue };
             let trip = &core.agents.parking_trip[i];
             let step = (trip.phase, trip.target == fetch.home.to_bits());
             let home = core.allocator.building_handles.resolve(fetch.home).unwrap();
-            match seen.iter_mut().find(|row| row.0 == fetch.hearse) {
+            match seen.iter_mut().find(|row| row.0 == fetch.vehicle) {
                 Some((.., steps)) if steps.last() == Some(&step) => {}
                 Some((.., steps)) => steps.push(step),
-                None => seen.push((fetch.hearse, home, vec![step])),
+                None => seen.push((fetch.vehicle, home, vec![step])),
             }
         }
         if before.is_empty() {
@@ -223,7 +223,7 @@ fn two_hearses_fetch_three_dead() {
         core.step_frame(FRAME_DT_S);
         let after = core.households.graveyards.yards()[0].fetches();
         assert!(hearses(&core).len() <= 2);
-        if third_sent.is_none() && after.last().is_some_and(|fetch| !fetch.hearse.is_none()) {
+        if third_sent.is_none() && after.last().is_some_and(|fetch| !fetch.vehicle.is_none()) {
             assert_eq!((before.len(), after.len()), (3, 2), "sent as the first came home");
             third_sent = Some(frame);
         }
@@ -258,7 +258,7 @@ fn a_fetch_that_cannot_end_is_given_up() {
 
     let on_the_road = |core: &mut SimCore, home: usize| {
         assert_eq!(die_at(core, home), Some(0));
-        let hearse = core.households.graveyards.yards()[0].fetches()[0].hearse;
+        let hearse = core.households.graveyards.yards()[0].fetches()[0].vehicle;
         for _ in 0..60_000 {
             let i = core.agents.resolve_agent(hearse).expect("under way");
             if core.agents.current_lane_id[i] != usize::MAX {
@@ -325,7 +325,7 @@ fn the_player_and_a_hearse_never_fetch_the_same_body() {
     let yard = &core.households.graveyards.yards()[0];
     assert_eq!((hearses(&core).len(), yard.open_fetches(), yard.used()), (1, 2, 2));
     let saved = yard.fetches_to_save();
-    assert_eq!((saved.len(), saved[1].home, saved[1].hearse.is_none()), (2, home, true));
+    assert_eq!((saved.len(), saved[1].home, saved[1].vehicle.is_none()), (2, home, true));
 
     // Days later it is still theirs, while the city's own fetch ran out of time.
     core.households.graveyards.close_day(day + 3, &mut core.agents);
@@ -476,7 +476,7 @@ fn houses_taken_by_a_road_come_back_without_their_hearses() {
     let out = |core: &SimCore| -> Vec<_> {
         (core.households.graveyards.yards().iter())
             .flat_map(|yard| yard.fetches())
-            .filter(|fetch| !fetch.hearse.is_none())
+            .filter(|fetch| !fetch.vehicle.is_none())
             .map(|fetch| fetch.home)
             .collect()
     };
@@ -671,7 +671,7 @@ fn hearses_keep_their_bays(reload: bool) {
             break;
         }
         if !reloaded && yard.fetches()[..2].iter().all(|fetch| {
-            let i = core.agents.resolve_agent(fetch.hearse).unwrap();
+            let i = core.agents.resolve_agent(fetch.vehicle).unwrap();
             core.agents.current_lane_id[i] != usize::MAX
         }) {
             let path = std::env::temp_dir().join(format!("metrum-hearse-bays-{}.sqlite", std::process::id()));
@@ -684,11 +684,11 @@ fn hearses_keep_their_bays(reload: bool) {
             reloaded = true;
         }
         let (parked, _) = at_home(&mut core);
-        let out: Vec<_> = yard.fetches().iter().filter(|f| !f.hearse.is_none()).copied().collect();
+        let out: Vec<_> = yard.fetches().iter().filter(|f| !f.vehicle.is_none()).copied().collect();
         assert_eq!(parked.len(), bays.len() - out.len());
         for fetch in &out {
             assert!(parked.iter().all(|row| row.0 != identity(fetch.bay)), "its bay is empty");
-            let i = core.agents.resolve_agent(fetch.hearse).unwrap();
+            let i = core.agents.resolve_agent(fetch.vehicle).unwrap();
             let trip = core.agents.parking_trip[i];
             let phase = trip.phase;
             // On its way to the home it is bound for no gate, and out of its bay for another's.
