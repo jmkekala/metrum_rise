@@ -318,7 +318,7 @@ fn the_rows_are_the_same_on_one_worker_and_on_six() {
         let index = put(&mut city, &id, chunk % 40);
         let building = &mut city.buildings[index];
         if index.is_multiple_of(3) {
-            profile(building, if index % 2 == 0 { WORKS_PROFILE } else { "power_plant_basic" });
+            profile(building, if index.is_multiple_of(2) { WORKS_PROFILE } else { "power_plant_basic" });
             building.recent_activity = 1.0 / (index + 1) as f32;
         } else {
             building.occupancy = 1;
