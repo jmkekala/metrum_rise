@@ -121,6 +121,9 @@ def load_job(path):
         scene.setdefault("views", job.get("views") or [{"preset": "street,oblique"}])
         scene["views"] = [dict(v, file=str(at(v["file"]))) if "file" in v else v for v in scene["views"]]
         for view in scene["views"]:
+            if isinstance(view.get("trial"), dict) and "script" in view["trial"]:
+                view["trial"] = dict(view["trial"], script=str(at(view["trial"]["script"])))
+            check_trial_view(path, view)
             check_tool_view(path, view)
             check_window_view(path, view)
             check_roundabout_view(path, view)
@@ -131,6 +134,21 @@ def load_job(path):
     if not names:
         raise Failure(f"{path}: no scenes")
     return job
+
+
+def check_trial_view(path, view):
+    """A view with a look the game does not have yet (`trial`: {"script": FILE, ...}, `CIV-07`): a script
+    of the round's folder adds its nodes for the shot. A named camera."""
+    if "trial" not in view:
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    if "preset" in view or not view.get("name") or not ("eye" in view or "h" in view):
+        raise Failure(f"{where}: a view with trial is a named camera (eye and target, or h)")
+    trial = view["trial"]
+    if not isinstance(trial, dict) or not str(trial.get("script", "")).endswith(".gd"):
+        raise Failure(f"{where}: trial is {{\"script\": FILE.gd, ...}}")
+    if not Path(trial["script"]).is_file():
+        raise Failure(f"{where}: no trial script at {trial['script']}")
 
 
 def check_roundabout_view(path, view):
