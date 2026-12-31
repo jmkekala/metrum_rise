@@ -63,6 +63,7 @@ mod road_over_zoning;
 mod surface_over_tunnels;
 mod road_tunnels_fixtures;
 mod road_tunnels;
+mod chimney_smoke;
 mod garbage;
 mod service_rounds_fixtures;
 mod service_rounds;

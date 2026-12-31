@@ -311,7 +311,8 @@ of 0 or less or wider than the model's smaller plan side, and more than 64 entri
 copies each entry unchanged onto the part that shows the model (`[[mesh_parts.chimneys]]`), where
 a pack load refuses a repeated name or a `top` outside the part's imported bounds. The stale
 report compares them by name; a sidecar before version 8 says nothing of chimneys and gets one
-information line when the part has some. Nothing in the game reads them yet.
+information line when the part has some. In the game only the [smoke](economy.md#chimney-smoke)
+reads them.
 
 ### Passages and vehicle lanes
 

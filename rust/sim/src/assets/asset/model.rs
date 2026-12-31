@@ -56,7 +56,7 @@ pub struct MeshPart {
     #[serde(default)]
     pub passages: Vec<Passage>,
     /// The openings that face up and may smoke (`[[mesh_parts.chimneys]]`, `CIV-07`), as the
-    /// model's sidecar lists them; nothing in the game reads them yet.
+    /// model's sidecar lists them; the smoke drawn over them is all that reads them.
     #[serde(default)]
     pub chimneys: Vec<Chimney>,
     /// The part's walls at ground level (`BUILD-06`): simple rings of `[x, z]` points, part-local

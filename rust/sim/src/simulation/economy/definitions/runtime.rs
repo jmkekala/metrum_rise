@@ -677,6 +677,9 @@ pub struct EconomyProfileRuntime {
     pub food_aid: Option<FoodAidProfile>,
     /// The smoke it gives off; `None` for every profile that states none.
     pub smoke: Option<EmissionSource>,
+    /// Colour of that smoke over its chimneys (`CIV-07`), 0 white steam to 1 black. Only the
+    /// drawing reads it.
+    pub smoke_tone: f32,
     /// The noise it makes; `None` for every profile that states none.
     pub noise: Option<EmissionSource>,
     /// Compiled typed input ports used by the live runtime.

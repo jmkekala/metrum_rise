@@ -2590,6 +2590,28 @@ really made. No rule, price or resident reads the grid yet; the smoke view draws
 | `components_factory_basic`, `furniture_factory_basic`, `machine_shop_small`, `print_shop_small` | 10 | 150 |
 | `joinery_small`, `bakery_small` | 5 | 100 |
 
+### Chimney smoke
+
+`CIV-07`. Looks only: the smoke over the models' [chimneys](buildings.md#chimneys) moves no number
+of the simulation, not the smoke grid above either, and has no effect on happiness. Which chimneys
+smoke is decided (`render/chimney_smoke.rs`); nothing draws it yet.
+
+| Chimney | On | Smokes |
+|---|---|---|
+| `factory` | a workplace whose profile states `smoke` | round the clock, as strong as `recent_activity`, in the profile's `smoke_tone` (0 white steam to 1 black, 0.5 when not stated) |
+| `house` | a building with residents | thinly, one day in three by the chimney's seed, 6 to 9 and 17 to 23 |
+| `factory` or `house` | any other workplace, and a `house` one at a works | thinly, round the clock, when it worked yesterday |
+| `vent` | anything | never |
+
+A building under construction or deserted gives none. The seed comes from what the building keeps
+through a save and a change of level, so a loaded city smokes as the saved one; nothing is saved.
+
+- **Buffers:** one a 512 m building chunk, 16 floats a chimney, the works' plumes first
+  (`take_chimney_smoke`). The shader decides the homes' hours by the rule in `home_smokes`.
+- **Work:** nothing in a frame without a change. A changed building builds its chunk again; a load
+  or a road edit all of them, in parallel. New residents and yesterday's work show from the day's
+  turn, when one chunk a frame is looked at and built again only if one of its chimneys changed.
+
 ### Noise
 
 `CIV-02`. A street is as loud as the traffic that really drove on it, and a workplace as its work.
