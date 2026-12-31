@@ -20059,7 +20059,7 @@ and 80 m (a pair, a three) round five places in every order of landing and of re
 parcel beside and with none, give the free cut back with no land lost at any step; on the open street and on
 blocks of 200 x 150 and 300 x 90 m grown full, no single release leaves land in no parcel; the book equals
 the book from nothing after every step. `sweeps.rs`
-`houses_and_apartments_share_a_block`: 299 test blocks, four patterns, bare and a third built, both
+`houses_and_apartments_share_a_block_*` and `apartments_alone_are_cut_in_every_block`: 299 test blocks, four patterns, bare and a third built, both
 checkers clean; by hand (`houses_and_apartments_share_the_games_blocks`) also the block maker's
 layouts and the benchmark city's 630 blocks. `open_tests.rs`: the seeded sequence with houses and apartments (seed 11), and every
 free parcel and pair built and released, equal the book from nothing.
