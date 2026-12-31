@@ -3036,8 +3036,9 @@ The frozen city has no hospital, so the rows show what illness and the vehicle r
 all four (10.6 a day against 14.2 in the city of 30,000), and as many businesses close. Repeated, reloaded and with one or
 three threads the days are the same.
 
-**Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`); its last run is not recorded here yet. The stages take 8 min
-12 s where they took 6 min 8 s: the starter town's test runs four years in place of two, as a wave of births and deaths
+**Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`), at the second run: the first failed the terrain brush's rendered test alone
+(`TERRAIN-81`). The stages take 8 min
+19 s where they took 6 min 8 s: the starter town's test runs four years in place of two, as a wave of births and deaths
 moves a full town of 340 residents by more than its bar of 2 % between the halves of two years
 ([numbers](economy.md#the-hospital-fee)). Not timed: a city with hospitals. Not run: the macOS build and the release workflow.
 
