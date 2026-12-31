@@ -920,7 +920,9 @@ industrial land's property tax. A workshop hall of the Kuopio pack is one.
   of demand a day, with no excess stores, closures or days without customers after day ten.
   Distinct visitors fall from 128 to 20 at the station and from 36 to 3 at the repair shop.
   Since 2026-12-30 (`CIV-03`) the town has a school, a churchyard, a waste station and two streets more
-  ([happiness](happiness.md#the-town-tests)).
+  ([happiness](happiness.md#the-town-tests)). Since 2026-12-31 it is watched for 30 days: the station opens
+  for 26 of them and the repair shop for 30, two stores at most, none closed and none without customers
+  after its tenth day, 260 and 290 distinct visitors.
 - **Commercial town without repairs** (`commercial_town_keeps_its_growth_record_without_repairs`).
   Its station receives 32 visits instead of 56. Days 3–6 match and days 7–14 change, moving the
   digest from `77355901b052ce6f` to `e047e0e929b57f9d`. Both runs deliver 82 local, 277 import

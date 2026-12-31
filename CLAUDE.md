@@ -150,6 +150,7 @@ These are the stable, high-level sharp edges worth remembering. Keep detailed su
 - Integration tests go in `rust/checks/tests/`.
 - **A test file lends nothing.** What several test files share stands in a fixture module without tests (`fixtures.rs`, `*_fixtures.rs`); the gate refuses a test file that another module reads.
 - A test that runs a whole city (`SimCore`) belongs above the simulation, in `rust/game/src/nodes/sim/city_tests/`. A hook or fixture that the tests of a package above use is `#[cfg(any(test, feature = "test-support"))]`; one that only the package's own tests use stays `#[cfg(test)]`.
+- **A new check joins a town that already runs.** The tests that run a town are listed in `tools/town_tests.txt` under a ceiling, and the gate refuses one above it; a town of its own needs a reason in the commit ([`docs/simulation.md`](docs/simulation.md)).
 - Tests must not depend on Godot being present — keep simulation logic fully testable without the engine.
 - For isolated graph, routing, or performance tests, prefer minimal subsystem setup over full gameplay placement/spawn flows unless those side effects are explicitly part of the test.
 - Add targeted tests when a behavior change clearly warrants them, but avoid sprawling unrelated test rewrites or speculative test expansion outside the current task.
