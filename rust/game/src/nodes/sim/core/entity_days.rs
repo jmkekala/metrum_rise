@@ -208,6 +208,8 @@ impl SimCore {
                     air,
                     &catalog,
                     &tuning,
+                    self.fiscal_policy.hospital_fee,
+                    &mut self.treasury.balance,
                 );
                 // After the last wage: a retirement ends the job.
                 if self.households.age_resident(

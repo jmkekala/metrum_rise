@@ -79,11 +79,9 @@ file = "row.glb"
 distance_min_m = 0
 "#;
 
-#[cfg(test)]
 pub(super) const HOSPITAL: &str = "hospitals:city";
 
 /// Registers the hospital of 60 beds on the lot of the school.
-#[cfg(test)]
 pub(super) fn register_hospital(core: &mut SimCore) {
     let hospital = school("city", "healthcare", Some(("hospital_city", 60)));
     core.allocator.registry.register("hospitals", hospital, String::new());
@@ -91,7 +89,6 @@ pub(super) fn register_hospital(core: &mut SimCore) {
 }
 
 /// Places a hospital beside the street nearest to (`x`, `z`). Panics on a refused placement.
-#[cfg(test)]
 pub(super) fn place_hospital(core: &mut SimCore, (x, z): (f32, f32)) {
     register_hospital(core);
     core.place_service_building_internal(HOSPITAL, x, z)

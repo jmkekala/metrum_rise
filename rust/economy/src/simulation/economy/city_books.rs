@@ -50,6 +50,8 @@ pub struct DailyBudgetLedgerEntry {
     pub commercial_property_tax: f64,
     /// Industrial property tax collected during the day.
     pub industrial_property_tax: f64,
+    /// Hospital fees paid by the households of healed patients (`CIV-04`).
+    pub hospital_fees: f64,
     /// Local utility and service revenue collected by city-owned providers.
     pub utility_service_revenue: f64,
     /// Total household transfer expense paid from the treasury.

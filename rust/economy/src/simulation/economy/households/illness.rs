@@ -2,7 +2,7 @@
 
 //! Illness (`CIV-04`, `docs/economy.md#illness-and-hospitals-civ-04`): once a day, at its own daily
 //! phase, a well resident may fall ill, by a hash of its seed and the day, and an illness ends in a
-//! hospital bed (`households/care.rs`) or by itself. Who is ill is one byte of the agent
+//! hospital bed (`households/care.rs`), for the hospital fee, or by itself. Who is ill is one byte of the agent
 //! (`Agent::ill`): the schedule reads it to keep the ill at home or in their bed, the happiness of
 //! their household to feel it, a pupil's school day to skip it. An employer counts its ill workers
 //! (`Building::ill_workers`) and makes that much less.
@@ -28,7 +28,8 @@ impl HouseholdSystem {
     /// Resident `agent_idx`'s illness on `day`, at its daily phase: one more day of it, its end
     /// after the last or in a bed of a hospital with half its staff, or for a well resident the
     /// chance to fall ill. The bed ends with the illness, and before it when its patient has not
-    /// set out for it. A resident without a birth day or a household never falls ill. O(1): a hash,
+    /// set out for it. The household of one healed in a bed pays `hospital_fee` to the treasury, or
+    /// all it has. A resident without a birth day or a household never falls ill. O(1): a hash,
     /// and for the few whose draw is low one cell of the smoke; no allocation.
     #[allow(clippy::too_many_arguments)]
     pub fn live_illness(
@@ -40,6 +41,8 @@ impl HouseholdSystem {
         air: CityAir,
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
+        hospital_fee: f32,
+        treasury_balance: &mut f64,
     ) {
         let rules = &tuning.illness;
         let ill = agents.ill[agent_idx];
@@ -58,6 +61,10 @@ impl HouseholdSystem {
             if over {
                 allocator.count_ill_worker(agents.work_building[agent_idx], false);
                 self.day_totals.recovered += 1;
+            }
+            if healed {
+                let household = agents.household_id[agent_idx];
+                self.pay_hospital_fee(household, hospital_fee, treasury_balance);
             }
             return;
         }
@@ -81,6 +88,24 @@ impl HouseholdSystem {
             agents.fall_ill(agent_idx);
             allocator.count_ill_worker(agents.work_building[agent_idx], true);
             self.day_totals.fell_ill += 1;
+        }
+    }
+
+    // `fee`, or all that household `household_id` has when that is less, to the treasury: no debt
+    // is left and nobody is refused a bed for it.
+    fn pay_hospital_fee(&mut self, household_id: usize, fee: f32, treasury_balance: &mut f64) {
+        let Some(household) = self.households.get_mut(household_id) else {
+            return;
+        };
+        let paid = fee.min(household.budget);
+        if paid <= 0.0 {
+            return;
+        }
+        household.budget -= paid;
+        *treasury_balance += f64::from(paid);
+        self.day_totals.hospital_fees += f64::from(paid);
+        if let Some(ledger) = self.daily_ledgers.get_mut(household_id) {
+            ledger.hospital_fees += paid;
         }
     }
 }
@@ -107,6 +132,9 @@ mod tests {
         agents: AgentSystem,
         allocator: BuildingAllocator,
         air: Air,
+        // The fee of a treatment, and the treasury it goes to.
+        fee: f32,
+        treasury: f64,
     }
 
     impl Family {
@@ -139,7 +167,7 @@ mod tests {
                 agents.birth_day[i] = DAY as i32 - age;
                 agents.ill[i] = 0;
             }
-            Self { households, agents, allocator, air: Air::clear() }
+            Self { households, agents, allocator, air: Air::clear(), fee: 0.0, treasury: 0.0 }
         }
 
         fn member(&self, group: u8) -> usize {
@@ -155,6 +183,8 @@ mod tests {
                 self.air.view(),
                 &load_runtime_economy_catalog().unwrap(),
                 &load_runtime_economy_tuning().unwrap(),
+                self.fee,
+                &mut self.treasury,
             );
             self.agents.ill[member]
         }
@@ -300,6 +330,26 @@ mod tests {
             family.allocator.buildings[HOSPITAL].patients -= others;
             assert_eq!(bed(&family), after, "{workers} workers, {others} others, day {ill}");
             family.agents.set_care(adult, usize::MAX, &mut family.allocator);
+        }
+        // One healed there costs its household the fee, or all it has, and an illness that ended
+        // by itself, at home or in a hospital without staff, nothing.
+        family.fee = 140.0;
+        for (workers, ill, at, purse, paid) in [
+            (0, 5, HOSPITAL, 500.0, 0.0),
+            (1, 5, 0, 500.0, 0.0),
+            (1, 1, HOSPITAL, 500.0, 140.0),
+            (1, 5, HOSPITAL, 140.0, 140.0),
+            (1, 2, HOSPITAL, 99.5, 99.5),
+            (1, 1, HOSPITAL, 0.0, 0.0),
+        ] {
+            family.allocator.buildings[HOSPITAL].worker_count = workers;
+            put(&mut family, ill, at, usize::MAX);
+            family.households.households[0].budget = purse;
+            let (treasury, fees) = (family.treasury, family.households.day_totals.hospital_fees);
+            assert_eq!(family.live(adult, DAY), 0);
+            assert_eq!(family.households.households[0].budget, purse - paid, "of {purse}");
+            assert_eq!(family.treasury - treasury, f64::from(paid), "of {purse}");
+            assert_eq!(family.households.day_totals.hospital_fees - fees, f64::from(paid));
         }
         // On the way there, then still at home.
         put(&mut family, 1, 0, HOSPITAL);

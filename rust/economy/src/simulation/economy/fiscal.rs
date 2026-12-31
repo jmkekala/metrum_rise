@@ -16,6 +16,8 @@ pub const POLICY_PENSION: &str = "pension";
 pub const POLICY_CHILD_SUPPORT: &str = "child_support";
 /// Stable policy id for the days of food a visit to the food aid gives.
 pub const POLICY_FOOD_AID_DAYS: &str = "food_aid_days";
+/// Stable policy id for the price of a treatment in hospital (`CIV-04`).
+pub const POLICY_HOSPITAL_FEE: &str = "hospital_fee";
 /// Stable policy id for wage income tax.
 pub const POLICY_INCOME_TAX: &str = "income_tax";
 /// Stable policy id for household purchase VAT.
@@ -38,6 +40,8 @@ const TRANSFER_MIN: f32 = 0.0;
 const TRANSFER_MAX: f32 = 200.0;
 const UNEMPLOYMENT_DAYS_MIN: f32 = 0.0;
 const UNEMPLOYMENT_DAYS_MAX: f32 = 365.0;
+const HOSPITAL_FEE_MAX: f32 = 300.0;
+const HOSPITAL_FEE_STEP: f32 = 10.0;
 const INCOME_TAX_MAX: f32 = 0.75;
 const VAT_MAX: f32 = 0.50;
 const BUSINESS_PROFIT_TAX_MAX: f32 = 0.75;
@@ -77,6 +81,9 @@ pub struct CityFiscalPolicy {
     /// Days of food a family in need gets per visit from the city (`ECON-62`); 0 closes the
     /// service.
     pub food_aid_days: u32,
+    /// Currency a household pays for a member healed in a hospital bed (`CIV-04`), as far as it
+    /// has it; 0 is free care.
+    pub hospital_fee: f32,
     /// Fraction of gross daily wages withheld before household income is received.
     pub income_tax_rate: f32,
     /// Fraction added to household store purchases and remitted to the city at pickup.
@@ -108,6 +115,7 @@ impl CityFiscalPolicy {
                 .child_support_daily_benefit_per_child
                 .clamp(TRANSFER_MIN, TRANSFER_MAX),
             food_aid_days: clamp_aid_days(tuning.food_aid_days as f32),
+            hospital_fee: 0.0,
             income_tax_rate: tuning.fiscal.income_tax_rate.clamp(0.0, INCOME_TAX_MAX),
             household_vat_rate: tuning.fiscal.household_vat_rate.clamp(0.0, VAT_MAX),
             business_profit_tax_rate: tuning
@@ -155,6 +163,10 @@ impl CityFiscalPolicy {
             POLICY_FOOD_AID_DAYS => {
                 self.food_aid_days = clamp_aid_days(value);
             }
+            POLICY_HOSPITAL_FEE => {
+                let steps = (value.clamp(0.0, HOSPITAL_FEE_MAX) / HOSPITAL_FEE_STEP).round();
+                self.hospital_fee = steps * HOSPITAL_FEE_STEP;
+            }
             POLICY_INCOME_TAX => {
                 self.income_tax_rate = value.clamp(0.0, INCOME_TAX_MAX);
             }
@@ -193,7 +205,7 @@ impl CityFiscalPolicy {
     }
 
     /// Returns stable UI control metadata for every live fiscal policy field.
-    pub fn controls(self) -> [FiscalPolicyControl; 12] {
+    pub fn controls(self) -> [FiscalPolicyControl; 13] {
         [
             FiscalPolicyControl::new(
                 POLICY_UNEMPLOYMENT_BENEFIT,
@@ -244,6 +256,16 @@ impl CityFiscalPolicy {
                 0.0,
                 FOOD_AID_DAYS_MAX,
                 1.0,
+            ),
+            FiscalPolicyControl::new(
+                POLICY_HOSPITAL_FEE,
+                "Hospital fee",
+                "Fees",
+                FiscalPolicyUnit::CurrencyOrFree,
+                self.hospital_fee,
+                0.0,
+                HOSPITAL_FEE_MAX,
+                HOSPITAL_FEE_STEP,
             ),
             FiscalPolicyControl::new(
                 POLICY_INCOME_TAX,
@@ -332,6 +354,8 @@ impl Default for CityFiscalPolicy {
 pub enum FiscalPolicyUnit {
     /// Currency amount paid every day.
     CurrencyPerDay,
+    /// Currency amount paid once for a service that 0 makes free.
+    CurrencyOrFree,
     /// Fraction shown as a percentage in UI.
     Percent,
     /// Whole operational days.
@@ -347,6 +371,7 @@ impl FiscalPolicyUnit {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::CurrencyPerDay => "currency_per_day",
+            Self::CurrencyOrFree => "currency_or_free",
             Self::Percent => "percent",
             Self::Days => "days",
             Self::DaysOrClosed => "days_or_closed",
@@ -497,6 +522,11 @@ mod tests {
         assert_eq!(policy.food_aid_days, 7);
         assert!(policy.set_value(POLICY_FOOD_AID_DAYS, 0.0));
         assert_eq!(policy.food_aid_days, 0);
+        assert_eq!(policy.hospital_fee, 0.0, "care starts free");
+        for (value, fee) in [(-1.0, 0.0), (144.0, 140.0), (900.0, 300.0)] {
+            assert!(policy.set_value(POLICY_HOSPITAL_FEE, value));
+            assert_eq!(policy.hospital_fee, fee);
+        }
         assert!(!policy.set_value("unknown", 1.0));
         assert!(!policy.set_value(POLICY_CHILD_SUPPORT, f32::NAN));
     }

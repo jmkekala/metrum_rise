@@ -144,6 +144,7 @@ struct HouseholdDay {
     shopping: f64,
     utilities: f64,
     property: f64,
+    hospital_fees: f64,
     cash: f64,
     deficit: u32,
     empty_stock: u32,
@@ -167,7 +168,7 @@ struct HouseholdDay {
 
 impl HouseholdDay {
     fn bills(&self) -> f64 {
-        self.shopping + self.utilities + self.property
+        self.shopping + self.utilities + self.property + self.hospital_fees
     }
 }
 
@@ -307,6 +308,7 @@ impl GrowthReport {
                 - core.treasury.pending_household_vat
                 - core.treasury.pending_business_profit_tax
                 - core.treasury.pending_property_tax
+                - core.households.day_totals.hospital_fees
                 + core.households.day_totals.transfers()
                 + f64::from(core.households.day_totals.city_service_wages.total),
             previous_build_cost: core.treasury.lifetime_build_cost,
@@ -739,7 +741,7 @@ impl GrowthReport {
         )?;
         writeln!(
             out,
-            "  HH wages {:.2} transfers {:.2} (unemployment {:.2}) bills {:.2} [shop {:.2} utility {:.2} property {:.2}] cash {:.2}; deficit {} empty {} cash-zero {} unemployed {} support-expired {} shopper-failures {}",
+            "  HH wages {:.2} transfers {:.2} (unemployment {:.2}) bills {:.2} [shop {:.2} utility {:.2} property {:.2} hospital {:.2}] cash {:.2}; deficit {} empty {} cash-zero {} unemployed {} support-expired {} shopper-failures {}",
             h.wages,
             h.transfers,
             h.unemployment,
@@ -747,6 +749,7 @@ impl GrowthReport {
             h.shopping,
             h.utilities,
             h.property,
+            h.hospital_fees,
             h.cash,
             h.deficit,
             h.empty_stock,
@@ -1044,10 +1047,12 @@ impl EconomyObserver for GrowthReport {
             + ledger.sewage_consumption_cost;
         h.utilities += f64::from(utilities);
         h.property += f64::from(ledger.property_tax_paid);
+        h.hospital_fees += f64::from(ledger.hospital_fees);
         let income = f64::from(ledger.wage_income) + f64::from(ledger.transfer_income());
         let bills = f64::from(ledger.shopping_spend)
             + f64::from(utilities)
-            + f64::from(ledger.property_tax_paid);
+            + f64::from(ledger.property_tax_paid)
+            + f64::from(ledger.hospital_fees);
         h.max_cash_residual = h.max_cash_residual.max(
             (f64::from(ledger.budget_after) - f64::from(ledger.budget_before) - (income - bills))
                 .abs(),
@@ -1055,7 +1060,10 @@ impl EconomyObserver for GrowthReport {
         h.cash += f64::from(household.budget);
         h.deficit += u32::from(
             ledger.wage_income + ledger.transfer_income()
-                < ledger.shopping_spend + utilities + ledger.property_tax_paid,
+                < ledger.shopping_spend
+                    + utilities
+                    + ledger.property_tax_paid
+                    + ledger.hospital_fees,
         );
         h.empty_stock += u32::from(household.stock <= f32::EPSILON && household.member_count > 0);
         if household.stock <= f32::EPSILON && household.member_count > 0 {
@@ -1220,6 +1228,7 @@ impl EconomyObserver for GrowthReport {
             d.construction
         };
         d.other_city_net = ledger.utility_service_revenue
+            + ledger.hospital_fees
             - ledger.city_wages
             - ledger.fuel_input_purchases
             - ledger.imports_owa

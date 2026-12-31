@@ -2253,6 +2253,10 @@ fn starter_mine_restocks_and_pays_workers_from_sales() {
 fn starter_producer_restocks_and_pays_workers_from_sales(mine: bool) {
     let mut scenario = GrowthScenario::starter_town();
     place_producer(&mut scenario, mine, if mine { 1.0 } else { 4.0 }, -900.0);
+    if mine {
+        // So small a mine's margin needs its crew well (`CIV-04`); the town can pay for free care.
+        scenario.add_hospital(-450.0, 0.0);
+    }
     let profile = if mine {
         "coal_mine_basic"
     } else {

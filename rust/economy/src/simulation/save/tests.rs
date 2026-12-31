@@ -696,6 +696,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     // Daily settlement windows and the calendar day's totals span a save (`SIM-02-G`).
     households.day_totals.coal_consumed_kg = 4.5;
     households.day_totals.unemployment_benefits = 3.25;
+    households.day_totals.hospital_fees = 140.5;
     households.day_totals.utility_providers = [0, 1, 2];
     // A sum of wages the default float parser reads as ...0317 (`SAVE-20`).
     households.last_day_totals.private_payroll = 1427.5427415260315;
@@ -1027,6 +1028,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         pension_per_elder_per_day: 42.0,
         child_support_per_child_per_day: 11.0,
         income_tax_rate: 0.22,
+        hospital_fee: 140.0,
         ..Default::default()
     };
     let mut budget_history = VecDeque::new();
@@ -1050,6 +1052,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         pensions: 5.0,
         child_support: 1.0,
         food_aid: 2.5,
+        hospital_fees: 280.0,
         city_wages: 20.0,
         fuel_input_purchases: 15.0,
         imports_owa: 5.0,
@@ -1819,6 +1822,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert!((loaded.fiscal_policy.pension_per_elder_per_day - 42.0).abs() < 0.001);
     assert!((loaded.fiscal_policy.child_support_per_child_per_day - 11.0).abs() < 0.001);
     assert!((loaded.fiscal_policy.income_tax_rate - 0.22).abs() < 0.001);
+    assert_eq!(loaded.fiscal_policy.hospital_fee, 140.0);
     assert_eq!(loaded.budget_history.len(), 1);
     let loaded_budget = loaded.budget_history[0];
     assert_eq!(loaded_budget.day_index, 3);
@@ -1838,6 +1842,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded_budget.pensions, 5.0);
     assert_eq!(loaded_budget.child_support, 1.0);
     assert_eq!(loaded_budget.food_aid, 2.5);
+    assert_eq!(loaded_budget.hospital_fees, 280.0);
     assert_eq!(loaded_budget.power_coverage, 0.95);
     assert_eq!(loaded_budget.electricity_net, 10.0);
     assert_eq!(loaded_budget.electricity_consumption_cost, 12.5);

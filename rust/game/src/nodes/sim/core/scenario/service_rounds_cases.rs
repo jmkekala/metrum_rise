@@ -16,6 +16,7 @@ use crate::simulation::economy::agents::AgentHandle;
 use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
+use crate::simulation::economy::fiscal::POLICY_HOSPITAL_FEE;
 use crate::simulation::economy::households::happiness::CAUSES;
 use crate::simulation::parcels::hash::fnv1a;
 use godot::prelude::Vector2;
@@ -47,6 +48,7 @@ fn served_town() -> SimCore {
         let placed = spots.find_map(|at| place_explicit(&mut core, base, at).ok());
         assert!(placed.is_some(), "no room for {base}");
     }
+    assert!(core.set_fiscal_policy_value(POLICY_HOSPITAL_FEE, 140.0));
     let day = core.time.day_index;
     let busy = |core: &SimCore| core.seen_services().any(|v| v.works) && sweeps(core);
     while core.time.day_index == day || core.time.minute_of_day < 720 || !busy(&core) {
@@ -163,6 +165,12 @@ fn a_served_towns_day_is_the_same_after_a_load_on_any_workers_and_with_somebody_
     assert!(rested, "the sweepers never came home");
     eprintln!("{healed} patients healed, {} in bed", in_beds(&core).len());
     assert!(healed > 0, "nobody healed in a hospital bed");
+    // Their families paid for it, and the budget says so.
+    let [closed, open] = [&core.households.last_day_totals, &core.households.day_totals]
+        .map(|day| day.hospital_fees);
+    eprintln!("hospital fees {closed:.2} in the closed day, {open:.2} since");
+    assert!(closed + open > 0.0, "nobody paid the hospital fee");
+    assert_eq!(core.budget_history.back().unwrap().hospital_fees, closed);
     // The depot's streets are swept, so the families on them lack nothing there.
     let [homes, dirty] = on_dirty_streets(&core);
     assert!(dirty < homes, "{dirty} of {homes} families beside a depot");
