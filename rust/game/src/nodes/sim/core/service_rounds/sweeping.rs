@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Which street a depot's sweeper takes next (`TRAFFIC-61`): the one served longest ago of those it
-//! can sweep and still be home by morning. A street is one direction of a road between two
-//! junctions, known by where its kerb lane is, as ids move when roads are rebuilt.
+//! can sweep and still be home by morning. A new street counts as served when it is built
+//! (`CIV-10`).
 
 use std::collections::BTreeMap;
 
@@ -10,7 +10,8 @@ use godot::prelude::Vector2;
 
 use super::{SimCore, TRIES};
 use crate::simulation::economy::agents::{SWEEPER_SPEED_MS, VEHICLE_SWEEPER, service_trip};
-use crate::simulation::network::lanes::{Lane, LaneType};
+use crate::simulation::network::lanes::Lane;
+use crate::simulation::network::lanes::streets::street_key;
 
 /// The sweepers are out between these hours, when nobody works on the construction sites either
 /// (`NIGHT_FROM` and `NIGHT_TO` of `building_sites/draw.rs`): cars cannot pass one.
@@ -24,13 +25,6 @@ const SPARE_MIN: u32 = 60;
 /// A street not served for this long counts as never served.
 const FORGET_MIN: u32 = 7 * 1_440;
 
-// A street's name while its road stays: where the middle of its kerb lane is, to the metre.
-fn street_key(lane: &Lane) -> u64 {
-    let middle = lane.geometry[lane.geometry.len() / 2];
-    let (x, z) = (middle.x.round() as i32, middle.z.round() as i32);
-    (u64::from(x as u32) << 32) | u64::from(z as u32)
-}
-
 // The minutes left of the night at `minute` of the day, none by day.
 fn night_left(minute: u32) -> Option<u32> {
     let left = (SWEEP_TO_H * 60 + 1_440 - minute) % 1_440;
@@ -38,18 +32,24 @@ fn night_left(minute: u32) -> Option<u32> {
 }
 
 impl SimCore {
-    // The outermost car lane of road `edge` in one direction. O(lanes of the road).
-    fn kerb_lane(&self, edge: usize, forward: bool) -> Option<&Lane> {
-        let system = &self.transit_network.lane_system;
-        (system.edge_lanes.get(&edge)?.iter().map(|&id| &system.lanes[id]))
-            .filter(|l| l.lane_type == LaneType::Vehicle && l.is_fwd == forward && l.geometry.len() > 1)
-            .max_by_key(|l| if l.lane_idx < 0 { -1 - i32::from(l.lane_idx) } else { i32::from(l.lane_idx) })
-    }
-
     // The lane at building `b`'s own kerb.
     fn own_kerb_lane(&self, b: usize) -> Option<&Lane> {
         let entrance = self.allocator.entrances.get(b)?;
-        self.kerb_lane(entrance.edge_idx, entrance.side == -1)
+        self.transit_network.lane_system.kerb_lane(entrance.edge_idx, entrance.side == -1)
+    }
+
+    /// Minutes since the street at building `b`'s own kerb was last swept or built, `u32::MAX` for
+    /// never, as after `FORGET_MIN` (`CIV-10`). 0 on a gravel road, which draws no street dirt
+    /// (`road_asphalt.gdshader`), and without a kerb lane, where no sweeper is ever sent. O(lanes of
+    /// the road), no allocation.
+    pub(in crate::nodes::sim::core) fn street_unswept_min(&self, b: usize) -> u32 {
+        match self.own_kerb_lane(b) {
+            Some(lane) if !self.region_graph.edge(lane.edge_id).lies_level() => {
+                let served = self.rounds.served.get(&street_key(lane));
+                served.map_or(u32::MAX, |&since| self.minutes().saturating_sub(since))
+            }
+            _ => 0,
+        }
     }
 
     /// The building a sweeper of the depot `base` goes to from the kerb of building `from`: of the
@@ -105,22 +105,31 @@ impl SimCore {
     /// Counts the streets of agent `i`'s route as served at minute `now`. O(route x roads at a
     /// junction).
     pub(super) fn serve_route(&mut self, i: usize, now: u32) {
-        let (graph, lanes) = (&self.region_graph, &self.transit_network.lane_system.lanes);
+        let (graph, system) = (&self.region_graph, &self.transit_network.lane_system);
         let ends = [self.agents.planned_attach_lane_id[i], self.agents.planned_detach_lane_id[i]];
-        let ends = (ends.iter().filter_map(|&id| lanes.get(id as usize))).map(|l| (l.edge_id, l.is_fwd));
+        let ends = (ends.iter().filter_map(|&id| system.lanes.get(id as usize))).map(|l| (l.edge_id, l.is_fwd));
         let between = self.agents.current_path[i].windows(2).filter_map(|pair| {
             let edge = graph.get_edge_between_nodes(pair[0], pair[1])?;
             Some((edge, graph.edge(edge).start_node == pair[0]))
         });
         let streets: Vec<u64> = (ends.chain(between))
-            .filter_map(|(edge, forward)| self.kerb_lane(edge, forward).map(street_key))
+            .filter_map(|(edge, forward)| system.kerb_lane(edge, forward).map(street_key))
             .collect();
         self.rounds.served.extend(streets.into_iter().map(|street| (street, now)));
     }
 
+    /// Counts the streets that road edits made since the last call as served now, those served
+    /// already but for: a frame does it before its clock runs, and a save. O(those streets).
+    pub(in crate::nodes::sim) fn serve_new_streets(&mut self) {
+        let now = self.minutes();
+        for street in self.transit_network.lane_system.take_new_streets() {
+            self.rounds.served.entry(street).or_insert(now);
+        }
+    }
+
     /// Forgets the streets served longer ago than `FORGET_MIN`, those of roads that are gone among
     /// them. O(streets served).
-    pub(super) fn forget_streets(&mut self) {
+    pub(in crate::nodes::sim::core) fn forget_streets(&mut self) {
         let now = self.minutes();
         self.rounds.served.retain(|_, since| now.saturating_sub(*since) < FORGET_MIN);
     }

@@ -131,7 +131,8 @@ the side it comes to a kerb from, below. One dispatcher says where each goes nex
   nearest, and drives to the farthest building along it, on that building's side of the road (`own_side`):
   what lies on its way is swept too, so every street of its route counts as served. It
   drives on from the kerb at once. A street is one direction of a road, known by where the middle of its
-  kerb lane is; one served over seven days ago counts as never served. It takes only a building from which
+  kerb lane is; one served over seven days ago counts as never served, and a new one as served when it
+  is built (`LaneSystem::take_new_streets`), so a depot takes the streets that were there before first. It takes only a building from which
   its route home ends an hour before the night does (`freight_way_m`, `SPARE_MIN`), and with none
   such among the first 8 streets it drives home.
 - **A sweeper's pace** is 6 m/s at most on every road (`top_speed`), so others queue behind it. Two a depot
@@ -178,7 +179,8 @@ the side it comes to a kerb from, below. One dispatcher says where each goes nex
   each of at most 8 streets. On the road they cost what a lorry or a van does.
 - **Dirt** is drawn, not simulated. Near the view the sweepers clean what their brushes touch. Swept ground
   is dirty again after 1,400 to 2,800 s of play, and a city with a depot is less dirty overall (0.55 instead
-  of 0.8), never clean.
+  of 0.8), never clean. A family is less happy when its own street has not been swept for three days
+  ([dirty streets](happiness.md#the-causes), `CIV-10`), by the minutes kept here, never by what is drawn.
 
 **The player in the way.** The city's cars, lorries and service vehicles alike stop 4.5 m behind the
 player's standing vehicle, honk, and pass it as [above](#external-vehicles); behind one within 15 m of the end

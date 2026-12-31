@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What a household's happiness (`CIV-03`, `docs/happiness.md`) reads of the whole city: the smoke
-//! and noise at its home and the garbage beside its bins. The causes and the score's step are the
-//! economy's ([`crate::simulation::economy::households::happiness`]); the household's daily phase,
-//! the inspector and the `metrum-game` query all read through [`SimCore::cause_inputs`].
+//! and noise at its home, the garbage beside its bins and when its street was last swept. The
+//! causes and the score's step are the economy's
+//! ([`crate::simulation::economy::households::happiness`]); the household's daily phase, the
+//! inspector and the `metrum-game` query all read through [`SimCore::cause_inputs`].
 
 use super::state::SimCore;
 use crate::simulation::economy::definitions::{
@@ -17,7 +18,7 @@ use crate::simulation::zoning::ZoneType;
 
 impl SimCore {
     /// What the causes of household `household_id`'s happiness read now. O(members + its home's
-    /// bins), no allocation and no search.
+    /// bins + its road's lanes), no allocation and no search.
     pub(crate) fn cause_inputs(
         &self,
         household_id: usize,
@@ -42,11 +43,12 @@ impl SimCore {
         )
     }
 
-    // Smoke, noise and garbage at building `i`. O(its bins).
+    // Smoke, noise, garbage and the street at building `i`. O(its bins + its road's lanes).
     fn surroundings(&self, i: usize, garbage_days: u32) -> Surroundings {
         let air = CityAir { config: &self.config, smoke: &self.pollution, noise: &self.noise };
         Surroundings {
             garbage_left: self.garbage_is_left(i, garbage_days),
+            unswept_min: self.street_unswept_min(i),
             ..air.at(&self.allocator.buildings[i])
         }
     }

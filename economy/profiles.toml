@@ -1769,6 +1769,10 @@ noise_full = 90.0
 no_home = -30
 garbage_left = -5
 garbage_left_days = 2
+# The home's own street has not been swept for this many days since a sweeper came or it was built,
+# or never. The sweepers' record goes back seven days, so more cannot count.
+dirty_streets = -1
+dirty_streets_days = 3
 # When all of yesterday's dead were buried outside the city; the city's own share of it else.
 dead_outside = -5
 # A family under this score looks for a better home within 2 km: one with this many points less of

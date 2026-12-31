@@ -293,6 +293,7 @@ impl SimCore {
         // (`PERF-40`), before anything else of the frame schedules an event, as a settled save
         // schedules them.
         self.schedule_trip_arrivals();
+        self.serve_new_streets();
         // A commit's parking first: it needs the entrances the adoption above updated, and the
         // hold leaves nothing else for this frame to do.
         self.publish_deferred_parking_frontages();

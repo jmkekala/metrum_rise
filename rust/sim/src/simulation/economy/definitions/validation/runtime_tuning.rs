@@ -15,7 +15,7 @@ fn validate_happiness(happiness: &HappinessRuntimeTuning) -> Result<(), String> 
     let lacks = [
         h.no_food, h.food_aid, h.savings_low, h.power_unpaid, h.no_work, h.some_without_work,
         h.trip_long, h.trip_very_long, h.store_far, h.no_store, h.no_school_place, h.smoke,
-        h.noise, h.no_home, h.garbage_left, h.dead_outside, h.support_missing,
+        h.noise, h.no_home, h.garbage_left, h.dirty_streets, h.dead_outside, h.support_missing,
     ];
     let goods = [h.savings_good, h.trip_short, h.store_near, h.service_near];
     let limits = [h.savings_good_days, h.power_unpaid_from, h.store_near_m, h.smoke_full];
@@ -48,6 +48,7 @@ fn validate_happiness(happiness: &HappinessRuntimeTuning) -> Result<(), String> 
         || !(h.store_near_m <= h.store_far_m && h.store_far_m.is_finite())
         || !(0.0 <= h.noise_from && h.noise_from < h.noise_full && h.noise_full.is_finite())
         || !h.trip_minutes.is_sorted()
+        || h.dirty_streets_days == 0
     {
         return Err(
             "runtime_tuning.happiness: limits must be finite, above 0 and rising".to_owned()

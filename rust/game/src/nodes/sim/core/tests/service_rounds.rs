@@ -70,6 +70,10 @@ fn sweepers_are_out_at_night_alone_and_home_by_morning() {
     }
     core.time.minute_of_day = 19 * 60;
     core.time.speed_multiplier = 1.0;
+    let buildings = 0..core.allocator.buildings.len();
+    // `CIV-10`: the streets were built now.
+    core.serve_new_streets();
+    assert!(buildings.clone().all(|b| core.street_unswept_min(b) == 0));
     let docks = core.parking.building_docks(core.building_key(depot) as u64).count();
     assert_eq!(docks, 4, "the depot's bays");
     let mut squares: HashMap<u32, HashSet<(i32, i32)>> = HashMap::new();
@@ -110,8 +114,60 @@ fn sweepers_are_out_at_night_alone_and_home_by_morning() {
     for (id, squares) in &squares {
         assert!(squares.len() >= 8, "sweeper {id} saw only {} places", squares.len());
     }
+    // Every street with a building was served in the night, and counts from then on until the
+    // record forgets it after seven days. A gravel road shows no dirt.
+    let unswept = |core: &SimCore| buildings.clone().map(|b| core.street_unswept_min(b)).collect::<Vec<_>>();
+    let morning = unswept(&core);
+    assert!(morning.iter().all(|&minutes| (120..=11 * 60).contains(&minutes)), "{morning:?}");
+    core.time.day_index += 6;
+    assert_eq!(unswept(&core), morning.iter().map(|m| m + 6 * 1_440).collect::<Vec<_>>());
+    core.time.day_index += 1;
+    core.forget_streets();
+    assert!(unswept(&core).iter().all(|&minutes| minutes == u32::MAX));
+    let street = core.allocator.entrances[depot].edge_idx;
+    core.region_graph.edge_mut(street).gravel = true;
+    assert_eq!(core.street_unswept_min(depot), 0);
+    core.time.day_index -= 7;
     assert!(core.service_near(Vector2::new(0.0, 480.0), 3.0).is_none());
     assert!(core.service_closer(9_999).is_none());
+}
+
+// `CIV-10`: a street counts as swept when it is built. A new road does that for itself and for the
+// two halves of the street it splits, and leaves the other streets what they were, those rebuilt
+// beside it and those never swept among them.
+#[test]
+fn a_new_street_counts_as_swept_and_keeps_the_others_times() {
+    const DAY: u32 = 1_440;
+    let mut core = town();
+    let build = |core: &mut SimCore, x: f32, z: f32| {
+        place_explicit(core, DEPOT, Vector2::new(x, z)).unwrap_or_else(|why| panic!("{x} {z}: {why}"))
+    };
+    let [west, east] = [-130.0, 100.0].map(|x| build(&mut core, x, 165.0));
+    let unswept = |core: &SimCore, b: usize| core.street_unswept_min(b);
+    // A paused frame notes them.
+    core.step_frame(0.05);
+    assert_eq!([west, east].map(|b| unswept(&core, b)), [0, 0]);
+    core.time.day_index += 3;
+    core.step_frame(0.05);
+    assert_eq!([west, east].map(|b| unswept(&core, b)), [3 * DAY, 3 * DAY]);
+
+    let at = Vector2::new;
+    add_street(&mut core, &[at(-60.0, 120.0), at(-60.0, 300.0)]).unwrap();
+    add_street(&mut core, &[at(-60.0, 300.0), at(240.0, 300.0)]).unwrap();
+    core.step_frame(0.05);
+    let new = build(&mut core, 100.0, 345.0);
+    assert_eq!([west, east, new].map(|b| unswept(&core, b)), [0, 3 * DAY, 0]);
+    core.time.day_index += 3;
+    core.step_frame(0.05);
+    assert_eq!([west, east, new].map(|b| unswept(&core, b)), [3 * DAY, 6 * DAY, 3 * DAY]);
+
+    // Long after, with every street forgotten, another split.
+    core.time.day_index += 7;
+    core.forget_streets();
+    assert_eq!([west, east, new].map(|b| unswept(&core, b)), [u32::MAX; 3]);
+    add_street(&mut core, &[at(-60.0, 210.0), at(20.0, 210.0)]).unwrap();
+    core.step_frame(0.05);
+    assert_eq!([west, east, new].map(|b| unswept(&core, b)), [u32::MAX; 3]);
 }
 
 // Two workplaces with full bins, one of them with a truck's gate and docks of its own, and a
