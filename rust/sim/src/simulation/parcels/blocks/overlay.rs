@@ -9,6 +9,9 @@
 //! or the rounded crossing of two input edges; and land that touches itself at one point comes
 //! out as separate simple contours.
 
+pub(in crate::simulation::parcels) mod split;
+
+use self::split::{crowded, split_ahead};
 use super::super::types::Point;
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay::{ContourDirection, IntOverlayOptions, Overlay, ShapeType};
@@ -57,8 +60,10 @@ const SOLVER: Solver = Solver {
 /// at its smallest vertex, holes ascend, shapes ascend. Returns `None` when a coordinate is out
 /// of range.
 ///
-/// `O((n + k) log n)` for `n` input edges and `k` crossings (the crate's sweep), plus the sort
-/// of the result.
+/// For `n` input edges and `k` crossings: the split of the crossings ([`split::split_ahead`]) and
+/// one pass of the crate's list solver over the `n + k` segments it leaves, or, for contours that
+/// are not crowded ([`split::crowded`]), the crate's passes over those few; the crate's sweep of
+/// them, `O((n + k) log n)`, and the sort of the result.
 pub(in crate::simulation::parcels) fn difference(
     origin: Point,
     subject: &[Vec<Point>],
@@ -86,29 +91,75 @@ pub(in crate::simulation::parcels) fn intersection(
 }
 
 // The contours are read as slices (`Vec<Point>` or `&[Point]`), so a caller need not copy
-// contours it borrows.
+// contours it borrows. The crossings of crowded contours are split ahead of the library
+// (`split`), which changes what it costs and not what it gives.
 fn overlay<S: AsRef<[Point]>, C: AsRef<[Point]>>(
     origin: Point,
     subject: &[S],
     clip: &[C],
     rule: OverlayRule,
 ) -> Option<Vec<Shape>> {
-    let subjects = subject.iter().map(|c| (c.as_ref(), ShapeType::Subject));
-    let clips = clip.iter().map(|c| (c.as_ref(), ShapeType::Clip));
-    let edges = subject.iter().map(|c| c.as_ref().len()).sum::<usize>()
-        + clip.iter().map(|c| c.as_ref().len()).sum::<usize>();
-    let mut overlay = Overlay::new_custom(edges, OPTIONS, SOLVER);
-    let mut local: Vec<IntPoint> = Vec::new();
-    for (contour, role) in subjects.chain(clips) {
-        local.clear();
+    let contours = local(origin, subject, clip)?;
+    let split = crowded(&contours).then(|| split_ahead(&contours)).flatten();
+    Some(solve(origin, split.as_ref().unwrap_or(&contours), rule))
+}
+
+/// The contours of one overlay in its own coordinates, one after another.
+#[derive(Default)]
+pub(super) struct Contours {
+    points: Vec<IntPoint>,
+    // where each contour ends in `points`, and whether it is of the clip
+    ends: Vec<(usize, bool)>,
+}
+
+impl Contours {
+    // Each contour's points, and whether it is of the clip.
+    fn iter(&self) -> impl Iterator<Item = (&[IntPoint], bool)> {
+        let mut from = 0;
+        self.ends.iter().map(move |&(to, clip)| {
+            let contour = &self.points[from..to];
+            from = to;
+            (contour, clip)
+        })
+    }
+}
+
+/// The contours relative to `origin`; `None` when a coordinate is out of range. `O(n)`.
+pub(super) fn local<S: AsRef<[Point]>, C: AsRef<[Point]>>(
+    origin: Point,
+    subject: &[S],
+    clip: &[C],
+) -> Option<Contours> {
+    let subjects = subject.iter().map(|c| (c.as_ref(), false));
+    let clips = clip.iter().map(|c| (c.as_ref(), true));
+    let all = subjects.chain(clips);
+    let mut contours = Contours {
+        points: Vec::with_capacity(all.clone().map(|c| c.0.len()).sum()),
+        ends: Vec::with_capacity(subject.len() + clip.len()),
+    };
+    for (contour, clip) in all {
         for p in contour {
             let (x, y) = (p[0] - origin[0], p[1] - origin[1]);
             if x.abs() > OVERLAY_EXTENT_MM || y.abs() > OVERLAY_EXTENT_MM {
                 return None;
             }
-            local.push(IntPoint::new(x as i32, y as i32));
+            contours.points.push(IntPoint::new(x as i32, y as i32));
         }
-        overlay.add_contour(&local, role);
+        contours.ends.push((contours.points.len(), clip));
+    }
+    Some(contours)
+}
+
+/// The library's overlay of `contours`, its result in normal form.
+pub(super) fn solve(origin: Point, contours: &Contours, rule: OverlayRule) -> Vec<Shape> {
+    let mut overlay = Overlay::new_custom(contours.points.len(), OPTIONS, SOLVER);
+    for (contour, clip) in contours.iter() {
+        let role = if clip {
+            ShapeType::Clip
+        } else {
+            ShapeType::Subject
+        };
+        overlay.add_contour(contour, role);
     }
     let world = |p: &IntPoint| [i64::from(p.x) + origin[0], i64::from(p.y) + origin[1]];
     let mut shapes: Vec<Shape> = overlay
@@ -125,7 +176,7 @@ fn overlay<S: AsRef<[Point]>, C: AsRef<[Point]>>(
         })
         .collect();
     shapes.sort_unstable();
-    Some(shapes)
+    shapes
 }
 
 // The contour turned to start at its smallest vertex. `O(n)`.

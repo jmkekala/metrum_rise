@@ -6,7 +6,9 @@
 use super::super::generate::Rng;
 use super::super::geom::{is_simple, twice_area};
 use super::super::types::Point;
-use super::overlay::{Shape, difference};
+use super::overlay::split::split_ahead;
+use super::overlay::{Shape, difference, local, solve};
+use i_overlay::core::overlay_rule::OverlayRule;
 
 // A rectangle of `w` by `h` at `at`, turned by the lattice direction `dir`: an apron-like
 // quadrilateral with every corner on the lattice.
@@ -196,4 +198,50 @@ fn land_that_touches_itself_at_one_point_is_parted() {
 fn a_coordinate_out_of_range_is_refused() {
     let far = vec![[0, 0], [1 << 30, 0], [0, 10]];
     assert!(difference([0, 0], &[far], &[]).is_none());
+}
+
+// The aprons of a curb that hardly bends: `count` edges of 2 to 12 m whose directions differ by
+// a few hundredths of a degree, each with a rectangle of its own depth on it, as a street's curb
+// lays them. Their rears and sides cross at slivers, the crossings the overlay has to round
+// again and again.
+fn aprons(r: &mut Rng, count: u64) -> Vec<Vec<Point>> {
+    let mut at = [r.below(50_000) as i64, r.below(50_000) as i64];
+    let mut dir = [r.below(2001) as i64 - 1000, 1000];
+    (0..count)
+        .map(|_| {
+            let (w, h) = (2_000 + r.below(10_000) as i64, 49_990 + r.below(20) as i64);
+            let quad = turned_rectangle(at, dir, w, h);
+            at = [at[0] + dir[0] * w / 1000, at[1] + dir[1] * w / 1000];
+            dir[0] += r.below(5) as i64 - 2;
+            quad
+        })
+        .collect()
+}
+
+// `PARCEL-106`: the crossings split ahead of the library change nothing it gives, on the turned
+// rectangles of the order test and on the aprons of nearly straight curbs, for both rules.
+#[test]
+fn split_ahead_the_overlay_is_the_librarys_own() {
+    let mut split = 0;
+    for case in 0..60 {
+        let mut r = Rng::for_case(0x106, case);
+        let (subject, clip) = if case % 3 == 0 {
+            random_case(&mut r)
+        } else {
+            (aprons(&mut r, 12), aprons(&mut r, 24))
+        };
+        let contours = local([0, 0], &subject, &clip).unwrap();
+        // `None`: no two of the case's edges cross, and the contours are given as they are
+        let Some(ahead) = split_ahead(&contours) else {
+            continue;
+        };
+        split += 1;
+        for rule in [OverlayRule::Difference, OverlayRule::Intersect] {
+            let alone = solve([0, 0], &contours, rule);
+            assert!(alone == solve([0, 0], &ahead, rule), "case {case}");
+        }
+        // nothing is left to split
+        assert!(split_ahead(&ahead).is_none(), "case {case}");
+    }
+    assert_eq!(split, 58);
 }
