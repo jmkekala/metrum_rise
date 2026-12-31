@@ -462,7 +462,24 @@ fn test_roots(yard: &Yard, terrain: &TerrainSystem, roadbed: &RoadbedSystem, ste
         let slot = tiles.iter().position(|t| *t == tile).expect("a baked tile");
         (&slots[slot], [(x - ox) as f32, (z - oz) as f32])
     });
-    let inside = |p: DVec2| yard.rings.iter().any(|ring| holds(ring, p));
+    // Each ring with the box about its corners and its arcs' circles, past which it holds nothing.
+    let boxed: Vec<_> = (yard.rings.iter())
+        .map(|ring| {
+            let corners = ring.points.iter().map(|&p| (to_f64(p), 0.0));
+            let arcs = (0..ring.points.len()).filter_map(|i| {
+                Some((DVec2::from_array(ring.centre(i)?), f64::from(ring.radii[i]).abs()))
+            });
+            let (low, high) = corners.chain(arcs).fold(
+                (DVec2::INFINITY, DVec2::NEG_INFINITY),
+                |(low, high), (p, r)| (low.min(p - r), high.max(p + r)),
+            );
+            (ring, low, high)
+        })
+        .collect();
+    let inside = |p: DVec2| {
+        (boxed.iter())
+            .any(|&(ring, low, high)| p.cmpge(low).all() && p.cmple(high).all() && holds(ring, p))
+    };
     let nearest = |p: DVec2, soft: bool| {
         (bare.iter().filter(|s| s.is_soft() == soft))
             .map(|s| (s.distance(p), s))
@@ -545,13 +562,21 @@ fn test_roots(yard: &Yard, terrain: &TerrainSystem, roadbed: &RoadbedSystem, ste
     roots
 }
 
-// The roots round the yards of `sites` at every heading and `offsets`, printed.
-fn count_roots(sites: &[PackSite], offsets: &[[f32; 2]], step: f64) -> Roots {
+// The roots round the yards of `sites` at every heading and `offsets`, printed: every `of`-th
+// yard from `part` on.
+fn count_roots(
+    sites: &[PackSite],
+    offsets: &[[f32; 2]],
+    step: f64,
+    [part, of]: [usize; 2],
+) -> Roots {
     let config = WorldConfig::new(640.0, 640.0, 40.0, 10.0);
     let terrain = TerrainSystem::from_world_config(&config);
     let roadbed = RoadbedSystem::new(64.0);
     let cases: Vec<(usize, usize, [f32; 2])> = (0..sites.len())
         .flat_map(|s| (0..TURNS).flat_map(move |t| offsets.iter().map(move |&o| (s, t, o))))
+        .skip(part)
+        .step_by(of)
         .collect();
     let results: Vec<_> = cases
         .par_iter()
@@ -590,14 +615,34 @@ fn assert_roots(all: &Roots) {
     assert!(all.now_m[0] < 0.10 * all.lines[0] as f64, "the outermost roots stand off a soft edge");
 }
 
-#[test]
-fn the_grass_stands_up_to_the_yards_edge() {
+// Every site at two of its eight headings.
+fn assert_grass_stands_up_to_the_yards_edge(headings: usize) {
     let bundled = concat!(env!("CARGO_MANIFEST_DIR"), "/../../godot/bootstrap/mods");
     let mut sites = pack_sites(Path::new(bundled));
     sites.retain(|site| !site.generated);
-    let all = count_roots(&sites, &[[0.13, -0.21]], 0.05);
+    let all = count_roots(&sites, &[[0.13, -0.21]], 0.05, [headings, 4]);
     assert!(all.away > 100_000 && all.lines.iter().all(|&n| n > 100), "{:?}", all.lines);
     assert_roots(&all);
+}
+
+#[test]
+fn the_grass_stands_up_to_the_yards_edge_along_the_axes() {
+    assert_grass_stands_up_to_the_yards_edge(0);
+}
+
+#[test]
+fn the_grass_stands_up_to_the_yards_edge_an_eighth_round() {
+    assert_grass_stands_up_to_the_yards_edge(1);
+}
+
+#[test]
+fn the_grass_stands_up_to_the_yards_edge_a_quarter_round() {
+    assert_grass_stands_up_to_the_yards_edge(2);
+}
+
+#[test]
+fn the_grass_stands_up_to_the_yards_edge_three_eighths_round() {
+    assert_grass_stands_up_to_the_yards_edge(3);
 }
 
 #[test]
@@ -605,5 +650,5 @@ fn the_grass_stands_up_to_the_yards_edge() {
 fn the_grass_on_given_packs() {
     let mods = std::env::var_os("PAVING_MODS").expect("PAVING_MODS names a folder of packs");
     let sites = pack_sites(Path::new(&mods));
-    assert_roots(&count_roots(&sites, &[[0.13, -0.21]], 0.05));
+    assert_roots(&count_roots(&sites, &[[0.13, -0.21]], 0.05, [0, 1]));
 }
