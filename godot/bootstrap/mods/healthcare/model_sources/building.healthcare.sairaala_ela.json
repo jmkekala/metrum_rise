@@ -390,8 +390,8 @@
     "lods": [
       {
         "file": "sairaala_ela_lod0.glb",
-        "sha256": "776bc4bfd3eed393d3175ab8a992595681e8c797c93bba60af5e8c6acc2f71fc",
-        "triangles": 9038
+        "sha256": "50e3e36dfa93ecad7c1b03bf506c5b484e464a72445e79721bec3b36a734aacc",
+        "triangles": 8894
       },
       {
         "file": "sairaala_ela_lod1.glb",
@@ -413,12 +413,12 @@
     "path": "buildings/service/sairaala_ela",
     "preview": {
       "file": "../preview.png",
-      "sha256": "b40eab820a606df0b46bcb77d2e93e775a423d3364cde0ce01ade11f241dd824"
+      "sha256": "faaf772793d8debc1d39a3cffb524fb5a7c23ecef84b0292d02f0f9a046b3321"
     },
     "schema": "metrum-model-facts",
     "source": {
       "blender": "5.3.1",
-      "commit": "0b6c67ac3effaaa524be0ec13bc49df7501590fd",
+      "commit": "02bd7fbe2e9f2b0d2d0240e704e945669eac6a69",
       "dirty": false
     },
     "storeys": [
@@ -482,5 +482,5 @@
     "pack_id": "healthcare",
     "service_class": "healthcare"
   },
-  "source_commit": "ee9a5affebc50e61a195d271d0cf37d3a9461bf5"
+  "source_commit": "32bc5b047067e5667741379133ee830ebd546cb9"
 }

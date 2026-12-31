@@ -2414,7 +2414,8 @@ is where the [ambulance](#emergency-calls) stops. The city runs it as a
 
 The building comes from the models repository (`CIV-04`), its facts in the pack's `model_sources/`. It
 draws in four steps of detail that change at 124, 275 and 549 m, and the deck lies 5 cm over the model's
-own pad. The model's twelve edge lamps stand 1 cm out of the deck up to 124 m, between the deck's twelve. The facts list
+own pad. The model's own twelve edge lamps are left out since
+2026-12-31: they stood 1 cm out of the deck, between the deck's twelve. The facts list
 sixteen balconies; [nothing in the game reads them](buildings.md#balconies), so they stay empty.
 
 Four loading bays of 3.5 × 8 m for the city's own ambulances (`CIV-04`) stand side by side against the
