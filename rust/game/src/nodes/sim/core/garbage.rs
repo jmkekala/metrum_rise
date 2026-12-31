@@ -332,11 +332,11 @@ impl SimCore {
         self.filled_bin(key, place).map_or((0, 0), |bin| (bin.sacks(), bin.load()))
     }
 
-    /// When the first of the bins of `key` was ready for a city truck, spills before full ones;
-    /// `None` while none has waited `wait` minutes, or an hour for a spill.
-    pub(super) fn pickup_order(&self, key: i64, wait: u32) -> Option<(bool, u32)> {
+    /// Whether a city truck is to come for the bins of `key`: one has been full for `wait` minutes,
+    /// or spilled for an hour.
+    pub(super) fn bins_are_due(&self, key: i64, wait: u32) -> bool {
         let now = self.minutes();
-        self.garbage.stores.get(&key)?.bins.iter().filter_map(|b| b.pickup(now, wait)).min()
+        self.garbage.stores.get(&key).is_some_and(|store| store.bins.iter().any(|b| b.is_due(now, wait)))
     }
 
     /// The player empties bin `place` of the building of `key`.

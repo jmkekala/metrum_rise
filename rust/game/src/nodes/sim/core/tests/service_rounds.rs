@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use godot::prelude::Vector2;
 
 use super::super::service_rounds::{Doing, Duty, SavedRounds};
-use super::super::street_scene::place_explicit;
+use super::super::street_scene::{add_street, place_explicit};
 use super::SimCore;
 use super::service_rounds_fixtures::{DEPOT, STATION, put, town};
 use crate::simulation::buildings::bin_fill::FilledBin;
@@ -175,6 +175,51 @@ fn trucks_empty_bins_from_the_kerb_and_stay_in_their_bays() {
         assert!(!v.on_lane && !v.works);
         assert_eq!(core.service_near(Vector2::new(v.at.x, v.at.z), 1.0).unwrap().0, v.id);
     }
+}
+
+// From home, and from a kerb with nothing near, a truck goes to the nearest bins that are due, however
+// long others have waited: two buildings near the station, and two on a street too far off to be near.
+#[test]
+fn a_truck_goes_to_the_nearest_bins_that_are_due() {
+    let mut core = town();
+    let at = Vector2::new;
+    for street in [[at(240.0, 120.0), at(240.0, 460.0)], [at(240.0, 460.0), at(-240.0, 460.0)]] {
+        add_street(&mut core, &street).unwrap();
+    }
+    core.precompute_road_mesh_data();
+    let station = put(&mut core, STATION, -180.0);
+    let near = put(&mut core, DEPOT, -60.0);
+    let next = put(&mut core, DEPOT, 165.0);
+    let [far, farthest] = [-150.0, 150.0].map(|x| place_explicit(&mut core, DEPOT, at(x, 500.0)).unwrap());
+    let kerb = |i: usize| core.allocator.entrances[i].curb_pos;
+    let offs = [near, next, far, farthest].map(|i| kerb(i).distance_to(kerb(station)));
+    assert!(offs.is_sorted() && offs[1] < 512.0 && offs[2] > 512.0, "{offs:?}");
+    // The farther ones have waited longest.
+    for i in [farthest, far, next, near] {
+        let building = &mut core.allocator.buildings[i];
+        (building.zone_type, building.worker_count) = (ZoneType::Commercial, 40);
+        for slot in 0..4 * SLOTS_PER_DAY {
+            core.throw_garbage_away(slot);
+        }
+        assert!(full_bins(&core, i) > 0);
+        core.time.day_index += 1;
+    }
+    core.time.speed_multiplier = 1.0;
+    // The routes and the docks are ready after some frames.
+    for _ in 0..40 {
+        core.step_frame(0.05);
+    }
+    core.send_services();
+    // The four trucks set out for one each, the nearest first.
+    let sent: Vec<_> = (core.seen_services().filter(|v| v.duty == Duty::Collect))
+        .map(|v| core.service_closer(v.id).unwrap().place.unwrap())
+        .collect();
+    assert_eq!(sent, [near, next, far, farthest]);
+    // From the kerb of the nearest one, with the other near one served, the two far ones are left.
+    for i in [far, farthest] {
+        core.rounds.sought.remove(&core.building_key(i));
+    }
+    assert_eq!(core.pick_stop(0), Some(far));
 }
 
 // A truck whose next stop is pulled down goes home, and one whose station goes is gone with it.

@@ -118,9 +118,10 @@ the side it comes to a kerb from, below. One dispatcher says where each goes nex
   stop at most, and a spilled bin 3 s more.
 - **Where a truck goes.** It sets out for bins that have been full for 8 hours (`LEFT_FULL_MIN`), so the player finds
   full ones too, or spilled for one. From a kerb it goes to the next building ahead with such bins on the
-  same side of the same street, else to the nearest within 512 m, else, and from home, to the one whose bins
-  have waited longest anywhere, spilled ones first. No truck sets out for the same building twice in a
-  day. With 40 aboard, or no bins left, it drives home into its own bay and tips there for 14 s, then sets
+  same side of the same street, else, and from home, to the nearest in a straight line from where it stands,
+  however long others have waited and spilled or not (`TRAFFIC-65`). The buildings within 512 m are looked at
+  first, the whole city when none of them has such bins. What a station does not reach stays dirty; another
+  station cures that. No truck sets out for the same building twice in a day. With 40 aboard, or no bins left, it drives home into its own bay and tips there for 14 s, then sets
   out again or stays.
 - **When.** One event where each leg ends (`TripEvent::ServiceCheck`), and once a game hour for those at
   home, which is also when a new base gets its vehicles. Nothing polls. While the player drives a garbage
@@ -151,24 +152,29 @@ the side it comes to a kerb from, below. One dispatcher says where each goes nex
   The benchmark cities with a station on a border road, days 11 to 20; "left" are homes whose garbage has lain for
   two days, as [happiness](happiness.md) counts them:
 
-  | | two trucks | four | two stations, four each |
-  |---|---|---|---|
-  | 1,600 people: left within 1 km, and 1 to 2 km away | 18 %, 15 % | 0, 0 | |
-  | 1,600 people: bins emptied a day | 74 | 112 | |
-  | 13,000 people: left within 1 km, and 3 to 5 km away | 97 %, 96 % | 94 %, 95 % | 87 %, 85 % |
-  | 13,000 people: bins emptied a day | 24 | 52 | 51 and 52 |
+  | | two trucks | four | four, nearest first | two stations, four each | two stations, nearest first |
+  |---|---|---|---|---|---|
+  | 1,600 people: left within 1 km, and 1 to 2 km away | 18 %, 15 % | 0, 0 | 0, 0 | | |
+  | 1,600 people: bins emptied a day | 74 | 112 | 110 | | |
+  | 13,000 people: left within 1 km | 97 % | 94 % | 0 | 87 % | 0.2 % |
+  | 13,000 people: left 1 to 2 km away | 97 % | 91 % | 72 % | 87 % | 70 % |
+  | 13,000 people: left 3 to 5 km away | 96 % | 95 % | 99 % | 85 % | 79 % |
+  | 13,000 people: bins emptied a day | 24 | 52 | 129 | 51 and 52 | 130 and 138 |
 
-  One station keeps a town of 1,600 clean and is far too little for 13,000, near by as well: from its base a truck
-  goes to the bins that have waited longest anywhere, so in a large city it drives most of the day and empties 13
-  bins, against 28 in the small one. No vehicle stood over 240 s in any of these towns while the base worked.
+  Distances are from the first station; the second is 3.7 km from it. "Nearest first" is the rule since
+  `TRAFFIC-65`; before it a truck went from its base to the bins that had waited longest anywhere, so in the large
+  city it drove most of the day and emptied 13 bins, against 28 in the small one. Now it empties 32. One station
+  keeps a town of 1,600 clean, and in a city of 13,000 the homes within 1 km of it; beyond that it reaches less the
+  farther off they are, and each further station cleans its own surroundings. No vehicle stood over 240 s in any
+  of these towns while the base worked.
 - **What an edit takes away.** A vehicle whose base or next building is demolished, or that has lost its way,
   is at home again, as a hearse is; what it had aboard is gone.
 - **Drawn** as their own models, or a box truck and a van without one, a truck with its beacon on at the
   bins and a sweeper wherever it is out. While the view is near a helper is drawn carrying them
   (`city_garbage.gd`); the truck neither waits for them nor leaves the emptying to them.
 - **Cost.** A check is O(buildings of the chunks near), O(buildings) when none near has full bins, and one
-  route plan; at most 8 buildings without a way are tried. A truck at home costs
-  O(buildings) an hour. A sweeper's pick is O(n log n) in the buildings within 700 m and two route plans for
+  route plan; at most 8 buildings without a way are tried. A truck at home costs the same once an hour, O(buildings)
+  while no bins wait. A sweeper's pick is O(n log n) in the buildings within 700 m and two route plans for
   each of at most 8 streets. On the road they cost what a lorry or a van does.
 - **Dirt** is drawn, not simulated. Near the view the sweepers clean what their brushes touch. Swept ground
   is dirty again after 1,400 to 2,800 s of play, and a city with a depot is less dirty overall (0.55 instead

@@ -927,7 +927,8 @@ industrial land's property tax. A workshop hall of the Kuopio pack is one.
   Its station receives 32 visits instead of 56. Days 3–6 match and days 7–14 change, moving the
   digest from `77355901b052ce6f` to `e047e0e929b57f9d`. Both runs deliver 82 local, 277 import
   and 289 export loads with no bankruptcies. With the same three services since 2026-12-30 (`CIV-03`):
-  digest `30e5ebd087a6d368` since the station has four trucks (`TRAFFIC-58`; `adc71c4ce64e9f47` with two, `TRAFFIC-61`;
+  digest `1580e68b0566b2eb` since the trucks go to the nearest bins first (`TRAFFIC-65`; `30e5ebd087a6d368` with four
+  trucks, `TRAFFIC-58`; `adc71c4ce64e9f47` with two, `TRAFFIC-61`;
   `2079c4b598815133`, `TRAFFIC-59`; `57d0dfffe602954d` before it, with 39 visits, 81 local, 277 import and 289 export loads), no bankruptcies.
   The manual `repair_town_report` prints the daily
   records with `METRUM_TOWN_REPAIRS=0 METRUM_TOWN_WARM=1 METRUM_TOWN_DAYS=12 METRUM_TOWN_DIGEST=1`.
