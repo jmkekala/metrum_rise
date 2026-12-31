@@ -138,6 +138,9 @@ pub struct ParkingSystem {
     candidates: HashMap<u64, candidates::DestinationCandidates>,
     candidate_revision: u64,
     pending_economy: Vec<u64>,
+    // Parked cars whose bay went while someone had them out, with where it was (`TRAFFIC-66`), in
+    // removal order: settled once their edit is over, before the next tick or save, never saved.
+    pub(crate) displaced: Vec<(Handle<Vehicle>, [f32; 2])>,
     // Bays changed since the last publication; derived, never saved.
     place_changes: Vec<candidates::PlaceChange>,
     // Road edges a commit left to the frame after it, which reconciles them before anything

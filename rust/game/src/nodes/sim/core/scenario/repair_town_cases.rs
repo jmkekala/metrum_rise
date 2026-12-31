@@ -237,12 +237,18 @@ fn digest_records(scenario: &GrowthScenario, records: Vec<GrowthDayRecord>) -> (
 // Four garbage trucks instead of two (TRAFFIC-58) moved it from 0xadc7_1c4c_e64e_9f47: the same until
 // midnight of day 4, on whose day bins first wait for a third truck; on day 14, 380 households with 777
 // residents, 618 at work, before 374, 755 and 618; 645 jobs and 130 buildings both times.
+// Trucks that go to the nearest due bins first (TRAFFIC-65) moved it from 0x30e5_ebd0_87a6_d368: the
+// same until midnight of day 3, after which the first bins are emptied, in another order; on day 14, 381
+// households with 760 residents, 620 at work, before 380, 777 and 618; 645 jobs and 130 buildings both times.
+// Dirty streets (CIV-10), as the town has no street depot, moved it from 0x1580_e68b_0566_b2eb, which it
+// keeps with the cause at 0 points: on day 14, 378 households with 755 residents, 619 at work, before 381,
+// 760 and 620; 645 jobs and 130 buildings both times.
 #[test]
 fn commercial_town_keeps_its_growth_record_without_repairs() {
     let mut scenario = town(true, true, [2, 2, 3], 1);
     serve(&mut scenario.core);
     let (last, digest) = digest(&mut scenario, 12);
-    assert_eq!(digest, 0x30e5_ebd0_87a6_d368, "{last:?}");
+    assert_eq!(digest, 0x9464_58e1_70c5_efe1, "{last:?}");
 }
 
 #[test]

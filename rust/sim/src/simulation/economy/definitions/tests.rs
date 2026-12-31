@@ -949,6 +949,8 @@ fn the_services_homes_buy_have_a_bit_each_and_happiness_tuning_is_checked() {
         ("no_food = -15", "no_food = 15", "a lack must have points of 0 or less"),
         ("trip_minutes = [60, 180, 300]", "trip_minutes = [60, 300, 180]", "rising"),
         ("step_per_day = 3", "step_per_day = 0", "step_per_day > 0"),
+        ("dirty_streets = -1", "dirty_streets = 1", "a lack must have points of 0 or less"),
+        ("dirty_streets_days = 3", "dirty_streets_days = 0", "above 0"),
         ("home_rises_from = [40, 50]", "home_rises_from = [40, 101]", "at most 100 and not fall"),
         ("home_rises_from = [40, 50]", "home_rises_from = [50, 40]", "at most 100 and not fall"),
     ] {

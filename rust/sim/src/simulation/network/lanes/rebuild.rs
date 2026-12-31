@@ -99,6 +99,8 @@ impl LaneSystem {
     /// Completely rebuilds all physical lane geometry and connection splines for the entire graph.
     /// To be called after the road network topology and physical geometries have been updated.
     pub fn rebuild(&mut self, graph: &mut RegionGraph) {
+        let old_roads: Vec<usize> = self.edge_lanes.keys().copied().collect();
+        let old_streets = self.retiring_streets(&old_roads);
         self.clear();
 
         // Maps (edge_id, is_fwd, lane_idx) -> lane_index in self.lanes
@@ -121,6 +123,8 @@ impl LaneSystem {
         for node_id in 0..graph.node_count() {
             self.append_node_connections(&lane_map, graph, &walkways, node_id);
         }
+        let roads: Vec<usize> = (0..graph.edge_count()).collect();
+        self.note_new_streets(&roads, &old_streets);
     }
 
     // Records the walking lanes' length of road `edge_idx`, as built from the graph alone: the
@@ -504,6 +508,7 @@ impl LaneSystem {
         layout_nodes.dedup();
         let walkways = collect_walkways(graph, &layout_nodes, false);
         let mut retired = self.retiring_identities(graph, &rebuild_edges, &affected_nodes);
+        let old_streets = self.retiring_streets(&rebuild_edges);
         let (old_len, old_ring_entries) = (self.lanes.len(), self.ring_entries.len());
 
         // Retire old physical lanes before appending replacements. A retired lane keeps its id
@@ -572,6 +577,7 @@ impl LaneSystem {
             &rebuild_edges,
             &affected_nodes,
         );
+        self.note_new_streets(&rebuild_edges, &old_streets);
     }
 
     // The identities of the lanes a local rebuild of `rebuild_edges` and `nodes` retires: the

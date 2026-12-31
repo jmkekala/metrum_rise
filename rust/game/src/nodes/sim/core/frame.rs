@@ -293,6 +293,7 @@ impl SimCore {
         // (`PERF-40`), before anything else of the frame schedules an event, as a settled save
         // schedules them.
         self.schedule_trip_arrivals();
+        self.serve_new_streets();
         // A commit's parking first: it needs the entrances the adoption above updated, and the
         // hold leaves nothing else for this frame to do.
         self.publish_deferred_parking_frontages();
@@ -311,6 +312,8 @@ impl SimCore {
             report.adoption_ms = adoption_start.elapsed().as_secs_f64() * 1000.0;
         }
         self.complete_parking_economy_publication();
+        // A paused game shows an edit's cars and drivers where they go at once (`TRAFFIC-66`).
+        self.settle_displaced_cars();
         self.plan_wanted_garbage();
         let speed = self.time.speed_multiplier;
         if speed <= 0.0 {

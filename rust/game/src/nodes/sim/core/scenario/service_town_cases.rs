@@ -16,6 +16,19 @@ use crate::simulation::parcels::land_use::LandUse;
 use std::collections::{BTreeMap, BTreeSet};
 use super::service_town_fixtures::{SERVICES, residents_by_level, town};
 
+const STREET_DEPOT: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../godot/bootstrap/mods/upkeep/assets/building.government.katuvarikko/asset.toml"
+));
+
+// Registers the bundled street depot and places it beside the street nearest to `at`.
+fn place_street_depot(core: &mut SimCore, at: (f32, f32)) {
+    core.allocator.registry.register("upkeep", STREET_DEPOT.parse().unwrap(), String::new());
+    core.refresh_after_asset_registry();
+    core.place_service_building_internal("upkeep:building.government.katuvarikko", at.0, at.1)
+        .unwrap_or_else(|why| panic!("street depot at {at:?}: {why:?}"));
+}
+
 // One of the services' stores: its kind, the day it opened, whether it went bankrupt or was
 // removed, and a row per day it stood open.
 #[derive(Default)]
@@ -231,6 +244,8 @@ fn a_town_of_first_level_homes_opens_no_store_of_the_better_homes_services() {
 #[test]
 fn better_homes_open_one_paying_store_of_each_of_their_services() {
     let mut scenario = town(true, true, [2, 2, 3], 1);
+    // Clean streets, without which a family becomes unhappy enough to move down (`CIV-10`).
+    place_street_depot(&mut scenario.core, (-650.0, 8.0));
     let seen = watch(&mut scenario, 12, false);
     let residents = residents_by_level(&scenario.core);
     let mut kinds: Vec<usize> = seen.stores.values().map(|store| store.kind).collect();

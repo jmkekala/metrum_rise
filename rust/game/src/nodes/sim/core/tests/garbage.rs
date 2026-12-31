@@ -149,7 +149,7 @@ fn empty_bin_waits_for_tomorrow_out_of_view() {
     core.hold_bin(key, 0, false);
     let f = core.push_bin(key, 0, Vector2::RIGHT * 8.0).unwrap();
     assert!(core.neglected_buildings(2).is_empty());
-    assert!(core.pickup_order(key, 480).is_none());
+    assert!(!core.bins_are_due(key, 480));
     assert!(core.bin_litter(key, 0).is_empty());
     let near = godot::prelude::Vector3::from_array(f.at);
     let far = near * 10.0;
@@ -189,9 +189,9 @@ fn truck_collects_partial_spill_after_an_hour() {
     assert!(core.garbage_card(i).unwrap().3);
     assert_eq!(core.neglected_buildings(2).len(), 1);
     assert!(!core.bin_litter(key, 0).is_empty());
-    assert!(core.pickup_order(key, 480).is_none());
+    assert!(!core.bins_are_due(key, 480));
     core.time.minute_of_day += 60;
-    assert_eq!(core.pickup_order(key, 480), Some((false, core.minutes() - 60)));
+    assert!(core.bins_are_due(key, 480));
     core.time.speed_multiplier = 1.0;
     for _ in 0..12000 {
         core.step_frame(0.05);

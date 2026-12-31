@@ -118,9 +118,10 @@ the side it comes to a kerb from, below. One dispatcher says where each goes nex
   stop at most, and a spilled bin 3 s more.
 - **Where a truck goes.** It sets out for bins that have been full for 8 hours (`LEFT_FULL_MIN`), so the player finds
   full ones too, or spilled for one. From a kerb it goes to the next building ahead with such bins on the
-  same side of the same street, else to the nearest within 512 m, else, and from home, to the one whose bins
-  have waited longest anywhere, spilled ones first. No truck sets out for the same building twice in a
-  day. With 40 aboard, or no bins left, it drives home into its own bay and tips there for 14 s, then sets
+  same side of the same street, else, and from home, to the nearest in a straight line from where it stands,
+  however long others have waited and spilled or not (`TRAFFIC-65`). The buildings within 512 m are looked at
+  first, the whole city when none of them has such bins. What a station does not reach stays dirty; another
+  station cures that. No truck sets out for the same building twice in a day. With 40 aboard, or no bins left, it drives home into its own bay and tips there for 14 s, then sets
   out again or stays.
 - **When.** One event where each leg ends (`TripEvent::ServiceCheck`), and once a game hour for those at
   home, which is also when a new base gets its vehicles. Nothing polls. While the player drives a garbage
@@ -130,7 +131,8 @@ the side it comes to a kerb from, below. One dispatcher says where each goes nex
   nearest, and drives to the farthest building along it, on that building's side of the road (`own_side`):
   what lies on its way is swept too, so every street of its route counts as served. It
   drives on from the kerb at once. A street is one direction of a road, known by where the middle of its
-  kerb lane is; one served over seven days ago counts as never served. It takes only a building from which
+  kerb lane is; one served over seven days ago counts as never served, and a new one as served when it
+  is built (`LaneSystem::take_new_streets`), so a depot takes the streets that were there before first. It takes only a building from which
   its route home ends an hour before the night does (`freight_way_m`, `SPARE_MIN`), and with none
   such among the first 8 streets it drives home.
 - **A sweeper's pace** is 6 m/s at most on every road (`top_speed`), so others queue behind it. Two a depot
@@ -151,28 +153,34 @@ the side it comes to a kerb from, below. One dispatcher says where each goes nex
   The benchmark cities with a station on a border road, days 11 to 20; "left" are homes whose garbage has lain for
   two days, as [happiness](happiness.md) counts them:
 
-  | | two trucks | four | two stations, four each |
-  |---|---|---|---|
-  | 1,600 people: left within 1 km, and 1 to 2 km away | 18 %, 15 % | 0, 0 | |
-  | 1,600 people: bins emptied a day | 74 | 112 | |
-  | 13,000 people: left within 1 km, and 3 to 5 km away | 97 %, 96 % | 94 %, 95 % | 87 %, 85 % |
-  | 13,000 people: bins emptied a day | 24 | 52 | 51 and 52 |
+  | | two trucks | four | four, nearest first | two stations, four each | two stations, nearest first |
+  |---|---|---|---|---|---|
+  | 1,600 people: left within 1 km, and 1 to 2 km away | 18 %, 15 % | 0, 0 | 0, 0 | | |
+  | 1,600 people: bins emptied a day | 74 | 112 | 110 | | |
+  | 13,000 people: left within 1 km | 97 % | 94 % | 0 | 87 % | 0.2 % |
+  | 13,000 people: left 1 to 2 km away | 97 % | 91 % | 72 % | 87 % | 70 % |
+  | 13,000 people: left 3 to 5 km away | 96 % | 95 % | 99 % | 85 % | 79 % |
+  | 13,000 people: bins emptied a day | 24 | 52 | 129 | 51 and 52 | 130 and 138 |
 
-  One station keeps a town of 1,600 clean and is far too little for 13,000, near by as well: from its base a truck
-  goes to the bins that have waited longest anywhere, so in a large city it drives most of the day and empties 13
-  bins, against 28 in the small one. No vehicle stood over 240 s in any of these towns while the base worked.
+  Distances are from the first station; the second is 3.7 km from it. "Nearest first" is the rule since
+  `TRAFFIC-65`; before it a truck went from its base to the bins that had waited longest anywhere, so in the large
+  city it drove most of the day and emptied 13 bins, against 28 in the small one. Now it empties 32. One station
+  keeps a town of 1,600 clean, and in a city of 13,000 the homes within 1 km of it; beyond that it reaches less the
+  farther off they are, and each further station cleans its own surroundings. No vehicle stood over 240 s in any
+  of these towns while the base worked.
 - **What an edit takes away.** A vehicle whose base or next building is demolished, or that has lost its way,
   is at home again, as a hearse is; what it had aboard is gone.
 - **Drawn** as their own models, or a box truck and a van without one, a truck with its beacon on at the
   bins and a sweeper wherever it is out. While the view is near a helper is drawn carrying them
   (`city_garbage.gd`); the truck neither waits for them nor leaves the emptying to them.
 - **Cost.** A check is O(buildings of the chunks near), O(buildings) when none near has full bins, and one
-  route plan; at most 8 buildings without a way are tried. A truck at home costs
-  O(buildings) an hour. A sweeper's pick is O(n log n) in the buildings within 700 m and two route plans for
+  route plan; at most 8 buildings without a way are tried. A truck at home costs the same once an hour, O(buildings)
+  while no bins wait. A sweeper's pick is O(n log n) in the buildings within 700 m and two route plans for
   each of at most 8 streets. On the road they cost what a lorry or a van does.
 - **Dirt** is drawn, not simulated. Near the view the sweepers clean what their brushes touch. Swept ground
   is dirty again after 1,400 to 2,800 s of play, and a city with a depot is less dirty overall (0.55 instead
-  of 0.8), never clean.
+  of 0.8), never clean. A family is less happy when its own street has not been swept for three days
+  ([dirty streets](happiness.md#the-causes), `CIV-10`), by the minutes kept here, never by what is drawn.
 
 **The player in the way.** The city's cars, lorries and service vehicles alike stop 4.5 m behind the
 player's standing vehicle, honk, and pass it as [above](#external-vehicles); behind one within 15 m of the end
@@ -3632,7 +3640,7 @@ has just ended, may be found there.
 Removing a reserved bay cancels its claim. A bounded three-handle reverse link keeps disabled
 endpoint geometry only while its borrower needs it; it is excluded from usable supply. Every
 recovery that rewrites the itinerary drops the links it no longer names, in O(1)
-(`retain_retired_places`), so a superseded destination gives its slot back. One edit can still
+(`retain_retired_places`), so a superseded destination gives its slot back. Edits in a paused game can still
 tow a borrowed car through more bays than there are slots with no recovery between; with every
 slot taken the newest bay goes unretained, since no trip names a bay it was towed through and a
 destination recovery replaces anyway. Evicting the oldest instead would drop the bay the walker
@@ -3644,6 +3652,30 @@ parking leg asks for this ordered recovery, so the stuck-agent watchdog does not
 the recovery then does (`TRAFFIC-32`, 2026-11-10: the movement pass records it with a placeholder
 outcome and the same tick's commit fills in replans, a retry, or the cut-off rule's outcome below;
 before, a parking leg's failure wrote no line). A displaced resident with a persistent car and no home left walks.
+
+**A car whose bay goes stays with its driver (`TRAFFIC-66`, 2026-12-31).** Before, a removed bay
+sent its parked car home while the driver was still out with it, and a driver put out of a removed
+building walked. Where nobody can walk home, they stood for good. Now a parked car goes home by
+itself only when nobody is out with it. An edit works in steps (the evacuation, the site's bays, the
+kerbs), so none of them decides: such a car waits in no bay on `ParkingSystem::displaced`, the
+drivers put out on `AgentSystem::put_out`, and `settle_displaced_cars` settles both once the edit is
+over and its routing adopted, before the next tick, frame or save, so neither list is ever saved.
+
+- The car is set down in the free bay nearest the lost one, within 300 m, that its driver can walk
+  to and drive home from. With none, and the driver still in the building, it goes home as any
+  other, and the driver walks home at the day's end.
+- A driver put out of a building that goes makes the ordinary trip home from the car's bay, booked
+  at home or bound for the kerb there (`TRAFFIC-64`). With no such bay it sets out in the car at
+  once from the road by the door. One whose car already stands by its home walks, as does one with
+  no home, and one for whom no road leads home.
+- An undo that gives a driver's row back from before it drove off stops its car and settles it the
+  same way.
+
+The rule holds for every removal of a building or bay, since all pass through `evacuate_referencing`
+and `remove_place`: the bulldozer, a road or walkpath, a wider road, rezoning, abandonment. The free
+bays come from the nine parking chunks round the lost one, at most eight tried: O(bays of those
+chunks) plus a few route queries per car, O(1) in a tick with nothing to settle. A walker on its way
+to its car that comes back onto a sidewalk from open ground is planned to the car, not to a door.
 
 A trip waiting for its retry shows the same replan time as a departure held at a border. A mover-in
 whose new home went while its drive waited was therefore taken for one that never set out: it was
@@ -3827,7 +3859,8 @@ one route query in the commit, plus O(k) for the bay; nothing scans or polls.
 out at the street before the building goes, by one evacuation (`evacuate_building_among`): the
 bulldozer, a road edit, a site cleared for another building, and a removal because the building no
 longer fits its land (`remove_incompatible_building`: rezoned past its days of grace, its road gone,
-its asset broken). Each walks home, or waits for a home when it has none. The last kind used to
+its asset broken). Each walks home, or waits for a home when it has none; who came by car goes home
+by it (`TRAFFIC-66`, above). The last kind used to
 evict without it and left the people in no building with no trip, where no departure is ever
 planned: they stood for good. A load sends home any resident with a home that a save holds like
 that (`free_resident_left_by_its_building`); a running game makes none.

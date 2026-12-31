@@ -740,6 +740,20 @@ impl AgentSystem {
             }
             let household_id = self.agents.household_id[agent_idx];
             let mut home_after_removal = self.agents.home_building[agent_idx];
+            // A driver among those put out goes home by its car, once it is known where that
+            // stands after the edit (`TRAFFIC-66`).
+            if home_after_removal != building_id
+                && !self.agents.parking_trip[agent_idx].vehicle.is_none()
+                && [
+                    self.agents.current_building[agent_idx],
+                    self.agents.target_building[agent_idx],
+                    self.agents.planned_target_building[agent_idx],
+                ]
+                .contains(&building_id)
+            {
+                let agent = self.agent_handle(agent_idx);
+                self.put_out.push(agent);
+            }
             if home_after_removal == building_id {
                 home_after_removal = household_targets
                     .get(&household_id)
@@ -767,7 +781,8 @@ impl AgentSystem {
                             building_id,
                             home_after_removal,
                             ACTIVITY_HOME,
-                            // A displaced resident walks; its persistent car remains at its bay.
+                            // On foot for now: a driver goes to its car once the edit is over
+                            // (`put_out` above).
                             // Freight/immigration keep the legacy carrier path until round 2b.
                             self.agents.has_car[agent_idx]
                                 && self.agents.parking_trip[agent_idx].vehicle.is_none(),
@@ -1111,7 +1126,7 @@ impl AgentSystem {
 
     // Clears the plan of an agent outside the tick where it stands: a walker on the road keeps
     // its lane but leaves the lane buckets with its plan (`TRAFFIC-37`). O(entries on its lanes).
-    fn clear_plan_in_place(&mut self, agent_idx: usize) {
+    pub(super) fn clear_plan_in_place(&mut self, agent_idx: usize) {
         let before = self.lane_bucket_entry_lanes(agent_idx);
         self.clear_access_plan_and_path(agent_idx);
         self.update_lane_bucket_membership(agent_idx, before);

@@ -345,6 +345,10 @@ pub struct AgentSystem {
     /// SimCore drains it after movement in the same frame, so it is empty between frames and
     /// never saved: the household steps out of the car there (`PARK-35`).
     pub parked_arrivals: Vec<AgentHandle>,
+    /// Residents a removed building put out, or turned for home on their way to it, whose
+    /// household has a car (`TRAFFIC-66`): `settle_displaced_cars` sends the drivers among them
+    /// home by it before the next tick or save, so it is never saved.
+    pub(super) put_out: Vec<AgentHandle>,
     /// This tick's arrival notes by agent index, merged into [`Self::trip_arrivals`] at the
     /// tick's end (`tick/arrivals.rs`, `PERF-40`); scratch, empty between ticks.
     pub(super) trip_arrival_notes: Vec<usize>,
@@ -436,6 +440,7 @@ impl AgentSystem {
             parking_retries: Vec::new(),
             completed_parking_deliveries: Vec::new(),
             parked_arrivals: Vec::new(),
+            put_out: Vec::new(),
             trip_arrival_notes: Vec::new(),
             trip_arrivals: Vec::new(),
             overdue_visits: Vec::new(),

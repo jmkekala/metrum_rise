@@ -2984,6 +2984,34 @@ three worker threads, and a save and reload in the middle give the same city.
 **Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
 the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
 
+### Landing record of the nearest bins, cars without a bay and dirty streets (`CIV-10`, 2026-12-31)
+
+A garbage truck drives to the nearest full bins in place of the longest waiting ones ([measured](traffic.md#service-vehicles),
+`TRAFFIC-65`), a car whose bay is taken away stays with the family member who is out with it
+([recovery](traffic.md#recovery-park-02), `TRAFFIC-66`), and a home on a street no sweeper has served for three days is one step less
+[happy](happiness.md#the-causes) (`CIV-10`). Save format 157, unchanged. Unprofiled release builds, the same boot, C B B C; the control
+is `dev` with chimney smoke. Frozen Kuopio city of 30,000 residents:
+
+| Row | Control | Landing | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 6.64 and 6.30 | 6.02 and 6.33 | limit 8 |
+| 1x p99.9 / mean, ms | 3.20 / 1.091 | 3.40 / 1.108 | level |
+| 32x worst unpreempted frame, ms | 10.82 and 10.64 | 11.39 and 11.32 | over the limit in both (`PERF-38`, `PERF-48`); +5.9 %, tolerance 6 % |
+| 32x p99.9 / mean, ms | 10.14 / 4.10 | 10.82 / 4.09 | level |
+| K22 click to acknowledgement, ms | 9.63 | 8.71 | one run each |
+
+One of the landing's two 1x rows was disturbed by other programs (1,123 preempted frames), which doubles that table's tolerances; both
+of its rows pass the limit. The frozen city has no waste station and no street depot, so the rows do not show the search for the nearest
+bins at work.
+
+**City days.** 46 of the 56 recorded `SIM-02` days moved and were recorded anew. The dirty streets alone move them: with their cost at 0
+all 56 are the same. On the sums of the four runs homes move by 0.001 %, employed residents by 0.012 % and deliveries by -0.04 %;
+repeated, reloaded and with one or three threads the days are the same.
+
+**Gate.** Passed whole (stages 6 min 18 s) except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Missed: of 14
+workplaces bulldozed one at a time in a played town, three still leave somebody without a car and without a way home (`TRAFFIC-67`; nine
+cases before). Not timed: the economy contract, a city with these services. Not run: the macOS build and the release workflow.
+
 ### Landing record of smoke, happy homes and the bigger depots (`CIV-07`, 2026-12-31)
 
 [Chimney smoke](economy.md#chimney-smoke) (`CIV-07`), a home rises a level only while its families are

@@ -1289,6 +1289,19 @@ impl SimCore {
         )
     }
 
+    /// Settles the cars and drivers the edits since the last tick displaced (`TRAFFIC-66`), once
+    /// their routing is installed; the tick does it otherwise. O(1) with none.
+    pub(crate) fn settle_displaced_cars(&mut self) {
+        if self.transit_network.cch_current() {
+            self.agents.settle_displaced_cars(
+                &mut self.parking,
+                &self.allocator,
+                &self.transit_network,
+                &self.region_graph,
+            );
+        }
+    }
+
     /// Finishes only deferred local metadata at routing publication. O(1) without pending
     /// edits; otherwise O(local candidates log candidates), plus the shared topology refresh.
     pub(crate) fn complete_parking_economy_publication(&mut self) {

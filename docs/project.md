@@ -11,7 +11,7 @@ Yards have round corners and a soft edge where they meet grass, and homes have n
 
 The View menu shows [smoke](economy.md#smoke) and [noise](economy.md#noise) over the map with a
 legend (`CIV-02`, 2026-12-29; [landing record](simulation.md#landing-record-of-smoke-and-noise-civ-02-2026-12-29)). Each household has a
-[happiness](happiness.md) score that they and twelve other causes move, shown on its home's card
+[happiness](happiness.md) score that they and fourteen other causes move, streets no sweeper serves among them (`CIV-10`), shown on its home's card
 and for the whole city on the Population page (`CIV-03`, landed 2026-12-30; [landing record](simulation.md#landing-record-of-happiness-civ-03-2026-12-30)); unhappy families move, the very unhappy leave, and the
 city's mean paces its newcomers. A home rises a level only while its families are [happy enough](demand.md#level-changes)
 (`CIV-09`). Save format 157.
@@ -19,6 +19,8 @@ city's mean paces its newcomers. A home rises a level only while its families ar
 Garbage trucks and street sweepers drive in the traffic like any lorry and stand at their base when idle (`TRAFFIC-61`, landed
 2026-12-31; [landing record](simulation.md#landing-record-of-the-citys-vehicles-in-traffic-traffic-61-2026-12-31)).
 A waste station has four trucks and a street depot four sweepers, one for each bay ([measured](traffic.md#service-vehicles), `TRAFFIC-58`).
+A truck goes to the nearest full bins (`TRAFFIC-65`), and a car whose bay is taken away stays with its driver (`TRAFFIC-66`; 2026-12-31;
+[landing record](simulation.md#landing-record-of-the-nearest-bins-cars-without-a-bay-and-dirty-streets-civ-10-2026-12-31)).
 
 The full gate takes half the time it took on 2026-12-30, and a list with a ceiling keeps new test towns out (`CODE-45`;
 [landing record](simulation.md#landing-record-of-the-faster-gate-code-45-2026-12-31)).
@@ -2185,7 +2187,7 @@ reopening requires a current reproduction, not an assumption that the old geomet
 - Peat fields have a look of their own `ECON-51` round PT-4b (landed 2026-12-24; [the mask and the look](terrain.md#cliffs-coal-pits-retaining-walls)): ditched 20 m strips from the field's longest side, a haul track, an edge ditch and a state a strip and day, painted by the terrain shader; the coal pit mask holds coal only. Peat fields and coal pits hide the plants on them as a farm's field does (round PT-4c). Drawing only, no save step.
 - A driver whose family moves goes on to the new home `PARK-54` (landed 2026-12-24; [recovery](traffic.md#recovery-park-02)): a member who drove home while its household moved parked by the old home, went in and stayed there for good, with the car. Anyone indoors with neither home, work nor errand there now goes home. No save step.
 - A driver whose parking place is gone no longer stands in the road `PARK-59` (2026-12-26; [recovery](traffic.md#recovery-park-02)): with no free place where it is going it drives home, and with none there either the car leaves the road and the driver walks on. No save step.
-- Nobody is left standing by a rezoned building or a full home street `TRAFFIC-63`/`TRAFFIC-64` (2026-12-30; [recovery](traffic.md#recovery-park-02)): whoever is inside a building that rezoning removes walks home, a driver with no free place at home drives to the kerb by its door and gets out there, and the notice of stranded people points to the people. No save step.
+- Nobody is left standing by a rezoned building or a full home street `TRAFFIC-63`/`TRAFFIC-64` (2026-12-30; [recovery](traffic.md#recovery-park-02)): whoever is inside a building that rezoning removes walks home, or drives when its car is out with it (`TRAFFIC-66`, 2026-12-31), a driver with no free place at home drives to the kerb by its door and gets out there, and the notice of stranded people points to the people. No save step.
 - Homes for families that wait for a better one `ECON-52` (rounds U1, U2, landed 2026-12-24; [level changes](demand.md#level-changes)): a family that can pay waits in its home, growth builds a home of the next level for it, poorer families stay and newcomers get basic homes. Save format 144.
 - Mills the player places `ECON-66` (landed 2026-12-24; [economy](economy.md#building-bankruptcy)): a private processor on a placed site works, trades, pays and fails as a grown factory; the Industry menu shows its price, its jobs and a note without a truck route to a border.
 - Services by home level and by visit `ECON-67`, the peat field and the peat power plant `ECON-51`, components made in the city `ECON-47` (landed 2026-12-24; [catalog](economy.md#shipped-catalog)): data and rules only, no shipped asset uses them yet.

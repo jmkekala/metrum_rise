@@ -224,6 +224,8 @@ impl SimCore {
 
     /// Goes on with the rounds of a loaded city, whose agents have the handles they were saved with.
     pub(crate) fn adopt_loaded_services(&mut self, saved: SavedRounds) {
+        // The load built every lane; its streets are as old as they were.
+        self.transit_network.lane_system.take_new_streets();
         self.rounds = ServiceRounds {
             vehicles: saved.vehicles,
             sought: saved.sought.into_iter().collect(),
@@ -500,41 +502,44 @@ impl SimCore {
         }
     }
 
-    // The building truck `k` empties next, of those with bins full for `LEFT_FULL_MIN` that no truck
-    // set out for in the last day: from a kerb the next one ahead on its street's side, else the
-    // nearest within the building chunks about it; from home, and with none near, the one whose bins
-    // are full for longest anywhere. O(buildings of the chunks near), else O(buildings).
-    fn pick_stop(&self, k: usize) -> Option<usize> {
+    // The building truck `k` empties next, of those with bins full for `LEFT_FULL_MIN` or spilled that
+    // no truck set out for in the last day: from a kerb the next one ahead on its street's side, else,
+    // and from home, the nearest in a straight line. The buildings about it are looked at first, the
+    // whole city when none of them has any. O(buildings of the chunks near), else O(buildings).
+    pub(super) fn pick_stop(&self, k: usize) -> Option<usize> {
         let truck = &self.rounds.vehicles[k];
         let entrances = &self.allocator.entrances;
-        let waits = |i: usize| {
-            let key = self.building_key(i);
-            let street = entrances.get(i).is_some_and(|e| e.edge_idx != usize::MAX);
-            (street && !self.rounds.sought.contains_key(&key))
-                .then(|| self.pickup_order(key, LEFT_FULL_MIN))
-                .flatten()
-        };
         let agent = self.agents.resolve_agent(truck.agent());
-        if let Some((here, i)) = truck.to.and_then(|to| self.building_of(to)).zip(agent) {
+        let kerb = truck.to.and_then(|to| self.building_of(to)).zip(agent);
+        let here = kerb.map(|(here, _)| here).or_else(|| self.building_of(truck.base))?;
+        let at = entrances.get(here)?;
+        // Which way along the street the lane beside its kerb goes.
+        let way = kerb.map(|(_, i)| {
             let lane = self.agents.planned_detach_lane_id[i] as usize;
             let forward = self.transit_network.lane_system.lanes.get(lane).is_none_or(|l| l.is_fwd);
-            let (at, reach) = (&entrances[here], Vector2::splat(NEAR_M));
-            let near = self.buildings_in(at.curb_pos - reach, at.curb_pos + reach).into_iter();
-            let nearest = near.filter(|&b| waits(b).is_some()).map(|b| {
-                let e = &entrances[b];
-                let on = (e.entrance_s_m - at.entrance_s_m) * if forward { 1.0 } else { -1.0 };
-                let street = (e.edge_idx, e.side) == (at.edge_idx, at.side) && on >= 0.0;
-                (!street, if street { on } else { e.curb_pos.distance_to(at.curb_pos) }, b)
+            if forward { 1.0 } else { -1.0 }
+        });
+        let first = |found: &mut dyn Iterator<Item = usize>, way: Option<f32>| {
+            let ranked = found.filter_map(|b| {
+                let (e, key) = (entrances.get(b)?, self.building_key(b));
+                let waits = e.edge_idx != usize::MAX
+                    && !self.rounds.sought.contains_key(&key)
+                    && self.bins_are_due(key, LEFT_FULL_MIN);
+                let ahead = way
+                    .filter(|_| (e.edge_idx, e.side) == (at.edge_idx, at.side))
+                    .map(|way| (e.entrance_s_m - at.entrance_s_m) * way)
+                    .filter(|&on| on >= 0.0);
+                let off = ahead.unwrap_or_else(|| e.curb_pos.distance_to(at.curb_pos));
+                waits.then_some((ahead.is_none(), off, key, b))
             });
-            let first = nearest.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
-            if let Some((.., b)) = first {
-                return Some(b);
-            }
-        }
-        (0..self.allocator.buildings.len())
-            .filter_map(|b| Some((waits(b)?, self.building_key(b), b)))
-            .min()
-            .map(|(.., b)| b)
+            ranked
+                .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))
+                .map(|(.., b)| b)
+        };
+        let reach = Vector2::splat(NEAR_M);
+        let near = self.buildings_in(at.curb_pos - reach, at.curb_pos + reach);
+        first(&mut near.into_iter(), way)
+            .or_else(|| first(&mut (0..self.allocator.buildings.len()), None))
     }
 
     /// Draws the vehicles at home in their bays, when one left or came back since the last snapshot.

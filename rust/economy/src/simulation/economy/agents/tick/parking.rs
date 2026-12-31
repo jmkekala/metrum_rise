@@ -21,6 +21,7 @@ use crate::simulation::parking::{
 };
 use std::sync::atomic::AtomicU32;
 mod candidates;
+mod displaced;
 mod drop_off;
 mod exit_line;
 mod prepared;

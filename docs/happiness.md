@@ -2,7 +2,8 @@
 
 How happy a household is: its score, the causes with their points, what unhappy families do, and
 how to add a cause (`CIV-03`). Smoke and noise themselves are in [`economy.md`](economy.md#smoke)
-([noise](economy.md#noise)), garbage in [`vehicles.md`](vehicles.md), food aid and the cemeteries
+([noise](economy.md#noise)), garbage in [`vehicles.md`](vehicles.md), the street
+sweepers in [`traffic.md`](traffic.md#service-vehicles), food aid and the cemeteries
 in [`economy.md`](economy.md).
 
 ## The score
@@ -21,10 +22,10 @@ day counter is kept. A household whose members are still on their way keeps its 
 The start, the step, every point and every limit stand in `[runtime_tuning.happiness]` of
 `economy/profiles.toml`. A load refuses a lack with points above 0, a good with points below 0 and
 limits that do not rise. The code is `economy/households/happiness.rs`; what it reads of the whole
-city (the two grids, the bins) is handed in by `nodes/sim/core/happiness.rs`.
+city (the two grids, the bins, the sweepers' record) is handed in by `nodes/sim/core/happiness.rs`.
 
-Cost: O(members) a household a day: 15 comparisons, two grid cells, the home's bins and one walk
-of the members. No search, no allocation. Which services a household is served is noted in the
+Cost: O(members) a household a day: 16 comparisons, two grid cells, the home's bins, the lanes of
+its road and one walk of the members. No search, no allocation. Which services a household is served is noted in the
 walk of receipts the hourly census publication makes anyway, one table lookup a receipt.
 
 ## The causes
@@ -51,6 +52,7 @@ walk of receipts the hourly census publication makes anyway, one table lookup a 
 | Noise | the level at the home, from 50 (none) to 90 (all) | to -15 | Noise |
 | No home | it has no home that can be lived in | -30 | No home |
 | Garbage | sacks lie beside a bin that has been full for 2 days | -5 | Garbage not collected |
+| Streets | the home's own street was last swept, or built, 3 days ago or more, or never | -1 | Dirty streets |
 | The dead | the share of yesterday's dead of the city buried outside it, rounded up; the same for every household | to -5 | Dead not buried in the city |
 
 - A homeless household has "No home" and the causes that need no home: food, food aid, savings
@@ -67,6 +69,15 @@ walk of receipts the hourly census publication makes anyway, one table lookup a 
 - A student at a university counts as a child, never as an adult without work.
 - Garbage follows the bins as the trucks count them, not as the bins drawn at the house share
   their load, so a camera changes nothing. A bin that was knocked over is no cause.
+- Dirty streets (`CIV-10`) are what a street depot is for: without one every home by a paved street has
+  the -1, and a depot takes it away within 700 m, where its sweepers go. The home reads the minute its
+  street, one direction of the road, was last served, which the [sweepers](traffic.md#service-vehicles)
+  keep anyway, forget after seven days and save. A swept street gives nothing. A gravel road has no such
+  cause, as no street dirt is drawn on it, and neither has a home without a car lane at its own kerb, by a walkway or
+  on the left of a one-way street, as no sweeper is ever sent there. The dirt that is drawn is not read.
+  A new street counts as swept when it is built, so its homes have three days before the cause comes; so
+  do the halves of a split one, and any whose middle an edit moves. A street rebuilt where it was keeps
+  its time, and one that undo brings back may count as new.
 - The dead are counted once, as the day closes, also in a city without a cemetery. A body given up
   later in the day counts with the next day's.
 - A need met in the ordinary way gives 0, so more causes do not sink a well-run city.
@@ -86,8 +97,8 @@ under 40 looks for a happier one:
    noise.
 
 It takes the highest home level it qualifies for that has such a home, as every move does. Both
-searches stop at 4 rings of 512 m chunks, 2 km and more. Nobody moves for a store, a school, services
-or garbage: the player mends those. A family on a farm moves like any other, and its home takes a new
+searches stop at 4 rings of 512 m chunks, 2 km and more. Nobody moves for a store, a school, services,
+garbage or dirty streets: the player mends those. A family on a farm moves like any other, and its home takes a new
 one. A smoke move takes 10 points off each time, so a family makes at most a few.
 
 **Leaving the city.** A family with a home and a score under 20 may leave. From 50 that takes at
@@ -169,6 +180,28 @@ Homes by level at the end of the test towns, without and with the limits on a ho
 
 The first three never hold a home back. The repair town first does on day 8, the producer town, which has
 no churchyard and no waste station, on day 11.
+
+The same towns without and with "Dirty streets" (`CIV-10`, 2026-12-31, test build). None of them has a
+street depot, so from day 4 on every home by a street has the -1:
+
+| Town | Mean happiness | Families under 40 | Level 1, 2 | Treasury |
+|---|---:|---:|---:|---:|
+| Starter, day 731 | 58.6 / 57.6 | 0 / 0 of 173 | 20, 53 / 20, 53 | 466,289 both |
+| Commercial, day 14 | 54.8 / 53.8 | 2 / 3 of 380 | 57, 25 / 57, 25 | 1,000.08 million both |
+| Garden, day 2 | 50.0 / 50.0 | 0 / 0 of 1 | 68, 0 / 68, 0 | the same |
+| Repair, day 37 | 53.9 / 52.6 | 11 / 9 of 1,110 and 1,107 | 140, 118 / 142, 116 | 1,000.85 million both |
+| Producer, day 731 | 29.7 / 30.0 | 176 / 173 of 185 | 35, 39 / 29, 45 | 355,209 / 392,800 |
+
+The producer town is the one whose families are unhappy already, as it lacks a churchyard and a waste
+station too. Over two years its mean is 29.2 where it was 30.0, 23 families leave unhappy or without a home
+where 29 did, and no firm goes bankrupt. Its two food factories have 16.3 workers of 24 on days 30 to 217 where they had 15.9, the
+machinery works 14.8 of 16 both times and the steel mill 15.7 of 18 where it had 15.4.
+
+The town of the better homes' four services has a depot, as a sensibly built town does: without one two
+families moved from a level 2 home down to a level 1 home, which its test forbids. With it no home has the cause.
+
+The served town, eight days old when its depot is placed, has the cause at every home until then. Its sweepers
+take it from all of them in the first night, and no home has it later, to day 26.
 
 ## What the player sees
 

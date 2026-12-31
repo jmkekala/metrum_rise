@@ -44,7 +44,7 @@ impl HouseholdHappiness {
     }
 }
 
-/// What the grids and the bins say of a home, read by the caller that has them.
+/// What the grids, the bins and the sweepers say of a home, read by the caller that has them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Surroundings {
     /// Smoke at the home, 0 to 100.
@@ -53,6 +53,9 @@ pub struct Surroundings {
     pub noise: f32,
     /// Garbage lies beside a bin that has been full for `garbage_left_days`.
     pub garbage_left: bool,
+    /// Minutes since the home's own street was last swept or built, `u32::MAX` for never; 0 where no
+    /// street dirt is drawn or no sweeper's lane passes the home.
+    pub unswept_min: u32,
 }
 
 /// The smoke and noise of the city, for the rules that read them at a building.
@@ -67,7 +70,7 @@ pub struct CityAir<'a> {
 }
 
 impl CityAir<'_> {
-    /// Smoke and noise at `building`; its garbage is not looked at. O(1).
+    /// Smoke and noise at `building`; its garbage and its street are not looked at. O(1).
     pub fn at(&self, building: &Building) -> Surroundings {
         let (x, z) = self.config.world_to_env_grid(building.center_x, building.center_y);
         // A cast takes what is left of or above the grid to its edge.
@@ -75,7 +78,7 @@ impl CityAir<'_> {
         Surroundings {
             smoke: self.smoke.grid.get(x, z).copied().unwrap_or(0.0),
             noise: self.noise.grid.get(x, z).copied().unwrap_or(0.0),
-            garbage_left: false,
+            ..Surroundings::default()
         }
     }
 }
@@ -96,7 +99,7 @@ pub struct HomeInputs {
     pub lacks_school: bool,
     /// The services it buys that it is served, and those it buys.
     pub services: [u32; 2],
-    /// Smoke, noise and garbage at the home.
+    /// Smoke, noise, garbage and the street at the home.
     pub around: Surroundings,
 }
 
@@ -136,7 +139,7 @@ pub struct Felt {
 pub type Cause = (&'static str, fn(&CauseInputs, &HappinessRuntimeTuning) -> Felt);
 
 /// Every cause of happiness, in the order of `docs/happiness.md`.
-pub const CAUSES: [Cause; 15] = [
+pub const CAUSES: [Cause; 16] = [
     ("food", |c, t| when(c.no_food, "no_food", t.no_food)),
     ("food_aid", |c, t| when(c.on_food_aid, "food_aid", t.food_aid)),
     ("savings", savings),
@@ -167,6 +170,10 @@ pub const CAUSES: [Cause; 15] = [
     ("no_home", |c, t| when(c.home.is_none(), "no_home", t.no_home)),
     ("garbage", |c, t| {
         when(c.home.is_some_and(|h| h.around.garbage_left), "garbage_left", t.garbage_left)
+    }),
+    ("streets", |c, t| {
+        let unswept_days = c.home.map_or(0, |h| h.around.unswept_min / 1_440);
+        when(unswept_days >= t.dirty_streets_days, "dirty_streets", t.dirty_streets)
     }),
     // Rounded up: one of the dead outside is felt in any city.
     ("the_dead", |c, t| {

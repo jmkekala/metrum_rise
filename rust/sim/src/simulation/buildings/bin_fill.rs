@@ -75,13 +75,12 @@ impl FilledBin {
         self.is_full() || self.spilled()
     }
 
-    /// Spills precede ordinary pickups, then oldest first within either group.
-    pub fn pickup(&self, now: u32, wait: u32) -> Option<(bool, u32)> {
-        if let Some(fall) = self.fall.filter(|f| f.spilled()) {
-            return (now.saturating_sub(fall.since) >= 60).then_some((false, fall.since));
+    /// Whether it has been full for `wait` minutes, or has lain with garbage beside it for an hour.
+    pub fn is_due(&self, now: u32, wait: u32) -> bool {
+        match self.fall.filter(|f| f.spilled()) {
+            Some(fall) => now.saturating_sub(fall.since) >= 60,
+            None => self.is_full() && now.saturating_sub(self.full_since) >= wait,
         }
-        (self.is_full() && now.saturating_sub(self.full_since) >= wait)
-            .then_some((true, self.full_since))
     }
 
     /// The sacks beside it, 0 to 3.

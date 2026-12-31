@@ -292,9 +292,11 @@ fn a_row_of_removed_bays_keeps_the_bay_the_walker_is_heading_for() {
     let car = agents.parking_trip[0].vehicle;
     let source = agents.parking_trip[0].source;
     parking.remove_place(source);
+    agents.settle_displaced_cars(&mut parking, &allocator, &network, &graph);
     for &bay in &row {
         assert_eq!(parking.vehicle_place(car), Some(bay), "towed along the row");
         parking.remove_place(bay);
+        agents.settle_displaced_cars(&mut parking, &allocator, &network, &graph);
     }
     assert_eq!(parking.vehicle_place(car), Some(last));
     assert!(parking.retired_links(car) <= 3);
@@ -359,6 +361,7 @@ fn towing_before_borrowing_walks_to_the_cars_actual_new_place() {
     let car = agents.parking_trip[0].vehicle;
     let old = agents.parking_trip[0].source;
     parking.remove_place(old);
+    agents.settle_displaced_cars(&mut parking, &allocator, &network, &graph);
     assert_eq!(parking.vehicle_place(car), Some(replacement));
     parking.rebuild_candidates(&[0, 1], &allocator, &network, &graph, None);
     let mut retrieved = false;
@@ -585,6 +588,8 @@ fn a_walking_return_releases_custody_of_a_car_towed_home() {
     assert_eq!(parking.borrowed_by(car), Some(agents.agent_handle(0)));
     parking.remove_place(parking.vehicle_place(car).unwrap());
     parking.rebuild_candidates(&[0, 1], &allocator, &network, &graph, None);
+    assert_eq!(parking.vehicle_place(car), None, "its driver is out with it");
+    agents.settle_displaced_cars(&mut parking, &allocator, &network, &graph);
     assert!(parking.vehicle_place(car).is_some());
     agents.planned_target_building[0] = 0;
     agents.planned_activity[0] = 0;
