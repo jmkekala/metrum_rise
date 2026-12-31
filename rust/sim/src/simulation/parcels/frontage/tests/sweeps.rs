@@ -162,6 +162,26 @@ fn the_cut_does_not_depend_on_order_workers_or_writing() {
     }
 }
 
+// `PARCEL-106`: the test block whose cut took a minute in the test build and half a minute in the
+// game: five cuts in turn on the fifths of its sides, a third of its houses' lots built. In each of
+// the three later cuts' land one crossing of two claims moved on 2 mm at a time, 4,401 times over,
+// and at each of them the overlay tested all 85,000 pairs of its 10,000 segments again: over a
+// thousand million tests. Only the pairs with a segment that changed are tested now, 11 million.
+#[test]
+fn a_crossing_that_moves_on_is_followed_alone() {
+    use crate::simulation::parcels::blocks::overlay::split::pairs_tested;
+    let block = (test_blocks().into_iter())
+        .find(|b| b.input.key == 0x3b14_3140_43ba_dc9b)
+        .unwrap();
+    let houses = zoning_by(&block, |_, l| vec![(0, l, 0)]);
+    let built = with_a_third_built(&block, &cut_block(&block, &houses).unwrap());
+    let zoning = zoning_by(&built, PATTERNS[12].1);
+    let before = pairs_tested();
+    cut_block(&built, &zoning).unwrap();
+    let tested = pairs_tested() - before;
+    assert!((10_000..20_000_000).contains(&tested), "{tested} pairs");
+}
+
 // The input written three other ways: turned to start at another vertex; turned and written
 // clockwise; and with its sides listed in reverse order.
 fn rewritten(input: &BlockInput) -> Vec<BlockInput> {

@@ -11721,6 +11721,23 @@ seam less the least distance to an earlier cut's free parcel (`seam_shift_um`, i
 the segments' distances; a polygon sharing area counts the seam whole and the depth more); the
 default suite's sample, the pinned block's test and the full sweeps fail past the bound.
 
+*The passes, followed only where something changed (`PARCEL-106`).* Two edges that leave a rounded
+crossing together can cross again 2 mm further at each pass, like a zip. On the test block
+`3b14314043badc9b` (five cuts in turn on the fifths of its sides, a third of its houses' lots
+built) one pair of claim edges did so in the land of each of the three later cuts, 4,401 passes
+long, and the library tests every pair of its 10,000 segments again in each: 32 s for one cut in
+release. `blocks/overlay/split.rs` now makes the passes for contours that cross often (their length
+squared at least 1,000 times the area of their box), with the library's own rounding, and after the
+first pass tests only the pairs with a segment the pass before made. The library gets the settled
+segments as closed contours and finds nothing to split. A pass costs `O(m)` steps through the `m`
+settled segments and the tests of the new ones, not a test of every pair; no limit is set on the
+passes. The cut takes 0.5 s; other contours take the library's path as before. All 43,904 cuts
+compared (the 299 test blocks, the block maker's twelve layouts and the benchmark city under every
+pattern, free and with a third built) are the same bit for bit.
+`split_ahead_the_overlay_is_the_librarys_own` and `a_crossing_that_moves_on_is_followed_alone` hold
+the two halves. The zip itself is the library's and stands: it lays a piece of one claim edge up to
+some decimetres off its line, past the bound above, seen so far only inside other claims' land.
+
 *The rules as built.*
 
 - *Kept built parcels (2 (b))*: the later cut's clip less each kept built parcel exactly, not
