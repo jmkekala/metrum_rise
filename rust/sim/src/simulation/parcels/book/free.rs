@@ -533,17 +533,13 @@ impl FreeParcels {
                 |j, i0, i1| spans.push([j, i0, i1]),
             );
             for &[j, i0, i1] in spans.iter() {
-                for i in i0..=i1 {
-                    if let Some(old) = self.raster.set([i, j], value)
-                        && old != value
-                    {
-                        written.push(TexelChange {
-                            texel: [i, j],
-                            old,
-                            new: value,
-                        });
-                    }
-                }
+                self.raster.set_row(j, i0, i1, value, |texel, old| {
+                    written.push(TexelChange {
+                        texel,
+                        old,
+                        new: value,
+                    });
+                });
             }
         }
     }

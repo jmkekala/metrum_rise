@@ -228,6 +228,51 @@ fn a_window_with_the_reach_as_margin_equals_the_whole_world_bitwise() {
 }
 
 #[test]
+fn a_sample_away_from_rock_and_water_has_the_full_rules_value() {
+    // Classes in strips of six samples over hills with faces, and a lake with a bay: a sample the
+    // short rule answers beside one it does not, for every class.
+    let mut world = World::new(
+        Biome::MesicForest,
+        |x, z| 80.0 + 9.0 * (x * 0.9).sin() * (z * 0.7).cos(),
+        |x, z| if x + 0.4 * z < 12.0 || (x > 40.0 && z > 41.0) { 3.0 } else { 0.0 },
+    );
+    let classes = [
+        Biome::MesicForest,
+        Biome::RockyForest,
+        Biome::Esker,
+        Biome::Meadow,
+        Biome::Beach,
+        Biome::KeptLawn,
+        Biome::MesicForest,
+        Biome::Esker,
+    ];
+    for (i, class) in world.classes.iter_mut().enumerate() {
+        if *class != Biome::Water as u8 {
+            *class = classes[(i % SIDE) / 6] as u8;
+        }
+    }
+    let inputs = world.inputs();
+    let near = inputs.near().map(|near| near.expect("a lake and rocky forest"));
+    assert!(near.iter().all(|near| near.contains(&true) && near.contains(&false)));
+    let bytes = world.exposure();
+    let mut short = 0;
+    for z in 0..SIDE as isize {
+        for x in 0..SIDE as isize {
+            let i = inputs.index(x, z);
+            if !inputs.wet(x, z) {
+                // Told that both may be near, a sample looks for them and reads every rule.
+                let full = inputs.land(x, z, [true; 2]);
+                let near = [near[0][i], near[1][i]];
+                assert_eq!(inputs.land(x, z, near).to_bits(), full.to_bits(), "({x}, {z})");
+                assert_eq!(bytes[i], (full.clamp(0.0, 1.0) * 255.0).round() as u8);
+                short += usize::from(near == [false; 2] && full > 0.0);
+            }
+        }
+    }
+    assert!(short > 50, "{short} samples away from water show rock");
+}
+
+#[test]
 fn flat_rocky_forest_has_outcrops_and_soil() {
     let bytes = World::new(Biome::RockyForest, |_, _| 80.0, |_, _| 0.0).exposure();
     let backs = bytes.iter().filter(|&&b| b > 110).count();

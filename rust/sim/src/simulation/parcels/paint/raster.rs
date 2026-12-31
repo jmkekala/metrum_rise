@@ -205,6 +205,51 @@ impl PaintRaster {
         Some(LandUse::from_id(old))
     }
 
+    /// Writes `value` at the texels `i0 ..= i1` of row `j` that lie in the world, as [`Self::set`]
+    /// does one by one, and calls `changed` with each texel whose value it changed and the value it
+    /// replaced, in ascending `i`. One chunk lookup per chunk the run passes: `O(run + chunks log
+    /// C)`.
+    pub(crate) fn set_row(
+        &mut self,
+        j: i32,
+        i0: i32,
+        i1: i32,
+        value: Option<LandUse>,
+        mut changed: impl FnMut(Texel, Option<LandUse>),
+    ) {
+        if j < 0 || j >= self.size[1] {
+            return;
+        }
+        let (mut i, last) = (i0.max(0), i1.min(self.size[0] - 1));
+        let code = code_of(value);
+        while i <= last {
+            let key = chunk_of([i, j]);
+            // the run of this row inside one chunk
+            let end = ((i.div_euclid(CHUNK_TEXELS) + 1) * CHUNK_TEXELS - 1).min(last);
+            let first = index_in_chunk([i, j]);
+            if code != 0 && !self.chunks.contains_key(&key) {
+                let nibbles = Box::new([0; CHUNK_BYTES]);
+                self.chunks.insert(key, Chunk { nibbles, painted: 0 });
+            }
+            if let Some(chunk) = self.chunks.get_mut(&key) {
+                for at in i..=end {
+                    let index = first + (at - i) as usize;
+                    let old = chunk.get(index);
+                    if old != code {
+                        chunk.set(index, code);
+                        chunk.painted += u32::from(old == 0);
+                        chunk.painted -= u32::from(code == 0);
+                        changed([at, j], LandUse::from_id(old));
+                    }
+                }
+                if chunk.painted == 0 {
+                    self.chunks.remove(&key);
+                }
+            }
+            i = end + 1;
+        }
+    }
+
     /// Visits the texels `i0 ..= i1` of row `j` that lie in the world, in ascending `i`, with
     /// their land use. One chunk lookup per chunk the run passes: `O(run + chunks log C)`.
     pub fn scan_row(
@@ -461,6 +506,37 @@ mod tests {
         assert!(forward == backward);
         backward.set([0, 0], Some(LandUse::IndustrialLow));
         assert_ne!(forward.hash(), backward.hash());
+    }
+
+    // A row's write is the texels' own writes one by one: the same values, chunks and changes, over
+    // a chunk's edge, past the world's sides, over other values and into and out of "none".
+    #[test]
+    fn a_rows_write_is_its_texels_writes() {
+        let (mut rows, mut texels) = (PaintRaster::new(world()), PaintRaster::new(world()));
+        let far = rows.size[0];
+        let runs = [
+            (3, -4, 5, HOUSES),
+            (3, 250, 262, SHOPS),
+            (3, 255, 256, HOUSES),
+            (4, far - 3, far + 9, SHOPS),
+            (-1, 0, 9, SHOPS),
+            (3, 258, 300, None),
+            (5, 9, 8, HOUSES),
+            (3, 0, 255, None),
+            (3, 256, 400, None),
+        ];
+        for (j, i0, i1, value) in runs {
+            let (mut by_row, mut by_texel) = (Vec::new(), Vec::new());
+            rows.set_row(j, i0, i1, value, |t, old| by_row.push((t, old)));
+            for i in i0..=i1 {
+                if let Some(old) = texels.set([i, j], value).filter(|old| *old != value) {
+                    by_texel.push(([i, j], old));
+                }
+            }
+            assert_eq!(by_row, by_texel, "row {j}, {i0}..={i1}");
+            assert!(rows == texels, "row {j}, {i0}..={i1}");
+        }
+        assert_eq!(rows.chunks.len(), 1);
     }
 
     // A chunk's bytes name each texel's code at its place: the low half of a byte for an even
