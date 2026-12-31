@@ -20,7 +20,8 @@ use crate::simulation::economy::demand::{
     ConstructionPermit, DemandBuildingActionKey, DemandLevelChangeAction, DemandSpawnAction,
     DemandSystem, SpawnPermit,
 };
-use crate::simulation::economy::graveyards::{Fetch, GRAVE_REST_DAYS, Graveyards, Yard};
+use crate::simulation::economy::graveyards::{Body, BodyFetch, GRAVE_REST_DAYS, Graveyards, Yard};
+use crate::simulation::economy::hospitals::{Hospital, Hospitals, Patient, PatientFetch};
 use crate::simulation::economy::households::{
     DestinationRoll, Household, HouseholdSystem, JobBoardRoll, PendingHouseholdArrivals,
     SavedDestination, SavedDestinationRoll, SavedDestinationSweep, SavedJobBoard,
@@ -509,6 +510,7 @@ pub(super) fn save_world(
         }
     }
     save_graveyards(tx, &households.graveyards)?;
+    save_hospitals(tx, &households.hospitals)?;
     save_food_aid_lines(tx, households, maps)?;
     let mut household_stmt = tx.prepare("INSERT INTO households(household_id, home_building, budget, stock, member_count, child_count, adult_count, elder_count, consumption_rate, stock_days, replenishment_state, cooldown_hours, replenishment_failure_count, reserved_store_building_id, reserved_amount, reserved_total_cost, shopping_agent_slot, shopping_agent_generation, shopping_timeout_hours_remaining, supply_store, stay_failure_days, unhoused_days_elapsed, replenishment_offset_hours, unemployment_days_elapsed, power_consumption_cost, water_consumption_cost, sewage_consumption_cost, electricity_account, gross_daily_wages, employed_adults, paid_workers_in_window, shopping_has_car, aid_church, last_aid_day, happiness, services_served) VALUES (?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?1, ?2, ?35, ?36)")?;
     for (hid, household) in households.households.iter().enumerate() {
@@ -637,8 +639,10 @@ pub(super) fn save_world(
 // board and the queued job searches (`SIM-02-J`), for a game whose road components are of CCH
 // build `layout`, `None` while a road change waits for the next rebuild. The destination front's
 // entries are buffer 0 and the sweep's buffer 1, each kind in its own order: 0 the stores, else
-// the runtime id of the visited service its service stores sell (`ECON-67`), or `SCHOOL_KIND`.
+// the runtime id of the visited service its service stores sell (`ECON-67`), `SCHOOL_KIND` or
+// `HOSPITAL_KIND`.
 const SCHOOL_KIND: i64 = -1;
+const HOSPITAL_KIND: i64 = -2;
 
 pub(super) fn save_household_queue_state(
     tx: &Transaction,
@@ -650,7 +654,7 @@ pub(super) fn save_household_queue_state(
     let services = catalog.visited_services().iter();
     let kinds: Vec<_> = std::iter::once(0)
         .chain(services.map(|service| i64::from(service.resource)))
-        .chain([SCHOOL_KIND])
+        .chain([SCHOOL_KIND, HOSPITAL_KIND])
         .collect();
     let (sweep_handles, sweep_hour, sweep_next_chunk) = match &roll.sweep {
         Some(sweep) => (
@@ -861,7 +865,7 @@ pub(super) fn load_household_queue_state(
     let catalog = load_runtime_economy_catalog().map_err(SaveLoadError::custom)?;
     let services = catalog.visited_services();
     let mut buffers: [Vec<Vec<SavedDestination>>; 2] =
-        std::array::from_fn(|_| vec![Vec::new(); 2 + services.len()]);
+        std::array::from_fn(|_| vec![Vec::new(); 3 + services.len()]);
     let mut stmt = conn.prepare("SELECT buffer, kind, building_slot, building_generation, chunk_x, chunk_y, foot_count, foot_a, foot_b, car_count, car_a, car_b, parking_components FROM household_destinations ORDER BY buffer, kind, position")?;
     let mut rows = stmt.query([])?;
     let chunk = |value: i64| {
@@ -872,6 +876,7 @@ pub(super) fn load_household_queue_state(
         let kind = row.get::<_, i64>(1)?;
         let position = match u16::try_from(kind) {
             Err(_) if kind == SCHOOL_KIND => 1 + services.len(),
+            Err(_) if kind == HOSPITAL_KIND => 2 + services.len(),
             Err(_) => return Err(invalid()),
             Ok(0) => 0,
             Ok(kind) => match services.iter().position(|service| service.resource == kind) {
@@ -1643,7 +1648,9 @@ pub(super) fn load_buildings(
             worker_count: i64_to_u32(row.get(9)?)?,
             // Counted once the agents are loaded.
             schooled_workers: [0; 2],
+            ill_workers: 0,
             enrolled: 0,
+            patients: 0,
             service_funding_override: row.get::<_, f32>(10)?.clamp(-1.0, 1.0),
             asset_id,
             revenue: row.get(11)?,
@@ -2028,13 +2035,13 @@ fn save_graveyards(tx: &Transaction, graveyards: &Graveyards) -> SaveLoadResult<
     for yard in graveyards.yards() {
         stmt.execute(params![usize_to_i64(yard.building)?, pack_u16_slice(&yard.ring)])?;
         for (sequence, fetch) in yard.fetches_to_save().iter().enumerate() {
-            let (home, hearse) = (handle_to_db(fetch.home), handle_to_db(fetch.hearse));
+            let (home, hearse) = (handle_to_db(fetch.home), handle_to_db(fetch.vehicle));
             fetch_stmt.execute(params![
                 usize_to_i64(yard.building)?,
                 usize_to_i64(sequence)?,
                 home.0,
                 home.1,
-                fetch.death_day,
+                fetch.who.death_day,
                 hearse.0,
                 hearse.1,
                 fetch.bay,
@@ -2079,10 +2086,10 @@ pub(super) fn load_graveyards(
             *grave = grave
                 .checked_sub(1)
                 .ok_or_else(|| SaveLoadError::custom("invalid graveyard fetch"))?;
-            fetches.push(Fetch {
+            fetches.push(BodyFetch {
                 home: handle_from_db(row.get(0)?, row.get(1)?)?,
-                death_day,
-                hearse: handle_from_db(row.get(3)?, row.get(4)?)?,
+                who: Body { death_day },
+                vehicle: handle_from_db(row.get(3)?, row.get(4)?)?,
                 bay: row.get(5)?,
             });
         }
@@ -2096,6 +2103,76 @@ pub(super) fn load_graveyards(
     let mut graveyards = Graveyards::restore(yards, outside_full, not_fetched);
     graveyards.buried_at_close = buried_at_close;
     Ok(graveyards)
+}
+
+// The hospitals' open fetches in order and the patients who waited a day for an ambulance
+// (`CIV-04`). A hospital without a fetch has no row.
+fn save_hospitals(tx: &Transaction, hospitals: &Hospitals) -> SaveLoadResult<()> {
+    let mut stmt = tx.prepare("INSERT INTO hospital_fetches(building_id, sequence, home_slot, home_generation, patient_slot, patient_generation, asked_day, ambulance_slot, ambulance_generation, bay) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")?;
+    for row in hospitals.rows() {
+        for (sequence, fetch) in row.fetches().iter().enumerate() {
+            let (home, patient) = (handle_to_db(fetch.home), handle_to_db(fetch.who.agent));
+            let ambulance = handle_to_db(fetch.vehicle);
+            stmt.execute(params![
+                usize_to_i64(row.building)?,
+                usize_to_i64(sequence)?,
+                home.0,
+                home.1,
+                patient.0,
+                patient.1,
+                fetch.who.asked_day,
+                ambulance.0,
+                ambulance.1,
+                fetch.bay,
+            ])?;
+        }
+    }
+    tx.execute(
+        "INSERT INTO hospital_totals(singleton, waited_a_day_today, waited_a_day_yesterday) VALUES (1, ?1, ?2)",
+        hospitals.waited_a_day,
+    )?;
+    Ok(())
+}
+
+/// Loads the hospitals' open fetches and the patients who waited a day (`CIV-04`); the hospitals
+/// without a fetch are found by the live asset registry (`Hospitals::refresh`), and the caller
+/// checks the fetches against the patients' marks (`Hospitals::marks_match`).
+pub(super) fn load_hospitals(
+    conn: &Connection,
+    building_count: usize,
+) -> SaveLoadResult<Hospitals> {
+    let mut stmt = conn.prepare("SELECT building_id, home_slot, home_generation, patient_slot, patient_generation, asked_day, ambulance_slot, ambulance_generation, bay FROM hospital_fetches ORDER BY building_id, sequence")?;
+    let mut rows = stmt.query([])?;
+    let mut hospitals: Vec<(usize, Vec<PatientFetch>)> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let building = i64_to_usize(row.get(0)?)?;
+        if building >= building_count {
+            return Err(SaveLoadError::custom("invalid hospital fetch"));
+        }
+        if hospitals.last().is_none_or(|&(last, _)| last != building) {
+            hospitals.push((building, Vec::new()));
+        }
+        let (_, fetches) = hospitals.last_mut().expect("pushed above");
+        fetches.push(PatientFetch {
+            home: handle_from_db(row.get(1)?, row.get(2)?)?,
+            who: Patient {
+                agent: handle_from_db(row.get(3)?, row.get(4)?)?,
+                asked_day: row.get(5)?,
+            },
+            vehicle: handle_from_db(row.get(6)?, row.get(7)?)?,
+            bay: row.get(8)?,
+        });
+    }
+    let waited_a_day = conn.query_row(
+        "SELECT waited_a_day_today, waited_a_day_yesterday FROM hospital_totals WHERE singleton = 1",
+        [],
+        |row| Ok([row.get(0)?, row.get(1)?]),
+    )?;
+    let rows = hospitals.into_iter();
+    Ok(Hospitals::restore(
+        rows.map(|(building, fetches)| Hospital::restore(building, fetches)).collect(),
+        waited_a_day,
+    ))
 }
 
 // The clock of every church that hands out food aid and the families in its line in order

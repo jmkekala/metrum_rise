@@ -711,10 +711,12 @@ fn a_van_follows_and_fills_a_lane_with_a_six_metre_body() {
     };
     use crate::simulation::economy::agents::tick::{lane_attach_slot_clear, lane_half_length};
     use crate::simulation::economy::agents::{
-        MODE_CAR, MODE_WALK, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN, VEHICLE_HEARSE,
+        MODE_CAR, MODE_WALK, VEHICLE_AMBULANCE, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
+        VEHICLE_HEARSE,
     };
     assert_eq!(lane_half_length(MODE_CAR, VEHICLE_FREIGHT_VAN), 3.0);
     assert_eq!(lane_half_length(MODE_CAR, VEHICLE_HEARSE), 3.0);
+    assert_eq!(lane_half_length(MODE_CAR, VEHICLE_AMBULANCE), 3.0);
     assert_eq!(lane_half_length(MODE_CAR, VEHICLE_FREIGHT_DELIVERY), 4.0);
     assert_eq!(lane_half_length(MODE_CAR, 3), 2.25);
     assert_eq!(lane_half_length(MODE_WALK, VEHICLE_FREIGHT_VAN), 0.25);
@@ -759,4 +761,123 @@ fn a_van_follows_and_fills_a_lane_with_a_six_metre_body() {
         bucket.len()
     };
     assert_eq!((held(3.0), held(4.0)), (19, 15));
+}
+
+// The tick lengths the game runs, in seconds.
+fn tick_lengths() -> impl Iterator<Item = f32> {
+    use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
+    SIMULATION_SPEED_STEPS.into_iter().filter(|&step| step > 0.0).map(|step| step / 60.0)
+}
+
+// The least distance between the centres of an ambulance and a car behind or before it.
+fn ambulance_to_car() -> f32 {
+    use crate::config::{CAR_BODY_LENGTH_M, IDM_S_MIN, VAN_BODY_LENGTH_M};
+    0.5 * (VAN_BODY_LENGTH_M + CAR_BODY_LENGTH_M) + IDM_S_MIN
+}
+
+/// An ambulance at its full speed comes up to a standing car (`CIV-04`): it stops right behind it by
+/// its own speed, so nothing moves it back, at every tick length and on every limit.
+#[test]
+fn an_ambulance_stops_behind_a_standing_car_at_every_game_speed() {
+    use crate::config::{IDM_A_MAX, KMH_TO_MPS};
+    use crate::simulation::economy::agents::{ON_CALL_SPEED_FACTOR, VEHICLE_AMBULANCE};
+    use crate::simulation::network::road_types::SPEEDS_KMH;
+    for kmh in SPEEDS_KMH {
+        for dt in tick_lengths() {
+            let (mut network, mut graph, edge, lane) = setup_straight_road();
+            let limit = f32::from(kmh) * KMH_TO_MPS;
+            graph.edge_mut(edge).speed_limit = limit;
+            let mut agents = AgentSystem::new();
+            let car = place_on_lane(&mut agents, edge, lane, 400.0, 0.0);
+            let ambulance = place_on_lane(&mut agents, edge, lane, 20.0, limit);
+            agents.vehicle_type[ambulance] = VEHICLE_AMBULANCE;
+            let mut fastest = 0.0_f32;
+            for _ in 0..(80.0 / dt) as usize {
+                // The speed pass adds its one step of acceleration.
+                agents.speed[car] = -IDM_A_MAX * dt;
+                let was = agents.lane_distance[ambulance];
+                agents.tick(&BuildingAllocator::new(), &mut network, &mut graph, dt, &test_clock(0, 0));
+                let (now, speed) = (agents.lane_distance[ambulance], agents.speed[ambulance]);
+                let gap = agents.lane_distance[car] - now - ambulance_to_car();
+                assert!(gap > -1e-3, "{kmh} km/h, {dt} s: {gap} m");
+                assert!((now - was - speed * dt).abs() < 1e-3, "{kmh} km/h, {dt} s: moved back");
+                fastest = fastest.max(speed / limit);
+            }
+            assert!(
+                fastest > 1.3 && fastest <= ON_CALL_SPEED_FACTOR + 1e-5,
+                "{kmh} km/h, {dt} s: {fastest} times the limit"
+            );
+            assert_eq!(agents.lane_distance[car], 400.0);
+            let gap = 400.0 - agents.lane_distance[ambulance] - ambulance_to_car();
+            assert!(gap < 0.1 && agents.speed[ambulance] < 0.1, "{kmh} km/h, {dt} s: {gap} m short");
+        }
+    }
+}
+
+/// A car that stands behind another changes into the lane of an ambulance at its full speed, which may
+/// be anywhere behind: the two never overlap and the ambulance never drives through it (`CIV-04`).
+#[test]
+fn an_ambulance_keeps_off_a_car_that_changes_into_its_lane() {
+    use crate::config::{IDM_A_MAX, KMH_TO_MPS};
+    use crate::simulation::economy::agents::{ON_CALL_SPEED_FACTOR, VEHICLE_AMBULANCE};
+    let mut failed = Vec::new();
+    for kmh in [50.0, 80.0, 120.0] {
+        for dt in tick_lengths() {
+            let speed = kmh * KMH_TO_MPS * ON_CALL_SPEED_FACTOR;
+            let mut changed = 0;
+            for behind in (0..120).map(|k| ambulance_to_car() + 0.05 + 0.5 * k as f32) {
+                let (mut network, mut graph) = setup_straight_lanes(2);
+                graph.edge_mut(0).speed_limit = kmh * KMH_TO_MPS;
+                let lanes = fwd_vehicle_lanes(&network, 0);
+                let lane_idx = |lane: &usize| network.lane_system.lanes[*lane].lane_idx.abs();
+                let inner = *lanes.iter().min_by_key(|lane| lane_idx(lane)).unwrap();
+                let outer = *lanes.iter().max_by_key(|lane| lane_idx(lane)).unwrap();
+                let at = 300.0;
+                let mut agents = AgentSystem::new();
+                let stands = place_on_lane(&mut agents, 0, outer, at + 5.0, 0.0);
+                let car = place_on_lane(&mut agents, 0, outer, at, 0.0);
+                let ambulance = place_on_lane(&mut agents, 0, inner, at - behind, speed);
+                agents.vehicle_type[ambulance] = VEHICLE_AMBULANCE;
+                agents.overtake_cooldown_s[ambulance] = f32::MAX;
+                agents.overtake_blocked_time_s[car] = 60.0;
+                for _ in 0..(3.0 / dt).ceil() as usize {
+                    agents.speed[stands] = -IDM_A_MAX * dt;
+                    let before = agents.current_lane_id[car] == inner;
+                    let was = agents.lane_distance[car] - agents.lane_distance[ambulance];
+                    agents.tick(&BuildingAllocator::new(), &mut network, &mut graph, dt, &test_clock(0, 0));
+                    if [car, ambulance].iter().any(|&i| agents.current_lane_id[i] != inner) {
+                        if before || agents.current_lane_id[ambulance] != inner {
+                            break;
+                        }
+                        continue;
+                    }
+                    changed += usize::from(!before);
+                    let gap = agents.lane_distance[car] - agents.lane_distance[ambulance];
+                    if was > 0.0 && gap < ambulance_to_car() - 1e-3 {
+                        failed.push((kmh, dt, behind, was, gap));
+                        break;
+                    }
+                }
+            }
+            assert!(changed > 0, "{kmh} km/h, {dt} s: the car never changed lanes");
+        }
+    }
+    assert!(failed.is_empty(), "{} overlap: {:?}", failed.len(), &failed[..failed.len().min(30)]);
+}
+
+/// An ambulance above the limit is no faster than the limit to the lane's delay (`CIV-04`): the slow
+/// car beside it counts in full.
+#[test]
+fn an_ambulance_hides_no_congestion() {
+    use crate::simulation::economy::agents::{ON_CALL_SPEED_FACTOR, VEHICLE_AMBULANCE};
+    let (mut network, graph, edge, lane) = setup_straight_road();
+    let limit = graph.edge(edge).speed_limit;
+    let mut agents = AgentSystem::new();
+    place_on_lane(&mut agents, edge, lane, 50.0, limit * 0.2);
+    let ambulance = place_on_lane(&mut agents, edge, lane, 20.0, limit * ON_CALL_SPEED_FACTOR);
+    agents.vehicle_type[ambulance] = VEHICLE_AMBULANCE;
+    agents.update_frontage_delay_cache(&mut network, &graph, 1.0);
+    let expected = expected_frontage_delay_penalty_s(&network, &graph, edge, lane, limit * 0.6, 1);
+    let delay = network.lane_system.lanes[lane].live_frontage_delay_s;
+    assert!(expected > 0.0 && (delay - expected).abs() < 1e-3, "{delay} for {expected}");
 }

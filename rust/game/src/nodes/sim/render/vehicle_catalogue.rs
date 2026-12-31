@@ -20,7 +20,9 @@
 //! Built when packs load: O(vehicle assets × (wheels + lamps + paints)) plus O(assets log assets)
 //! for the order. A pick is O(models of the class + paints) with no allocation.
 
-use crate::assets::{AssetRegistry, BodyClass, LampGroup, VehicleData, VehicleFamily, VehicleLamp};
+use crate::assets::{
+    AssetRegistry, BodyClass, LampGroup, VehicleClass, VehicleData, VehicleFamily, VehicleLamp,
+};
 use crate::nodes::sim::render::train_follow::{Follower, Train, bucket_key};
 use crate::nodes::sim::render::vehicle_ground::VehicleGroundSupport;
 use glam::Vec3;
@@ -29,8 +31,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use crate::simulation::economy::agents::{
-    VEHICLE_FORWARDER, VEHICLE_HARVESTER, VEHICLE_HEARSE, VEHICLE_GARBAGE_TRUCK,
-    VEHICLE_SWEEPER, hearse_cemetery, hearse_identity,
+    VEHICLE_AMBULANCE, VEHICLE_FORWARDER, VEHICLE_HARVESTER, VEHICLE_HEARSE, VEHICLE_GARBAGE_TRUCK,
+    VEHICLE_SWEEPER, fetch_base, hearse_identity,
 };
 
 /// Looks a `u8` bucket key holds at four tiers each.
@@ -41,7 +43,7 @@ pub(crate) const TIERS: usize = crate::assets::VEHICLE_TIERS;
 /// beam and marker lenses by it at night. The brake, indicator and reverse bits are
 /// [`super::vehicle_signals`]'s (`RENDER-66`); high beam stays zero (`RENDER-67`).
 pub(crate) const LAMP_LIGHTS_ON: u32 = 1;
-/// The yellow beacon of one of the city's own vehicles at work.
+/// The beacon of one of the city's own vehicles at work: an ambulance's blue, any other's yellow.
 pub(crate) const LAMP_BEACON: u32 = 64;
 /// The instance's bit beside the lamps' that hides the model's `load` part (`RENDER-101`): a
 /// truck and trailer on its way back empty.
@@ -163,6 +165,8 @@ pub(crate) struct VehicleCatalogue {
     garbage_truck: Option<u8>,
     // What a street sweeper draws, if it is there.
     sweeper: Option<u8>,
+    // The first model of the vehicle class `ambulance`, if a pack has one.
+    ambulance: Option<u8>,
 }
 
 // A body class's models and their spawn weights.
@@ -282,6 +286,9 @@ impl VehicleCatalogue {
             if id.ends_with(SWEEPER) {
                 catalogue.sweeper.get_or_insert(model);
             }
+            if data.vehicle_class == VehicleClass::Ambulance {
+                catalogue.ambulance.get_or_insert(model);
+            }
             let mut paint = Weights::default();
             palette.iter().for_each(|&(_, weight)| paint.push(weight));
             catalogue.models.push(CatalogueModel {
@@ -368,7 +375,7 @@ impl VehicleCatalogue {
 
     /// The look and paint of a simulated vehicle of `vehicle_type` ([`drawn_class`],
     /// [`Self::pick`]): a hearse draws from the hearse models, and as a van without one, a garbage
-    /// truck its own model or a truck, a sweeper its own or a van; no other vehicle draws them. A
+    /// truck its own model or a truck, a sweeper or an ambulance its own or a van; no other vehicle draws them. A
     /// forest machine draws its own class or nothing. O(models of the class + paints).
     pub(crate) fn pick_type(&self, vehicle_type: u8, identity: u64) -> Option<DrawnVehicle> {
         let hash = mix(identity);
@@ -390,6 +397,9 @@ impl VehicleCatalogue {
         }
         if vehicle_type == VEHICLE_SWEEPER && self.sweeper.is_some() {
             return self.sweeper;
+        }
+        if vehicle_type == VEHICLE_AMBULANCE && self.ambulance.is_some() {
+            return self.ambulance;
         }
         self.pick_model(drawn_class(vehicle_type), hash)
     }
@@ -527,16 +537,16 @@ const SWEEPER: &str = "vehicle.utility.katuharja";
 /// The body class a simulated vehicle type is drawn as. O(1).
 fn drawn_class(vehicle_type: u8) -> BodyClass {
     use crate::simulation::economy::agents::{
-        VEHICLE_FREIGHT_BULK_COMBINATION, VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY,
-        VEHICLE_FREIGHT_VAN,
+        VEHICLE_FREIGHT_BULK_COMBINATION, VEHICLE_FREIGHT_COMBINATION,
+        VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
     };
     match vehicle_type {
         VEHICLE_FREIGHT_BULK_COMBINATION => BodyClass::PeatTruck,
         VEHICLE_FREIGHT_COMBINATION => BodyClass::TimberTruck,
         VEHICLE_FREIGHT_DELIVERY | VEHICLE_GARBAGE_TRUCK => BodyClass::Truck,
-        // A hearse or a sweeper, without a model of its own ([`VehicleCatalogue::pick_type`]), as a
-        // van.
-        VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE | VEHICLE_SWEEPER => BodyClass::Van,
+        // A hearse, a sweeper or an ambulance, without a model of its own
+        // ([`VehicleCatalogue::pick_type`]), as a van.
+        VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE | VEHICLE_SWEEPER | VEHICLE_AMBULANCE => BodyClass::Van,
         VEHICLE_HARVESTER => BodyClass::Harvester,
         VEHICLE_FORWARDER => BodyClass::Forwarder,
         _ => BodyClass::Car,
@@ -613,7 +623,7 @@ impl crate::nodes::sim::core::SimCore {
     /// from `path`, how the snapshot posed it (`RENDER-66`, [`SimCore::car_signals`]), and a truck
     /// and trailer's empty bit ([`LOAD_HIDDEN`]). A car with
     /// a parking vehicle is named by it, as its parked pose is, so it keeps its look across the
-    /// handoff; a hearse or a garbage truck by its own bay likewise (`ECON-74`); any other by its render id. Bucket 0 with no model at all (the procedural
+    /// handoff; a hearse, an ambulance or a garbage truck by its own bay likewise (`ECON-74`); any other by its render id. Bucket 0 with no model at all (the procedural
     /// fallback). O(1) plus the signals' lane samples (and a combination's shipment lookup).
     pub(crate) fn drawn_car(
         &self,
@@ -628,7 +638,7 @@ impl crate::nodes::sim::core::SimCore {
             .vehicle_visual(trip.vehicle)
             .filter(|_| !trip.drop_off)
             .map(|(_, _, identity)| identity)
-            .or_else(|| self.hearse_of_bay(i).or_else(|| self.service_of_bay(i)))
+            .or_else(|| self.fetcher_of_bay(i).or_else(|| self.service_of_bay(i)))
             .unwrap_or(self.agents.render_id[i]);
         let vehicle_type = self.agents.vehicle_type[i];
         let Some(drawn) = self.vehicle_catalogue.pick_type(vehicle_type, identity) else {
@@ -642,17 +652,18 @@ impl crate::nodes::sim::core::SimCore {
         (drawn.look * TIERS as u8 + tier, custom)
     }
 
-    // The identity hearse `i` stands parked in its bay by, or none for any other vehicle: one
-    // compare. O(log cemeteries + hearses out of its own) for a hearse.
-    fn hearse_of_bay(&self, i: usize) -> Option<u64> {
-        if self.agents.vehicle_type[i] != VEHICLE_HEARSE {
-            return None;
-        }
-        let cemetery = hearse_cemetery(self.agents.freight_shipment_id[i])?;
-        let building = self.allocator.building_handles.resolve(cemetery)?;
-        let hearse = self.agents.handles.handle(i);
-        let bay = self.households.graveyards.bay_of(building, hearse)?;
-        Some(hearse_identity(cemetery.to_bits(), bay))
+    // The identity a hearse or an ambulance `i` stands parked in its bay by, or none for any other
+    // vehicle: one compare. O(log bases + vehicles out of its own) for one of them.
+    fn fetcher_of_bay(&self, i: usize) -> Option<u64> {
+        let base = fetch_base(self.agents.freight_shipment_id[i])?;
+        let building = self.allocator.building_handles.resolve(base)?;
+        let vehicle = self.agents.handles.handle(i);
+        let bay = if self.agents.vehicle_type[i] == VEHICLE_AMBULANCE {
+            self.households.hospitals.bay_of(building, vehicle)
+        } else {
+            self.households.graveyards.bay_of(building, vehicle)
+        };
+        Some(hearse_identity(base.to_bits(), bay?))
     }
 
     // `LOAD_HIDDEN` for a truck and trailer whose shipment is delivered, on its way back, else 0.

@@ -1,0 +1,486 @@
+{
+  "sidecar": {
+    "balconies": [
+      {
+        "centre": [
+          -16.88,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.49,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 8.4,
+        "glazed": false,
+        "name": "a1_1",
+        "storey": 2,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          -16.88,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.49,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 12.04,
+        "glazed": false,
+        "name": "a1_2",
+        "storey": 3,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          -16.88,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.49,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 15.64,
+        "glazed": false,
+        "name": "a1_3",
+        "storey": 4,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          -16.88,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.49,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 19.24,
+        "glazed": false,
+        "name": "a1_4",
+        "storey": 5,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          -13.26,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.51,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 8.4,
+        "glazed": false,
+        "name": "a2_1",
+        "storey": 2,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          -13.26,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.51,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 12.04,
+        "glazed": false,
+        "name": "a2_2",
+        "storey": 3,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          -13.26,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.51,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 15.64,
+        "glazed": false,
+        "name": "a2_3",
+        "storey": 4,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          -13.26,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.51,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 19.24,
+        "glazed": false,
+        "name": "a2_4",
+        "storey": 5,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          11.92,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.49,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 8.4,
+        "glazed": false,
+        "name": "b1_1",
+        "storey": 2,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          11.92,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.49,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 12.04,
+        "glazed": false,
+        "name": "b1_2",
+        "storey": 3,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          11.92,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.49,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 15.64,
+        "glazed": false,
+        "name": "b1_3",
+        "storey": 4,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          11.92,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.49,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 19.24,
+        "glazed": false,
+        "name": "b1_4",
+        "storey": 5,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          15.54,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.51,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 8.4,
+        "glazed": false,
+        "name": "b2_1",
+        "storey": 2,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          15.54,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.51,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 12.04,
+        "glazed": false,
+        "name": "b2_2",
+        "storey": 3,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          15.54,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.51,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 15.64,
+        "glazed": false,
+        "name": "b2_3",
+        "storey": 4,
+        "width_m": 3.46
+      },
+      {
+        "centre": [
+          15.54,
+          2.0
+        ],
+        "depth_m": 1.5,
+        "door_x_m": -0.51,
+        "facing": [
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 19.24,
+        "glazed": false,
+        "name": "b2_4",
+        "storey": 5,
+        "width_m": 3.46
+      }
+    ],
+    "bounds": {
+      "max": [
+        34.33,
+        30.6,
+        19.25
+      ],
+      "min": [
+        -34.33,
+        0.0,
+        -19.25
+      ]
+    },
+    "chimneys": [],
+    "default_variant": "brick_pale",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.4,
+        "id": "main",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          -7.27,
+          0.0,
+          12.25
+        ],
+        "storey": 0,
+        "width_m": 2.8
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.4,
+        "id": "emergency",
+        "kind": "entrance",
+        "main": false,
+        "position": [
+          23.73,
+          0.0,
+          -0.35
+        ],
+        "storey": 0,
+        "width_m": 3.2
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.4,
+        "id": "staff",
+        "kind": "service",
+        "main": false,
+        "position": [
+          23.73,
+          0.0,
+          -9.95
+        ],
+        "storey": 0,
+        "width_m": 1.1
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.8,
+        "id": "store",
+        "kind": "vehicle",
+        "main": false,
+        "position": [
+          23.73,
+          0.0,
+          -14.75
+        ],
+        "storey": 0,
+        "width_m": 3.2
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -34.27,
+        -17.75
+      ],
+      [
+        23.73,
+        -17.75
+      ],
+      [
+        23.73,
+        12.25
+      ],
+      [
+        -34.27,
+        12.25
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "sairaala_ela_lod0.glb",
+        "sha256": "776bc4bfd3eed393d3175ab8a992595681e8c797c93bba60af5e8c6acc2f71fc",
+        "triangles": 9038
+      },
+      {
+        "file": "sairaala_ela_lod1.glb",
+        "sha256": "8f2e9194ecdeddfc3def64e25dd18dc711e0f6284dc8b99d79b25d9c47de635b",
+        "triangles": 3990
+      },
+      {
+        "file": "sairaala_ela_lod2.glb",
+        "sha256": "f3b7c1678f11929e31b2af59f5a103800ba6c93c6153bb4b69da517e577486f9",
+        "triangles": 1486
+      },
+      {
+        "file": "sairaala_ela_lod3.glb",
+        "sha256": "19339111be2a1353566ac8d02710b9c8c62194bd691104a98a629312ca8bc9ba",
+        "triangles": 494
+      }
+    ],
+    "name": "sairaala_ela",
+    "path": "buildings/service/sairaala_ela",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "b40eab820a606df0b46bcb77d2e93e775a423d3364cde0ce01ade11f241dd824"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.1",
+      "commit": "0b6c67ac3effaaa524be0ec13bc49df7501590fd",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 1736.16,
+        "floor_y_m": 0.0
+      },
+      {
+        "area_m2": 1736.16,
+        "floor_y_m": 4.2
+      },
+      {
+        "area_m2": 817.92,
+        "floor_y_m": 8.4
+      },
+      {
+        "area_m2": 817.92,
+        "floor_y_m": 12.0
+      },
+      {
+        "area_m2": 817.92,
+        "floor_y_m": 15.6
+      },
+      {
+        "area_m2": 817.92,
+        "floor_y_m": 19.2
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "sairaala_ela_emission.png",
+        "sha256": "fb923583055afd75ca263b47ecd8cf3d85aa4448d09b5f37bf4fdec0c0238b9b"
+      },
+      "normal": {
+        "file": "sairaala_ela_normal.png",
+        "sha256": "aaab2e3ecc08047942af29ff2cbc2e166b78d36bc76503090c8de99c96aa9221"
+      },
+      "orm": {
+        "file": "sairaala_ela_orm.png",
+        "sha256": "77e4649e043c43e72041de875e81f7921f665c24fa0cac29fcb776870ebf63dc"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "sairaala_ela_albedo_brick_pale.png",
+        "id": "brick_pale",
+        "sha256": "542c4063279df7bb547da442de68b98c54213da3b02c468f6c19edb29d7bb44a"
+      }
+    ],
+    "version": 8
+  },
+  "role": {
+    "asset_id": "building.healthcare.sairaala_ela",
+    "display_name": "Hospital ELÄ",
+    "economy_profile": "hospital_city",
+    "level": 1,
+    "lot_cells": [
+      9,
+      6
+    ],
+    "pack_id": "healthcare",
+    "service_class": "healthcare"
+  },
+  "source_commit": "ee9a5affebc50e61a195d271d0cf37d3a9461bf5"
+}

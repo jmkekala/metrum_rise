@@ -33,6 +33,7 @@ const WELL: CauseInputs = CauseInputs {
     jobless: 0,
     support: [0.0, 0.0],
     dead: [0, 0],
+    ill_untreated: false,
     home: Some(HOME),
 };
 
@@ -146,6 +147,10 @@ fn each_cause_turns_at_its_limits() {
     {
         assert_eq!(felt(&CauseInputs { dead, ..WELL }, "the_dead").points, points, "{dead:?}");
     }
+
+    assert_eq!(felt(&WELL, "illness").points, 0);
+    let ill = felt(&CauseInputs { ill_untreated: true, ..WELL }, "illness");
+    assert_eq!((ill.word, ill.points), ("ill_without_care", -8));
 }
 
 // `CIV-08`: what the city paid a family on its day against the starting rates, 35 an elder and an
@@ -195,7 +200,8 @@ fn support_is_what_the_city_paid_against_the_starting_rates() {
 #[test]
 fn a_homeless_family_feels_no_cause_of_a_home() {
     let lost = CauseInputs {
-        no_food: true, on_food_aid: true, jobless: 2, dead: [1, 1], home: None, ..WELL
+        no_food: true, on_food_aid: true, jobless: 2, dead: [1, 1], ill_untreated: true, home: None,
+        ..WELL
     };
     let felt: Vec<_> = (CAUSES.iter())
         .map(|(_, cause)| cause(&lost, &tuning()))
@@ -205,7 +211,7 @@ fn a_homeless_family_feels_no_cause_of_a_home() {
     assert_eq!(
         felt,
         [("no_food", -15), ("food_aid", -6), ("savings_good", 4), ("no_work", -16),
-         ("no_home", -30), ("dead_outside", -5)]
+         ("no_home", -30), ("dead_outside", -5), ("ill_without_care", -8)]
     );
     assert_eq!(target(&lost, &tuning()), 0);
 }

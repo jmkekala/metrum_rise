@@ -235,7 +235,7 @@ fn save_budget_history(
     budget_history: &VecDeque<DailyBudgetLedgerEntry>,
 ) -> SaveLoadResult<()> {
     let mut stmt = tx.prepare(
-        "INSERT INTO city_budget_history(sequence, day_index, income, expenses, net, treasury, tax_income, income_tax, household_vat, business_profit_tax, property_tax, residential_property_tax, commercial_property_tax, industrial_property_tax, utility_service_revenue, benefits, unemployment_benefits, pensions, child_support, city_wages, fuel_input_purchases, imports_owa, construction_service_costs, power_produced, power_consumed, power_unmet, power_coverage, coal_inventory, coal_consumed, electricity_fuel_cost, electricity_wage_cost, electricity_revenue, electricity_net, electricity_consumption_cost, food_aid) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35)",
+        "INSERT INTO city_budget_history(sequence, day_index, income, expenses, net, treasury, tax_income, income_tax, household_vat, business_profit_tax, property_tax, residential_property_tax, commercial_property_tax, industrial_property_tax, utility_service_revenue, benefits, unemployment_benefits, pensions, child_support, city_wages, fuel_input_purchases, imports_owa, construction_service_costs, power_produced, power_consumed, power_unmet, power_coverage, coal_inventory, coal_consumed, electricity_fuel_cost, electricity_wage_cost, electricity_revenue, electricity_net, electricity_consumption_cost, food_aid, hospital_fees) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36)",
     )?;
     for (sequence, entry) in budget_history.iter().enumerate() {
         stmt.execute(params![
@@ -274,6 +274,7 @@ fn save_budget_history(
             entry.electricity_net,
             entry.electricity_consumption_cost,
             entry.food_aid,
+            entry.hospital_fees,
         ])?;
     }
     Ok(())
@@ -282,7 +283,7 @@ fn save_budget_history(
 fn load_budget_history(conn: &Connection) -> SaveLoadResult<VecDeque<DailyBudgetLedgerEntry>> {
     let mut history = VecDeque::new();
     let mut stmt = conn.prepare(
-        "SELECT day_index, income, expenses, net, treasury, tax_income, income_tax, household_vat, business_profit_tax, property_tax, residential_property_tax, commercial_property_tax, industrial_property_tax, utility_service_revenue, benefits, unemployment_benefits, pensions, child_support, city_wages, fuel_input_purchases, imports_owa, construction_service_costs, power_produced, power_consumed, power_unmet, power_coverage, coal_inventory, coal_consumed, electricity_fuel_cost, electricity_wage_cost, electricity_revenue, electricity_net, electricity_consumption_cost, food_aid FROM city_budget_history ORDER BY sequence",
+        "SELECT day_index, income, expenses, net, treasury, tax_income, income_tax, household_vat, business_profit_tax, property_tax, residential_property_tax, commercial_property_tax, industrial_property_tax, utility_service_revenue, benefits, unemployment_benefits, pensions, child_support, city_wages, fuel_input_purchases, imports_owa, construction_service_costs, power_produced, power_consumed, power_unmet, power_coverage, coal_inventory, coal_consumed, electricity_fuel_cost, electricity_wage_cost, electricity_revenue, electricity_net, electricity_consumption_cost, food_aid, hospital_fees FROM city_budget_history ORDER BY sequence",
     )?;
     let rows = stmt.query_map([], |row| {
         Ok((
@@ -320,6 +321,7 @@ fn load_budget_history(conn: &Connection) -> SaveLoadResult<VecDeque<DailyBudget
             row.get::<_, f64>(31)?,
             row.get::<_, f64>(32)?,
             row.get::<_, f64>(33)?,
+            row.get::<_, f64>(34)?,
         ))
     })?;
     for row in rows {
@@ -358,6 +360,7 @@ fn load_budget_history(conn: &Connection) -> SaveLoadResult<VecDeque<DailyBudget
             electricity_net,
             electricity_consumption_cost,
             food_aid,
+            hospital_fees,
         ) = row?;
         history.push_back(DailyBudgetLedgerEntry {
             day_index: i64_to_u32(day_index)?,
@@ -394,6 +397,7 @@ fn load_budget_history(conn: &Connection) -> SaveLoadResult<VecDeque<DailyBudget
             electricity_net,
             electricity_consumption_cost,
             food_aid,
+            hospital_fees,
         });
     }
     Ok(history)
@@ -541,7 +545,7 @@ fn write_snapshot(
         params![view.service_policy.electricity_funding.clamp(0.0, 1.0)],
     )?;
     tx.execute(
-        "INSERT INTO city_fiscal_policy(unemployment_benefit_per_adult_per_day, unemployment_max_days, pension_per_elder_per_day, child_support_per_child_per_day, income_tax_rate, household_vat_rate, business_profit_tax_rate, residential_property_tax_per_home_per_day, commercial_property_tax_per_building_per_day, industrial_property_tax_per_building_per_day, property_tax_level_multiplier, food_aid_days) VALUES (?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?1)",
+        "INSERT INTO city_fiscal_policy(unemployment_benefit_per_adult_per_day, unemployment_max_days, pension_per_elder_per_day, child_support_per_child_per_day, income_tax_rate, household_vat_rate, business_profit_tax_rate, residential_property_tax_per_home_per_day, commercial_property_tax_per_building_per_day, industrial_property_tax_per_building_per_day, property_tax_level_multiplier, food_aid_days, hospital_fee) VALUES (?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?1, ?13)",
         params![
             i64::from(view.fiscal_policy.food_aid_days),
             view.fiscal_policy.unemployment_benefit_per_adult_per_day,
@@ -555,6 +559,7 @@ fn write_snapshot(
             view.fiscal_policy.commercial_property_tax_per_building_per_day,
             view.fiscal_policy.industrial_property_tax_per_building_per_day,
             view.fiscal_policy.property_tax_level_multiplier,
+            view.fiscal_policy.hospital_fee,
         ],
     )?;
     save_budget_history(tx, view.budget_history)?;
@@ -821,6 +826,7 @@ pub fn load_from_sqlite(
     let vacancy_order = world::load_vacancy_order(&conn, allocator.buildings.len())?;
     let mut households = world::load_households(&conn)?;
     households.graveyards = world::load_graveyards(&conn, allocator.buildings.len())?;
+    households.hospitals = world::load_hospitals(&conn, allocator.buildings.len())?;
     let mut logistics = world::load_shipments(&conn)?;
     if scheduler.logistics_next_shipment_id < logistics.first_free_shipment_id() {
         return Err(SaveLoadError::custom(
@@ -965,8 +971,11 @@ pub fn load_from_sqlite(
     transit_network.cch_graph = CchGraph::build(&graph);
     congestion::load(&conn, &graph, &mut transit_network)?;
     agents::validate_loaded_agents(&mut agents, &graph, &allocator)?;
-    agents::count_schooled_workers(&agents, &mut allocator);
-    allocator.count_pupils(&agents);
+    agents::count_workers_by_level(&agents, &mut allocator);
+    allocator.count_pupils_and_ill(&agents);
+    if !households.hospitals.marks_match(&agents) {
+        return Err(SaveLoadError::custom("a patient waits for an ambulance without a fetch"));
+    }
     households.count_unemployed_schooled(&agents);
     agents.clear_routes_with_illegal_turns(&transit_network.lane_system, &graph);
     workplace_quotes::load(
@@ -1080,8 +1089,12 @@ fn load_fiscal_policy(conn: &Connection) -> SaveLoadResult<CityFiscalPolicy> {
         },
     )?;
     let mut policy = CityFiscalPolicy::default();
-    let food_aid_days: i64 =
-        conn.query_row("SELECT food_aid_days FROM city_fiscal_policy LIMIT 1", [], |r| r.get(0))?;
+    let (food_aid_days, hospital_fee): (i64, f32) = conn.query_row(
+        "SELECT food_aid_days, hospital_fee FROM city_fiscal_policy LIMIT 1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    policy.set_value(crate::simulation::economy::fiscal::POLICY_HOSPITAL_FEE, hospital_fee);
     policy.set_value(
         crate::simulation::economy::fiscal::POLICY_FOOD_AID_DAYS,
         food_aid_days as f32,

@@ -6,6 +6,9 @@ use crate::nodes::sim::core::frame::FRAME_DT_S;
 use crate::nodes::sim::core::scenario::GrowthScenario;
 use crate::nodes::sim::core::scenario::diagnostics::GrowthReport;
 use crate::nodes::sim::core::state::SimCore;
+use crate::simulation::economy::households::{
+    CityDayTotals, assert_worker_counts_match_assignments,
+};
 use crate::simulation::zoning::ZoneType;
 
 // `fresh` makes the scenario the save loads into: its registry must hold the saved assets.
@@ -29,6 +32,8 @@ pub(super) fn assert_growth_continues_after_reload_into(
         .core
         .load_game_internal(path.to_str().unwrap())
         .unwrap();
+    let core = &loaded.core;
+    assert_worker_counts_match_assignments(&core.agents, &core.allocator, &core.households);
     loaded.core.time.speed_multiplier = source.core.time.speed_multiplier;
     // The harness counts departures from its start, and the source has run already.
     loaded.departures = source.departures;
@@ -63,6 +68,7 @@ pub(super) fn assert_growth_continues_after_reload_into(
         assert_eq!(a.households.deaths, b.households.deaths);
         assert_eq!(a.households.move_outs, b.households.move_outs);
         assert_eq!(a.households.graveyards, b.households.graveyards);
+        assert_eq!(a.households.hospitals, b.households.hospitals);
         assert_eq!(a.households.left_by_day, b.households.left_by_day);
         assert_eq!(a.agents.household_id, b.agents.household_id);
         assert_eq!(a.agents.home_building, b.agents.home_building);
@@ -77,6 +83,8 @@ pub(super) fn assert_growth_continues_after_reload_into(
         assert_eq!(a.agents.school_asks, b.agents.school_asks);
         assert_eq!(a.agents.schooling, b.agents.schooling);
         assert_eq!(a.agents.education, b.agents.education);
+        assert_eq!(a.agents.ill, b.agents.ill);
+        assert_eq!(a.agents.care_building, b.agents.care_building);
         for (a, b) in [
             (&a.households.day_totals, &b.households.day_totals),
             (&a.households.last_day_totals, &b.households.last_day_totals),
@@ -89,6 +97,10 @@ pub(super) fn assert_growth_continues_after_reload_into(
                 (a.born, a.arrived, a.departed),
                 (b.born, b.arrived, b.departed)
             );
+            let ill = |totals: &CityDayTotals| {
+                [totals.fell_ill, totals.recovered, totals.died_without_care, totals.ill_without_bed]
+            };
+            assert_eq!(ill(a), ill(b));
         }
         // The refused births' log figures are not saved: whole days after the load agree.
         if a.time.day_index > target_day - 29 {
@@ -120,6 +132,7 @@ pub(super) fn assert_growth_continues_after_reload_into(
             assert_eq!(a.center_y, b.center_y);
             assert_eq!(a.worker_count, b.worker_count);
             assert_eq!(a.enrolled, b.enrolled);
+            assert_eq!(a.patients, b.patients);
             assert!(
                 (a.operating_budget - b.operating_budget).abs() < 0.01,
                 "firm cash differs after reload at day {} minute {} ({}): {} vs {}",

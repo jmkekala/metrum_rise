@@ -206,6 +206,7 @@ impl HouseholdSystem {
         // parking publication, as every new household does.
         agents.agents.parking_trip[agent_idx].vehicle = Default::default();
         agents.agents.has_car[agent_idx] = false;
+        agents.give_up_unreached_bed(agent_idx, allocator);
         agents.relocate_household_member_home(agent_idx, old_home, home, true);
         self.recount_household(old, agents, allocator, catalog);
         self.recount_household(new, agents, allocator, catalog);

@@ -160,7 +160,7 @@ fn workplace_hour(
     let mut activity = building.hourly_economy_activity;
     let capacity = physical_worker_capacity_for_profile(building, profile);
     let staffing = if capacity > 0 {
-        (building.worker_count as f32 / capacity as f32).min(1.0)
+        (building.workers_present() as f32 / capacity as f32).min(1.0)
     } else {
         0.0
     };
@@ -195,7 +195,7 @@ fn workplace_hour(
     } else if authored.is_none() || profile.kind == EconomyProfileRuntimeKind::Unsupported {
         let slots = registry.worker_capacity(&building.asset_id);
         activity = if slots > 0 {
-            (building.worker_count as f32 / slots as f32).min(1.0)
+            (building.workers_present() as f32 / slots as f32).min(1.0)
         } else {
             0.0
         };

@@ -5,7 +5,7 @@
 use crate::debug::money::{MONEY_FLOW_COUNT, snapshot as money_snapshot};
 use crate::nodes::sim::core::populated_city::PopulatedCity;
 use crate::nodes::sim::core::state::SimCore;
-use crate::simulation::economy::agents::hearse_cemetery;
+use crate::simulation::economy::agents::fetch_base;
 use crate::simulation::economy::households::REPLENISHMENT_SHOPPING_TO_STORE;
 use crate::simulation::economy::logistics::{ShipmentEndpoint, ShipmentStatus};
 use std::collections::BTreeMap;
@@ -106,11 +106,13 @@ pub(in crate::nodes::sim::core) fn reference_violations(
     let mut homed = vec![0_u32; buildings];
     let mut workers = vec![0_u32; buildings];
     let mut pupils = vec![0_u32; buildings];
+    let mut patients = vec![0_u32; buildings];
     for i in 0..agents.len() {
         for (rule, index) in [
             ("agent_home", agents.home_building[i]),
             ("agent_work", agents.work_building[i]),
             ("agent_school", agents.school_building[i]),
+            ("agent_care", agents.care_building[i]),
             ("agent_current", agents.current_building[i]),
             ("agent_target", agents.target_building[i]),
         ] {
@@ -122,6 +124,9 @@ pub(in crate::nodes::sim::core) fn reference_violations(
             *count += 1;
         }
         if let Some(count) = pupils.get_mut(agents.school_building[i]) {
+            *count += 1;
+        }
+        if let Some(count) = patients.get_mut(agents.care_building[i]) {
             *count += 1;
         }
         let household = agents.household_id[i];
@@ -146,15 +151,19 @@ pub(in crate::nodes::sim::core) fn reference_violations(
             }
         }
         let shipment_id = agents.freight_shipment_id[i];
-        if let Some(cemetery) = hearse_cemetery(shipment_id) {
-            // A hearse has a fetch of its cemetery instead (`ECON-74`).
-            let hearse = core.agents.handles.handle(i);
-            let cemetery = core.allocator.building_handles.resolve(cemetery);
+        if let Some(base) = fetch_base(shipment_id) {
+            // A hearse has a fetch of its cemetery instead (`ECON-74`), an ambulance one of its
+            // hospital (`CIV-04`).
+            let vehicle = core.agents.handles.handle(i);
+            let base = core.allocator.building_handles.resolve(base);
             let owned = (core.households.graveyards.yards().iter())
-                .filter(|yard| Some(yard.building) == cemetery)
-                .any(|yard| yard.fetches().iter().any(|fetch| fetch.hearse == hearse));
+                .filter(|yard| Some(yard.building) == base)
+                .any(|yard| yard.fetches().iter().any(|fetch| fetch.vehicle == vehicle))
+                || (core.households.hospitals.rows().iter())
+                    .filter(|row| Some(row.building) == base)
+                    .any(|row| row.fetches().iter().any(|fetch| fetch.vehicle == vehicle));
             if !owned {
-                fail("hearse_fetch", format!("hearse {i} has no fetch"));
+                fail("hearse_fetch", format!("hearse or ambulance {i} has no fetch"));
             }
         } else if shipment_id != u64::MAX {
             match shipments.binary_search_by_key(&shipment_id, |s| s.id) {
@@ -250,6 +259,10 @@ pub(in crate::nodes::sim::core) fn reference_violations(
         if building.enrolled != pupils[index] {
             let detail = format!("building {index} enrolled {} pupils {}", building.enrolled, pupils[index]);
             fail("enrolled", detail);
+        }
+        if building.patients != patients[index] {
+            let detail = format!("building {index} patients {} beds held {}", building.patients, patients[index]);
+            fail("patients", detail);
         }
         if jobs && building.worker_count != workers[index] {
             fail(

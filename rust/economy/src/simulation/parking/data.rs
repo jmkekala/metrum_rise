@@ -210,6 +210,9 @@ pub struct DockWay {
     /// The stop, the waypoints, the exit gate's approach and its road connection; empty when
     /// the dock names no exit.
     pub route_out: DockRoute,
+    /// The point of `route_out` at which reversing ends (`PARK-61`): the truck backs out of the
+    /// bay to it, stops, and drives forward from it. 0 for a way out driven forward throughout.
+    pub back_to: u8,
 }
 
 /// Exact quote supplied by a caller, or Euclidean walking time in the foundation query.

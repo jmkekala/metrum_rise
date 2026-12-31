@@ -319,7 +319,8 @@ impl AgentSystem {
         })
     }
 
-    // The drive-through dock (`PARK-21`: a way out to its own exit gate, entered nose first) of
+    // The drive-through dock (`PARK-21`: a way out to its own exit gate, entered nose first and
+    // driven forward throughout, so nobody backs into the trucks waiting behind it, `PARK-61`) of
     // building `building` whose way in holds one more truck behind those waiting there, for
     // truck `i` at the gate's lane point, first in anchor order; none while any truck of the
     // building waits at the kerb stop or is on its way there, so the kerb line is never passed

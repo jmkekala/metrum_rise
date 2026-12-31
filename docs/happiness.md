@@ -24,8 +24,8 @@ The start, the step, every point and every limit stand in `[runtime_tuning.happi
 limits that do not rise. The code is `economy/households/happiness.rs`; what it reads of the whole
 city (the two grids, the bins, the sweepers' record) is handed in by `nodes/sim/core/happiness.rs`.
 
-Cost: O(members) a household a day: 16 comparisons, two grid cells, the home's bins, the lanes of
-its road and one walk of the members. No search, no allocation. Which services a household is served is noted in the
+Cost: O(members) a household a day: 17 comparisons, two grid cells, the home's bins, the lanes of
+its road and a few walks of the members. No search, no allocation. Which services a household is served is noted in the
 walk of receipts the hourly census publication makes anyway, one table lookup a receipt.
 
 ## The causes
@@ -54,9 +54,10 @@ walk of receipts the hourly census publication makes anyway, one table lookup a 
 | Garbage | sacks lie beside a bin that has been full for 2 days | -5 | Garbage not collected |
 | Streets | the home's own street was last swept, or built, 3 days ago or more, or never | -1 | Dirty streets |
 | The dead | the share of yesterday's dead of the city buried outside it, rounded up; the same for every household | to -5 | Dead not buried in the city |
+| Illness | a member has been [ill](economy.md#illness-and-hospitals-civ-04) for more than a day | -8 | Ill without care |
 
 - A homeless household has "No home" and the causes that need no home: food, food aid, savings
-  (only the good side: no home asks for any), work and the dead. The others are the home's.
+  (only the good side: no home asks for any), work, the dead and illness. The others are the home's.
 - Support counts whatever the reason: an empty treasury, a lower rate or fewer days. The rates it is
   measured against are `[runtime_tuning]`'s, never the player's policy, so a rate of 0 is no way
   out. All kinds make one sum: more than the starting rate on one makes up for less on another, and
@@ -80,6 +81,13 @@ walk of receipts the hourly census publication makes anyway, one table lookup a 
   its time, and one that undo brings back may count as new.
 - The dead are counted once, as the day closes, also in a city without a cemetery. A body given up
   later in the day counts with the next day's.
+- The [hospital fee](economy.md#the-hospital-fee) has no cause of its own: a family it leaves short has those of its
+  savings, its power bill and its food.
+- An illness (`CIV-04`) is felt from its second day on, once however many are ill: a household's daily
+  phase always falls between a member's falling ill and its next phase, so the first day cannot count
+  against a family whose member is healed within it, as in a [hospital](economy.md#the-hospital) with a
+  free bed and half its staff. Without one an illness lasts five days. Clean air, food and health care at
+  home make illness rarer.
 - A need met in the ordinary way gives 0, so more causes do not sink a well-run city.
 
 ## What unhappy families do

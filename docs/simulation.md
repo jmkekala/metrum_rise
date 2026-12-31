@@ -837,6 +837,30 @@ changes. Saves of format 156 and older are refused. The Kuopio reference save (n
 re-saved at format 157 as at 156, its `save_meta` set to 157 first; a second run writes the same
 bytes; `placements.json` re-pinned.
 
+Save format 158 (`CIV-04`, 2026-12-31): `agents` gains `ill`, the day of a resident's
+[illness](economy.md#illness-and-hospitals-civ-04), 0 for a well one, and `care_building`, the hospital
+whose bed it holds; the saved day totals gain the residents who fell ill, who recovered, who died without care and who had no bed, and the
+destination front the hospitals as kind −2. The fiscal policy gains `hospital_fee`, and the day totals and the
+budget history `hospital_fees`. Saves of format 157 and older are refused. The Kuopio reference save (no resident) is
+re-saved at format 158 as at 157, with the new columns and counts put in first; a second run writes the same bytes;
+`placements.json` re-pinned.
+
+The same format (`CIV-04`, round ILL-3b, 2026-12-31): the hospitals'
+[ambulances](economy.md#the-ambulances) add `hospital_fetches` and `hospital_totals`, and bit 7 of `ill`
+marks who waits for one; a mark without its fetch, or the reverse, is refused. The reference save is
+re-saved with the two tables put in first: nothing else in it differs, a second run writes the same bytes,
+and `placements.json` is re-pinned.
+
+The same format (`CIV-04`, round ILL-2c, 2026-12-31): the day totals' count of who had no bed. The
+reference save is re-saved with it put in as 0 first: nothing else in it differs, a second run writes the
+same bytes, and `placements.json` is re-pinned.
+
+The same format (`PARK-61`, 2026-12-31): a dock whose vehicle backs out and then
+[drives forward to another gate](traffic.md#stage-b-drive-through-routes-park-21-as-built) saves the
+point where reversing ends (`back_to`), and a trip on its way out of one whether it has backed out
+(`backed_out`). Both are left out elsewhere, so a city without such a dock writes the parking JSON of
+format 157. No table changes for it.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per
@@ -1076,8 +1100,9 @@ the rolling chunks. The first is `cell lots`, quota 1 ([request queues](#request
     the next slot ([economy: trip arrivals](economy.md#trip-arrivals-perf-40)).
     `FreightCheck` delivers at the destination and finishes back at the source; `ShopperCheck`
     picks up at the store, collecting VAT then, and delivers at home; `ArrivalCheck` turns the
-    carrier into a household; `HearseCheck` turns a hearse back at the home and ends its fetch at
-    the cemetery ([`ECON-74`](economy.md#cemeteries-econ-74)); `ServiceCheck` sends a garbage truck or a
+    carrier into a household; `FetchCheck` turns a hearse or an ambulance back at the home and
+    ends its fetch at the cemetery ([`ECON-74`](economy.md#cemeteries-econ-74)) or the hospital
+    ([`CIV-04`](economy.md#the-ambulances)); `ServiceCheck` sends a garbage truck or a
     sweeper on from a kerb or its bay ([`TRAFFIC-61`](traffic.md#service-vehicles)). A service visit ends an hour after the visitor set out
     (`VisitReturn`), as visits that all left on the hour ended at the next one.
   - Removed hourly scans: `materialize_arrived_household_carriers` (every agent),
@@ -2983,6 +3008,39 @@ three worker threads, and a save and reload in the middle give the same city.
 
 **Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
 the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
+
+### Landing record of illness, hospitals and ambulances (`CIV-04`, 2026-12-31)
+
+Residents fall ill and stay home, a hospital heals them, its ambulances fetch one patient in three at up to 1.4 times the
+limit, and an elder left without care may die ([illness and hospitals](economy.md#illness-and-hospitals-civ-04)). The end of
+the line at a church's food aid moves a step at a time and pushes nobody aside. Save format 158: saves of format 157 no
+longer open. Unprofiled release builds, the same boot, C B B C; the control is `dev` with the nearest bins (`CIV-10`), so the
+walker's way home from a dead junction (`TRAFFIC-68`) is in the landing's figures only. Frozen Kuopio city of 30,000 residents:
+
+| Row | Control | Landing | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 6.40 and 6.47 | 5.84 and 6.34 | limit 8 |
+| 1x p99.9 / mean, ms | 3.52 / 1.132 | 3.85 / 1.122 | level |
+| 32x worst unpreempted frame, ms | 11.43 and 11.53 | 11.50 and 11.74 | over the limit in both (`PERF-38`, `PERF-48`); level |
+| 32x p99.9 / mean, ms | 11.10 / 4.14 | 11.00 / 4.20 | level |
+| 32x hourly and daily work, mean ms | 1.531 | 1.576 | +2.9 %, tolerance 5 % |
+| K22 click to acknowledgement, ms | 9.43 | 9.45 | one run each |
+| Economy contract, worst hour at 10,000 / 30,000, ms | 1.6 / 4.4 | 1.6 / 4.5 | one run each |
+
+One landing row at each speed was disturbed by other programs (2,375 and 698 preempted frames), which doubles those tables'
+tolerances; the differences are inside the usual ones too, but for the 1x p99.9 (+9.2 %, usual tolerance 8 %, doubled 16 %).
+The frozen city has no hospital, so the rows show what illness and the vehicle rules cost a city, not ambulances at work.
+
+**City days.** All 56 recorded `SIM-02` days moved and were recorded anew. On the sums of the four runs homes move by
+-0.008 %, employed residents by +0.17 % and deliveries by -5.4 %: the ill make nothing. Households out of food are fewer in
+all four (10.6 a day against 14.2 in the city of 30,000), and as many businesses close. Repeated, reloaded and with one or
+three threads the days are the same.
+
+**Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`), at the second run: the first failed the terrain brush's rendered test alone
+(`TERRAIN-81`). The stages take 8 min
+19 s where they took 6 min 8 s: the starter town's test runs four years in place of two, as a wave of births and deaths
+moves a full town of 340 residents by more than its bar of 2 % between the halves of two years
+([numbers](economy.md#the-hospital-fee)). Not timed: a city with hospitals. Not run: the macOS build and the release workflow.
 
 ### Landing record of the nearest bins, cars without a bay and dirty streets (`CIV-10`, 2026-12-31)
 

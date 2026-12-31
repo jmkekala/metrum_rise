@@ -4,6 +4,7 @@
 
 use super::common::{duplicate_ids, validate_range};
 use crate::simulation::core::time::validate_day_duration;
+use crate::simulation::economy::agents::ages::ELDER_AGE;
 use crate::simulation::economy::definitions::runtime::{
     HOME_LEVELS, HappinessRuntimeTuning, MinuteWindow, OperationalClockRuntimeTuning, RuntimeEconomyTuning,
 };
@@ -16,6 +17,7 @@ fn validate_happiness(happiness: &HappinessRuntimeTuning) -> Result<(), String> 
         h.no_food, h.food_aid, h.savings_low, h.power_unpaid, h.no_work, h.some_without_work,
         h.trip_long, h.trip_very_long, h.store_far, h.no_store, h.no_school_place, h.smoke,
         h.noise, h.no_home, h.garbage_left, h.dirty_streets, h.dead_outside, h.support_missing,
+        h.ill_without_care,
     ];
     let goods = [h.savings_good, h.trip_short, h.store_near, h.service_near];
     let limits = [h.savings_good_days, h.power_unpaid_from, h.store_near_m, h.smoke_full];
@@ -60,6 +62,26 @@ fn validate_happiness(happiness: &HappinessRuntimeTuning) -> Result<(), String> 
 pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
     tuning: &RuntimeEconomyTuning,
 ) -> Result<(), String> {
+    let illness = &tuning.illness;
+    // The days share their byte with the mark of a called ambulance (`Agent::ill`).
+    if illness.chance.max(illness.elder_chance) > 5_000
+        || !(1..=100).contains(&illness.days)
+        || illness.ambulance_one_in == 0
+    {
+        return Err(
+            "runtime_tuning.illness: a chance doubles, so it must be at most 5000 in 10000, \
+             days above 0 and at most 100, and ambulance_one_in above 0"
+                .to_owned(),
+        );
+    }
+    if illness.dies_from_age < ELDER_AGE
+        || !(0..=illness.dies_from_age).contains(&illness.dies_years_over)
+    {
+        return Err(format!(
+            "runtime_tuning.illness: only elders die, so dies_from_age must be at least {ELDER_AGE}, \
+             and dies_years_over 0 to dies_from_age"
+        ));
+    }
     let education = &tuning.education;
     if !(education.secondary_wage_factor >= 1.0
         && education.higher_wage_factor >= education.secondary_wage_factor

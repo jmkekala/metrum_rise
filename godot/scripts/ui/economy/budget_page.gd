@@ -13,6 +13,7 @@ const INCOME := [
 	["tax_income", "Taxes", [["income_tax", "Income tax"], ["household_vat", "VAT"], ["property_tax", "Property tax"],
 		["business_profit_tax", "Business profit tax"]]],
 	["utility_service_revenue", "Services", []],
+	["hospital_fees", "Hospital fees", []],
 ]
 const EXPENSES := [
 	["construction_service_costs", "Construction and upkeep", []],

@@ -648,6 +648,7 @@ impl SimCore {
         agents.home_building[idx] == building_idx
             || agents.work_building[idx] == building_idx
             || agents.school_building[idx] == building_idx
+            || agents.care_building[idx] == building_idx
             || agents.current_building[idx] == building_idx
             || agents.target_building[idx] == building_idx
             || agents.planned_target_building[idx] == building_idx
@@ -1468,8 +1469,10 @@ impl SimCore {
             self.households.remap_building_indices(&inverse);
             self.logistics.remap_building_indices(&inverse);
         }
-        // A cemetery comes back with every grave free (`ECON-74`).
+        // A cemetery comes back with every grave free (`ECON-74`), a hospital with its ambulances at
+        // home (`CIV-04`).
         self.households.graveyards.place(building_idx, &self.allocator);
+        self.households.hospitals.place(building_idx, &self.allocator);
         self.resource_extraction
             .restore_sites_after_building_removal_undo(
                 building_idx,
@@ -1518,15 +1521,18 @@ impl SimCore {
             undo.agents.iter().map(|(_, agent)| agent.household_id).collect();
         rejoined.sort_unstable();
         rejoined.dedup();
+        let mut restored_residents = Vec::with_capacity(undo.agents.len());
         for (agent_idx, mut agent) in undo.agents {
-            // A pupil of the removed school who came of age since stays an adult (`ECON-78`).
-            if agent.school_building == building_idx
+            // A pupil of the removed school or a patient of the removed hospital who came of age since
+            // stays an adult (`ECON-78`, `CIV-04`).
+            if [agent.school_building, agent.care_building].contains(&building_idx)
                 && self.agents.age_group[agent_idx] != agent.age_group
             {
                 continue;
             }
             agent.parking_trip.prepare_route_buffer(&mut agent.current_path);
             self.agents.agents.replace(agent_idx, agent);
+            restored_residents.push(agent_idx);
             // One that has driven off since stands where it stood, and so does its car.
             self.agents.recall_restored_car(agent_idx, &mut self.parking);
             // A restored row may stand where its leg ends with no step to note it (`PERF-40`).
@@ -1537,8 +1543,10 @@ impl SimCore {
         self.agents.recount_combinations();
         self.agents.rebuild_parking_work();
         self.agents.invalidate_lane_bucket_snapshot();
-        // A pupil may have found another school since the removal (`ECON-78`).
-        self.allocator.count_pupils(&self.agents);
+        // A pupil may have found another school since the removal (`ECON-78`), a patient another bed
+        // or its health (`CIV-04`).
+        self.allocator.count_pupils_and_ill(&self.agents);
+        self.households.hospitals.settle_restored(restored_residents.into_iter(), &mut self.agents);
 
         self.households.restore_building_undo(undo.households);
         // Its staff have their jobs back, whose households the removal counted them out of

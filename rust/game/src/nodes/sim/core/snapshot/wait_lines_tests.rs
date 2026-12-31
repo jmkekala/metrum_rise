@@ -48,6 +48,48 @@ fn a_step_forward_joins_the_poses_of_two_places() {
     }
 }
 
+// Six wait and more come up behind them while somebody walks out past the end of the line, or in
+// from a car: in no frame at 1x (7.7 cm of a walk) is that one moved aside at once, wherever it is
+// when they get to their places, and it is clear of the line once they stand.
+#[test]
+fn who_passes_the_end_of_a_line_is_not_moved_at_once_as_somebody_joins_it() {
+    const FRAME_M: f32 = 0.077;
+    let line = line(LineWay::from_points(&[Vector2::ZERO, Vector2::new(0.0, 11.4)]), 6, 0.0);
+    // One comes to place 6, or one to each of 6 and 7 so near each other that the one behind is
+    // there first.
+    for behind_m in [&[0.0][..], &[0.0, 0.3]] {
+        for start in 0..60 {
+            for step_m in [-FRAME_M, FRAME_M] {
+                let mut last: Option<Vector2> = None;
+                for frame in 0..40 {
+                    let walked = frame as f32 * FRAME_M;
+                    let end = behind_m.iter().enumerate().fold(line.end_m(), |end, (ahead, behind)| {
+                        end.max(reach_m(line.place_m(6 + ahead), 6.2 + behind - walked))
+                    });
+                    assert!(end >= 5.0 * PLACE_SPACING_M);
+                    let d = 3.0 + start as f32 * 0.1 + frame as f32 * step_m;
+                    let clear = line.way.clear_m(d, end);
+                    let at = beside(line.way.points(), d, clear);
+                    if let Some(last) = last {
+                        assert!(at.distance_to(last) < 0.15, "{last} to {at}, the line to {end}");
+                    }
+                    last = Some(at);
+                    let stands = 6 + behind_m.len() - 1;
+                    if frame == 39 && d <= line.place_m(stands) {
+                        assert_eq!((end, clear), (line.place_m(stands), CLEAR_M));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_way_without_a_line_moves_nobody_aside() {
+    let line = line(bent(), 0, 0.0);
+    assert_eq!(line.way.clear_m(0.0, line.end_m()), 0.0);
+}
+
 #[test]
 fn a_walk_over_the_yard_ends_at_the_place_without_a_jump() {
     let way = LineWay::from_points(&[Vector2::ZERO, Vector2::new(0.0, 17.0)]);

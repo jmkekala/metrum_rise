@@ -23,7 +23,8 @@ use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::economy::demand::{DemandSpawnAction, DemandSystem};
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::core::wait_line::WaitLine;
-use crate::simulation::economy::graveyards::{Fetch, Graveyards, Yard};
+use crate::simulation::economy::graveyards::{Body, BodyFetch, Graveyards, Yard};
+use crate::simulation::economy::hospitals::{Hospital, Hospitals, Patient, PatientFetch};
 use crate::simulation::economy::households::food_aid::HouseholdFoodAid;
 use crate::simulation::economy::households::happiness::HouseholdHappiness;
 use crate::simulation::economy::households::{
@@ -259,7 +260,9 @@ fn snapshot_test_building(
         occupancy: 2,
         worker_count: 0,
         schooled_workers: [0; 2],
+        ill_workers: 0,
         enrolled: 0,
+        patients: 0,
         service_funding_override: 0.65,
         asset_id: residential_asset,
         level: 1,
@@ -694,6 +697,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     // Daily settlement windows and the calendar day's totals span a save (`SIM-02-G`).
     households.day_totals.coal_consumed_kg = 4.5;
     households.day_totals.unemployment_benefits = 3.25;
+    households.day_totals.hospital_fees = 140.5;
     households.day_totals.utility_providers = [0, 1, 2];
     // A sum of wages the default float parser reads as ...0317 (`SAVE-20`).
     households.last_day_totals.private_payroll = 1427.5427415260315;
@@ -701,6 +705,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     let lives = &mut households.last_day_totals;
     (lives.born, lives.died, lives.arrived) = (1, 2, 3);
     (lives.departed, lives.came_of_age, lives.retired) = (4, 5, 6);
+    (lives.died_without_care, lives.ill_without_bed) = (7, 8);
     households.last_day_totals.utility_local_revenue = [0.0, 1.5, 0.75];
     households.coal_inventory_kg = 11.0;
     // Ten days of households that left (`CIV-03`).
@@ -760,6 +765,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
                 Vec::new(),
                 // The schools (`ECON-78`).
                 vec![(3, 1, 1, ([4, 0], 1), ([0, 0], 0), vec![])],
+                // The hospitals (`CIV-04`).
+                vec![(5, 1, 1, ([4, 0], 1), ([0, 0], 0), vec![])],
             ],
         )),
         sweep: Some(SavedDestinationSweep {
@@ -768,6 +775,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             next_chunk: 300,
             entries: vec![
                 vec![(1, 0, -3, ([6, 0], 1), ([0, 0], 0), vec![6])],
+                Vec::new(),
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
@@ -802,7 +810,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     let ring = std::array::from_fn(|day| 300 + day as u16);
     // One body with the hearse of bay 6 out, one waiting (`ECON-74`).
     let home = Handle::from_parts(0, 0);
-    let fetch = |hearse, bay| Fetch { home, death_day: 4, hearse, bay };
+    let who = Body { death_day: 4 };
+    let fetch = |vehicle, bay| BodyFetch { home, who, vehicle, bay };
     let fetches = vec![fetch(Handle::from_parts(1, 0), 6), fetch(Handle::NONE, 0)];
     households.graveyards =
         Graveyards::restore(vec![Yard::restore(0, ring, fetches)], [7, 9], [3, 5]);
@@ -889,6 +898,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             education: 1,
             schooling: 2,
             job_level: 3,
+            ill: 4,
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,
@@ -897,6 +907,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             work_building: usize::MAX,
             school_building: usize::MAX,
             school_asks: false,
+            care_building: 0,
             current_building: usize::MAX,
             target_building: 0,
             freight_target_border_node: u32::MAX,
@@ -948,6 +959,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             education: 0,
             schooling: 0,
             job_level: 0,
+            ill: 0,
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,
@@ -956,6 +968,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             work_building: usize::MAX,
             school_building: usize::MAX,
             school_asks: false,
+            care_building: usize::MAX,
             current_building: usize::MAX,
             target_building: usize::MAX,
             freight_target_border_node: u32::MAX,
@@ -998,6 +1011,19 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         },
     );
     agents_sys.planned_target_building[0] = 0;
+    // The hospital's first ambulance is out for nobody, the ill resident waits for one (`CIV-04`).
+    agents_sys.set_ambulance_called(0, true);
+    let fetch = |agent, asked_day, vehicle, bay| PatientFetch {
+        home,
+        who: Patient { agent, asked_day },
+        vehicle,
+        bay,
+    };
+    let fetches = vec![
+        fetch(Handle::NONE, 3, Handle::from_parts(1, 0), 6),
+        fetch(agents_sys.agent_handle(0), 4, Handle::NONE, 0),
+    ];
+    households.hospitals = Hospitals::restore(vec![Hospital::restore(0, fetches)], [2, 5]);
     agents_sys.planned_activity[0] = 1;
     let mut treasury = CityTreasury::new(1_000.0);
     treasury.lifetime_tax_revenue = 250.0;
@@ -1018,6 +1044,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         pension_per_elder_per_day: 42.0,
         child_support_per_child_per_day: 11.0,
         income_tax_rate: 0.22,
+        hospital_fee: 140.0,
         ..Default::default()
     };
     let mut budget_history = VecDeque::new();
@@ -1041,6 +1068,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         pensions: 5.0,
         child_support: 1.0,
         food_aid: 2.5,
+        hospital_fees: 280.0,
         city_wages: 20.0,
         fuel_input_purchases: 15.0,
         imports_owa: 5.0,
@@ -1252,6 +1280,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     );
     assert_eq!((lives.born, lives.died, lives.arrived), (1, 2, 3));
     assert_eq!((lives.departed, lives.came_of_age, lives.retired), (4, 5, 6));
+    assert_eq!((lives.died_without_care, lives.ill_without_bed), (7, 8));
     assert_eq!(loaded.households.coal_inventory_kg, 11.0);
     let (saved_hour, loaded_hour) = (
         &households.electricity_hour,
@@ -1363,6 +1392,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.households.deaths, households.deaths);
     assert_eq!(loaded.households.move_outs, households.move_outs);
     assert_eq!(loaded.households.graveyards, households.graveyards);
+    assert_eq!(loaded.households.hospitals, households.hospitals);
     assert_eq!(loaded.households.graveyards.yards()[0].used(), 7_800);
     assert_eq!(loaded.households.aid_lines, households.aid_lines);
     assert_eq!(loaded.households.aid_lines.bound(0), 1);
@@ -1718,6 +1748,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.agents.education[..], [1, 0]);
     assert_eq!(loaded.agents.schooling[..], [2, 0]);
     assert_eq!(loaded.agents.job_level[..], [3, 0]);
+    assert_eq!(loaded.agents.ill[..], agents_sys.ill[..]);
+    assert_eq!((loaded.agents.ill_day(0), loaded.agents.ambulance_called(0)), (4, true));
+    assert_eq!(loaded.agents.care_building[..], [0, usize::MAX]);
+    assert_eq!(loaded.allocator.buildings[0].patients, 1);
     assert_eq!(loaded.agents.current_path[0], vec![0, 1]);
     assert_eq!(loaded.agents.transit[1], TRANSIT_NETWORK);
     assert_eq!(loaded.agents.current_lane_id[1], usize::MAX);
@@ -1807,6 +1841,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert!((loaded.fiscal_policy.pension_per_elder_per_day - 42.0).abs() < 0.001);
     assert!((loaded.fiscal_policy.child_support_per_child_per_day - 11.0).abs() < 0.001);
     assert!((loaded.fiscal_policy.income_tax_rate - 0.22).abs() < 0.001);
+    assert_eq!(loaded.fiscal_policy.hospital_fee, 140.0);
     assert_eq!(loaded.budget_history.len(), 1);
     let loaded_budget = loaded.budget_history[0];
     assert_eq!(loaded_budget.day_index, 3);
@@ -1826,6 +1861,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded_budget.pensions, 5.0);
     assert_eq!(loaded_budget.child_support, 1.0);
     assert_eq!(loaded_budget.food_aid, 2.5);
+    assert_eq!(loaded_budget.hospital_fees, 280.0);
     assert_eq!(loaded_budget.power_coverage, 0.95);
     assert_eq!(loaded_budget.electricity_net, 10.0);
     assert_eq!(loaded_budget.electricity_consumption_cost, 12.5);
@@ -1946,7 +1982,9 @@ fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
         occupancy: 0,
         worker_count: 0,
         schooled_workers: [0; 2],
+        ill_workers: 0,
         enrolled: 0,
+        patients: 0,
         service_funding_override: -1.0,
         asset_id: residential_asset,
         level: 1,
@@ -2978,7 +3016,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 157);
+    assert_eq!(SAVE_VERSION, 158);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],
@@ -3031,14 +3069,15 @@ fn the_destinations_of_each_visited_service_round_trip() {
     use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy};
     stand_on_test_economy(TestEconomy::LeisureTown);
     let entry = |building: u64| (building, 1, 2, ([3, 0], 1), ([4, 0], 1), vec![4]);
+    let kind = |k: u64| if k == 2 { vec![entry(2), entry(3)] } else { vec![entry(k + u64::from(k > 2))] };
     let destinations = SavedDestinationRoll {
         current: [true, false],
-        front: Some((7, vec![vec![entry(1)], vec![entry(2), entry(3)], vec![entry(4)], vec![entry(5)]])),
+        front: Some((7, (1..=5).map(kind).collect())),
         sweep: Some(SavedDestinationSweep {
             building_handles: 5,
             hour: 8,
             next_chunk: 300,
-            entries: vec![Vec::new(), Vec::new(), vec![entry(4)], vec![entry(5)]],
+            entries: vec![Vec::new(), Vec::new(), vec![entry(4)], vec![entry(5)], vec![entry(6)]],
         }),
     };
     let mut households = HouseholdSystem::new();
@@ -3061,7 +3100,10 @@ fn the_destinations_of_each_visited_service_round_trip() {
     // `health_essentials`: a service, but no visited one.
     set_leisure(5);
     let front = load().unwrap().front.unwrap().1;
-    assert_eq!(front, [vec![entry(1)], vec![entry(2), entry(3)], Vec::new(), vec![entry(5)]]);
+    assert_eq!(
+        front,
+        [vec![entry(1)], vec![entry(2), entry(3)], Vec::new(), vec![entry(5)], vec![entry(6)]]
+    );
     set_leisure(27);
     assert!(load().is_err());
 }

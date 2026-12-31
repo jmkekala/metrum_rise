@@ -12,7 +12,8 @@
 //! 1. at most `MAX_ROUTE_POINTS` points;
 //! 2. no leg shorter than `MIN_LEG_M`;
 //! 3. the leg into the stop, and the leg out of it, run along the bay's direction within the
-//!    class's bend limit (15° for a truck): a truck stands in its bay and leaves it forward;
+//!    class's bend limit (15° for a truck): a truck stands in its bay and leaves it forward, or
+//!    backs out of it (below);
 //! 4. simple: no two legs that do not share a point come within `MIN_LEG_M` of each other (the
 //!    tick finds a truck's leg from its position); the way in and the way out may cross;
 //! 5. every leg's corridor (the body's width, the leg plus one body length, centred on the leg)
@@ -21,6 +22,13 @@
 //!    envelope (a square of the body's diagonal, squared to the bay) is paved and clear the same
 //!    way. A through route's stop is an inner point of the drive: the bend from the last leg in
 //!    to the first leg out is checked there too.
+//!
+//! A way out whose first leg runs back out of the bay, within the bend limit, starts in reverse
+//! (`PARK-61`): the truck backs along it to the way's first bend of more than 90°, where it stops,
+//! and drives forward from there. It has the rules above, each leg of either stretch, and two more:
+//! it must turn round so before the exit gate, and there the truck keeps its heading within the
+//! bend limit, for a standing truck cannot turn. Rule 4 holds for each stretch by itself: the tick
+//! knows which one a truck drives (`ParkingTrip::backed_out`).
 //!
 //! A dock without an exit and without waypoints is proven by the stage A rule
 //! (`validate_bay`) unchanged.
@@ -98,10 +106,13 @@ impl DockWayInput {
 /// A proven dock: the row's four points (gate connection, approach, the point before the stop,
 /// the stop), its whole way in and way out when authored (`PARK-21`; both empty for a stage A
 /// dock, the way out empty for one that backs out), and the gates it arrives and leaves by.
+/// `back_to` is the point of `route_out` at which reversing ends (`PARK-61`), 0 for a way out
+/// driven forward from the stop.
 pub struct ProvenDock {
     pub path: [Vector2; 4],
     pub route_in: Vec<Vector2>,
     pub route_out: Vec<Vector2>,
+    pub back_to: usize,
     pub arrive: usize,
     pub leave: usize,
 }
@@ -149,6 +160,7 @@ pub fn validate_dock(
             path,
             route_in: Vec::new(),
             route_out: Vec::new(),
+            back_to: 0,
             arrive: gate,
             leave: gate,
         });
@@ -241,6 +253,7 @@ pub fn validate_dock(
     };
     let n = route_in.len();
     let through = drive(&route_in);
+    let mut back_to = 0;
     let route_out = match leave {
         None => Vec::new(),
         Some((exit, route)) => {
@@ -249,7 +262,8 @@ pub fn validate_dock(
                 let leg = [approach, connection];
                 return Err(narrow(exit, "the way out through the exit Driveway", leg));
             }
-            prove_way(row, Way::Out, &route, bay.forward, through.as_ref(), &blocked)?;
+            back_to = reversing_end(row, &route, bay.forward)?;
+            prove_way(row, Way::Out { back_to }, &route, bay.forward, through.as_ref(), &blocked)?;
             // The stop is an inner point of the drive through: the truck keeps its heading
             // there unless the envelope proves the change; a truck and trailer keeps it.
             if let Some(long) = &row.long_drive {
@@ -257,7 +271,7 @@ pub fn validate_dock(
                 if let Some(rejection) = refused_bend(row, long, "the turn through the spot", points) {
                     return Err(rejection);
                 }
-            } else if turns_at(route_in[n - 2], bay.pos, route[1], row.straight_through_cos) {
+            } else if turns_at(route_in[n - 2], bay.pos, ahead_of_stop(&route, back_to), row.straight_through_cos) {
                 let shape = rectangle(bay.pos, bay.forward, row.turn_envelope, row.turn_envelope);
                 if let Some(cause) = blocked([&shape; 3]) {
                     let part = "the turn through the spot";
@@ -272,8 +286,42 @@ pub fn validate_dock(
         leave: exit.unwrap_or(arrive),
         route_in,
         route_out,
+        back_to,
         arrive,
     })
+}
+
+// The point of way out `route` at which reversing ends (`PARK-61`): its first bend of more than
+// 90°, for one whose first leg runs back out of the bay within the class's bend limit; 0 for any
+// other, driven forward (rule 3 judges its first leg), and for a truck and trailer, which never
+// backs. An error when it turns round nowhere: no vehicle backs through the exit gate. O(points).
+fn reversing_end(row: &VehicleProof, route: &[Vector2], forward: Vector2) -> Result<usize, Rejection> {
+    let backs = (route[0] - route[1]).normalized().dot(forward) >= row.straight_through_cos;
+    if !backs || row.long_drive.is_some() {
+        return Ok(0);
+    }
+    let n = route.len();
+    (1..n - 1)
+        .find(|&j| (route[j] - route[j - 1]).dot(route[j + 1] - route[j]) < 0.0)
+        .ok_or_else(|| Rejection {
+            leg: Some([route[n - 2], route[n - 1]]),
+            ..format!(
+                "the way out runs backward all the way to the street: a {} backs out of its spot, stops and drives forward through the exit Driveway, so put a waypoint where it stops and lead the way back from there",
+                row.noun
+            )
+            .into()
+        })
+}
+
+// A point ahead of the vehicle at its stop, for the bend from the way in to the way out `route`:
+// the way out's next point, or, backing out along it, that point mirrored in the stop. O(1).
+fn ahead_of_stop(route: &[Vector2], back_to: usize) -> Vector2 {
+    if back_to == 0 { route[1] } else { mirrored(route[1], route[0]) }
+}
+
+// Point `p` mirrored in `centre`. O(1).
+fn mirrored(p: Vector2, centre: Vector2) -> Vector2 {
+    centre + (centre - p)
 }
 
 /// What every rejection of a car place's own route ends with (`PARK-26`): no other route is
@@ -433,18 +481,24 @@ pub(in crate::simulation::parking) fn drive_envelopes(
     forward: Vector2,
 ) -> Vec<[Vector2; 4]> {
     let row = ProofClass::Freight.proof();
-    let bends = |points: &[Vector2]| {
+    // Where a truck stops backing it keeps its heading (`PARK-61`): no envelope.
+    let bends = |points: &[Vector2], back_to: usize| {
         (1..points.len().saturating_sub(1))
-            .filter(|&j| turns_at(points[j - 1], points[j], points[j + 1], row.straight_through_cos))
+            .filter(|&j| j != back_to && turns_at(points[j - 1], points[j], points[j + 1], row.straight_through_cos))
             .map(|j| points[j])
             .collect::<Vec<_>>()
     };
-    let mut corners = bends(&dock.route_in);
-    corners.extend(bends(&dock.route_out));
+    let mut corners = bends(&dock.route_in, 0);
+    corners.extend(bends(&dock.route_out, dock.back_to));
     let n = dock.route_in.len();
     if n >= 2
         && dock.route_out.len() >= 2
-        && turns_at(dock.route_in[n - 2], dock.route_in[n - 1], dock.route_out[1], row.straight_through_cos)
+        && turns_at(
+            dock.route_in[n - 2],
+            dock.route_in[n - 1],
+            ahead_of_stop(&dock.route_out, dock.back_to),
+            row.straight_through_cos,
+        )
     {
         corners.push(dock.route_in[n - 1]);
     }
@@ -500,7 +554,8 @@ pub fn arc_waypoints(
 pub(super) enum Way {
     // A way in; `derived` when its one middle point is the aisle, not an authored waypoint.
     In { derived: bool },
-    Out,
+    // A way out, reversing to its point `back_to` (`PARK-61`; 0: forward all the way).
+    Out { back_to: usize },
     // A car place's own way in (`PARK-26`): the road connection, waypoints 1 to n - 2, the stop.
     Car,
 }
@@ -509,7 +564,7 @@ impl Way {
     fn word(self) -> &'static str {
         match self {
             Self::In { .. } | Self::Car => "in",
-            Self::Out => "out",
+            Self::Out { .. } => "out",
         }
     }
 
@@ -529,15 +584,21 @@ impl Way {
                 "the way in from the Driveway's approach to waypoint 1".into()
             }
             Self::In { .. } => format!("the way in from waypoint {} to waypoint {i}", i - 1),
-            Self::Out if i == n - 2 => "the way out through the exit Driveway".into(),
-            Self::Out if i == 0 && n == 3 => {
+            Self::Out { .. } if i == n - 2 => "the way out through the exit Driveway".into(),
+            Self::Out { back_to } if i < back_to && i == 0 => {
+                "the way out in reverse from the spot to waypoint 1".into()
+            }
+            Self::Out { back_to } if i < back_to => {
+                format!("the way out in reverse from waypoint {i} to waypoint {}", i + 1)
+            }
+            Self::Out { .. } if i == 0 && n == 3 => {
                 "the way out from the spot to the exit Driveway".into()
             }
-            Self::Out if i == 0 => "the way out from the spot to waypoint 1".into(),
-            Self::Out if i == n - 3 => {
+            Self::Out { .. } if i == 0 => "the way out from the spot to waypoint 1".into(),
+            Self::Out { .. } if i == n - 3 => {
                 format!("the way out from waypoint {i} to the exit Driveway")
             }
-            Self::Out => format!("the way out from waypoint {i} to waypoint {}", i + 1),
+            Self::Out { .. } => format!("the way out from waypoint {i} to waypoint {}", i + 1),
         }
     }
 
@@ -548,8 +609,11 @@ impl Way {
             Self::In { .. } if j == 1 => "the turn off the Driveway".into(),
             Self::In { derived: true } => "the turn into the spot".into(),
             Self::In { .. } => format!("the bend at waypoint {} of the way in", j - 1),
-            Self::Out if j == n - 2 => "the turn onto the exit Driveway".into(),
-            Self::Out => format!("the bend at waypoint {j} of the way out"),
+            Self::Out { .. } if j == n - 2 => "the turn onto the exit Driveway".into(),
+            Self::Out { back_to } if j < back_to => {
+                format!("the bend at waypoint {j} of the way out, in reverse,")
+            }
+            Self::Out { .. } => format!("the bend at waypoint {j} of the way out"),
         }
     }
 }
@@ -587,11 +651,14 @@ pub(super) fn prove_way(
         );
         return Err(on_leg(reason.into(), i));
     }
+    let back_to = if let Way::Out { back_to } = way { back_to } else { 0 };
     // The leg at the bay, and the heading it must keep: into the stop for a way in, out of it
-    // for a way out, both along the bay.
+    // for a way out, both along the bay. A way out in reverse runs back along it by its own
+    // definition (`reversing_end`).
     let (at_bay, heading) = match way {
         Way::In { .. } | Way::Car => (n - 2, points[n - 1] - points[n - 2]),
-        Way::Out => (0, points[1] - points[0]),
+        Way::Out { .. } if back_to > 0 => (0, points[0] - points[1]),
+        Way::Out { .. } => (0, points[1] - points[0]),
     };
     let off = heading.normalized().dot(forward);
     if off < row.straight_through_cos {
@@ -601,7 +668,10 @@ pub(super) fn prove_way(
             Way::In { .. } | Way::Car => format!(
                 "a {noun} drives into its spot along it, so put the last waypoint in line behind the spot"
             ),
-            Way::Out => format!(
+            Way::Out { .. } if row.long_drive.is_none() => format!(
+                "a {noun} leaves its spot along it, so put the first waypoint in line ahead of the spot, or behind it to back out"
+            ),
+            Way::Out { .. } => format!(
                 "a {noun} leaves its spot driving forward, so put the first waypoint in line ahead of the spot"
             ),
         };
@@ -623,8 +693,26 @@ pub(super) fn prove_way(
             }
         }
     }
+    if back_to > 0 {
+        // It stops here and drives on: a standing vehicle keeps its heading (`PARK-61`).
+        let [before, stop, after] = [points[back_to - 1], points[back_to], points[back_to + 1]];
+        if turns_at(mirrored(before, stop), stop, after, row.straight_through_cos) {
+            let degrees = (before - stop).angle_to(after - stop).abs().to_degrees().round();
+            let reason = format!(
+                "{} leaves waypoint {back_to} {degrees}° off the way a {} faces when it has backed there: it drives forward from where it stops, so turn it before or after that waypoint (within {}°)",
+                way.leg(back_to, n),
+                row.noun,
+                row.bend_limit_deg
+            );
+            return Err(on_leg(reason.into(), back_to));
+        }
+    }
     for a in 0..n - 1 {
         for b in a + 2..n - 1 {
+            // The stretch in reverse and the one forward may cross each other.
+            if a < back_to && b >= back_to {
+                continue;
+            }
             if segment_gap(points[a], points[a + 1], points[b], points[b + 1]) < MIN_LEG_M {
                 // A car has no way out to cross.
                 let rule = match way {
@@ -642,7 +730,7 @@ pub(super) fn prove_way(
     }
     if let Some(drive) = drive {
         // Every bend is within the limit (`refused_bend`), so the strips are all there is.
-        let mut start = if let Way::Out = way { drive.stop() } else { 0.0 };
+        let mut start = if let Way::Out { .. } = way { drive.stop() } else { 0.0 };
         for i in 0..n - 1 {
             for [paving, walls, bays] in drive.strips(row, points[i], points[i + 1], start) {
                 if let Some(cause) = blocked([&paving, &walls, &bays]) {
@@ -671,7 +759,7 @@ pub(super) fn prove_way(
     // Squared to the bay, as stage A squares its envelopes.
     let bends = (1..n - 1)
         .filter(|&j| {
-            turns_at(
+            (back_to == 0 || j != back_to) && turns_at(
                 points[j - 1],
                 points[j],
                 points[j + 1],

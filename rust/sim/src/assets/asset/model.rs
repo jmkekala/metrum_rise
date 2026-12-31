@@ -259,8 +259,9 @@ pub struct Anchor {
     #[serde(default)]
     pub vehicle_class: Option<String>,
     /// A loading bay's exit gate (`PARK-21`): the name of the freight Driveway a truck leaves
-    /// by, driving forward from the stop along `route_out`. Absent: it leaves by its arrival
-    /// gate, backing out along the way it came in.
+    /// by, driving forward from the stop along `route_out`, or first in reverse when that way
+    /// starts back out of the bay (`PARK-61`). Absent: it leaves by its arrival gate, backing
+    /// out along the way it came in.
     #[serde(default)]
     pub exit: Option<String>,
     /// A loading bay's waypoints `[x, z]` (asset-local metres) between its arrival gate's

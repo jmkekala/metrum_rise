@@ -219,3 +219,19 @@ fn a_car_that_gave_up_never_waits_to_cross_again_on_its_leg() {
     assert_eq!(a.planned_detach_lane_id[car] as usize, s.westbound);
     assert_eq!(a.crossing_wait_s[car], CROSSING_GAVE_UP);
 }
+
+// A car that would cross reads no speeds, so it leaves an ambulance (`CIV-04`) the way of one faster
+// than the limit: 40 m before the crossing a car lets it go first, an ambulance does not.
+#[test]
+fn a_crossing_car_counts_on_an_ambulances_speed() {
+    for (vehicle, crosses) in [(0, true), (VEHICLE_AMBULANCE, false)] {
+        let mut s = street();
+        let car = s.shopper(s.east_d - 2.0);
+        let other = s.through(s.west_d - 40.0);
+        s.agents.vehicle_type[other] = vehicle;
+        s.tick();
+        let a = &s.agents;
+        assert_eq!(a.transit[car] == TRANSIT_ACCESS_INGRESS, crosses, "vehicle {vehicle}");
+        assert_eq!(a.crossing_wait_s[car] > 0.0, !crosses, "vehicle {vehicle}");
+    }
+}

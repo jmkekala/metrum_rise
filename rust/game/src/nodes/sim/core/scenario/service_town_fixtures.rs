@@ -143,9 +143,10 @@ pub(super) fn build_town(
 }
 
 // The town's school between its shops and its homes, its churchyard between the works' streets and its
-// waste station beyond them (`CIV-03`).
+// waste station beyond them (`CIV-03`), and its hospital beside the school (`CIV-04`).
 pub(super) fn serve(core: &mut SimCore) {
     super::town_services::place(core, [-1280.0, -1725.0, -1970.0].map(|x| (x, 8.0)));
+    super::town_services::place_hospital(core, (-1320.0, 8.0));
 }
 
 pub(super) fn residents_by_level(core: &SimCore) -> [u32; 3] {

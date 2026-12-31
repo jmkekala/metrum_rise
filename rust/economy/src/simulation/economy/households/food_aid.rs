@@ -125,8 +125,14 @@ pub(super) fn in_need(household: &Household, unit_cost: f32, days: f32) -> bool 
         && lacks_cash(household, unit_cost)
 }
 
-/// The food aid `building` hands out: its profile's while it stands and has a worker, else none.
-/// O(1).
+/// Households `building` serves in an hour by `aid` with its workers who are not ill (`CIV-04`); 0
+/// is a closed service. O(1).
+pub(super) fn serves_now(aid: &FoodAidProfile, building: &Building) -> u32 {
+    aid.serves_per_hour(building.workers_present())
+}
+
+/// The food aid `building` hands out: its profile's while it stands and has a worker who is not
+/// ill, else none. O(1).
 pub(super) fn staffed_food_aid(
     building: &Building,
     catalog: &RuntimeEconomyCatalog,
@@ -140,7 +146,7 @@ pub(super) fn staffed_food_aid(
     }
     economy_profile_for_building(catalog, building)?
         .food_aid
-        .filter(|aid| aid.serves_per_hour(building.worker_count) > 0)
+        .filter(|aid| serves_now(aid, building) > 0)
 }
 
 /// A church as a family about to send its shopper finds it.
@@ -165,7 +171,7 @@ impl ChurchService {
     ) -> Option<Self> {
         let building = allocator.buildings.get(church)?;
         let aid = staffed_food_aid(building, catalog)?;
-        let an_hour = aid.serves_per_hour(building.worker_count);
+        let an_hour = serves_now(&aid, building);
         Some(Self { aid, an_hour, ahead: lines.bound(church) })
     }
 

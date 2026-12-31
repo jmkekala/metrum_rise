@@ -8,7 +8,7 @@
 //! The body the player has is off its yard's list, so no hearse sets out for it and it does not run out of
 //! time; it goes back among those waiting when the job is given up. A save has it waiting.
 
-use super::{Fetch, Graveyards, Yard, mark};
+use super::{BodyFetch, Graveyards, Yard};
 use crate::simulation::buildings::allocator::Building;
 use crate::simulation::core::handles::Handle;
 
@@ -22,23 +22,26 @@ pub enum LeftBecause {
 }
 
 impl Yard {
-    // Whether the waiting fetch at `at` is the player's to take, one left on the day `left_from`.
-    pub(super) fn leaves_for_player(&self, at: usize, left_from: Option<u32>) -> bool {
-        at + 1 == self.fetches.len() && Some(self.fetches[at].death_day) == left_from
+    // How many of the last fetches are the player's to take while they wait: the latest, if its
+    // death was on the day `left_from`. O(1).
+    pub(super) fn left_for_player(&self, left_from: Option<u32>) -> usize {
+        let latest = self.fetches.open.last().map(|fetch| fetch.who.death_day);
+        usize::from(latest.is_some() && latest == left_from)
     }
 
-    // Where a body that died on `death_day` waits: behind those with a hearse out and those who
-    // died before. O(open fetches).
-    fn place_in_line(&self, death_day: u32) -> usize {
-        let ahead = |fetch: &&Fetch| !fetch.hearse.is_none() || fetch.death_day <= death_day;
-        self.fetches.iter().take_while(ahead).count()
+    // Where the body of `carried` waits: behind those with a hearse out and those who died before.
+    // O(open fetches).
+    fn place_in_line(&self, carried: &BodyFetch) -> usize {
+        let death_day = carried.who.death_day;
+        let ahead = |fetch: &&BodyFetch| !fetch.vehicle.is_none() || fetch.who.death_day <= death_day;
+        self.fetches.open.iter().take_while(ahead).count()
     }
 
     /// The open fetches as a save holds them: the player's waits again. O(open fetches).
-    pub fn fetches_to_save(&self) -> Vec<Fetch> {
-        let mut fetches = self.fetches.clone();
+    pub fn fetches_to_save(&self) -> Vec<BodyFetch> {
+        let mut fetches = self.fetches.open.clone();
         if let Some(carried) = self.carried {
-            fetches.insert(self.place_in_line(carried.death_day), carried);
+            fetches.insert(self.place_in_line(&carried), carried);
         }
         fetches
     }
@@ -57,9 +60,9 @@ impl Graveyards {
     }
 
     /// The bodies no hearse is out for, each with its cemetery. O(open fetches).
-    pub fn waiting(&self) -> impl Iterator<Item = (usize, &Fetch)> {
+    pub fn waiting(&self) -> impl Iterator<Item = (usize, &BodyFetch)> {
         self.yards.iter().flat_map(|yard| {
-            let waits = yard.fetches.iter().skip_while(|fetch| !fetch.hearse.is_none());
+            let waits = yard.fetches.open.iter().skip_while(|fetch| !fetch.vehicle.is_none());
             waits.map(|fetch| (yard.building, fetch))
         })
     }
@@ -73,11 +76,11 @@ impl Graveyards {
         let Some(yard) = self.yards.iter_mut().find(|yard| yard.handle == cemetery) else {
             return false;
         };
-        let waits = |fetch: &Fetch| fetch.hearse.is_none() && fetch.home == home;
-        let Some(at) = yard.fetches.iter().position(waits) else {
+        let waits = |fetch: &BodyFetch| fetch.vehicle.is_none() && fetch.home == home;
+        let Some(at) = yard.fetches.open.iter().position(waits) else {
             return false;
         };
-        yard.carried = Some(yard.fetches.remove(at));
+        yard.carried = Some(yard.fetches.open.remove(at));
         true
     }
 
@@ -86,7 +89,8 @@ impl Graveyards {
     pub fn give_back(&mut self) {
         for yard in &mut self.yards {
             if let Some(carried) = yard.carried.take() {
-                yard.fetches.insert(yard.place_in_line(carried.death_day), carried);
+                let at = yard.place_in_line(&carried);
+                yard.fetches.open.insert(at, carried);
             }
         }
     }
@@ -97,7 +101,7 @@ impl Graveyards {
             return false;
         };
         yard.carried = None;
-        mark(&mut self.changed, yard.handle);
+        self.changed.mark(yard.handle);
         true
     }
 }

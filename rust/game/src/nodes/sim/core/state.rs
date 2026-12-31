@@ -1727,6 +1727,14 @@ impl SimCore {
         );
         self.households.graveyards.close_day(day_index, &mut self.agents);
         self.send_hearses();
+        let illness_days = crate::simulation::economy::definitions::load_runtime_economy_tuning()
+            .expect("the built-in economy tuning loads")
+            .illness
+            .days;
+        self.households.hospitals.close_day(
+            day_index, illness_days, &mut self.agents, &self.allocator,
+        );
+        self.send_ambulances();
         self.allocator.close_city_input_day();
         self.close_forest_day(day_index);
         let equivalent_m = self.road_upkeep.equivalent_m(&self.region_graph);

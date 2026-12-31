@@ -14,7 +14,7 @@ use super::lane_nav::{
 use super::traffic::{
     LaneBody, LaneChangeParams, TailRule, choose_lane_change, join_hold, junction_car_speed,
     lane_attach_slot_clear, lane_body, lane_change_finished, lane_entry_slot_clear,
-    planned_lane_change_target,
+    on_call_gap_m, planned_lane_change_target,
 };
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::agents::LaneEntry;
@@ -449,6 +449,11 @@ fn agent_lane_change_target(
             agent_turn_lane_target(agents, i, preparation)
         } else {
             usize::MAX
+        },
+        |behind| {
+            on_call_gap_m(agents.vehicle_type[behind], || {
+                preparation.graph.edge(agents.current_edge[i]).speed_limit
+            })
         },
         || {
             route_lane_group(

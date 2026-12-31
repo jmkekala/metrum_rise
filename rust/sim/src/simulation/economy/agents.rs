@@ -104,6 +104,8 @@ pub const ACTIVITY_WORK: u8 = 1;
 pub const ACTIVITY_SHOPPING: u8 = 2;
 /// Pupil or student is at its school or travelling there (`ECON-78`).
 pub const ACTIVITY_SCHOOL: u8 = 3;
+/// Patient is in its bed at a hospital or travelling there (`CIV-04`).
+pub const ACTIVITY_CARE: u8 = 4;
 
 /// Agent is inside a building and hidden until the next trip trigger fires.
 pub const TRANSIT_IN_BUILDING: u8 = 0;
@@ -194,7 +196,7 @@ pub const VEHICLE_FREIGHT_COMBINATION: u8 = 6;
 /// two differ in the picture alone.
 pub const VEHICLE_FREIGHT_BULK_COMBINATION: u8 = 7;
 /// A cemetery's hearse (`ECON-74`): a delivery van in every rule and in its lane length, on a
-/// fetch of the graveyards ([`hearse_trip`]) instead of a shipment.
+/// fetch of the graveyards ([`fetch_trip`]) instead of a shipment.
 pub const VEHICLE_HEARSE: u8 = 8;
 /// A forest harvester standing in a cut (`ECON-82`): only drawn, never an agent's type.
 pub const VEHICLE_HARVESTER: u8 = 9;
@@ -207,6 +209,10 @@ pub const VEHICLE_GARBAGE_TRUCK: u8 = 11;
 /// two, its [`top_speed`] and that it stops at its own side's kerb alone; on a round
 /// ([`service_trip`]) instead of a shipment.
 pub const VEHICLE_SWEEPER: u8 = 12;
+/// A hospital's ambulance (`CIV-04`): a delivery van in every rule but its speed
+/// ([`on_call`]) and in its lane length, on a fetch of its hospital ([`fetch_trip`]) instead of a
+/// shipment.
+pub const VEHICLE_AMBULANCE: u8 = 13;
 /// How fast a street sweeper drives, m/s.
 pub const SWEEPER_SPEED_MS: f32 = 6.0;
 
@@ -216,21 +222,32 @@ pub fn top_speed(vehicle_type: u8) -> f32 {
     if vehicle_type == VEHICLE_SWEEPER { SWEEPER_SPEED_MS } else { f32::INFINITY }
 }
 
-// The bit of a carrier's `freight_shipment_id` that marks a hearse: shipment ids count up from
-// zero and never reach it, and with it set the id still fits a save's signed column.
-const HEARSE_TRIP: u64 = 1 << 62;
+/// How many times a road's limit a vehicle [`on_call`] drives (`CIV-04`).
+pub const ON_CALL_SPEED_FACTOR: f32 = 1.4;
 
-/// The `freight_shipment_id` of a hearse of `cemetery` (`ECON-74`): every rule that asks only
-/// whether a vehicle is a carrier reads it as one, and no shipment has it.
-pub fn hearse_trip(cemetery: Handle<Building>) -> u64 {
-    debug_assert!(cemetery.to_bits() < HEARSE_TRIP, "a billion building slots");
-    HEARSE_TRIP | cemetery.to_bits()
+/// Whether a vehicle type drives on a call, up to [`ON_CALL_SPEED_FACTOR`] times a road's limit: an
+/// ambulance, which is an agent only while it is out. One compare.
+#[inline(always)]
+pub fn on_call(vehicle_type: u8) -> bool {
+    vehicle_type == VEHICLE_AMBULANCE
 }
 
-/// The cemetery whose hearse has the `freight_shipment_id` `trip`, or none for a shipment's
-/// carrier and for any other agent. O(1).
-pub fn hearse_cemetery(trip: u64) -> Option<Handle<Building>> {
-    (trip >> 62 == 1).then(|| Handle::from_bits(trip & !HEARSE_TRIP))
+// The bit of a carrier's `freight_shipment_id` that marks a hearse or an ambulance: shipment ids
+// count up from zero and never reach it, and with it set the id still fits a save's signed column.
+const FETCH_TRIP: u64 = 1 << 62;
+
+/// The `freight_shipment_id` of a hearse of the cemetery `base` (`ECON-74`) or an ambulance of the
+/// hospital `base` (`CIV-04`): every rule that asks only whether a vehicle is a carrier reads it as
+/// one, and no shipment has it.
+pub fn fetch_trip(base: Handle<Building>) -> u64 {
+    debug_assert!(base.to_bits() < FETCH_TRIP, "a billion building slots");
+    FETCH_TRIP | base.to_bits()
+}
+
+/// The cemetery or hospital whose hearse or ambulance has the `freight_shipment_id` `trip`, or none
+/// for a shipment's carrier and for any other agent. O(1).
+pub fn fetch_base(trip: u64) -> Option<Handle<Building>> {
+    (trip >> 62 == 1).then(|| Handle::from_bits(trip & !FETCH_TRIP))
 }
 
 // The bit of a carrier's `freight_shipment_id` that marks one of the city's own vehicles out on
@@ -238,7 +255,7 @@ pub fn hearse_cemetery(trip: u64) -> Option<Handle<Building>> {
 const SERVICE_TRIP: u64 = 1 << 61;
 
 /// The `freight_shipment_id` of a vehicle on a round from the building `base` (`TRAFFIC-61`), as
-/// [`hearse_trip`]'s is a hearse's.
+/// [`fetch_trip`]'s is a hearse's.
 pub fn service_trip(base: Handle<Building>) -> u64 {
     debug_assert!(base.to_bits() < SERVICE_TRIP, "half a billion building slots");
     SERVICE_TRIP | base.to_bits()
@@ -252,14 +269,18 @@ pub fn service_base(trip: u64) -> Option<Handle<Building>> {
 }
 
 /// Whether a vehicle type belongs to one bay of its building, drawn there while it is at home, and
-/// goes back into that very bay: a hearse, a garbage truck or a sweeper. O(1).
+/// goes back into that very bay: a hearse, a garbage truck, a sweeper or an ambulance. O(1).
 #[inline(always)]
 pub fn has_own_bay(vehicle_type: u8) -> bool {
-    matches!(vehicle_type, VEHICLE_HEARSE | VEHICLE_GARBAGE_TRUCK | VEHICLE_SWEEPER)
+    matches!(
+        vehicle_type,
+        VEHICLE_HEARSE | VEHICLE_GARBAGE_TRUCK | VEHICLE_SWEEPER | VEHICLE_AMBULANCE
+    )
 }
 
 /// The identity the hearse of the loading bay `anchor` of the cemetery `cemetery` (handle bits)
-/// is drawn by (`ECON-74`), or the garbage truck of a waste station's (`TRAFFIC-61`), driving and standing in its bay alike; bit 62, a parking car's, is
+/// is drawn by (`ECON-74`), the ambulance of a hospital's (`CIV-04`) or the garbage truck of a waste
+/// station's (`TRAFFIC-61`), driving and standing in its bay alike; bit 62, a parking car's, is
 /// clear. O(1).
 pub fn hearse_identity(cemetery: u64, anchor: u32) -> u64 {
     (cemetery ^ (u64::from(anchor) << 40)) & !(1 << 62)
@@ -280,12 +301,12 @@ pub fn is_combination(vehicle_type: u8) -> bool {
 }
 
 /// What a vehicle type adds to the day's traffic of a road it drives onto, by how loud it is
-/// (`CIV-02`): a car 1, a van, a hearse or a sweeper 3, a box truck or a garbage truck 6, a truck and
-/// trailer 10.
+/// (`CIV-02`): a car 1, a van, a hearse, an ambulance or a sweeper 3, a box truck or a garbage truck 6,
+/// a truck and trailer 10.
 #[inline]
 pub fn traffic_weight(vehicle_type: u8) -> u32 {
     match vehicle_type {
-        VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE | VEHICLE_SWEEPER => 3,
+        VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE | VEHICLE_SWEEPER | VEHICLE_AMBULANCE => 3,
         VEHICLE_FREIGHT_DELIVERY | VEHICLE_GARBAGE_TRUCK => 6,
         VEHICLE_FREIGHT_COMBINATION | VEHICLE_FREIGHT_BULK_COMBINATION => 10,
         _ => 1,

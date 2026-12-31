@@ -196,7 +196,9 @@ pub(super) fn put_building(out: &mut Writer, building: &Building, edge: &impl Fn
         worker_count,
         // Not saved: the census reads the funded jobs and the number of workers only.
         schooled_workers: _,
+        ill_workers: _,
         enrolled,
+        patients,
         service_funding_override,
         asset_id,
         level,
@@ -273,10 +275,15 @@ pub(super) fn put_building(out: &mut Writer, building: &Building, edge: &impl Fn
     out.u64(*construction_complete_slot);
     out.bool(*broken);
     out.u16(*economy_profile_runtime_id);
-    // A school's pupils, whose number funds its jobs (`ECON-78`), only with any.
-    out.u8(u8::from(*economy_broken) | u8::from(*enrolled > 0) << 1);
-    if *enrolled > 0 {
-        out.u32(*enrolled);
+    // A school's pupils (`ECON-78`) and a hospital's patients (`CIV-04`), whose number funds its
+    // jobs, only with any.
+    out.u8(
+        u8::from(*economy_broken) | u8::from(*enrolled > 0) << 1 | u8::from(*patients > 0) << 2,
+    );
+    for people in [*enrolled, *patients] {
+        if people > 0 {
+            out.u32(people);
+        }
     }
     out.len(resource_inventory.len());
     for &amount in resource_inventory {
@@ -373,11 +380,13 @@ pub(super) fn read_building(reader: &mut Reader<'_>) -> Result<Building, String>
     let construction_complete_slot = reader.u64()?;
     let broken = reader.bool()?;
     let economy_profile_runtime_id = reader.u16()?;
-    let (economy_broken, enrolled) = match reader.u8()? {
-        flags @ 0..=1 => (flags == 1, 0),
-        flags @ 2..=3 => (flags == 3, reader.u32()?),
-        _ => return Err("census input building has an unknown flag".into()),
-    };
+    let flags = reader.u8()?;
+    if flags > 0b111 {
+        return Err("census input building has an unknown flag".into());
+    }
+    let economy_broken = flags & 1 != 0;
+    let enrolled = if flags & 1 << 1 != 0 { reader.u32()? } else { 0 };
+    let patients = if flags & 1 << 2 != 0 { reader.u32()? } else { 0 };
     let resource_inventory = (0..reader.len(4)?)
         .map(|_| reader.f32())
         .collect::<Result<_, _>>()?;
@@ -455,7 +464,9 @@ pub(super) fn read_building(reader: &mut Reader<'_>) -> Result<Building, String>
         occupancy,
         worker_count,
         schooled_workers: [0; 2],
+        ill_workers: 0,
         enrolled,
+        patients,
         service_funding_override,
         asset_id,
         level,
@@ -628,6 +639,7 @@ pub(super) fn put_fiscal(out: &mut Writer, policy: &CityFiscalPolicy) {
         pension_per_elder_per_day,
         child_support_per_child_per_day,
         food_aid_days,
+        hospital_fee,
         income_tax_rate,
         household_vat_rate,
         business_profit_tax_rate,
@@ -642,6 +654,7 @@ pub(super) fn put_fiscal(out: &mut Writer, policy: &CityFiscalPolicy) {
     for value in [
         *pension_per_elder_per_day,
         *child_support_per_child_per_day,
+        *hospital_fee,
         *income_tax_rate,
         *household_vat_rate,
         *business_profit_tax_rate,
@@ -659,13 +672,14 @@ pub(super) fn read_fiscal(reader: &mut Reader<'_>) -> Result<CityFiscalPolicy, S
     let unemployment_benefit_per_adult_per_day = reader.f32()?;
     let unemployment_max_days = reader.u32()?;
     let food_aid_days = reader.u32()?;
-    let mut rates = [0.0; 9];
+    let mut rates = [0.0; 10];
     for rate in &mut rates {
         *rate = reader.f32()?;
     }
     let [
         pension_per_elder_per_day,
         child_support_per_child_per_day,
+        hospital_fee,
         income_tax_rate,
         household_vat_rate,
         business_profit_tax_rate,
@@ -680,6 +694,7 @@ pub(super) fn read_fiscal(reader: &mut Reader<'_>) -> Result<CityFiscalPolicy, S
         pension_per_elder_per_day,
         child_support_per_child_per_day,
         food_aid_days,
+        hospital_fee,
         income_tax_rate,
         household_vat_rate,
         business_profit_tax_rate,

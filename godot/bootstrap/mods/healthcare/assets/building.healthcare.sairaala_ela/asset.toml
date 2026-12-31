@@ -10,6 +10,7 @@ lot_depth_cells = 6
 frontage_forward = [0, 0, 1]
 level = 1
 service_class = "healthcare"
+economy_profile = "hospital_city"
 
 [[mesh_parts]]
 name = "sairaala_ela_lod0.glb"
@@ -24,25 +25,26 @@ footprint = [
 [[mesh_parts.lods]]
 file = "sairaala_ela_lod0.glb"
 distance_min_m = 0
-distance_max_m = 60
+distance_max_m = 124
 
 [[mesh_parts.lods]]
 file = "sairaala_ela_lod1.glb"
-distance_min_m = 60
-distance_max_m = 130
+distance_min_m = 124
+distance_max_m = 275
 
 [[mesh_parts.lods]]
 file = "sairaala_ela_lod2.glb"
-distance_min_m = 130
-distance_max_m = 260
+distance_min_m = 275
+distance_max_m = 549
 
 [[mesh_parts.lods]]
 file = "sairaala_ela_lod3.glb"
-distance_min_m = 260
+distance_min_m = 549
 
 [[mesh_parts]]
 name = "roof deck"
 position = [-25, 26.98, -11]
+rotation_degrees = [0, 0, 0]
 scale = 1
 
 [[mesh_parts.lods]]
@@ -351,6 +353,52 @@ name = "staff"
 position = [17, 0, -14.2]
 forward = [1, 0, 0]
 
+[[anchors]]
+type = "loading_bay"
+name = "ambulance 1"
+position = [20.25, 0, -21.75]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+exit = "ambulance out"
+route_out = [[20.25, -13], [20.3879, -14.2239], [20.7947, -15.3864], [21.4499, -16.4292], [22.3208, -17.3001], [23.3636, -17.9553], [24.5261, -18.3621], [25.75, -18.5], [29.5, -18.5], [30.7239, -18.3621], [31.8864, -17.9553], [32.9292, -17.3001], [33.8001, -16.4292], [34.4553, -15.3864], [34.8621, -14.2239], [35, -13]]
+
+[[anchors]]
+type = "loading_bay"
+name = "ambulance 2"
+position = [23.75, 0, -21.75]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+exit = "ambulance out"
+route_out = [[23.75, -13], [23.891, -14.2517], [24.3071, -15.4406], [24.9772, -16.5071], [25.8679, -17.3978], [26.9344, -18.0679], [28.1233, -18.484], [29.375, -18.625], [30.6267, -18.484], [31.8156, -18.0679], [32.8821, -17.3978], [33.7728, -16.5071], [34.4429, -15.4406], [34.859, -14.2517], [35, -13]]
+
+[[anchors]]
+type = "loading_bay"
+name = "ambulance 3"
+position = [27.25, 0, -21.75]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+exit = "ambulance out"
+route_in = [[22, -17.4], [27.25, -17.4]]
+route_out = [[27.25, -18.5], [27.2073, -17.8161], [27.0799, -17.1428], [26.8698, -16.4906], [26.5802, -15.8696], [26.2157, -15.2894], [25.7818, -14.759], [25.2853, -14.2868], [26.3522, -14.9885], [27.5522, -15.4253], [28.8206, -15.5736], [29.5, -15.5736], [30.7239, -15.4357], [31.8864, -15.0289], [32.9292, -14.3737], [33.8001, -13.5028], [34.4553, -12.46], [34.8621, -11.2975], [35, -10.0736]]
+
+[[anchors]]
+type = "loading_bay"
+name = "ambulance 4"
+position = [30.75, 0, -21.75]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+exit = "ambulance out"
+route_in = [[22, -17.4], [30.75, -17.4]]
+route_out = [[30.75, -20.75], [30.6196, -19.5596], [30.2347, -18.4256], [29.6134, -17.4018], [28.7853, -16.5368], [27.7896, -15.8714], [26.6735, -15.4374], [27.3791, -15.5778], [28.097, -15.6248], [29.5, -15.6248], [30.7239, -15.4869], [31.8864, -15.0801], [32.9292, -14.4249], [33.8001, -13.554], [34.4553, -12.5112], [34.8621, -11.3487], [35, -10.1248]]
+
 [[site_surfaces]]
 material = "asphalt"
 name = "west parking"
@@ -400,3 +448,8 @@ material = "asphalt"
 name = "ambulance out"
 setback = true
 vertices = [[31.5, 30], [38.5, 30], [38.5, 25], [31.5, 25]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "ambulance bays"
+vertices = [[18.5, -29.75], [32.5, -29.75], [32.5, -25], [18.5, -25]]

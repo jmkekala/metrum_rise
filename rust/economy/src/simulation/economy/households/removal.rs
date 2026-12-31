@@ -239,6 +239,7 @@ impl HouseholdSystem {
         // A household whose last member died has none left to depart.
         self.day_totals.departed += agent_indices.len() as u32;
         for agent_idx in agent_indices.iter().copied() {
+            self.hospitals.drop_call(agent_idx, agents);
             agents.kill_agent(agent_idx, allocator);
         }
 

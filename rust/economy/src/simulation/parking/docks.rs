@@ -214,7 +214,7 @@ impl ParkingSystem {
     }
 
     /// Draws the vehicle of type `parked` standing at home in `dock` with the parked cars, a hearse
-    /// (`ECON-74`) or a garbage truck (`TRAFFIC-61`), or takes it away with none. Derived, never saved: no vehicle of the store and no agent stands there. Its chunk is
+    /// (`ECON-74`), an ambulance (`CIV-04`) or a garbage truck (`TRAFFIC-61`), or takes it away with none. Derived, never saved: no vehicle of the store and no agent stands there. Its chunk is
     /// built again only when that changed. O(1) amortised.
     pub fn set_dock_parked(&mut self, dock: Handle<Place>, parked: Option<u8>) {
         let Some(p) = self.place_handles.resolve(dock) else {

@@ -1563,6 +1563,20 @@ units_per_day = 80.0
 resource = "business_services"
 units_per_day = 1.0
 
+# A hospital's jobs follow its patients, one for each bed in use: worker_capacity is a full one's.
+[[profiles]]
+id = "hospital_city"
+electricity = { idle_kwh_per_day = 20.0, operating_kwh_per_day = 100.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Hospital"
+kind = "hospital"
+description = "A hospital: beds for the ill."
+beds = 60
+worker_capacity = 60
+job_shares = { higher = 30, secondary = 50 }
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+work_schedule_profile = "daytime_work"
+
 [runtime_tuning]
 owa_import_price_multiplier = 1.25
 owa_export_price_multiplier = 1.0
@@ -1775,6 +1789,8 @@ dirty_streets = -1
 dirty_streets_days = 3
 # When all of yesterday's dead were buried outside the city; the city's own share of it else.
 dead_outside = -5
+# A member has been ill for more than a day. Who is treated on the first day costs nothing.
+ill_without_care = -8
 # A family under this score looks for a better home within 2 km: one with this many points less of
 # smoke and noise, or, when its trip to work costs this much, one less than half as far from it.
 seeks_home_under = 40
@@ -1791,6 +1807,19 @@ newcomers_judge_from = 50
 # A home building rises to level 2 while the mean happiness of its families is at least the first,
 # to level 3 at least the second. It lowers no level and stops no family from moving.
 home_rises_from = [40, 50]
+
+# Illness (`CIV-04`). A well resident falls ill with these chances in 10,000 a day, from 65 on by the
+# second. Smoke of `smoke_full` at home or an empty pantry doubles it, once; health care that serves
+# the home halves it. An illness ends by itself after `days`; a resident of `dies_from_age` or more then
+# dies of it with a chance in 100 of its years over `dies_years_over`, unless a hospital healed it. One
+# patient in `ambulance_one_in` is fetched by an ambulance of the hospital that has its bed.
+[runtime_tuning.illness]
+chance = 100
+elder_chance = 300
+days = 5
+dies_from_age = 65
+dies_years_over = 60
+ambulance_one_in = 3
 
 [runtime_tuning.viability]
 residential_min_occupancy_ratio_for_upgrade = [

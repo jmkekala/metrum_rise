@@ -9,6 +9,8 @@ mod building_economy;
 mod closing_cause;
 mod business_services;
 mod candidate_visits;
+mod care;
+mod care_card;
 mod census;
 mod cut_off_jobs;
 mod data;
@@ -24,11 +26,13 @@ pub mod happiness;
 #[cfg(test)]
 pub(crate) mod happiness_fixtures;
 mod home_level;
+mod illness;
 mod job_board;
 mod job_targets;
 mod membership;
 mod metrics;
 mod move_out;
+mod places;
 mod population;
 mod relocation;
 mod removal;
@@ -46,6 +50,9 @@ mod worker_shopping;
 pub(crate) use employment::WorkplaceCommute;
 pub use admission::QueuedAdmission;
 pub use building_economy::{produce_building_hour, refresh_activity_floor};
+pub use care_card::{CareState, HospitalState};
+#[cfg(any(test, feature = "test-support"))]
+pub use care_card::HospitalCard;
 pub use closing_cause::{ClosingCause, closing_cause};
 pub use cut_off_jobs::CutOffJobs;
 #[cfg(any(test, feature = "test-support"))]
@@ -94,7 +101,7 @@ pub use metrics::{
     ServiceFunding, ServiceFundingBasis, active_worker_capacity_for_profile_with_floor_scale,
     applicant_places, building_inventory_fill_ratio, building_operation_factors,
     building_total_output_inventory, effective_service_funding, household_is_housed,
-    household_reserve_days, local_utility_service_costs,
+    household_reserve_days, local_utility_service_costs, positions_for_people_served,
     scaled_output_buffer_capacity_units_for_building, scaled_output_units_per_day_for_building,
     service_funded_worker_capacity, write_service_funding_by_building,
 };

@@ -20,6 +20,7 @@
 //! | | `get_education_overview` | `economy_overview.gd` |
 //! | | `get_burial_warnings` | `city_to_do.gd` |
 //! | | `get_schooling_warnings` | `city_to_do.gd` |
+//! | | `get_care_warnings` | `city_to_do.gd` |
 //! | | `get_city_calls` | `city_to_do.gd` |
 //! | | `set_economy_service_funding` | `economy_overview.gd` |
 //! | | `get_growth_overview` | `main_ui.gd` |

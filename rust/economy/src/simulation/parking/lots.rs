@@ -452,6 +452,7 @@ pub fn lot_proof(
                         let way = DockWay {
                             route_in: points(&dock.route_in),
                             route_out: points(&dock.route_out),
+                            back_to: dock.back_to as u8,
                         };
                         proof.dock_ways.push((anchor, way));
                     }

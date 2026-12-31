@@ -14,7 +14,9 @@ use crate::assets::pack::toml_string;
 use crate::assets::{AssetManifest, PackManifest};
 use crate::debug_log;
 use crate::simulation::economy::graveyards::CEMETERY_SERVICE_CLASS;
-use crate::simulation::economy::schools::{EDUCATION_SERVICE_CLASS, school_rule};
+use crate::simulation::economy::schools::{
+    EDUCATION_SERVICE_CLASS, HEALTHCARE_SERVICE_CLASS, hospital_rule, school_rule,
+};
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntimeKind, load_runtime_economy_catalog,
 };
@@ -841,8 +843,8 @@ fn validate_field_profile_matches_resource(
     Ok(())
 }
 
-// The cemetery's rule (`ECON-74`, `cemetery_rule`) and the school's (`ECON-78`, `school_rule`) on
-// an explicit building. O(catalog + anchors).
+// The cemetery's rule (`ECON-74`, `cemetery_rule`), the school's (`ECON-78`, `school_rule`) and the
+// hospital's (`CIV-04`, `hospital_rule`) on an explicit building. O(catalog + anchors).
 fn validate_city_service(
     params: &ExportParams,
     service_class: Option<&str>,
@@ -860,8 +862,9 @@ fn validate_city_service(
     });
     cemetery_rule(service_class, profile, !params.grave_beds.is_empty(), bay)
         .map_err(|fault| fault.message().to_owned())?;
-    school_rule(service_class, profile.map(|profile| profile.0))
-        .map_err(|fault| fault.message().to_owned())
+    let kind = profile.map(|profile| profile.0);
+    school_rule(service_class, kind).map_err(|fault| fault.message().to_owned())?;
+    hospital_rule(service_class, kind).map_err(|fault| fault.message().to_owned())
 }
 
 fn validate_building_export_contract(params: &ExportParams) -> Result<(), String> {
@@ -1000,7 +1003,10 @@ fn validate_building_export_contract(params: &ExportParams) -> Result<(), String
                 && extractor_resource.is_none()
                 && field_resource.is_none()
                 && !service_class.is_some_and(is_utility_service_class)
-                && !matches!(service_class, Some(CEMETERY_SERVICE_CLASS | EDUCATION_SERVICE_CLASS))
+                && !matches!(
+                    service_class,
+                    Some(CEMETERY_SERVICE_CLASS | EDUCATION_SERVICE_CLASS | HEALTHCARE_SERVICE_CLASS)
+                )
             {
                 return Err(
                     "economy_profile requires an extractor, farm, placed industry or utility building contract"
@@ -1938,6 +1944,28 @@ mod tests {
         for service in [None, Some("police")] {
             data["service_class"] = serde_json::json!(service);
             assert!(validate_asset_params_internal(&data.to_string()).contains("economy_profile"));
+        }
+    }
+
+    // `CIV-04`: the class healthcare and a hospital's profile are exported together only.
+    #[test]
+    fn export_takes_a_hospital_only_with_a_hospital_profile() {
+        let mut data: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.healthcare.hospital")).unwrap();
+        data["placement_mode"] = serde_json::json!("explicit");
+        for key in ["zone_type", "density", "household_capacity"] {
+            data[key] = serde_json::Value::Null;
+        }
+        let no_profile = "a hospital needs an economy profile of the kind hospital";
+        for (service, profile, says) in [
+            ("healthcare", None, no_profile),
+            ("healthcare", Some("water_plant_basic"), no_profile),
+            ("parks", Some("hospital_city"), "a hospital profile needs service_class healthcare"),
+            ("healthcare", Some("hospital_city"), ""),
+        ] {
+            data["service_class"] = serde_json::json!(service);
+            data["economy_profile"] = serde_json::json!(profile);
+            assert_eq!(validate_asset_params_internal(&data.to_string()), says, "{service} {profile:?}");
         }
     }
 

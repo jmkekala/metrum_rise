@@ -695,7 +695,9 @@ stores and edits that entrance in the same anchor list as the optional site-layo
   truck can reach it ([freight yards](traffic.md#stage-a1-docks-park-19-as-built), `PARK-19`),
   where trucks deliver and load (`PARK-20`). It may name an `exit` driveway and carry `route_in`
   and `route_out` waypoints: a drive-through, entered at one gate and left forward by the other
-  ([format](traffic.md#stage-b-drive-through-routes-park-21-as-built), `PARK-21`). With
+  ([format](traffic.md#stage-b-drive-through-routes-park-21-as-built), `PARK-21`). A way out whose
+  first waypoint lies behind the stop, towards the bay's mouth, is backed along first and then
+  driven forward (`PARK-61`). With
   `stand = "tail_in"` a truck backs into it, tail to the bay's far end (a loading door), and
   drives out forward the way it came ([backed in](traffic.md#backed-into-docks-park-23-as-built),
   `PARK-23`)
@@ -851,6 +853,12 @@ draw and list the results.
   circle, 7 for a quarter turn), rounded to 0.1 mm. Every change, an arc included, is one
   document command (`route`: `exit`, `add`, `move`, `delete`, `arc`), one undo step. A way holds
   at most 21 waypoints.
+  **A bay with a wall behind it** may still name another gate as its exit (`PARK-61`): put the way
+  out's first waypoint behind the stop, in line with the bay, so the truck backs out to it. Reversing
+  ends at the first waypoint where the way bends by more than 90°; from there it drives forward, and
+  the leg away from that waypoint must point the way the truck then faces, within 15°. Add arc starts
+  along the arriving leg, so put one waypoint on the forward stretch first. The check, here and in
+  `metrum-asset check`, proves both stretches and names the one that fails.
 - **Waypoints in the view** (`TOOLS-36`; a parking spot's own route too, `PARK-26`, every leg of
   its drawn route taking an inserted waypoint): the selected loading bay's authored waypoints are
   square handles with the yard vertices' 8-pixel pick radius (`asset_picker.gd`), on the access-point layer of the selection filter
@@ -1724,6 +1732,8 @@ anything else (`ECON-74`, [economy.md](economy.md#cemeteries-econ-74)).
 
 A school is the building class `education`, with a profile of the kind `school` (`school_town` by
 default); neither goes without the other (`ECON-78`, [economy.md](economy.md#schools-econ-78)).
+A hospital is the class `healthcare` with a profile of the kind `hospital` (`hospital_city`) by the
+same rule (`CIV-04`, [economy.md](economy.md#the-hospital)).
 
 The building, a placed one (`placement_mode = "explicit"`), states up to 32 beds:
 
@@ -3284,7 +3294,8 @@ Optional `[[anchors]]` table:
 - `vehicle_class`: optional string, baseline values `car`, `freight`, or `service`. If present,
   validation rejects any other value.
 - `exit`, `route_in`, `route_out`: optional, on a `loading_bay` only (`PARK-21`). `exit` names
-  the freight `driveway` a truck leaves by, forward; `route_in` is `[[x, z], …]` waypoints between
+  the freight `driveway` a truck leaves by, forward (after backing out of the bay when `route_out`
+  starts back out of it, `PARK-61`); `route_in` is `[[x, z], …]` waypoints between
   the arrival gate's approach and the stop, `route_out` those between the stop and the exit's
   approach (only with an `exit`), asset-local metres, finite, at most 21 a way. The proof's rules
   are in [freight yards](traffic.md#stage-b-drive-through-routes-park-21-as-built).

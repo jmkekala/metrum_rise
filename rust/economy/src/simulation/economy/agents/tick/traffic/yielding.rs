@@ -347,7 +347,7 @@ impl AgentSystem {
                 // A verdict acts on nobody who need not brake for the line yet, nor will once this
                 // tick has moved it.
                 let limit = lane_speed_limit(
-                    TRANSIT_NETWORK, from, agents.current_edge[car], network, graph,
+                    TRANSIT_NETWORK, from, agents.current_edge[car], agents.vehicle_type[car], network, graph,
                 );
                 let speed = limit.max(agents.speed[car]);
                 let left = dist - body.front() - speed * delta - 0.1;

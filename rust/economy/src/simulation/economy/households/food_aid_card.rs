@@ -6,6 +6,7 @@
 
 use super::data::{Household, HouseholdSystem};
 use super::destinations::store_sells_supplies;
+use super::food_aid::serves_now;
 use super::metrics::{economy_profile_for_building, household_supply_resource_runtime_id};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::definitions::RuntimeEconomyCatalog;
@@ -15,7 +16,7 @@ use crate::simulation::economy::definitions::RuntimeEconomyCatalog;
 pub enum FoodAidState {
     /// The policy slider stands at 0.
     ClosedByPolicy,
-    /// Nobody works at the church.
+    /// Nobody works at the church, or all who do are ill.
     NoWorkers,
     /// The treasury holds nothing to pay a basket.
     NoMoney,
@@ -96,7 +97,7 @@ impl HouseholdSystem {
         let supplies = household_supply_resource_runtime_id(catalog);
         let state = if policy_days == 0 {
             FoodAidState::ClosedByPolicy
-        } else if aid.serves_per_hour(church.worker_count) == 0 {
+        } else if serves_now(&aid, church) == 0 {
             FoodAidState::NoWorkers
         } else if treasury <= 0.0 {
             FoodAidState::NoMoney

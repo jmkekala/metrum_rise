@@ -115,6 +115,9 @@ pub(crate) struct MovementSlices<'a> {
     pub(super) school: RawSlice<usize>,
     #[cfg(any(test, feature = "test-support"))]
     pub(super) pupils_stay_home: bool,
+    // Read only: who is ill has no work or school to go to, only its bed (`CIV-04`).
+    pub(super) ill: RawSlice<u8>,
+    pub(super) care: RawSlice<usize>,
     pub(super) age_group: RawSlice<u8>,
     // Read only, for a student's bicycle (`cycling::rider_group`).
     pub(super) education: RawSlice<u8>,
@@ -197,6 +200,8 @@ impl<'a> MovementSlices<'a> {
             school: RawSlice::new(&mut agents.school_building),
             #[cfg(any(test, feature = "test-support"))]
             pupils_stay_home: false,
+            ill: RawSlice::new(&mut agents.ill),
+            care: RawSlice::new(&mut agents.care_building),
             age_group: RawSlice::new(&mut agents.age_group),
             education: RawSlice::new(&mut agents.education),
             household_id: RawSlice::new(&mut agents.household_id),

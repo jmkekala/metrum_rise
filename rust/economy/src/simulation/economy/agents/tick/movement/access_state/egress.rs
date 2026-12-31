@@ -38,6 +38,20 @@ use crate::traffic_log;
 use godot::prelude::*;
 use std::sync::atomic::AtomicU32;
 
+// Where a truck backing out along `path` (`PARK-61`) is held on its step from `current` to `next`,
+// if it may come no nearer than `hold` metres to the path's end. O(points), no allocation.
+fn held_backing(path: &[Vector2], current: Vector2, next: Vector2, hold: f32) -> Option<Vector2> {
+    if hold <= 0.0 || left_along(path, next) >= hold {
+        return None;
+    }
+    // A millimetre of slack: the hold and the way left are sums in another order.
+    Some(if left_along(path, current) <= hold + 1e-3 {
+        current
+    } else {
+        point_back_along(path, hold)
+    })
+}
+
 /// Handles local access movement from a building door to the planned network attachment lane.
 ///
 /// In the movement pass's parallel part (`LaneClaimContext::defers_egress`) a car's step runs
@@ -208,6 +222,24 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
             exact_path,
             lane_origin_node(attach_lane_id, transit_network, graph),
         ) {
+            // The stretch of a dock's way out it drives (`PARK-61`), `on` metres short of its lane
+            // point at the stretch's end: backing out of the bay it stops where reversing ends, and
+            // its next step drives forward. It keeps its hold in the leaving line as any pull-out
+            // does (`exit_line.rs`).
+            let (path, on) = slices.parking.map_or((path, 0.0), |p| p.driven_stretch(&trip, path));
+            if on > 0.0 {
+                let (current, next, reached) = step_along_access_path(i, path, delta, false, slices);
+                let hold = exit_hold(slices.exit_holds, i).unwrap_or(0.0) - on;
+                if let Some(held) = held_backing(path, current, next, hold) {
+                    *s_pos_x.get_mut(i) = held.x;
+                    *s_pos_y.get_mut(i) = held.y;
+                    *s_speed.get_mut(i) = 0.0;
+                } else if reached {
+                    slices.parking_trip.get_mut(i).backed_out = true;
+                    *s_speed.get_mut(i) = 0.0;
+                }
+                return false;
+            }
             // A far-side exit not yet under way (`PARK-32`): it crosses the road from the access
             // mouth, the polyline's last point but one, only into a gap.
             let may_cross = *s_tmode.get(i) == MODE_CAR
@@ -281,7 +313,7 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 // so a standing or crawling queue that leaves the slot free lets it in, where a
                 // body at the lane's speed limit would not. In the parallel part the step is here
                 // only when the test fails on the buckets alone (`lane_step`), and reads no speed.
-                let speed = |agent: usize| Some(*s_speed.get(agent));
+                let speed = |agent: usize, _| *s_speed.get(agent);
                 let clear = |lane, d| {
                     crossing_clear(lane, d, body.half, transit_network, graph, lane_buckets, speed)
                         && lane_claims.bodies.is_none_or(|b| b.join_clear(lane, d, body.half))
@@ -604,7 +636,7 @@ fn lane_step(
     let Some((crossed, crossed_d)) = crossing else {
         return reached_handoff;
     };
-    let open = |lane, d| crossing_clear(lane, d, body.half, network, graph, lane_buckets, |_| Some(0.0));
+    let open = |lane, d| crossing_clear(lane, d, body.half, network, graph, lane_buckets, |_, _| 0.0);
     waited + delta >= CROSSING_GIVE_UP_S
         || (open(crossed, crossed_d) && open(attach_lane, body.centre(attach_d)))
 }

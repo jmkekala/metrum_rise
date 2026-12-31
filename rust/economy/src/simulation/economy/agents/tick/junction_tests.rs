@@ -3,7 +3,7 @@
 //! Junction priority and throughput on the real roadbed and movement pass.
 
 use super::AgentSystem;
-use crate::simulation::economy::agents::{VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN, VEHICLE_HEARSE};
+use crate::simulation::economy::agents::{VEHICLE_AMBULANCE, VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN, VEHICLE_HEARSE};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::time::TimeSystem;
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph, lanes::LaneType};
@@ -636,7 +636,10 @@ fn junction_presses_on_only_from_a_standing_queue() {
 }
 
 // The vehicles that join a road from beside it.
-const JOINERS: [u8; 5] = [0, VEHICLE_FREIGHT_VAN, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_COMBINATION, VEHICLE_HEARSE];
+const JOINERS: [u8; 6] = [
+    0, VEHICLE_FREIGHT_VAN, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_COMBINATION, VEHICLE_HEARSE,
+    VEHICLE_AMBULANCE,
+];
 // Waited this long, one takes its place with a stop line in the next tick (`CROSSING_GIVE_UP_S`).
 const LINE_S: f32 = 29.95;
 
@@ -871,4 +874,78 @@ fn a_pass_outlives_the_player_and_a_load() {
     assert_eq!(run(Some(true)), on, "a load goes on the same");
     let without = run(Some(false));
     assert!(on.iter().zip(&without).any(|(a, b)| a.0 != b.0), "without its pass the car drives otherwise");
+}
+
+// `CIV-04`: an ambulance at its full speed stops at the line for a car that stands across its way on
+// the junction, at every tick length the game runs and on the slow, the fast and the fastest roads.
+#[test]
+fn an_ambulance_stops_at_the_line_at_every_game_speed() {
+    use crate::config::{IDM_A_MAX, KMH_TO_MPS};
+    use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
+    for kmh in [50., 80., 120.] {
+        for dt in SIMULATION_SPEED_STEPS.into_iter().filter(|&step| step > 0.).map(|step| step / 60.) {
+            let mut hub = Hub::new(4, false);
+            let limit = kmh * KMH_TO_MPS;
+            hub.graph.edge_mut(0).speed_limit = limit;
+            let ambulance = hub.add(0, 2, 105.);
+            let lane = hub.cars.current_lane_id[ambulance];
+            let end = hub.network.lane_system.lanes[lane].length;
+            hub.cars.agents.vehicle_type[ambulance] = VEHICLE_AMBULANCE;
+            hub.cars.agents.speed[ambulance] = limit * 1.4;
+            let across = hub.add(1, 3, 3.);
+            let turn = hub.cars.planned_connector(across, &hub.network, &hub.graph).unwrap();
+            let half_way = hub.network.lane_system.lanes[turn].length * 0.5;
+            hub.cars.agents.enter_lane(across, &hub.network.lane_system, turn, half_way, 0);
+            let mut fastest = 0.0_f32;
+            // Until it has stood at the line for a while; after 12 s its patience is out.
+            let mut ticks = (30. / dt) as usize;
+            while hub.cars.overtake_blocked_time_s[ambulance] < 8. {
+                // The speed pass adds its one step of acceleration.
+                hub.cars.agents.speed[across] = -IDM_A_MAX * dt;
+                hub.cars.tick(&hub.buildings, &mut hub.network, &mut hub.graph, dt, &hub.time);
+                let front = hub.cars.lane_distance[ambulance] + hub.cars.lane_body_of(ambulance).half;
+                assert_eq!(hub.cars.current_lane_id[ambulance], lane, "{kmh} km/h, {dt} s");
+                assert!(front <= end + 1e-3, "{kmh} km/h, {dt} s: {} m over the line", front - end);
+                fastest = fastest.max(hub.cars.speed[ambulance] / limit);
+                ticks -= 1;
+                assert!(ticks > 0, "{kmh} km/h, {dt} s: it never stood at the line");
+            }
+            assert!(fastest > 1.2, "{kmh} km/h, {dt} s: {fastest} times the limit");
+            assert!(hub.cars.speed[ambulance] < 0.1, "{kmh} km/h, {dt} s");
+        }
+    }
+}
+
+// `CIV-04`: a car that would pass a standing vehicle through the oncoming lane waits for an ambulance
+// that is farther off than the farthest car it waits for.
+#[test]
+fn a_car_passes_a_body_only_with_no_ambulance_near() {
+    let sets_out = |vehicle: u8, oncoming: f32| {
+        let mut hub = Hub::new(4, false);
+        hub.graph.edge_mut(0).speed_limit = 5.;
+        let car = hub.add(0, 2, 95.);
+        let ls = &hub.network.lane_system;
+        let lane = hub.cars.current_lane_id[car];
+        let other = ls.edge_lanes[&0].iter().copied()
+            .find(|&id| id != lane && ls.lanes[id].lane_type == LaneType::Vehicle).unwrap();
+        let body = hub.body(lane, 25., 0.);
+        let comes = hub.cars.spawn_debug_car(vec![0, 1], ls, other, Vector2::ZERO);
+        let a = &mut hub.cars.agents;
+        a.lane_distance[comes] = oncoming;
+        a.vehicle_type[comes] = vehicle;
+        (a.speed[comes], a.speed[car]) = (5., 0.);
+        a.overtake_blocked_time_s[car] = 3.;
+        hub.cars.set_road_bodies(&[body]);
+        for _ in 0..5 {
+            hub.step();
+        }
+        hub.cars.road_offset(car) != 0.
+    };
+    // The same length of body: a van and an ambulance.
+    let farthest = |vehicle: u8| {
+        (3..60).map(|k| k as f32).take_while(|&at| sets_out(vehicle, at)).last().unwrap_or(0.)
+    };
+    let [van, ambulance] = [VEHICLE_FREIGHT_VAN, VEHICLE_AMBULANCE].map(farthest);
+    eprintln!("sets out with a van up to {van} m of its lane, with an ambulance up to {ambulance} m");
+    assert!(van > ambulance + 5. && van < 59., "{van} {ambulance}");
 }

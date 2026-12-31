@@ -2,11 +2,11 @@
 
 //! Agent references to building allocator indices.
 
-use super::data::AgentSystem;
+use super::data::{AMBULANCE_CALLED, AgentSystem};
 use super::tick::{BuiltTripPlan, plan_building_origin_trip, plan_building_to_border_trip};
 use super::{
-    ACCESS_FREIGHT_BORDER_DESTINATION, ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING,
-    ACTIVITY_WORK, MODE_WALK,
+    ACCESS_FREIGHT_BORDER_DESTINATION, ACTIVITY_CARE, ACTIVITY_HOME, ACTIVITY_SCHOOL,
+    ACTIVITY_SHOPPING, ACTIVITY_WORK, MODE_WALK,
     TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
     age_group_can_work,
 };
@@ -67,12 +67,13 @@ impl AgentSystem {
     }
 
     // The agent columns that hold building indices, as `remap_building_indices` remaps them.
-    pub(super) fn building_columns(&self) -> [&Vec<usize>; 9] {
+    pub(super) fn building_columns(&self) -> [&Vec<usize>; 10] {
         let agents = &self.agents;
         [
             &agents.home_building,
             &agents.work_building,
             &agents.school_building,
+            &agents.care_building,
             &agents.current_building,
             &agents.target_building,
             &agents.planned_target_building,
@@ -230,13 +231,7 @@ impl AgentSystem {
         // On its way out (`TRANSIT_ACCESS_EGRESS`) an agent still names the building it left, and a
         // driver pulling out the one it drives to: it keeps the trip (`PARK-51`).
         if old_home_live && self.is_inside(agent_idx, old_home) {
-            self.leave_lane_buckets(agent_idx);
-            self.agents.current_building[agent_idx] = new_home;
-            self.agents.target_building[agent_idx] = usize::MAX;
-            self.agents.planned_target_building[agent_idx] = usize::MAX;
-            self.agents.transit[agent_idx] = TRANSIT_IN_BUILDING;
-            self.agents.activity[agent_idx] = 0;
-            self.clear_route_and_lane_state(agent_idx);
+            self.stand_inside(agent_idx, new_home, ACTIVITY_HOME);
         } else {
             let mut needs_replan = false;
             let on_access = self.on_access_path(agent_idx);
@@ -256,10 +251,10 @@ impl AgentSystem {
             let target = self.agents.target_building[agent_idx];
             let work = self.agents.work_building[agent_idx];
             let school = self.agents.school_building[agent_idx];
-            let bound_home_or_work = current == new_home
-                || target == new_home
-                || (work != usize::MAX && (current == work || target == work))
-                || (school != usize::MAX && (current == school || target == school));
+            let care = self.agents.care_building[agent_idx];
+            let bound_home_or_work = [new_home, work, school, care]
+                .into_iter()
+                .any(|place| place != usize::MAX && (current == place || target == place));
             if !old_home_live && current == usize::MAX && target == usize::MAX {
                 self.agents.target_building[agent_idx] = new_home;
                 self.agents.planned_target_building[agent_idx] = new_home;
@@ -341,8 +336,19 @@ impl AgentSystem {
         }
     }
 
-    // Whether the agent stands inside `building`, not on an access path that names it. O(1).
-    fn is_inside(&self, agent_idx: usize, building: usize) -> bool {
+    // Puts the agent, inside another building, into `building` at `activity` without a trip. O(1).
+    fn stand_inside(&mut self, agent_idx: usize, building: usize, activity: u8) {
+        self.leave_lane_buckets(agent_idx);
+        self.agents.current_building[agent_idx] = building;
+        self.agents.target_building[agent_idx] = usize::MAX;
+        self.agents.planned_target_building[agent_idx] = usize::MAX;
+        self.agents.transit[agent_idx] = TRANSIT_IN_BUILDING;
+        self.agents.activity[agent_idx] = activity;
+        self.clear_route_and_lane_state(agent_idx);
+    }
+
+    /// Whether the agent stands inside `building`, not on an access path that names it. O(1).
+    pub(crate) fn is_inside(&self, agent_idx: usize, building: usize) -> bool {
         self.agents.transit[agent_idx] == TRANSIT_IN_BUILDING
             && self.agents.current_building[agent_idx] == building
     }
@@ -395,25 +401,118 @@ impl AgentSystem {
         self.agents.school_asks[agent_idx] = self.agents.school_building[agent_idx] != usize::MAX;
     }
 
-    // Ends the place of a pupil of building `building_id`, which goes with its number of pupils;
-    // the removal itself sends home whoever is in it or on the way. O(1).
-    fn leave_removed_school(&mut self, agent_idx: usize, building_id: usize) {
+    /// Gives ill resident `agent_idx` a bed at hospital `hospital`, or with `usize::MAX` ends the one
+    /// it holds, and keeps the hospitals' numbers of patients (`CIV-04`). Whatever ends a bed while
+    /// its hospital stands comes here: a patient in it or on its way there goes home as a worker does
+    /// whose job ends. The commute kept for its job or school stays. O(1).
+    pub fn set_care(
+        &mut self,
+        agent_idx: usize,
+        hospital: usize,
+        allocator: &mut BuildingAllocator,
+    ) {
+        let old = self.give_up_bed(agent_idx, allocator);
+        self.agents.care_building[agent_idx] = hospital;
+        if let Some(new) = allocator.buildings.get_mut(hospital) {
+            new.patients += 1;
+        }
+        if old == usize::MAX || old == hospital {
+            return;
+        }
+        self.leave_day_place(agent_idx, old, ACTIVITY_CARE);
+        // The schedule would keep who also works there for a shift.
+        if self.is_inside(agent_idx, old) && self.agents.work_building[agent_idx] == old {
+            self.agents.planned_target_building[agent_idx] = self.agents.home_building[agent_idx];
+            self.agents.planned_activity[agent_idx] = ACTIVITY_HOME;
+        }
+    }
+
+    /// Ends the bed of `agent_idx`, who is leaving the city or whose bed changes, and nothing else of
+    /// it; returns its hospital. An ambulance called for it has been called off before
+    /// (`Hospitals::drop_call`). O(1).
+    pub(super) fn give_up_bed(
+        &mut self,
+        agent_idx: usize,
+        allocator: &mut BuildingAllocator,
+    ) -> usize {
+        debug_assert!(!self.ambulance_called(agent_idx), "agent {agent_idx} waits without a bed");
+        let old = std::mem::replace(&mut self.agents.care_building[agent_idx], usize::MAX);
+        if let Some(old) = allocator.buildings.get_mut(old) {
+            old.patients = old.patients.saturating_sub(1);
+        }
+        old
+    }
+
+    /// Whether resident `agent_idx` lies in the hospital bed it holds. O(1).
+    pub fn is_in_bed(&self, agent_idx: usize) -> bool {
+        let hospital = self.agents.care_building[agent_idx];
+        hospital != usize::MAX && self.is_inside(agent_idx, hospital)
+    }
+
+    /// Puts patient `agent_idx`, idle at home, into the bed it holds: its ambulance has brought it
+    /// (`CIV-04`). O(1).
+    pub(crate) fn lie_in_bed(&mut self, agent_idx: usize) {
+        self.stand_inside(agent_idx, self.agents.care_building[agent_idx], ACTIVITY_CARE);
+    }
+
+    /// The day of resident `agent_idx`'s illness, 1 for the first, 0 for a well one. O(1).
+    pub fn ill_day(&self, agent_idx: usize) -> u8 {
+        self.agents.ill[agent_idx] & !AMBULANCE_CALLED
+    }
+
+    /// Whether patient `agent_idx` waits at home for an ambulance (`CIV-04`). O(1).
+    pub fn ambulance_called(&self, agent_idx: usize) -> bool {
+        self.agents.ill[agent_idx] & AMBULANCE_CALLED != 0
+    }
+
+    /// Marks patient `agent_idx` as waiting for an ambulance or not; only `Hospitals`, whose fetch
+    /// it goes with, calls this. O(1).
+    pub(crate) fn set_ambulance_called(&mut self, agent_idx: usize, called: bool) {
+        let ill = &mut self.agents.ill[agent_idx];
+        *ill = *ill & !AMBULANCE_CALLED | if called { AMBULANCE_CALLED } else { 0 };
+    }
+
+    /// Ends the bed of a patient who does not lie in it yet, before its home changes or goes: it
+    /// asks again from the next one. One waiting for an ambulance keeps it: that brings it from
+    /// either home. O(1).
+    pub(crate) fn give_up_unreached_bed(
+        &mut self,
+        agent_idx: usize,
+        allocator: &mut BuildingAllocator,
+    ) {
+        if self.agents.care_building[agent_idx] != usize::MAX
+            && !self.is_in_bed(agent_idx)
+            && !self.ambulance_called(agent_idx)
+        {
+            self.set_care(agent_idx, usize::MAX, allocator);
+        }
+    }
+
+    // Ends the place of a pupil and the bed of a patient of building `building_id`, which goes with
+    // its numbers of them; the removal itself sends home whoever is in it or on the way. O(1).
+    fn leave_removed_service(&mut self, agent_idx: usize, building_id: usize) {
         if self.agents.school_building[agent_idx] == building_id {
             self.agents.school_building[agent_idx] = usize::MAX;
             self.agents.school_asks[agent_idx] = false;
             self.clear_schedule_building_cache(agent_idx);
         }
+        if self.agents.care_building[agent_idx] == building_id {
+            debug_assert!(!self.ambulance_called(agent_idx), "agent {agent_idx} waits without a bed");
+            self.agents.care_building[agent_idx] = usize::MAX;
+        }
     }
 
-    // Takes from the agent its trip to `place`, where its job or its place at a school has ended;
-    // `activity` is what it did there. One inside goes home by its schedule. O(1).
+    // Takes from the agent its trip to `place`, where its job, its place at a school or its bed has
+    // ended; `activity` is what it did there. One inside goes home by its schedule. O(1).
     fn leave_day_place(&mut self, agent_idx: usize, place: usize, activity: u8) {
         let mut needs_replan = false;
-        // A farm can also be home: changing jobs must preserve a trip home from shopping.
+        // A farm can also be home: changing jobs must preserve a trip home from shopping. So can a
+        // workplace be the hospital its worker is on the way to as a patient.
         let place_is_home = place == self.agents.home_building[agent_idx];
+        let has_other_use = place_is_home || place == self.agents.care_building[agent_idx];
         let on_access = self.on_access_path(agent_idx);
         if self.agents.target_building[agent_idx] == place
-            && (!place_is_home || self.agents.activity[agent_idx] == activity)
+            && (!has_other_use || self.agents.activity[agent_idx] == activity)
             && !on_access
         {
             self.agents.target_building[agent_idx] = usize::MAX;
@@ -421,7 +520,7 @@ impl AgentSystem {
         }
         // Nor does a trip held to shop at the old workplace go with the job (`ECON-38`).
         if self.agents.planned_target_building[agent_idx] == place
-            && (!place_is_home || self.agents.planned_activity[agent_idx] == activity)
+            && (!has_other_use || self.agents.planned_activity[agent_idx] == activity)
             && !self.held_at_work(agent_idx)
         {
             self.agents.planned_target_building[agent_idx] = usize::MAX;
@@ -439,6 +538,29 @@ impl AgentSystem {
             && self.agents.current_building[agent_idx] == place
             && self.agents.transit[agent_idx] == TRANSIT_IN_BUILDING
             && self.agents.activity[agent_idx] == activity
+        {
+            self.agents.activity[agent_idx] = ACTIVITY_HOME;
+        }
+    }
+
+    /// The first day of resident `agent_idx`'s illness (`CIV-04`). A trip to work or school it has
+    /// not set off on is off, and one at work in its own home, as a farmer, stops; one on the road
+    /// ends its trip as ever. The schedule sends it home from anywhere else and keeps it there. O(1).
+    pub(crate) fn fall_ill(&mut self, agent_idx: usize) {
+        let by_day = |activity| matches!(activity, ACTIVITY_WORK | ACTIVITY_SCHOOL);
+        self.agents.ill[agent_idx] = 1;
+        if self.agents.transit[agent_idx] != TRANSIT_IN_BUILDING {
+            return;
+        }
+        if self.agents.planned_target_building[agent_idx] != usize::MAX
+            && by_day(self.agents.planned_activity[agent_idx])
+        {
+            self.agents.planned_target_building[agent_idx] = usize::MAX;
+            self.clear_plan_in_place(agent_idx);
+            self.agents.next_replan_time[agent_idx] = 0.0;
+        }
+        if self.agents.current_building[agent_idx] == self.agents.home_building[agent_idx]
+            && by_day(self.agents.activity[agent_idx])
         {
             self.agents.activity[agent_idx] = ACTIVITY_HOME;
         }
@@ -546,7 +668,7 @@ impl AgentSystem {
             // its home or its workplace; a store or home gone leaves it at work.
             self.drop_trip_held_at_work(i);
 
-            self.leave_removed_school(i, building_id);
+            self.leave_removed_service(i, building_id);
             if self.agents.work_building[i] == building_id {
                 self.agents.work_building[i] = usize::MAX;
                 self.agents.job_level[i] = 0;
@@ -760,12 +882,13 @@ impl AgentSystem {
                     .copied()
                     .flatten()
                     .unwrap_or(usize::MAX);
+                self.give_up_unreached_bed(agent_idx, allocator);
                 self.agents.home_building[agent_idx] = home_after_removal;
                 self.ask_for_a_nearer_school(agent_idx);
                 self.clear_schedule_building_cache(agent_idx);
             }
 
-            self.leave_removed_school(agent_idx, building_id);
+            self.leave_removed_service(agent_idx, building_id);
             if self.agents.work_building[agent_idx] == building_id {
                 households.count_job_lost(agent_idx, self);
                 self.agents.work_building[agent_idx] = usize::MAX;
@@ -1298,7 +1421,9 @@ mod tests {
             occupancy,
             worker_count: 0,
             schooled_workers: [0; 2],
+            ill_workers: 0,
             enrolled: 0,
+            patients: 0,
             service_funding_override: -1.0,
             asset_id: asset_id.to_owned(),
             level: 1,

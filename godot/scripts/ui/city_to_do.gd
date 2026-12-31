@@ -6,7 +6,7 @@
 ##
 ## Rust methods called: get_waiting_dead(), get_garbage_overview(), get_burial_warnings(),
 ## get_gridlock_report(), get_stranded_walkers_report(), get_schooling_warnings(),
-## get_growth_overview(), get_city_calls(), set_player_is_told_of_dead(), get_nearest_waste_station(),
+## get_care_warnings(), get_growth_overview(), get_city_calls(), set_player_is_told_of_dead(), get_nearest_waste_station(),
 ## get_service_building_assets()
 extends Node
 
@@ -18,7 +18,7 @@ signal changed
 ## Everything was read again.
 signal asked
 
-const KINDS: Array[String] = ["dead", "jam", "stranded", "closing", "cut_off", "loss", "bins", "graves", "hearses", "school", "jobs", "lots", "shops"]
+const KINDS: Array[String] = ["dead", "jam", "stranded", "closing", "cut_off", "loss", "bins", "graves", "hearses", "beds", "ambulances", "school", "jobs", "lots", "shops"]
 const ASK_OPEN_S := 1.0
 const ASK_DOWN_S := 4.0
 # Bins count from so many days on, as the signs over the buildings do.
@@ -27,6 +27,7 @@ const MOST_DEAD := 20
 # What the buttons build, as Rust knows them: a class, and the end of an asset's id.
 const CEMETERY := "cemetery"
 const STATION := "building.government.jateasema"
+const HEALTHCARE := "healthcare"
 const EDUCATION := "education"
 const UNIVERSITY := "university"
 const HOMES := "value:1"
@@ -105,6 +106,9 @@ func ask() -> void:
 	var burials: Dictionary = simulation_node.get_burial_warnings()
 	_found["graves"] = _with_deed(graves_row(burials), "Build a cemetery", _is_cemetery)
 	_found["hearses"] = _with_deed(hearses_row(burials), "Build a cemetery", _is_cemetery)
+	var care: Dictionary = simulation_node.get_care_warnings()
+	_found["beds"] = _with_deed(beds_row(care), "Build a hospital", _is_hospital)
+	_found["ambulances"] = _with_deed(ambulances_row(care), "Build a hospital", _is_hospital)
 	var schooling: Dictionary = simulation_node.get_schooling_warnings()
 	_found["school"] = _with_deed(school_row(schooling), "Build a school", _is_school)
 	_found["jobs"] = _with_deed(jobs_row(schooling), "Build a school", _is_school)
@@ -150,6 +154,10 @@ func _with_deed(row: Dictionary, text: String, fits: Callable) -> Dictionary:
 
 static func _is_cemetery(asset: Dictionary) -> bool:
 	return asset.get("service_class", "") == CEMETERY
+
+
+static func _is_hospital(asset: Dictionary) -> bool:
+	return asset.get("service_class", "") == HEALTHCARE
 
 
 # A university has no places for children.
@@ -200,6 +208,16 @@ static func graves_row(warnings: Dictionary) -> Dictionary:
 static func hearses_row(warnings: Dictionary) -> Dictionary:
 	var count := int(warnings.get("not_fetched", 0))
 	return {} if count == 0 else {"kind": "hearses", "title": "Too few hearses", "detail": "%d not fetched in time" % count}
+
+
+static func beds_row(warnings: Dictionary) -> Dictionary:
+	var count := int(warnings.get("no_bed", 0))
+	return {} if count == 0 else {"kind": "beds", "title": "Too few hospital beds", "detail": "%d ill without a bed" % count}
+
+
+static func ambulances_row(warnings: Dictionary) -> Dictionary:
+	var count := int(warnings.get("no_ambulance", 0))
+	return {} if count == 0 else {"kind": "ambulances", "title": "Too few ambulances", "detail": "%d waited a day" % count}
 
 
 static func school_row(warnings: Dictionary) -> Dictionary:

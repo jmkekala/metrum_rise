@@ -41,6 +41,8 @@ pub struct DailyHouseholdLedger {
     pub(crate) support: [f32; 2],
     /// Residential property tax paid during daily settlement.
     pub property_tax_paid: f32,
+    /// Hospital fees paid for members healed during the ledger window (`CIV-04`).
+    pub hospital_fees: f32,
     /// Net household budget reserved or spent on shopping during the ledger window.
     pub shopping_spend: f32,
     /// Value of household stock consumed from the home buffer.
@@ -142,7 +144,7 @@ pub struct CityDayTotals {
     pub came_of_age: u32,
     /// Adults who retired at 65.
     pub retired: u32,
-    /// Residents who died of age.
+    /// Residents who died, of age or without care.
     pub died: u32,
     /// Children born.
     pub born: u32,
@@ -150,6 +152,17 @@ pub struct CityDayTotals {
     pub arrived: u32,
     /// Members of the households that left the city, alive.
     pub departed: u32,
+    /// Residents who fell ill (`CIV-04`).
+    pub fell_ill: u32,
+    /// Residents whose illness ended and who live on.
+    pub recovered: u32,
+    /// Of the `died`, those an illness without care took before their death age.
+    pub died_without_care: u32,
+    /// Residents with a home, ill since an earlier day, who had no hospital bed at their daily
+    /// phase. Who has no home asks for none.
+    pub ill_without_bed: u32,
+    /// Hospital fees paid to the treasury by the households of healed patients.
+    pub hospital_fees: f64,
     /// Food aid baskets paid from the treasury, VAT included (`ECON-62`).
     pub food_aid: f64,
     /// Households served at a church, one for each basket.
@@ -397,6 +410,8 @@ pub struct HouseholdSystem {
     pub aid_lines: super::food_aid_line::AidLines,
     /// The cemeteries' graves, one of which each death takes (`ECON-74`). Saved.
     pub graveyards: crate::simulation::economy::graveyards::Graveyards,
+    /// The hospitals' ambulances and the patients they fetch (`CIV-04`). Saved.
+    pub hospitals: crate::simulation::economy::hospitals::Hospitals,
     /// Grown children who asked at their daily phase to leave their parents' home, oldest first,
     /// served after the housing requests ([`Self::serve_move_outs`], `ECON-69`). Saved in order.
     pub move_outs: std::collections::VecDeque<AgentHandle>,
@@ -534,6 +549,7 @@ impl HouseholdSystem {
             deaths: std::collections::VecDeque::new(),
             aid_lines: Default::default(),
             graveyards: Default::default(),
+            hospitals: Default::default(),
             move_outs: std::collections::VecDeque::new(),
             admission_requests: std::collections::VecDeque::new(),
             admission_credit: 0,
@@ -737,6 +753,7 @@ impl HouseholdSystem {
         self.deaths.clear();
         self.aid_lines = Default::default();
         self.graveyards = Default::default();
+        self.hospitals = Default::default();
         self.move_outs.clear();
         self.admission_requests.clear();
         self.admission_credit = 0;
@@ -823,6 +840,7 @@ impl HouseholdSystem {
         self.note_building_structure_change();
         self.aid_lines.remap(&mapping);
         self.graveyards.remap(&mapping);
+        self.hospitals.remap(&mapping);
         self.job_funding.remap_buildings(&mapping);
         self.census_inputs.remap_buildings(&mapping);
         self.ensure_daily_ledger_len();
@@ -850,6 +868,7 @@ impl HouseholdSystem {
         }
         self.aid_lines.remap(mapping);
         self.graveyards.remap(mapping);
+        self.hospitals.remap(mapping);
         self.job_funding.remap_buildings(mapping);
         self.census_inputs.remap_buildings(mapping);
         self.ensure_daily_ledger_len();
@@ -914,6 +933,7 @@ impl HouseholdSystem {
         self.job_funding.invalidate_building(removed_building);
         self.aid_lines.remove(removed_building);
         self.graveyards.remove(removed_building);
+        self.hospitals.remove(removed_building);
         // Both removal paths swap-remove the building next (`SIM-02-I`).
         self.census_inputs
             .remove_building(removed_building, allocator);

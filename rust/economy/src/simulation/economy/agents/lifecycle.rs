@@ -823,7 +823,7 @@ impl AgentSystem {
         let Some((plan, gate)) = planned else {
             return false;
         };
-        let ParkingTrip { source: dock, destination, .. } = self.agents.parking_trip[i];
+        let ParkingTrip { source: dock, destination, backed_out, .. } = self.agents.parking_trip[i];
         let a = &self.agents;
         let (x, z, started) = (a.pos_x[i], a.pos_y[i], a.journey_start_time[i]);
         self.apply_building_origin_freight_plan(i, source, plan, allocator, graph);
@@ -831,7 +831,7 @@ impl AgentSystem {
         a.pos_x[i] = x;
         a.pos_y[i] = z;
         a.journey_start_time[i] = started;
-        a.parking_trip[i] = ParkingTrip { destination, ..ParkingTrip::freight_pull_out(dock, gate) };
+        a.parking_trip[i] = ParkingTrip { destination, backed_out, ..ParkingTrip::freight_pull_out(dock, gate) };
         true
     }
 
@@ -1300,10 +1300,12 @@ impl AgentSystem {
             && work != usize::MAX
             && work < allocator.buildings.len()
         {
-            allocator.remove_worker(work, EducationTier::from_u8(self.agents.job_level[index]));
+            let level = EducationTier::from_u8(self.agents.job_level[index]);
+            allocator.remove_worker(work, level, self.agents.ill[index] > 0);
         }
 
         self.give_up_place(index, allocator);
+        self.give_up_bed(index, allocator);
         self.remove_agent_record(index, reason)
     }
 
@@ -1343,6 +1345,7 @@ impl AgentSystem {
             education: 0,
             schooling: 0,
             job_level: 0,
+            ill: 0,
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,
@@ -1351,6 +1354,7 @@ impl AgentSystem {
             work_building: usize::MAX,
             school_building: usize::MAX,
             school_asks: false,
+            care_building: usize::MAX,
             pos_x: init_x,
             pos_y: init_y,
             render_id,

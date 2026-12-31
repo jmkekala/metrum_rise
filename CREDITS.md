@@ -36,7 +36,7 @@ under `GPL-3.0-or-later`. Each asset folder has a `credits.txt` with the exact t
 - [Vehicles](godot/bootstrap/mods/vehicles/pack.toml): the bundled `vehicles` pack's cars and
   trucks, built in the Metrum Rise models repository; CC BY 4.0, as its `pack.toml` states.
 - [Hospital](godot/bootstrap/mods/healthcare/pack.toml): the bundled `healthcare` pack's building,
-  made with the Metrum Rise models repository's kits; CC BY 4.0, as its `pack.toml` states.
+  built in the Metrum Rise models repository; CC BY 4.0, as its `pack.toml` states.
 - [Street sweeper](godot/bootstrap/mods/upkeep/pack.toml): the bundled `upkeep` pack's vehicle,
   modelled for the game; CC BY 4.0, as its `pack.toml` states.
 - [Water scooter](godot/assets/models/water_scooter) and [people](godot/assets/models/people): built from

@@ -106,6 +106,12 @@ that delivery lorries and [hearses](economy.md#cemeteries-econ-74) are. A garbag
 sweeper a van in every rule of the traffic, and no rule names one on the road but for a sweeper's pace and
 the side it comes to a kerb from, below. One dispatcher says where each goes next.
 
+A hospital's [ambulances](economy.md#the-ambulances) (`CIV-04`, `VEHICLE_AMBULANCE`), one a loading bay, are
+vans in every rule too, but drive up to [1.4 times the limit](#car-following). They queue behind slower
+cars, which do not make way for them yet (`TRAFFIC-69`). They are no part of this dispatcher: they fetch a patient
+from its home as a hearse fetches a body, by the same open fetches (`simulation/economy/fetches.rs`), and use
+the home's kerb stop and their own bay as it does.
+
 - **Bays.** The station and the depot have four loading bays each: the depot's are in its garage, before the shut
   door, and two side by side in the yard's front corner. Each vehicle has one of its own, and a base loaded with
   fewer vehicles than its asset has bays has the others an hour later.
@@ -371,7 +377,7 @@ Cars use a simplified Intelligent Driver Model in `idm_new_speed()`:
 - gap is bumper-to-bumper distance to the next car in the lane bucket: the centre distance less
   both bodies' half lengths (`TRAFFIC-38`, below)
 - the full approach-speed IDM term is not implemented yet because per-agent lead speed is not
-  tracked
+  tracked, so following does not stop a fast car in time (`TRAFFIC-70`, below)
 
 Current constants:
 
@@ -402,7 +408,7 @@ Every spacing is pairwise, the centre distance against both half lengths:
 | --- | --- |
 | Following gap (`idm_gap_bucket`), the speed pass and lane-change choice | the gap is centre distance - both halves, floored at 0.1 m |
 | Attach and entry slot (`lane_attach_slot_clear`, `lane_entry_slot_clear`): lane and connector entry, driveway and kerb attach, a connector head's exit, the gridlock check's waits | both halves + `IDM_S_MIN` |
-| Lane-change gap (`lane_change_gap_clear`) | both halves + `IDM_S_MIN` + speed x `IDM_T_HEAD` |
+| Lane-change gap (`lane_change_gap_clear`) | both halves + `IDM_S_MIN` + speed x `IDM_T_HEAD`; to a vehicle on a call behind at least 0.6 s of its full speed |
 | Ring entry, arriving head (`ring_entry_blocker`) | the head's distance to its lane end is at most both halves + `IDM_S_MIN` + 20 km/h x `IDM_T_HEAD` |
 | Overlap correction at the end of the tick | both halves + `IDM_S_MIN` (the rear body moves back); two walkers only behind one standing or held in its queue ([walkers](#walker-pace-passing-and-queueing-traffic-40)) |
 | Overtaking pressure (`overtake_follow_gap`) | the bumper gap is under the car's own length + `IDM_S_MIN` + speed x `IDM_T_HEAD` + 8 m |
@@ -420,6 +426,33 @@ overlap correction pushes each rear car back to the new spacing, clamped at the 
 After IDM proposes a target speed, `limit_speed_change()` clamps the change by acceleration and
 comfortable braking. This prevents cars from snapping instantly between stopped and free-flow
 speed.
+
+**No closing speed (`TRAFFIC-70`, open).** A car that comes up fast to a standing one brakes too late: it
+reaches the bumper still moving, and the overlap correction at the end of the tick holds it there. Where
+one tick's step is longer than the two bodies, it drives through. Measured 2026-12-31 on a hand-built
+500 m lane, not in a town: at 1x a van arrives at 9 m/s on a limit of 50 km/h and at 17 on 80, and
+drives through at 32x on 80 and at 16x and 32x on 120. A car that changes lanes right before one that drives at the
+limit is driven through as well, on limits from 80 up: 174 of 2,520 starts (limits 50, 80 and 120, seven
+game speeds, 120 distances). A vehicle on a call does neither (next).
+
+**A vehicle on a call (`CIV-04`).** `on_call` names the vehicle types that drive up to 1.4 times a road's
+limit (`ON_CALL_SPEED_FACTOR`), now the city's ambulances, which are agents only while they are out.
+`lane_speed_limit` applies it on a road, never on a connector or a roundabout's ring. It follows, brakes
+and gives way as every car, with these consequences, each one comparison of the type for any other
+vehicle and nothing stored:
+
+- its step in a tick is at most its gap to the vehicle ahead in its lane, so it stops behind a standing
+  one at every game speed. It may still arrive fast and stop short, as cars do;
+- a car changes into its lane before it only with 0.6 s of its full speed between them
+  (`on_call_gap_m`): more than the longest tick, as the changing car is seen a tick later. This is the
+  ordinary safe gap to a faster vehicle behind, not making way for a siren (`TRAFFIC-69`);
+- where a vehicle's speed cannot be read, the most it may drive counts: at the crossing of a lane into
+  a yard, and for the oncoming lane of a pass round a body;
+- in a lane's congestion it counts at the limit at most, so it hides no queue.
+
+A pass round a body it drives at the ordinary pace, and routes and trip estimates stay at the limit. A
+town without such a vehicle runs bit for bit as before: 15,204 hourly states of 24 town tests and a day of
+2,000 residents with its saves, before and after (2026-12-31).
 
 The speed pass writes each result directly to that agent's SoA slot (`AUDIT-01-A7`). This is
 independent because the shared lane snapshot contains distances and the current IDM model reads
@@ -4614,7 +4647,7 @@ checked in this order, the first failure being the rejection, which names the le
 1. at most 24 points;
 2. no leg under 0.1 m;
 3. the leg into the stop and the leg out of it within 15° of the bay's direction (a truck stands
-   in its bay and leaves it forward);
+   in its bay and leaves it forward, or in reverse, see below);
 4. simple: no two legs that share no point within 0.1 m (the tick finds a truck's leg from its
    position); the way in and the way out may cross each other;
 5. every leg's corridor (2.6 m wide, the leg plus 8 m long, centred on it) paved and clear of the
@@ -4641,7 +4674,8 @@ unsaved, refreshed with the row's access and so at load). Save format 124 writes
 row only, so a city without a drive-through writes the parking JSON of format 123 and only
 `save_meta.version` differs ([saves](simulation.md)).
 
-**Movement.** No trip row change: `ParkingTrip` stays 56 bytes and stores no progress.
+**Movement.** No trip row change: `ParkingTrip` stays 56 bytes and stores no progress (one bit since
+`PARK-61`, below).
 
 - *The path.* `maneuver_path` returns the dock's five points as before, or, only for a freight
   trip (the row's flag) in a dock with a drive, a polyline of at most 25 points built on the stack
@@ -4659,6 +4693,33 @@ row only, so a city without a drive-through writes the parking JSON of format 12
   attach check reads the dock's own departure (`dock_departure`).
 - *Release* is unchanged: the egress step at the lane point, now the exit's, runs
   `after_freight_pull_out`, and the A2 holder rule frees the dock there.
+
+**Out in reverse, then forward** (`PARK-61`, 2026-12-31). A bay with walls behind it is entered nose
+first and may still name another gate as its exit: the vehicle backs out of the bay, stops, and
+drives forward to that gate. The hospital's four [ambulance bays](vehicles.md#hospital) do so.
+
+- *Authoring.* No key of its own: a `route_out` whose first leg runs back out of the bay, within 15°,
+  starts in reverse, and reversing ends at its first bend of more than 90°.
+- *Proof.* The rules above, for each stretch by itself: the forward stretch may cross or cover the
+  reverse one. The vehicle keeps its heading where it stops, within 15°, so it never turns on the
+  spot and that point needs no envelope. A rejection names the stretch ("the way out in reverse",
+  "the way out forward") and its leg. A way that runs backward all the way to the street is refused,
+  and so is one that leaves the bay sideways. Trucks with a trailer do not back out.
+- *The mark.* `DockWay::back_to` is the point of the way out where reversing ends, 0 for a way driven
+  forward throughout. Every other dock has 0, its saved row has no such field, and its way, checks
+  and motion are unchanged.
+- *Movement.* The trip keeps one bit, `ParkingTrip::backed_out`, in the row's padding (still 56
+  bytes): the two stretches can lie over each other, so the position alone does not tell which one a
+  vehicle is on. It drives one stretch, ends the tick where it stops, sets the bit and drives the
+  other. A new plan after a road edit keeps the bit. Save format 158.
+- *Room.* A parked vehicle starts to back out only when the last one under way to the exit is a body
+  length and 1 m clear of its whole reverse stretch; of two bays that would leave at once, one goes
+  first. Vehicles for such a dock never queue on the way in, where one would stand behind it: they
+  wait before the gate, as at a dock that is backed out of today.
+- *Drawing.* Reversed on the first stretch, forward on the second. The nose turns evenly about the
+  stop, half before it and half after, so neither place nor heading jumps.
+
+The bound is unchanged: O(points) an access step, and for the room O(vehicles under way in the yard).
 
 **Edits and recovery** (each case tested unless noted; A2's table applies to every other case):
 
@@ -6168,6 +6229,7 @@ The measured ignored tests are
   so approach checks consider possible turns.
 - normal road bends do not yet use curvature speed limits
 - full IDM approach-speed interaction is not implemented because lead-vehicle speed is not tracked
+  (`TRAFFIC-70`)
 - sirens have no route beyond the current edge. Offsets use nominal vehicle envelopes
   and lane widths. Arbitrary asset overhangs, sharp curves and an external controller
   driving into a car cannot be guaranteed clear. The offset alone does not make

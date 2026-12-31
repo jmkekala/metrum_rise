@@ -86,7 +86,7 @@ pub(crate) fn access_phase_target(
     }
     if pulling {
         let (_, path) = pulling_maneuver(core, agent_idx, egress)?;
-        let path=path.as_slice();
+        let (path, _) = core.parking.driven_stretch(&trip, path.as_slice());
         let current=godot::prelude::Vector2::new(core.agents.pos_x[agent_idx],core.agents.pos_y[agent_idx]);
         // A truck granted a dock at the kerb before its gate pulls in from beside its polyline,
         // heading for the second point first (`PARK-36`, `step_out_along_local_access_path`).
@@ -241,7 +241,7 @@ pub(crate) fn off_lane_car_drawn(
 ) -> OffLaneDrawn {
     use crate::simulation::economy::agents::tick::parking_path_target_segment;
     use crate::simulation::parking::ParkingTripPhase::{PullIn, PullOut};
-    use crate::simulation::parking::turns::drawn_arc;
+    use crate::simulation::parking::turns::{drawn_arc, turned_at_stop};
     let trip = &core.agents.parking_trip[agent_idx];
     let at = |x, z, facing, curvature| OffLaneDrawn {
         x,
@@ -259,12 +259,28 @@ pub(crate) fn off_lane_car_drawn(
         && matches!(trip.phase, PullOut | PullIn)
         && let Some((place, path)) = pulling_maneuver(core, agent_idx, egress)
     {
-        let path = path.as_slice();
-        let target = parking_path_target_segment(current, path);
+        let whole = path.as_slice();
+        let (path, on) = core.parking.driven_stretch(trip, whole);
+        let backing = on > 0.0;
+        // Held within the walker's 5 cm of where it stops backing, it is on its last leg there.
+        let target = parking_path_target_segment(current, path).or(backing.then(|| path.len() - 1));
         let radius = core.parking.maneuver_turn_radius(place, trip.freight_gate);
+        // On the leg to or from the stop between backing out and driving forward (`PARK-61`).
+        if path.len() < whole.len()
+            && let Some(radius) = radius
+            && target == Some(if backing { path.len() - 1 } else { 1 })
+        {
+            let stop = if backing { path.len() - 1 } else { whole.len() - path.len() };
+            let around = [whole[stop - 1], whole[stop], whole[stop + 1]];
+            if let Some((nose, curvature)) = turned_at_stop(around, current, backing, radius) {
+                return at(world_x, world_z, Some(Vector3::new(nose.x, 0.0, nose.y)), curvature);
+            }
+        }
         // The gate turn next to the lane point, then the bends inside the lot. At the end of
         // its path (no leg left within the walker's 5 cm) a car pulling out is at its lane point.
-        if let Some(target) = target.or((egress && path.len() > 1).then(|| path.len() - 1))
+        // One that still backs out is short of the gate.
+        if !backing
+            && let Some(target) = target.or((egress && path.len() > 1).then(|| path.len() - 1))
             && turns_at_gate(core, agent_idx, egress, false)
             && let Some(gate) = gate_lane(core, agent_idx, egress)
             && let Some(pose) = gate.on_hop(path, radius, current, target)
@@ -278,7 +294,8 @@ pub(crate) fn off_lane_car_drawn(
         }
         // On a straight part: facing the leg's end, as `access_phase_direction` does.
         let nose = target.and_then(|target| {
-            facing(core, agent_idx, Vector3::new(path[target].x - world_x, 0.0, path[target].y - world_z))
+            let from = if backing { path[target - 1] } else { current };
+            facing(core, agent_idx, Vector3::new(path[target].x - from.x, 0.0, path[target].y - from.y))
         });
         return at(world_x, world_z, nose, 0.0);
     }
@@ -914,6 +931,8 @@ pub struct RenderSnapshot {
     pub(crate) burial_warnings: [u32; 2],
     // Yesterday's schooling the city warns of (`SchoolingReport::warnings`, `ECON-78`), likewise.
     pub(crate) schooling_warnings: [u32; 2],
+    // Yesterday's ill the city warns of (`HouseholdSystem::care_warnings`, `CIV-04`), likewise.
+    pub(crate) care_warnings: [u32; 2],
     /// Heightmap width in cells (for CSV logging on the main thread).
     pub heightmap_width: usize,
     /// Heightmap height in cells (for CSV logging on the main thread).
@@ -998,6 +1017,7 @@ impl Default for RenderSnapshot {
             waiting_for_home: 0,
             burial_warnings: [0; 2],
             schooling_warnings: [0; 2],
+            care_warnings: [0; 2],
             heightmap_width: 0,
             terrain_world_size: godot::prelude::Vector2::ZERO,
             terrain_patch_cols: 0,
@@ -1217,6 +1237,7 @@ impl SimCore {
         snapshot.waiting_for_home = self.agents.stranded_report().waiting_for_home;
         snapshot.burial_warnings = self.households.graveyards.warnings(self.time.day_index);
         snapshot.schooling_warnings = self.households.schooling.warnings();
+        snapshot.care_warnings = self.households.care_warnings();
         snapshot.heightmap_width = self.heightmap.width;
         snapshot.heightmap_height = self.heightmap.height;
         snapshot.terrain_world_size =

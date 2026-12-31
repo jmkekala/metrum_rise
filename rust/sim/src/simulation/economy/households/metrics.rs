@@ -485,9 +485,19 @@ pub enum ServiceFunding {
     Full,
     /// A power producer's funded share of its positions.
     Share(f32),
-    /// Positions a water or sewage plant opens for the residents it serves (`ECON-44`), or a
-    /// school for its pupils (`ECON-78`).
+    /// Positions a water or sewage plant opens for the residents it serves (`ECON-44`), a school
+    /// for its pupils (`ECON-78`) or a hospital for its patients (`CIV-04`).
     Positions(u32),
+}
+
+/// Positions the people `building` looks after now fund: a school's pupils or a hospital's
+/// patients. `None` for any other profile. O(1).
+pub fn positions_for_people_served(
+    building: &Building,
+    profile: &EconomyProfileRuntime,
+) -> Option<u32> {
+    let pupils = (profile.school.as_ref()).map(|school| school.positions(building.enrolled));
+    pupils.or_else(|| Some(profile.hospital.as_ref()?.positions(building.patients)))
 }
 
 /// A service's funding ratio: its own override when set (`>= 0`), else the city's.
@@ -528,7 +538,7 @@ pub fn service_funded_worker_capacity(capacity: u32, funding: ServiceFunding) ->
 pub struct BuildingOperationFactors {
     /// Demand-responsive worker slots the building is currently willing to staff.
     pub active_worker_capacity: u32,
-    /// Workers that can contribute this hour after active-capacity throttling.
+    /// Workers that can contribute this hour, the ill left out, after active-capacity throttling.
     pub effective_workers: u32,
     /// Input-stock contribution to the current hourly throughput.
     pub input_factor: f32,
@@ -584,7 +594,7 @@ pub fn building_operation_factors_with_floor_scale(
         profile,
         floor_scale,
     );
-    let effective_workers = building.worker_count.min(active_worker_capacity);
+    let effective_workers = building.workers_present().min(active_worker_capacity);
     let staffing_worker_capacity = physical_worker_capacity_for_profile(building, profile).max(1);
     let mut staffing_factor =
         (effective_workers as f32 / staffing_worker_capacity as f32).clamp(0.0, 1.0);

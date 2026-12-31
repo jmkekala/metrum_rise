@@ -4,7 +4,7 @@
 
 use super::runtime::{
     EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, EmissionSource,
-    FoodAidProfile, HOME_LEVELS, QuantityUnit, ResourceMeasure,
+    FoodAidProfile, HOME_LEVELS, HospitalProfile, QuantityUnit, ResourceMeasure,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
     RuntimeServiceNeed, SchoolProfile, VisitedService, WorkTimingProfile,
 };
@@ -578,6 +578,7 @@ fn compile_runtime_profile(
         AuthoredProfileKind::UtilityProcessor => EconomyProfileRuntimeKind::UtilityProcessor,
         AuthoredProfileKind::Cemetery => EconomyProfileRuntimeKind::Cemetery,
         AuthoredProfileKind::School => EconomyProfileRuntimeKind::School,
+        AuthoredProfileKind::Hospital => EconomyProfileRuntimeKind::Hospital,
         AuthoredProfileKind::Unsupported => EconomyProfileRuntimeKind::Unsupported,
     };
 
@@ -654,12 +655,12 @@ fn compile_runtime_profile(
         ));
     }
 
-    if kind == EconomyProfileRuntimeKind::Cemetery
-        && (profile.worker_capacity == 0
-            || !compiled_inputs.is_empty()
-            || !compiled_outputs.is_empty()
-            || profile.utility_service.is_some())
-    {
+    // A cemetery, a school and a hospital give jobs and use electricity, no more.
+    let gives_jobs_only = profile.worker_capacity > 0
+        && compiled_inputs.is_empty()
+        && compiled_outputs.is_empty()
+        && profile.utility_service.is_none();
+    if kind == EconomyProfileRuntimeKind::Cemetery && !gives_jobs_only {
         return Err(format!(
             "profile '{}' cemetery requires worker capacity and has no inputs, outputs or utility",
             profile.id
@@ -667,20 +668,13 @@ fn compile_runtime_profile(
     }
 
     let school = match (kind == EconomyProfileRuntimeKind::School, profile.places, profile.gives) {
-        (true, Some(places @ 1..), Some(gives))
-            if profile.worker_capacity > 0
-                && compiled_inputs.is_empty()
-                && compiled_outputs.is_empty()
-                && profile.utility_service.is_none() =>
-        {
-            Some(SchoolProfile {
-                places,
-                gives: match gives {
-                    SchoolGives::Secondary => EducationTier::Secondary,
-                    SchoolGives::Higher => EducationTier::Higher,
-                },
-            })
-        }
+        (true, Some(places @ 1..), Some(gives)) if gives_jobs_only => Some(SchoolProfile {
+            places,
+            gives: match gives {
+                SchoolGives::Secondary => EducationTier::Secondary,
+                SchoolGives::Higher => EducationTier::Higher,
+            },
+        }),
         (true, ..) => {
             return Err(format!(
                 "profile '{}' school requires worker capacity, places and what it gives, and has \
@@ -694,6 +688,20 @@ fn compile_runtime_profile(
                 "profile '{}' places and gives require the kind 'school'",
                 profile.id
             ));
+        }
+    };
+    let hospital = match (kind == EconomyProfileRuntimeKind::Hospital, profile.beds) {
+        (true, Some(beds @ 1..)) if gives_jobs_only => Some(HospitalProfile { beds }),
+        (true, _) => {
+            return Err(format!(
+                "profile '{}' hospital requires worker capacity and beds, and has no inputs, \
+                 outputs or utility",
+                profile.id
+            ));
+        }
+        (false, None) => None,
+        (false, Some(_)) => {
+            return Err(format!("profile '{}' beds require the kind 'hospital'", profile.id));
         }
     };
 
@@ -716,7 +724,8 @@ fn compile_runtime_profile(
         EconomyProfileRuntimeKind::UtilityProducer
         | EconomyProfileRuntimeKind::UtilityProcessor
         | EconomyProfileRuntimeKind::Cemetery
-        | EconomyProfileRuntimeKind::School => true,
+        | EconomyProfileRuntimeKind::School
+        | EconomyProfileRuntimeKind::Hospital => true,
         EconomyProfileRuntimeKind::DemandSink | EconomyProfileRuntimeKind::Unsupported => false,
     };
 
@@ -758,6 +767,7 @@ fn compile_runtime_profile(
         power_fuel: None,
         full_crew_residents: profile.full_crew_residents,
         school,
+        hospital,
         // Needs the work schedules: set by catalog compilation.
         food_aid: None,
         smoke: compile_emission(profile, kind, "smoke", (profile.smoke, profile.smoke_reach_m))?,

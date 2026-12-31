@@ -3,10 +3,10 @@
 //! Lane occupancy, gap, and entry-claim helpers.
 
 use super::super::super::{
-    ACCESS_LANE_ATTACH_PENDING, ACCESS_PLAN_VALID, ACCESS_WALK_STRANDED, MODE_WALK,
+    ACCESS_LANE_ATTACH_PENDING, ACCESS_PLAN_VALID, ACCESS_WALK_STRANDED, MODE_WALK, ON_CALL_SPEED_FACTOR,
     TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_INTERSECTION, TRANSIT_NETWORK,
-    VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN, VEHICLE_GARBAGE_TRUCK, VEHICLE_HEARSE,
-    VEHICLE_SWEEPER, is_combination,
+    VEHICLE_AMBULANCE, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN, VEHICLE_GARBAGE_TRUCK, VEHICLE_HEARSE,
+    VEHICLE_SWEEPER, is_combination, on_call,
 };
 use super::super::access::CROSSING_GIVE_UP_S;
 use super::super::claims::LaneClaimContext;
@@ -88,8 +88,8 @@ impl LaneBody {
 /// The body an agent takes in a lane (`TRAFFIC-38`, `TRAFFIC-50`), from its transit mode and
 /// vehicle type, both saved columns: a walker [`WALKER_BODY_LENGTH_M`], a freight truck
 /// ([`VEHICLE_FREIGHT_DELIVERY`]) or a garbage truck ([`VEHICLE_GARBAGE_TRUCK`]) the `truck` class,
-/// a delivery van ([`VEHICLE_FREIGHT_VAN`]), a hearse ([`VEHICLE_HEARSE`]) or a sweeper
-/// ([`VEHICLE_SWEEPER`]) the `van` class, a truck and trailer ([`is_combination`]) the
+/// a delivery van ([`VEHICLE_FREIGHT_VAN`]), a hearse ([`VEHICLE_HEARSE`]), an ambulance
+/// ([`VEHICLE_AMBULANCE`]) or a sweeper ([`VEHICLE_SWEEPER`]) the `van` class, a truck and trailer ([`is_combination`]) the
 /// `combination` class, every other vehicle the `car` class. The one source of lane lengths: two bodies on one lane are
 /// clear of each other when their centres differ by at least the sum of their half lengths. O(1):
 /// two compares for a car, at most five.
@@ -109,7 +109,10 @@ pub fn lane_body(mode: u8, vehicle_type: u8) -> LaneBody {
     } else if vehicle_type == VEHICLE_GARBAGE_TRUCK {
         LaneBody::about_its_centre(TRUCK_BODY_LENGTH_M)
     } else {
-        debug_assert!(matches!(vehicle_type, VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE | VEHICLE_SWEEPER));
+        debug_assert!(matches!(
+            vehicle_type,
+            VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE | VEHICLE_AMBULANCE | VEHICLE_SWEEPER
+        ));
         LaneBody::about_its_centre(VAN_BODY_LENGTH_M)
     }
 }
@@ -406,19 +409,36 @@ pub(in crate::simulation::economy::agents::tick) fn ring_entry_clear(
         || ring_entry_blocker(connector, body, lanes, lane_buckets).is_none()
 }
 
+// Longer than the longest tick the game runs, 32/60 s.
+const ON_CALL_GAP_S: f32 = 0.6;
+
+/// How far a vehicle of `vehicle_type` may drive on a road whose limit is `limit()` before it can see a car that
+/// changes into its lane: more than one tick's way for one [`on_call`], none for any other, which
+/// keeps the gap of the car's own speed: one compare.
+#[inline(always)]
+pub(in crate::simulation::economy::agents::tick) fn on_call_gap_m(
+    vehicle_type: u8,
+    limit: impl FnOnce() -> f32,
+) -> f32 {
+    if on_call(vehicle_type) { limit() * ON_CALL_SPEED_FACTOR * ON_CALL_GAP_S } else { 0.0 }
+}
+
 /// Returns whether a target lane has a speed-scaled safe gap at the current distance for a body
 /// of half length `my_half`, its centre at `target_d`: to each neighbour both half lengths, the
-/// standstill gap and the headway at `speed`.
+/// standstill gap and the headway at `speed`, and to the one behind at least `behind_m(its agent)`
+/// beyond the standstill gap ([`on_call_gap_m`]).
 pub(in crate::simulation::economy::agents::tick) fn lane_change_gap_clear(
     bucket: &[LaneEntry],
     target_d: f32,
     speed: f32,
     my_half: f32,
+    behind_m: impl Fn(usize) -> f32,
 ) -> bool {
     let min_gap = my_half + IDM_S_MIN + speed.max(0.0) * IDM_T_HEAD;
     let insert = bucket.partition_point(|entry| entry.0 < target_d);
     if insert > 0 {
         let behind = bucket[insert - 1];
+        let min_gap = min_gap.max(my_half + IDM_S_MIN + behind_m(behind.1));
         if target_d - behind.0 < behind.2 + min_gap {
             return false;
         }

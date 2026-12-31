@@ -2,7 +2,8 @@
 
 //! What a sensibly built scenario town has besides its zoned land, so that its families lack
 //! nothing the player could give them (`CIV-03`, `docs/happiness.md`): a school, a churchyard
-//! with its food aid and the bundled waste station.
+//! with its food aid and the bundled waste station; and a hospital (`CIV-04`) for the towns that
+//! have one.
 
 use super::school;
 use crate::assets::asset::AssetManifest;
@@ -77,6 +78,22 @@ variants = ["mixed_granite"]
 file = "row.glb"
 distance_min_m = 0
 "#;
+
+pub(super) const HOSPITAL: &str = "hospitals:city";
+
+/// Registers the hospital of 60 beds on the lot of the school.
+pub(super) fn register_hospital(core: &mut SimCore) {
+    let hospital = school("city", "healthcare", Some(("hospital_city", 60)));
+    core.allocator.registry.register("hospitals", hospital, String::new());
+    core.refresh_after_asset_registry();
+}
+
+/// Places a hospital beside the street nearest to (`x`, `z`). Panics on a refused placement.
+pub(super) fn place_hospital(core: &mut SimCore, (x, z): (f32, f32)) {
+    register_hospital(core);
+    core.place_service_building_internal(HOSPITAL, x, z)
+        .unwrap_or_else(|why| panic!("{HOSPITAL} at {x}, {z}: {why:?}"));
+}
 
 /// Registers the three services and places them beside the streets nearest to `at`: the school,
 /// the churchyard, the waste station. Panics on a refused placement.

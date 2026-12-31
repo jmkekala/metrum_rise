@@ -277,6 +277,8 @@ func _subtitle(info: Dictionary) -> String:
 		kind = "%s utility" % service.capitalize()
 	elif info.has("graves"):
 		kind = "Cemetery"
+	elif info.has("hospital_beds"):
+		kind = "Hospital"
 	elif info.has("school_places"):
 		kind = "University" if info.get("is_university", false) else "School"
 	elif info.has("forest_summary"):
@@ -293,7 +295,7 @@ func _subtitle(info: Dictionary) -> String:
 
 # Whether the city pays for all of it: it has no budget, stock, sales or profit to show.
 func _is_city_service(info: Dictionary) -> bool:
-	return info.has("graves") or info.has("school_places")
+	return info.has("graves") or info.has("school_places") or info.has("hospital_beds")
 
 func _is_home(info: Dictionary) -> bool:
 	return str(info.get("zone_type", "")) == "residential"
@@ -331,9 +333,11 @@ func _add_notices(card: Card, info: Dictionary) -> void:
 		card.notice("Storage full")
 	if info.get("school_understaffed", false):
 		card.notice("Too few staff: today does not count")
+	if str(info.get("hospital_state", "")) == "too_few_staff":
+		card.notice("Too few staff: nobody is healed today")
 
-# A cemetery's graves and hearses, or a school's pupils against its places. A cemetery without a
-# usable bay has no hearse and buries without.
+# A cemetery's graves and hearses, a school's pupils against its places, or a hospital's patients
+# against its beds and its ambulances. Without a usable bay there is no hearse and no ambulance.
 func _add_service(card: Card, info: Dictionary) -> void:
 	if info.has("graves"):
 		var graves := int(info["graves"])
@@ -351,6 +355,16 @@ func _add_service(card: Card, info: Dictionary) -> void:
 		var pupils := int(info.get("pupils", 0))
 		card.row("Students" if info.get("is_university", false) else "Pupils", UIStyle.thousands(pupils),
 			Card.meter(float(pupils) / maxi(places, 1)), "of %s places" % UIStyle.thousands(places))
+	if info.has("hospital_beds"):
+		var beds := int(info["hospital_beds"])
+		var patients := int(info.get("patients", 0))
+		card.row("Patients", UIStyle.thousands(patients), Card.meter(float(patients) / maxi(beds, 1)),
+			"of %s beds" % UIStyle.thousands(beds))
+		var ambulances := int(info.get("ambulances", 0))
+		var waiting := int(info.get("ambulances_waited_for", 0))
+		if ambulances > 0:
+			card.line("Ambulances", "%d of %d out" % [int(info.get("ambulances_out", 0)), ambulances]
+				+ (", %d waiting" % waiting if waiting > 0 else ""))
 
 # A church's food aid: its line, the households served today, and its hours and crew or, in their
 # place, why it hands nothing out.
@@ -408,6 +422,7 @@ const HAPPINESS_WORDS := {
 	"garbage_left": "Garbage not collected",
 	"dirty_streets": "Dirty streets",
 	"dead_outside": "Dead not buried in the city",
+	"ill_without_care": "Ill without care",
 }
 
 # How happy its households are and why, the largest cause first; Rust gives the means of several.
@@ -453,6 +468,9 @@ func _add_people(card: Card, info: Dictionary) -> void:
 		note = "%d of %d jobs open" % [open_jobs, jobs]
 		if str(info.get("business_status", "")) == "Demand-limited":
 			note += ", low demand"
+	# A hospital's jobs follow its patients.
+	if str(info.get("hospital_state", "")) == "no_patients":
+		note = "No patients"
 	card.row("Workers", str(workers) if is_plant or open_jobs <= 0 else "%d of %d" % [workers, open_jobs],
 		Card.people(workers, 0, 0, 0 if is_plant else maxi(0, open_jobs - workers)),
 		"%.0f%%" % (float(info["business_production_ratio"]) * 100.0) if info.has("business_production_ratio") and not _is_city_service(info) else "",

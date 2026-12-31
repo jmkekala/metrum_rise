@@ -18,6 +18,8 @@ pub struct RuntimeEconomyTuning {
     pub households: HouseholdRuntimeTuning,
     /// The happiness score of a household and the points of its causes (`CIV-03`).
     pub happiness: HappinessRuntimeTuning,
+    /// How often residents fall ill and for how long (`CIV-04`).
+    pub illness: IllnessRuntimeTuning,
     /// Building viability thresholds used by demand-owned level changes.
     pub viability: BuildingViabilityRuntimeTuning,
     /// Freight batching, border terminal, and failure escalation limits.
@@ -303,6 +305,8 @@ pub struct HappinessRuntimeTuning {
     pub dirty_streets_days: u32,
     /// All of yesterday's dead were buried outside the city, in proportion to their share.
     pub dead_outside: i8,
+    /// A member has been ill for more than a day (`CIV-04`).
+    pub ill_without_care: i8,
     /// The score under which a household looks for a better home.
     pub seeks_home_under: u8,
     /// Points of smoke and noise a home must cost less than the household's own to be better, and
@@ -324,6 +328,30 @@ impl HappinessRuntimeTuning {
     /// The mean score of its families a home building needs to rise to `level` (`CIV-09`).
     pub fn home_rises_from(&self, level: u8) -> u8 {
         self.home_rises_from[usize::from(level > 2)]
+    }
+}
+
+/// How often residents fall ill and for how long (`CIV-04`, `docs/economy.md`).
+#[derive(Clone, Copy, Serialize, Deserialize, Debug)]
+pub struct IllnessRuntimeTuning {
+    /// Chance in 10,000 a day that a well resident under 65 falls ill.
+    pub chance: u32,
+    /// The same from 65 on.
+    pub elder_chance: u32,
+    /// Days after which an illness ends by itself.
+    pub days: u8,
+    /// Age from which a resident whose illness ended without care may die of it.
+    pub dies_from_age: i32,
+    /// Age from which the chance of that counts: one in 100 for each year above it.
+    pub dies_years_over: i32,
+    /// One illness in this many has its patient fetched by an ambulance.
+    pub ambulance_one_in: u32,
+}
+
+impl IllnessRuntimeTuning {
+    /// The chance in 100 that a resident of `age` dies of an illness that ended without care. O(1).
+    pub fn death_chance(&self, age: i32) -> u32 {
+        if age >= self.dies_from_age { (age - self.dies_years_over) as u32 } else { 0 }
     }
 }
 
@@ -543,6 +571,8 @@ pub enum EconomyProfileRuntimeKind {
     Cemetery,
     /// City school or university (`ECON-78`): jobs for its pupils and electricity.
     School,
+    /// City hospital (`CIV-04`): jobs for its patients and electricity.
+    Hospital,
     /// Authored profile kind that the live starter runtime does not execute yet.
     Unsupported,
 }
@@ -564,6 +594,21 @@ impl SchoolProfile {
     /// the profile's workers. O(1).
     pub fn positions(&self, enrolled: u32) -> u32 {
         enrolled.div_ceil(PUPILS_PER_WORKER)
+    }
+}
+
+/// What a hospital profile states (`CIV-04`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HospitalProfile {
+    /// Patients it has room for.
+    pub beds: u32,
+}
+
+impl HospitalProfile {
+    /// Jobs funded for `patients`: one for each bed in use; the caller keeps them within the
+    /// profile's workers. O(1).
+    pub fn positions(&self, patients: u32) -> u32 {
+        patients.min(self.beds)
     }
 }
 
@@ -686,6 +731,9 @@ pub struct EconomyProfileRuntime {
     /// A school's places and what it gives (`ECON-78`): `Some` for the kind
     /// [`EconomyProfileRuntimeKind::School`] and for no other.
     pub school: Option<SchoolProfile>,
+    /// A hospital's beds (`CIV-04`): `Some` for the kind [`EconomyProfileRuntimeKind::Hospital`]
+    /// and for no other.
+    pub hospital: Option<HospitalProfile>,
     /// The food aid it hands out; `None` for every profile that states none.
     pub food_aid: Option<FoodAidProfile>,
     /// The smoke it gives off; `None` for every profile that states none.

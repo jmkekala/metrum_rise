@@ -126,6 +126,11 @@ fn a_familys_people_give_its_causes() {
     assert_eq!(read(&core, id).home.unwrap().trip_minutes, None, "not estimated yet");
     core.agents.work_building[worker] = home;
     assert_eq!(read(&core, id).home.unwrap().trip_minutes, Some(0), "a farmer");
+    // Its illness is felt from the second day on (`CIV-04`).
+    for (ill, felt) in [(0, false), (1, false), (2, true), (5, true)] {
+        core.agents.ill[worker] = ill;
+        assert_eq!(read(&core, id).ill_untreated, felt, "day {ill}");
+    }
 
     // As the lifecycle counts it, a student is in the child group.
     let today = core.time.day_index as i32;

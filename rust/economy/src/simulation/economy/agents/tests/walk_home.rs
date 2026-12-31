@@ -946,6 +946,47 @@ fn a_walker_whose_job_ends_on_the_way_walks_home_from_its_lane_end_and_frees_the
     );
 }
 
+// `CIV-04`: who falls ill on the way to work or school, on foot or at the wheel, ends that trip and
+// then goes home, where it stays; the job and the place are kept.
+#[test]
+fn who_falls_ill_on_the_way_ends_the_trip_and_goes_home() {
+    for (drives, age_group) in [(false, AGE_ADULT), (true, AGE_ADULT), (false, AGE_CHILD)] {
+        let mut block = Block::new(false, false);
+        let mut agents = AgentSystem::new();
+        let idx =
+            if drives { block.driver(&mut agents, 1) } else { block.walker(&mut agents, 1, 30.0) };
+        agents.age_group[idx] = age_group;
+        let (place, activity) = if age_group == AGE_CHILD {
+            (&mut agents.school_building, ACTIVITY_SCHOOL)
+        } else {
+            (&mut agents.work_building, ACTIVITY_WORK)
+        };
+        place[idx] = 1;
+        agents.activity[idx] = activity;
+        block.tick(&mut agents);
+        agents.fall_ill(idx);
+        assert_eq!((agents.ill[idx], agents.target_building[idx]), (1, 1), "it goes on");
+        let mut arrived = false;
+        let mut home = false;
+        for _ in 0..8_000 {
+            block.tick(&mut agents);
+            arrived |= agents.transit[idx] == TRANSIT_IN_BUILDING && agents.current_building[idx] == 1;
+            home = at_home(&agents, idx);
+            if home {
+                break;
+            }
+        }
+        assert!(arrived && home, "arrived {arrived}, home {home}, drives {drives}");
+        assert_eq!(agents.activity[idx], ACTIVITY_HOME);
+        for _ in 0..200 {
+            block.tick(&mut agents);
+            assert!(at_home(&agents, idx), "it stays at home");
+        }
+        assert_eq!(agents.work_building[idx].min(agents.school_building[idx]), 1);
+        assert!(agents.trip_failures.lines.is_empty(), "{:#?}", agents.trip_failures.lines);
+    }
+}
+
 // `TRAFFIC-29`, off a parking leg: a driver whose job ends on the way drives on to the end of its
 // lane, turns for home from there and drives in, with no record since no trip failed.
 #[test]

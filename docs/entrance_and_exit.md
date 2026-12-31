@@ -388,7 +388,8 @@ arrival ticks move.
    whatever the speeds; `PERF-33`), so a standing or crawling queue that leaves the slot free lets
    a car in, as a driver joins a queue where someone leaves room, and a body standing at the
    slot never does. Entering, the test runs in the parallel part, where those speeds are being
-   written, so it takes the lane's speed limit and a body standing within that margin blocks.
+   written, so it takes the lane's speed limit (1.4 times that for a
+   [vehicle on a call](traffic.md#car-following)) and a body standing within that margin blocks.
    Only the tick's lane buckets.
 7. **The claim.** While it crosses (entering: from the detach until the hop's second point, the
    near kerb; leaving: from the mouth until it attaches) the vehicle holds an entry in the

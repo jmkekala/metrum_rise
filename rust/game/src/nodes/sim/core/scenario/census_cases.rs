@@ -1287,6 +1287,10 @@ fn a_policy_change_in_the_census_window_reaches_the_next_census_and_survives_sav
         crate::simulation::economy::fiscal::POLICY_COMMERCIAL_PROPERTY_TAX,
         40.0
     ));
+    assert!(core.set_fiscal_policy_value(
+        crate::simulation::economy::fiscal::POLICY_HOSPITAL_FEE,
+        140.0
+    ));
     step_to_chunk(core, SLOTS_PER_HOUR - 1);
     assert_eq!(core.households.census_run.restarts, restarts + 1);
     assert!(core.households.census_run.is_done());

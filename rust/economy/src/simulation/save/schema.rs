@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 157;
+pub const SAVE_VERSION: i64 = 158;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -516,6 +516,24 @@ CREATE TABLE graveyard_fetches(
     bay INTEGER NOT NULL,
     PRIMARY KEY(building_id, sequence)
 );
+CREATE TABLE hospital_totals(
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    waited_a_day_today INTEGER NOT NULL,
+    waited_a_day_yesterday INTEGER NOT NULL
+);
+CREATE TABLE hospital_fetches(
+    building_id INTEGER NOT NULL,
+    sequence INTEGER NOT NULL,
+    home_slot INTEGER NOT NULL,
+    home_generation INTEGER NOT NULL,
+    patient_slot INTEGER NOT NULL,
+    patient_generation INTEGER NOT NULL,
+    asked_day INTEGER NOT NULL,
+    ambulance_slot INTEGER NOT NULL,
+    ambulance_generation INTEGER NOT NULL,
+    bay INTEGER NOT NULL,
+    PRIMARY KEY(building_id, sequence)
+);
 CREATE TABLE household_queue_state(
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     visit_credit INTEGER NOT NULL,
@@ -671,6 +689,7 @@ CREATE TABLE city_service_policy(
 );
 CREATE TABLE city_fiscal_policy(
     food_aid_days INTEGER NOT NULL,
+    hospital_fee REAL NOT NULL,
     unemployment_benefit_per_adult_per_day REAL NOT NULL,
     unemployment_max_days INTEGER NOT NULL,
     pension_per_elder_per_day REAL NOT NULL,
@@ -704,6 +723,7 @@ CREATE TABLE city_budget_history(
     pensions REAL NOT NULL,
     child_support REAL NOT NULL,
     food_aid REAL NOT NULL,
+    hospital_fees REAL NOT NULL,
     city_wages REAL NOT NULL,
     fuel_input_purchases REAL NOT NULL,
     imports_owa REAL NOT NULL,
@@ -860,7 +880,9 @@ CREATE TABLE agents(
     schooling INTEGER NOT NULL,
     job_level INTEGER NOT NULL,
     school_building INTEGER NOT NULL,
-    school_asks INTEGER NOT NULL
+    school_asks INTEGER NOT NULL,
+    ill INTEGER NOT NULL,
+    care_building INTEGER NOT NULL
 );
 CREATE TABLE agent_crossings(
     agent_id INTEGER PRIMARY KEY,
