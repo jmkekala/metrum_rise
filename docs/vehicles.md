@@ -2411,8 +2411,9 @@ back edge of the lot, straight ahead of the ambulance way in: middles at x 20.25
 30.75, mouths at z −21.75, on a strip of asphalt behind the yard. They took no parking place and
 no change of the model. An ambulance drives in nose first by "ambulance in", past the emergency door;
 bays 3 and 4 have a way in of their own (`route_in`), as the straight one would cut the island. It
-backs out and leaves by the same gate: a bay entered nose first cannot name "ambulance out" as its
-exit yet. Nothing stands in the bays until the ambulances come.
+backs out of the bay, stops, and drives forward to "ambulance out"
+([out in reverse](traffic.md#stage-b-drive-through-routes-park-21-as-built), `PARK-61`). Nothing stands in the
+bays until the ambulances come.
 
 ### Dirt on the driven vehicle
 

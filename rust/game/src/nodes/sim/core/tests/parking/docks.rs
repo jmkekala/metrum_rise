@@ -1419,6 +1419,7 @@ fn write_the_freight_yard_still_save() {
 }
 
 mod backs_in;
+mod backs_out;
 mod kerb_edit;
 mod kerb_freight_fixtures;
 mod kerb_freight;

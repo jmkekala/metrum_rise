@@ -600,6 +600,10 @@ impl<'a> EditorLot<'a> {
                         if !dock.route_in.is_empty() {
                             entry["route_in"] = json!(dock.route_in.iter().copied().map(point).collect::<Vec<_>>());
                             entry["route_out"] = json!(dock.route_out.iter().copied().map(point).collect::<Vec<_>>());
+                            // The point of the way out at which reversing ends (`PARK-61`).
+                            if dock.back_to > 0 {
+                                entry["back_to"] = json!(dock.back_to);
+                            }
                             entry["arrive"] = json!(names[dock.arrive]);
                             entry["leave"] = json!(names[dock.leave]);
                             let envelopes: Vec<_> = drive_envelopes(&dock, bays[slot].forward)

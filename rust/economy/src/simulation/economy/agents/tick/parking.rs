@@ -580,6 +580,7 @@ impl AgentSystem {
                     drop_off: false,
                     joined_from_left: false,
                     joined_from_pull_over: false,
+                    backed_out: false,
                 };
                 self.set_off_on_parking_leg(i, plan, origin);
                 return;

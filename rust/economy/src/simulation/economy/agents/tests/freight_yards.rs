@@ -1195,6 +1195,7 @@ fn the_leg_timeout_ends_a_wait_in_the_yard_and_frees_the_dock() {
     assert_eq!(yard.agents.first_free_dock(building, VEHICLE_FREIGHT_DELIVERY, &yard.parking), Some(dock));
 }
 
+mod backs_out;
 mod combination;
 mod drive_through_fixtures;
 mod drive_through;

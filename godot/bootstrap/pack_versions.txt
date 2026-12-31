@@ -1,5 +1,5 @@
 0.3.1  mods/aviation
-0.4.6  mods/healthcare
+0.4.7  mods/healthcare
 0.1.2  mods/leisure
 0.3.1  mods/parking
 0.3.7  mods/upkeep

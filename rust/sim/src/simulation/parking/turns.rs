@@ -173,6 +173,36 @@ pub fn drawn_arc(
     None
 }
 
+/// The nose direction and the curvature of travel (as [`drawn_arc`]'s) of a truck at `current` near
+/// the point where it stops backing and drives forward (`PARK-61`): `points` are the point before
+/// that stop, the stop and the point after it, `backing` whether it still comes to it. The nose
+/// turns evenly from the leg in to the leg out, half before the stop and half after, over
+/// `min(R δ/2, half the leg)` either side for a turn of `δ`; the truck is drawn where it is. `None`
+/// farther from the stop, and where the legs need no turn. O(1), no allocation.
+pub fn turned_at_stop(
+    [before, stop, after]: [Vector2; 3],
+    current: Vector2,
+    backing: bool,
+    radius: f32,
+) -> Option<(Vector2, f32)> {
+    let (into, out) = (before - stop, after - stop);
+    // The nose points back along the leg it backed, and along the leg it drives.
+    let half_turn = 0.5 * into.cross(out).atan2(into.dot(out));
+    let leg = if backing { into } else { out };
+    let reach = (radius * half_turn.abs()).min(0.5 * leg.length());
+    let from_stop = current.distance_to(stop);
+    if reach < MIN_LEG_M || from_stop >= reach {
+        return None;
+    }
+    // At the stop it has made half the turn, `reach` from it none or all.
+    let to_leg = half_turn * from_stop / reach;
+    let at_stop = into.normalized().rotated(half_turn);
+    let nose = at_stop.rotated(if backing { -to_leg } else { to_leg });
+    // Counter-clockwise in (x, z) is to the driver's right (`Fillet::curvature`), and travel turns
+    // with the nose, backing or not.
+    Some((nose, -half_turn / reach))
+}
+
 /// The line a vehicle on `points` is drawn along, as a polyline: the ends, the corners kept and
 /// each arc sampled at least every 10° of turn. For the asset editor; allocates.
 pub fn rounded_line(points: &[Vector2], radius: f32) -> Vec<Vector2> {

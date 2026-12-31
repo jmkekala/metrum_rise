@@ -823,7 +823,7 @@ impl AgentSystem {
         let Some((plan, gate)) = planned else {
             return false;
         };
-        let ParkingTrip { source: dock, destination, .. } = self.agents.parking_trip[i];
+        let ParkingTrip { source: dock, destination, backed_out, .. } = self.agents.parking_trip[i];
         let a = &self.agents;
         let (x, z, started) = (a.pos_x[i], a.pos_y[i], a.journey_start_time[i]);
         self.apply_building_origin_freight_plan(i, source, plan, allocator, graph);
@@ -831,7 +831,7 @@ impl AgentSystem {
         a.pos_x[i] = x;
         a.pos_y[i] = z;
         a.journey_start_time[i] = started;
-        a.parking_trip[i] = ParkingTrip { destination, ..ParkingTrip::freight_pull_out(dock, gate) };
+        a.parking_trip[i] = ParkingTrip { destination, backed_out, ..ParkingTrip::freight_pull_out(dock, gate) };
         true
     }
 

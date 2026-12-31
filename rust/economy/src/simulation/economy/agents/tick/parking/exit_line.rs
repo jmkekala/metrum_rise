@@ -13,7 +13,9 @@
 //! (`EXIT_LINE_GAP_M`), along its own way. A vehicle still at its place (the polyline's first
 //! point) leaves it only when every vehicle already under way through the mouth is that far
 //! ahead of it, and then only the first of those waiting at the mouth's places in the order they
-//! asked to leave; meanwhile it stays where it was parked. The result is the least distance to
+//! asked to leave; meanwhile it stays where it was parked. One that backs out to where its way
+//! turns round (`PARK-61`) has the last of them that far from its whole stretch in reverse: the
+//! way of a neighbouring dock may lead across it. The result is the least distance to
 //! its polyline's end each may reach in the next movement pass, read by the egress step
 //! (`ParkingWork::exit_holds`).
 //!
@@ -49,6 +51,8 @@ pub(in super::super) struct ExitEntry {
     agent: AgentHandle,
     index: usize,
     pos: Vector2,
+    // Where reversing ends for one that still backs out to there (`PARK-61`), else `pos`.
+    turn: Vector2,
     body: LaneBody,
     // Its polyline's last leg, mouth to lane point, and its whole length.
     hop: f32,
@@ -206,7 +210,8 @@ impl AgentSystem {
         let path = path.as_slice();
         let n = path.len();
         let pos = Vector2::new(a.pos_x[i], a.pos_y[i]);
-        let left = left_along(path, pos);
+        let (stretch, on) = parking.driven_stretch(&trip, path);
+        let left = left_along(stretch, pos) + on;
         if n < 2 || !left.is_finite() {
             return;
         }
@@ -220,6 +225,7 @@ impl AgentSystem {
             agent,
             index: i,
             pos,
+            turn: if on > 0.0 { stretch[stretch.len() - 1] } else { pos },
             body: lane_body(a.transit_mode[i], a.vehicle_type[i]),
             hop,
             length,
@@ -254,10 +260,12 @@ fn hold_line(line: &[ExitEntry], holds: &mut Vec<(usize, f32)>) {
         }
         // A parked one leaves its place only first in order and with the last one under way a
         // body and 1 m ahead of where it stands, along the way and in a straight line (beside
-        // its place the two ways may run side by side); else it stays, its hold its whole way.
+        // its place the two ways may run side by side, or cross where it backs to); else it stays,
+        // its hold its whole way.
         let room = ahead.is_none_or(|a| {
             let gap = half(a) + half(e) + EXIT_LINE_GAP_M;
-            (a.m + a.body.back) + gap <= e.m + e.body.back && a.pos.distance_to(e.pos) >= gap
+            (a.m + a.body.back) + gap <= e.m + e.body.back
+                && a.pos.distance_to(nearest_backing(e, a.pos)) >= gap
         });
         let hold = match ahead {
             Some(a) if first_parked && room => behind(a).max(0.0),
@@ -269,6 +277,16 @@ fn hold_line(line: &[ExitEntry], holds: &mut Vec<(usize, f32)>) {
             holds.push((e.index, hold));
         }
     }
+}
+
+// The point nearest to `to` between where `e` stands and where it backs to (`PARK-61`): where it
+// stands, for one that does not. O(1).
+fn nearest_backing(e: &ExitEntry, to: Vector2) -> Vector2 {
+    if e.turn == e.pos {
+        return e.pos;
+    }
+    let back = e.turn - e.pos;
+    e.pos + back * ((to - e.pos).dot(back) / back.length_squared()).clamp(0.0, 1.0)
 }
 
 /// The hold of agent `i` in `holds` (sorted by agent index), if it waits in a leaving line: the
@@ -296,6 +314,7 @@ mod tests {
             agent: AgentHandle::NONE,
             index,
             pos: Vector2::new(m, 0.0),
+            turn: Vector2::new(m, 0.0),
             body: LaneBody::CAR,
             hop: 3.0,
             length,
