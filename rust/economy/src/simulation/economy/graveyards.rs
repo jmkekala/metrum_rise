@@ -13,7 +13,7 @@
 //! The graves and the hearses at home are drawn from the yards: each change marks its yard, and
 //! the snapshot shows the marked ones ([`Graveyards::take_changed`]).
 
-use super::fetches::{Fetch, Fetches, base_of};
+use super::fetches::{Fetch, Fetches, base_of, serves_as};
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::economy::agents::{AgentHandle, AgentSystem, VEHICLE_HEARSE};
@@ -137,7 +137,7 @@ impl Yard {
         let Self { building, ring, used, fetches, .. } = self;
         let mut given_up = 0;
         let changed =
-            fetches.send(*building, left, agents, parking, allocator, network, graph, |body| {
+            fetches.send(*building, left, agents, parking, allocator, network, graph, |body, _| {
                 free_grave(ring, used, body);
                 given_up += 1;
             });
@@ -149,7 +149,7 @@ impl Yard {
     fn give_up(&mut self, agents: &mut AgentSystem, ends: impl Fn(&BodyFetch) -> bool) -> u32 {
         let Self { ring, used, fetches, .. } = self;
         let mut given_up = 0;
-        fetches.give_up(agents, ends, |body| {
+        fetches.give_up(agents, ends, |body, _| {
             free_grave(ring, used, body);
             given_up += 1;
         });
@@ -506,9 +506,7 @@ impl Graveyards {
 
 // Whether `building`'s asset is a city service of the cemetery class. O(1).
 fn is_cemetery(allocator: &BuildingAllocator, building: usize) -> bool {
-    let asset = &allocator.buildings[building].asset_id;
-    allocator.registry.is_city_service_asset(asset)
-        && allocator.registry.service_class(asset).map(str::trim) == Some(CEMETERY_SERVICE_CLASS)
+    serves_as(allocator, building, CEMETERY_SERVICE_CLASS)
 }
 
 #[cfg(test)]

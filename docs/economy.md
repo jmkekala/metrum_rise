@@ -1507,7 +1507,7 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
 ### Illness and hospitals (`CIV-04`)
 
 Residents fall ill, stay home and recover, sooner in a [hospital](#the-hospital) bed. As built in rounds
-ILL-1, ILL-1b, ILL-2a and ILL-2b; nobody dies of an illness, no ambulance fetches anyone and care is free.
+ILL-1, ILL-1b, ILL-2a, ILL-2b and ILL-3b; nobody dies of an illness and care is free.
 
 - **Falling ill.** Once a day, at its daily phase, a well resident with a birth day falls ill with a
   chance of 1 in 100, an elder of 3 in 100. The chance is doubled, once, by heavy smoke at home
@@ -1529,7 +1529,8 @@ ILL-1, ILL-1b, ILL-2a and ILL-2b; nobody dies of an illness, no ambulance fetche
   by itself five; school asks nine and a university three of four. Who recovers in the morning goes to
   school at once and may be late.
 - **Happiness.** "Ill without care", -8 from the second day on ([the cause](happiness.md#the-causes)).
-- **State.** `Agent::ill`, one saved byte: 0 for a well resident, else the day of its illness, 1 to 5.
+- **State.** `Agent::ill`, one saved byte: 0 for a well resident, else the day of its illness, 1 to 5
+  (`ill_day`), with bit 7 (`AMBULANCE_CALLED`) for who waits for an [ambulance](#the-ambulances).
   The day totals (`CityDayTotals`) count who fell ill and who recovered, saved with them; who leaves
   the city or dies while ill is in neither count of that day. `Building::ill_workers` is not saved: it
   changes where an illness starts or ends and where an ill person gets, loses or leaves a job, and is
@@ -1619,7 +1620,8 @@ worker a day.
   foot from its home, ties to the lower index, with no distance limit: the schools' search
   (`HouseholdSystem::quickest_place`). A resident without a home asks for none. With no free bed in the
   city it asks again the next hour. A new hospital is seen from the next hourly sweep on.
-- **The way there.** The bed keeps no hours: the patient sets out at once by its schedule, on foot, by
+- **The way there.** One patient in three waits for an [ambulance](#the-ambulances). For the others the
+  bed keeps no hours: the patient sets out at once by its schedule, on foot, by
   bicycle or in the household's car, as to work. It lies there (`ACTIVITY_CARE`) until the bed ends, does no
   shopping from the moment it has the bed, and its family's other rules stay.
 - **Healing.** At a daily phase in the bed, after the day's school day, the patient is well when the
@@ -1661,6 +1663,43 @@ share of those who turned 18 with secondary schooling.
   still at 39,000. Both wait for the hospital's fee.
 - The jobs follow the patients hour by hour, so of a crew of 5 to 8 about 1.2 to 1.5 come and as many go in
   a day; nearly all who go stay in the city.
+
+#### The ambulances
+
+A hospital has as many ambulances as loading bays, each with a bay of its own, and they fetch one patient
+in three from home. As built in round ILL-3b: a parked ambulance is not drawn yet, and one on the road is
+drawn as a van. They bear on happiness only by who is in a bed sooner or later.
+
+- **Who.** One illness in three (`ambulance_one_in` in `[runtime_tuning.illness]`), by a hash of the
+  resident's seed and the day it fell ill (`needs_ambulance`), so it stands from the first day on.
+- **The call** (`Hospitals`, `simulation/economy/hospitals.rs`). The patient gets its bed first, as
+  everybody does; its hospital is then asked for an ambulance, and the patient waits at home and starts no
+  trip. A hospital without a published bay has no ambulance, and its patients travel themselves.
+- **The trip** is a [hearse's](#cemeteries-econ-74), by the same open fetches (`Fetches`): out of its own bay,
+  in traffic as a van, a stand at the home's kerb stop, back into the same bay, and gone. The oldest waiting
+  fetch goes when an ambulance is at home: after a call, at an ambulance's return and after the day close.
+- **Its end.** When the ambulance is in its bay, the patient, idle inside its home, lies in its bed. One
+  that is anywhere else keeps the bed and travels there itself. So does one whose ambulance finds no road
+  there or back, or whose hospital loses its last bay. When the bed ends first, by the five days, a death
+  or a household that leaves, a waiting fetch goes and an ambulance under way comes home for nobody.
+  Demolishing the home or the hospital takes the ambulance off the road, and the undo gives back the
+  buildings and the beds without it.
+- **Nobody waits for good.** The mark and the fetch begin and end together (`Hospitals` alone writes
+  either; `marks_match` holds them to each other in tests, at an undo and at a load). A family that moves
+  is fetched from its new home. An ambulance still out a day after its patient's illness must have ended is
+  taken off the road at the day close.
+- **Counted:** the patients who have waited since the day before, at their daily phase
+  (`waited_a_day`, today and yesterday). Nothing shows it yet.
+- **Saved** (format 158): `hospital_fetches`, `hospital_totals` and the mark in `agents.ill`. A mark without
+  its fetch, or the reverse, is refused.
+- **Cost.** O(log hospitals + the hospital's open fetches + bays × ambulances out) a call or a check, plus
+  one route plan for each ambulance sent or turned back; O(hospitals + open fetches) at the day close. No
+  search and no hourly work.
+
+In the busy starter town, whose hospital has two ambulances some 500 m from the homes, they fetched 15
+patients in the 69 hours after it opened (2026-12-31): 2.8 hours from the call to the bed in the mean and
+5.3 at most, an ambulance out for 3.2 at most, and up to 4 waiting at once on the first day, when everybody
+who was ill asked together. On a later day 3 patients took 2.1 hours in the mean and nobody waited.
 
 ### Cemeteries (`ECON-74`)
 
@@ -1708,9 +1747,9 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
   (`name_dock_ahead`), which the gate commit gives it, and docks published anew name it again. Only
   hearses use these bays, so none is contested. A hearse whose bay an edit took away on its way
   takes a free one. Its arrivals are noted as a truck's (`PERF-40`) and
-  checked by `TripEvent::HearseCheck` (saved kind 12): at the home it turns back, in its bay the fetch
-  is done. The agent's `freight_shipment_id` names its cemetery (`hearse_trip`), which no shipment
-  id reaches.
+  checked by `TripEvent::FetchCheck` (saved kind 12, an ambulance's too; the vehicle's type says whose it
+  is): at the home it turns back, in its bay the fetch is done. The agent's `freight_shipment_id` names
+  its cemetery (`fetch_trip`), which no shipment id reaches.
 - **Sending:** the oldest waiting fetch goes when a hearse is at home, with that of the first such
   bay: after a burial, at a hearse's return and after the day close. Nothing polls. O(yards) after a
   death, O(log yards + bays × hearses out) a check, each plus one route plan a hearse sent or turned

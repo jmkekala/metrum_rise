@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Who a city building's own vehicles fetch from their homes: a cemetery's hearses its dead
-//! (`ECON-74`, `docs/economy.md#cemeteries-econ-74`).
+//! (`ECON-74`, `docs/economy.md#cemeteries-econ-74`), a hospital's ambulances its patients (`CIV-04`).
 //!
 //! The building, their base, has as many vehicles as loading bays, each belonging to one. A vehicle
 //! drives from its bay to the home and back into it in traffic, as a delivery van does, and nothing
@@ -10,7 +10,7 @@
 
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::handles::Handle;
-use crate::simulation::economy::agents::{AgentHandle, AgentSystem, hearse_cemetery, hearse_trip};
+use crate::simulation::economy::agents::{AgentHandle, AgentSystem, fetch_base, fetch_trip};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::parking::ParkingSystem;
@@ -78,7 +78,7 @@ impl<T: Copy> Fetches<T> {
         allocator: &BuildingAllocator,
         network: &TransitNetwork,
         graph: &RegionGraph,
-        mut given_up: impl FnMut(T),
+        mut given_up: impl FnMut(T, &mut AgentSystem),
     ) -> bool {
         let mut out = self.out().count();
         let mut changed = false;
@@ -96,7 +96,7 @@ impl<T: Copy> Fetches<T> {
             let home = allocator.building_handles.resolve(self.open[out].home);
             let vehicle = home.and_then(|home| {
                 agents.spawn_city_carrier_in_dock(
-                    hearse_trip(handle),
+                    fetch_trip(handle),
                     self.vehicle_type,
                     base,
                     Some(dock),
@@ -112,7 +112,7 @@ impl<T: Copy> Fetches<T> {
                 (fetch.vehicle, fetch.bay) = (agents.agent_handle(vehicle), bay);
                 out += 1;
             } else {
-                given_up(self.open.remove(out).who);
+                given_up(self.open.remove(out).who, agents);
             }
             changed = true;
         }
@@ -179,13 +179,13 @@ impl<T: Copy> Fetches<T> {
         &mut self,
         agents: &mut AgentSystem,
         ends: impl Fn(&Fetch<T>) -> bool,
-        mut given_up: impl FnMut(T),
+        mut given_up: impl FnMut(T, &mut AgentSystem),
     ) {
         self.open.retain(|fetch| {
             let ends = ends(fetch);
             if ends {
                 remove_vehicle(fetch.vehicle, agents);
-                given_up(fetch.who);
+                given_up(fetch.who, agents);
             }
             !ends
         });
@@ -199,7 +199,14 @@ pub(super) fn base_of(
     allocator: &BuildingAllocator,
 ) -> Option<usize> {
     let i = agents.resolve_agent(vehicle)?;
-    allocator.building_handles.resolve(hearse_cemetery(agents.freight_shipment_id[i])?)
+    allocator.building_handles.resolve(fetch_base(agents.freight_shipment_id[i])?)
+}
+
+/// Whether `building`'s asset is a city service of the class `class`. O(1).
+pub(super) fn serves_as(allocator: &BuildingAllocator, building: usize, class: &str) -> bool {
+    let asset = &allocator.buildings[building].asset_id;
+    allocator.registry.is_city_service_asset(asset)
+        && allocator.registry.service_class(asset).map(str::trim) == Some(class)
 }
 
 // Takes `vehicle` off the road, if it is there.

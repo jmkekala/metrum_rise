@@ -120,9 +120,14 @@ impl SimCore {
         self.agent_phase_scratch = phase;
     }
 
-    // Gives the ill of `phase` idle at home their hospital beds (`CIV-04`), in handle order. One
-    // comparison an agent, and for those who ask `HouseholdSystem::seek_bed`.
+    // Gives the ill of `phase` idle at home their hospital beds (`CIV-04`), in handle order, and
+    // calls the ambulance for those who need one. One comparison an agent, and for those who ask
+    // `HouseholdSystem::seek_bed` and `HouseholdSystem::call_ambulance`.
     fn serve_bed_requests(&mut self, slot: u64, phase: &[AgentHandle]) {
+        let ambulance_one_in = load_runtime_economy_tuning()
+            .expect("the built-in economy tuning loads")
+            .illness
+            .ambulance_one_in;
         // Opened by the slot's first request.
         let mut care = None;
         for &handle in phase {
@@ -155,6 +160,16 @@ impl SimCore {
                 &self.transit_network,
                 &self.region_graph,
                 catalog,
+            );
+            self.households.call_ambulance(
+                agent_idx,
+                slot,
+                ambulance_one_in,
+                &mut self.agents,
+                &mut self.parking,
+                &self.allocator,
+                &self.transit_network,
+                &self.region_graph,
             );
         }
         if let Some(Some(round)) = care {

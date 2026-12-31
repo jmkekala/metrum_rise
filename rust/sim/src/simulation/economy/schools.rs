@@ -11,7 +11,7 @@ use super::definitions::EconomyProfileRuntimeKind;
 /// `building.service_class` of a school.
 pub(crate) const EDUCATION_SERVICE_CLASS: &str = "education";
 /// `building.service_class` of a hospital.
-pub(crate) const HEALTHCARE_SERVICE_CLASS: &str = "healthcare";
+pub const HEALTHCARE_SERVICE_CLASS: &str = "healthcare";
 
 /// Why a building cannot be exported or placed as a school (`ECON-78`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

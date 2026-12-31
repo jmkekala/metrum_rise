@@ -401,6 +401,8 @@ pub struct HouseholdSystem {
     pub aid_lines: super::food_aid_line::AidLines,
     /// The cemeteries' graves, one of which each death takes (`ECON-74`). Saved.
     pub graveyards: crate::simulation::economy::graveyards::Graveyards,
+    /// The hospitals' ambulances and the patients they fetch (`CIV-04`). Saved.
+    pub hospitals: crate::simulation::economy::hospitals::Hospitals,
     /// Grown children who asked at their daily phase to leave their parents' home, oldest first,
     /// served after the housing requests ([`Self::serve_move_outs`], `ECON-69`). Saved in order.
     pub move_outs: std::collections::VecDeque<AgentHandle>,
@@ -538,6 +540,7 @@ impl HouseholdSystem {
             deaths: std::collections::VecDeque::new(),
             aid_lines: Default::default(),
             graveyards: Default::default(),
+            hospitals: Default::default(),
             move_outs: std::collections::VecDeque::new(),
             admission_requests: std::collections::VecDeque::new(),
             admission_credit: 0,
@@ -741,6 +744,7 @@ impl HouseholdSystem {
         self.deaths.clear();
         self.aid_lines = Default::default();
         self.graveyards = Default::default();
+        self.hospitals = Default::default();
         self.move_outs.clear();
         self.admission_requests.clear();
         self.admission_credit = 0;
@@ -827,6 +831,7 @@ impl HouseholdSystem {
         self.note_building_structure_change();
         self.aid_lines.remap(&mapping);
         self.graveyards.remap(&mapping);
+        self.hospitals.remap(&mapping);
         self.job_funding.remap_buildings(&mapping);
         self.census_inputs.remap_buildings(&mapping);
         self.ensure_daily_ledger_len();
@@ -854,6 +859,7 @@ impl HouseholdSystem {
         }
         self.aid_lines.remap(mapping);
         self.graveyards.remap(mapping);
+        self.hospitals.remap(mapping);
         self.job_funding.remap_buildings(mapping);
         self.census_inputs.remap_buildings(mapping);
         self.ensure_daily_ledger_len();
@@ -918,6 +924,7 @@ impl HouseholdSystem {
         self.job_funding.invalidate_building(removed_building);
         self.aid_lines.remove(removed_building);
         self.graveyards.remove(removed_building);
+        self.hospitals.remove(removed_building);
         // Both removal paths swap-remove the building next (`SIM-02-I`).
         self.census_inputs
             .remove_building(removed_building, allocator);

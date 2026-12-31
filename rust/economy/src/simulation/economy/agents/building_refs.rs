@@ -2,7 +2,7 @@
 
 //! Agent references to building allocator indices.
 
-use super::data::AgentSystem;
+use super::data::{AMBULANCE_CALLED, AgentSystem};
 use super::tick::{BuiltTripPlan, plan_building_origin_trip, plan_building_to_border_trip};
 use super::{
     ACCESS_FREIGHT_BORDER_DESTINATION, ACTIVITY_CARE, ACTIVITY_HOME, ACTIVITY_SCHOOL,
@@ -231,13 +231,7 @@ impl AgentSystem {
         // On its way out (`TRANSIT_ACCESS_EGRESS`) an agent still names the building it left, and a
         // driver pulling out the one it drives to: it keeps the trip (`PARK-51`).
         if old_home_live && self.is_inside(agent_idx, old_home) {
-            self.leave_lane_buckets(agent_idx);
-            self.agents.current_building[agent_idx] = new_home;
-            self.agents.target_building[agent_idx] = usize::MAX;
-            self.agents.planned_target_building[agent_idx] = usize::MAX;
-            self.agents.transit[agent_idx] = TRANSIT_IN_BUILDING;
-            self.agents.activity[agent_idx] = 0;
-            self.clear_route_and_lane_state(agent_idx);
+            self.stand_inside(agent_idx, new_home, ACTIVITY_HOME);
         } else {
             let mut needs_replan = false;
             let on_access = self.on_access_path(agent_idx);
@@ -342,6 +336,17 @@ impl AgentSystem {
         }
     }
 
+    // Puts the agent, inside another building, into `building` at `activity` without a trip. O(1).
+    fn stand_inside(&mut self, agent_idx: usize, building: usize, activity: u8) {
+        self.leave_lane_buckets(agent_idx);
+        self.agents.current_building[agent_idx] = building;
+        self.agents.target_building[agent_idx] = usize::MAX;
+        self.agents.planned_target_building[agent_idx] = usize::MAX;
+        self.agents.transit[agent_idx] = TRANSIT_IN_BUILDING;
+        self.agents.activity[agent_idx] = activity;
+        self.clear_route_and_lane_state(agent_idx);
+    }
+
     // Whether the agent stands inside `building`, not on an access path that names it. O(1).
     fn is_inside(&self, agent_idx: usize, building: usize) -> bool {
         self.agents.transit[agent_idx] == TRANSIT_IN_BUILDING
@@ -423,12 +428,14 @@ impl AgentSystem {
     }
 
     /// Ends the bed of `agent_idx`, who is leaving the city or whose bed changes, and nothing else of
-    /// it; returns its hospital. O(1).
+    /// it; returns its hospital. An ambulance called for it has been called off before
+    /// (`Hospitals::drop_call`). O(1).
     pub(super) fn give_up_bed(
         &mut self,
         agent_idx: usize,
         allocator: &mut BuildingAllocator,
     ) -> usize {
+        debug_assert!(!self.ambulance_called(agent_idx), "agent {agent_idx} waits without a bed");
         let old = std::mem::replace(&mut self.agents.care_building[agent_idx], usize::MAX);
         if let Some(old) = allocator.buildings.get_mut(old) {
             old.patients = old.patients.saturating_sub(1);
@@ -442,14 +449,41 @@ impl AgentSystem {
         hospital != usize::MAX && self.is_inside(agent_idx, hospital)
     }
 
+    /// Puts patient `agent_idx`, idle at home, into the bed it holds: its ambulance has brought it
+    /// (`CIV-04`). O(1).
+    pub(crate) fn lie_in_bed(&mut self, agent_idx: usize) {
+        self.stand_inside(agent_idx, self.agents.care_building[agent_idx], ACTIVITY_CARE);
+    }
+
+    /// The day of resident `agent_idx`'s illness, 1 for the first, 0 for a well one. O(1).
+    pub fn ill_day(&self, agent_idx: usize) -> u8 {
+        self.agents.ill[agent_idx] & !AMBULANCE_CALLED
+    }
+
+    /// Whether patient `agent_idx` waits at home for an ambulance (`CIV-04`). O(1).
+    pub fn ambulance_called(&self, agent_idx: usize) -> bool {
+        self.agents.ill[agent_idx] & AMBULANCE_CALLED != 0
+    }
+
+    /// Marks patient `agent_idx` as waiting for an ambulance or not; only `Hospitals`, whose fetch
+    /// it goes with, calls this. O(1).
+    pub(crate) fn set_ambulance_called(&mut self, agent_idx: usize, called: bool) {
+        let ill = &mut self.agents.ill[agent_idx];
+        *ill = *ill & !AMBULANCE_CALLED | if called { AMBULANCE_CALLED } else { 0 };
+    }
+
     /// Ends the bed of a patient who does not lie in it yet, before its home changes or goes: it
-    /// asks again from the next one. O(1).
+    /// asks again from the next one. One waiting for an ambulance keeps it: that brings it from
+    /// either home. O(1).
     pub(crate) fn give_up_unreached_bed(
         &mut self,
         agent_idx: usize,
         allocator: &mut BuildingAllocator,
     ) {
-        if self.agents.care_building[agent_idx] != usize::MAX && !self.is_in_bed(agent_idx) {
+        if self.agents.care_building[agent_idx] != usize::MAX
+            && !self.is_in_bed(agent_idx)
+            && !self.ambulance_called(agent_idx)
+        {
             self.set_care(agent_idx, usize::MAX, allocator);
         }
     }
@@ -463,6 +497,7 @@ impl AgentSystem {
             self.clear_schedule_building_cache(agent_idx);
         }
         if self.agents.care_building[agent_idx] == building_id {
+            debug_assert!(!self.ambulance_called(agent_idx), "agent {agent_idx} waits without a bed");
             self.agents.care_building[agent_idx] = usize::MAX;
         }
     }

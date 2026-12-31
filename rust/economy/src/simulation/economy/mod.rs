@@ -28,6 +28,7 @@ pub(crate) mod fetches;
 pub mod fiscal;
 pub mod graveyards;
 pub mod hiring;
+pub mod hospitals;
 pub mod households;
 pub mod logistics;
 pub(crate) mod operation;

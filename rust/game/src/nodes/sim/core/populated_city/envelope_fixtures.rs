@@ -5,7 +5,7 @@
 use crate::debug::money::{MONEY_FLOW_COUNT, snapshot as money_snapshot};
 use crate::nodes::sim::core::populated_city::PopulatedCity;
 use crate::nodes::sim::core::state::SimCore;
-use crate::simulation::economy::agents::hearse_cemetery;
+use crate::simulation::economy::agents::fetch_base;
 use crate::simulation::economy::households::REPLENISHMENT_SHOPPING_TO_STORE;
 use crate::simulation::economy::logistics::{ShipmentEndpoint, ShipmentStatus};
 use std::collections::BTreeMap;
@@ -151,15 +151,19 @@ pub(in crate::nodes::sim::core) fn reference_violations(
             }
         }
         let shipment_id = agents.freight_shipment_id[i];
-        if let Some(cemetery) = hearse_cemetery(shipment_id) {
-            // A hearse has a fetch of its cemetery instead (`ECON-74`).
-            let hearse = core.agents.handles.handle(i);
-            let cemetery = core.allocator.building_handles.resolve(cemetery);
+        if let Some(base) = fetch_base(shipment_id) {
+            // A hearse has a fetch of its cemetery instead (`ECON-74`), an ambulance one of its
+            // hospital (`CIV-04`).
+            let vehicle = core.agents.handles.handle(i);
+            let base = core.allocator.building_handles.resolve(base);
             let owned = (core.households.graveyards.yards().iter())
-                .filter(|yard| Some(yard.building) == cemetery)
-                .any(|yard| yard.fetches().iter().any(|fetch| fetch.vehicle == hearse));
+                .filter(|yard| Some(yard.building) == base)
+                .any(|yard| yard.fetches().iter().any(|fetch| fetch.vehicle == vehicle))
+                || (core.households.hospitals.rows().iter())
+                    .filter(|row| Some(row.building) == base)
+                    .any(|row| row.fetches().iter().any(|fetch| fetch.vehicle == vehicle));
             if !owned {
-                fail("hearse_fetch", format!("hearse {i} has no fetch"));
+                fail("hearse_fetch", format!("hearse or ambulance {i} has no fetch"));
             }
         } else if shipment_id != u64::MAX {
             match shipments.binary_search_by_key(&shipment_id, |s| s.id) {

@@ -29,7 +29,9 @@ use crate::simulation::core::scheduler::{
     SLOTS_PER_HOUR, SLOTS_PER_MINUTE, TRIP_CHECK_SLOTS, day_of_slot, paced_slot,
     spread_slot,
 };
-use crate::simulation::economy::agents::{AgentHandle, TRANSIT_IN_BUILDING, hearse_cemetery, service_base};
+use crate::simulation::economy::agents::{
+    AgentHandle, TRANSIT_IN_BUILDING, VEHICLE_AMBULANCE, fetch_base, service_base,
+};
 use crate::simulation::economy::fiscal::FiscalRevenue;
 use crate::simulation::economy::households::Household;
 use crate::simulation::economy::logistics::Shipment;
@@ -58,9 +60,9 @@ pub(crate) enum TripEvent {
     ArrivalDeparture { carrier: AgentHandle },
     /// Checks whether an arrival carrier reached its home.
     ArrivalCheck { carrier: AgentHandle },
-    /// Checks where the hearse `carrier` stands: at the home it turns back, back at its cemetery
-    /// its fetch is done (`ECON-74`).
-    HearseCheck { carrier: AgentHandle },
+    /// Checks where the hearse or the ambulance `carrier` stands: at the home it turns back, back at
+    /// its cemetery or its hospital its fetch is done (`ECON-74`, `CIV-04`).
+    FetchCheck { carrier: AgentHandle },
     /// Checks where the garbage truck `carrier` stands once its time there is over: it drives on, or
     /// stays in its bay (`TRAFFIC-61`).
     ServiceCheck { carrier: AgentHandle },
@@ -83,7 +85,7 @@ impl TripEvent {
             Self::VisitReturn { .. } => "trip: visit return",
             Self::ArrivalDeparture { .. } => "trip: arrival departure",
             Self::ArrivalCheck { .. } => "trip: arrival check",
-            Self::HearseCheck { .. } => "trip: hearse check",
+            Self::FetchCheck { .. } => "trip: fetch check",
             Self::ServiceCheck { .. } => "trip: service check",
             Self::AidServe { .. } => "trip: food aid serving",
         }
@@ -102,7 +104,7 @@ impl TripEvent {
             Self::VisitReturn { visitor } => (7, visitor.to_bits()),
             Self::ArrivalDeparture { carrier } => (8, carrier.to_bits()),
             Self::ArrivalCheck { carrier } => (9, carrier.to_bits()),
-            Self::HearseCheck { carrier } => (12, carrier.to_bits()),
+            Self::FetchCheck { carrier } => (12, carrier.to_bits()),
             Self::AidServe { church } => (13, church.to_bits()),
             Self::ServiceCheck { carrier } => (14, carrier.to_bits()),
         }
@@ -132,7 +134,7 @@ impl TripEvent {
             9 => Self::ArrivalCheck {
                 carrier: Handle::from_bits(a),
             },
-            12 => Self::HearseCheck {
+            12 => Self::FetchCheck {
                 carrier: Handle::from_bits(a),
             },
             13 => Self::AidServe {
@@ -377,6 +379,20 @@ impl SimCore {
         );
     }
 
+    /// Sends the ambulances of every hospital with one at home and a patient waiting (`CIV-04`),
+    /// each for its oldest, after the day close, which may have taken one off the road. A call and
+    /// an ambulance's own return send their hospital's. O(hospitals + open fetches + bays ×
+    /// ambulances out) plus one route plan an ambulance sent.
+    pub(crate) fn send_ambulances(&mut self) {
+        self.households.hospitals.send(
+            &mut self.agents,
+            &mut self.parking,
+            &self.allocator,
+            &self.transit_network,
+            &self.region_graph,
+        );
+    }
+
     /// Schedules `trip` at `slot`, or the wheel's next slot if that is later, moved out of a
     /// queue-free slot (`event_slot`, `SIM-02-K`). O(log S).
     pub(super) fn schedule_trip(&mut self, slot: u64, trip: TripEvent) {
@@ -419,9 +435,9 @@ impl SimCore {
     fn schedule_trip_arrival(&mut self, agent: AgentHandle, i: usize, slot: u64) {
         let a = &self.agents.agents;
         let shipment = a.freight_shipment_id[i];
-        if hearse_cemetery(shipment).is_some() {
+        if fetch_base(shipment).is_some() {
             let at = self.kerb_stand_floor(i, slot).unwrap_or(slot);
-            self.schedule_trip(at, TripEvent::HearseCheck { carrier: agent });
+            self.schedule_trip(at, TripEvent::FetchCheck { carrier: agent });
             return;
         }
         if service_base(shipment).is_some() {
@@ -629,11 +645,22 @@ impl SimCore {
                     );
                 }
             }
-            TripEvent::HearseCheck { carrier } => {
+            TripEvent::FetchCheck { carrier } => {
                 crate::debug::work::add(crate::debug::work::Work::TripChecks, 1);
                 let standing = self.agents.resolve_agent(carrier);
                 if let Some(later) = standing.and_then(|i| self.kerb_stand_floor(i, slot)) {
-                    self.schedule_trip(later, TripEvent::HearseCheck { carrier });
+                    self.schedule_trip(later, TripEvent::FetchCheck { carrier });
+                    return;
+                }
+                if standing.is_some_and(|i| self.agents.vehicle_type[i] == VEHICLE_AMBULANCE) {
+                    self.households.check_ambulance(
+                        carrier,
+                        &mut self.agents,
+                        &mut self.parking,
+                        &self.allocator,
+                        &self.transit_network,
+                        &self.region_graph,
+                    );
                     return;
                 }
                 self.households.graveyards.check_hearse(

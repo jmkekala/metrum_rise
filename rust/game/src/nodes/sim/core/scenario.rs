@@ -48,6 +48,8 @@ mod food_aid_cases;
 #[cfg(test)]
 mod happiness_cases;
 #[cfg(test)]
+mod hospital_fixtures;
+#[cfg(test)]
 mod hundred_days_cases;
 #[cfg(test)]
 mod forestry_cases;

@@ -340,6 +340,8 @@ pub struct IllnessRuntimeTuning {
     pub elder_chance: u32,
     /// Days after which an illness ends by itself.
     pub days: u8,
+    /// One illness in this many has its patient fetched by an ambulance.
+    pub ambulance_one_in: u32,
 }
 
 /// Building-side viability thresholds derived from `economy/profiles.toml`.

@@ -182,8 +182,9 @@ pub(super) fn expected_wage(
 
 /// Asserts that every building's `worker_count`, its workers in each job level and its ill
 /// workers equal its assigned working-age agents, none in a job above its schooling, and a
-/// hospital's patients the ill who hold its beds (`CIV-04`). The hiring, release and removal
-/// mutators maintain the counts; nothing recounts them (`SIM-02-I`).
+/// hospital's patients the ill who hold its beds, those with an open fetch the ones who wait for an
+/// ambulance (`CIV-04`). The hiring, release and removal mutators maintain the counts; nothing
+/// recounts them (`SIM-02-I`).
 #[cfg(any(test, feature = "test-support"))]
 pub fn assert_worker_counts_match_assignments(
     agents: &AgentSystem,
@@ -233,4 +234,5 @@ pub fn assert_worker_counts_match_assignments(
         assert_eq!(building.ill_workers, ill[index], "building {index} ill workers");
         assert_eq!(building.patients, patients[index], "building {index} patients");
     }
+    assert!(households.hospitals.marks_match(agents), "who waits for an ambulance and who is fetched");
 }

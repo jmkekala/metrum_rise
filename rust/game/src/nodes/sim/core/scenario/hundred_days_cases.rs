@@ -425,10 +425,11 @@ impl Ill {
         let (a, day) = (&core.agents, core.time.day_index);
         let mut now = HashMap::new();
         for i in (0..a.len()).filter(|&i| a.birth_day[i] != NO_BIRTH_DAY) {
-            assert!(a.ill[i] <= 5, "day {day}: {i} is ill for {} days", a.ill[i]);
-            now.insert(a.handles.handle(i).to_bits(), a.ill[i]);
+            let ill = a.ill_day(i);
+            assert!(ill <= 5, "day {day}: {i} is ill for {ill} days");
+            now.insert(a.handles.handle(i).to_bits(), ill);
             let home = a.home_building[i];
-            if a.ill[i] < 2 || home == usize::MAX {
+            if ill < 2 || home == usize::MAX {
                 continue;
             }
             let place = if a.transit[i] == TRANSIT_IN_BUILDING {
@@ -439,8 +440,7 @@ impl Ill {
             let day_place = [ACTIVITY_WORK, ACTIVITY_SCHOOL].contains(&a.activity[i]);
             assert!(
                 !day_place && (place == home || a.activity[i] == ACTIVITY_SHOPPING || place == usize::MAX),
-                "day {day}: {i}, ill for {} days, is at or on its way to {place}, activity {}, home {home}",
-                a.ill[i],
+                "day {day}: {i}, ill for {ill} days, is at or on its way to {place}, activity {}, home {home}",
                 a.activity[i]
             );
         }

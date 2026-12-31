@@ -13,6 +13,7 @@ use super::super::trip_failures::{FailureCause, FailureOutcome, TripFailure};
 use super::{BUILDING_REPLAN_DELAY_S, transit_mode_label};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::time::TimeSystem;
+use crate::simulation::economy::agents::data::AMBULANCE_CALLED;
 use crate::simulation::economy::agents::{
     ACTIVITY_CARE, ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK,
     age_group_can_work,
@@ -82,8 +83,10 @@ pub(super) unsafe fn handle_in_building(
             && curr_bldg < allocator.buildings.len()
             && let Some((work, work_activity)) = if *slices.ill.get(i) > 0 {
                 // The ill have neither work nor school to go to (`CIV-04`), only the bed they hold:
-                // without one they go home from anywhere else, and at home they stay.
-                Some((*slices.care.get(i), ACTIVITY_CARE))
+                // without one they go home from anywhere else, and at home they stay, as who waits
+                // for the hospital's ambulance does.
+                let waits = *slices.ill.get(i) & AMBULANCE_CALLED != 0;
+                Some((if waits { usize::MAX } else { *slices.care.get(i) }, ACTIVITY_CARE))
             } else if age_group_can_work(*s_age_group.get(i)) {
                 Some((*s_work.get(i), ACTIVITY_WORK))
             } else {

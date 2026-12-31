@@ -221,6 +221,7 @@ impl HouseholdSystem {
             }
             let household_id = agents.household_id[agent_idx];
             let home = agents.home_building[agent_idx];
+            self.hospitals.drop_call(agent_idx, agents);
             agents.remove_dead_resident(agent_idx, allocator);
             died += 1;
             if agents.first_household_member(household_id) == NO_MEMBER {

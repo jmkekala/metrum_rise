@@ -28,8 +28,9 @@ impl HouseholdSystem {
     /// Resident `agent_idx`'s illness on `day`, at its daily phase: one more day of it, its end
     /// after the last or in a bed of a hospital with half its staff, or for a well resident the
     /// chance to fall ill. The bed ends with the illness, and before it when its patient has not
-    /// set out for it. A resident without a birth day or a household never falls ill. O(1): a hash,
-    /// and for the few whose draw is low one cell of the smoke; no allocation.
+    /// set out for it and no ambulance is called for it. A resident without a birth day or a
+    /// household never falls ill. O(1): a hash, and for the few whose draw is low one cell of the
+    /// smoke; no allocation.
     #[allow(clippy::too_many_arguments)]
     pub fn live_illness(
         &mut self,
@@ -42,19 +43,25 @@ impl HouseholdSystem {
         tuning: &RuntimeEconomyTuning,
     ) {
         let rules = &tuning.illness;
-        let ill = agents.ill[agent_idx];
+        let ill = agents.ill_day(agent_idx);
         if ill > 0 {
+            self.hospitals.note_wait(agent_idx, day, agents);
             let hospital = agents.care_building[agent_idx];
             let in_bed = agents.is_in_bed(agent_idx);
             let healed = in_bed
                 && hospital_has_staff(catalog, &allocator.buildings[hospital]) == Some(true);
             let over = healed || ill >= rules.days;
-            // A bed that nobody lies in or is on the way to is one its patient could not set out for.
-            let unreached = !in_bed && agents.target_building[agent_idx] != hospital;
+            // A bed that nobody lies in, is on the way to or is to be fetched to is one its patient
+            // could not set out for.
+            let unreached = !in_bed
+                && agents.target_building[agent_idx] != hospital
+                && !agents.ambulance_called(agent_idx);
             if hospital != usize::MAX && (over || unreached) {
+                self.hospitals.drop_call(agent_idx, agents);
                 agents.set_care(agent_idx, usize::MAX, allocator);
             }
-            agents.agents.ill[agent_idx] = if over { 0 } else { ill + 1 };
+            // Adding a day leaves the ambulance called.
+            agents.agents.ill[agent_idx] = if over { 0 } else { agents.ill[agent_idx] + 1 };
             if over {
                 allocator.count_ill_worker(agents.work_building[agent_idx], false);
                 self.day_totals.recovered += 1;
@@ -90,6 +97,7 @@ mod tests {
     use super::super::happiness_fixtures::Air;
     use super::*;
     use crate::simulation::buildings::allocator::indexed_test_building;
+    use crate::simulation::economy::agents::ages::needs_ambulance;
     use crate::simulation::economy::agents::{
         ACTIVITY_HOME, ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, AGE_ELDER, HouseholdAgeComposition,
         NO_BIRTH_DAY, TRANSIT_IN_BUILDING,
@@ -168,7 +176,8 @@ mod tests {
         }
     }
 
-    // Over 100,000 seeds and over the days of one: 1 % and 3 %, doubled once, halved.
+    // Over 100,000 seeds and over the days of one: 1 % and 3 %, doubled once, halved. One in three of
+    // the ill needs an ambulance.
     #[test]
     fn residents_fall_ill_at_their_rates() {
         let rules = load_runtime_economy_tuning().unwrap().illness;
@@ -191,6 +200,13 @@ mod tests {
             }
         }
         assert_eq!(illness_draw(3, 9), illness_draw(3, 9));
+        // Of those who fall ill one in three needs an ambulance.
+        assert_eq!(rules.ambulance_one_in, 3);
+        let ill = (0..DRAWS).filter(|&seed| illness_draw(seed, 7) < 1_000);
+        let (needs, others): (Vec<_>, Vec<_>) =
+            ill.partition(|&seed| needs_ambulance(seed, 7, rules.ambulance_one_in));
+        let share = needs.len() as f64 / (needs.len() + others.len()) as f64;
+        assert!((share * 3.0 - 1.0).abs() < 0.05, "{share:.3} of the ill");
     }
 
     // Each limit to the draw: a child and an adult at 100 and an elder at 300, an empty pantry or
