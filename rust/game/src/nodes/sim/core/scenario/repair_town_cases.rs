@@ -250,12 +250,17 @@ fn digest_records(scenario: &GrowthScenario, records: Vec<GrowthDayRecord>) -> (
 // do: the same families, residents, workers and treasury until midnight of day 5, but the stores and
 // works make 0.1 % less on day 4, with two of 596 workers ill; on day 14, 379 households with 760
 // residents, 620 at work, before 382, 768 and 620; 645 jobs and 130 buildings both times.
+// A hospital beside the school (CIV-04) moved it from 0x2c9f_0397_ef85_703d, which it keeps without one.
+// Standing, with no bed given, it moves the first day's record: 434 residents, 418 at work and 115
+// buildings before 433, 420 and 114. Its patients move day 5's first, with 589 at work for 588. On day
+// 14, 378 households with 756 residents, 622 at work, before 379, 760 and 620; 645 jobs both times, and a
+// treasury 2,238 lower.
 #[test]
 fn commercial_town_keeps_its_growth_record_without_repairs() {
     let mut scenario = town(true, true, [2, 2, 3], 1);
     serve(&mut scenario.core);
     let (last, digest) = digest(&mut scenario, 12);
-    assert_eq!(digest, 0x2c9f_0397_ef85_703d, "{last:?}");
+    assert_eq!(digest, 0xc9f0_127b_2533_6a60, "{last:?}");
 }
 
 #[test]

@@ -181,9 +181,9 @@ pub(super) fn expected_wage(
 }
 
 /// Asserts that every building's `worker_count`, its workers in each job level and its ill
-/// workers equal its assigned working-age agents, none in a job above its schooling. The
-/// hiring, release and removal mutators maintain the counts; nothing recounts them
-/// (`SIM-02-I`).
+/// workers equal its assigned working-age agents, none in a job above its schooling, and a
+/// hospital's patients the ill who hold its beds (`CIV-04`). The hiring, release and removal
+/// mutators maintain the counts; nothing recounts them (`SIM-02-I`).
 #[cfg(any(test, feature = "test-support"))]
 pub fn assert_worker_counts_match_assignments(
     agents: &AgentSystem,
@@ -204,8 +204,13 @@ pub fn assert_worker_counts_match_assignments(
     let mut counts = vec![0_u32; allocator.buildings.len()];
     let mut by_level = vec![[0_u32; 3]; allocator.buildings.len()];
     let mut ill = vec![0_u32; allocator.buildings.len()];
+    let mut patients = ill.clone();
     for (i, (&work, &age_group)) in agents.work_building.iter().zip(&agents.age_group).enumerate() {
         let level = agents.job_level[i];
+        if let Some(patients) = patients.get_mut(agents.care_building[i]) {
+            *patients += 1;
+            assert!(agents.ill[i] > 0, "agent {i} is well and has a bed");
+        }
         if age_group_can_work(age_group) && work < counts.len() {
             counts[work] += 1;
             by_level[work][usize::from(level)] += 1;
@@ -226,5 +231,6 @@ pub fn assert_worker_counts_match_assignments(
             "building {index} workers by level"
         );
         assert_eq!(building.ill_workers, ill[index], "building {index} ill workers");
+        assert_eq!(building.patients, patients[index], "building {index} patients");
     }
 }

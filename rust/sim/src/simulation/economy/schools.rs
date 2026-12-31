@@ -3,7 +3,7 @@
 //! The city's schools (`ECON-78`, `docs/economy.md#schools-econ-78`): the rule of a school
 //! building. A profile of the kind `school` states its places and what it gives; its enrolled
 //! pupils (`Building::enrolled`) fund its jobs, and `households/enrolment.rs` gives the places.
-//! And its hospitals (`CIV-04`, `docs/economy.md#the-hospital`), of the kind `hospital`: beds
+//! And its hospitals (`CIV-04`, `docs/economy.md#illness-and-hospitals-civ-04`), of the kind `hospital`: beds
 //! instead of places, and the patients in them (`Building::patients`) fund the jobs.
 
 use super::definitions::EconomyProfileRuntimeKind;

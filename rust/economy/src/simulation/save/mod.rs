@@ -965,8 +965,8 @@ pub fn load_from_sqlite(
     transit_network.cch_graph = CchGraph::build(&graph);
     congestion::load(&conn, &graph, &mut transit_network)?;
     agents::validate_loaded_agents(&mut agents, &graph, &allocator)?;
-    agents::count_workers_by_level_and_ill(&agents, &mut allocator);
-    allocator.count_pupils(&agents);
+    agents::count_workers_by_level(&agents, &mut allocator);
+    allocator.count_pupils_and_ill(&agents);
     households.count_unemployed_schooled(&agents);
     agents.clear_routes_with_illegal_turns(&transit_network.lane_system, &graph);
     workplace_quotes::load(

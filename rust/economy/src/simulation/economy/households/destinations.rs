@@ -2,8 +2,8 @@
 
 //! Where households shop, visit and send their children (`SIM-02-J`): the stores selling
 //! household supplies, the service stores hosting visible visits, one list per visited service
-//! (`ECON-67`), and the schools (`ECON-78`), as building handles in buckets by foot and car
-//! component and 512 m chunk.
+//! (`ECON-67`), the schools (`ECON-78`) and the hospitals (`CIV-04`), as building handles in
+//! buckets by foot and car component and 512 m chunk.
 //!
 //! The index is a rolling snapshot (`docs/simulation.md#snapshots`). The hour's first slot
 //! freezes the building handle capacity `H`; chunk `k` folds the buildings in handle slots
@@ -28,8 +28,8 @@ use crate::simulation::economy::accessibility::{
     max_speed_for_modes,
 };
 use crate::simulation::economy::definitions::{
-    EconomyProfileRuntimeKind, ResourceRuntimeId, RuntimeEconomyCatalog,
-    SchoolProfile,
+    EconomyProfileRuntime, EconomyProfileRuntimeKind, HospitalProfile, ResourceRuntimeId,
+    RuntimeEconomyCatalog, SchoolProfile,
 };
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -216,14 +216,16 @@ pub(super) struct DestinationFront {
     pub(super) stores: DestinationIndex,
     // By position in the catalog's visited services.
     pub(super) services: Vec<DestinationIndex>,
-    // The last kind: the schools and universities.
+    // The last two kinds: the schools and universities, then the hospitals.
     pub(super) schools: DestinationIndex,
+    pub(super) hospitals: DestinationIndex,
 }
 
 impl DestinationFront {
-    // From the entries of each kind: the stores, each visited service's, the schools.
+    // From the entries of each kind: the stores, each visited service's, the schools, the hospitals.
     fn new(hour: u64, components: Option<u32>, mut entries: Vec<Vec<DestinationEntry>>) -> Self {
-        let schools = DestinationIndex::from_entries(entries.pop().unwrap_or_default());
+        let mut last = || DestinationIndex::from_entries(entries.pop().unwrap_or_default());
+        let (hospitals, schools) = (last(), last());
         let mut kinds = entries.into_iter().map(DestinationIndex::from_entries);
         Self {
             hour,
@@ -231,6 +233,7 @@ impl DestinationFront {
             stores: kinds.next().unwrap_or_default(),
             services: kinds.collect(),
             schools,
+            hospitals,
         }
     }
 
@@ -289,6 +292,22 @@ pub(super) fn school_of<'a>(
     catalog: &'a RuntimeEconomyCatalog,
     building: &Building,
 ) -> Option<&'a SchoolProfile> {
+    serving_profile(catalog, building)?.school.as_ref()
+}
+
+/// The hospital at `building` when it operates, whether it has a free bed or not (`CIV-04`). O(1).
+pub(super) fn hospital_of<'a>(
+    catalog: &'a RuntimeEconomyCatalog,
+    building: &Building,
+) -> Option<&'a HospitalProfile> {
+    serving_profile(catalog, building)?.hospital.as_ref()
+}
+
+// The profile of a city service at `building` that people can go to. O(1).
+fn serving_profile<'a>(
+    catalog: &'a RuntimeEconomyCatalog,
+    building: &Building,
+) -> Option<&'a EconomyProfileRuntime> {
     if building.broken
         || building.is_deserted
         || building.is_under_construction()
@@ -296,7 +315,7 @@ pub(super) fn school_of<'a>(
     {
         return None;
     }
-    economy_profile_for_building(catalog, building)?.school.as_ref()
+    economy_profile_for_building(catalog, building)
 }
 
 /// Live state a fold reads.
@@ -311,6 +330,11 @@ pub(super) struct DestinationFold<'a> {
 
 impl DestinationFold<'_> {
     fn kind_count(&self) -> usize {
+        self.hospital_kind() + 1
+    }
+
+    // The hospitals' kind, the last.
+    fn hospital_kind(&self) -> usize {
         self.school_kind() + 1
     }
 
@@ -324,6 +348,9 @@ impl DestinationFold<'_> {
         match kind.checked_sub(service_kind(0)) {
             None => store_sells_supplies(self.catalog, building, self.supplies),
             Some(_) if kind == self.school_kind() => school_of(self.catalog, building).is_some(),
+            Some(_) if kind == self.hospital_kind() => {
+                hospital_of(self.catalog, building).is_some()
+            }
             Some(position) => service_hosts_visits(
                 self.catalog,
                 building,
@@ -509,6 +536,11 @@ impl DestinationRoll {
         self.front.as_ref().is_some_and(|front| front.schools.has_any())
     }
 
+    /// Whether the latest front, of whatever hour, lists a hospital. O(1).
+    pub(super) fn knows_a_hospital(&self) -> bool {
+        self.front.as_ref().is_some_and(|front| front.hospitals.has_any())
+    }
+
     /// The schools and universities the hour's front lists.
     pub(super) fn listed_schools(&self) -> impl Iterator<Item = Handle<Building>> + '_ {
         (self.front.iter()).flat_map(|front| front.schools.entries.iter().map(|entry| entry.building))
@@ -569,7 +601,7 @@ impl DestinationRoll {
                     front.hour,
                     std::iter::once(&front.stores)
                         .chain(&front.services)
-                        .chain([&front.schools])
+                        .chain([&front.schools, &front.hospitals])
                         .map(|index| entries(&index.entries))
                         .collect(),
                 )

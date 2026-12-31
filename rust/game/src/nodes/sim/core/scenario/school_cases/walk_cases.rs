@@ -6,7 +6,7 @@
 use super::*;
 use crate::simulation::economy::agents::tick::probe_tally;
 use crate::simulation::economy::agents::{
-    ACTIVITY_HOME, ACTIVITY_SCHOOL, MODE_WALK, TRANSIT_IN_BUILDING,
+    ACTIVITY_CARE, ACTIVITY_HOME, ACTIVITY_SCHOOL, MODE_WALK, TRANSIT_IN_BUILDING,
 };
 
 const DAY: u32 = 24 * 60;
@@ -385,10 +385,11 @@ fn assert_counts_match_recount(core: &SimCore) {
 }
 
 // At eleven, pupils in their schools: the end of a place takes its pupil home as the end of a job
-// takes a worker, whatever ended it.
+// takes a worker, whatever ended it. So does the end of a hospital bed (`CIV-04`), two days later.
 #[test]
 fn whatever_ends_a_place_takes_its_pupil_home() {
-    let (mut core, [first, second]) = two_schools();
+    let (mut core, [first, second], hospitals) = two_schools_and_hospitals();
+    let hospitals = hospitals.map(|hospital| core.allocator.building_handles.handle(hospital));
     for child in of_school_age(&core) {
         ask(&mut core, child);
     }
@@ -477,6 +478,92 @@ fn whatever_ends_a_place_takes_its_pupil_home() {
     assert!(!at_school(&core, first).is_empty());
     assert!(core.bulldoze_building(first));
     assert_counts_match_recount(&core);
+    // One is enough for what follows: whoever loses its bed there finds no other.
+    let [other, hospital] = hospitals;
+    assert!(core.bulldoze_building(core.allocator.building_handles.resolve(other).unwrap()));
+    let hospital = core.allocator.building_handles.resolve(hospital).unwrap();
+    whatever_ends_a_bed_takes_its_patient_home(&mut core, hospital);
+}
+
+// The ill set out at six for `hospital`, whatever the hour of their work, and lie there at nine.
+fn whatever_ends_a_bed_takes_its_patient_home(core: &mut SimCore, hospital: usize) {
+    let day = core.time.day_index + 1;
+    run_to_hour(core, day, 6);
+    let ill = fall_ill_at_home(core, 20);
+    for &patient in &ill {
+        core.agents.set_care(patient, hospital, &mut core.allocator);
+    }
+    run_to_hour(core, day, 9);
+    let hospital_handle = core.allocator.building_handles.handle(hospital);
+    let there: Vec<_> = (patients_of(core, hospital).into_iter())
+        .filter(|&i| inside(core, i, hospital))
+        .collect();
+    eprintln!("BEDS at 9:00 {} of {} in bed", there.len(), ill.len());
+    assert!(there.len() >= 6);
+    assert!(there.iter().all(|&i| core.agents.activity[i] == ACTIVITY_CARE));
+    assert_counts_match_recount(core);
+    let handle = |core: &SimCore, i: usize| core.agents.handles.handle(i);
+    let mut sent: Vec<_> = there.iter().map(|&i| handle(core, i)).collect();
+
+    // Well again.
+    core.agents.set_care(there[0], usize::MAX, &mut core.allocator);
+    core.agents.agents.ill[there[0]] = 0;
+    core.allocator.count_ill_worker(core.agents.work_building[there[0]], false);
+    // A household that leaves the city.
+    let (left, household) = (sent.remove(1), core.agents.household_id[there[1]]);
+    core.households.remove_households(&mut vec![household], &mut core.agents, &mut core.allocator);
+    assert!(core.agents.resolve_agent(left).is_none());
+    assert_counts_match_recount(core);
+    // A home that goes: its patient keeps the bed it lies in, one still at home gives it up.
+    let housemate = |core: &SimCore, patient: AgentHandle| {
+        let i = core.agents.resolve_agent(patient)?;
+        let family = core.agents.household_id[i];
+        (0..core.agents.len())
+            .find(|&j| j != i && core.agents.household_id[j] == family && !core.agents.is_in_bed(j))
+    };
+    let (displaced, member) = (sent[1..].iter())
+        .find_map(|&patient| Some((patient, housemate(core, patient)?)))
+        .expect("a patient lives with somebody");
+    if core.agents.ill[member] == 0 {
+        core.agents.agents.ill[member] = 1;
+        core.allocator.count_ill_worker(core.agents.work_building[member], true);
+    }
+    core.agents.set_care(member, hospital, &mut core.allocator);
+    let member = handle(core, member);
+    assert_counts_match_recount(core);
+    assert!(core.bulldoze_building(core.agents.home_building[core.agents.resolve_agent(displaced).unwrap()]));
+    let hospital = core.allocator.building_handles.resolve(hospital_handle).unwrap();
+    let beds = [displaced, member]
+        .map(|who| core.agents.care_building[core.agents.resolve_agent(who).unwrap()]);
+    assert_eq!(beds, [hospital, usize::MAX]);
+    assert_counts_match_recount(core);
+    let leaving = fall_ill_at_home(core, 1)[0];
+    core.agents.set_care(leaving, hospital, &mut core.allocator);
+    let leaving = handle(core, leaving);
+    let on_the_way = |core: &SimCore| {
+        core.agents.transit[core.agents.resolve_agent(leaving).unwrap()] != TRANSIT_IN_BUILDING
+    };
+    while !on_the_way(core) {
+        core.step_frame(FRAME_DT_S);
+        assert!(core.time.minute_of_day < 10 * 60, "it never set out");
+    }
+    sent.push(leaving);
+
+    assert!(core.bulldoze_building(hospital));
+    assert_counts_match_recount(core);
+    run_to_hour(core, day, 23);
+    for patient in sent {
+        let i = core.agents.resolve_agent(patient).unwrap();
+        let home = core.agents.home_building[i];
+        // A family without a home finds one at an hour of its own; who is well may be out.
+        let at_home = inside(core, i, home) && core.agents.activity[i] == ACTIVITY_HOME;
+        assert!(
+            at_home || patient == displaced || core.agents.ill[i] == 0,
+            "{i} is not home: {:?}",
+            (home, core.agents.current_building[i], core.agents.transit[i], core.agents.activity[i])
+        );
+        assert_ne!(core.agents.activity[i], ACTIVITY_CARE);
+    }
 }
 
 // The undo of a demolition at eleven puts its pupils back into the school, and they go home in the

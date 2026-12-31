@@ -838,9 +838,10 @@ re-saved at format 157 as at 156, its `save_meta` set to 157 first; a second run
 bytes; `placements.json` re-pinned.
 
 Save format 158 (`CIV-04`, 2026-12-31): `agents` gains `ill`, the day of a resident's
-[illness](economy.md#illness-civ-04), 0 for a well one, and the saved day totals the residents who fell ill
-and who recovered. Saves of format 157 and older are refused. The Kuopio reference save (no resident) is
-re-saved at format 158 as at 157, with the new column and counts put in first; a second run writes the same bytes;
+[illness](economy.md#illness-and-hospitals-civ-04), 0 for a well one, and `care_building`, the hospital
+whose bed it holds; the saved day totals gain the residents who fell ill and who recovered, and the
+destination front the hospitals as kind −2. Saves of format 157 and older are refused. The Kuopio reference save (no resident) is
+re-saved at format 158 as at 157, with the new columns and counts put in first; a second run writes the same bytes;
 `placements.json` re-pinned.
 
 ## Scheduler

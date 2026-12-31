@@ -252,13 +252,8 @@ impl HouseholdSystem {
         parking: &ParkingSystem,
     ) -> bool {
         let home = agents.home_building[agent_idx];
-        let free = agents.target_building[agent_idx] == usize::MAX
-            && agents.planned_target_building[agent_idx] == usize::MAX
-            && !agents.departure_held(agent_idx)
-            && !active_household_replenishment_carrier(agent_idx, agents, &self.households);
-        let at_home = agents.transit[agent_idx] == TRANSIT_IN_BUILDING
-            && agents.activity[agent_idx] == ACTIVITY_HOME
-            && agents.current_building[agent_idx] == home;
+        let free = self.has_no_trip(agent_idx, agents);
+        let at_home = stays_at_home(agent_idx, agents);
         let unhoused = home == usize::MAX && agents.activity[agent_idx] != ACTIVITY_SHOPPING;
         let borrows =
             parking.borrowed_by(agents.parking_trip[agent_idx].vehicle) == Some(handle);
@@ -268,6 +263,28 @@ impl HouseholdSystem {
         );
         free && (at_home || unhoused) && !borrows
     }
+
+    // Whether resident `agent_idx` is on no trip, waits for none and shops for nobody. O(1).
+    fn has_no_trip(&self, agent_idx: usize, agents: &AgentSystem) -> bool {
+        agents.target_building[agent_idx] == usize::MAX
+            && agents.planned_target_building[agent_idx] == usize::MAX
+            && !agents.departure_held(agent_idx)
+            && !active_household_replenishment_carrier(agent_idx, agents, &self.households)
+    }
+
+    /// Whether resident `agent_idx` is idle inside its home. O(1).
+    pub(super) fn is_idle_at_home(&self, agent_idx: usize, agents: &AgentSystem) -> bool {
+        agents.home_building[agent_idx] != usize::MAX
+            && stays_at_home(agent_idx, agents)
+            && self.has_no_trip(agent_idx, agents)
+    }
+}
+
+// Whether resident `agent_idx` is at home and not at work there. O(1).
+fn stays_at_home(agent_idx: usize, agents: &AgentSystem) -> bool {
+    agents.transit[agent_idx] == TRANSIT_IN_BUILDING
+        && agents.activity[agent_idx] == ACTIVITY_HOME
+        && agents.current_building[agent_idx] == agents.home_building[agent_idx]
 }
 
 #[cfg(test)]

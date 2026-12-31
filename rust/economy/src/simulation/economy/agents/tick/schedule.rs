@@ -7,7 +7,7 @@ use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::scheduler::{SLOTS_PER_MINUTE, slot_in_minute_for_key};
 use crate::simulation::core::time::{MINUTES_PER_DAY, TimeSystem};
 use crate::simulation::economy::agents::{
-    ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK,
+    ACTIVITY_CARE, ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK,
 };
 use crate::simulation::economy::definitions::{
     MinuteWindow, OperationalClockRuntimeTuning, RuntimeEconomyCatalog, SCHOOL_DAY_WORK_PROFILE,
@@ -77,9 +77,9 @@ impl ScheduleCacheMut<'_> {
 
 /// Returns a scheduled work/home trip target when the current simulation minute reaches a window.
 /// A pupil's work is its school (`ECON-78`): `work_building` is the school then and
-/// `work_activity` [`ACTIVITY_SCHOOL`], which takes the school day's profile; else
-/// [`ACTIVITY_WORK`]. `rider_group` (`cycling::rider_group`) decides with the seed whether it
-/// rides a commute on foot.
+/// `work_activity` [`ACTIVITY_SCHOOL`], which takes the school day's profile; an ill resident's is
+/// the hospital whose bed it holds (`CIV-04`), with [`ACTIVITY_CARE`]; else [`ACTIVITY_WORK`].
+/// `rider_group` (`cycling::rider_group`) decides with the seed whether it rides a commute on foot.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn maybe_schedule_work_trip(
     current_building: usize,
@@ -120,6 +120,11 @@ pub(super) fn maybe_schedule_work_trip(
     if home_building == usize::MAX || work_building == usize::MAX {
         cache.clear_departure_if_cached();
         return None;
+    }
+    // A bed keeps no hours (`CIV-04`): its patient sets out at once and lies there until it ends.
+    if work_activity == ACTIVITY_CARE {
+        cache.clear_departure_if_cached();
+        return (current_building != work_building).then_some((work_building, ACTIVITY_CARE));
     }
     if home_building == work_building {
         cache.clear_departure_if_cached();

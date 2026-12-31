@@ -54,6 +54,12 @@ pub(super) fn place(core: &mut SimCore, asset: &str, (x, z): (f32, f32)) -> usiz
     core.place_service_building_internal(asset, x, z).unwrap()
 }
 
+pub(super) fn patients_of(core: &SimCore, hospital: usize) -> Vec<usize> {
+    (0..core.agents.len())
+        .filter(|&i| core.agents.care_building[i] == hospital)
+        .collect()
+}
+
 pub(super) fn pupils_of(core: &SimCore, school: usize) -> Vec<usize> {
     (0..core.agents.len())
         .filter(|&i| core.agents.school_building[i] == school)

@@ -123,9 +123,10 @@ pub trait BuildingLifecycle {
         day: u32,
     ) -> bool;
 
-    /// Counts every school's pupils from the agents (`ECON-78`), as a load and an undo do, whose
-    /// agent rows come back as they were. O(agents).
-    fn count_pupils(&mut self, agents: &AgentSystem);
+    /// Counts every school's pupils (`ECON-78`), every hospital's patients and every workplace's ill
+    /// workers (`CIV-04`) from the agents, as a load and an undo do, whose agent rows come back as
+    /// they were. O(agents).
+    fn count_pupils_and_ill(&mut self, agents: &AgentSystem);
 }
 
 impl BuildingLifecycle for BuildingAllocator {
@@ -310,13 +311,22 @@ impl BuildingLifecycle for BuildingAllocator {
         )
     }
 
-    fn count_pupils(&mut self, agents: &AgentSystem) {
+    fn count_pupils_and_ill(&mut self, agents: &AgentSystem) {
         for building in &mut self.buildings {
-            building.enrolled = 0;
+            (building.enrolled, building.patients, building.ill_workers) = (0, 0, 0);
         }
-        for &school in &agents.school_building {
-            if let Some(school) = self.buildings.get_mut(school) {
+        for i in 0..agents.len() {
+            if let Some(school) = self.buildings.get_mut(agents.school_building[i]) {
                 school.enrolled += 1;
+            }
+            if agents.ill[i] == 0 {
+                continue;
+            }
+            if let Some(hospital) = self.buildings.get_mut(agents.care_building[i]) {
+                hospital.patients += 1;
+            }
+            if let Some(work) = self.buildings.get_mut(agents.work_building[i]) {
+                work.ill_workers += 1;
             }
         }
     }

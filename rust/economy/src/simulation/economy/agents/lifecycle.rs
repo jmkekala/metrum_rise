@@ -1305,6 +1305,7 @@ impl AgentSystem {
         }
 
         self.give_up_place(index, allocator);
+        self.give_up_bed(index, allocator);
         self.remove_agent_record(index, reason)
     }
 
@@ -1353,6 +1354,7 @@ impl AgentSystem {
             work_building: usize::MAX,
             school_building: usize::MAX,
             school_asks: false,
+            care_building: usize::MAX,
             pos_x: init_x,
             pos_y: init_y,
             render_id,

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Illness (`CIV-04`, `docs/economy.md#illness-civ-04`): once a day, at its own daily phase, a well
-//! resident may fall ill, by a hash of its seed and the day, and an illness ends by itself. Who is
-//! ill is one byte of the agent (`Agent::ill`): the schedule reads it to keep the ill at home, the
-//! happiness of their household to feel it, a pupil's school day to skip it. An employer counts its
-//! ill workers (`Building::ill_workers`) and makes that much less.
+//! Illness (`CIV-04`, `docs/economy.md#illness-and-hospitals-civ-04`): once a day, at its own daily
+//! phase, a well resident may fall ill, by a hash of its seed and the day, and an illness ends in a
+//! hospital bed (`households/care.rs`) or by itself. Who is ill is one byte of the agent
+//! (`Agent::ill`): the schedule reads it to keep the ill at home or in their bed, the happiness of
+//! their household to feel it, a pupil's school day to skip it. An employer counts its ill workers
+//! (`Building::ill_workers`) and makes that much less.
 
 use super::HouseholdSystem;
+use super::care::hospital_has_staff;
 use super::happiness::CityAir;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::agents::AgentSystem;
@@ -24,9 +26,10 @@ fn chance(usual: u32, harmed: bool, cared: bool) -> u32 {
 
 impl HouseholdSystem {
     /// Resident `agent_idx`'s illness on `day`, at its daily phase: one more day of it, its end
-    /// after the last, or for a well resident the chance to fall ill. A resident without a birth day
-    /// or a household never falls ill. O(1): a hash, and for the few whose draw is low one cell of
-    /// the smoke; no allocation.
+    /// after the last or in a bed of a hospital with half its staff, or for a well resident the
+    /// chance to fall ill. The bed ends with the illness, and before it when its patient has not
+    /// set out for it. A resident without a birth day or a household never falls ill. O(1): a hash,
+    /// and for the few whose draw is low one cell of the smoke; no allocation.
     #[allow(clippy::too_many_arguments)]
     pub fn live_illness(
         &mut self,
@@ -40,14 +43,22 @@ impl HouseholdSystem {
     ) {
         let rules = &tuning.illness;
         let ill = agents.ill[agent_idx];
-        if ill >= rules.days {
-            agents.agents.ill[agent_idx] = 0;
-            allocator.count_ill_worker(agents.work_building[agent_idx], false);
-            self.day_totals.recovered += 1;
-            return;
-        }
         if ill > 0 {
-            agents.agents.ill[agent_idx] = ill + 1;
+            let hospital = agents.care_building[agent_idx];
+            let in_bed = agents.is_in_bed(agent_idx);
+            let healed = in_bed
+                && hospital_has_staff(catalog, &allocator.buildings[hospital]) == Some(true);
+            let over = healed || ill >= rules.days;
+            // A bed that nobody lies in or is on the way to is one its patient could not set out for.
+            let unreached = !in_bed && agents.target_building[agent_idx] != hospital;
+            if hospital != usize::MAX && (over || unreached) {
+                agents.set_care(agent_idx, usize::MAX, allocator);
+            }
+            agents.agents.ill[agent_idx] = if over { 0 } else { ill + 1 };
+            if over {
+                allocator.count_ill_worker(agents.work_building[agent_idx], false);
+                self.day_totals.recovered += 1;
+            }
             return;
         }
         let Some(age) = age_on(agents.birth_day[agent_idx], day) else {
@@ -247,5 +258,59 @@ mod tests {
 
         family.agents.birth_day[adult] = NO_BIRTH_DAY;
         assert!(!family.falls_ill(adult, 0));
+    }
+
+    // The next daily phase in a bed heals with one worker for two patients; with none for one, and
+    // on the way, the illness goes on, to its five days at most. The bed ends with it, and a day
+    // after it was given when its patient still sits at home. A nurse who is well does not stay.
+    #[test]
+    fn a_staffed_bed_heals_at_the_next_day_and_one_not_set_out_for_is_given_up() {
+        const HOSPITAL: usize = 1;
+        let mut family = Family::new();
+        let catalog = load_runtime_economy_catalog().unwrap();
+        let mut hospital =
+            indexed_test_building("test:hospital".to_owned(), ZoneType::Commercial, 1);
+        hospital.economy_profile_runtime_id =
+            catalog.profile_for_id("hospital_city").unwrap().runtime_id;
+        family.allocator.buildings.push(hospital);
+        let adult = family.member(AGE_ADULT);
+        let put = |family: &mut Family, ill: u8, at: usize, target: usize| {
+            family.agents.ill[adult] = ill;
+            family.agents.current_building[adult] = at;
+            family.agents.target_building[adult] = target;
+            family.agents.set_care(adult, HOSPITAL, &mut family.allocator);
+        };
+        let bed = |family: &Family| {
+            (family.agents.care_building[adult], family.allocator.buildings[HOSPITAL].patients)
+        };
+        let [held, ended] = [(HOSPITAL, 1), (usize::MAX, 0)];
+        for (workers, others, ill, day, after) in [
+            (0, 0, 1, 2, held),
+            (0, 0, 4, 5, held),
+            (0, 0, 5, 0, ended),
+            (1, 0, 1, 0, ended),
+            (1, 1, 1, 0, ended),
+            (1, 2, 1, 2, held),
+            (60, 59, 3, 0, ended),
+        ] {
+            put(&mut family, ill, HOSPITAL, usize::MAX);
+            family.allocator.buildings[HOSPITAL].worker_count = workers;
+            family.allocator.buildings[HOSPITAL].patients += others;
+            assert_eq!(family.live(adult, DAY), day, "{workers} workers, {others} others, day {ill}");
+            family.allocator.buildings[HOSPITAL].patients -= others;
+            assert_eq!(bed(&family), after, "{workers} workers, {others} others, day {ill}");
+            family.agents.set_care(adult, usize::MAX, &mut family.allocator);
+        }
+        // On the way there, then still at home.
+        put(&mut family, 1, 0, HOSPITAL);
+        assert_eq!((family.live(adult, DAY), bed(&family)), (2, held));
+        family.agents.target_building[adult] = usize::MAX;
+        assert_eq!((family.live(adult, DAY), bed(&family)), (3, ended));
+        // One who works there goes home first.
+        put(&mut family, 1, HOSPITAL, usize::MAX);
+        family.agents.work_building[adult] = HOSPITAL;
+        assert_eq!((family.live(adult, DAY), bed(&family)), (0, ended));
+        let agents = &family.agents;
+        assert_eq!((agents.planned_target_building[adult], agents.planned_activity[adult]), (0, ACTIVITY_HOME));
     }
 }

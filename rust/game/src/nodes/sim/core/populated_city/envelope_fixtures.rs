@@ -106,11 +106,13 @@ pub(in crate::nodes::sim::core) fn reference_violations(
     let mut homed = vec![0_u32; buildings];
     let mut workers = vec![0_u32; buildings];
     let mut pupils = vec![0_u32; buildings];
+    let mut patients = vec![0_u32; buildings];
     for i in 0..agents.len() {
         for (rule, index) in [
             ("agent_home", agents.home_building[i]),
             ("agent_work", agents.work_building[i]),
             ("agent_school", agents.school_building[i]),
+            ("agent_care", agents.care_building[i]),
             ("agent_current", agents.current_building[i]),
             ("agent_target", agents.target_building[i]),
         ] {
@@ -122,6 +124,9 @@ pub(in crate::nodes::sim::core) fn reference_violations(
             *count += 1;
         }
         if let Some(count) = pupils.get_mut(agents.school_building[i]) {
+            *count += 1;
+        }
+        if let Some(count) = patients.get_mut(agents.care_building[i]) {
             *count += 1;
         }
         let household = agents.household_id[i];
@@ -250,6 +255,10 @@ pub(in crate::nodes::sim::core) fn reference_violations(
         if building.enrolled != pupils[index] {
             let detail = format!("building {index} enrolled {} pupils {}", building.enrolled, pupils[index]);
             fail("enrolled", detail);
+        }
+        if building.patients != patients[index] {
+            let detail = format!("building {index} patients {} beds held {}", building.patients, patients[index]);
+            fail("patients", detail);
         }
         if jobs && building.worker_count != workers[index] {
             fail(

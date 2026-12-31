@@ -9,16 +9,10 @@
 //! 22, in the child group. The schools come from the hour's destination front
 //! (`households/destinations.rs`), their free places from the live buildings.
 
-use std::cell::Cell;
-
 use super::HouseholdSystem;
-use super::candidate_visits::CandidateVisits;
 use super::destinations::{DestinationFront, school_of};
-use super::metrics::{economy_profile_for_building, physical_worker_capacity_for_profile};
-use super::replenishment::{
-    ModeBounds, QuickestScanCounts, QuickestSearch, ShoppingRoutes, ShoppingShortlist,
-    prepare_walking_access, scan_quickest,
-};
+use super::places::has_half_its_staff;
+use super::replenishment::ModeBounds;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::economy::agents::ages::{
     ADULT_AGE, HIGHER_DAYS, SCHOOL_AGE, SECONDARY_DAYS, STUDENT_END_AGE, age_on,
@@ -30,7 +24,6 @@ use crate::simulation::economy::definitions::{
 };
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::network::types::TransitFlags;
 use crate::simulation::parking::ParkingSystem;
 
 /// What one slot's requests for a school read: the hour's destination front, lent until
@@ -120,12 +113,8 @@ pub fn school_has_staff(
     catalog: &RuntimeEconomyCatalog,
     building: &Building,
 ) -> Option<bool> {
-    let school = school_of(catalog, building)?;
-    let profile = economy_profile_for_building(catalog, building)?;
-    let funded = school
-        .positions(building.enrolled)
-        .min(physical_worker_capacity_for_profile(building, profile));
-    Some(building.worker_count * 2 >= funded)
+    school_of(catalog, building)?;
+    has_half_its_staff(catalog, building)
 }
 
 impl HouseholdSystem {
@@ -192,10 +181,9 @@ impl HouseholdSystem {
 
     /// Serves the request of child `agent_idx` ([`Self::wants_school`]), for a university when it
     /// has finished school: it takes a place at the school with a free one that is the quickest on
-    /// foot from its home, ties to the lower building index, by [`scan_quickest`]; no distance limit. A child that has a place gives it
-    /// up only for a quicker one, and goes on asking while a quicker school is full. With no
-    /// free place in the city it asks again the next day, in O(1); else O(inspected schools) and
-    /// one trip estimate per school inside the scan's bound, allocation-free.
+    /// foot from its home ([`Self::quickest_place`]). A child that has a place gives it up only for a
+    /// quicker one, and goes on asking while a quicker school is full. With no free place in the
+    /// city it asks again the next day, in O(1).
     #[allow(clippy::too_many_arguments)]
     pub fn seek_school(
         &self,
@@ -214,76 +202,25 @@ impl HouseholdSystem {
         if round.free[gives as usize] == 0 {
             return;
         }
-        let home = agents.home_building[agent_idx];
         let own = agents.school_building[agent_idx];
         let has_place = own != usize::MAX;
-        let walking = self.job_funding.customers.walking_proofs(network);
-        let access =
-            walking.map(|walking| prepare_walking_access(home, allocator, network, graph, walking));
-        let routes = ShoppingRoutes {
-            mobility: None,
-            origin_idx: home,
-            home_idx: home,
-            has_car: false,
-            walking,
-            origin: access,
-            home: access,
+        let (quickest, quicker_full) = self.quickest_place(
+            agents.home_building[agent_idx],
+            own,
+            &round.front.schools,
+            round.bounds,
+            |school| free_places(catalog, allocator, school, gives),
+            agents,
             allocator,
-            transit_network: network,
+            network,
             graph,
-            pathfind_count: &agents.pathfind_count,
-        };
-        let has_free =
-            |school| free_places(catalog, allocator, school, gives).is_some_and(|free| free > 0);
-        let mut quickest = ShoppingShortlist::<1>::default();
-        // The present school is the time to beat.
-        let own_time = has_place.then(|| routes.seconds(own)).flatten();
-        if let Some(time) = own_time {
-            quickest.insert(0, own, f32::from(time));
-        }
-        let quicker_full = Cell::new(false);
-        let search = QuickestSearch::new(allocator, home, home, false, round.bounds);
-        let schools = &round.front.schools;
-        CandidateVisits::with(|visits| {
-            visits.begin_query(schools.entries.len());
-            let foot = self.destination_topology.foot();
-            scan_quickest(
-                &schools.foot_buckets,
-                foot.building_components(allocator, graph, home, TransitFlags::FOOT),
-                &search,
-                allocator,
-                usize::MAX,
-                &mut quickest,
-                visits,
-                &mut [0; 2],
-                &mut QuickestScanCounts::default(),
-                |position| {
-                    let school = allocator
-                        .building_handles
-                        .resolve(schools.entries.get(position)?.building)?;
-                    // A full school is timed only for a child that may go on asking for it.
-                    let free = free_places(catalog, allocator, school, gives)?;
-                    (free > 0 || has_place).then_some(school)
-                },
-                |school| {
-                    let time = routes.seconds(school)?;
-                    if school != own
-                        && !has_free(school)
-                        && own_time.is_none_or(|own_time| (time, school) < (own_time, own))
-                    {
-                        quicker_full.set(true);
-                    }
-                    Some(time)
-                },
-                |school| has_free(school) && routes.feasible(school),
-            );
-        });
-        match quickest.first() {
+        );
+        match quickest {
             Some(school) if school != own => {
                 agents.set_school(agent_idx, school, allocator);
                 round.free[gives as usize] -= u32::from(!has_place);
             }
-            _ => agents.agents.school_asks[agent_idx] = has_place && quicker_full.get(),
+            _ => agents.agents.school_asks[agent_idx] = has_place && quicker_full,
         }
     }
 }

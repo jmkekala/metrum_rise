@@ -75,6 +75,9 @@ pub struct Agent {
     /// Whether a child with a place asks for a quicker one, its home having changed; without one,
     /// whether it asks for a university, on the day it turns 18 only.
     pub school_asks: bool,
+    /// Index of the hospital whose bed an ill resident holds (`CIV-04`), from the moment it is
+    /// given until it ends; `usize::MAX` for none, and always for a well one.
+    pub care_building: usize,
 
     /// World-space X position (metres).
     pub pos_x: f32,

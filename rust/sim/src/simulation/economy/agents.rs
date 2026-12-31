@@ -104,6 +104,8 @@ pub const ACTIVITY_WORK: u8 = 1;
 pub const ACTIVITY_SHOPPING: u8 = 2;
 /// Pupil or student is at its school or travelling there (`ECON-78`).
 pub const ACTIVITY_SCHOOL: u8 = 3;
+/// Patient is in its bed at a hospital or travelling there (`CIV-04`).
+pub const ACTIVITY_CARE: u8 = 4;
 
 /// Agent is inside a building and hidden until the next trip trigger fires.
 pub const TRANSIT_IN_BUILDING: u8 = 0;

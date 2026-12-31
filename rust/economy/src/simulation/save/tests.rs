@@ -762,6 +762,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
                 Vec::new(),
                 // The schools (`ECON-78`).
                 vec![(3, 1, 1, ([4, 0], 1), ([0, 0], 0), vec![])],
+                // The hospitals (`CIV-04`).
+                vec![(5, 1, 1, ([4, 0], 1), ([0, 0], 0), vec![])],
             ],
         )),
         sweep: Some(SavedDestinationSweep {
@@ -770,6 +772,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             next_chunk: 300,
             entries: vec![
                 vec![(1, 0, -3, ([6, 0], 1), ([0, 0], 0), vec![6])],
+                Vec::new(),
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
@@ -900,6 +903,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             work_building: usize::MAX,
             school_building: usize::MAX,
             school_asks: false,
+            care_building: 0,
             current_building: usize::MAX,
             target_building: 0,
             freight_target_border_node: u32::MAX,
@@ -960,6 +964,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             work_building: usize::MAX,
             school_building: usize::MAX,
             school_asks: false,
+            care_building: usize::MAX,
             current_building: usize::MAX,
             target_building: usize::MAX,
             freight_target_border_node: u32::MAX,
@@ -1723,6 +1728,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.agents.schooling[..], [2, 0]);
     assert_eq!(loaded.agents.job_level[..], [3, 0]);
     assert_eq!(loaded.agents.ill[..], [4, 0]);
+    assert_eq!(loaded.agents.care_building[..], [0, usize::MAX]);
+    assert_eq!(loaded.allocator.buildings[0].patients, 1);
     assert_eq!(loaded.agents.current_path[0], vec![0, 1]);
     assert_eq!(loaded.agents.transit[1], TRANSIT_NETWORK);
     assert_eq!(loaded.agents.current_lane_id[1], usize::MAX);
@@ -3038,14 +3045,15 @@ fn the_destinations_of_each_visited_service_round_trip() {
     use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy};
     stand_on_test_economy(TestEconomy::LeisureTown);
     let entry = |building: u64| (building, 1, 2, ([3, 0], 1), ([4, 0], 1), vec![4]);
+    let kind = |k: u64| if k == 2 { vec![entry(2), entry(3)] } else { vec![entry(k + u64::from(k > 2))] };
     let destinations = SavedDestinationRoll {
         current: [true, false],
-        front: Some((7, vec![vec![entry(1)], vec![entry(2), entry(3)], vec![entry(4)], vec![entry(5)]])),
+        front: Some((7, (1..=5).map(kind).collect())),
         sweep: Some(SavedDestinationSweep {
             building_handles: 5,
             hour: 8,
             next_chunk: 300,
-            entries: vec![Vec::new(), Vec::new(), vec![entry(4)], vec![entry(5)]],
+            entries: vec![Vec::new(), Vec::new(), vec![entry(4)], vec![entry(5)], vec![entry(6)]],
         }),
     };
     let mut households = HouseholdSystem::new();
@@ -3068,7 +3076,10 @@ fn the_destinations_of_each_visited_service_round_trip() {
     // `health_essentials`: a service, but no visited one.
     set_leisure(5);
     let front = load().unwrap().front.unwrap().1;
-    assert_eq!(front, [vec![entry(1)], vec![entry(2), entry(3)], Vec::new(), vec![entry(5)]]);
+    assert_eq!(
+        front,
+        [vec![entry(1)], vec![entry(2), entry(3)], Vec::new(), vec![entry(5)], vec![entry(6)]]
+    );
     set_leisure(27);
     assert!(load().is_err());
 }

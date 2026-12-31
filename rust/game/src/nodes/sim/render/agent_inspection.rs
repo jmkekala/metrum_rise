@@ -13,7 +13,7 @@ use crate::simulation::economy::agents::tick::{
     PlannedRoute, RouteEnd, planned_route, yard_walk_points,
 };
 use crate::simulation::economy::agents::{
-    ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK, MODE_BIKE,
+    ACTIVITY_CARE, ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK, MODE_BIKE,
     MODE_BUS_PASSENGER, MODE_CAR, MODE_TRAIN_PASSENGER, MODE_WALK, TRANSIT_ACCESS_EGRESS,
     TRANSIT_ACCESS_INGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_INTERSECTION,
     TRANSIT_NETWORK, VEHICLE_GARBAGE_TRUCK, VEHICLE_HEARSE, VEHICLE_SWEEPER,
@@ -401,6 +401,7 @@ pub(crate) fn activity_label(activity: u8) -> &'static str {
         ACTIVITY_HOME => "home",
         ACTIVITY_WORK => "work",
         ACTIVITY_SCHOOL => "school",
+        ACTIVITY_CARE => "hospital",
         ACTIVITY_SHOPPING => "shopping or visit",
         _ => "unknown",
     }

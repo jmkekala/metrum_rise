@@ -81,6 +81,7 @@ pub(super) fn assert_growth_continues_after_reload_into(
         assert_eq!(a.agents.schooling, b.agents.schooling);
         assert_eq!(a.agents.education, b.agents.education);
         assert_eq!(a.agents.ill, b.agents.ill);
+        assert_eq!(a.agents.care_building, b.agents.care_building);
         for (a, b) in [
             (&a.households.day_totals, &b.households.day_totals),
             (&a.households.last_day_totals, &b.households.last_day_totals),

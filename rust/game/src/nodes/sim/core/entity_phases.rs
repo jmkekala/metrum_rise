@@ -13,11 +13,13 @@
 //! of the last finished hour, and the hour's last slot folds this hour's (`city hour`). Since
 //! `SIM-02-J` a building last checks its freight and queues an inbound or export request for
 //! the `freight requests` queue; a household queues its rehousing, restock and visible visit,
-//! and an agent free to look for work its job search, for their queues.
+//! and an agent free to look for work its job search, for their queues. An ill resident takes its
+//! hospital bed at its phase itself (`CIV-04`).
 
 use super::state::SimCore;
 use crate::simulation::core::phases::PHASES_PER_HOUR;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
+use crate::simulation::economy::agents::AgentHandle;
 use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
@@ -103,7 +105,8 @@ impl SimCore {
         self.household_phase_scratch = phase;
     }
 
-    /// Queues the job searches of the agents whose hourly phase is `slot`'s.
+    /// Queues the job searches of the agents whose hourly phase is `slot`'s, then serves their
+    /// requests for a hospital bed.
     pub(super) fn run_agent_hours(&mut self, slot: u64) {
         self.agents.handles.register_appended(self.agents.len());
         let mut phase = std::mem::take(&mut self.agent_phase_scratch);
@@ -113,7 +116,50 @@ impl SimCore {
             .hourly(hour_phase(slot), &mut phase);
         self.households
             .queue_job_requests(&phase, slot, &mut self.agents, &mut self.allocator);
+        self.serve_bed_requests(slot, &phase);
         self.agent_phase_scratch = phase;
+    }
+
+    // Gives the ill of `phase` idle at home their hospital beds (`CIV-04`), in handle order. One
+    // comparison an agent, and for those who ask `HouseholdSystem::seek_bed`.
+    fn serve_bed_requests(&mut self, slot: u64, phase: &[AgentHandle]) {
+        // Opened by the slot's first request.
+        let mut care = None;
+        for &handle in phase {
+            let Some(agent_idx) = self.agents.handles.resolve(handle) else {
+                continue;
+            };
+            if !self.households.wants_bed(agent_idx, &self.agents) {
+                continue;
+            }
+            let catalog = self.demand.runtime_catalog();
+            let round = care.get_or_insert_with(|| {
+                self.households.open_care(
+                    slot,
+                    &mut self.allocator,
+                    &self.transit_network,
+                    &self.region_graph,
+                    catalog,
+                    &self.parking,
+                )
+            });
+            // A city without a hospital has none to ask.
+            let Some(round) = round else {
+                return;
+            };
+            self.households.seek_bed(
+                agent_idx,
+                round,
+                &mut self.agents,
+                &mut self.allocator,
+                &self.transit_network,
+                &self.region_graph,
+                catalog,
+            );
+        }
+        if let Some(Some(round)) = care {
+            self.households.close_care(round);
+        }
     }
 
     /// Folds the hour's city totals at its last slot, after every phase of the hour has run:

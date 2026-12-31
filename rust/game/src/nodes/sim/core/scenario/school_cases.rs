@@ -4,7 +4,7 @@
 //! schooling there and study at a university (`ECON-78`).
 
 use super::school_fixtures::{
-    AT, COLLEGE, HOSPITAL, PROFESSORS, SMALL, TOWN, UNIVERSITY, place, pupils_of,
+    AT, COLLEGE, HOSPITAL, PROFESSORS, SMALL, TOWN, UNIVERSITY, patients_of, place, pupils_of,
     register_hospitals, register_schools, run_to_hour,
 };
 use super::{GrowthScenario, commit_road};
@@ -323,10 +323,19 @@ fn a_schools_jobs_are_one_for_ten_pupils() {
 
 // The school with a free place that is the quickest on foot from `home`, by every school.
 fn quickest(core: &SimCore, home: usize, schools: &[usize]) -> Option<usize> {
-    let seconds = |school| {
+    let free = |&school: &usize| core.allocator.buildings[school].enrolled < 30;
+    quickest_on_foot(core, home, schools.iter().copied().filter(free))
+}
+
+fn quickest_on_foot(
+    core: &SimCore,
+    home: usize,
+    places: impl Iterator<Item = usize>,
+) -> Option<usize> {
+    let seconds = |place| {
         estimate_building_origin_trip_seconds(
             home,
-            school,
+            place,
             false,
             &core.allocator,
             &core.transit_network,
@@ -335,11 +344,7 @@ fn quickest(core: &SimCore, home: usize, schools: &[usize]) -> Option<usize> {
             None,
         )
     };
-    (schools.iter().copied())
-        .filter(|&school| core.allocator.buildings[school].enrolled < 30)
-        .filter_map(|school| Some((seconds(school)?, school)))
-        .min()
-        .map(|(_, school)| school)
+    places.filter_map(|place| Some((seconds(place)?, place))).min().map(|(_, place)| place)
 }
 
 // Asks for a school for `child` now, as its daily phase does.
@@ -373,11 +378,82 @@ fn ask(core: &mut SimCore, child: usize) {
     core.households.close_enrolment(round);
 }
 
+// Asks for a hospital bed for `patient` now, as its hourly phase does.
+fn ask_for_a_bed(core: &mut SimCore, patient: usize) {
+    assert!(core.households.wants_bed(patient, &core.agents));
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let mut round = core
+        .households
+        .open_care(
+            core.time.absolute_slot(),
+            &mut core.allocator,
+            &core.transit_network,
+            &core.region_graph,
+            &catalog,
+            &core.parking,
+        )
+        .expect("a hospital is known");
+    core.households.seek_bed(
+        patient,
+        &mut round,
+        &mut core.agents,
+        &mut core.allocator,
+        &core.transit_network,
+        &core.region_graph,
+        &catalog,
+    );
+    core.households.close_care(round);
+}
+
+// Makes up to `count` well residents idle at home ill who are not of school age, of a household each.
+fn fall_ill_at_home(core: &mut SimCore, count: usize) -> Vec<usize> {
+    let pupils = of_school_age(core);
+    let mut households = BTreeSet::new();
+    let mut ill = Vec::new();
+    for i in 0..core.agents.len() {
+        if ill.len() == count || core.agents.ill[i] > 0 || pupils.contains(&i) {
+            continue;
+        }
+        core.agents.agents.ill[i] = 1;
+        if core.households.wants_bed(i, &core.agents) && households.insert(core.agents.household_id[i]) {
+            core.allocator.count_ill_worker(core.agents.work_building[i], true);
+            ill.push(i);
+        } else {
+            core.agents.agents.ill[i] = 0;
+        }
+    }
+    ill
+}
+
 // A town of two schools a day after they opened, both with pupils and free places.
 fn two_schools() -> (SimCore, [usize; 2]) {
+    two_schools_after(|_| {})
+}
+
+// The same town with two hospitals (`CIV-04`) as well, whose indices come first; nobody is ill yet.
+fn two_schools_and_hospitals() -> (SimCore, [usize; 2], [usize; 2]) {
+    let (mut core, schools) = two_schools_after(|core| {
+        register_hospitals(core);
+        // As with the schools, the one near the homes gets the higher index.
+        place(core, HOSPITAL, (192.0, 480.0));
+        place(core, HOSPITAL, (-490.0, 8.0));
+    });
+    for i in 0..core.agents.len() {
+        core.agents.set_care(i, usize::MAX, &mut core.allocator);
+        core.agents.agents.ill[i] = 0;
+    }
+    core.allocator.count_pupils_and_ill(&core.agents);
+    let hospitals: Vec<_> = (0..core.allocator.buildings.len())
+        .filter(|&i| core.allocator.buildings[i].asset_id == HOSPITAL)
+        .collect();
+    (core, schools, hospitals.try_into().unwrap())
+}
+
+fn two_schools_after(found: impl FnOnce(&mut SimCore)) -> (SimCore, [usize; 2]) {
     let mut town = town();
     town.run_days(12);
     let core = &mut town.core;
+    found(core);
     // The one near the homes gets the higher index: the quickest is not the first by index.
     let schools = [AT[1], AT[0]].map(|at| {
         let index = place(core, SMALL, at);
@@ -401,10 +477,10 @@ fn two_schools() -> (SimCore, [usize; 2]) {
 }
 
 // Each child gets the quickest school with a free place, the full one passed over; with no place
-// left it asks in vain and goes on wanting one.
+// left it asks in vain and goes on wanting one. So does each of the ill with the hospitals' beds.
 #[test]
 fn a_child_gets_the_quickest_school_with_a_free_place() {
-    let (mut core, schools) = two_schools();
+    let (mut core, schools, hospitals) = two_schools_and_hospitals();
     let children = of_school_age(&core);
     let [mut given, mut second] = [0; 2];
     for &child in &children {
@@ -442,7 +518,7 @@ fn a_child_gets_the_quickest_school_with_a_free_place() {
         ));
         core.allocator.buildings[own].enrolled = full - 1;
         core.allocator.buildings[other].enrolled = 0;
-        core.allocator.count_pupils(&core.agents);
+        core.allocator.count_pupils_and_ill(&core.agents);
     }
     eprintln!(
         "TWO_SCHOOLS children={} given={given} second={second}",
@@ -457,6 +533,28 @@ fn a_child_gets_the_quickest_school_with_a_free_place() {
         homes.contains(&Some(schools[0].max(schools[1]))),
         "by time, not by index"
     );
+
+    let ill = fall_ill_at_home(&mut core, 20);
+    assert!(ill.len() >= 10);
+    let mut first = BTreeSet::new();
+    for &patient in &ill {
+        let home = core.agents.home_building[patient];
+        let own = quickest_on_foot(&core, home, hospitals.into_iter()).unwrap();
+        let other = hospitals.into_iter().find(|&hospital| hospital != own).unwrap();
+        first.insert(own);
+        // With beds in both, in the other alone, in none.
+        for (full, given) in [(vec![], own), (vec![own], other), (vec![own, other], usize::MAX)] {
+            for hospital in full {
+                core.allocator.buildings[hospital].patients = 60;
+            }
+            ask_for_a_bed(&mut core, patient);
+            assert_eq!(core.agents.care_building[patient], given, "patient {patient}");
+            core.agents.set_care(patient, usize::MAX, &mut core.allocator);
+            core.allocator.count_pupils_and_ill(&core.agents);
+        }
+        assert!(core.households.wants_bed(patient, &core.agents));
+    }
+    assert!(first.contains(&hospitals[1]), "by time, not by index");
 }
 
 // A pupil whose home changed asks again: it keeps its place while the quicker school is full and
@@ -515,9 +613,10 @@ fn a_pupil_that_moved_keeps_its_place_until_a_quicker_one_is_free() {
 
 // A demolished school's pupils lose their places and find others; the undo of the same day gives
 // them back, also those who had found another school, and the numbers of pupils stay the recount.
+// So with a hospital's patients and their beds (`CIV-04`).
 #[test]
 fn pupils_lose_a_demolished_school_and_the_undo_returns_them() {
-    let (mut core, [first, second]) = two_schools();
+    let (mut core, [first, second], [near, far]) = two_schools_and_hospitals();
     for child in of_school_age(&core) {
         if core.allocator.buildings[first].enrolled < 30 {
             core.agents.set_school(child, first, &mut core.allocator);
@@ -551,10 +650,45 @@ fn pupils_lose_a_demolished_school_and_the_undo_returns_them() {
     assert_pupils_match_recount(&core);
     assert_eq!(handles(&mut core, first), pupils);
     assert_eq!(core.allocator.buildings[second].enrolled, 0);
-    // Without the undo a town goes on with the pupils it has.
-    assert!(core.bulldoze_building(first));
+
+    let ill = fall_ill_at_home(&mut core, 20);
+    assert!(ill.len() >= 10);
+    for &patient in &ill {
+        core.agents.set_care(patient, near, &mut core.allocator);
+    }
+    let handles = |core: &mut SimCore| -> Vec<AgentHandle> {
+        patients_of(core, near).into_iter().map(|i| core.agents.agent_handle(i)).collect()
+    };
+    let recount = |core: &SimCore| {
+        assert_worker_counts_match_assignments(&core.agents, &core.allocator, &core.households);
+    };
+    let patients = handles(&mut core);
+    let last = core.allocator.buildings.len() - 1;
+    assert!(core.bulldoze_building(near));
+    recount(&core);
+    assert!(ill.iter().all(|&patient| core.agents.care_building[patient] == usize::MAX));
+    // Half of them find the other hospital, and one gets well, before the undo.
+    let [found, well] = [&patients[..patients.len() / 2], &patients[patients.len() - 1..]]
+        .map(|some| -> Vec<_> { some.iter().map(|&p| core.agents.resolve_agent(p).unwrap()).collect() });
+    for patient in found {
+        ask_for_a_bed(&mut core, patient);
+        assert_eq!(core.agents.care_building[patient], far);
+    }
+    core.agents.agents.ill[well[0]] = 0;
+    core.allocator.count_ill_worker(core.agents.work_building[well[0]], false);
+    recount(&core);
+    assert!(core.undo_action_internal());
+    recount(&core);
+    assert_eq!((core.allocator.buildings.len() - 1, handles(&mut core)), (last, patients));
+    assert_eq!(core.allocator.buildings[far].patients, 0);
+
+    // Without the undo a town goes on with the pupils and the patients it has.
+    for service in [first, near] {
+        assert!(core.bulldoze_building(service));
+    }
     core.step_frame(FRAME_DT_S);
     assert_pupils_match_recount(&core);
+    recount(&core);
 }
 
 // The class and the profile kind go together; anything else is refused.
@@ -625,7 +759,7 @@ fn make_child(core: &mut SimCore, i: usize, age: i32, education: u8, days: u8, s
 // A day counts from half of the workers the enrolment funds on, a school's and a university's.
 #[test]
 fn a_school_day_counts_with_half_the_staff() {
-    let (mut core, _) = two_schools();
+    let (mut core, [small, _]) = two_schools();
     let child = of_school_age(&core)[0];
     for (asset, z) in [(TOWN, 480.0), (UNIVERSITY, 620.0)] {
         let school = place(&mut core, asset, (192.0, z));
@@ -652,21 +786,19 @@ fn a_school_day_counts_with_half_the_staff() {
             );
         }
         core.allocator.buildings[school].worker_count = 0;
-        core.allocator.count_pupils(&core.agents);
+        core.allocator.count_pupils_and_ill(&core.agents);
     }
+    a_pupil_gains_no_school_day_while_it_is_ill(&mut core, child, small);
 }
 
 // `CIV-04`: of eleven days at a staffed school an illness that is healed in a day costs one, one that
 // ends by itself five, and neither the place.
-#[test]
-fn a_pupil_gains_no_school_day_while_it_is_ill() {
-    let (mut core, [school, _]) = two_schools();
-    let child = of_school_age(&core)[0];
+fn a_pupil_gains_no_school_day_while_it_is_ill(core: &mut SimCore, child: usize, school: usize) {
     core.allocator.buildings[school].worker_count = 15;
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     for (healed, counted) in [(true, 10), (false, 6)] {
-        make_child(&mut core, child, 10, 0, 0, school);
+        make_child(core, child, 10, 0, 0, school);
         // Without a birth day it does not fall ill again.
         core.agents.agents.birth_day[child] = NO_BIRTH_DAY;
         for day in 0..11 {

@@ -648,6 +648,7 @@ impl SimCore {
         agents.home_building[idx] == building_idx
             || agents.work_building[idx] == building_idx
             || agents.school_building[idx] == building_idx
+            || agents.care_building[idx] == building_idx
             || agents.current_building[idx] == building_idx
             || agents.target_building[idx] == building_idx
             || agents.planned_target_building[idx] == building_idx
@@ -1519,8 +1520,9 @@ impl SimCore {
         rejoined.sort_unstable();
         rejoined.dedup();
         for (agent_idx, mut agent) in undo.agents {
-            // A pupil of the removed school who came of age since stays an adult (`ECON-78`).
-            if agent.school_building == building_idx
+            // A pupil of the removed school or a patient of the removed hospital who came of age since
+            // stays an adult (`ECON-78`, `CIV-04`).
+            if [agent.school_building, agent.care_building].contains(&building_idx)
                 && self.agents.age_group[agent_idx] != agent.age_group
             {
                 continue;
@@ -1537,8 +1539,9 @@ impl SimCore {
         self.agents.recount_combinations();
         self.agents.rebuild_parking_work();
         self.agents.invalidate_lane_bucket_snapshot();
-        // A pupil may have found another school since the removal (`ECON-78`).
-        self.allocator.count_pupils(&self.agents);
+        // A pupil may have found another school since the removal (`ECON-78`), a patient another bed
+        // or its health (`CIV-04`).
+        self.allocator.count_pupils_and_ill(&self.agents);
 
         self.households.restore_building_undo(undo.households);
         // Its staff have their jobs back, whose households the removal counted them out of

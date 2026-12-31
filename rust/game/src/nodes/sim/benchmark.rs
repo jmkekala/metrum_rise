@@ -187,6 +187,7 @@ impl SimCore {
                 work_building: usize::MAX,
                 school_building: usize::MAX,
                 school_asks: false,
+                care_building: usize::MAX,
                 pos_x: node_pos.x,
                 pos_y: node_pos.z,
                 render_id,

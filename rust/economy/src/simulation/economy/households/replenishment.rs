@@ -2954,6 +2954,8 @@ fn eligible_shopper_for_household(
         && agents.transit[agent_idx] == TRANSIT_IN_BUILDING
         && agents.activity[agent_idx] == ACTIVITY_HOME
         && age_group_can_shop(agents.age_group[agent_idx])
+        // Who has been given a hospital bed is about to leave for it (`CIV-04`).
+        && agents.care_building[agent_idx] == usize::MAX
         && agents.target_building[agent_idx] == usize::MAX
         && agents.planned_target_building[agent_idx] == usize::MAX
 }

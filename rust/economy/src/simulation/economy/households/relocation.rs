@@ -636,6 +636,7 @@ impl HouseholdSystem {
 
         let mut agent_idx = agents.first_household_member(household_id);
         while agent_idx != NO_MEMBER {
+            agents.give_up_unreached_bed(agent_idx, allocator);
             agents.relocate_household_member_home(
                 agent_idx,
                 old_home,
@@ -669,6 +670,7 @@ impl HouseholdSystem {
 
         let mut agent_idx = agents.first_household_member(household_id);
         while agent_idx != NO_MEMBER {
+            agents.give_up_unreached_bed(agent_idx, allocator);
             agents.evict_household_member_home(agent_idx, old_home);
             agent_idx = agents.next_household_member(agent_idx);
         }

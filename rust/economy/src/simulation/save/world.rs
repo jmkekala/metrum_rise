@@ -637,8 +637,10 @@ pub(super) fn save_world(
 // board and the queued job searches (`SIM-02-J`), for a game whose road components are of CCH
 // build `layout`, `None` while a road change waits for the next rebuild. The destination front's
 // entries are buffer 0 and the sweep's buffer 1, each kind in its own order: 0 the stores, else
-// the runtime id of the visited service its service stores sell (`ECON-67`), or `SCHOOL_KIND`.
+// the runtime id of the visited service its service stores sell (`ECON-67`), `SCHOOL_KIND` or
+// `HOSPITAL_KIND`.
 const SCHOOL_KIND: i64 = -1;
+const HOSPITAL_KIND: i64 = -2;
 
 pub(super) fn save_household_queue_state(
     tx: &Transaction,
@@ -650,7 +652,7 @@ pub(super) fn save_household_queue_state(
     let services = catalog.visited_services().iter();
     let kinds: Vec<_> = std::iter::once(0)
         .chain(services.map(|service| i64::from(service.resource)))
-        .chain([SCHOOL_KIND])
+        .chain([SCHOOL_KIND, HOSPITAL_KIND])
         .collect();
     let (sweep_handles, sweep_hour, sweep_next_chunk) = match &roll.sweep {
         Some(sweep) => (
@@ -861,7 +863,7 @@ pub(super) fn load_household_queue_state(
     let catalog = load_runtime_economy_catalog().map_err(SaveLoadError::custom)?;
     let services = catalog.visited_services();
     let mut buffers: [Vec<Vec<SavedDestination>>; 2] =
-        std::array::from_fn(|_| vec![Vec::new(); 2 + services.len()]);
+        std::array::from_fn(|_| vec![Vec::new(); 3 + services.len()]);
     let mut stmt = conn.prepare("SELECT buffer, kind, building_slot, building_generation, chunk_x, chunk_y, foot_count, foot_a, foot_b, car_count, car_a, car_b, parking_components FROM household_destinations ORDER BY buffer, kind, position")?;
     let mut rows = stmt.query([])?;
     let chunk = |value: i64| {
@@ -872,6 +874,7 @@ pub(super) fn load_household_queue_state(
         let kind = row.get::<_, i64>(1)?;
         let position = match u16::try_from(kind) {
             Err(_) if kind == SCHOOL_KIND => 1 + services.len(),
+            Err(_) if kind == HOSPITAL_KIND => 2 + services.len(),
             Err(_) => return Err(invalid()),
             Ok(0) => 0,
             Ok(kind) => match services.iter().position(|service| service.resource == kind) {

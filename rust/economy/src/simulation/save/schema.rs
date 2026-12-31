@@ -861,7 +861,8 @@ CREATE TABLE agents(
     job_level INTEGER NOT NULL,
     school_building INTEGER NOT NULL,
     school_asks INTEGER NOT NULL,
-    ill INTEGER NOT NULL
+    ill INTEGER NOT NULL,
+    care_building INTEGER NOT NULL
 );
 CREATE TABLE agent_crossings(
     agent_id INTEGER PRIMARY KEY,

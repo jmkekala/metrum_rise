@@ -9,8 +9,10 @@ use super::super::service_rounds::Duty;
 use super::super::street_scene::place_explicit;
 use super::census_fixtures::busy_town;
 use super::save_fixtures::{agent_states, differing_tables, save, save_and_load};
+use super::town_services;
 use crate::assets::scan_pack_dir;
 use crate::nodes::sim::core::SimCore;
+use crate::simulation::economy::agents::AgentHandle;
 use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
@@ -24,7 +26,7 @@ const BASES: [&str; 2] = [
     "upkeep:building.government.jateasema",
 ];
 
-// The busy starter town with a depot and a waste station beside its main street, in the night after
+// The busy starter town with a depot, a waste station and a hospital beside its main street, in the night after
 // they came or as soon after as a garbage truck stands at bins with its check on the way while a
 // sweeper is on the road: the bins of its eight days are partly full, some to overflowing.
 fn served_town() -> SimCore {
@@ -39,8 +41,8 @@ fn served_town() -> SimCore {
             }
         }
     }
-    core.refresh_after_asset_registry();
-    for base in BASES {
+    town_services::register_hospital(&mut core);
+    for base in BASES.into_iter().chain([town_services::HOSPITAL]) {
         let mut spots = (0..24).flat_map(|k| [-30.0, 30.0].map(|z| Vector2::new(-420.0 - 25.0 * k as f32, z)));
         let placed = spots.find_map(|at| place_explicit(&mut core, base, at).ok());
         assert!(placed.is_some(), "no room for {base}");
@@ -69,6 +71,15 @@ fn on_dirty_streets(core: &SimCore) -> [usize; 2] {
     housed.fold([0; 2], |[all, dirty], inputs| {
         [all + 1, dirty + usize::from(streets(&inputs, &tuning.happiness).points < 0)]
     })
+}
+
+// The residents in a hospital bed (`CIV-04`) whose illness has a day left.
+fn in_beds(core: &SimCore) -> Vec<AgentHandle> {
+    let last = load_runtime_economy_tuning().unwrap().illness.days;
+    (0..core.agents.len())
+        .filter(|&i| core.agents.is_in_bed(i) && core.agents.ill[i] < last)
+        .map(|i| core.agents.handles.handle(i))
+        .collect()
 }
 
 fn temp(name: &str) -> PathBuf {
@@ -120,9 +131,15 @@ fn a_served_towns_day_is_the_same_after_a_load_on_any_workers_and_with_somebody_
 
     let start = state(&mut core, &live_file);
     let (loads, mut rested, mut worked) = (core.service_loads(Duty::Collect), false, false);
+    let mut healed = 0;
     for hour in 0..=24 {
         if hour > 0 {
+            let patients = in_beds(&core);
             run_hour(&mut core, |_| {});
+            healed += (patients.into_iter())
+                .filter_map(|patient| core.agents.resolve_agent(patient))
+                .filter(|&i| core.agents.ill[i] == 0)
+                .count();
             run_hour(&mut loaded, |_| {});
             one.install(|| run_hour(&mut alone, |_| {}));
             more.install(|| run_hour(&mut eight, |_| {}));
@@ -144,6 +161,8 @@ fn a_served_towns_day_is_the_same_after_a_load_on_any_workers_and_with_somebody_
     }
     // The trucks have worked, and the sweepers were home between two nights.
     assert!(rested, "the sweepers never came home");
+    eprintln!("{healed} patients healed, {} in bed", in_beds(&core).len());
+    assert!(healed > 0, "nobody healed in a hospital bed");
     // The depot's streets are swept, so the families on them lack nothing there.
     let [homes, dirty] = on_dirty_streets(&core);
     assert!(dirty < homes, "{dirty} of {homes} families beside a depot");
