@@ -1741,7 +1741,7 @@ whose household paid less than the fee.
 #### The ambulances
 
 A hospital has as many ambulances as loading bays, each with a bay of its own, and they fetch one patient
-in three from home. Built in rounds ILL-3b (the trips) and ILL-3d (how they are drawn). They bear on happiness only by who is in a bed sooner or later.
+in three from home. Built in rounds ILL-3b (the trips), ILL-3c (their speed) and ILL-3d (how they are drawn). They bear on happiness only by who is in a bed sooner or later.
 
 - **Who.** One illness in three (`ambulance_one_in` in `[runtime_tuning.illness]`), by a hash of the
   resident's seed and the day it fell ill (`needs_ambulance`), so it stands from the first day on.
@@ -1749,7 +1749,7 @@ in three from home. Built in rounds ILL-3b (the trips) and ILL-3d (how they are 
   everybody does; its hospital is then asked for an ambulance, and the patient waits at home and starts no
   trip. A hospital without a published bay has no ambulance, and its patients travel themselves.
 - **The trip** is a [hearse's](#cemeteries-econ-74), by the same open fetches (`Fetches`): out of its own bay,
-  in traffic as a van, a stand at the home's kerb stop, back into the same bay, and gone. The oldest waiting
+  in traffic as a van but up to [1.4 times the limit](traffic.md#car-following), a stand at the home's kerb stop, back into the same bay, and gone. The oldest waiting
   fetch goes when an ambulance is at home: after a call, at an ambulance's return and after the day close.
 - **Its end.** When the ambulance is in its bay, the patient, idle inside its home, lies in its bed. One
   that is anywhere else keeps the bed and travels there itself. So does one whose ambulance finds no road
@@ -1776,9 +1776,10 @@ in three from home. Built in rounds ILL-3b (the trips) and ILL-3d (how they are 
   search and no hourly work.
 
 In the busy starter town, whose hospital has two ambulances some 500 m from the homes, they fetched 15
-patients in the 69 hours after it opened (2026-12-31): 2.8 hours from the call to the bed in the mean and
-5.3 at most, an ambulance out for 3.2 at most, and up to 4 waiting at once on the first day, when everybody
-who was ill asked together. On a later day 3 patients took 2.1 hours in the mean and nobody waited.
+patients in the 69 hours after it opened (2026-12-31): 2.4 hours from the call to the bed in the mean and
+4.3 at most, an ambulance out for 2.7 at most, and up to 4 waiting at once on the first day, when everybody
+who was ill asked together. On a later day 3 patients took 1.8 hours in the mean and nobody waited. At the
+road's limit, before round ILL-3c, it was 2.8, 5.3, 3.2 and 2.1 hours. No vehicle in the town stood longer than 29 s.
 
 ### Cemeteries (`ECON-74`)
 

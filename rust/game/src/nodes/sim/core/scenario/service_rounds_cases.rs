@@ -12,8 +12,8 @@ use super::save_fixtures::{agent_states, differing_tables, save, save_and_load};
 use super::hospital_fixtures;
 use crate::assets::scan_pack_dir;
 use crate::nodes::sim::core::SimCore;
-use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
-use crate::simulation::economy::agents::AgentHandle;
+use crate::simulation::core::scheduler::{SLOTS_PER_HOUR, SLOTS_PER_MINUTE};
+use crate::simulation::economy::agents::{AgentHandle, MODE_CAR, ON_CALL_SPEED_FACTOR};
 use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
@@ -21,6 +21,7 @@ use crate::simulation::economy::fiscal::POLICY_HOSPITAL_FEE;
 use crate::simulation::economy::households::happiness::CAUSES;
 use crate::simulation::parcels::hash::fnv1a;
 use godot::prelude::Vector2;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 const BASES: [&str; 2] = [
@@ -116,11 +117,18 @@ struct Fetched {
     out: Vec<u64>,
     // The most patients without an ambulance on its way at once.
     waiting: usize,
+    // The most an ambulance drove on a road, in times its limit.
+    fastest: f32,
+    // Since when each vehicle in a lane has stood where it is, by its render id, and the longest that
+    // any stood, in slots.
+    places: HashMap<u64, (usize, u32, u64)>,
+    stood: u64,
 }
 
 impl Fetched {
     fn look(&mut self, core: &SimCore) {
         let now = core.time.absolute_slot();
+        self.look_at_the_road(core, now);
         let fetches = core.households.hospitals.rows().iter().flat_map(|row| row.fetches());
         let fetches: Vec<_> = fetches.filter(|fetch| !fetch.who.agent.is_none()).collect();
         self.waiting = self.waiting.max(fetches.iter().filter(|f| f.vehicle.is_none()).count());
@@ -145,15 +153,43 @@ impl Fetched {
         }
     }
 
+    fn look_at_the_road(&mut self, core: &SimCore, now: u64) {
+        let (agents, lanes) = (&core.agents, &core.transit_network.lane_system.lanes);
+        for i in 0..agents.len() {
+            let (id, lane) = (agents.render_id[i], agents.current_lane_id[i]);
+            if agents.transit_mode[i] != MODE_CAR || lane == usize::MAX {
+                self.places.remove(&id);
+                continue;
+            }
+            let at = agents.lane_distance[i].to_bits();
+            let place = self.places.entry(id).or_insert((lane, at, now));
+            if (place.0, place.1) != (lane, at) {
+                *place = (lane, at, now);
+            }
+            self.stood = self.stood.max(now - place.2);
+        }
+        for i in hospital_fixtures::ambulances(core) {
+            let edge = lanes.get(agents.current_lane_id[i]).map(|lane| lane.edge_id);
+            if let Some(edge) = edge.and_then(|edge| core.region_graph.get_edge(edge)) {
+                self.fastest = self.fastest.max(agents.speed[i] / edge.speed_limit);
+            }
+        }
+    }
+
     fn report(&self, what: &str) {
         let hours = |slots: u64| slots as f64 / SLOTS_PER_HOUR as f64;
         let most = |all: &[u64]| hours(all.iter().copied().max().unwrap_or(0));
         let mean = hours(self.to_bed.iter().sum()) / self.to_bed.len().max(1) as f64;
         eprintln!(
             "AMBULANCES {what}: {} ended with an ambulance, {} brought to bed in {mean:.2} h, at most \
-             {:.2} h, out at most {:.2} h, {} waiting at most",
+             {:.2} h, out at most {:.2} h, {} waiting at most, {:.3} times the limit at most, a \
+             vehicle stood {} s at most",
             self.out.len(), self.to_bed.len(), most(&self.to_bed), most(&self.out), self.waiting,
+            self.fastest, self.stood / SLOTS_PER_MINUTE,
         );
+        // On a call an ambulance drives faster than the limit, and nobody stands for good.
+        assert!(self.fastest > 1.0 && self.fastest <= ON_CALL_SPEED_FACTOR + 1e-5, "{}", self.fastest);
+        assert!(self.stood <= 240 * SLOTS_PER_MINUTE, "{} slots", self.stood);
     }
 }
 

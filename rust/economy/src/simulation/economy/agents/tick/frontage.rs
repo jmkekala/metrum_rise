@@ -2,7 +2,7 @@
 
 //! Per-second live frontage delay updates used by agent access planning.
 
-use super::super::MODE_CAR;
+use super::super::{MODE_CAR, on_call};
 use crate::simulation::economy::agents::data::AgentSystem;
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -74,6 +74,7 @@ impl AgentSystem {
 
         let notes = &self.frontage_lanes;
         let speeds = &self.agents.speed;
+        let vehicle_types = &self.agents.vehicle_type;
         let smoothing_retain = 0.75_f32.powi(update_steps);
         let smoothing_gain = 1.0 - smoothing_retain;
         let route_retain = ROUTE_DELAY_RETAIN.powi(update_steps);
@@ -99,7 +100,14 @@ impl AgentSystem {
                         // A note outside this range, or none, wraps past the range's length.
                         let offset = (note as usize).wrapping_sub(first);
                         if offset < speed_sum.len() {
-                            speed_sum[offset] += speeds[i];
+                            let mut speed = speeds[i];
+                            // Above the limit it would hide a queue of the others on its lane.
+                            if on_call(vehicle_types[i])
+                                && let Some(edge) = graph.get_edge(lanes[offset].edge_id)
+                            {
+                                speed = speed.min(edge.speed_limit);
+                            }
+                            speed_sum[offset] += speed;
                             vehicle_count[offset] += 1;
                         }
                     }

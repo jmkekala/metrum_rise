@@ -10,7 +10,8 @@ use super::super::super::lane_nav::{
 use super::super::super::slices::{MovementSlices, enter_lane};
 use super::super::super::traffic::{
     LaneChangeKind, LaneChangeParams, OVERTAKE_COOLDOWN_S, choose_lane_change, claim_lane_entry,
-    lane_body, lane_change_finished, lane_change_gap_clear, planned_lane_change_target,
+    lane_body, lane_change_finished, lane_change_gap_clear, on_call_gap_m,
+    planned_lane_change_target,
 };
 use crate::simulation::economy::agents::LaneEntry;
 use crate::simulation::network::TransitNetwork;
@@ -94,6 +95,11 @@ pub(super) unsafe fn prepare_lane_change_and_overtake(
         let has_access_plan = (*slices.access_flags.get(i) & ACCESS_PLAN_VALID) != 0;
         let turn_preparation = transit_network.lane_system.needs_turn_preparation(lane_id);
         let body = lane_body(*slices.tmode.get(i), *slices.vehicle_type.get(i));
+        let behind_m = |behind: usize| {
+            on_call_gap_m(*slices.vehicle_type.get(behind), || {
+                graph.edge(transit_network.lane_system.lanes[lane_id].edge_id).speed_limit
+            })
+        };
         let choice = choose_lane_change(
             LaneChangeParams {
                 lane_id,
@@ -113,6 +119,7 @@ pub(super) unsafe fn prepare_lane_change_and_overtake(
             } else {
                 usize::MAX
             },
+            behind_m,
             || {
                 route_lane_group(
                     lane_id,
@@ -141,7 +148,7 @@ pub(super) unsafe fn prepare_lane_change_and_overtake(
                 if !lane_buckets
                     .get(target_lane_id)
                     .is_some_and(|bucket| {
-                        lane_change_gap_clear(bucket, body.centre(target_d), speed, body.half)
+                        lane_change_gap_clear(bucket, body.centre(target_d), speed, body.half, behind_m)
                     })
                 {
                     traffic_log!(

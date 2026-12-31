@@ -32,7 +32,8 @@ pub(in crate::simulation::economy::agents) use occupancy::{OffLaneRow, off_lane_
 pub(super) use occupancy::{
     ConnectorEntry, claim_connector_entry, claim_lane_entry, crossing_gap_clear, entry_lane_d,
     idm_gap_bucket, join_hold, lane_bucket_member,
-    lane_change_gap_clear, lane_entry_slot_clear, live_lane_bucket_transit, ring_entry_blocker,
+    lane_change_gap_clear, lane_entry_slot_clear, live_lane_bucket_transit, on_call_gap_m,
+    ring_entry_blocker,
 };
 #[cfg(test)]
 pub(in crate::simulation::economy::agents) use tail::tail_looks;
@@ -199,8 +200,8 @@ mod tests {
         // headway, 2 m at 4 m/s, fit; 7 m at 14 m/s does not.
         let bucket = vec![(17.0, 0, CAR_HALF)];
 
-        assert!(lane_change_gap_clear(&bucket, 10.0, 4.0, CAR_HALF));
-        assert!(!lane_change_gap_clear(&bucket, 10.0, 14.0, CAR_HALF));
+        assert!(lane_change_gap_clear(&bucket, 10.0, 4.0, CAR_HALF, |_| 0.0));
+        assert!(!lane_change_gap_clear(&bucket, 10.0, 14.0, CAR_HALF, |_| 0.0));
     }
 
     #[test]
@@ -303,7 +304,7 @@ mod tests {
             };
             let change = |d, flagged| {
                 let network = if flagged { &network } else { &open };
-                choose_lane_change(params(d), network, &buckets, to, || None)
+                choose_lane_change(params(d), network, &buckets, to, |_| 0.0, || None)
             };
             let early = change(0.0, true).unwrap();
             assert!(early.length <= length - APPROACH_SOLID_LENGTH_M);

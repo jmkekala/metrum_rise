@@ -54,8 +54,8 @@ pub(in crate::simulation::economy::agents::tick) fn crossing_at(
 /// Whether a vehicle of half length `half` may start a crossing that passes lane `lane` at
 /// distance `d` ([`crossing_gap_clear`]): the margin upstream is what the nearest body behind
 /// covers in the crossing's time, two lane widths and the body's length at driveway speed (a car
-/// 2.3 s, a truck 3.0 s), at its own speed `body_speed(agent)` where the caller may read it, else
-/// at the lane's speed limit. A lane the buckets do not hold is busy. O(log bucket).
+/// 2.3 s, a truck 3.0 s), at `body_speed(agent, limit)`: its own speed where the caller may read it, else
+/// the most its type drives there, `limit` being the road's. A lane the buckets do not hold is busy. O(log bucket).
 pub(in crate::simulation::economy::agents::tick) fn crossing_clear(
     lane: usize,
     d: f32,
@@ -63,7 +63,7 @@ pub(in crate::simulation::economy::agents::tick) fn crossing_clear(
     network: &TransitNetwork,
     graph: &RegionGraph,
     lane_buckets: &[Vec<LaneEntry>],
-    body_speed: impl Fn(usize) -> Option<f32>,
+    body_speed: impl Fn(usize, f32) -> f32,
 ) -> bool {
     let Some(edge) = network
         .lane_system
@@ -78,7 +78,7 @@ pub(in crate::simulation::economy::agents::tick) fn crossing_clear(
         .get(lane)
         .is_some_and(|bucket| {
             crossing_gap_clear(bucket, d, half, |agent| {
-                body_speed(agent).unwrap_or(edge.speed_limit).max(0.0) * crossing_s
+                body_speed(agent, edge.speed_limit).max(0.0) * crossing_s
             })
         })
 }
