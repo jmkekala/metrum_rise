@@ -18,7 +18,8 @@ city's mean paces its newcomers. A home rises a level only while its families ar
 their employer their share of its output and a pupil its school days; a [hospital](economy.md#the-hospital) heals them within a
 day in its beds, for a [fee](economy.md#the-hospital-fee) if the player asks one. Most travel there themselves; one in three is fetched
 by an [ambulance](economy.md#the-ambulances), which drives up to 1.4 times the limit with its blue lights on. An elder left without
-care may die (`CIV-04`). Save format 158.
+care may die (`CIV-04`, landed 2026-12-31;
+[landing record](simulation.md#landing-record-of-illness-hospitals-and-ambulances-civ-04-2026-12-31)). Save format 158.
 
 Garbage trucks and street sweepers drive in the traffic like any lorry and stand at their base when idle (`TRAFFIC-61`, landed
 2026-12-31; [landing record](simulation.md#landing-record-of-the-citys-vehicles-in-traffic-traffic-61-2026-12-31)).

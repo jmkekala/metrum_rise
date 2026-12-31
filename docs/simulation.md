@@ -3009,6 +3009,38 @@ three worker threads, and a save and reload in the middle give the same city.
 **Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
 the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
 
+### Landing record of illness, hospitals and ambulances (`CIV-04`, 2026-12-31)
+
+Residents fall ill and stay home, a hospital heals them, its ambulances fetch one patient in three at up to 1.4 times the
+limit, and an elder left without care may die ([illness and hospitals](economy.md#illness-and-hospitals-civ-04)). The end of
+the line at a church's food aid moves a step at a time and pushes nobody aside. Save format 158: saves of format 157 no
+longer open. Unprofiled release builds, the same boot, C B B C; the control is `dev` with the nearest bins (`CIV-10`), so the
+walker's way home from a dead junction (`TRAFFIC-68`) is in the landing's figures only. Frozen Kuopio city of 30,000 residents:
+
+| Row | Control | Landing | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 6.40 and 6.47 | 5.84 and 6.34 | limit 8 |
+| 1x p99.9 / mean, ms | 3.52 / 1.132 | 3.85 / 1.122 | level |
+| 32x worst unpreempted frame, ms | 11.43 and 11.53 | 11.50 and 11.74 | over the limit in both (`PERF-38`, `PERF-48`); level |
+| 32x p99.9 / mean, ms | 11.10 / 4.14 | 11.00 / 4.20 | level |
+| 32x hourly and daily work, mean ms | 1.531 | 1.576 | +2.9 %, tolerance 5 % |
+| K22 click to acknowledgement, ms | 9.43 | 9.45 | one run each |
+| Economy contract, worst hour at 10,000 / 30,000, ms | 1.6 / 4.4 | 1.6 / 4.5 | one run each |
+
+One landing row at each speed was disturbed by other programs (2,375 and 698 preempted frames), which doubles those tables'
+tolerances; the differences are inside the usual ones too, but for the 1x p99.9 (+9.2 %, usual tolerance 8 %, doubled 16 %).
+The frozen city has no hospital, so the rows show what illness and the vehicle rules cost a city, not ambulances at work.
+
+**City days.** All 56 recorded `SIM-02` days moved and were recorded anew. On the sums of the four runs homes move by
+-0.008 %, employed residents by +0.17 % and deliveries by -5.4 %: the ill make nothing. Households out of food are fewer in
+all four (10.6 a day against 14.2 in the city of 30,000), and as many businesses close. Repeated, reloaded and with one or
+three threads the days are the same.
+
+**Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`); its last run is not recorded here yet. The stages take 8 min
+12 s where they took 6 min 8 s: the starter town's test runs four years in place of two, as a wave of births and deaths
+moves a full town of 340 residents by more than its bar of 2 % between the halves of two years
+([numbers](economy.md#the-hospital-fee)). Not timed: a city with hospitals. Not run: the macOS build and the release workflow.
+
 ### Landing record of the nearest bins, cars without a bay and dirty streets (`CIV-10`, 2026-12-31)
 
 A garbage truck drives to the nearest full bins in place of the longest waiting ones ([measured](traffic.md#service-vehicles),
