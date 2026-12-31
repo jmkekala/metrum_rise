@@ -39,7 +39,8 @@ fn the_line_stands_on_the_churchs_paved_way() {
     let after = walkers(&loaded.core.build_snapshot());
     let standing = |drawn: &[Drawn]| {
         let mut standing: Vec<_> = drawn.iter().copied().filter(|d| d.stands == 1.0).collect();
-        standing.sort_unstable_by(|a, b| a.look.total_cmp(&b.look));
+        // Two people may look alike: then by their place.
+        standing.sort_unstable_by(|a, b| a.look.total_cmp(&b.look).then(a.at.x.total_cmp(&b.at.x)));
         standing
     };
     assert_eq!(standing(&after), standing(&drawn), "the same line after a load");

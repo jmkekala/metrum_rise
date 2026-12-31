@@ -243,12 +243,15 @@ fn digest_records(scenario: &GrowthScenario, records: Vec<GrowthDayRecord>) -> (
 // Dirty streets (CIV-10), as the town has no street depot, moved it from 0x1580_e68b_0566_b2eb, which it
 // keeps with the cause at 0 points: on day 14, 378 households with 755 residents, 619 at work, before 381,
 // 760 and 620; 645 jobs and 130 buildings both times.
+// Illness (CIV-04) moved it from 0x9464_58e1_70c5_efe1, which it keeps when nobody falls ill: the same
+// until midnight of day 3, after which the first two residents fall ill; on day 14, 382 households with 768
+// residents, 620 at work, before 378, 755 and 619; 645 jobs and 130 buildings both times.
 #[test]
 fn commercial_town_keeps_its_growth_record_without_repairs() {
     let mut scenario = town(true, true, [2, 2, 3], 1);
     serve(&mut scenario.core);
     let (last, digest) = digest(&mut scenario, 12);
-    assert_eq!(digest, 0x9464_58e1_70c5_efe1, "{last:?}");
+    assert_eq!(digest, 0x1620_3533_0971_3e65, "{last:?}");
 }
 
 #[test]

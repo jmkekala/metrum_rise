@@ -927,7 +927,8 @@ industrial land's property tax. A workshop hall of the Kuopio pack is one.
   Its station receives 32 visits instead of 56. Days 3–6 match and days 7–14 change, moving the
   digest from `77355901b052ce6f` to `e047e0e929b57f9d`. Both runs deliver 82 local, 277 import
   and 289 export loads with no bankruptcies. With the same three services since 2026-12-30 (`CIV-03`):
-  digest `946458e170c5efe1` since dirty streets count (`CIV-10`; `1580e68b0566b2eb` since the trucks go to the
+  digest `1620353309713e65` since residents fall ill (`CIV-04`; `946458e170c5efe1` since dirty streets
+  count, `CIV-10`; `1580e68b0566b2eb` since the trucks go to the
   nearest bins first, `TRAFFIC-65`; `30e5ebd087a6d368` with four
   trucks, `TRAFFIC-58`; `adc71c4ce64e9f47` with two, `TRAFFIC-61`;
   `2079c4b598815133`, `TRAFFIC-59`; `57d0dfffe602954d` before it, with 39 visits, 81 local, 277 import and 289 export loads), no bankruptcies.
@@ -1501,6 +1502,65 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
   - **Inspectors:** a person's age in whole years ("none" for a vehicle or a family on its way in);
     on a home's People page a line a household with its members' ages, oldest first, for the first
     twelve households.
+
+### Illness (`CIV-04`)
+
+Residents fall ill, stay home and recover. As built in round ILL-1; there is no hospital yet, and
+nobody dies of an illness.
+
+- **Falling ill.** Once a day, at its daily phase, a well resident with a birth day falls ill with a
+  chance of 1 in 100, an elder of 3 in 100. The chance is doubled, once, by heavy smoke at home
+  (`smoke_full` of the [happiness](happiness.md) numbers) or an empty pantry, and halved when the
+  household is served health care. The draw is a hash of the resident's seed and the day
+  (`illness_draw`), so the same city always has the same ill.
+- **Its end.** An illness lasts five days and ends by itself. The numbers stand in
+  `[runtime_tuning.illness]`, the chances in 10,000.
+- **Who is ill** starts no trip to work or school. At work or school it goes home; on the road it ends
+  its trip as ever and then goes home. It still shops, visits services and fetches food aid.
+- **Wages and output.** An ill worker keeps its job and its wage. Its employer loses nothing either:
+  production, schools, food aid and the electricity a workplace uses read the jobs held
+  (`Building::worker_count`), never who is there. A pupil's day at a staffed school counts in the same
+  way when the pupil is ill.
+- **Happiness.** "Ill without care", -8 from the second day on ([the cause](happiness.md#the-causes)).
+- **State.** `Agent::ill`, one saved byte: 0 for a well resident, else the day of its illness, 1 to 5.
+  The day totals (`CityDayTotals`) count who fell ill and who recovered, saved with them; who leaves
+  the city or dies while ill is in neither count of that day.
+- **Cost.** Falling ill and recovering: O(1) a resident a day, one hash; only a draw below twice the
+  usual chance reads a smoke cell, the pantry and the services. Staying home: one byte read where the
+  schedule of a resident inside a building is looked at. Happiness: one walk of a household's members
+  a day. No search and no allocation.
+
+Five town tests without and with illness, from one build (2026-12-31). The means are of the days
+from day 10 on; ill is the share of the residents ill at once.
+
+| Town, last day | | Mean happiness at the end | Unhappy families | Treasury | Jobs filled, mean | Ill, mean | Export / import loads |
+|---|---|---|---|---|---|---|---|
+| Starter, 731 | without | 57.3 | 0 of 173 | 478,817 | 211.4 of 233.0 | 0 | 5,177 / 3,715 |
+| | with | 56.6 | 0 of 173 | 476,046 | 209.7 of 232.6 | 6.5 % | 5,144 / 3,698 |
+| Producer, 731 | without | 30.0 | 173 of 185 | 392,800 | 227.7 of 258.9 | 0 | 7,259 / 3,501 |
+| | with | 28.7 | 171 of 182 | 351,229 | 224.0 of 258.6 | 9.1 % | 7,178 / 3,445 |
+| Commercial, 14 | without | 54.3 | 5 of 378 | 1,000,085,083 | 616.2 of 616.8 | 0 | |
+| | with | 54.0 | 8 of 382 | 1,000,085,142 | 618.2 of 619.2 | 5.8 % | |
+| Repair, 37 | without | 53.0 | 2 of 1,089 | 1,000,856,514 | 1,744.2 of 1,748.2 | 0 | |
+| | with | 52.2 | 16 of 1,103 | 1,000,845,093 | 1,746.5 of 1,750.4 | 4.5 % | |
+| Garden, 2 | both | 50.0 | 0 of 1 | 443,852 | 0 of 146 | 0 | |
+
+- The garden town has one family for a day, so nothing can show in it.
+- In the producer town 8.0 residents fall ill a day, half as many again as its 295 younger residents
+  and 81 elders would at the usual chances: smoke and empty pantries double the chance for some. Its
+  food processor sells 8 % less (6.91 for 7.54 million) at 8 % less payroll: it holds 15.4 of 24 workers
+  for 16.8 before, in a town with 7 residents fewer in the mean.
+- In the hundred-day town 724 fell ill and 502 recovered, 8.1 % ill at once; the others left the city,
+  died or were still ill at the end. Every day the test holds that nobody is ill for more than five
+  days, and that who has been ill for a day is neither at work or school nor on the way there.
+- Two town tests do not hold with illness, and wait for a decision (2026-12-31).
+  `starter_mine_restocks_and_pays_workers_from_sales` wants the coal mine to earn money in its last 90
+  of 180 days: it earned 1,678.0 and now loses 64.5. The town has 206.7 employed for 210.8 in those
+  days, and the mine pays 15,300 in wages for 20,070. With four other draws of who falls ill it
+  earns twice (447.2, 677.8) and loses twice (-963.3, -2,748.4).
+  `a_plant_releases_workers_identically_on_one_and_three_workers_and_after_a_reload` wants 9 workers in
+  a water plant a day after six were moved there, and finds 8: a well worker of its first three takes
+  another job that day. With four other draws it finds 9 twice.
 
 ### Cemeteries (`ECON-74`)
 
