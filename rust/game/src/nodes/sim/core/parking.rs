@@ -242,9 +242,13 @@ impl SimCore {
             &self.transit_network,
             &self.region_graph,
         );
-        if let Some(building) = self.allocator.building_handles.resolve(Handle::from_bits(handle)) {
-            // A cemetery's hearses have their bays among them (`ECON-74`).
+        let base = Handle::from_bits(handle);
+        if let Some(building) = self.allocator.building_handles.resolve(base) {
+            // A cemetery's hearses have their bays among them (`ECON-74`), a hospital's ambulances
+            // theirs (`CIV-04`).
             (self.households.graveyards).docks_published(building, &mut self.agents, &self.parking);
+            (self.households.hospitals)
+                .docks_published(building, base, &mut self.agents, &self.parking);
             self.service_docks_published(handle);
         }
         self.derive_dock_classes(handle);

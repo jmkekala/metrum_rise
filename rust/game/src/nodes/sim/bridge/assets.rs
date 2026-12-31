@@ -153,6 +153,7 @@ impl SimCore {
         let held = self.lot_fences.graves.iter().map(|(&key, plot)| (key, plot.generation));
         self.allocator.queue_graves(held);
         self.households.graveyards.refresh(&self.allocator);
+        self.households.hospitals.refresh(&self.allocator);
         self.rebuild_building_entrances_internal();
         self.publish_reloaded_building_site_changes();
         self.stocked_zone_profiles = self

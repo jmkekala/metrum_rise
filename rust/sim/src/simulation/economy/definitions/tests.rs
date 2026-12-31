@@ -957,6 +957,7 @@ fn the_services_homes_buy_have_a_bit_each_and_happiness_tuning_is_checked() {
         ("ill_without_care = -8", "ill_without_care = 8", "a lack must have points of 0 or less"),
         ("elder_chance = 300", "elder_chance = 5001", "at most 5000 in 10000"),
         ("elder_chance = 300\ndays = 5", "elder_chance = 300\ndays = 0", "days above 0"),
+        ("ambulance_one_in = 3", "ambulance_one_in = 0", "ambulance_one_in above 0"),
     ] {
         assert_eq!(source.matches(from).count(), 1, "{from}");
         let error = super::compile_test_catalog(&source.replace(from, to)).unwrap_err();

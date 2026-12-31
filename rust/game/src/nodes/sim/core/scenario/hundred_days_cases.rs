@@ -19,7 +19,7 @@ use crate::simulation::economy::agents::{
 use crate::simulation::economy::definitions::{
     EducationTier, RuntimeEconomyCatalog, TestEconomy, load_runtime_economy_catalog,
 };
-use crate::simulation::economy::graveyards::Fetch;
+use crate::simulation::economy::graveyards::BodyFetch;
 use crate::simulation::economy::households::{
     BirthTotals, MoveOutTotals, assert_worker_counts_match_assignments, job_search_work,
 };
@@ -325,7 +325,7 @@ struct Fetches {
     // Burials by day less the given up, and the start of each trip under way.
     graves_of: HashMap<u32, i64>,
     started: HashMap<u64, f64>,
-    open: Vec<Fetch>,
+    open: Vec<BodyFetch>,
     trips: u32,
     trip_hours: f64,
     longest: f64,
@@ -353,18 +353,18 @@ impl Fetches {
         let gone: Vec<_> = (self.open.iter())
             .filter(|old| {
                 !now.iter().any(|new| {
-                    (new.home, new.death_day) == (old.home, old.death_day)
-                        && (old.hearse.is_none() || new.hearse == old.hearse)
+                    (new.home, new.who) == (old.home, old.who)
+                        && (old.vehicle.is_none() || new.vehicle == old.vehicle)
                 })
             })
             .copied()
             .collect();
         assert!(lost == 0 || lost as usize == gone.len(), "a frame gives up or ends, not both");
         for fetch in &gone {
-            let start = self.started.remove(&fetch.hearse.to_bits());
+            let start = self.started.remove(&fetch.vehicle.to_bits());
             if lost > 0 {
                 self.given_up += 1;
-                *self.graves_of.entry(fetch.death_day).or_default() -= 1;
+                *self.graves_of.entry(fetch.who.death_day).or_default() -= 1;
             } else {
                 let hours = (self.clock_s - start.expect("it was out")) / hour_s;
                 self.trips += 1;
@@ -372,8 +372,8 @@ impl Fetches {
                 self.longest = self.longest.max(hours);
             }
         }
-        for fetch in now.iter().filter(|fetch| !fetch.hearse.is_none()) {
-            self.started.entry(fetch.hearse.to_bits()).or_insert(self.clock_s);
+        for fetch in now.iter().filter(|fetch| !fetch.vehicle.is_none()) {
+            self.started.entry(fetch.vehicle.to_bits()).or_insert(self.clock_s);
         }
         assert_eq!(hearses(core).len(), self.started.len(), "each hearse has its fetch");
         self.open = now;
@@ -387,7 +387,7 @@ impl Fetches {
         self.buried += here;
         *self.graves_of.entry(today - 1).or_default() += here;
         let open = &self.open;
-        assert!(open.iter().all(|fetch| fetch.death_day + 1 >= today), "day {today}: {open:?}");
+        assert!(open.iter().all(|fetch| fetch.who.death_day + 1 >= today), "day {today}: {open:?}");
         let used: u32 = graveyards.yards().iter().map(|yard| yard.used()).sum();
         let resting: i64 =
             self.graves_of.iter().filter(|row| row.0 + 25 > today).map(|row| row.1).sum();
@@ -455,10 +455,11 @@ impl Ill {
         let (a, day) = (&core.agents, core.time.day_index);
         let mut now = HashMap::new();
         for i in (0..a.len()).filter(|&i| a.birth_day[i] != NO_BIRTH_DAY) {
-            assert!(a.ill[i] <= 5, "day {day}: {i} is ill for {} days", a.ill[i]);
-            now.insert(a.handles.handle(i).to_bits(), a.ill[i]);
+            let ill = a.ill_day(i);
+            assert!(ill <= 5, "day {day}: {i} is ill for {ill} days");
+            now.insert(a.handles.handle(i).to_bits(), ill);
             let home = a.home_building[i];
-            if a.ill[i] < 2 || home == usize::MAX {
+            if ill < 2 || home == usize::MAX {
                 continue;
             }
             let place = if a.transit[i] == TRANSIT_IN_BUILDING {
@@ -469,8 +470,7 @@ impl Ill {
             let day_place = [ACTIVITY_WORK, ACTIVITY_SCHOOL].contains(&a.activity[i]);
             assert!(
                 !day_place && (place == home || a.activity[i] == ACTIVITY_SHOPPING || place == usize::MAX),
-                "day {day}: {i}, ill for {} days, is at or on its way to {place}, activity {}, home {home}",
-                a.ill[i],
+                "day {day}: {i}, ill for {ill} days, is at or on its way to {place}, activity {}, home {home}",
                 a.activity[i]
             );
         }

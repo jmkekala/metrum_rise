@@ -30,7 +30,7 @@ use std::path::Path;
 use std::sync::Arc;
 use crate::simulation::economy::agents::{
     VEHICLE_FORWARDER, VEHICLE_HARVESTER, VEHICLE_HEARSE, VEHICLE_GARBAGE_TRUCK,
-    VEHICLE_SWEEPER, hearse_cemetery, hearse_identity,
+    VEHICLE_SWEEPER, fetch_base, hearse_identity,
 };
 
 /// Looks a `u8` bucket key holds at four tiers each.
@@ -527,16 +527,16 @@ const SWEEPER: &str = "vehicle.utility.katuharja";
 /// The body class a simulated vehicle type is drawn as. O(1).
 fn drawn_class(vehicle_type: u8) -> BodyClass {
     use crate::simulation::economy::agents::{
-        VEHICLE_FREIGHT_BULK_COMBINATION, VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY,
-        VEHICLE_FREIGHT_VAN,
+        VEHICLE_AMBULANCE, VEHICLE_FREIGHT_BULK_COMBINATION, VEHICLE_FREIGHT_COMBINATION,
+        VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
     };
     match vehicle_type {
         VEHICLE_FREIGHT_BULK_COMBINATION => BodyClass::PeatTruck,
         VEHICLE_FREIGHT_COMBINATION => BodyClass::TimberTruck,
         VEHICLE_FREIGHT_DELIVERY | VEHICLE_GARBAGE_TRUCK => BodyClass::Truck,
-        // A hearse or a sweeper, without a model of its own ([`VehicleCatalogue::pick_type`]), as a
-        // van.
-        VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE | VEHICLE_SWEEPER => BodyClass::Van,
+        // A hearse, a sweeper or an ambulance, without a model of its own
+        // ([`VehicleCatalogue::pick_type`]), as a van.
+        VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE | VEHICLE_SWEEPER | VEHICLE_AMBULANCE => BodyClass::Van,
         VEHICLE_HARVESTER => BodyClass::Harvester,
         VEHICLE_FORWARDER => BodyClass::Forwarder,
         _ => BodyClass::Car,
@@ -648,7 +648,7 @@ impl crate::nodes::sim::core::SimCore {
         if self.agents.vehicle_type[i] != VEHICLE_HEARSE {
             return None;
         }
-        let cemetery = hearse_cemetery(self.agents.freight_shipment_id[i])?;
+        let cemetery = fetch_base(self.agents.freight_shipment_id[i])?;
         let building = self.allocator.building_handles.resolve(cemetery)?;
         let hearse = self.agents.handles.handle(i);
         let bay = self.households.graveyards.bay_of(building, hearse)?;

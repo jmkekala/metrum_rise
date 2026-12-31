@@ -3,7 +3,7 @@
 //! Junction priority and throughput on the real roadbed and movement pass.
 
 use super::AgentSystem;
-use crate::simulation::economy::agents::{VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN, VEHICLE_HEARSE};
+use crate::simulation::economy::agents::{VEHICLE_AMBULANCE, VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN, VEHICLE_HEARSE};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::time::TimeSystem;
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph, lanes::LaneType};
@@ -636,7 +636,10 @@ fn junction_presses_on_only_from_a_standing_queue() {
 }
 
 // The vehicles that join a road from beside it.
-const JOINERS: [u8; 5] = [0, VEHICLE_FREIGHT_VAN, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_COMBINATION, VEHICLE_HEARSE];
+const JOINERS: [u8; 6] = [
+    0, VEHICLE_FREIGHT_VAN, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_COMBINATION, VEHICLE_HEARSE,
+    VEHICLE_AMBULANCE,
+];
 // Waited this long, one takes its place with a stop line in the next tick (`CROSSING_GIVE_UP_S`).
 const LINE_S: f32 = 29.95;
 

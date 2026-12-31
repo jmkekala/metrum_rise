@@ -826,6 +826,7 @@ pub fn load_from_sqlite(
     let vacancy_order = world::load_vacancy_order(&conn, allocator.buildings.len())?;
     let mut households = world::load_households(&conn)?;
     households.graveyards = world::load_graveyards(&conn, allocator.buildings.len())?;
+    households.hospitals = world::load_hospitals(&conn, allocator.buildings.len())?;
     let mut logistics = world::load_shipments(&conn)?;
     if scheduler.logistics_next_shipment_id < logistics.first_free_shipment_id() {
         return Err(SaveLoadError::custom(
@@ -972,6 +973,9 @@ pub fn load_from_sqlite(
     agents::validate_loaded_agents(&mut agents, &graph, &allocator)?;
     agents::count_workers_by_level(&agents, &mut allocator);
     allocator.count_pupils_and_ill(&agents);
+    if !households.hospitals.marks_match(&agents) {
+        return Err(SaveLoadError::custom("a patient waits for an ambulance without a fetch"));
+    }
     households.count_unemployed_schooled(&agents);
     agents.clear_routes_with_illegal_turns(&transit_network.lane_system, &graph);
     workplace_quotes::load(

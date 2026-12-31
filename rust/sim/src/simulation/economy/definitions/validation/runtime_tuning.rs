@@ -63,10 +63,14 @@ pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
     tuning: &RuntimeEconomyTuning,
 ) -> Result<(), String> {
     let illness = &tuning.illness;
-    if illness.chance.max(illness.elder_chance) > 5_000 || illness.days == 0 {
+    // The days share their byte with the mark of a called ambulance (`Agent::ill`).
+    if illness.chance.max(illness.elder_chance) > 5_000
+        || !(1..=100).contains(&illness.days)
+        || illness.ambulance_one_in == 0
+    {
         return Err(
-            "runtime_tuning.illness: a chance doubles, so it must be at most 5000 in 10000, and \
-             days above 0"
+            "runtime_tuning.illness: a chance doubles, so it must be at most 5000 in 10000, \
+             days above 0 and at most 100, and ambulance_one_in above 0"
                 .to_owned(),
         );
     }

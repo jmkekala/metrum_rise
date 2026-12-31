@@ -268,6 +268,7 @@ impl HouseholdSystem {
             let death = death_age(agents.schedule_seed[agent_idx]);
             without_care +=
                 u32::from(age_on(agents.birth_day[agent_idx], day).is_some_and(|age| age < death));
+            self.hospitals.drop_call(agent_idx, agents);
             agents.remove_dead_resident(agent_idx, allocator);
             died += 1;
             if agents.first_household_member(household_id) == NO_MEMBER {

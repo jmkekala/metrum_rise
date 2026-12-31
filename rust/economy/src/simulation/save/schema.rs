@@ -516,6 +516,24 @@ CREATE TABLE graveyard_fetches(
     bay INTEGER NOT NULL,
     PRIMARY KEY(building_id, sequence)
 );
+CREATE TABLE hospital_totals(
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    waited_a_day_today INTEGER NOT NULL,
+    waited_a_day_yesterday INTEGER NOT NULL
+);
+CREATE TABLE hospital_fetches(
+    building_id INTEGER NOT NULL,
+    sequence INTEGER NOT NULL,
+    home_slot INTEGER NOT NULL,
+    home_generation INTEGER NOT NULL,
+    patient_slot INTEGER NOT NULL,
+    patient_generation INTEGER NOT NULL,
+    asked_day INTEGER NOT NULL,
+    ambulance_slot INTEGER NOT NULL,
+    ambulance_generation INTEGER NOT NULL,
+    bay INTEGER NOT NULL,
+    PRIMARY KEY(building_id, sequence)
+);
 CREATE TABLE household_queue_state(
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     visit_credit INTEGER NOT NULL,

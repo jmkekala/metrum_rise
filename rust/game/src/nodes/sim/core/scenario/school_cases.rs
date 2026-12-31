@@ -32,6 +32,7 @@ use crate::simulation::economy::households::{
 use crate::simulation::economy::schools::{HospitalFault, SchoolFault};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod ambulance_cases;
 mod leaving_cases;
 mod walk_cases;
 
@@ -613,7 +614,7 @@ fn a_pupil_that_moved_keeps_its_place_until_a_quicker_one_is_free() {
 
 // A demolished school's pupils lose their places and find others; the undo of the same day gives
 // them back, also those who had found another school, and the numbers of pupils stay the recount.
-// So with a hospital's patients and their beds (`CIV-04`).
+// So with a hospital's patients and their beds (`CIV-04`), and with the ambulances of one with bays.
 #[test]
 fn pupils_lose_a_demolished_school_and_the_undo_returns_them() {
     let (mut core, [first, second], [near, far]) = two_schools_and_hospitals();
@@ -689,6 +690,8 @@ fn pupils_lose_a_demolished_school_and_the_undo_returns_them() {
     core.step_frame(FRAME_DT_S);
     assert_pupils_match_recount(&core);
     recount(&core);
+
+    ambulance_cases::whatever_ends_a_fetch_ends_the_wait(&mut core);
 }
 
 // The class and the profile kind go together; anything else is refused.

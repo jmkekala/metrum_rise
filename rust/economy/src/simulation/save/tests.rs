@@ -23,7 +23,8 @@ use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::economy::demand::{DemandSpawnAction, DemandSystem};
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::core::wait_line::WaitLine;
-use crate::simulation::economy::graveyards::{Fetch, Graveyards, Yard};
+use crate::simulation::economy::graveyards::{Body, BodyFetch, Graveyards, Yard};
+use crate::simulation::economy::hospitals::{Hospital, Hospitals, Patient, PatientFetch};
 use crate::simulation::economy::households::food_aid::HouseholdFoodAid;
 use crate::simulation::economy::households::happiness::HouseholdHappiness;
 use crate::simulation::economy::households::{
@@ -809,7 +810,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     let ring = std::array::from_fn(|day| 300 + day as u16);
     // One body with the hearse of bay 6 out, one waiting (`ECON-74`).
     let home = Handle::from_parts(0, 0);
-    let fetch = |hearse, bay| Fetch { home, death_day: 4, hearse, bay };
+    let who = Body { death_day: 4 };
+    let fetch = |vehicle, bay| BodyFetch { home, who, vehicle, bay };
     let fetches = vec![fetch(Handle::from_parts(1, 0), 6), fetch(Handle::NONE, 0)];
     households.graveyards =
         Graveyards::restore(vec![Yard::restore(0, ring, fetches)], [7, 9], [3, 5]);
@@ -1009,6 +1011,19 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         },
     );
     agents_sys.planned_target_building[0] = 0;
+    // The hospital's first ambulance is out for nobody, the ill resident waits for one (`CIV-04`).
+    agents_sys.set_ambulance_called(0, true);
+    let fetch = |agent, asked_day, vehicle, bay| PatientFetch {
+        home,
+        who: Patient { agent, asked_day },
+        vehicle,
+        bay,
+    };
+    let fetches = vec![
+        fetch(Handle::NONE, 3, Handle::from_parts(1, 0), 6),
+        fetch(agents_sys.agent_handle(0), 4, Handle::NONE, 0),
+    ];
+    households.hospitals = Hospitals::restore(vec![Hospital::restore(0, fetches)], [2, 5]);
     agents_sys.planned_activity[0] = 1;
     let mut treasury = CityTreasury::new(1_000.0);
     treasury.lifetime_tax_revenue = 250.0;
@@ -1377,6 +1392,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.households.deaths, households.deaths);
     assert_eq!(loaded.households.move_outs, households.move_outs);
     assert_eq!(loaded.households.graveyards, households.graveyards);
+    assert_eq!(loaded.households.hospitals, households.hospitals);
     assert_eq!(loaded.households.graveyards.yards()[0].used(), 7_800);
     assert_eq!(loaded.households.aid_lines, households.aid_lines);
     assert_eq!(loaded.households.aid_lines.bound(0), 1);
@@ -1732,7 +1748,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.agents.education[..], [1, 0]);
     assert_eq!(loaded.agents.schooling[..], [2, 0]);
     assert_eq!(loaded.agents.job_level[..], [3, 0]);
-    assert_eq!(loaded.agents.ill[..], [4, 0]);
+    assert_eq!(loaded.agents.ill[..], agents_sys.ill[..]);
+    assert_eq!((loaded.agents.ill_day(0), loaded.agents.ambulance_called(0)), (4, true));
     assert_eq!(loaded.agents.care_building[..], [0, usize::MAX]);
     assert_eq!(loaded.allocator.buildings[0].patients, 1);
     assert_eq!(loaded.agents.current_path[0], vec![0, 1]);

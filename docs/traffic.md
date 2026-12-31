@@ -106,6 +106,11 @@ that delivery lorries and [hearses](economy.md#cemeteries-econ-74) are. A garbag
 sweeper a van in every rule of the traffic, and no rule names one on the road but for a sweeper's pace and
 the side it comes to a kerb from, below. One dispatcher says where each goes next.
 
+A hospital's [ambulances](economy.md#the-ambulances) (`CIV-04`, `VEHICLE_AMBULANCE`), one a loading bay, are
+vans in every rule too, and keep the speed of one. They are no part of this dispatcher: they fetch a patient
+from its home as a hearse fetches a body, by the same open fetches (`simulation/economy/fetches.rs`), and use
+the home's kerb stop and their own bay as it does.
+
 - **Bays.** The station and the depot have four loading bays each: the depot's are in its garage, before the shut
   door, and two side by side in the yard's front corner. Each vehicle has one of its own, and a base loaded with
   fewer vehicles than its asset has bays has the others an hour later.

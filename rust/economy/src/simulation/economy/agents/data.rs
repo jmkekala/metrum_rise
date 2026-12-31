@@ -23,6 +23,10 @@ use std::sync::atomic::{AtomicU32, AtomicUsize};
 /// Stable reference to one agent (`docs/simulation.md#entity-handles`).
 pub type AgentHandle = Handle<Agent>;
 
+/// Added to the day in [`Agent::ill`] while the patient waits at home for an ambulance (`CIV-04`);
+/// an illness lasts far fewer days than that.
+pub(crate) const AMBULANCE_CALLED: u8 = 1 << 7;
+
 /// One entry of a lane bucket ([`AgentSystem::lane_buckets`]): its body's centre (its lane
 /// distance, but for a combination, `TRAFFIC-50`), its index, and half the length its body takes
 /// in the lane (`TRAFFIC-38`, `lane_body`). The half length fills the tuple's padding: an entry stays 16 bytes, and
@@ -54,7 +58,8 @@ pub struct Agent {
     /// Level of the job held, an `EducationTier`, set at hiring; zero without a job.
     pub job_level: u8,
     /// The day of its illness, 1 for the first, 0 for a well resident (`CIV-04`). Who is ill starts
-    /// no trip to work or school.
+    /// no trip to work or school. With [`AMBULANCE_CALLED`] added while its patient waits for an
+    /// ambulance: whoever wants the day reads `AgentSystem::ill_day`.
     pub ill: u8,
     /// Pending resident count carried by a border-origin household arrival car; `0` for normal
     /// agents.

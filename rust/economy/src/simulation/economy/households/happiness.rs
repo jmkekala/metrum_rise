@@ -416,7 +416,7 @@ impl HouseholdSystem {
             dead: self.graveyards.dead_of_yesterday(),
             // From the second day: a household's phase always falls between a member's falling ill and
             // its healing a day later (`CIV-04`).
-            ill_untreated: agents.household_members(household_id).any(|i| agents.ill[i] > 1),
+            ill_untreated: agents.household_members(household_id).any(|i| agents.ill_day(i) > 1),
             home: housed.then(|| {
                 let home = home_inputs(household, catalog, tuning, allocator);
                 let trip_minutes = longest_trip(household_id, agents).map(|(minutes, _)| minutes);

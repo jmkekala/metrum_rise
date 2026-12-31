@@ -1811,13 +1811,15 @@ home_rises_from = [40, 50]
 # Illness (`CIV-04`). A well resident falls ill with these chances in 10,000 a day, from 65 on by the
 # second. Smoke of `smoke_full` at home or an empty pantry doubles it, once; health care that serves
 # the home halves it. An illness ends by itself after `days`; a resident of `dies_from_age` or more then
-# dies of it with a chance in 100 of its years over `dies_years_over`, unless a hospital healed it.
+# dies of it with a chance in 100 of its years over `dies_years_over`, unless a hospital healed it. One
+# patient in `ambulance_one_in` is fetched by an ambulance of the hospital that has its bed.
 [runtime_tuning.illness]
 chance = 100
 elder_chance = 300
 days = 5
 dies_from_age = 65
 dies_years_over = 60
+ambulance_one_in = 3
 
 [runtime_tuning.viability]
 residential_min_occupancy_ratio_for_upgrade = [

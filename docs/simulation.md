@@ -845,6 +845,12 @@ budget history `hospital_fees`. Saves of format 157 and older are refused. The K
 re-saved at format 158 as at 157, with the new columns and counts put in first; a second run writes the same bytes;
 `placements.json` re-pinned.
 
+The same format (`CIV-04`, round ILL-3b, 2026-12-31): the hospitals'
+[ambulances](economy.md#the-ambulances) add `hospital_fetches` and `hospital_totals`, and bit 7 of `ill`
+marks who waits for one; a mark without its fetch, or the reverse, is refused. The reference save is
+re-saved with the two tables put in first: nothing else in it differs, a second run writes the same bytes,
+and `placements.json` is re-pinned.
+
 The same format (`PARK-61`, 2026-12-31): a dock whose vehicle backs out and then
 [drives forward to another gate](traffic.md#stage-b-drive-through-routes-park-21-as-built) saves the
 point where reversing ends (`back_to`), and a trip on its way out of one whether it has backed out
@@ -1090,8 +1096,9 @@ the rolling chunks. The first is `cell lots`, quota 1 ([request queues](#request
     the next slot ([economy: trip arrivals](economy.md#trip-arrivals-perf-40)).
     `FreightCheck` delivers at the destination and finishes back at the source; `ShopperCheck`
     picks up at the store, collecting VAT then, and delivers at home; `ArrivalCheck` turns the
-    carrier into a household; `HearseCheck` turns a hearse back at the home and ends its fetch at
-    the cemetery ([`ECON-74`](economy.md#cemeteries-econ-74)); `ServiceCheck` sends a garbage truck or a
+    carrier into a household; `FetchCheck` turns a hearse or an ambulance back at the home and
+    ends its fetch at the cemetery ([`ECON-74`](economy.md#cemeteries-econ-74)) or the hospital
+    ([`CIV-04`](economy.md#the-ambulances)); `ServiceCheck` sends a garbage truck or a
     sweeper on from a kerb or its bay ([`TRAFFIC-61`](traffic.md#service-vehicles)). A service visit ends an hour after the visitor set out
     (`VisitReturn`), as visits that all left on the hour ended at the next one.
   - Removed hourly scans: `materialize_arrived_household_carriers` (every agent),

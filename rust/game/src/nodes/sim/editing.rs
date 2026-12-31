@@ -407,6 +407,7 @@ impl SimCore {
         }
         let start = Instant::now();
         debug_assert!(buildings.windows(2).all(|pair| pair[0] > pair[1]));
+        self.give_up_ambulances(buildings);
         let mut candidates = Vec::new();
         let mut households_among = Vec::new();
         let mut scanned = None;
@@ -572,6 +573,7 @@ impl SimCore {
         if stale.is_empty() {
             return;
         }
+        self.give_up_ambulances(stale);
         crate::thread_pools::install(|| {
             // Everyone leaves before the first removal, so that no household moves into another
             // of these buildings (`TRAFFIC-63`).
@@ -1264,13 +1266,30 @@ impl SimCore {
 
     // Gives up the open fetches of the removed `buildings`, as their cemetery and as the home
     // (`ECON-74`), before the first of their undo journals: a journal restores the carriers it
-    // names, and a hearse does not come back with an undo. So do the service vehicles on their way
-    // from or to them (`TRAFFIC-61`). O(buildings x (yards + open fetches + service vehicles)).
+    // names, and a hearse does not come back with an undo, nor an ambulance. So do the service
+    // vehicles on their way from or to them (`TRAFFIC-61`). O(buildings x (yards + hospitals + open
+    // fetches + service vehicles)).
     fn give_up_fetches(&mut self, buildings: &[usize]) {
+        self.give_up_ambulances(buildings);
         for &index in buildings {
             let handle = self.allocator.building_handles.handle(index);
             (self.households.graveyards).give_up_building(index, handle, &mut self.agents);
             self.recall_services_of(index, handle);
+        }
+    }
+
+    // Gives up the open fetches of the `buildings` to be removed, as the hospital and as the home
+    // (`CIV-04`), before anybody leaves them: an ambulance taken off the road renumbers the agents,
+    // and who leaves is to wait for none. O(buildings x (hospitals + open fetches)).
+    fn give_up_ambulances(&mut self, buildings: &[usize]) {
+        for &index in buildings {
+            let handle = self.allocator.building_handles.handle(index);
+            self.households.hospitals.give_up_building(
+                index,
+                handle,
+                &mut self.agents,
+                &self.allocator,
+            );
         }
     }
 
@@ -2293,6 +2312,7 @@ impl SimCore {
         )?;
         self.register_service_input_capacity(building_idx);
         self.households.graveyards.place(building_idx, &self.allocator);
+        self.households.hospitals.place(building_idx, &self.allocator);
         self.finish_explicit_placement(building_idx, cache_was_current);
         Ok(building_idx)
     }

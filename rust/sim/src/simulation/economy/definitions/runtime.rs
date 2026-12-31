@@ -344,6 +344,8 @@ pub struct IllnessRuntimeTuning {
     pub dies_from_age: i32,
     /// Age from which the chance of that counts: one in 100 for each year above it.
     pub dies_years_over: i32,
+    /// One illness in this many has its patient fetched by an ambulance.
+    pub ambulance_one_in: u32,
 }
 
 impl IllnessRuntimeTuning {

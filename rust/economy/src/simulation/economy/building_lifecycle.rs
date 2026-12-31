@@ -213,6 +213,8 @@ impl BuildingLifecycle for BuildingAllocator {
         if i >= self.buildings.len() {
             return;
         }
+        // Before the agents are listed: an ambulance taken off the road renumbers them.
+        households.hospitals.give_up_building(i, self.building_handles.handle(i), agents, self);
         let referencing = agents.agents_referencing_buildings(i, i);
         agents.evacuate_building_among(i, &referencing, households, self, network, graph, day);
         let Some(started) = self.begin_removal(i) else {
@@ -606,6 +608,9 @@ impl BuildingLifecycleSteps for BuildingAllocator {
         if building_idx >= self.buildings.len() {
             return false;
         }
+        // Before the agents are listed: an ambulance taken off the road renumbers them.
+        let handle = self.building_handles.handle(building_idx);
+        households.hospitals.give_up_building(building_idx, handle, agents, self);
         let candidates =
             agents.agents_referencing_buildings(building_idx, self.buildings.len() - 1);
         agents.evacuate_building_among(building_idx, &candidates, households, self, network, graph, day);
