@@ -7,7 +7,7 @@
 use super::document::Asset;
 use crate::assets::authoring::door_steps::DoorSteps;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// One building's door as found.
 pub(super) struct Door {
@@ -41,6 +41,20 @@ pub(super) fn of_asset(asset: &Asset, write: bool) -> Result<Door, String> {
 /// [`of_asset`] for every building of the pack folder `pack`, in folder order. Exit status 1 when
 /// one of them could not be read or exported.
 pub(super) fn of_pack(pack: &Path, write: bool, as_json: bool) -> Result<(String, i32), String> {
+    let mut doors = Vec::new();
+    let mut failed = String::new();
+    for folder in building_folders(pack)? {
+        match Asset::open(&folder).and_then(|asset| of_asset(&asset, write)) {
+            Ok(door) => doors.push(door),
+            Err(error) => failed.push_str(&format!("{}: {error}\n", folder.display())),
+        }
+    }
+    eprint!("{failed}");
+    Ok((text(&doors, as_json)?, i32::from(!failed.is_empty())))
+}
+
+/// The folders of the pack folder `pack` that hold a building, in folder order.
+pub(super) fn building_folders(pack: &Path) -> Result<Vec<PathBuf>, String> {
     let mut folders: Vec<_> = std::fs::read_dir(pack.join("assets"))
         .map_err(|e| format!("{}: {e}", pack.display()))?
         .filter_map(Result::ok)
@@ -51,16 +65,7 @@ pub(super) fn of_pack(pack: &Path, write: bool, as_json: bool) -> Result<(String
         })
         .collect();
     folders.sort();
-    let mut doors = Vec::new();
-    let mut failed = String::new();
-    for folder in folders {
-        match Asset::open(&folder).and_then(|asset| of_asset(&asset, write)) {
-            Ok(door) => doors.push(door),
-            Err(error) => failed.push_str(&format!("{}: {error}\n", folder.display())),
-        }
-    }
-    eprint!("{failed}");
-    Ok((text(&doors, as_json)?, i32::from(!failed.is_empty())))
+    Ok(folders)
 }
 
 /// The answer: a line a building, or a JSON array with the surface as read.
