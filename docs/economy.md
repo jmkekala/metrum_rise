@@ -927,7 +927,8 @@ industrial land's property tax. A workshop hall of the Kuopio pack is one.
   Its station receives 32 visits instead of 56. Days 3–6 match and days 7–14 change, moving the
   digest from `77355901b052ce6f` to `e047e0e929b57f9d`. Both runs deliver 82 local, 277 import
   and 289 export loads with no bankruptcies. With the same three services since 2026-12-30 (`CIV-03`):
-  digest `1620353309713e65` since residents fall ill (`CIV-04`; `946458e170c5efe1` since dirty streets
+  digest `2c9f0397ef85703d` since ill workers make nothing (`CIV-04`; `1620353309713e65` since residents
+  fall ill, `CIV-04`; `946458e170c5efe1` since dirty streets
   count, `CIV-10`; `1580e68b0566b2eb` since the trucks go to the
   nearest bins first, `TRAFFIC-65`; `30e5ebd087a6d368` with four
   trucks, `TRAFFIC-58`; `adc71c4ce64e9f47` with two, `TRAFFIC-61`;
@@ -1505,7 +1506,7 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
 
 ### Illness (`CIV-04`)
 
-Residents fall ill, stay home and recover. As built in round ILL-1; there is no hospital yet, and
+Residents fall ill, stay home and recover. As built in rounds ILL-1 and ILL-1b; there is no hospital yet, and
 nobody dies of an illness.
 
 - **Falling ill.** Once a day, at its daily phase, a well resident with a birth day falls ill with a
@@ -1517,21 +1518,30 @@ nobody dies of an illness.
   `[runtime_tuning.illness]`, the chances in 10,000.
 - **Who is ill** starts no trip to work or school. At work or school it goes home; on the road it ends
   its trip as ever and then goes home. It still shops, visits services and fetches food aid.
-- **Wages and output.** An ill worker keeps its job and its wage. Its employer loses nothing either:
-  production, schools, food aid and the electricity a workplace uses read the jobs held
-  (`Building::worker_count`), never who is there. A pupil's day at a staffed school counts in the same
-  way when the pupil is ill.
+- **Work** (round ILL-1b). An ill worker keeps its job and its wage, nobody is hired instead, and what
+  its employer makes falls by its share ([throughput](#building-throughput-depends-on-staffing)): farms,
+  mines, works, stores, service stores, power, water and sewage plants. Jobs, hiring, dismissal,
+  payroll, the census, orders of inputs and level changes read the jobs held. So do a school's
+  half-staff rule and the speed of food aid.
+- **School** (round ILL-1b). A pupil's or student's [school day](#schools-econ-78) does not count while it
+  is ill, and it keeps its place. An illness healed within a day costs one day of eleven, one that ends
+  by itself five; school asks nine and a university three of four. Who recovers in the morning goes to
+  school at once and may be late.
 - **Happiness.** "Ill without care", -8 from the second day on ([the cause](happiness.md#the-causes)).
 - **State.** `Agent::ill`, one saved byte: 0 for a well resident, else the day of its illness, 1 to 5.
   The day totals (`CityDayTotals`) count who fell ill and who recovered, saved with them; who leaves
-  the city or dies while ill is in neither count of that day.
+  the city or dies while ill is in neither count of that day. `Building::ill_workers` is not saved: it
+  changes where an illness starts or ends and where an ill person gets, loses or leaves a job, and is
+  counted after a load; `assert_worker_counts_match_assignments` holds it to a recount.
 - **Cost.** Falling ill and recovering: O(1) a resident a day, one hash; only a draw below twice the
   usual chance reads a smoke cell, the pantry and the services. Staying home: one byte read where the
   schedule of a resident inside a building is looked at. Happiness: one walk of a household's members
-  a day. No search and no allocation.
+  a day. The ill workers of a building: O(1) a change, one subtraction where its hour is made. No
+  search and no allocation.
 
-Five town tests without and with illness, from one build (2026-12-31). The means are of the days
-from day 10 on; ill is the share of the residents ill at once.
+Five town tests without and with illness, from one build (2026-12-31, round ILL-1, before it cost any
+output or school day). The means are of the days from day 10 on; ill is the share of the residents ill
+at once.
 
 | Town, last day | | Mean happiness at the end | Unhappy families | Treasury | Jobs filled, mean | Ill, mean | Export / import loads |
 |---|---|---|---|---|---|---|---|
@@ -1553,14 +1563,34 @@ from day 10 on; ill is the share of the residents ill at once.
 - In the hundred-day town 724 fell ill and 502 recovered, 8.1 % ill at once; the others left the city,
   died or were still ill at the end. Every day the test holds that nobody is ill for more than five
   days, and that who has been ill for a day is neither at work or school nor on the way there.
-- Two town tests do not hold with illness, and wait for a decision (2026-12-31).
-  `starter_mine_restocks_and_pays_workers_from_sales` wants the coal mine to earn money in its last 90
-  of 180 days: it earned 1,678.0 and now loses 64.5. The town has 206.7 employed for 210.8 in those
-  days, and the mine pays 15,300 in wages for 20,070. With four other draws of who falls ill it
-  earns twice (447.2, 677.8) and loses twice (-963.3, -2,748.4).
-  `a_plant_releases_workers_identically_on_one_and_three_workers_and_after_a_reload` wants 9 workers in
-  a water plant a day after six were moved there, and finds 8: a well worker of its first three takes
-  another job that day. With four other draws it finds 9 twice.
+
+What the lost work and school days cost, from one build (2026-12-31, round ILL-1b): before, an ill worker
+still made its share and an ill pupil's day counted. The means are of the days from day 10 on. Output is
+what all workplaces make in a day at catalog prices, supplies what the food processors and stores
+make; short of food are the families with less than a day of it at the day's end, and without food those
+with none. Schooled is the share of those who turned 18 with secondary schooling.
+
+| Town, last day | | Output a day | Supplies a day, kg | Families short of food, mean | Without food, mean and most | Treasury | Schooled at 18 |
+|---|---|---|---|---|---|---|---|
+| Starter, 731 | before | 59,742 | 351 | 0.02 | 0 and 0 | 476,456 | 98.5 % |
+| | after | 56,605 | 338 | 7.11 | 4.30 and 19 of 173 | 389,192 | 88.2 % |
+| Producer, 731 | before | 54,990 | 381 | 0 | 0 and 0 | 351,602 | 98.2 % |
+| | after | 50,924 | 358 | 9.00 | 5.19 and 22 | 215,748 | 86.3 % |
+| Commercial, 14 | before | 143,191 | 713 | 0 | 0 and 0 | 1,000,086,078 | 16 of 16 |
+| | after | 140,139 | 706 | 0 | 0 and 0 | 1,000,084,947 | 16 of 18 |
+| Repair, 37 | before | 432,178 | 2,084 | 1.00 | 0.18 | 1,000,847,639 | 98.9 % |
+| | after | 428,318 | 2,053 | 1.07 | 0.18 | 1,000,850,816 | 90.8 % |
+| Garden, 2 | both | 0 | 0 | 0 | 0 and 0 | 444,225 | nobody |
+
+- A town without a hospital runs short of food for it: its stores sell what their crews refill, and with 4 to
+  7 % of the workers ill that is less than the families eat. Nothing is softened for it.
+- Three town tests do not hold and wait for the hospital (2026-12-31).
+  `starter_town_funds_industry_services_households_and_city_for_two_years` wants no family without food in its
+  last year and finds 1,897 family-days.
+  `producer_town_grows_and_funds_its_firms_households_and_city_for_two_years` wants no bankruptcy: one of
+  its food processors closes on day 227. `starter_mine_restocks_and_pays_workers_from_sales` wants the coal
+  mine to earn money in its last 90 of 180 days: it earned 1,678.0 without illness, lost 64.5 with illness
+  that cost no output, and loses 4,127.4 now.
 
 ### Cemeteries (`ECON-74`)
 
@@ -1868,7 +1898,8 @@ Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schoo
 - **The school day** (`attend_school`). At its daily phase, before it may ask for a school, a pupil
   gains one school day (`schooling`, a byte of its saved record) when its school operates with at
   least half the workers its enrolment funds: `2 × workers ≥ min(ceil(enrolled / 10), its workers)`.
-  A day at an understaffed school does not count. The days stay with a child whose school goes. A
+  A day at an understaffed school does not count, and neither does one on which the pupil or student is
+  [ill](#illness-civ-04), which costs no place. The days stay with a child whose school goes. A
   child that moves into the city brings `max(0, age − 7)` of them, at most 11, set where its age is
   drawn; one born here starts at none.
 - **Leaving school.** On the day it turns 18, that day's school day counted, a child with 9 or more
@@ -2245,10 +2276,13 @@ counts by level, all zero.
 throughput = base_rate × staffing_factor × input_factor × output_headroom_factor
 ```
 
-- `staffing_factor = filled / worker_capacity`. Farms and mines use their area-scaled capacity.
+- `staffing_factor = (filled − ill) / worker_capacity`. Farms and mines use their area-scaled capacity.
   `filled` counts the workers who hold a job at the building (`Building::worker_count`),
   wherever they are. A worker who is late, on the road or at home still staffs the building and
-  is still paid; traffic reaches a business only through its freight and its shoppers.
+  is still paid; traffic reaches a business only through its freight and its shoppers. `ill` counts
+  those of them who are [ill](#illness-civ-04) (`Building::ill_workers`): they are paid and make
+  nothing. A power plant's capacity and the electricity a workplace uses follow the same workers
+  (`workers_present`).
 - `input_factor` is the limiting input coverage against the current hourly need, not the full
   daily recipe.
 - There is no utility factor. Missing utilities cost money through the

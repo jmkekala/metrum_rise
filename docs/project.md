@@ -14,8 +14,8 @@ legend (`CIV-02`, 2026-12-29; [landing record](simulation.md#landing-record-of-s
 [happiness](happiness.md) score that they and fifteen other causes move, streets no sweeper serves among them (`CIV-10`), shown on its home's card
 and for the whole city on the Population page (`CIV-03`, landed 2026-12-30; [landing record](simulation.md#landing-record-of-happiness-civ-03-2026-12-30)); unhappy families move, the very unhappy leave, and the
 city's mean paces its newcomers. A home rises a level only while its families are [happy enough](demand.md#level-changes)
-(`CIV-09`). Residents [fall ill](economy.md#illness-civ-04) for five days and stay home from work and school; hospitals are
-still to come (`CIV-04`). Save format 158.
+(`CIV-09`). Residents [fall ill](economy.md#illness-civ-04) for five days and stay home from work and school, which costs
+their employer their share of its output and a pupil its school days; hospitals are still to come (`CIV-04`). Save format 158.
 
 Garbage trucks and street sweepers drive in the traffic like any lorry and stand at their base when idle (`TRAFFIC-61`, landed
 2026-12-31; [landing record](simulation.md#landing-record-of-the-citys-vehicles-in-traffic-traffic-61-2026-12-31)).
