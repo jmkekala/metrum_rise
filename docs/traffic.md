@@ -1198,9 +1198,11 @@ crossings).
     not changed; it is drawn at the lane's end from the next pose (0.1 to 4.2 m away for the 26
     walkers at a node among the bulldoze probe's 40 sampled events, below). Its route is dropped
     (its exit kept) and planned again from that sidewalk by the rules above. With no sidewalk end
-    in reach it plans from its node when it stands within 30 m of it, and with no route is
-    stranded there (no lane, reported at that node, the same backoff, its plans home from the
-    node). Farther away, off every sidewalk, it walks to the nearest one (*Off the network*,
+    in reach it plans from its node when it stands within 30 m of it and a road still meets there,
+    and with no route is stranded there (no lane, reported at that node, the same backoff, its
+    plans home from the node). Farther away, or at a junction whose roads were all removed or
+    drawn anew (`TRAFFIC-68`, 2026-12-31: two walkers planned home from such junctions for good,
+    beside the new street), off every sidewalk, it walks to the nearest one (*Off the network*,
     below), or, with none within 200 m, is stranded where it stands, one `NoPosition` record,
     and its backoff only looks for a sidewalk in reach: it is never planned from a node it is not
     at. Before, all of these planned from the node: a walker whose road was

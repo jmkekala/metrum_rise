@@ -452,8 +452,9 @@ enum Place {
 /// within [`LANE_REATTACH_MAX_DIST_M`] (a road edit's own reattach reach); its route is dropped
 /// (its exit kept), to be planned again from that lane. Its position is not changed: it is drawn
 /// at the lane's end from the next pose. With no such sidewalk it is at the node when it stands
-/// within that reach of it. Otherwise it is off every sidewalk and sets off for the nearest one
-/// ([`start_sidewalk_walk`]). O(arms × lanes per arm), plus the bounded search when off.
+/// within that reach of it and a road still meets there. Otherwise it is off every sidewalk and
+/// sets off for the nearest one ([`start_sidewalk_walk`]). O(arms × lanes per arm), plus the
+/// bounded search when off.
 ///
 /// Safety: `i` must be unique to the current worker for every raw slice in `slices`.
 unsafe fn place_walker(
@@ -469,7 +470,9 @@ unsafe fn place_walker(
         } else {
             u32::MAX
         };
+        // A junction whose roads were all removed or drawn anew leads nowhere (`TRAFFIC-68`).
         if (node as usize) < graph.node_adjacency_count()
+            && !graph.node_adjacency(node).is_empty()
             && let Some(place) = place_at_node(i, node, transit_network, graph, slices)
         {
             return place;

@@ -648,6 +648,33 @@ fn a_walker_off_every_sidewalk_walks_to_the_nearest_one_and_on_to_its_trip() {
     );
 }
 
+// A played town (`TRAFFIC-68`): a street was drawn anew with its junctions elsewhere while two
+// residents walked on it. The old junctions stayed in the graph with no road, and the two planned
+// home from them for good, a few metres from the new street's sidewalk.
+#[test]
+fn a_walker_at_a_junction_that_lost_its_roads_takes_the_nearest_sidewalk_home() {
+    for already_stranded in [false, true] {
+        let mut block = Block::new(false, false);
+        let node = block.add_spur(true);
+        block.remove_road(4);
+        let mut agents = AgentSystem::new();
+        let pos = Vector2::new(-60.0, 0.0);
+        let idx = block.walker_at_node(&mut agents, node, pos, 0);
+        if already_stranded {
+            // As a save keeps it after its 33rd plan home.
+            agents.access_flags[idx] = ACCESS_PLAN_VALID | ACCESS_WALK_STRANDED;
+            agents.network_replan_failures[idx] = 33;
+        }
+        block.tick(&mut agents);
+        assert!(!stranded(&agents, idx), "stranded before: {already_stranded}");
+        assert!(
+            walk_until(&mut block, &mut agents, idx, 400.0, |a| at_home(a, idx)),
+            "it walks home, stranded before: {already_stranded}"
+        );
+        assert!(!teleported(&agents), "{:#?}", agents.trip_failures.lines);
+    }
+}
+
 #[test]
 fn a_walker_beyond_the_walk_bound_of_every_sidewalk_is_stranded_where_it_stands() {
     // It stands 300 m east of road 1, beyond the 200 m it would walk to a sidewalk, with its trip
