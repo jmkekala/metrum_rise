@@ -609,3 +609,80 @@ fn terrain_patch_payload_async_abandon_hands_every_request_back() {
     }]);
     assert!(state.orphaned.is_empty());
 }
+
+// `TERRAIN-111`: an undo, a bulldoze (`abandon`) or a world reset (`clear`) drops the jobs' book
+// while a job still runs. That job ends later, as a payload or a failure, when its key has been
+// asked again and the newer job has already ended with its payload ready, not yet polled. The
+// late end is no longer the key's job and nothing waits behind it: the newer request and its
+// payload stay together. Before, the late end handed the newer request back as an orphan and
+// left its payload ready without a request; asked again, the key was reported tracked for that
+// payload, which the next poll dropped as stale: the script tracked a request the jobs no
+// longer held, the patch never arrived (a hole) and the `TERRAIN-35` assert fired every frame.
+#[test]
+fn terrain_patch_payload_async_dropped_job_ending_late_takes_no_newer_request() {
+    let key = TerrainPatchPayloadKey {
+        patch_x: 5,
+        patch_z: 6,
+        render_step_mm: 0,
+    };
+    let payload = |request_id| TerrainPatchPayload {
+        key,
+        request_id,
+        surface_generation: 4,
+        data: TerrainPatchPayloadData::Regular {
+            patch: test_patch(),
+            height_bytes: Vec::new(),
+        },
+        mask_bytes: Vec::new(),
+        land_cover: None,
+    };
+    for (abandoned, completed, newer_ended) in [
+        (true, true, true),
+        (true, false, true),
+        (false, true, true),
+        (false, false, true),
+        (true, true, false),
+        (true, false, false),
+    ] {
+        let case = format!("abandoned {abandoned} completed {completed} newer ended {newer_ended}");
+        let mut state = TerrainPatchPayloadAsyncState::new();
+        let dropped_id = state.request(key, 4);
+        if abandoned {
+            state.abandon();
+            assert_eq!(state.orphaned.len(), 1, "{case}");
+            state.orphaned.clear();
+        } else {
+            state.clear();
+        }
+        // Asked again at the same generation (the edit did not reach this patch).
+        let newer_id = state.request(key, 4);
+        if newer_ended {
+            state.ingest_completed(vec![payload(newer_id)]);
+            assert!(state.has_current_ready(key, 4), "{case}");
+        }
+        // The dropped job ends.
+        let reported = if completed {
+            state.ingest_completed(vec![payload(dropped_id)]);
+            Vec::new()
+        } else {
+            state.ingest_failed(vec![TerrainPatchPayloadRequest {
+                key,
+                request_id: dropped_id,
+                surface_generation: 4,
+            }])
+        };
+        assert!(reported.is_empty(), "{case}: a dropped job's failure is no news of the newer request");
+        assert!(state.orphaned.is_empty(), "{case}: the newer request is not handed back");
+        assert!(state.has_current_request(key, 4), "{case}: the newer request is still held");
+        assert_eq!(state.has_in_flight(key), !newer_ended, "{case}");
+        assert_eq!(state.has_current_ready(key, 4), newer_ended, "{case}");
+        // Every ready payload has the request it answers.
+        for ready in &state.ready {
+            assert_eq!(
+                state.requested.get(ready).map(|held| held.request_id),
+                state.payloads.get(ready).map(|payload| payload.request_id),
+                "{case}"
+            );
+        }
+    }
+}
