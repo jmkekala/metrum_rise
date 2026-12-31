@@ -20,8 +20,8 @@
 //! drawn waterline instead of fading out a sample before it; open water stays 0.
 //!
 //! Every sample depends only on inputs within [`EXPOSURE_REACH_M`], so a window rebuilt with
-//! that much margin equals the whole-world build bitwise. Cost: O(samples x 50) reads, parallel
-//! over rows; no per-frame or per-tick work.
+//! that much margin equals the whole-world build bitwise. Cost: O(samples x 50) reads near water,
+//! O(samples x 15) away from it, parallel over rows; no per-frame or per-tick work.
 
 use super::{Biome, BiomeMap};
 use crate::simulation::terrain::TerrainSystem;
@@ -117,8 +117,34 @@ impl ExposureInputs<'_> {
         self.classes[self.index(x, z)] & !super::ROCK_MASK == Biome::RockyForest as u8
     }
 
-    // Exposure of one dry sample, 0..1.
-    fn land(&self, x: isize, z: isize) -> f32 {
+    // Per sample of the window whether a wet one lies in the near box round it, row-major; `None`
+    // when no sample is wet. Two passes, along the rows and across them: `O(samples)` and
+    // `O(samples x near)` bytes.
+    fn wet_near(&self) -> Option<Vec<bool>> {
+        if !self.depths.par_iter().any(|&depth| depth > WET_DEPTH_M) {
+            return None;
+        }
+        let (width, near) = (self.width, steps(NEAR_RING_M, self.cell_m) as usize);
+        let mut along = vec![false; width * self.height];
+        along.par_chunks_mut(width).zip(self.depths.par_chunks(width)).for_each(|(out, depths)| {
+            for x in (0..width).filter(|&x| depths[x] > WET_DEPTH_M) {
+                out[x.saturating_sub(near)..(x + near + 1).min(width)].fill(true);
+            }
+        });
+        let mut found = vec![false; width * self.height];
+        found.par_chunks_mut(width).enumerate().for_each(|(z, out)| {
+            let rows = z.saturating_sub(near)..(z + near + 1).min(self.height);
+            for row in along[rows.start * width..rows.end * width].chunks_exact(width) {
+                for (out, &wet) in out.iter_mut().zip(row) {
+                    *out |= wet;
+                }
+            }
+        });
+        Some(found)
+    }
+
+    // Exposure of one dry sample, 0..1; `wet_near` is [`Self::wet_near`]'s answer for it.
+    fn land(&self, x: isize, z: isize, wet_near: bool) -> f32 {
         let sample = self.classes[self.index(x, z)];
         match super::rock_bits(sample) {
             super::ROCK_ADD => return 1.0,
@@ -138,17 +164,26 @@ impl ExposureInputs<'_> {
         let dx = (self.surface(x + grade_step, z) - self.surface(x - grade_step, z)) / run;
         let dz = (self.surface(x, z + grade_step) - self.surface(x, z - grade_step)) / run;
         let grade = (dx * dx + dz * dz).sqrt();
-        let ring = self.surface(x + near, z)
-            + self.surface(x - near, z)
-            + self.surface(x, z + near)
-            + self.surface(x, z - near);
-        let convexity = here - ring * 0.25;
+        let face = smoothstep(0.75, 1.30, grade);
         let mut rocky = 0u32;
         for j in -1..=1 {
             for k in -1..=1 {
                 rocky += u32::from(self.rocky(x + k, z + j));
             }
         }
+        // Without rocky forest around there is no inland rock, and without water no shore or islet:
+        // the noise and the shape of the ground decide nothing, and a face alone is left.
+        if rocky == 0 && !wet_near {
+            return match class {
+                Biome::Beach | Biome::Meadow | Biome::Lawn | Biome::KeptLawn => 0.0,
+                _ => face,
+            };
+        }
+        let ring = self.surface(x + near, z)
+            + self.surface(x - near, z)
+            + self.surface(x, z + near)
+            + self.surface(x, z - near);
+        let convexity = here - ring * 0.25;
         let rocky = rocky as f32 / 9.0;
         let (world_x, world_z) = (
             self.origin.0 + x as f32 * cell,
@@ -168,13 +203,13 @@ impl ExposureInputs<'_> {
             * (1.0 - smoothstep(0.03, 0.13, grade))
             * smoothstep(-0.75, -0.05, convexity);
         let inland = rocky * smoothstep(0.30, 0.56, score).max(flat);
-        let face = smoothstep(0.75, 1.30, grade);
 
         // The nearest wet sample in the near box: its distance and its water level. Ties go to
         // the lower level, then the first in row-major order.
         let mut nearest: Option<(f32, f32)> = None;
-        for j in -near..=near {
-            for k in -near..=near {
+        let reach = if wet_near { near } else { -1 };
+        for j in -reach..=reach {
+            for k in -reach..=reach {
                 if !self.wet(x + k, z + j) {
                     continue;
                 }
@@ -244,7 +279,7 @@ impl ExposureInputs<'_> {
     }
 
     /// Exposure bytes of the samples `x0..x1` x `z0..z1` of the window, row-major. O(samples x
-    /// 50), parallel over rows in the extension's pool: loads, world creation and edits call it
+    /// 50) at most, parallel over rows in the extension's pool: loads, world creation and edits call it
     /// from the main thread (CODE-17).
     pub(crate) fn bytes(&self, (x0, x1): (usize, usize), (z0, z1): (usize, usize)) -> Vec<u8> {
         crate::thread_pools::install(|| {
@@ -253,6 +288,7 @@ impl ExposureInputs<'_> {
             let (mx0, mz0) = (x0.saturating_sub(1), z0.saturating_sub(1));
             let (mx1, mz1) = ((x1 + 1).min(self.width), (z1 + 1).min(self.height));
             let mwidth = mx1 - mx0;
+            let wet_near = self.wet_near();
             let mut land = vec![0.0f32; mwidth * (mz1 - mz0)];
             land.par_chunks_mut(mwidth)
                 .enumerate()
@@ -261,7 +297,8 @@ impl ExposureInputs<'_> {
                     for (col, value) in out.iter_mut().enumerate() {
                         let x = (mx0 + col) as isize;
                         if !self.wet(x, z) {
-                            *value = self.land(x, z);
+                            let near = wet_near.as_ref().is_some_and(|near| near[self.index(x, z)]);
+                            *value = self.land(x, z, near);
                         }
                     }
                 });
