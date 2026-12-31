@@ -12,7 +12,7 @@ const LAMP_HEIGHT_M: f32 = 2.0;
 
 // No simulation RNG or allocator ordinal: removal, reload and LOD selection cannot change
 // a neighbour's lights. SplitMix's finalizer separates this domain from colour selection.
-fn mix(mut value: u64) -> u64 {
+pub(in crate::nodes::sim::render) fn mix(mut value: u64) -> u64 {
     value = (value ^ (value >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     value = (value ^ (value >> 27)).wrapping_mul(0x94d049bb133111eb);
     value ^ (value >> 31)

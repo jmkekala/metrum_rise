@@ -8,6 +8,7 @@
 //! nothing here runs in the game.
 
 mod check;
+mod chimneys;
 pub mod document;
 mod door_steps;
 mod explain;
@@ -103,10 +104,17 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   door-steps [--write]                    the steps before the main entrance, measured from the
                                           model along the way walkers take; every edit and export
                                           writes them; --write: write them alone
+  chimneys --models DIR [--write]         each part's chimneys as its model's facts state them, the
+                                          model found by the hash of the part's LOD0 file under DIR
+                                          (a checkout of the models); --write: write them alone
   batch FILE|-                            edit commands one per line (' # ' comments), written once
 
 metrum-asset door-steps <pack folder> [--write] [--json]
                                           the same for every building of the pack
+metrum-asset chimneys <pack folder> --models DIR [--write] [--json]
+                                          the same for every building of the pack, ending with the
+                                          counts by kind and the works that smoke without a chimney
+                                          or have one without smoke
 metrum-asset pack-version <pack folder> [VERSION|major|minor|patch] [--dry-run] [--json]
                                           pack.toml's version shown, set, or one part bumped
 metrum-asset pack-export <pack folder> <destination folder> [--json]
@@ -361,6 +369,19 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
         args.known(&[])?;
         return door_steps::of_pack(std::path::Path::new(pack), args.switch("--write"), args.switch("--json"));
     }
+    let models = if command == "chimneys" {
+        args.known(&["--models"])?;
+        let folder = args.value("--models").ok_or("Usage: chimneys <asset | pack folder> --models DIR [--write]")?;
+        Some(chimneys::Models::read(std::path::Path::new(folder))?)
+    } else {
+        None
+    };
+    let write = args.switch("--write") && !args.switch("--dry-run");
+    if let Some(models) = &models
+        && let Some(pack) = args.positional.get(1).filter(|p| std::path::Path::new(p).join("pack.toml").is_file())
+    {
+        return chimneys::of_pack(std::path::Path::new(pack), models, write, args.switch("--json"));
+    }
     if command == "plot-needs" {
         args.known(&[])?;
         let [_, path] = args.positional.as_slice() else {
@@ -491,6 +512,12 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
             Rest(rest, "door-steps <asset> [--write]").exactly(0)?;
             let found = door_steps::of_asset(&asset, args.switch("--write"))?;
             return Ok((door_steps::text(&[found], json)?, 0));
+        }
+        "chimneys" => {
+            Rest(rest, "chimneys <asset> --models DIR [--write]").exactly(0)?;
+            let models = models.as_ref().ok_or("chimneys needs --models DIR")?;
+            let found = chimneys::of_asset(&mut asset, models, write)?;
+            return chimneys::answer(&[found], write, json);
         }
         "copy-asset" => {
             args.known(&["--name"])?;

@@ -761,6 +761,7 @@ fn compile_runtime_profile(
         // Needs the work schedules: set by catalog compilation.
         food_aid: None,
         smoke: compile_emission(profile, kind, "smoke", (profile.smoke, profile.smoke_reach_m))?,
+        smoke_tone: compile_smoke_tone(profile)?,
         noise: compile_emission(profile, kind, "noise", (profile.noise, profile.noise_reach_m))?,
         inputs: compiled_inputs,
         outputs: compiled_outputs,
@@ -807,6 +808,18 @@ fn compile_emission(
         &format!("profile '{}'.{what}_reach_m", profile.id),
     )?;
     Ok(Some(EmissionSource { strength, reach_m }))
+}
+
+// The colour of the smoke `profile` states, a works' pale grey unless it names one (`CIV-07`).
+fn compile_smoke_tone(profile: &EconomyProfile) -> Result<f32, String> {
+    let Some(tone) = profile.smoke_tone else {
+        return Ok(0.12);
+    };
+    if profile.smoke.is_none() {
+        return Err(format!("profile '{}' states smoke_tone without smoke", profile.id));
+    }
+    validate_range(tone, 0.0, 1.0, &format!("profile '{}'.smoke_tone", profile.id))?;
+    Ok(tone)
 }
 
 // The food aid `profile` hands out (`ECON-62`) in the hours it states. Only a cemetery's building

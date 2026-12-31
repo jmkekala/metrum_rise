@@ -155,6 +155,7 @@ mod agent_inspection_api;
 mod gutter_api;
 mod road_paint_api;
 mod bins_api;
+mod chimney_smoke_api;
 mod near_buildings_api;
 mod road_bodies_api;
 mod hearse_api;
@@ -256,6 +257,9 @@ pub struct SimulationNode {
     pub(crate) water_patch_mesh_jobs: Arc<Mutex<WaterPatchMeshAsyncState>>,
     /// Main-thread presentation cache; never serialized or used by simulation decisions.
     pub(crate) building_lods: crate::nodes::sim::render::building_lod::spatial::SpatialBatches,
+    /// The smoking chimneys by building chunk (`CIV-07`); presentation state like
+    /// `building_lods`.
+    pub(crate) chimney_smoke: crate::nodes::sim::render::chimney_smoke::ChimneySmoke,
     /// What the last pack load read, so a world load does not read it again (`RENDER-96`).
     pub(crate) loaded_packs: Option<asset_api::LoadedPacks>,
     /// The building LOD batches' `RenderingServer` slots (`RENDER-32-L`), once
@@ -627,6 +631,7 @@ impl INode3D for SimulationNode {
             road_types: Mutex::new(None),
             water_patch_mesh_jobs,
             building_lods: Default::default(),
+            chimney_smoke: Default::default(),
             loaded_packs: None,
             building_draw: None,
             road_hydration: None,

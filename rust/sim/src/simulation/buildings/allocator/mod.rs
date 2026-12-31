@@ -787,6 +787,8 @@ pub struct BuildingAllocator {
     production_changes: crate::simulation::core::change_log::IndexChangeLog,
     /// Appearance-only revision; does not invalidate routing or entrance references.
     pub building_visual_revision: u64,
+    // Building indices changed at each `building_visual_revision` step, for drawn tables.
+    visual_changes: crate::simulation::core::change_log::IndexChangeLog,
     /// The ground's height, metres, under each yard prop part (`MeshPart::yard`, `PARCEL-92`) of a
     /// building, in its parts' order, by handle bits: read with the lot's paving edges
     /// (`lot_edges.rs`), for drawing only, never saved.
@@ -1270,6 +1272,7 @@ impl BuildingAllocator {
             production_revision: 0,
             production_changes: Default::default(),
             building_visual_revision: 0,
+            visual_changes: Default::default(),
             yard_part_ground: HashMap::new(),
             yard_lamp_changes: Vec::new(),
             entrance_ref_revision: 0,
@@ -1408,7 +1411,7 @@ impl BuildingAllocator {
         if let Some(zone_idx) = baseline_private_zone_slot(building.zone_type) {
             self.dirty_zones[zone_idx] = true;
         }
-        self.building_visual_revision = self.building_visual_revision.wrapping_add(1);
+        self.record_visual_change(building_idx);
         self.record_production_change(building_idx);
         self.dirty = true;
         if !self.index_completed_building(building_idx) {
@@ -1443,6 +1446,7 @@ impl BuildingAllocator {
         }
         self.pending_construction.clear();
         self.building_visual_revision = self.building_visual_revision.wrapping_add(1);
+        self.visual_changes.clear(self.building_visual_revision);
         self.invalidate_production_changes();
         self.dirty = true;
         self.rebuild_zone_index();
@@ -1549,6 +1553,22 @@ impl BuildingAllocator {
     pub fn building_changes_since(&self, since: u64, out: &mut Vec<usize>) -> bool {
         self.building_changes
             .changes_since(since, self.building_ref_revision, out)
+    }
+
+    /// Advances the appearance revision for building `index` alone. O(1) amortized.
+    pub fn record_visual_change(&mut self, index: usize) {
+        self.building_visual_revision = self.building_visual_revision.wrapping_add(1);
+        self.visual_changes
+            .record(self.building_visual_revision, [index]);
+    }
+
+    /// Writes the buildings whose appearance changed since `since` into `out`, sorted and
+    /// deduplicated, by the index each had then: a consumer reads [`Self::building_changes_since`]
+    /// beside it, which names both rows of every swap since. False when some change in between
+    /// named none.
+    pub fn visual_changes_since(&self, since: u64, out: &mut Vec<usize>) -> bool {
+        self.visual_changes
+            .changes_since(since, self.building_visual_revision, out)
     }
 
     /// Advances the derived entrance-reference revision.

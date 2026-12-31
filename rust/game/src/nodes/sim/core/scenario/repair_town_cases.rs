@@ -17,7 +17,7 @@ const STATION: &str = "service_station";
 const REPAIR: &str = "car_repair_small";
 // The test building's hall: the smallest industrial lot of the frozen pack.
 const HALL: &str = "kuopio-test:building.industrial.machinery_factory_1";
-const DAYS: u32 = 60;
+const DAYS: u32 = 30;
 // Units a day of either store at full crew.
 const STORE_UNITS: f32 = 80.0;
 

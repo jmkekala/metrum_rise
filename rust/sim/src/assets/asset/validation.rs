@@ -994,6 +994,7 @@ fn validate_building_mesh_parts(
         }
         validate_lods(asset_id, Some(name), &part.lods)?;
         validate_passages(asset_id, part)?;
+        validate_chimneys(asset_id, part)?;
         super::walls::check_footprint_shape(part)
             .and_then(|()| part.check_lamp())
             .map_err(|e| ManifestError::Validation(format!("asset_id '{asset_id}': {e}")))?;
@@ -1043,6 +1044,31 @@ fn validate_passages(asset_id: &str, part: &MeshPart) -> Result<(), ManifestErro
                 return fail(name, &format!("{field} must be finite and > 0"));
             }
         }
+    }
+    Ok(())
+}
+
+// A chimney needs a unique name, a finite top above the ground and a finite positive width; its
+// bounds are checked once the part's are imported (`chimney::check_chimneys_in_bounds`). O(C²)
+// names for C chimneys of the part.
+fn validate_chimneys(asset_id: &str, part: &MeshPart) -> Result<(), ManifestError> {
+    for (index, chimney) in part.chimneys.iter().enumerate() {
+        let name = chimney.name.trim();
+        let problem = if name.is_empty() {
+            "needs a name"
+        } else if part.chimneys[..index].iter().any(|c| c.name.trim() == name) {
+            "has the name of another chimney of the part"
+        } else if !chimney.top.iter().all(|v| v.is_finite()) || chimney.top[1] <= 0.0 {
+            "needs a finite top above the ground"
+        } else if !chimney.width_m.is_finite() || chimney.width_m <= 0.0 {
+            "width_m must be finite and > 0"
+        } else {
+            continue;
+        };
+        return Err(ManifestError::Validation(format!(
+            "asset_id '{asset_id}': mesh part '{}' chimney '{name}' {problem}",
+            part.name
+        )));
     }
     Ok(())
 }

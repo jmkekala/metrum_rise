@@ -196,6 +196,7 @@ units_per_day = 0.1
 id = "food_processor_basic"
 smoke = 15
 smoke_reach_m = 200
+smoke_tone = 0.0
 noise = 65
 noise_reach_m = 150
 electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 84.0, per_resident_kwh_per_day = 0.0 }
@@ -420,6 +421,7 @@ units_per_day = 4.0
 id = "power_plant_basic"
 smoke = 85
 smoke_reach_m = 1000
+smoke_tone = 0.0
 noise = 75
 noise_reach_m = 250
 electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
@@ -483,6 +485,7 @@ units_per_day = 0.5
 id = "wastewater_treatment_basic"
 smoke = 45
 smoke_reach_m = 400
+smoke_tone = 0.0
 electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 10.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Wastewater Treatment"
 kind = "utility_processor"
@@ -757,6 +760,7 @@ units_per_day = 6.0
 id = "pulp_mill_basic"
 smoke = 90
 smoke_reach_m = 1200
+smoke_tone = 0.0
 noise = 80
 noise_reach_m = 300
 electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 80.0, per_resident_kwh_per_day = 0.0 }
@@ -797,6 +801,7 @@ units_per_day = 9.0
 id = "paper_mill_small"
 smoke = 40
 smoke_reach_m = 500
+smoke_tone = 0.0
 noise = 75
 noise_reach_m = 250
 electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
@@ -984,6 +989,7 @@ units_per_day = 0.05
 id = "peat_power_plant_basic"
 smoke = 75
 smoke_reach_m = 1000
+smoke_tone = 0.0
 noise = 75
 noise_reach_m = 250
 electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
