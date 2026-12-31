@@ -13,7 +13,7 @@
 //! The graves and the hearses at home are drawn from the yards: each change marks its yard, and
 //! the snapshot shows the marked ones ([`Graveyards::take_changed`]).
 
-use super::fetches::{Fetch, Fetches, base_of, serves_as};
+use super::fetches::{Changed, Fetch, Fetches, base_of, serves_as};
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::economy::agents::{AgentHandle, AgentSystem, VEHICLE_HEARSE};
@@ -157,13 +157,6 @@ impl Yard {
     }
 }
 
-// Notes `cemetery` as changed, once. O(marked).
-fn mark(changed: &mut Vec<Handle<Building>>, cemetery: Handle<Building>) {
-    if !changed.contains(&cemetery) {
-        changed.push(cemetery);
-    }
-}
-
 // Frees the grave that `body`, which is not fetched, took at the death. A fetch lives two days at
 // most, or with the player no longer than its grave, so its count still stands in the ring.
 fn free_grave(ring: &mut [u16; GRAVE_REST_DAYS], used: &mut u32, body: Body) {
@@ -188,7 +181,7 @@ pub struct Graveyards {
     pub buried_at_close: u32,
     // The cemeteries whose graves shown or hearses at home may have changed since the last
     // snapshot; never saved.
-    changed: Vec<Handle<Building>>,
+    changed: Changed,
     // Today while a body is left for the player, and why one is (`player`); never saved.
     left_from: Option<u32>,
     left_because: [bool; 2],
@@ -216,12 +209,12 @@ impl Graveyards {
     /// Notes the building `cemetery` as changed: its grave rows or its docks were made anew.
     /// O(marked).
     pub fn mark(&mut self, cemetery: Handle<Building>) {
-        mark(&mut self.changed, cemetery);
+        self.changed.mark(cemetery);
     }
 
     /// A cemetery that changed since it was last taken, or none. O(1).
     pub fn take_changed(&mut self) -> Option<Handle<Building>> {
-        self.changed.pop()
+        self.changed.take()
     }
 
     /// The yard of `building`, or none. O(log yards).
@@ -249,8 +242,7 @@ impl Graveyards {
     /// The loading bay the hearse `hearse` of the cemetery `building` belongs to, by its anchor.
     /// O(log yards + hearses of the yard).
     pub fn bay_of(&self, building: usize, hearse: AgentHandle) -> Option<u32> {
-        let mut out = self.yard(building)?.fetches.out();
-        out.find(|fetch| fetch.vehicle == hearse).map(|fetch| fetch.bay)
+        self.yard(building)?.fetches.bay_of(hearse)
     }
 
     /// Of those who died the day before `day`, today, the ones who have a grave in the city.
@@ -286,7 +278,7 @@ impl Graveyards {
         {
             let mut yard = Yard::restore(building, [0; GRAVE_REST_DAYS], Vec::new());
             yard.read_graves(allocator);
-            mark(&mut self.changed, yard.handle);
+            self.changed.mark(yard.handle);
             self.yards.insert(at, yard);
         }
     }
@@ -296,7 +288,7 @@ impl Graveyards {
     pub fn refresh(&mut self, allocator: &BuildingAllocator) {
         for yard in &mut self.yards {
             yard.read_graves(allocator);
-            mark(&mut self.changed, yard.handle);
+            self.changed.mark(yard.handle);
         }
         for building in 0..allocator.buildings.len() {
             self.place(building, allocator);
@@ -324,7 +316,7 @@ impl Graveyards {
             let given_up = yard.give_up(agents, |fetch| is_cemetery || fetch.home == handle);
             self.outside_not_fetched[0] += given_up;
             if given_up > 0 {
-                mark(&mut self.changed, yard.handle);
+                self.changed.mark(yard.handle);
             }
         }
     }
@@ -392,7 +384,7 @@ impl Graveyards {
         if !handle.is_none() && parking.building_docks(cemetery.to_bits()).next().is_some() {
             yard.fetches.ask(handle, Body { death_day: day });
         }
-        mark(&mut self.changed, yard.handle);
+        self.changed.mark(yard.handle);
         Some(yard.building)
     }
 
@@ -415,7 +407,7 @@ impl Graveyards {
             yard.ring[slot] += taken as u16;
         }
         yard.used += graves;
-        mark(&mut self.changed, yard.handle);
+        self.changed.mark(yard.handle);
         true
     }
 
@@ -434,7 +426,7 @@ impl Graveyards {
             let (given_up, changed) = yard.send_hearses(agents, parking, allocator, network, graph, self.left_from);
             self.outside_not_fetched[0] += given_up;
             if changed {
-                mark(&mut self.changed, yard.handle);
+                self.changed.mark(yard.handle);
             }
         }
     }
@@ -470,7 +462,7 @@ impl Graveyards {
         }
         let (given_up, _) = yard.send_hearses(agents, parking, allocator, network, graph, self.left_from);
         self.outside_not_fetched[0] += given_up;
-        mark(&mut self.changed, yard.handle);
+        self.changed.mark(yard.handle);
     }
 
     /// The city's day close as `day` starts, before its first burial: each fetch still open at the
@@ -487,7 +479,7 @@ impl Graveyards {
             let freed = std::mem::take(&mut yard.ring[day as usize % GRAVE_REST_DAYS]);
             yard.used -= u32::from(freed);
             if late > 0 || freed > 0 {
-                mark(&mut self.changed, yard.handle);
+                self.changed.mark(yard.handle);
             }
         }
         self.left_from = self.left_from.map(|_| day);

@@ -1731,7 +1731,9 @@ impl SimCore {
             .expect("the built-in economy tuning loads")
             .illness
             .days;
-        self.households.hospitals.close_day(day_index, illness_days, &mut self.agents);
+        self.households.hospitals.close_day(
+            day_index, illness_days, &mut self.agents, &self.allocator,
+        );
         self.send_ambulances();
         self.allocator.close_city_input_day();
         self.close_forest_day(day_index);

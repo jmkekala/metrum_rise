@@ -107,7 +107,8 @@ sweeper a van in every rule of the traffic, and no rule names one on the road bu
 the side it comes to a kerb from, below. One dispatcher says where each goes next.
 
 A hospital's [ambulances](economy.md#the-ambulances) (`CIV-04`, `VEHICLE_AMBULANCE`), one a loading bay, are
-vans in every rule too, and keep the speed of one. They are no part of this dispatcher: they fetch a patient
+vans in every rule too, but drive up to [1.4 times the limit](#car-following). They queue behind slower
+cars, which do not make way for them yet (`TRAFFIC-69`). They are no part of this dispatcher: they fetch a patient
 from its home as a hearse fetches a body, by the same open fetches (`simulation/economy/fetches.rs`), and use
 the home's kerb stop and their own bay as it does.
 
@@ -376,7 +377,7 @@ Cars use a simplified Intelligent Driver Model in `idm_new_speed()`:
 - gap is bumper-to-bumper distance to the next car in the lane bucket: the centre distance less
   both bodies' half lengths (`TRAFFIC-38`, below)
 - the full approach-speed IDM term is not implemented yet because per-agent lead speed is not
-  tracked
+  tracked, so following does not stop a fast car in time (`TRAFFIC-70`, below)
 
 Current constants:
 
@@ -407,7 +408,7 @@ Every spacing is pairwise, the centre distance against both half lengths:
 | --- | --- |
 | Following gap (`idm_gap_bucket`), the speed pass and lane-change choice | the gap is centre distance - both halves, floored at 0.1 m |
 | Attach and entry slot (`lane_attach_slot_clear`, `lane_entry_slot_clear`): lane and connector entry, driveway and kerb attach, a connector head's exit, the gridlock check's waits | both halves + `IDM_S_MIN` |
-| Lane-change gap (`lane_change_gap_clear`) | both halves + `IDM_S_MIN` + speed x `IDM_T_HEAD` |
+| Lane-change gap (`lane_change_gap_clear`) | both halves + `IDM_S_MIN` + speed x `IDM_T_HEAD`; to a vehicle on a call behind at least 0.6 s of its full speed |
 | Ring entry, arriving head (`ring_entry_blocker`) | the head's distance to its lane end is at most both halves + `IDM_S_MIN` + 20 km/h x `IDM_T_HEAD` |
 | Overlap correction at the end of the tick | both halves + `IDM_S_MIN` (the rear body moves back); two walkers only behind one standing or held in its queue ([walkers](#walker-pace-passing-and-queueing-traffic-40)) |
 | Overtaking pressure (`overtake_follow_gap`) | the bumper gap is under the car's own length + `IDM_S_MIN` + speed x `IDM_T_HEAD` + 8 m |
@@ -425,6 +426,33 @@ overlap correction pushes each rear car back to the new spacing, clamped at the 
 After IDM proposes a target speed, `limit_speed_change()` clamps the change by acceleration and
 comfortable braking. This prevents cars from snapping instantly between stopped and free-flow
 speed.
+
+**No closing speed (`TRAFFIC-70`, open).** A car that comes up fast to a standing one brakes too late: it
+reaches the bumper still moving, and the overlap correction at the end of the tick holds it there. Where
+one tick's step is longer than the two bodies, it drives through. Measured 2026-12-31 on a hand-built
+500 m lane, not in a town: at 1x a van arrives at 9 m/s on a limit of 50 km/h and at 17 on 80, and
+drives through at 32x on 80 and at 16x and 32x on 120. A car that changes lanes right before one that drives at the
+limit is driven through as well, on limits from 80 up: 174 of 2,520 starts (limits 50, 80 and 120, seven
+game speeds, 120 distances). A vehicle on a call does neither (next).
+
+**A vehicle on a call (`CIV-04`).** `on_call` names the vehicle types that drive up to 1.4 times a road's
+limit (`ON_CALL_SPEED_FACTOR`), now the city's ambulances, which are agents only while they are out.
+`lane_speed_limit` applies it on a road, never on a connector or a roundabout's ring. It follows, brakes
+and gives way as every car, with these consequences, each one comparison of the type for any other
+vehicle and nothing stored:
+
+- its step in a tick is at most its gap to the vehicle ahead in its lane, so it stops behind a standing
+  one at every game speed. It may still arrive fast and stop short, as cars do;
+- a car changes into its lane before it only with 0.6 s of its full speed between them
+  (`on_call_gap_m`): more than the longest tick, as the changing car is seen a tick later. This is the
+  ordinary safe gap to a faster vehicle behind, not making way for a siren (`TRAFFIC-69`);
+- where a vehicle's speed cannot be read, the most it may drive counts: at the crossing of a lane into
+  a yard, and for the oncoming lane of a pass round a body;
+- in a lane's congestion it counts at the limit at most, so it hides no queue.
+
+A pass round a body it drives at the ordinary pace, and routes and trip estimates stay at the limit. A
+town without such a vehicle runs bit for bit as before: 15,204 hourly states of 24 town tests and a day of
+2,000 residents with its saves, before and after (2026-12-31).
 
 The speed pass writes each result directly to that agent's SoA slot (`AUDIT-01-A7`). This is
 independent because the shared lane snapshot contains distances and the current IDM model reads
@@ -6201,6 +6229,7 @@ The measured ignored tests are
   so approach checks consider possible turns.
 - normal road bends do not yet use curvature speed limits
 - full IDM approach-speed interaction is not implemented because lead-vehicle speed is not tracked
+  (`TRAFFIC-70`)
 - sirens have no route beyond the current edge. Offsets use nominal vehicle envelopes
   and lane widths. Arbitrary asset overhangs, sharp curves and an external controller
   driving into a car cannot be guaranteed clear. The offset alone does not make

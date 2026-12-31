@@ -188,6 +188,13 @@ pub(super) fn create_test_building(edge_idx: usize, side: i8) -> Building {
 
 // Builds one straight road and returns its directional vehicle lane ids.
 pub(super) fn setup_straight_road() -> (TransitNetwork, RegionGraph, usize, usize) {
+    let (network, graph) = setup_straight_lanes(1);
+    let lane = fwd_vehicle_lanes(&network, 0)[0];
+    (network, graph, 0, lane)
+}
+
+/// The same road, edge 0, with `lanes` lanes each way.
+pub(super) fn setup_straight_lanes(lanes: u8) -> (TransitNetwork, RegionGraph) {
     let mut network = TransitNetwork::new();
     let mut graph = RegionGraph::new();
     let zone_config = WorldConfig::default();
@@ -195,22 +202,14 @@ pub(super) fn setup_straight_road() -> (TransitNetwork, RegionGraph, usize, usiz
     network.add_road(
         &mut graph,
         vec![Vector3::new(0.0, 0.0, 0.0), Vector3::new(500.0, 0.0, 0.0)],
-        1,
-        1,
+        lanes,
+        lanes,
         EdgeClass::Standard,
         zone_config.zone_cell_m,
         &mut allocator,
     );
     network.cch_graph = CchGraph::build(&graph);
-    let edge_idx = 0;
-    let fwd_lane = *network.lane_system.edge_lanes[&edge_idx]
-        .iter()
-        .find(|&&lid| {
-            let l = &network.lane_system.lanes[lid];
-            l.is_fwd && l.lane_type == crate::simulation::network::lanes::LaneType::Vehicle
-        })
-        .expect("forward vehicle lane");
-    (network, graph, edge_idx, fwd_lane)
+    (network, graph)
 }
 
 /// Place an agent directly on-road on the given lane.

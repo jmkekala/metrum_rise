@@ -8,7 +8,7 @@
 //! The body the player has is off its yard's list, so no hearse sets out for it and it does not run out of
 //! time; it goes back among those waiting when the job is given up. A save has it waiting.
 
-use super::{BodyFetch, Graveyards, Yard, mark};
+use super::{BodyFetch, Graveyards, Yard};
 use crate::simulation::buildings::allocator::Building;
 use crate::simulation::core::handles::Handle;
 
@@ -101,7 +101,7 @@ impl Graveyards {
             return false;
         };
         yard.carried = None;
-        mark(&mut self.changed, yard.handle);
+        self.changed.mark(yard.handle);
         true
     }
 }

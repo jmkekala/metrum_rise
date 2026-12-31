@@ -8,7 +8,7 @@ mod siren;
 use super::connector_turn_speed;
 use crate::config::{IDM_S_MIN, LANE_WIDTH};
 use crate::simulation::buildings::allocator::BuildingAllocator;
-use crate::simulation::economy::agents::{AgentSystem, TRANSIT_NETWORK};
+use crate::simulation::economy::agents::{AgentSystem, ON_CALL_SPEED_FACTOR, TRANSIT_NETWORK, on_call};
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use crate::simulation::network::lanes::{Lane, LaneType, LaneSystem, geometry::agent_lane_position};
 use godot::prelude::{Vector2, Vector3};
@@ -627,7 +627,12 @@ impl RoadBodies {
                 let reach = start - limit * seconds;
                 let cars = &agents.lane_buckets[other];
                 let first = cars.partition_point(|&(x, _, h)| x + h < reach);
-                if cars.get(first).is_some_and(|&(x, _, h)| x - h <= end)
+                // A vehicle on a call comes from farther off in the same time.
+                let far = start - limit * ON_CALL_SPEED_FACTOR * seconds;
+                let from = cars.partition_point(|&(x, _, h)| x + h < far);
+                let faster = (cars[from.min(first)..first].iter())
+                    .any(|&(_, car, h)| h > 0. && on_call(agents.vehicle_type[car]));
+                if faster || cars.get(first).is_some_and(|&(x, _, h)| x - h <= end)
                     || self.on(other).iter().any(|s| s.d + s.half >= reach && s.d - s.half <= end)
                 {
                     return None;

@@ -209,8 +209,9 @@ pub const VEHICLE_GARBAGE_TRUCK: u8 = 11;
 /// two, its [`top_speed`] and that it stops at its own side's kerb alone; on a round
 /// ([`service_trip`]) instead of a shipment.
 pub const VEHICLE_SWEEPER: u8 = 12;
-/// A hospital's ambulance (`CIV-04`): a delivery van in every rule and in its lane length, on a
-/// fetch of its hospital ([`fetch_trip`]) instead of a shipment.
+/// A hospital's ambulance (`CIV-04`): a delivery van in every rule but its speed
+/// ([`on_call`]) and in its lane length, on a fetch of its hospital ([`fetch_trip`]) instead of a
+/// shipment.
 pub const VEHICLE_AMBULANCE: u8 = 13;
 /// How fast a street sweeper drives, m/s.
 pub const SWEEPER_SPEED_MS: f32 = 6.0;
@@ -219,6 +220,16 @@ pub const SWEEPER_SPEED_MS: f32 = 6.0;
 #[inline(always)]
 pub fn top_speed(vehicle_type: u8) -> f32 {
     if vehicle_type == VEHICLE_SWEEPER { SWEEPER_SPEED_MS } else { f32::INFINITY }
+}
+
+/// How many times a road's limit a vehicle [`on_call`] drives (`CIV-04`).
+pub const ON_CALL_SPEED_FACTOR: f32 = 1.4;
+
+/// Whether a vehicle type drives on a call, up to [`ON_CALL_SPEED_FACTOR`] times a road's limit: an
+/// ambulance, which is an agent only while it is out. One compare.
+#[inline(always)]
+pub fn on_call(vehicle_type: u8) -> bool {
+    vehicle_type == VEHICLE_AMBULANCE
 }
 
 // The bit of a carrier's `freight_shipment_id` that marks a hearse or an ambulance: shipment ids
@@ -268,7 +279,8 @@ pub fn has_own_bay(vehicle_type: u8) -> bool {
 }
 
 /// The identity the hearse of the loading bay `anchor` of the cemetery `cemetery` (handle bits)
-/// is drawn by (`ECON-74`), or the garbage truck of a waste station's (`TRAFFIC-61`), driving and standing in its bay alike; bit 62, a parking car's, is
+/// is drawn by (`ECON-74`), the ambulance of a hospital's (`CIV-04`) or the garbage truck of a waste
+/// station's (`TRAFFIC-61`), driving and standing in its bay alike; bit 62, a parking car's, is
 /// clear. O(1).
 pub fn hearse_identity(cemetery: u64, anchor: u32) -> u64 {
     (cemetery ^ (u64::from(anchor) << 40)) & !(1 << 62)

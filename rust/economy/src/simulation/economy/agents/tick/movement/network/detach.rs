@@ -3,7 +3,8 @@
 //! Network-lane detach into local access ingress movement.
 
 use super::super::super::super::{
-    ACCESS_PLAN_VALID, MODE_CAR, MODE_WALK, TRANSIT_ACCESS_INGRESS, is_combination,
+    ACCESS_PLAN_VALID, MODE_CAR, MODE_WALK, ON_CALL_SPEED_FACTOR, TRANSIT_ACCESS_INGRESS,
+    is_combination, on_call,
 };
 use super::super::super::access::{
     CROSSING_GAVE_UP, CROSSING_GIVE_UP_S, LinePlaces, crossing_at, crossing_clear, gate_line_d,
@@ -147,8 +148,10 @@ pub(super) unsafe fn try_network_detach(
             if gave_up
                 || near_only
                 // Entering runs in the parallel pass, where other cars' speeds are being
-                // written: the margin takes the lane's speed limit.
-                || !crossing_clear(crossed, crossed_d, half, transit_network, graph, lane_buckets, |_| None)
+                // written: the margin takes the most each drives there.
+                || !crossing_clear(crossed, crossed_d, half, transit_network, graph, lane_buckets, |agent, limit| {
+                    if on_call(*slices.vehicle_type.get(agent)) { limit * ON_CALL_SPEED_FACTOR } else { limit }
+                })
                 || lane_claims.bodies.is_some_and(|b| !b.join_clear(crossed, crossed_d, half))
                 || !claim_lane_entry(i, crossed, lane_claims)
             {

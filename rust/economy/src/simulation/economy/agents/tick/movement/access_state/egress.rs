@@ -313,7 +313,7 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 // so a standing or crawling queue that leaves the slot free lets it in, where a
                 // body at the lane's speed limit would not. In the parallel part the step is here
                 // only when the test fails on the buckets alone (`lane_step`), and reads no speed.
-                let speed = |agent: usize| Some(*s_speed.get(agent));
+                let speed = |agent: usize, _| *s_speed.get(agent);
                 let clear = |lane, d| {
                     crossing_clear(lane, d, body.half, transit_network, graph, lane_buckets, speed)
                         && lane_claims.bodies.is_none_or(|b| b.join_clear(lane, d, body.half))
@@ -636,7 +636,7 @@ fn lane_step(
     let Some((crossed, crossed_d)) = crossing else {
         return reached_handoff;
     };
-    let open = |lane, d| crossing_clear(lane, d, body.half, network, graph, lane_buckets, |_| Some(0.0));
+    let open = |lane, d| crossing_clear(lane, d, body.half, network, graph, lane_buckets, |_, _| 0.0);
     waited + delta >= CROSSING_GIVE_UP_S
         || (open(crossed, crossed_d) && open(attach_lane, body.centre(attach_d)))
 }

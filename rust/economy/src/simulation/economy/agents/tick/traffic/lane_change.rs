@@ -93,12 +93,14 @@ pub(in crate::simulation::economy::agents::tick) fn lane_change_finished(
 /// On a flagged lane a discretionary overtake or return must land in `route_lanes()`, the lanes
 /// from which the route's next lane-selective movement is made (`route_lane_group`, `TRAFFIC-23`
 /// S8): evaluated only when such a change would otherwise start, at O(hops x degree).
+/// `behind_m` is what the vehicle behind in the target lane needs (`lane_change_gap_clear`).
 /// Work is otherwise bounded by the current edge's lane count and O(log K) occupancy queries.
 pub(in crate::simulation::economy::agents::tick) fn choose_lane_change(
     params: LaneChangeParams,
     transit_network: &TransitNetwork,
     lane_buckets: &[Vec<LaneEntry>],
     turn_lane_id: usize,
+    behind_m: impl Fn(usize) -> f32,
     route_lanes: impl FnOnce() -> Option<EntryLanes>,
 ) -> Option<LaneChange> {
     let source = transit_network.lane_system.lanes.get(params.lane_id)?;
@@ -123,7 +125,7 @@ pub(in crate::simulation::economy::agents::tick) fn choose_lane_change(
             .min((available - LANE_CHANGE_FINISH_EPS_M).max(LANE_CHANGE_MIN_LENGTH_M));
         let gap_clear = lane_buckets
             .get(target_lane_id)
-            .is_some_and(|bucket| target_gap_clear(bucket, lane_d, &params));
+            .is_some_and(|bucket| target_gap_clear(bucket, lane_d, &params, &behind_m));
         // A pending frontage maneuver takes priority even while its gap is blocked.
         return (available > LANE_CHANGE_MIN_LENGTH_M && gap_clear).then_some(LaneChange {
             target_lane_id,
@@ -147,7 +149,7 @@ pub(in crate::simulation::economy::agents::tick) fn choose_lane_change(
         let length = turn_lane_change_length(params.speed, available, steps)?;
         let gap_clear = lane_buckets
             .get(target_lane_id)
-            .is_some_and(|bucket| target_gap_clear(bucket, params.lane_d, &params));
+            .is_some_and(|bucket| target_gap_clear(bucket, params.lane_d, &params, &behind_m));
         // A blocked turn maneuver never starts a discretionary move instead. If the gap
         // never opens, the lane-end handler takes a legal onward turn and replans.
         return (available > length + OVERTAKE_EDGE_BUFFER_M && gap_clear).then_some(LaneChange {
@@ -210,7 +212,7 @@ pub(in crate::simulation::economy::agents::tick) fn choose_lane_change(
     } else {
         target_gap > OVERTAKE_RETURN_TARGET_GAP_M
     };
-    if !useful || !target_gap_clear(target_bucket, lane_d, &params) {
+    if !useful || !target_gap_clear(target_bucket, lane_d, &params, &behind_m) {
         return None;
     }
     // A car on a flagged lane keeps to the lanes its route turns from (S8): an overtake out of
@@ -229,8 +231,14 @@ pub(in crate::simulation::economy::agents::tick) fn choose_lane_change(
 
 // Whether the car's body has its speed-scaled gap in a target lane at lane distance `lane_d`.
 #[inline(always)]
-fn target_gap_clear(bucket: &[LaneEntry], lane_d: f32, params: &LaneChangeParams) -> bool {
-    lane_change_gap_clear(bucket, params.body.centre(lane_d), params.speed, params.body.half)
+fn target_gap_clear(
+    bucket: &[LaneEntry],
+    lane_d: f32,
+    params: &LaneChangeParams,
+    behind_m: impl Fn(usize) -> f32,
+) -> bool {
+    let centre = params.body.centre(lane_d);
+    lane_change_gap_clear(bucket, centre, params.speed, params.body.half, behind_m)
 }
 
 /// Distance along `lane` after which no lane change starts: the lane end, or the start of the

@@ -8,8 +8,11 @@
 //! mark and the fetch end together, here and nowhere else: when the ambulance has brought the
 //! patient, when it cannot, and when the bed or the illness ends first ([`Hospitals::drop_call`]).
 //! An ambulance out for a bed that ended drives on for nobody and comes home.
+//!
+//! An ambulance at home is drawn in its bay: each change marks its hospital, and the snapshot shows
+//! the marked ones ([`Hospitals::take_changed`]).
 
-use super::fetches::{Fetch, Fetches, base_of, serves_as};
+use super::fetches::{Changed, Fetch, Fetches, base_of, serves_as};
 use super::schools::HEALTHCARE_SERVICE_CLASS;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::handles::Handle;
@@ -61,8 +64,14 @@ impl Hospital {
         &self.fetches.open
     }
 
-    // Sends the ambulances at home for the longest waiting ([`Fetches::send`]). O(open fetches + bays
-    // × ambulances out) and one route plan a fetch sent or given up.
+    /// Whether the ambulance of the loading bay `bay` is at home. O(ambulances out).
+    pub fn ambulance_at_home(&self, bay: u32) -> bool {
+        self.fetches.at_home(bay)
+    }
+
+    // Sends the ambulances at home for the longest waiting ([`Fetches::send`]) and returns whether
+    // anything changed. O(open fetches + bays × ambulances out) and one route plan a fetch sent or
+    // given up.
     fn send(
         &mut self,
         agents: &mut AgentSystem,
@@ -70,11 +79,11 @@ impl Hospital {
         allocator: &BuildingAllocator,
         network: &TransitNetwork,
         graph: &RegionGraph,
-    ) {
+    ) -> bool {
         self.follow_homes(agents, allocator);
         self.fetches.send(
             self.building, 0, agents, parking, allocator, network, graph, Patient::end_call,
-        );
+        )
     }
 
     // Who still waits is fetched from the home it has now. O(open fetches).
@@ -95,6 +104,8 @@ pub struct Hospitals {
     /// Patients whose daily phase, on the day after an ambulance was called for them, still found
     /// them waiting, today and yesterday. Saved.
     pub waited_a_day: [u32; 2],
+    // The hospitals whose ambulances at home may have changed since the last snapshot.
+    changed: Changed,
 }
 
 impl Hospitals {
@@ -102,12 +113,29 @@ impl Hospitals {
     /// without a fetch.
     pub(crate) fn restore(rows: Vec<Hospital>, waited_a_day: [u32; 2]) -> Self {
         debug_assert!(rows.is_sorted_by(|a, b| a.building < b.building));
-        Self { rows, waited_a_day }
+        Self { rows, waited_a_day, changed: Changed::default() }
     }
 
     /// The rows in building index order.
     pub fn rows(&self) -> &[Hospital] {
         &self.rows
+    }
+
+    /// The row of `building`, or none. O(log hospitals).
+    pub fn row(&self, building: usize) -> Option<&Hospital> {
+        let at = self.rows.binary_search_by_key(&building, |row| row.building).ok()?;
+        Some(&self.rows[at])
+    }
+
+    /// A hospital that changed since it was last taken, or none. O(1).
+    pub fn take_changed(&mut self) -> Option<Handle<Building>> {
+        self.changed.take()
+    }
+
+    /// The loading bay the ambulance `ambulance` of the hospital `building` belongs to, by its
+    /// anchor. O(log hospitals + ambulances of this one).
+    pub fn bay_of(&self, building: usize, ambulance: AgentHandle) -> Option<u32> {
+        self.row(building)?.fetches.bay_of(ambulance)
     }
 
     // The row of `building`, or none. O(log hospitals).
@@ -123,12 +151,16 @@ impl Hospitals {
             && let Err(at) = self.rows.binary_search_by_key(&building, |row| row.building)
         {
             self.rows.insert(at, Hospital::restore(building, Vec::new()));
+            self.changed.mark(allocator.building_handles.handle(building));
         }
     }
 
-    /// Gives a row to every hospital without one, after a load or a change of the asset registry.
-    /// O(buildings) registry lookups.
+    /// Gives a row to every hospital without one, after a load or a change of the asset registry,
+    /// and marks them all. O(buildings) registry lookups.
     pub fn refresh(&mut self, allocator: &BuildingAllocator) {
+        for row in &self.rows {
+            self.changed.mark(allocator.building_handles.handle(row.building));
+        }
         for building in 0..allocator.buildings.len() {
             self.place(building, allocator);
         }
@@ -161,7 +193,9 @@ impl Hospitals {
         let agent = agents.agent_handle(agent_idx);
         row.fetches.ask(home, Patient { agent, asked_day: day });
         agents.set_ambulance_called(agent_idx, true);
-        row.send(agents, parking, allocator, network, graph);
+        if row.send(agents, parking, allocator, network, graph) {
+            self.changed.mark(base);
+        }
     }
 
     /// Ends the call of resident `agent_idx`, if one is open, before its bed or its illness ends or
@@ -216,7 +250,9 @@ impl Hospitals {
         graph: &RegionGraph,
     ) {
         for row in &mut self.rows {
-            row.send(agents, parking, allocator, network, graph);
+            if row.send(agents, parking, allocator, network, graph) {
+                self.changed.mark(allocator.building_handles.handle(row.building));
+            }
         }
     }
 
@@ -237,13 +273,15 @@ impl Hospitals {
             row.fetches.check(ambulance, row.building, agents, parking, allocator, network, graph)?;
         ended.who.end_call(agents);
         row.send(agents, parking, allocator, network, graph);
+        let hospital = allocator.building_handles.handle(row.building);
+        self.changed.mark(hospital);
         // Read last: the ambulance that is gone may have renumbered it.
         agents.resolve_agent(ended.who.agent).filter(|_| ended.brought)
     }
 
-    /// The docks of `building` (its handle `handle`) were published anew: the ambulances on their way
-    /// back to it are named theirs, and with no bay left nobody waits for one. O(log hospitals +
-    /// ambulances out × bays + open fetches).
+    /// The docks of `building` (its handle `handle`) were published anew: its ambulances at home
+    /// stand in the new ones, those on their way back are named theirs, and with no bay left nobody
+    /// waits for one. O(log hospitals + ambulances out × bays + open fetches).
     pub fn docks_published(
         &mut self,
         building: usize,
@@ -258,6 +296,7 @@ impl Hospitals {
         if !has_bays(handle, parking) {
             row.fetches.give_up(agents, |fetch| fetch.vehicle.is_none(), Patient::end_call);
         }
+        self.changed.mark(handle);
     }
 
     /// Gives up every open fetch of `building` (its handle `handle`), which is about to be removed,
@@ -275,7 +314,9 @@ impl Hospitals {
             row.follow_homes(agents, allocator);
             let is_hospital = row.building == building;
             let ends = |fetch: &PatientFetch| is_hospital || fetch.home == handle;
-            row.fetches.give_up(agents, ends, Patient::end_call);
+            if row.fetches.give_up(agents, ends, Patient::end_call) {
+                self.changed.mark(allocator.building_handles.handle(row.building));
+            }
         }
     }
 
@@ -307,13 +348,21 @@ impl Hospitals {
     /// still out a day after the last day its patient, ill for `illness_days` at most, can have been
     /// ill has no way home and is taken off the road. The caller then sends ([`Self::send`]).
     /// O(hospitals + open fetches).
-    pub fn close_day(&mut self, day: u32, illness_days: u8, agents: &mut AgentSystem) {
+    pub fn close_day(
+        &mut self,
+        day: u32,
+        illness_days: u8,
+        agents: &mut AgentSystem,
+        allocator: &BuildingAllocator,
+    ) {
         self.waited_a_day = [0, self.waited_a_day[0]];
         for row in &mut self.rows {
             let lost = |fetch: &PatientFetch| {
                 fetch.who.asked_day + u32::from(illness_days) + 1 < day
             };
-            row.fetches.give_up(agents, lost, Patient::end_call);
+            if row.fetches.give_up(agents, lost, Patient::end_call) {
+                self.changed.mark(allocator.building_handles.handle(row.building));
+            }
         }
     }
 

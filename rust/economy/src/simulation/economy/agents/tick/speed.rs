@@ -11,12 +11,13 @@ use super::traffic::{
     LANE_CHANGE_MIN_LENGTH_M, LaneBody, OVERTAKE_MIN_SPEED_GAIN_MS, TailRule,
     braking_speed_for_distance, idm_gap_bucket, idm_new_speed, lane_body,
     lane_change_gap_clear, lane_entry_slot_clear, limit_speed_change, live_lane_bucket_transit,
+    on_call_gap_m,
     overtake_follow_gap, planned_lane_change_target, stopping_speed,
 };
 use crate::config::{
     CAR_JUNCTION_SPEED_MS, COMBINATION_BODY_LENGTH_M, DEFAULT_URBAN_ROAD_SPEED_MS, IDM_B,
 };
-use crate::simulation::economy::agents::{LaneEntry, top_speed};
+use crate::simulation::economy::agents::{LaneEntry, ON_CALL_SPEED_FACTOR, on_call, top_speed};
 use crate::simulation::economy::agents::data::AgentSystem;
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -94,7 +95,7 @@ impl AgentSystem {
                 // A car's body (`TRAFFIC-38`): one byte read at this pass's own index.
                 let body = lane_body(MODE_CAR, vehicle_types[i]);
 
-                let v_max = lane_speed_limit(transit, lid, eid, transit_network, graph)
+                let v_max = lane_speed_limit(transit, lid, eid, vehicle_types[i], transit_network, graph)
                     .min(top_speed(vehicle_types[i]));
                 let gap = if lid < buckets.len() {
                     idm_gap_bucket(&buckets[lid], body.centre(my_d), body.half)
@@ -105,6 +106,13 @@ impl AgentSystem {
                     self.road_bodies.agent_gap(
                         lid, self.agents.render_id[i], body.centre(my_d), body.half,
                     )
+                } else {
+                    f32::MAX
+                };
+                // What a vehicle on a call may drive in this tick: up to the one ahead, as following
+                // alone does not stop it in time (`TRAFFIC-70`).
+                let room = if on_call(vehicle_types[i]) && gap < f32::MAX {
+                    (gap - crate::config::IDM_S_MIN).max(0.)
                 } else {
                     f32::MAX
                 };
@@ -160,6 +168,7 @@ impl AgentSystem {
                     transit_network,
                     tails,
                     buckets,
+                    |behind| on_call_gap_m(vehicle_types[behind], || graph.edge(eid).speed_limit),
                 ) {
                     target_speed = target_speed.min(cap);
                 }
@@ -203,7 +212,7 @@ impl AgentSystem {
                 {
                     speed = speed_behind_tail(cur_spd, speed, stop_m, delta);
                 }
-                let available = if yielding { stop.min(body_gap) } else { body_gap }.min(ahead.max(0.));
+                let available = if yielding { stop.min(body_gap) } else { body_gap }.min(ahead.max(0.)).min(room);
                 if available < f32::MAX && delta > 0. {
                     speed = speed.min(available / delta);
                 }
@@ -244,7 +253,7 @@ impl AgentSystem {
 /// lamps read it, so they light exactly when the next tick would slow the car down.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpeedOutlook {
-    /// The lane's limit: the road's, or a connector's turn speed.
+    /// The lane's limit for the car (`lane_speed_limit`).
     pub v_max: f32,
     /// The IDM gap to the car ahead in the lane, `f32::MAX` with none.
     pub gap: f32,
@@ -278,8 +287,11 @@ impl AgentSystem {
         let buckets = &self.lane_buckets;
         let body = self.lane_body_of(i);
         let tails = TailRule::new(self.combinations, &transit_network.lane_system);
-        let v_max = lane_speed_limit(transit, lid, agents.current_edge[i], transit_network, graph)
-            .min(top_speed(agents.vehicle_type[i]));
+        let vehicle = agents.vehicle_type[i];
+        let v_max = lane_speed_limit(
+            transit, lid, agents.current_edge[i], vehicle, transit_network, graph,
+        )
+        .min(top_speed(vehicle));
         let gap = buckets
             .get(lid)
             .map_or(f32::MAX, |bucket| idm_gap_bucket(bucket, body.centre(my_d), body.half));
@@ -309,6 +321,11 @@ impl AgentSystem {
             transit_network,
             tails,
             buckets,
+            |behind| {
+                on_call_gap_m(agents.vehicle_type[behind], || {
+                    graph.edge(agents.current_edge[i]).speed_limit
+                })
+            },
         )
         .unwrap_or(f32::INFINITY);
         if gap == f32::MAX
@@ -359,19 +376,26 @@ impl AgentSystem {
     }
 }
 
-// The limit of a live car on lane `lid` of edge `eid`: a connector's turn speed, else its road's.
+// The most a live car of `vehicle_type` drives on lane `lid` of edge `eid`: a connector's turn speed,
+// else its road's limit, or more on a call but not on a roundabout's ring. O(1).
 #[inline(always)]
 pub(super) fn lane_speed_limit(
     transit: u8,
     lid: usize,
     eid: usize,
+    vehicle_type: u8,
     transit_network: &TransitNetwork,
     graph: &RegionGraph,
 ) -> f32 {
     if transit == TRANSIT_INTERSECTION {
         transit_network.lane_system.turn_speed(lid)
     } else if eid != usize::MAX && eid < graph.edge_count() {
-        graph.edge(eid).speed_limit
+        let edge = graph.edge(eid);
+        if on_call(vehicle_type) && edge.roundabout.is_none() {
+            edge.speed_limit * ON_CALL_SPEED_FACTOR
+        } else {
+            edge.speed_limit
+        }
     } else {
         DEFAULT_URBAN_ROAD_SPEED_MS
     }
@@ -445,6 +469,7 @@ fn braking_cap(
     transit_network: &TransitNetwork,
     tails: TailRule<'_>,
     buckets: &[Vec<LaneEntry>],
+    behind_m: impl Fn(usize) -> f32,
 ) -> Option<f32> {
     if transit == TRANSIT_INTERSECTION && gap == f32::MAX {
         // `TRAFFIC-16`: a connector head brakes for its exit lane's entry slot, as a road lane
@@ -498,7 +523,7 @@ fn braking_cap(
     {
         let target_gap_clear = buckets
             .get(target_lane_id)
-            .map(|bucket| lane_change_gap_clear(bucket, body.centre(my_d), cur_spd, body.half))
+            .map(|bucket| lane_change_gap_clear(bucket, body.centre(my_d), cur_spd, body.half, &behind_m))
             .unwrap_or(false);
         if !target_gap_clear {
             let stop_before_lane_change =
@@ -649,6 +674,30 @@ mod tests {
                         reference = Some(state);
                     }
                 }
+            }
+        }
+    }
+
+    // `CIV-04`: a vehicle on a call drives 1.4 times a road's limit, every other type the limit, and
+    // all of them a connector's turn speed and a ring's own.
+    #[test]
+    fn only_a_vehicle_on_a_call_drives_faster_and_only_on_a_road() {
+        use crate::simulation::economy::agents::VEHICLE_AMBULANCE;
+        use crate::simulation::network::graph::RoundaboutRing;
+        let (_, network, mut graph, _) = speed_fixture(1, "road", false);
+        let limit = graph.edge(0).speed_limit;
+        let turn = network.lane_system.turn_speed(1);
+        for ring in [false, true] {
+            graph.edge_mut(0).roundabout =
+                ring.then_some(RoundaboutRing { centre: Default::default(), radius_m: 15.0 });
+            for vehicle in 0..=u8::MAX {
+                let of = |transit, lane, edge| {
+                    lane_speed_limit(transit, lane, edge, vehicle, &network, &graph)
+                };
+                let faster = vehicle == VEHICLE_AMBULANCE && !ring;
+                let road = if faster { limit * 1.4 } else { limit };
+                assert_eq!(of(TRANSIT_NETWORK, 0, 0), road, "type {vehicle}, ring {ring}");
+                assert_eq!(of(TRANSIT_INTERSECTION, 1, usize::MAX), turn, "type {vehicle}");
             }
         }
     }

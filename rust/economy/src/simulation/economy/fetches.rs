@@ -35,6 +35,35 @@ pub(super) struct Ended<T> {
     pub(super) brought: bool,
 }
 
+/// The bases of one kind whose vehicles at home, or whatever else is drawn from them, may have
+/// changed since the last snapshot, each once; the snapshot shows them and no other
+/// (`SimCore::show_changed_yards`). Never saved.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Changed(Vec<Handle<Building>>);
+
+impl Changed {
+    /// Notes `base`. O(noted).
+    pub(super) fn mark(&mut self, base: Handle<Building>) {
+        if !self.0.contains(&base) {
+            self.0.push(base);
+        }
+    }
+
+    /// One noted, no longer so, or none. O(1).
+    pub(super) fn take(&mut self) -> Option<Handle<Building>> {
+        self.0.pop()
+    }
+}
+
+// What waits to be drawn is no state of the city.
+impl PartialEq for Changed {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Changed {}
+
 /// The open fetches of one base.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Fetches<T> {
@@ -61,6 +90,12 @@ impl<T: Copy> Fetches<T> {
     /// Whether the vehicle of the loading bay `bay` is at home. O(vehicles out).
     pub(super) fn at_home(&self, bay: u32) -> bool {
         !self.out().any(|fetch| fetch.bay == bay)
+    }
+
+    /// The loading bay `vehicle` belongs to, or none for one that is not out from here. O(vehicles
+    /// out).
+    pub(super) fn bay_of(&self, vehicle: AgentHandle) -> Option<u32> {
+        self.out().find(|fetch| fetch.vehicle == vehicle).map(|fetch| fetch.bay)
     }
 
     /// Sends a vehicle of the building `base` for the first waiting fetch while one is at home: that
@@ -174,13 +209,14 @@ impl<T: Copy> Fetches<T> {
     }
 
     /// Gives up the fetches for which `ends` holds, their vehicles taken off the road, and tells
-    /// each to `given_up`. O(open fetches).
+    /// each to `given_up`. Returns whether there were any. O(open fetches).
     pub(super) fn give_up(
         &mut self,
         agents: &mut AgentSystem,
         ends: impl Fn(&Fetch<T>) -> bool,
         mut given_up: impl FnMut(T, &mut AgentSystem),
-    ) {
+    ) -> bool {
+        let before = self.open.len();
         self.open.retain(|fetch| {
             let ends = ends(fetch);
             if ends {
@@ -189,6 +225,7 @@ impl<T: Copy> Fetches<T> {
             }
             !ends
         });
+        self.open.len() != before
     }
 }
 
