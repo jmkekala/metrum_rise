@@ -2977,6 +2977,42 @@ three worker threads, and a save and reload in the middle give the same city.
 **Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
 the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
 
+### Landing record of the faster gate (`CODE-45`, 2026-12-31)
+
+The tests ask the same questions with less work, no check taken out; what each merged town took over was shown by planted faults.
+The game's own code changed in six places, none of them in what it does: parking ends kept by the movement shards, projections on
+plain floats, a workplace's capacity by its profile's id, the bedrock of new ground, the zoned-land raster and the cut of a crowded
+block ([`PARCEL-106`](parcels.md#2014-as-built-round-f1): up to 31 s for zoning one unusual block, now half a second).
+
+| | Before, 2026-12-30 | First landing | This landing |
+| --- | --- | --- | --- |
+| The gate's stages, side by side | 12 min 1 s | 8 min 16 s | GATE_ALL |
+| `rust` (unit tests) | 11 min 7 s | 8 min 16 s | GATE_RUST |
+| `rust-checks` (the two-year towns) | 8 min 37 s | 6 min 44 s | GATE_CHECKS |
+| Longest Godot chain | 12 min 1 s | 6 min 22 s | GATE_GODOT |
+
+The unit tests take 46.5 T instructions and 5,806 CPU seconds, on all of the machine's threads to the end: what is left is work, not
+order. Tried and not taken: optimisation level 2 for the test profile (7.5 % fewer CPU seconds; a build from nothing 218 in place of 96 s,
+after a one-line edit 5 to 8 s longer) and two slots for each of the longest tests (308 in place of 282 s).
+
+Unprofiled release builds, the same boot, C B B C; the control is `dev` with the city's vehicles in traffic. Frozen Kuopio city of
+30,000 residents:
+
+| Row | Control | Landing | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 7.19 and 7.09 | 7.29 and 6.84 | limit 8 |
+| 1x p99.9 / mean, ms | 3.72 / 1.104 | 3.69 / 1.099 | level |
+| 32x worst unpreempted frame, ms | 10.98 and 11.03 | 10.88 and 11.00 | over the limit in both (`PERF-38`, `PERF-48`) |
+| 32x p99.9 / mean, ms | 10.83 / 4.20 | 10.66 / 4.19 | level |
+
+A first session showed the first frame after a load about half a millisecond longer: the movement shards allocated their kept parking
+ends in it. They are allocated at load since.
+
+**City days.** All 56 recorded `SIM-02` days are the same.
+
+**Gate.** Passed whole (5,127 tests, the two-year towns, four Godot chains) except the two tests of the plant pack's art (`VEG-43`,
+`VEG-65`). Not timed: the K22 click, the economy contract. Not run: the macOS build and the release workflow.
+
 ### Landing record of the city's vehicles in traffic (`TRAFFIC-61`, 2026-12-31)
 
 [Garbage trucks and street sweepers](traffic.md#service-vehicles) are carriers like lorries and hearses, and only the player's own
