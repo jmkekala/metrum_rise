@@ -689,6 +689,7 @@ CREATE TABLE city_service_policy(
 );
 CREATE TABLE city_fiscal_policy(
     food_aid_days INTEGER NOT NULL,
+    hospital_fee REAL NOT NULL,
     unemployment_benefit_per_adult_per_day REAL NOT NULL,
     unemployment_max_days INTEGER NOT NULL,
     pension_per_elder_per_day REAL NOT NULL,
@@ -722,6 +723,7 @@ CREATE TABLE city_budget_history(
     pensions REAL NOT NULL,
     child_support REAL NOT NULL,
     food_aid REAL NOT NULL,
+    hospital_fees REAL NOT NULL,
     city_wages REAL NOT NULL,
     fuel_input_purchases REAL NOT NULL,
     imports_owa REAL NOT NULL,

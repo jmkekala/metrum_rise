@@ -340,8 +340,19 @@ pub struct IllnessRuntimeTuning {
     pub elder_chance: u32,
     /// Days after which an illness ends by itself.
     pub days: u8,
+    /// Age from which a resident whose illness ended without care may die of it.
+    pub dies_from_age: i32,
+    /// Age from which the chance of that counts: one in 100 for each year above it.
+    pub dies_years_over: i32,
     /// One illness in this many has its patient fetched by an ambulance.
     pub ambulance_one_in: u32,
+}
+
+impl IllnessRuntimeTuning {
+    /// The chance in 100 that a resident of `age` dies of an illness that ended without care. O(1).
+    pub fn death_chance(&self, age: i32) -> u32 {
+        if age >= self.dies_from_age { (age - self.dies_years_over) as u32 } else { 0 }
+    }
 }
 
 /// Building-side viability thresholds derived from `economy/profiles.toml`.

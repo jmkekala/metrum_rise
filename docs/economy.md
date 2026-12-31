@@ -504,7 +504,8 @@ enter it; wages, input purchases, utilities and business taxes leave it.
 One ledger, separate from households and buildings. It starts at `startup_treasury_balance =
 500,000`; saved balances stay authoritative.
 
-- **In:** income tax, household VAT, business profit tax, property tax and city-owned utility fees.
+- **In:** income tax, household VAT, business profit tax, property tax, city-owned utility fees and
+  [hospital fees](#the-hospital-fee).
 - **Out:** road construction and upkeep by road type ([road costs](#road-costs-road-101): the
   2-Lane Road 15/m and 0.1/m/day), city facility construction and operation, and household
   transfers.
@@ -580,8 +581,10 @@ the live policy.
 | Unemployment benefit | 35/day | Per unemployed adult, for at most `unemployment_max_days` (30) |
 | Pension | 35/day | Per elder |
 | Child support | 30/day | Per child |
+| Hospital fee | 0 (free) | 0 to 300 in steps of 10, for one treatment: paid by the patient's household when it is [healed in a bed](#the-hospital-fee) |
 
-Daily budget history keeps separate buckets for each tax, each property class and each transfer.
+Daily budget history keeps separate buckets for each tax, each property class, each transfer and the
+hospital fees.
 Pending transaction taxes roll into the report at the daily close.
 
 ### Household transfer payments
@@ -1498,7 +1501,7 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
     born + arrived − died − departed; the hundred-day town test asserts it every day.
   - **Population page** of the Economy Overview (`get_population_overview`): the residents of housed
     households by age group with count and share, their mean age, and the six counts of yesterday,
-    the deaths with [where the dead were buried](#cemeteries-econ-74). One parallel pass, O(residents), made once a second and only while the page is the visible one;
+    the deaths with those [without care](#illness-and-hospitals-civ-04) and [where the dead were buried](#cemeteries-econ-74). One parallel pass, O(residents), made once a second and only while the page is the visible one;
     a household waiting for a home is not in the bars.
   - **Inspectors:** a person's age in whole years ("none" for a vehicle or a family on its way in);
     on a home's People page a line a household with its members' ages, oldest first, for the first
@@ -1507,7 +1510,8 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
 ### Illness and hospitals (`CIV-04`)
 
 Residents fall ill, stay home and recover, sooner in a [hospital](#the-hospital) bed. As built in rounds
-ILL-1, ILL-1b, ILL-2a, ILL-2b and ILL-3b; nobody dies of an illness and care is free.
+ILL-1, ILL-1b, ILL-2a, ILL-2b, ILL-3b, ILL-4 and ILL-5. Care is free unless the player asks a
+[fee](#the-hospital-fee) for it.
 
 - **Falling ill.** Once a day, at its daily phase, a well resident with a birth day falls ill with a
   chance of 1 in 100, an elder of 3 in 100. The chance is doubled, once, by heavy smoke at home
@@ -1517,6 +1521,22 @@ ILL-1, ILL-1b, ILL-2a, ILL-2b and ILL-3b; nobody dies of an illness and care is 
 - **Its end.** An illness ends at the next daily phase in a staffed hospital's bed, else by itself after
   five days. The numbers stand in
   `[runtime_tuning.illness]`, the chances in 10,000.
+- **Death** (round ILL-5). An illness that ran its five days without being healed, at home or in a bed of
+  a hospital without half its staff, kills a resident of 65 or more with a chance of its age less 60 in
+  100: 5 % at 65, 15 % at 75, 25 % at 85 (`dies_from_age`, `dies_years_over`). The draw is a hash of its
+  seed and the day of its own (`untreated_draw`). Its bed is given up, and it joins the `deaths`
+  queue as [one at its death age](#ages-econ-69) does: a grave, a hearse, one of the day's deaths. Until
+  the queue takes it, idle at home, it is well for every other rule.
+  - One who is at its death age that day, or past it, is queued by its age and not drawn.
+  - **The last to raise a child is spared**: an elder with a child under 18 in its household and no
+    grown member younger than itself. Arriving families are drawn so that their youngest adult lives
+    until the children are grown, and nobody else would be left with them. It gets well.
+  - Students of 18 or more come of age when no one else grown is to live on with them.
+  - Measured 2026-12-31 (deaths without care a day for each 1,000 residents, 0.83 worked out for a town
+    without a hospital): the starter town without its hospital 0.90 (225 of 4,255 deaths in two years,
+    24 % elders), the hundred-day town, which has none, 0.70 (27); the starter and the producer town
+    with their hospitals none in two years. In the hundred-day town the dead waited 0.20 hours in the
+    queue in the mean and 1.05 at most.
 - **Who is ill** starts no trip to work or school. At work or school it goes home; on the road it ends
   its trip as ever and then goes home. Without a bed it still shops, visits services and fetches food aid.
 - **Work** (round ILL-1b). An ill worker keeps its job and its wage, nobody is hired instead, and what
@@ -1531,11 +1551,15 @@ ILL-1, ILL-1b, ILL-2a, ILL-2b and ILL-3b; nobody dies of an illness and care is 
 - **Happiness.** "Ill without care", -8 from the second day on ([the cause](happiness.md#the-causes)).
 - **State.** `Agent::ill`, one saved byte: 0 for a well resident, else the day of its illness, 1 to 5
   (`ill_day`), with bit 7 (`AMBULANCE_CALLED`) for who waits for an [ambulance](#the-ambulances).
-  The day totals (`CityDayTotals`) count who fell ill and who recovered, saved with them; who leaves
-  the city or dies while ill is in neither count of that day. `Building::ill_workers` is not saved: it
+  The day totals (`CityDayTotals`) count who fell ill, who recovered and who died without care, saved with
+  them; who leaves the city or dies of age while ill is in none of the last two. The third is counted
+  where the queue takes a resident younger than its death age, which only an illness queues, so it is
+  part of the day's `died`; one drawn on the eve of its death age and taken after midnight counts as
+  dead of age. The Population page shows yesterday's as "Died without care". `Building::ill_workers` is not saved: it
   changes where an illness starts or ends and where an ill person gets, loses or leaves a job, and is
   counted after a load; `assert_worker_counts_match_assignments` holds it to a recount.
-- **Cost.** Falling ill and recovering: O(1) a resident a day, one hash; only a draw below twice the
+- **Cost.** Falling ill, recovering and the draw to die: O(1) a resident a day, one hash, and O(members) for
+  one drawn to die; only a draw below twice the
   usual chance reads a smoke cell, the pantry and the services. Staying home: one byte read where the
   schedule of a resident inside a building is looked at. Happiness: one walk of a household's members
   a day. The ill workers of a building: O(1) a change, one subtraction where its hour is made. No
@@ -1586,7 +1610,7 @@ with none. Schooled is the share of those who turned 18 with secondary schooling
 
 - These towns have no hospital. One runs short of food for it: its stores sell what their crews refill, and with 4 to
   7 % of the workers ill that is less than the families eat. Nothing is softened for it.
-- Three town tests do not hold and wait for the hospital (2026-12-31).
+- Three town tests did not hold without a hospital (2026-12-31; with one, see [the fee](#the-hospital-fee)).
   `starter_town_funds_industry_services_households_and_city_for_two_years` wants no family without food in its
   last year and finds 1,897 family-days.
   `producer_town_grows_and_funds_its_firms_households_and_city_for_two_years` wants no bankruptcy: one of
@@ -1644,7 +1668,7 @@ worker a day.
 - **Its bays**, one for each of its ambulances, are in [`vehicles.md`](vehicles.md#hospital).
 
 Three towns without and with a hospital that their player places beside the main street on the first day,
-from one build (2026-12-31, round ILL-2b). The hospital costs their surplus, and nothing is paid for care yet.
+from one build (2026-12-31, round ILL-2b), with free care. The hospital costs their surplus.
 Beds, staff, ill and the hires and departures of staff a day are means of the last 365 days, of all 180
 in the mine town. Family-days without food are of the last year (mine town: all 180 days). Schooled is the
 share of those who turned 18 with secondary schooling.
@@ -1660,9 +1684,59 @@ share of those who turned 18 with secondary schooling.
 
 - The coal mine earns 1,479.0 in its last 90 days with the hospital, and loses 4,127.4 without.
 - The producer town's treasury is empty with it, 411 below nothing at the lowest; the starter town's holds
-  still at 39,000. Both wait for the hospital's fee.
+  still at 39,000. A [fee](#the-hospital-fee) pays for both.
 - The jobs follow the patients hour by hour, so of a crew of 5 to 8 about 1.2 to 1.5 come and as many go in
   a day; nearly all who go stay in the city.
+
+#### The hospital fee
+
+As built in round ILL-4.
+
+- **The policy** `hospital_fee`: the price of one treatment, 0 to 300 in steps of 10, 0 ("Free") in a new
+  city.
+- **Paid** in `live_illness`, when a daily phase finds the patient healed in a bed: `min(fee, what the
+  household has)` goes from its budget to the treasury. It is never pushed below 0, owes nothing and is
+  treated all the same. An illness that ends by itself costs nothing, in a bed of a hospital without staff
+  too. O(1) a healed patient.
+- **Books.** The day totals sum the fees (`hospital_fees`); each closed day's entry of the budget history
+  has them as a part of its income, the line "Hospital fees" of the Budget page and the sum beside the
+  slider. All three and the policy are saved (format 158).
+- **Happiness** has no cause of its own for it ([why](happiness.md#the-causes)).
+
+What it does, from one build (2026-12-31, round ILL-4). The starter town has its hospital from the
+first day and runs 730 days; the served town, a commercial town of row houses with room for level 2
+homes and a treasury that cannot run out, runs 120. Families a day are means; broke are the patients
+whose household paid less than the fee.
+
+| Town, fee | Treasury at the end | City's balance, last 365 / 90 days | Fees a day | Patients healed | Broke, of them with nothing | Families moved down a level | Without a home, a day | On food aid, a day | Without food, a day | Unhappy, a day | Mean happiness |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Starter, 0 | 39,320 | -27,852 / -66 | 0 | 3,605 | | 0 | 0 | 0.00 | 0.00 | 0.00 of 172 | 57.6 |
+| Starter, 140 | 506,637 | 204,756 / 50,789 | 687 | 3,602 | 62, 2 | 0 | 0 | 0.01 | 0.00 | 0.00 | 57.6 |
+| Starter, 150 | 548,097 | 228,841 / 40,819 | 744 | 3,647 | 71, 3 | 0 | 0 | 0.01 | 0.00 | 0.00 | 57.7 |
+| Starter, 300 | 1,090,897 | 510,905 / 124,051 | 1,477 | 3,714 | 268, 11 | 1 | 0 | 0.03 | 0.00 | 0.00 | 57.7 |
+| Served, 0 | 1,000,429,450 | | 0 | 492 | | 14 | 0 | 0.00 | 0.68 | 2.41 of 244 | 54.6 |
+| Served, 140 | 1,000,486,906 | | 571 | 493 | 10, 1 | 14 | 0 | 0.00 | 0.68 | 2.52 | 54.5 |
+| Served, 300 | 1,000,575,742 | | 1,199 | 495 | 32, 1 | 14 | 0 | 0.02 | 0.68 | 2.47 | 54.4 |
+
+- **Nobody is caught in a loop.** In the ten days after a fee of 140 took all it had, a family of the starter
+  town was without food on 0.000 days and fell ill 0.08 times, against 0.29 times for the mean family;
+  at 300 the figures are 0.000 and 0.26. Of about 1,900 families that lived there in the two
+  years 9 were emptied twice at 140 and none more often; at 300 42 twice, 11 three times and one four times.
+- The towns of the three tests have a hospital from the first day: the starter and the producer town with
+  a fee of 140, the mine town with free care, which its treasury can pay. The producer town ends with 598,869
+  (-300 without a fee), a balance of 68,094 in its last 90 days and no family without food; 84 of
+  6,548 patients were broke. The coal mine earns 1,479.0 in its last 90 days. Both tests hold.
+- `starter_town_funds_industry_services_households_and_city_for_two_years` holds in food, money and
+  firms, and fails at its last bar: residents and employed of its second half at most 2 % below its
+  first half's. At a fee of 140 they are 2.8 % and 3.7 % below, at 150 4.9 % and 5.7 %; with free
+  care +0.1 % and -0.6 %, without a hospital -0.6 % and -0.8 %. The fee is not what shrinks it: no family
+  moved down or lost its home, 172 of 173 homes are taken at any fee, and the means of 60 days swing between
+  318 and 376 residents with who is born, dies and moves in. The residents of four years are 347.8, 340.0,
+  340.9 and 348.3 at 140 and 354.6, 342.9, 341.2 and 350.9 at 150. The halves of three years differ by -0.9 %
+  and -0.8 % at 140 and by -3.4 % and -3.6 % at 150, those of four by -0.1 % and +0.2 % and by -1.3 % and
+  -1.6 %. Open: how the test is to tell such a wave from a decline.
+- One family for one day without food stands in the last year of two of these runs, 300 over two years and
+  150 over four, not within ten days of a fee that emptied it; the starter test asks for none.
 
 #### The ambulances
 
@@ -3096,11 +3170,11 @@ It then runs frame by frame at 32×. `rust/checks/tests/growth_scenario.rs`:
   `GrowthScenario::starter_town_with_services`: the same streets and zoning with the works 1.1 km
   from the homes, out of reach of a steel mill's smoke, and a school, a churchyard and a waste
   station on the main street between them, a quarter less industrial land and an income tax of
-  15 % ([why](happiness.md#the-town-tests)).
+  15 % ([why](happiness.md#the-town-tests)); since `CIV-04` with a hospital and a fee of 140.
 - `producer_town_grows_and_funds_its_firms_households_and_city_for_two_years`: `DEM-02-A`, using
   `GrowthScenario::producer_town_with_school` (the same streets plus a placed farm, coal mine and
   power plant, and a school of 150 places from the founding, since the shipped workplaces ask for
-  schooled workers, `ECON-35`). The full town's population moves in waves of births and deaths of a
+  schooled workers, `ECON-35`; since `CIV-04` also a hospital, for a fee of 140). The full town's population moves in waves of births and deaths of a
   few percent, and a year is shorter than such a wave can average out. Over two years a real decline
   still fails the 2 % bar. Measured 2026-12-25, second half against first, residents and employed:
   -4.9 % and -6.0 % over one year, -0.2 % and -1.0 % over two; the means of three years are 392, 394

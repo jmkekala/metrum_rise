@@ -639,6 +639,7 @@ pub(super) fn put_fiscal(out: &mut Writer, policy: &CityFiscalPolicy) {
         pension_per_elder_per_day,
         child_support_per_child_per_day,
         food_aid_days,
+        hospital_fee,
         income_tax_rate,
         household_vat_rate,
         business_profit_tax_rate,
@@ -653,6 +654,7 @@ pub(super) fn put_fiscal(out: &mut Writer, policy: &CityFiscalPolicy) {
     for value in [
         *pension_per_elder_per_day,
         *child_support_per_child_per_day,
+        *hospital_fee,
         *income_tax_rate,
         *household_vat_rate,
         *business_profit_tax_rate,
@@ -670,13 +672,14 @@ pub(super) fn read_fiscal(reader: &mut Reader<'_>) -> Result<CityFiscalPolicy, S
     let unemployment_benefit_per_adult_per_day = reader.f32()?;
     let unemployment_max_days = reader.u32()?;
     let food_aid_days = reader.u32()?;
-    let mut rates = [0.0; 9];
+    let mut rates = [0.0; 10];
     for rate in &mut rates {
         *rate = reader.f32()?;
     }
     let [
         pension_per_elder_per_day,
         child_support_per_child_per_day,
+        hospital_fee,
         income_tax_rate,
         household_vat_rate,
         business_profit_tax_rate,
@@ -691,6 +694,7 @@ pub(super) fn read_fiscal(reader: &mut Reader<'_>) -> Result<CityFiscalPolicy, S
         pension_per_elder_per_day,
         child_support_per_child_per_day,
         food_aid_days,
+        hospital_fee,
         income_tax_rate,
         household_vat_rate,
         business_profit_tax_rate,

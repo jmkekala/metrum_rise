@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## The economy window's Policy: the taxes and benefits with their sliders and what each brought in or
+## The economy window's Policy: the taxes, benefits and fees with their sliders and what each brought in or
 ## cost yesterday, and the chosen one's history. Ranges, steps and values are the game's
 ## (`fiscal_policy_controls`).
 extends VBoxContainer
@@ -45,7 +45,7 @@ func _init() -> void:
 	add_theme_constant_override("separation", 0)
 	_sides = Sheet.columns(self, false)
 	for i in 2:
-		Sheet.heading(_sides[i], ["Taxes", "Benefits"][i], "Cap").text = "Yesterday"
+		Sheet.heading(_sides[i], ["Taxes", "Benefits and fees"][i], "Cap").text = "Yesterday"
 	var head := Sheet.across(36.0)
 	Sheet.band(self, "Row", head)
 	_title = Sheet.figure(head, "Stat")
@@ -140,6 +140,7 @@ static func value_text(value: float, unit: String) -> String:
 		"percent": return "%d%%" % roundi(value * 100.0)
 		"days": return "%d day%s" % [roundi(value), "" if roundi(value) == 1 else "s"]
 		"days_or_closed": return "Closed" if roundi(value) == 0 else value_text(value, "days")
+		"currency_or_free": return "Free" if roundi(value) == 0 else Sheet.money(value)
 		"multiplier": return "×%.2f" % value
 		_: return Sheet.money(value)
 

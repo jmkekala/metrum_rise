@@ -41,6 +41,8 @@ pub struct DailyHouseholdLedger {
     pub(crate) support: [f32; 2],
     /// Residential property tax paid during daily settlement.
     pub property_tax_paid: f32,
+    /// Hospital fees paid for members healed during the ledger window (`CIV-04`).
+    pub hospital_fees: f32,
     /// Net household budget reserved or spent on shopping during the ledger window.
     pub shopping_spend: f32,
     /// Value of household stock consumed from the home buffer.
@@ -142,7 +144,7 @@ pub struct CityDayTotals {
     pub came_of_age: u32,
     /// Adults who retired at 65.
     pub retired: u32,
-    /// Residents who died of age.
+    /// Residents who died, of age or without care.
     pub died: u32,
     /// Children born.
     pub born: u32,
@@ -152,8 +154,12 @@ pub struct CityDayTotals {
     pub departed: u32,
     /// Residents who fell ill (`CIV-04`).
     pub fell_ill: u32,
-    /// Residents whose illness ended.
+    /// Residents whose illness ended and who live on.
     pub recovered: u32,
+    /// Of the `died`, those an illness without care took before their death age.
+    pub died_without_care: u32,
+    /// Hospital fees paid to the treasury by the households of healed patients.
+    pub hospital_fees: f64,
     /// Food aid baskets paid from the treasury, VAT included (`ECON-62`).
     pub food_aid: f64,
     /// Households served at a church, one for each basket.

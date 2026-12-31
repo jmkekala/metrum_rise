@@ -816,6 +816,7 @@ fn a_pupil_gains_no_school_day_while_it_is_ill(core: &mut SimCore, child: usize,
             let air = CityAir { config: &core.config, smoke: &core.pollution, noise: &core.noise };
             core.households.live_illness(
                 child, day, &mut core.agents, &mut core.allocator, air, &catalog, &tuning,
+                core.fiscal_policy.hospital_fee, &mut core.treasury.balance,
             );
         }
         let a = &core.agents;

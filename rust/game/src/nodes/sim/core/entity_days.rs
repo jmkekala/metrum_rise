@@ -200,7 +200,7 @@ impl SimCore {
                 }
                 let air =
                     CityAir { config: &self.config, smoke: &self.pollution, noise: &self.noise };
-                self.households.live_illness(
+                let mut grown = self.households.live_illness(
                     agent_idx,
                     day,
                     &mut self.agents,
@@ -208,15 +208,18 @@ impl SimCore {
                     air,
                     &catalog,
                     &tuning,
+                    self.fiscal_policy.hospital_fee,
+                    &mut self.treasury.balance,
                 );
                 // After the last wage: a retirement ends the job.
-                if self.households.age_resident(
+                grown |= self.households.age_resident(
                     agent_idx,
                     day,
                     &mut self.agents,
                     &mut self.allocator,
                     &catalog,
-                ) {
+                );
+                if grown {
                     // A new adult may take the household car: the next custody publication
                     // rewrites its members' `has_car`.
                     let car = self.agents.parking_trip[agent_idx].vehicle;

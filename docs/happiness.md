@@ -81,6 +81,8 @@ walk of receipts the hourly census publication makes anyway, one table lookup a 
   its time, and one that undo brings back may count as new.
 - The dead are counted once, as the day closes, also in a city without a cemetery. A body given up
   later in the day counts with the next day's.
+- The [hospital fee](economy.md#the-hospital-fee) has no cause of its own: a family it leaves short has those of its
+  savings, its power bill and its food.
 - An illness (`CIV-04`) is felt from its second day on, once however many are ill: a household's daily
   phase always falls between a member's falling ill and its next phase, so the first day cannot count
   against a family whose member is healed within it, as in a [hospital](economy.md#the-hospital) with a

@@ -116,7 +116,8 @@ impl SimulationNode {
     /// Returns the population page's figures: the housed residents by group (`children`,
     /// `adults`, `elders`), their `mean_age` in years, and the last closed day's `born`, `died`,
     /// `arrived`, `departed`, `came_of_age` and `retired`; of the `died`, those with a grave in the
-    /// city (`buried_in_city`) and the others (`buried_outside`); and the housed `households`, with
+    /// city (`buried_in_city`) and the others (`buried_outside`), and those an illness took
+    /// (`died_without_care`, `CIV-04`); and the housed `households`, with
     /// those `on_food_aid` (`ECON-62`). Then how happy the city is (`CIV-03`), by the last finished
     /// hour: `happiness`, the mean that paces the newcomers, `unhappy_percent` of the families, and
     /// `left_in_ten_days`, the families that left unhappy or homeless; all three null in a city
@@ -142,6 +143,7 @@ impl SimulationNode {
             "mean_age": population.mean_age(),
             "born": yesterday.born as i64,
             "died": yesterday.died as i64,
+            "died_without_care": i64::from(yesterday.died_without_care),
             "buried_in_city": i64::from(in_city),
             "buried_outside": i64::from(yesterday.died.saturating_sub(in_city)),
             "arrived": yesterday.arrived as i64,
@@ -352,7 +354,7 @@ fn fiscal_policy_controls_array(
 fn fiscal_policy_control_impact(policy_id: &str) -> (&'static str, &'static str, &'static str) {
     use crate::simulation::economy::fiscal::{
         POLICY_BUSINESS_PROFIT_TAX, POLICY_CHILD_SUPPORT, POLICY_COMMERCIAL_PROPERTY_TAX,
-        POLICY_FOOD_AID_DAYS, POLICY_HOUSEHOLD_VAT, POLICY_INCOME_TAX,
+        POLICY_FOOD_AID_DAYS, POLICY_HOSPITAL_FEE, POLICY_HOUSEHOLD_VAT, POLICY_INCOME_TAX,
         POLICY_INDUSTRIAL_PROPERTY_TAX, POLICY_PENSION, POLICY_PROPERTY_TAX_LEVEL_MULTIPLIER,
         POLICY_RESIDENTIAL_PROPERTY_TAX, POLICY_UNEMPLOYMENT_BENEFIT,
         POLICY_UNEMPLOYMENT_MAX_DAYS,
@@ -365,6 +367,7 @@ fn fiscal_policy_control_impact(policy_id: &str) -> (&'static str, &'static str,
         POLICY_PENSION => ("pensions", "Pensions", "expense"),
         POLICY_CHILD_SUPPORT => ("child_support", "Child Support", "expense"),
         POLICY_FOOD_AID_DAYS => ("food_aid", "Food Aid", "expense"),
+        POLICY_HOSPITAL_FEE => ("hospital_fees", "Hospital Fees", "revenue"),
         POLICY_INCOME_TAX => ("income_tax", "Income Tax", "revenue"),
         POLICY_HOUSEHOLD_VAT => ("household_vat", "Household VAT", "revenue"),
         POLICY_BUSINESS_PROFIT_TAX => ("business_profit_tax", "Business Profit Tax", "revenue"),

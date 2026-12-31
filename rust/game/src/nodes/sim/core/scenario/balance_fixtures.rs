@@ -6,7 +6,9 @@ use crate::nodes::sim::core::frame::FRAME_DT_S;
 use crate::nodes::sim::core::scenario::GrowthScenario;
 use crate::nodes::sim::core::scenario::diagnostics::GrowthReport;
 use crate::nodes::sim::core::state::SimCore;
-use crate::simulation::economy::households::assert_worker_counts_match_assignments;
+use crate::simulation::economy::households::{
+    CityDayTotals, assert_worker_counts_match_assignments,
+};
 use crate::simulation::zoning::ZoneType;
 
 // `fresh` makes the scenario the save loads into: its registry must hold the saved assets.
@@ -95,7 +97,10 @@ pub(super) fn assert_growth_continues_after_reload_into(
                 (a.born, a.arrived, a.departed),
                 (b.born, b.arrived, b.departed)
             );
-            assert_eq!((a.fell_ill, a.recovered), (b.fell_ill, b.recovered));
+            let ill = |totals: &CityDayTotals| {
+                [totals.fell_ill, totals.recovered, totals.died_without_care]
+            };
+            assert_eq!(ill(a), ill(b));
         }
         // The refused births' log figures are not saved: whole days after the load agree.
         if a.time.day_index > target_day - 29 {

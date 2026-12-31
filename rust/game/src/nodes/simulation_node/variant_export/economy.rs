@@ -21,6 +21,7 @@ pub(in crate::nodes::simulation_node) fn budget_ledger_entry_dict(
     dict.set("residential_property_tax", entry.residential_property_tax);
     dict.set("commercial_property_tax", entry.commercial_property_tax);
     dict.set("industrial_property_tax", entry.industrial_property_tax);
+    dict.set("hospital_fees", entry.hospital_fees);
     dict.set("utility_service_revenue", entry.utility_service_revenue);
     dict.set("benefits", entry.benefits);
     dict.set("unemployment_benefits", entry.unemployment_benefits);

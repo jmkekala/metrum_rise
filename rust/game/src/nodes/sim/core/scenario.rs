@@ -191,6 +191,8 @@ const COAL_POWER_PLANT: &str = "kuopio-test:building.power.power_plant_1";
 // The authored plant's full staffing; funding is a fraction of it.
 const COAL_POWER_PLANT_WORKERS: f32 = 20.0;
 const PRODUCER_TOWN_POWER_WORKERS: f32 = 2.0;
+// What a treatment costs the city, about (`CIV-04`): the fee of the towns that cannot give it.
+const HOSPITAL_FEE: f32 = 140.0;
 
 /// City state at one daily settlement.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -280,8 +282,9 @@ impl GrowthScenario {
     /// The starter town as a player who looks after it builds it (`CIV-03`,
     /// `docs/happiness.md`): the same streets and zoning, but its works stand 1.1 km from the
     /// homes, out of reach of their smoke, on a quarter less land, so that its families can staff
-    /// them, and a school, a churchyard and a waste station stand on
-    /// the main street between them from the founding. An income tax of 15 % pays for them.
+    /// them, and a school, a churchyard, a waste station and a hospital (`CIV-04`) stand on
+    /// the main street between them from the founding. An income tax of 15 % and a hospital fee of
+    /// 140 pay for them.
     /// Panics like [`Self::starter_town`].
     pub fn starter_town_with_services() -> Self {
         let mut scenario = Self::starter_town_with_services_in_world(WORLD_SIZE_M);
@@ -289,7 +292,17 @@ impl GrowthScenario {
         let raised = (scenario.core)
             .set_fiscal_policy_value(crate::simulation::economy::fiscal::POLICY_INCOME_TAX, 0.15);
         assert!(raised);
+        scenario.add_hospital(-385.0, HOSPITAL_FEE);
         scenario
+    }
+
+    // The hospital a town's player builds beside the main street at `x` on the first day
+    // (`CIV-04`), and what a treatment in it costs.
+    fn add_hospital(&mut self, x: f32, fee: f32) {
+        town_services::place_hospital(&mut self.core, (x, 8.0));
+        let set = (self.core)
+            .set_fiscal_policy_value(crate::simulation::economy::fiscal::POLICY_HOSPITAL_FEE, fee);
+        assert!(set);
     }
 
     fn starter_town_with_services_in_world(world_size_m: f32) -> Self {
@@ -460,7 +473,8 @@ impl GrowthScenario {
     /// [`Self::producer_town`] with a school of the shipped profile `school_town` standing from
     /// the founding (`ECON-35`), on the main street between the power plant and the homes, placed
     /// and paid for like the other sites: the shipped workplaces ask for schooled workers, and a
-    /// city run without a school is the player's choice.
+    /// city run without a school is the player's choice. A hospital (`CIV-04`) stands beside it, for
+    /// a fee of 140 a treatment.
     pub fn producer_town_with_school() -> Self {
         let mut scenario = Self::producer_town();
         let core = &mut scenario.core;
@@ -472,6 +486,7 @@ impl GrowthScenario {
         core.refresh_after_asset_registry();
         core.place_service_building_internal("schools:town", -450.0, 8.0)
             .expect("school placement");
+        scenario.add_hospital(-490.0, HOSPITAL_FEE);
         scenario
     }
 

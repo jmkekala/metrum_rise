@@ -428,7 +428,7 @@ impl SimCore {
             "fiscal policy change: id={} label=\"{}\" requested={:.4} old={:.4} new={:.4} \
              day={} minute={} treasury={:.1} policy=(unemployment={:.1}/day \
              unemployment_days={} pension={:.1}/day child_support={:.1}/day income_tax={:.1}% \
-             household_vat={:.1}% business_profit={:.1}% \
+             household_vat={:.1}% business_profit={:.1}% hospital_fee={:.0} \
              property_tax_per_day=res:{:.1},com:{:.1},ind:{:.1},level_mult:{:.2})",
             policy_id,
             label,
@@ -445,6 +445,7 @@ impl SimCore {
             percent_for_log(policy.income_tax_rate),
             percent_for_log(policy.household_vat_rate),
             percent_for_log(policy.business_profit_tax_rate),
+            policy.hospital_fee,
             policy.residential_property_tax_per_home_per_day,
             policy.commercial_property_tax_per_building_per_day,
             policy.industrial_property_tax_per_building_per_day,
@@ -539,6 +540,7 @@ impl SimCore {
         let pensions = last_day.pensions;
         let child_support = last_day.child_support;
         let food_aid = last_day.food_aid;
+        let hospital_fees = last_day.hospital_fees;
         let wages = self.households.last_city_service_wages();
         let city_wages = f64::from(wages.total);
         let power = self.households.last_power_settlement();
@@ -564,7 +566,7 @@ impl SimCore {
             - electricity_wage_cost
             - f64::from(power.power_upkeep_utility_cost);
 
-        let income = tax_income + utility_service_revenue;
+        let income = tax_income + utility_service_revenue + hospital_fees;
         let expenses =
             benefits + city_wages + fuel_input_purchases + imports_owa + construction_service_costs;
         let net = income - expenses;
@@ -583,6 +585,7 @@ impl SimCore {
             residential_property_tax: self.treasury.last_daily_residential_property_tax,
             commercial_property_tax: self.treasury.last_daily_commercial_property_tax,
             industrial_property_tax: self.treasury.last_daily_industrial_property_tax,
+            hospital_fees,
             utility_service_revenue,
             benefits,
             unemployment_benefits,
@@ -1291,7 +1294,7 @@ impl SimCore {
         );
         crate::debug_log!(
             "economy",
-            "Day {:>4} fiscal summary: income_tax={:.1} household_vat={:.1} business_profit_tax={:.1} property_tax={:.1} residential_property_tax={:.1} commercial_property_tax={:.1} industrial_property_tax={:.1} tax_total={:.1} lifetime_tax={:.1} road_upkeep={:.1} treasury={:.1}",
+            "Day {:>4} fiscal summary: income_tax={:.1} household_vat={:.1} business_profit_tax={:.1} property_tax={:.1} residential_property_tax={:.1} commercial_property_tax={:.1} industrial_property_tax={:.1} tax_total={:.1} lifetime_tax={:.1} hospital_fees={:.1} road_upkeep={:.1} treasury={:.1}",
             day_index,
             self.treasury.last_daily_income_tax,
             self.treasury.last_daily_household_vat,
@@ -1305,6 +1308,7 @@ impl SimCore {
                 + self.treasury.last_daily_business_profit_tax
                 + self.treasury.last_daily_property_tax,
             self.treasury.lifetime_tax_revenue,
+            self.households.last_day_totals.hospital_fees,
             self.treasury.last_daily_upkeep,
             self.treasury.balance,
         );

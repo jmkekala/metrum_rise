@@ -32,7 +32,7 @@ func _history(count: int) -> Array:
 	for i in count:
 		days.append({"day_index": 5 + i, "treasury": -2500.0, "income": 1000.0, "expenses": 1500.0, "net": -500.0,
 			"tax_income": 900.0, "income_tax": 400.0, "household_vat": 300.0, "property_tax": 150.0, "business_profit_tax": 50.0,
-			"utility_service_revenue": 100.0, "construction_service_costs": 200.0, "city_wages": 900.0, "benefits": 447.0,
+			"utility_service_revenue": 80.0, "hospital_fees": 20.0, "construction_service_costs": 200.0, "city_wages": 900.0, "benefits": 447.0,
 			"pensions": 300.0, "child_support": 100.0, "unemployment_benefits": 40.0, "food_aid": 7.0, "fuel_input_purchases": -40.0, "imports_owa": 0.0,
 			"power_produced": 80.0, "power_consumed": 60.0, "power_unmet": 40.0, "coal_consumed": 12.0, "coal_inventory": 700.0 + i,
 			"electricity_revenue": 90.0, "electricity_fuel_cost": 30.0, "electricity_wage_cost": 20.0, "electricity_net": 30.0})
@@ -62,7 +62,7 @@ func _check_economy() -> void:
 	overview["treasury"] = -2500.4
 	var budget: Control = window._pages["Budget"]
 	budget.fill(overview, month.slice(-7))
-	_expect_texts(budget, ["−$2,500", "−$3,500", "Net in 7 days", "$7,000", "$10,500", "$6,300", "$2,800", "$1,400", "+$280", "Food aid", "$49"], "The budget")
+	_expect_texts(budget, ["−$2,500", "−$3,500", "Net in 7 days", "$7,000", "$10,500", "$6,300", "$2,800", "$1,400", "+$280", "Food aid", "$49", "Hospital fees", "$140"], "The budget")
 	_expect(budget._expenses.get_child(0) == budget._blocks["city_wages"], "The largest expense comes first")
 	_expect(budget._bars["fuel_input_purchases"].parts[0][0] == 0.0, "Money paid back has no bar")
 	_expect(is_equal_approx(budget._bars["city_wages"].parts[0][0], 1.0), "The largest fills its bar")
@@ -75,7 +75,7 @@ func _check_economy() -> void:
 	_expect(not services._own[0].is_visible_in_tree(), "No share of no electricity")
 	var policy: Control = window._pages["Policy"]
 	policy.fill(overview, month.slice(-7))
-	_expect_texts(policy, ["Property tax, homes", "Paid for at most", "+$400", "−$300", "Food aid", "−$7", "3 days", "$2,800 collected"], "Policy")
+	_expect_texts(policy, ["Property tax, homes", "Paid for at most", "+$400", "−$300", "Food aid", "−$7", "3 days", "Benefits and fees", "Hospital fee", "Free", "+$20", "$2,800 collected"], "Policy")
 	policy._choose("unemployment_max_days")
 	_expect_texts(policy, ["Unemployment benefit", "$280 paid"], "A policy without a sum of its own")
 	_expect(policy._rows["unemployment_max_days"]["sum"].text == "", "and none stands in its row")
@@ -92,14 +92,15 @@ func _check_economy() -> void:
 		if control["id"] == "income_tax":
 			_expect(is_equal_approx(control["value"], 0.25), "The slider sets the tax: %s" % control["value"])
 	_check_food_aid(simulation)
+	_check_hospital_fee(simulation)
 	var population: Control = window._pages["Population"]
 	population.fill({"children": 25, "adults": 1050, "elders": 25, "mean_age": 41.2, "born": 1, "died": 1250,
-		"buried_in_city": 1180, "buried_outside": 70, "arrived": 3, "departed": 4, "came_of_age": 5, "retired": 6,
+		"died_without_care": 37, "buried_in_city": 1180, "buried_outside": 70, "arrived": 3, "departed": 4, "came_of_age": 5, "retired": 6,
 		"households": 2389, "on_food_aid": 43, "happiness": 57, "unhappy_percent": 8, "left_in_ten_days": 1200})
-	_expect_texts(population, ["1,100", "41", "25", "1,050", "95%", "+1", "−1,250", "1,180", "70", "+3", "−4", "5", "6", "−1,250", "On food aid", "43 households (1.8%)",
+	_expect_texts(population, ["1,100", "41", "25", "1,050", "95%", "+1", "−1,250", "Died without care", "37", "1,180", "70", "+3", "−4", "5", "6", "−1,250", "On food aid", "43 households (1.8%)",
 		"57", "Happiness", "8%", "Unhappy families", "1,200", "Left in 10 days"], "Population")
 	var nobody: Dictionary = simulation.get_population_overview()
-	_expect(nobody.has_all(["households", "on_food_aid", "happiness", "unhappy_percent", "left_in_ten_days"]), "The page reads the bridge's keys")
+	_expect(nobody.has_all(["died_without_care", "households", "on_food_aid", "happiness", "unhappy_percent", "left_in_ten_days"]), "The page reads the bridge's keys")
 	population.fill(nobody)
 	_expect(population._happiness.values().all(func(figure: Label) -> bool: return figure.text == "–"), "A city without families has no happiness, not 0")
 	var education: Control = window._pages["Education"]
@@ -131,6 +132,18 @@ func _check_food_aid(simulation: SimulationNode) -> void:
 				_expect([control["group"], control["impact_field"], control["impact_label"], control["max"]]
 					== ["Transfers", "food_aid", "Food Aid", 7.0], "The food aid control: %s" % control)
 	_expect(texts == ["3 days", "1 day", "Closed"], "The slider's words: %s" % [texts])
+
+# The hospital fee among the policies: free at 0, its steps and the budget line its impact names.
+func _check_hospital_fee(simulation: SimulationNode) -> void:
+	var texts: Array = []
+	for fee in [144.0, 900.0, 0.0]:
+		_expect(simulation.set_economy_policy_value("hospital_fee", fee), "The slider sets %s" % fee)
+		for control: Dictionary in simulation.get_economy_overview()["fiscal_policy_controls"]:
+			if control["id"] == "hospital_fee":
+				texts.append(PolicyPage.value_text(control["value"], control["unit"]))
+				_expect([control["group"], control["impact_field"], control["impact_kind"], control["max"], control["step"]]
+					== ["Fees", "hospital_fees", "revenue", 300.0, 10.0], "The hospital fee control: %s" % control)
+	_expect(texts == ["$140", "$300", "Free"], "The slider's words: %s" % [texts])
 
 func _check_chart() -> void:
 	_expect(DayChart.round_up(0.0) == 0.0 and DayChart.round_up(41000.0) == 50000.0 and is_equal_approx(DayChart.round_up(1190.0), 1200.0), "An axis ends on a round number")

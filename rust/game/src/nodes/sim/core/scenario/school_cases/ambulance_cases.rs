@@ -190,6 +190,7 @@ fn the_illness_ends_first(core: &mut SimCore) {
         let air = CityAir { config: &core.config, smoke: &core.pollution, noise: &core.noise };
         core.households.live_illness(
             i, day, &mut core.agents, &mut core.allocator, air, &catalog, &tuning,
+            core.fiscal_policy.hospital_fee, &mut core.treasury.balance,
         );
         assert_eq!((core.agents.ill[i], core.agents.care_building[i]), (0, usize::MAX));
         assert!(find(core, patient).is_none());

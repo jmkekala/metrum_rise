@@ -4,6 +4,7 @@
 
 use super::common::{duplicate_ids, validate_range};
 use crate::simulation::core::time::validate_day_duration;
+use crate::simulation::economy::agents::ages::ELDER_AGE;
 use crate::simulation::economy::definitions::runtime::{
     HOME_LEVELS, HappinessRuntimeTuning, MinuteWindow, OperationalClockRuntimeTuning, RuntimeEconomyTuning,
 };
@@ -72,6 +73,14 @@ pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
              days above 0 and at most 100, and ambulance_one_in above 0"
                 .to_owned(),
         );
+    }
+    if illness.dies_from_age < ELDER_AGE
+        || !(0..=illness.dies_from_age).contains(&illness.dies_years_over)
+    {
+        return Err(format!(
+            "runtime_tuning.illness: only elders die, so dies_from_age must be at least {ELDER_AGE}, \
+             and dies_years_over 0 to dies_from_age"
+        ));
     }
     let education = &tuning.education;
     if !(education.secondary_wage_factor >= 1.0
