@@ -2986,10 +2986,10 @@ block ([`PARCEL-106`](parcels.md#2014-as-built-round-f1): up to 31 s for zoning 
 
 | | Before, 2026-12-30 | First landing | This landing |
 | --- | --- | --- | --- |
-| The gate's stages, side by side | 12 min 1 s | 8 min 16 s | GATE_ALL |
-| `rust` (unit tests) | 11 min 7 s | 8 min 16 s | GATE_RUST |
-| `rust-checks` (the two-year towns) | 8 min 37 s | 6 min 44 s | GATE_CHECKS |
-| Longest Godot chain | 12 min 1 s | 6 min 22 s | GATE_GODOT |
+| The gate's stages, side by side | 12 min 1 s | 8 min 16 s | **6 min 8 s** |
+| `rust` (unit tests) | 11 min 7 s | 8 min 16 s | 6 min 8 s |
+| `rust-checks` (the two-year towns) | 8 min 37 s | 6 min 44 s | 5 min 58 s |
+| Longest Godot chain | 12 min 1 s | 6 min 22 s | 4 min 57 s |
 
 The unit tests take 46.5 T instructions and 5,806 CPU seconds, on all of the machine's threads to the end: what is left is work, not
 order. Tried and not taken: optimisation level 2 for the test profile (7.5 % fewer CPU seconds; a build from nothing 218 in place of 96 s,
