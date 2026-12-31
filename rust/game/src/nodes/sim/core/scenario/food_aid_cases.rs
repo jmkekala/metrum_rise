@@ -1383,7 +1383,12 @@ fn the_windows_show_the_line_the_day_and_why_a_church_hands_nothing_out() {
     says(core, FoodAidState::NoFood);
     let balance = std::mem::replace(&mut core.treasury.balance, 0.0);
     says(core, FoodAidState::NoMoney);
-    let crew = std::mem::replace(&mut core.allocator.buildings[church].worker_count, 0);
+    let crew = core.allocator.buildings[church].worker_count;
+    // All of them ill (`CIV-04`), then none there.
+    let ill = std::mem::replace(&mut core.allocator.buildings[church].ill_workers, crew);
+    says(core, FoodAidState::NoWorkers);
+    core.allocator.buildings[church].ill_workers = ill;
+    core.allocator.buildings[church].worker_count = 0;
     says(core, FoodAidState::NoWorkers);
     assert!(core.fiscal_policy.set_value("food_aid_days", 0.0));
     says(core, FoodAidState::ClosedByPolicy);

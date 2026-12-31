@@ -9,7 +9,7 @@ use super::electricity::ElectricityProfiles;
 use super::food_aid::{
     ChurchService, FOOD_AID_CAUSES, FoodAidService, RestockTerms,
     UNSERVED_LINE_FULL, UNSERVED_NO_FOOD, UNSERVED_NO_MONEY, UNSERVED_NOBODY_FREE,
-    UNSERVED_TOO_FAR, staffed_food_aid, trip_minutes,
+    UNSERVED_TOO_FAR, serves_now, staffed_food_aid, trip_minutes,
 };
 use super::food_aid_line::AidLines;
 use crate::simulation::core::scheduler::day_of_slot;
@@ -1841,7 +1841,7 @@ impl HouseholdSystem {
     pub fn last_aid_turn(&self, church: usize, allocator: &BuildingAllocator) -> Option<(u64, u64)> {
         let catalog = load_runtime_economy_catalog().ok()?;
         let building = allocator.buildings.get(church)?;
-        let an_hour = staffed_food_aid(building, &catalog)?.serves_per_hour(building.worker_count);
+        let an_hour = serves_now(&staffed_food_aid(building, &catalog)?, building);
         Some(self.aid_lines.get(church)?.last_turn(an_hour))
     }
 
@@ -1946,8 +1946,8 @@ impl HouseholdSystem {
                 slot, hid, agents, allocator, transit_network, graph, policy.household_vat_rate,
                 treasury_balance, &catalog, parking,
             );
-            let workers = allocator.buildings[church].worker_count;
-            self.aid_lines.entry(church).take_turn(turn, aid.serves_per_hour(workers));
+            let an_hour = serves_now(&aid, &allocator.buildings[church]);
+            self.aid_lines.entry(church).take_turn(turn, an_hour);
         };
         self.aid_lines.entry(church).armed = next.is_some();
         (household_vat, next)

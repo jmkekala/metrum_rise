@@ -1541,9 +1541,10 @@ ILL-1, ILL-1b, ILL-2a, ILL-2b, ILL-3b, ILL-4 and ILL-5. Care is free unless the 
   its trip as ever and then goes home. Without a bed it still shops, visits services and fetches food aid.
 - **Work** (round ILL-1b). An ill worker keeps its job and its wage, nobody is hired instead, and what
   its employer makes falls by its share ([throughput](#building-throughput-depends-on-staffing)): farms,
-  mines, works, stores, service stores, power, water and sewage plants. Jobs, hiring, dismissal,
-  payroll, the census, orders of inputs and level changes read the jobs held. So do a school's
-  half-staff rule and the speed of food aid.
+  mines, works, stores, service stores, power, water and sewage plants. A church serves
+  [food aid](#food-aid-econ-62) at the speed of those who are well. Jobs, hiring, dismissal,
+  payroll, the census, orders of inputs and level changes read the jobs held. So does a school's
+  half-staff rule.
 - **School** (round ILL-1b). A pupil's or student's [school day](#schools-econ-78) does not count while it
   is ill, and it keeps its place. An illness healed within a day costs one day of eleven, one that ends
   by itself five; school asks nine and a university three of four. Who recovers in the morning goes to
@@ -1878,7 +1879,7 @@ line in front of the church and are served one family after another.
 - **The slider.** `food_aid_days` (0 to 7, default 3) is among the policies of the economy
   overview; 0 closes the service. What it costs is the budget line "Food Aid", part of the benefits.
 - **Which church.** A building whose profile states `food_aid_serves_per_worker_hour`, that stands
-  and has a worker. The family takes the nearest one, in a straight line and with ties to the lower
+  and has a worker who is not ill (`serves_now`). The family takes the nearest one, in a straight line and with ties to the lower
   building index, where its shopper is served before the hand-out ends: with a line too long at the
   nearest it goes on to the next.
 - **The hours** are the profile's own (`food_aid_hours`): the baskets are handed out from 10:00 to
@@ -1907,7 +1908,7 @@ line in front of the church and are served one family after another.
 - **The line** (`households/food_aid_line.rs` on `WaitLine`, `core/wait_line.rs`). Each church has a
   list in the order the people came; within one slot, the order of their checks. It serves
   `food_aid_serves_per_worker_hour` (12) x its workers families an hour, one at a time, with the
-  workers it has at each serving: 5 workers a family a minute, 1 worker one in 5 minutes. What the
+  workers it has at each serving who are not [ill](#illness-and-hospitals-civ-04): 5 workers a family a minute, 1 worker one in 5 minutes. What the
   whole slots leave of the interval is carried on, so every full hour serves exactly its number.
   Who comes before the hand-out begins waits in line, and the first is served as it begins.
 - **How the line is drawn** (round AID-4, `core/snapshot/wait_lines.rs`). Place `k` stands
