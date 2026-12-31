@@ -37,6 +37,13 @@ struct SavedWay {
     route_in: Vec<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     route_out: Vec<[f32; 2]>,
+    // The point of `route_out` at which reversing ends (`PARK-61`, format 158); written only
+    // when there is one.
+    #[serde(default, skip_serializing_if = "is_forward")]
+    back_to: u8,
+}
+fn is_forward(back_to: &u8) -> bool {
+    *back_to == 0
 }
 fn no_holder() -> u64 {
     Handle::<crate::simulation::economy::agents::Agent>::NONE.to_bits()
@@ -143,10 +150,12 @@ impl ParkingSystem {
                         Some(way) => Some(SavedWay {
                             route_in: way.route_in.as_slice().to_vec(),
                             route_out: way.route_out.as_slice().to_vec(),
+                            back_to: way.back_to,
                         }),
                         None => (self.places.way[p] != super::ways::NO_WAY).then(|| SavedWay {
                             route_in: self.place_way(p).to_vec(),
                             route_out: Vec::new(),
+                            back_to: 0,
                         }),
                     },
                     tail_in: self.dock_tail_in.contains(&self.place_handles.handle(p)),
@@ -270,16 +279,17 @@ impl ParkingSystem {
             if let Some(way) = place.way.filter(|_| dock) {
                 // A drive's way in reaches the stop from a gate's connection and approach (at
                 // least four points); a way out, when there is one, leaves the stop by an exit's
-                // approach and connection (at least three).
+                // approach and connection (at least three), reversing at most to a point between.
                 let routes = DockRoute::new(&way.route_in).zip(DockRoute::new(&way.route_out));
                 let Some((route_in, route_out)) = routes.filter(|_| {
                     way.route_in.len() >= 4
                         && (way.route_out.is_empty() || way.route_out.len() >= 3)
+                        && (way.back_to == 0 || usize::from(way.back_to) + 1 < way.route_out.len())
                         && way.route_in.iter().chain(&way.route_out).flatten().all(|v| v.is_finite())
                 }) else {
                     return Err("invalid loading dock route".into());
                 };
-                system.dock_ways.insert(handle, DockWay { route_in, route_out });
+                system.dock_ways.insert(handle, DockWay { route_in, route_out, back_to: way.back_to });
             }
             if place.tail_in {
                 // Only a dock is backed into, and a truck leaves one forward the way it came:

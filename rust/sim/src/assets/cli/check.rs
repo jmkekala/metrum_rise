@@ -74,6 +74,10 @@ pub(super) fn report(asset: &Asset) -> Value {
             if let Some(class) = dock.get("class") {
                 entry["class"] = class.clone();
             }
+            // One that backs out before it drives forward to its exit (`PARK-61`).
+            if let Some(back_to) = dock.get("back_to") {
+                entry["back_to"] = back_to.clone();
+            }
             entry
         })
         .collect();
@@ -398,6 +402,11 @@ pub(super) fn text(report: &Value) -> String {
             if dock["class"] == "combination" { " (truck and trailer)" } else { "" },
             route_text(dock.get("way_in").filter(|way| way.is_array()).unwrap_or(&dock["route"]))
         );
+        if let (Some(back_to), Some(way)) = (dock["back_to"].as_u64(), dock["way_out"].as_array()) {
+            let (back, on) = (&way[..=back_to as usize], &way[back_to as usize..]);
+            let _ = writeln!(out, "    out in reverse {}", route_text(&json!(back)));
+            let _ = writeln!(out, "    then forward {}", route_text(&json!(on)));
+        }
     }
     for setback in list("setback") {
         let name = setback["name"].as_str().unwrap_or_default();

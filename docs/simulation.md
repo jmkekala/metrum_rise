@@ -844,6 +844,12 @@ destination front the hospitals as kind −2. Saves of format 157 and older are 
 re-saved at format 158 as at 157, with the new columns and counts put in first; a second run writes the same bytes;
 `placements.json` re-pinned.
 
+The same format (`PARK-61`, 2026-12-31): a dock whose vehicle backs out and then
+[drives forward to another gate](traffic.md#stage-b-drive-through-routes-park-21-as-built) saves the
+point where reversing ends (`back_to`), and a trip on its way out of one whether it has backed out
+(`backed_out`). Both are left out elsewhere, so a city without such a dock writes the parking JSON of
+format 157. No table changes for it.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per

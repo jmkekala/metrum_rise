@@ -4614,7 +4614,7 @@ checked in this order, the first failure being the rejection, which names the le
 1. at most 24 points;
 2. no leg under 0.1 m;
 3. the leg into the stop and the leg out of it within 15° of the bay's direction (a truck stands
-   in its bay and leaves it forward);
+   in its bay and leaves it forward, or in reverse, see below);
 4. simple: no two legs that share no point within 0.1 m (the tick finds a truck's leg from its
    position); the way in and the way out may cross each other;
 5. every leg's corridor (2.6 m wide, the leg plus 8 m long, centred on it) paved and clear of the
@@ -4641,7 +4641,8 @@ unsaved, refreshed with the row's access and so at load). Save format 124 writes
 row only, so a city without a drive-through writes the parking JSON of format 123 and only
 `save_meta.version` differs ([saves](simulation.md)).
 
-**Movement.** No trip row change: `ParkingTrip` stays 56 bytes and stores no progress.
+**Movement.** No trip row change: `ParkingTrip` stays 56 bytes and stores no progress (one bit since
+`PARK-61`, below).
 
 - *The path.* `maneuver_path` returns the dock's five points as before, or, only for a freight
   trip (the row's flag) in a dock with a drive, a polyline of at most 25 points built on the stack
@@ -4659,6 +4660,33 @@ row only, so a city without a drive-through writes the parking JSON of format 12
   attach check reads the dock's own departure (`dock_departure`).
 - *Release* is unchanged: the egress step at the lane point, now the exit's, runs
   `after_freight_pull_out`, and the A2 holder rule frees the dock there.
+
+**Out in reverse, then forward** (`PARK-61`, 2026-12-31). A bay with walls behind it is entered nose
+first and may still name another gate as its exit: the vehicle backs out of the bay, stops, and
+drives forward to that gate. The hospital's four [ambulance bays](vehicles.md#hospital) do so.
+
+- *Authoring.* No key of its own: a `route_out` whose first leg runs back out of the bay, within 15°,
+  starts in reverse, and reversing ends at its first bend of more than 90°.
+- *Proof.* The rules above, for each stretch by itself: the forward stretch may cross or cover the
+  reverse one. The vehicle keeps its heading where it stops, within 15°, so it never turns on the
+  spot and that point needs no envelope. A rejection names the stretch ("the way out in reverse",
+  "the way out forward") and its leg. A way that runs backward all the way to the street is refused,
+  and so is one that leaves the bay sideways. Trucks with a trailer do not back out.
+- *The mark.* `DockWay::back_to` is the point of the way out where reversing ends, 0 for a way driven
+  forward throughout. Every other dock has 0, its saved row has no such field, and its way, checks
+  and motion are unchanged.
+- *Movement.* The trip keeps one bit, `ParkingTrip::backed_out`, in the row's padding (still 56
+  bytes): the two stretches can lie over each other, so the position alone does not tell which one a
+  vehicle is on. It drives one stretch, ends the tick where it stops, sets the bit and drives the
+  other. A new plan after a road edit keeps the bit. Save format 158.
+- *Room.* A parked vehicle starts to back out only when the last one under way to the exit is a body
+  length and 1 m clear of its whole reverse stretch; of two bays that would leave at once, one goes
+  first. Vehicles for such a dock never queue on the way in, where one would stand behind it: they
+  wait before the gate, as at a dock that is backed out of today.
+- *Drawing.* Reversed on the first stretch, forward on the second. The nose turns evenly about the
+  stop, half before it and half after, so neither place nor heading jumps.
+
+The bound is unchanged: O(points) an access step, and for the room O(vehicles under way in the yard).
 
 **Edits and recovery** (each case tested unless noted; A2's table applies to every other case):
 

@@ -152,7 +152,16 @@ fn a_route_that_touches_itself_or_meets_the_bay_askew_is_refused() {
     };
     assert_eq!(
         reason(prove(&backwards, nowhere())),
-        "the way out from the spot to waypoint 1 runs 180° off the spot's direction: a truck leaves its spot driving forward, so put the first waypoint in line ahead of the spot (within 15°)"
+        "the way out runs backward all the way to the street: a truck backs out of its spot, stops and drives forward through the exit Driveway, so put a waypoint where it stops and lead the way back from there"
+    );
+    let sideways = DockWayInput {
+        route_out: vec![Vector2::new(6.0, 4.0)],
+        exit: Some(Ok(1)),
+        ..DockWayInput::default()
+    };
+    assert_eq!(
+        reason(prove(&sideways, nowhere())),
+        "the way out from the spot to waypoint 1 runs 90° off the spot's direction: a truck leaves its spot along it, so put the first waypoint in line ahead of the spot, or behind it to back out (within 15°)"
     );
     let too_many = DockWayInput {
         route_in: (0..22)
@@ -174,6 +183,44 @@ fn a_route_that_touches_itself_or_meets_the_bay_askew_is_refused() {
     );
 }
 
+// The bay's way out in reverse (`PARK-61`): back to (0, -8), then a half circle of radius 7 about
+// (7, -8) forward to x = 14, ahead of the exit gate, in 13 chords.
+fn back_and_round() -> Vec<Vector2> {
+    half_circle(13).into_iter().map(|p| p - Vector2::new(0.0, 20.0)).collect()
+}
+
+#[test]
+fn a_way_out_that_starts_in_reverse_proves_both_stretches_and_names_the_leg_that_fails() {
+    let out = |route_out: Vec<Vector2>| DockWayInput {
+        route_out,
+        exit: Some(Ok(1)),
+        ..DockWayInput::default()
+    };
+    let dock = prove(&out(back_and_round()), nowhere()).unwrap_or_else(|r| panic!("{}", r.reason));
+    assert_eq!((dock.arrive, dock.leave, dock.back_to), (0, 1, 1));
+    assert!(dock.route_out[1].distance_to(Vector2::new(0.0, -8.0)) < 1e-4);
+    assert!(drive_envelopes(&dock, FORWARD).is_empty(), "no turn on the spot, at the stop neither");
+    // One driven forward has no such point.
+    let forward = prove(&out(half_circle(13)), nowhere()).unwrap_or_else(|r| panic!("{}", r.reason));
+    assert_eq!(forward.back_to, 0);
+    // A post beside the leg in reverse, and one beside the way forward.
+    let behind = rectangle(Vector2::new(-1.0, -11.5), FORWARD, 0.3, 0.3);
+    let failed = reason(prove(&out(back_and_round()), behind));
+    assert!(
+        failed.starts_with("no room to drive out: the way out in reverse from the spot to waypoint 1 hits the building"),
+        "{failed}"
+    );
+    let beside = rectangle(Vector2::new(15.0, -14.5), FORWARD, 0.3, 0.3);
+    let failed = reason(prove(&out(back_and_round()), beside));
+    assert!(failed.contains("the way out from waypoint 14 to the exit Driveway hits the building"), "{failed}");
+    // It stops facing up the yard, and cannot drive off to the side from there.
+    let on_the_spot = [(0.0, -8.0), (4.0, -4.0), (14.0, -4.0)].map(|(x, z)| Vector2::new(x, z));
+    assert_eq!(
+        reason(prove(&out(on_the_spot.to_vec()), nowhere())),
+        "the way out from waypoint 1 to waypoint 2 leaves waypoint 1 45° off the way a truck faces when it has backed there: it drives forward from where it stops, so turn it before or after that waypoint (within 15°)"
+    );
+}
+
 #[test]
 fn every_dock_of_a_building_arrives_and_leaves_by_the_first_docks_gates() {
     // Dock 0 leaves by gate 1; dock 1 leaves by its arrival gate; dock 2 by gate 1 again.
@@ -184,6 +231,7 @@ fn every_dock_of_a_building_arrives_and_leaves_by_the_first_docks_gates() {
             path: [Vector2::ZERO; 4],
             route_in: Vec::new(),
             route_out: Vec::new(),
+            back_to: 0,
             arrive,
             leave: if leaves[slot] == 1 { 1 } else { arrive },
         })

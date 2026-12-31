@@ -479,6 +479,10 @@ impl SimCore {
                 let name = if bay.name.is_empty() { "loading bay" } else { bay.name.as_str() };
                 let drive = match bay.exit.as_deref().filter(|_| self.parking.dock_leaves_forward(dock)) {
                     Some(exit) => format!("{name}: drive-through, leaves forward by '{exit}'"),
+                    None if self.parking.dock_backs_to(dock) > 0 => {
+                        let exit = bay.exit.as_deref().unwrap_or_default();
+                        format!("{name}: backs out, then leaves forward by '{exit}'")
+                    }
                     None if self.parking.dock_backs_in(dock) => {
                         format!("{name}: backs in, leaves forward through its gate")
                     }

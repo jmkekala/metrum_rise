@@ -120,6 +120,12 @@ pub struct ParkingTrip {
     /// row's padding and is not written when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub joined_from_pull_over: bool,
+    /// A freight carrier pulling out of a dock whose way out starts in reverse (`PARK-61`) has
+    /// reached the point where reversing ends, and drives forward from it. Its position alone
+    /// does not tell: the two stretches meet at that point and may cross. Lives in the row's
+    /// padding and is not written when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub backed_out: bool,
 }
 
 // Every agent's row is in the movement pass's working set: growth here costs each tick.
@@ -661,19 +667,49 @@ impl ParkingSystem {
         })
     }
 
-    /// Whether a freight carrier leaving `dock` drives forward (`PARK-21`): the dock has an
-    /// authored way out to its exit gate. Otherwise it backs out along its way in (`PARK-20`).
-    /// O(1).
+    /// Whether a freight carrier leaving `dock` drives forward throughout (`PARK-21`): the dock
+    /// has an authored way out to its exit gate that does not start in reverse. Otherwise it backs
+    /// out: along its way in (`PARK-20`), or to where its way out turns round (`PARK-61`,
+    /// [`Self::dock_backs_to`]). O(1).
     pub fn dock_leaves_forward(&self, dock: Handle<Place>) -> bool {
         self.dock_ways
             .get(&dock)
-            .is_some_and(|way| !way.route_out.as_slice().is_empty())
+            .is_some_and(|way| !way.route_out.as_slice().is_empty() && way.back_to == 0)
+    }
+
+    /// The point of `dock`'s way out to which a freight carrier backs before it drives forward to
+    /// the exit gate (`PARK-61`); 0 for every other dock. O(1).
+    pub fn dock_backs_to(&self, dock: Handle<Place>) -> usize {
+        self.dock_ways.get(&dock).map_or(0, |way| usize::from(way.back_to))
+    }
+
+    /// The stretch of its manoeuvre `path` ([`Self::maneuver_path`]) that yard trip `trip` drives
+    /// now, and how far the path runs on past it: for a pull-out whose way out starts in reverse
+    /// (`PARK-61`) the way to the point where reversing ends, then the way from there; for every
+    /// other trip the whole path. O(1), a pull-out in reverse O(points).
+    pub fn driven_stretch<'a>(
+        &self,
+        trip: &ParkingTrip,
+        path: &'a [godot::prelude::Vector2],
+    ) -> (&'a [godot::prelude::Vector2], f32) {
+        if !trip.freight_gate || trip.phase != ParkingTripPhase::PullOut {
+            return (path, 0.0);
+        }
+        match self.dock_backs_to(trip.source) {
+            0 => (path, 0.0),
+            turn if trip.backed_out => (&path[turn..], 0.0),
+            turn => {
+                let on = path[turn..].windows(2).map(|w| w[0].distance_to(w[1])).sum();
+                (&path[..=turn], on)
+            }
+        }
     }
 
     /// Whether a freight carrier on yard trip `trip` faces against the way its access step
     /// leads it: tail first. Pulling into and standing in a dock it backs into (`PARK-23`), and
     /// pulling out of a dock it neither leaves by a way out (`PARK-21`) nor backed into, which it
-    /// backs out of nose to the bay (`PARK-20`). The pose only: positions do not read it. O(1); a
+    /// backs out of nose to the bay (`PARK-20`), all the way or, with a way out that starts in
+    /// reverse, until that ends (`PARK-61`). The pose only: positions do not read it. O(1); a
     /// stage A dock's pull-out one lookup more than before, a pull-in or stand one emptiness
     /// test in a city without a backed-into dock.
     pub fn yard_pose_reversed(&self, trip: &ParkingTrip) -> bool {
@@ -683,7 +719,7 @@ impl ParkingSystem {
                 self.dock_backs_in(trip.destination)
             }
             ParkingTripPhase::PullOut => {
-                !self.dock_leaves_forward(trip.source) && !self.dock_backs_in(trip.source)
+                !trip.backed_out && !self.dock_leaves_forward(trip.source) && !self.dock_backs_in(trip.source)
             }
             _ => false,
         }
