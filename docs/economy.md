@@ -2776,7 +2776,9 @@ level change.
 
 - **Residential upgrade:**
   - occupancy is at least the target level's minimum (0 / 0.65 / 0.85);
-  - every occupant household meets the target level's move-in reserve.
+  - every occupant household meets the target level's move-in reserve;
+  - their mean happiness is at least 40 for level 2 and 50 for level 3 (`CIV-09`,
+    [demand](demand.md#level-changes)).
 - **Residential downgrade:**
   - occupancy is at most the current level's maximum (1.0 / 0.20 / 0.15);
   - the lost homes fit within the ready housing left after workplace claims, the 10% vacancy

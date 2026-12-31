@@ -830,6 +830,13 @@ event, `TripEvent::ServiceCheck` (saved kind 14). Saves of format 155 and older 
 reference save (no service vehicle) is re-saved at format 156 as at 155, with the new table and empty
 rounds put in first; a second run writes the same bytes; `placements.json` re-pinned.
 
+Save format 157 (`CIV-09`, 2026-12-31): each home building's entry in the demand snapshot's saved
+buffers carries the sum of its families' happiness, one `u32` (17 bytes an entry instead of 13).
+Without it a loaded game would hold back the homes whose families were folded before the save. No table
+changes. Saves of format 156 and older are refused. The Kuopio reference save (no building) is
+re-saved at format 157 as at 156, its `save_meta` set to 157 first; a second run writes the same
+bytes; `placements.json` re-pinned.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per

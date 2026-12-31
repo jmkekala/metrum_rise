@@ -73,7 +73,7 @@ walk of receipts the hourly census publication makes anyway, one table lookup a 
 
 ## What unhappy families do
 
-Three rules of the city read the score. Their limits stand beside the causes' points in
+Four rules of the city read the score. Their limits stand beside the causes' points in
 `[runtime_tuning.happiness]`.
 
 **A better home.** At its daily housing review a family that can afford its home and has a score
@@ -103,6 +103,13 @@ thirds of the usual number, also where that is one household an hour. A city of 
 households always has the usual pace. Jobs that nobody took stay open and let in more families later,
 so over weeks the arrivals differ by less: a town left to rot let in 563 households in 31 days, and
 616 when it always had the usual pace, as that town ran out of open jobs in one hour of five.
+
+**The home's level.** A home building rises to level 2 only while the mean score of its families is at
+least 40, to level 3 at least 50, beside the tests of money and occupancy (`CIV-09`,
+[demand](demand.md#level-changes)). So a city grows wealthy only where people live well. It is no
+spiral: a higher level asks more services and more money of a family, which may make it less happy, but
+the limit is read only at the moment of rising, and no home falls for it. Nor does it keep a family that
+can afford better from moving there.
 
 **The city remembers who left**, so that driving out the unhappy lifts nothing. Every household the
 departures queue removes, unhappy or homeless, counts in the mean with score 0 for ten calendar days,
@@ -149,6 +156,20 @@ starter town's 59 on day 30 with nobody under 40.
   about 200 of 232 jobs are filled, no firm closes and the treasury grows from 150,000 on day 101 to 461,000 on day 729. The game's own
   tax and benefits did not change: finding the balance is the player's.
 
+Homes by level at the end of the test towns, without and with the limits on a home's rise (`CIV-09`,
+2026-12-31, test build). The towns' tests pass both ways:
+
+| Town | Level 1, 2, 3 without | With | Mean happiness, without / with |
+|---|---:|---:|---:|
+| Starter, day 731 | 20, 53, 0 | 20, 53, 0 | 58.5 / 58.5 |
+| Commercial, day 14 | 56, 26, 0 | 56, 26, 0 | 55.1 / 55.1 |
+| Garden, day 2 | 68, 0, 0 | 68, 0, 0 | 50.0 / 50.0 |
+| Repair, day 67 | 124, 134, 0 | 128, 130, 0 | 53.2 / 52.9 |
+| Producer, day 731 | 22, 52, 0 | 35, 39, 0 | 29.7 / 29.7 |
+
+The first three never hold a home back. The repair town first does on day 8, the producer town, which has
+no churchyard and no waste station, on day 11.
+
 ## What the player sees
 
 The card of a home says "Happiness 43", whether it is rising or falling, and at most six causes
@@ -178,7 +199,8 @@ same table, and what the score would be with other trip limits or with the city'
 
 `households.happiness`, `households.services_served`, `graveyard_totals.buried_at_close`, the leavers
 of the last ten days (`electricity_day_state.left_by_day`) and, in the demand snapshot's buffers, the
-sum of scores and the count of families under 40, since save format 155. The causes are worked out again whenever they are asked for.
+sum of scores and the count of families under 40, since save format 155, and the sum of scores of each home
+building, since 157. The causes are worked out again whenever they are asked for.
 
 ## Adding a cause
 

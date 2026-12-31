@@ -6,7 +6,7 @@
 use super::super::admission::HouseholdAdmissionBudget;
 use super::super::snapshot::HomeLevelCounts;
 use super::super::spawn_need::incoming_household_need;
-use super::super::viability::residential_downgrade_viable;
+use super::super::viability::{residential_downgrade_viable, residential_upgrade_viable};
 use super::super::workforce::WorkforceReservations;
 use super::*;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
@@ -107,6 +107,57 @@ fn growth_builds_a_better_home_only_for_the_families_that_fill_it() {
             "no land, no home"
         );
     }
+}
+
+// CIV-09: a home building rises to level 2 from a mean happiness of its families of 40, to level 3
+// from 50, beside the tests of money and occupancy; the limit does not concern an empty one.
+#[test]
+fn a_home_rises_only_when_its_families_are_happy_enough_on_average() {
+    let mut tuning = (*load_runtime_economy_tuning().unwrap()).clone();
+    let mut allocator = BuildingAllocator::new();
+    let assets = homes_of_three_levels(&mut allocator);
+    for level in [1, 2] {
+        let mut home = building(ZoneType::Residential, 0.0, 6, 0, assets[level - 1].clone());
+        home.level = level as u8;
+        allocator.buildings.push(home);
+    }
+    let rises = |allocator: &BuildingAllocator, tuning: &_, from: usize, wages: f32, scores: &[u8]| {
+        let mut households = HouseholdSystem::new();
+        for &score in scores {
+            let mut family = housed_household(from - 1, 1, 50_000.0, 3.0);
+            family.gross_daily_wages = wages;
+            family.happiness.score = score;
+            households.households.push(family);
+        }
+        let occupants = ResidentialOccupantSnapshot::from_runtime(allocator, &households);
+        residential_upgrade_viable(allocator, tuning, &occupants, from - 1, &assets[from])
+    };
+    let start = tuning.happiness.start;
+    for (from, scores, expected) in [
+        (1, [40; 6], true),
+        (1, [40, 40, 40, 40, 40, 39], false),
+        // One very unhappy family among content ones, and among families just at the limit.
+        (1, [0, 48, 48, 48, 48, 48], true),
+        (1, [0, 48, 48, 48, 48, 47], false),
+        (2, [50; 6], true),
+        (2, [50, 50, 50, 50, 50, 49], false),
+        (2, [0, 60, 60, 60, 60, 60], true),
+        (2, [40; 6], false),
+        // Families without a day of their own yet.
+        (1, [start; 6], true),
+        (2, [start; 6], true),
+    ] {
+        let rises = rises(&allocator, &tuning, from, 500.0, &scores);
+        assert_eq!(rises, expected, "from level {from}, {scores:?}");
+    }
+    assert!(!rises(&allocator, &tuning, 1, 0.0, &[100; 6]), "happiness buys no home");
+    for home in &mut allocator.buildings {
+        home.occupancy = 0;
+    }
+    // The shipped occupancy test holds an empty building; without that test it rises.
+    assert!(!rises(&allocator, &tuning, 1, 0.0, &[]));
+    tuning.viability.residential_min_occupancy_ratio_for_upgrade = vec![0.0; 3];
+    assert!(rises(&allocator, &tuning, 1, 0.0, &[]));
 }
 
 // ECON-52: an empty home building stays at its level while families wait for that level.

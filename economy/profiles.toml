@@ -1778,6 +1778,9 @@ leaves_under = 20
 # usual pace.
 newcomer_means = [40, 65]
 newcomers_judge_from = 50
+# A home building rises to level 2 while the mean happiness of its families is at least the first,
+# to level 3 at least the second. It lowers no level and stops no family from moving.
+home_rises_from = [40, 50]
 
 [runtime_tuning.viability]
 residential_min_occupancy_ratio_for_upgrade = [

@@ -62,8 +62,8 @@ use crate::simulation::network::types::{TransitFlags, TransitType};
 use crate::simulation::zoning::ZoneType;
 use rayon::prelude::*;
 
-/// Housed households per residential building, their smallest reserve days and the home levels
-/// all of them pass the income test for (`ECON-40`), keyed by the building's handle slot and
+/// Housed households per residential building, their smallest reserve days, the home levels all of
+/// them pass the income test for (`ECON-40`) and the sum of their happiness (`CIV-09`), keyed by the building's handle slot and
 /// generation, so a snapshot folded over an hour stays valid while buildings move in the dense
 /// store (`SIM-02-I`). Readers look a building up in O(1).
 #[derive(Clone, Debug, Default)]
@@ -79,6 +79,8 @@ struct OccupantEntry {
     min_reserve_days: f32,
     // Income bits ANDed over the households: bit L while every one passes level L's test.
     income_levels: u8,
+    // Sum of the households' happiness scores.
+    happiness_scores: u32,
 }
 
 const NO_OCCUPANTS: OccupantEntry = OccupantEntry {
@@ -86,6 +88,7 @@ const NO_OCCUPANTS: OccupantEntry = OccupantEntry {
     households: 0,
     min_reserve_days: f32::INFINITY,
     income_levels: ALL_INCOME_LEVELS,
+    happiness_scores: 0,
 };
 
 impl ResidentialOccupantSnapshot {
@@ -142,6 +145,18 @@ impl ResidentialOccupantSnapshot {
         income_allows_level(self.entry(allocator, building_idx).income_levels, level)
     }
 
+    /// Whether the mean happiness of those households is at least `limit` (`CIV-09`), in whole
+    /// numbers; true without any. O(1).
+    pub(super) fn mean_happiness_at_least(
+        &self,
+        allocator: &BuildingAllocator,
+        building_idx: usize,
+        limit: u8,
+    ) -> bool {
+        let entry = self.entry(allocator, building_idx);
+        u64::from(entry.happiness_scores) >= u64::from(limit) * u64::from(entry.households)
+    }
+
     fn entry(&self, allocator: &BuildingAllocator, building_idx: usize) -> OccupantEntry {
         let (slot, generation) = building_key(&allocator.building_handles, building_idx);
         self.entries
@@ -192,6 +207,7 @@ impl ResidentialOccupantSnapshot {
         };
         entry.min_reserve_days = entry.min_reserve_days.min(reserve_days);
         entry.income_levels &= terms.income_levels(household);
+        entry.happiness_scores += u32::from(household.happiness.score);
         Some(reserve_days)
     }
 }

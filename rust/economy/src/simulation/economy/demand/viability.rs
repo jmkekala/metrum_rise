@@ -123,6 +123,11 @@ pub(super) fn residential_upgrade_viable(
                 allocator,
                 building_idx,
                 target_building.level,
+            )
+            && residential_occupants.mean_happiness_at_least(
+                allocator,
+                building_idx,
+                economy_tuning.happiness.home_rises_from(target_building.level),
             ))
 }
 

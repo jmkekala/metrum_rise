@@ -13,10 +13,11 @@ The View menu shows [smoke](economy.md#smoke) and [noise](economy.md#noise) over
 legend (`CIV-02`, 2026-12-29; [landing record](simulation.md#landing-record-of-smoke-and-noise-civ-02-2026-12-29)). Each household has a
 [happiness](happiness.md) score that they and twelve other causes move, shown on its home's card
 and for the whole city on the Population page (`CIV-03`, landed 2026-12-30; [landing record](simulation.md#landing-record-of-happiness-civ-03-2026-12-30)); unhappy families move, the very unhappy leave, and the
-city's mean paces its newcomers.
+city's mean paces its newcomers. A home rises a level only while its families are [happy enough](demand.md#level-changes)
+(`CIV-09`). Save format 157.
 
 Garbage trucks and street sweepers drive in the traffic like any lorry and stand at their base when idle (`TRAFFIC-61`, landed
-2026-12-31; [landing record](simulation.md#landing-record-of-the-citys-vehicles-in-traffic-traffic-61-2026-12-31)). Save format 156.
+2026-12-31; [landing record](simulation.md#landing-record-of-the-citys-vehicles-in-traffic-traffic-61-2026-12-31)).
 
 The full gate takes half the time it took on 2026-12-30, and a list with a ceiling keeps new test towns out (`CODE-45`;
 [landing record](simulation.md#landing-record-of-the-faster-gate-code-45-2026-12-31)).
