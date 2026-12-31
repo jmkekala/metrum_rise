@@ -252,19 +252,20 @@ fn a_sample_away_from_rock_and_water_has_the_full_rules_value() {
         }
     }
     let inputs = world.inputs();
-    let near = inputs.wet_near().expect("a lake");
-    assert!(near.contains(&true) && near.contains(&false));
+    let near = inputs.near().map(|near| near.expect("a lake and rocky forest"));
+    assert!(near.iter().all(|near| near.contains(&true) && near.contains(&false)));
     let bytes = world.exposure();
     let mut short = 0;
     for z in 0..SIDE as isize {
         for x in 0..SIDE as isize {
             let i = inputs.index(x, z);
             if !inputs.wet(x, z) {
-                // Told that water may be near, a sample looks for it and reads every rule.
-                let full = inputs.land(x, z, true);
-                assert_eq!(inputs.land(x, z, near[i]).to_bits(), full.to_bits(), "({x}, {z})");
+                // Told that both may be near, a sample looks for them and reads every rule.
+                let full = inputs.land(x, z, [true; 2]);
+                let near = [near[0][i], near[1][i]];
+                assert_eq!(inputs.land(x, z, near).to_bits(), full.to_bits(), "({x}, {z})");
                 assert_eq!(bytes[i], (full.clamp(0.0, 1.0) * 255.0).round() as u8);
-                short += usize::from(!near[i] && full > 0.0);
+                short += usize::from(near == [false; 2] && full > 0.0);
             }
         }
     }

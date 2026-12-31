@@ -117,34 +117,51 @@ impl ExposureInputs<'_> {
         self.classes[self.index(x, z)] & !super::ROCK_MASK == Biome::RockyForest as u8
     }
 
-    // Per sample of the window whether a wet one lies in the near box round it, row-major; `None`
-    // when no sample is wet. Two passes, along the rows and across them: `O(samples)` and
-    // `O(samples x near)` bytes.
-    fn wet_near(&self) -> Option<Vec<bool>> {
-        if !self.depths.par_iter().any(|&depth| depth > WET_DEPTH_M) {
-            return None;
-        }
-        let (width, near) = (self.width, steps(NEAR_RING_M, self.cell_m) as usize);
-        let mut along = vec![false; width * self.height];
-        along.par_chunks_mut(width).zip(self.depths.par_chunks(width)).for_each(|(out, depths)| {
-            for x in (0..width).filter(|&x| depths[x] > WET_DEPTH_M) {
-                out[x.saturating_sub(near)..(x + near + 1).min(width)].fill(true);
+    // Per sample of the window whether `holds` answers for one within `reach` samples of it on
+    // either axis, row-major; `None` when it answers for none. Two passes, along the rows and across
+    // them: `O(samples)` and `O(samples x reach)` bytes.
+    fn within(&self, reach: usize, holds: impl Fn(usize) -> bool + Sync) -> Option<Vec<bool>> {
+        crate::thread_pools::install(|| {
+            let width = self.width;
+            let mut along = vec![false; width * self.height];
+            let found = (along.par_chunks_mut(width).enumerate())
+                .map(|(z, out)| {
+                    let mut found = false;
+                    for x in (0..width).filter(|&x| holds(z * width + x)) {
+                        out[x.saturating_sub(reach)..(x + reach + 1).min(width)].fill(true);
+                        found = true;
+                    }
+                    found
+                })
+                .reduce(|| false, |a, b| a | b);
+            if !found {
+                return None;
             }
-        });
-        let mut found = vec![false; width * self.height];
-        found.par_chunks_mut(width).enumerate().for_each(|(z, out)| {
-            let rows = z.saturating_sub(near)..(z + near + 1).min(self.height);
-            for row in along[rows.start * width..rows.end * width].chunks_exact(width) {
-                for (out, &wet) in out.iter_mut().zip(row) {
-                    *out |= wet;
+            let mut near = vec![false; width * self.height];
+            near.par_chunks_mut(width).enumerate().for_each(|(z, out)| {
+                let rows = z.saturating_sub(reach)..(z + reach + 1).min(self.height);
+                for row in along[rows.start * width..rows.end * width].chunks_exact(width) {
+                    for (out, &held) in out.iter_mut().zip(row) {
+                        *out |= held;
+                    }
                 }
-            }
-        });
-        Some(found)
+            });
+            Some(near)
+        })
     }
 
-    // Exposure of one dry sample, 0..1; `wet_near` is [`Self::wet_near`]'s answer for it.
-    fn land(&self, x: isize, z: isize, wet_near: bool) -> f32 {
+    // [`Self::land`]'s `near`: for each sample whether water lies in the near box round it, and
+    // whether rocky forest lies in the 3 x 3 samples round it.
+    fn near(&self) -> [Option<Vec<bool>>; 2] {
+        let near = steps(NEAR_RING_M, self.cell_m) as usize;
+        [
+            self.within(near, |i| self.depths[i] > WET_DEPTH_M),
+            self.within(1, |i| self.classes[i] & !super::ROCK_MASK == Biome::RockyForest as u8),
+        ]
+    }
+
+    // Exposure of one dry sample, 0..1; `near` are [`Self::near`]'s answers for it.
+    fn land(&self, x: isize, z: isize, [wet_near, rocky_near]: [bool; 2]) -> f32 {
         let sample = self.classes[self.index(x, z)];
         match super::rock_bits(sample) {
             super::ROCK_ADD => return 1.0,
@@ -157,33 +174,33 @@ impl ExposureInputs<'_> {
         }
         let cell = self.cell_m;
         let grade_step = steps(GRADE_SPAN_M * 0.5, cell);
-        let near = steps(NEAR_RING_M, cell);
-        let far = steps(FAR_RING_M, cell);
-        let here = self.surface(x, z);
         let run = 2.0 * grade_step as f32 * cell;
         let dx = (self.surface(x + grade_step, z) - self.surface(x - grade_step, z)) / run;
         let dz = (self.surface(x, z + grade_step) - self.surface(x, z - grade_step)) / run;
         let grade = (dx * dx + dz * dz).sqrt();
         let face = smoothstep(0.75, 1.30, grade);
+        // Without rocky forest around there is no inland rock, and without water no shore or islet:
+        // the noise and the shape of the ground decide nothing, and a face alone is left.
+        if !rocky_near && !wet_near {
+            return match class {
+                Biome::Beach | Biome::Meadow | Biome::Lawn | Biome::KeptLawn => 0.0,
+                _ => face,
+            };
+        }
+        let near = steps(NEAR_RING_M, cell);
+        let far = steps(FAR_RING_M, cell);
+        let here = self.surface(x, z);
+        let ring = self.surface(x + near, z)
+            + self.surface(x - near, z)
+            + self.surface(x, z + near)
+            + self.surface(x, z - near);
+        let convexity = here - ring * 0.25;
         let mut rocky = 0u32;
         for j in -1..=1 {
             for k in -1..=1 {
                 rocky += u32::from(self.rocky(x + k, z + j));
             }
         }
-        // Without rocky forest around there is no inland rock, and without water no shore or islet:
-        // the noise and the shape of the ground decide nothing, and a face alone is left.
-        if rocky == 0 && !wet_near {
-            return match class {
-                Biome::Beach | Biome::Meadow | Biome::Lawn | Biome::KeptLawn => 0.0,
-                _ => face,
-            };
-        }
-        let ring = self.surface(x + near, z)
-            + self.surface(x - near, z)
-            + self.surface(x, z + near)
-            + self.surface(x, z - near);
-        let convexity = here - ring * 0.25;
         let rocky = rocky as f32 / 9.0;
         let (world_x, world_z) = (
             self.origin.0 + x as f32 * cell,
@@ -288,7 +305,7 @@ impl ExposureInputs<'_> {
             let (mx0, mz0) = (x0.saturating_sub(1), z0.saturating_sub(1));
             let (mx1, mz1) = ((x1 + 1).min(self.width), (z1 + 1).min(self.height));
             let mwidth = mx1 - mx0;
-            let wet_near = self.wet_near();
+            let near = self.near();
             let mut land = vec![0.0f32; mwidth * (mz1 - mz0)];
             land.par_chunks_mut(mwidth)
                 .enumerate()
@@ -297,7 +314,8 @@ impl ExposureInputs<'_> {
                     for (col, value) in out.iter_mut().enumerate() {
                         let x = (mx0 + col) as isize;
                         if !self.wet(x, z) {
-                            let near = wet_near.as_ref().is_some_and(|near| near[self.index(x, z)]);
+                            let i = self.index(x, z);
+                            let near = near.each_ref().map(|n| n.as_ref().is_some_and(|n| n[i]));
                             *value = self.land(x, z, near);
                         }
                     }
