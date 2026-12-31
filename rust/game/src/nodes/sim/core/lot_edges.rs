@@ -291,7 +291,10 @@ impl SimCore {
         let allocator = &mut self.allocator;
         if allocator.yard_part_ground.get(&id) != Some(&ground) {
             allocator.yard_part_ground.insert(id, ground);
-            allocator.building_visual_revision = allocator.building_visual_revision.wrapping_add(1);
+            // The pivots came from the building, so it stands.
+            if let Some(index) = allocator.building_handles.resolve(Handle::from_bits(id)) {
+                allocator.record_visual_change(index);
+            }
         }
         let (chunk, rows) = self.yard_lamp_rows(id);
         self.lot_fences.set_lamps(id, chunk, rows);

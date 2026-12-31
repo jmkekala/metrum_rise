@@ -940,7 +940,7 @@ impl BuildingAllocator {
         }
         self.buildings[building_idx].is_deserted = true;
         self.note_yard_lamps(building_idx);
-        self.building_visual_revision = self.building_visual_revision.wrapping_add(1);
+        self.record_visual_change(building_idx);
         self.remove_housing_vacancy(building_idx);
         self.dirty = true;
     }

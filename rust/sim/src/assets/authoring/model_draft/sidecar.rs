@@ -5,6 +5,7 @@
 //! Both readers are strict: unknown keys, another schema or version, and malformed values are
 //! refusals. Reading is O(file size); hashing is O(listed file bytes), once per draft.
 
+use crate::assets::asset::ChimneyKind;
 use crate::assets::authoring::files::safe_relative;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -13,12 +14,17 @@ use std::path::{Component, Path, PathBuf};
 
 pub(crate) const SCHEMA: &str = "metrum-model-facts";
 /// The building sidecar versions, in the schema's one sequence (2, 3 and 5 are vehicles'): 1; 4,
-/// which adds `floor_y_m` and `storey` to every door; and 7, which is 4 plus `balconies`.
-pub(crate) const VERSIONS: [u64; 3] = [1, 4, 7];
+/// which adds `floor_y_m` and `storey` to every door; 7, which is 4 plus `balconies`; and 8, which
+/// is 4 plus `chimneys` and, where marked, `balconies`.
+pub(crate) const VERSIONS: [u64; 4] = [1, 4, 7, 8];
 /// The first version whose doors state their floor and storey.
 const DOOR_FLOOR_VERSION: u64 = 4;
 /// The version that lists the balconies.
 const BALCONY_VERSION: u64 = 7;
+/// The version that lists the chimneys, and may list the balconies.
+const CHIMNEY_VERSION: u64 = 8;
+/// The most chimneys a model may list.
+const CHIMNEYS_MAX: usize = 64;
 
 /// A door's facing is a unit vector; the reader accepts this much rounding in the file.
 const UNIT_TOLERANCE: f64 = 0.01;
@@ -54,10 +60,14 @@ pub struct Facts {
     /// leaves the parts' passages as authored; present, empty included, it is the whole list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) passages: Option<Vec<SidecarPassage>>,
-    /// Version 7: the balconies a person can stand on; `None` in the versions before. Stored, not
-    /// used.
+    /// Version 7, and 8 where marked: the balconies a person can stand on; `None` otherwise.
+    /// Stored, not used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) balconies: Option<Vec<SidecarBalcony>>,
+    /// Version 8: every opening that faces up and may smoke (`CIV-07`), empty for none; `None`
+    /// in the versions before, which say nothing of chimneys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) chimneys: Option<Vec<SidecarChimney>>,
     /// A piece of a line (`PARCEL-13` round P13v): a fence's bay, post or gate, which
     /// `metrum-asset line-draft` drafts as a prop (`model_draft/line.rs`). Absent on a building.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -153,6 +163,19 @@ pub(crate) struct SidecarBalcony {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) door_x_m: Option<f64>,
     pub(crate) glazed: bool,
+}
+
+/// One opening that faces up, in the sidecar's frame: the fields of a mesh part's chimney.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SidecarChimney {
+    /// Unique in the model and stable across its rebuilds.
+    pub(crate) name: String,
+    pub(crate) kind: ChimneyKind,
+    /// Centre of the opening on the plane of the rim's top.
+    pub(crate) top: [f64; 3],
+    /// Diameter of the largest circle that fits in the opening.
+    pub(crate) width_m: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -303,17 +326,19 @@ impl Facts {
         }
         let Some(version) = value["version"].as_u64().filter(|v| VERSIONS.contains(v)) else {
             return Err(format!(
-                "sidecar version {} is not supported; building sidecars are versions 1, 4 and 7",
+                "sidecar version {} is not supported; building sidecars are versions 1, 4, 7 and 8",
                 value["version"]
             ));
         };
         check_door_floors(&value, version)?;
-        if (version == BALCONY_VERSION) != value.get("balconies").is_some() {
+        let balconies = value.get("balconies").is_some();
+        if version != CHIMNEY_VERSION && (version == BALCONY_VERSION) != balconies {
             return Err(format!(
-                "sidecar balconies are required in version {BALCONY_VERSION} and not allowed in \
-                 another building version"
+                "sidecar balconies are required in version {BALCONY_VERSION}, optional in version \
+                 {CHIMNEY_VERSION} and not allowed in another building version"
             ));
         }
+        check_chimney_entries(&value, version)?;
         let facts: Self = serde_json::from_value(value).map_err(|e| format!("sidecar: {e}"))?;
         facts.check()?;
         Ok(facts)
@@ -438,6 +463,7 @@ impl Facts {
         self.check_doors()?;
         self.check_passages()?;
         self.check_balconies()?;
+        self.check_chimneys()?;
         if self.lods.is_empty() {
             return Err("sidecar lists no LOD file".into());
         }
@@ -576,7 +602,74 @@ fn check_door_floors(value: &Value, version: u64) -> Result<(), String> {
     Ok(())
 }
 
+// Version 8 requires `chimneys`, the versions before have none. Each entry is read alone first,
+// so that an unknown key, kind or a wrong type names it. O(chimneys).
+fn check_chimney_entries(value: &Value, version: u64) -> Result<(), String> {
+    let chimneys = value.get("chimneys");
+    if (version == CHIMNEY_VERSION) != chimneys.is_some() {
+        return Err(format!(
+            "sidecar chimneys are required in version {CHIMNEY_VERSION} and not allowed in another \
+             building version"
+        ));
+    }
+    let entries = match chimneys {
+        None => return Ok(()),
+        Some(Value::Array(entries)) => entries,
+        Some(_) => return Err("sidecar chimneys must be a list".into()),
+    };
+    if entries.len() > CHIMNEYS_MAX {
+        return Err(format!(
+            "sidecar chimneys has {} entries, more than {CHIMNEYS_MAX}",
+            entries.len()
+        ));
+    }
+    for (index, entry) in entries.iter().enumerate() {
+        SidecarChimney::deserialize(entry).map_err(|e| {
+            let name = entry["name"].as_str().map_or_else(|| index.to_string(), str::to_owned);
+            format!("sidecar chimney '{name}': {e}")
+        })?;
+    }
+    Ok(())
+}
+
 impl Facts {
+    // Chimneys: unique names, a top over the ground inside the plan bounds and no higher than the
+    // model, and a positive width no wider than the model's smaller plan side. O(C log C).
+    fn check_chimneys(&self) -> Result<(), String> {
+        let Bounds { min, max } = self.bounds;
+        let narrowest = (max[0] - min[0]).min(max[2] - min[2]);
+        let mut names = BTreeSet::new();
+        for chimney in self.chimneys.iter().flatten() {
+            let name = &chimney.name;
+            if name.trim().is_empty() || !names.insert(name.as_str()) {
+                return Err(format!("sidecar chimney name '{name}' is empty or repeated"));
+            }
+            let [x, y, z] = chimney.top;
+            // A non-finite coordinate fails its range: NaN compares false.
+            if !(min[0]..=max[0]).contains(&x) || !(min[2]..=max[2]).contains(&z) {
+                return Err(format!("sidecar chimney '{name}': top is outside the plan bounds"));
+            }
+            if !(y > 0.0 && y <= max[1] + GROUND_TOLERANCE_M) {
+                return Err(format!(
+                    "sidecar chimney '{name}': top must be over the ground and not over the model"
+                ));
+            }
+            if !(chimney.width_m > 0.0 && chimney.width_m <= narrowest) {
+                return Err(format!(
+                    "sidecar chimney '{name}': width_m must be over 0 and no wider than the model"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The chimneys as the drafted part's `chimneys`, in sidecar order. O(chimneys).
+    pub(crate) fn part_chimneys(&self) -> Vec<serde_json::Value> {
+        (self.chimneys.iter().flatten())
+            .map(|chimney| serde_json::json!(chimney))
+            .collect()
+    }
+
     // Passages: unique ids, a finite mouth on the ground, a horizontal unit forward and a
     // positive size. Whether one lies inside the model and runs along a lot axis is the drafted
     // asset's validation (`check_passages_in_bounds`, `lot_axis_forward`). O(passages log passages).

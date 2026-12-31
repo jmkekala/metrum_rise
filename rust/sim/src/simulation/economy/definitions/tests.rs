@@ -890,6 +890,15 @@ fn a_smoke_or_noise_source_fails_the_load_where_the_rules_refuse_it() {
     let both = "smoke = 5\nsmoke_reach_m = 100\n";
     let plant = "electronics_plant_basic";
     assert!(stated(plant, both).is_ok());
+    // The colour of the drawn smoke (`CIV-07`): grey unless named, and never without smoke.
+    let tone = |lines: &str| {
+        stated(plant, lines).map(|catalog| catalog.profile_for_id(plant).unwrap().smoke_tone)
+    };
+    assert_eq!(tone(both), Ok(0.5));
+    assert_eq!(tone(&format!("{both}smoke_tone = 0.1\n")), Ok(0.1));
+    assert!(tone("smoke_tone = 0.5\n").unwrap_err().contains("smoke_tone without smoke"));
+    let dark = tone(&format!("{both}smoke_tone = 1.1\n")).unwrap_err();
+    assert!(dark.contains("'.smoke_tone must be"), "{dark}");
     for (profile, lines, expected) in [
         ("grocery_basic", both, "gives off none"),
         ("car_repair_small", both, "gives off none"),

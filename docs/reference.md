@@ -223,6 +223,7 @@ lookups. Command: `simulation::save::tests::benchmark_sqlite_graph_loading --exa
 | Building plot transforms | `PackedFloat32Array` | Zone-aligned entries inside the building render frame; used for zoned building footprints or foundation previews, not for a separate parcel system. |
 | Agent path debug | `VarDictionary` | `points: PackedVector3Array`, `colors: PackedColorArray`. |
 | Smoke / Noise views | `VarDictionary` | `get_environment_image(mode)`: `width`, `height`, `pixels` (RGBA8, a texel a 40 m cell under a row of the view's colours) and `bounds` in world metres. `get_environment_legend(mode)`: `name`, `colours`, `words`. |
+| Chimney smoke | `VarArray` | `take_chimney_smoke()` after `update_chimney_smoke()` says so: a dictionary a changed 512 m chunk, `chunk`, `buffer` (16 floats an instance: the `12`-float transform, then strength, tone, seed, kind) and `works`, the count of its first instances that are works' plumes. `get_home_smoke_hours()`: the homes' rule for the shader. |
 | Zone texture | `PackedByteArray` | R8, one byte per world-space zone cell. |
 | Occupied texture | `PackedByteArray` | R8, one byte per world-space zone cell. |
 | Distance-to-road texture | `PackedByteArray` | R8, one byte per world-space zone cell. |

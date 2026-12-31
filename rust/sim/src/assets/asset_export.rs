@@ -6,7 +6,7 @@
 //! publication belongs exclusively to `assets::authoring::files`; this module only reads packs.
 
 use crate::assets::asset::{
-    AnchorType, GraveLines, LotEdge, Passage, PlacementMode, SiteSurfaceMaterial, YardHedgeKind,
+    AnchorType, Chimney, ChimneyKind, GraveLines, LotEdge, Passage, PlacementMode, SiteSurfaceMaterial, YardHedgeKind,
     cemetery_rule, is_hearse_bay, landing_rule,
     YardPlantKind,
 };
@@ -134,6 +134,10 @@ pub struct MeshPartParams {
     /// `[[mesh_parts.passages]]` and validated with the manifest.
     #[serde(default)]
     pub passages: Vec<Passage>,
+    /// The openings that may smoke (`CIV-07`), exported as `[[mesh_parts.chimneys]]` and
+    /// validated with the manifest.
+    #[serde(default)]
+    pub chimneys: Vec<Chimney>,
     /// The part's wall rings (`BUILD-06`), part-local `[x, z]`, exported as `footprint` and
     /// validated with the manifest; empty: the part's box is its wall.
     #[serde(default)]
@@ -539,6 +543,19 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
             out.push_str(&format!("length_m = {}\n", passage.length_m));
             out.push_str(&format!("clear_height_m = {}\n", passage.clear_height_m));
             out.push_str(&format!("through = {}\n", passage.through));
+        }
+        for chimney in &part.chimneys {
+            out.push_str("\n[[mesh_parts.chimneys]]\n");
+            out.push_str(&format!("name = {}\n", toml_string(&chimney.name)));
+            let kind = match chimney.kind {
+                ChimneyKind::Factory => "factory",
+                ChimneyKind::House => "house",
+                ChimneyKind::Vent => "vent",
+            };
+            out.push_str(&format!("kind = \"{kind}\"\n"));
+            let [x, y, z] = chimney.top;
+            out.push_str(&format!("top = [{x}, {y}, {z}]\n"));
+            out.push_str(&format!("width_m = {}\n", chimney.width_m));
         }
     }
 
@@ -1133,6 +1150,9 @@ pub fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json::Value 
                     "through": p.through,
                 })).collect();
             }
+            if !part.chimneys.is_empty() {
+                entry["chimneys"] = serde_json::json!(part.chimneys);
+            }
             entry
         }).collect::<Vec<_>>(),
         "anchors": m.anchors.iter().map(|a| {
@@ -1583,6 +1603,36 @@ mod tests {
         assert_eq!(validated_tomls(&again).unwrap().0, toml);
         data["mesh_parts"][0]["passages"][0]["forward"] = serde_json::json!([0.6, 0.0, 0.8]);
         assert!(validate_asset_params_internal(&data.to_string()).contains("lot axis"));
+    }
+
+    // As passages: chimneys go to the TOML, come back in the editor's load JSON and export the
+    // same again (`CIV-07`); a part without them writes nothing.
+    #[test]
+    fn round_trip_keeps_chimneys_and_writes_none_without_them() {
+        let mut data: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.industrial.stack")).unwrap();
+        let params: ExportParams = serde_json::from_value(data.clone()).unwrap();
+        assert!(!validated_tomls(&params).unwrap().0.contains("chimneys"));
+        data["mesh_parts"][0]["chimneys"] = serde_json::json!([
+            {"name": "ridge", "kind": "house", "top": [0.9, 9.5625, -0.4], "width_m": 0.26}
+        ]);
+        let params: ExportParams = serde_json::from_value(data.clone()).unwrap();
+        let (toml, _) = validated_tomls(&params).unwrap();
+        let manifest = AssetManifest::from_str(&toml).unwrap();
+        assert_eq!(manifest.mesh_parts[0].chimneys, params.mesh_parts[0].chimneys);
+        let mut registry = crate::assets::registry::AssetRegistry::new();
+        registry.register("test-pack", manifest, String::new());
+        let loaded: serde_json::Value = serde_json::from_str(&get_asset_manifest_json_internal(
+            &registry,
+            "test-pack:building.industrial.stack",
+        ))
+        .unwrap();
+        let mut again = data.clone();
+        again["mesh_parts"] = loaded["mesh_parts"].clone();
+        let again: ExportParams = serde_json::from_value(again).unwrap();
+        assert_eq!(validated_tomls(&again).unwrap().0, toml);
+        data["mesh_parts"][0]["chimneys"][0]["width_m"] = serde_json::json!(0.0);
+        assert!(validate_asset_params_internal(&data.to_string()).contains("width_m"));
     }
 
     // `PARK-21`: a loading bay's exit and waypoints go to the TOML, come back in the editor's

@@ -1195,13 +1195,13 @@ fn bad_door_floors_and_unknown_versions_are_refused_by_name() {
     refused(&|s| s["doors"][0]["floor_y_m"] = json!(0.7), &["door 'front'", "version 4 keys"]);
     refused(&|s| s["doors"][1]["storey"] = json!(null), &["door 'back'", "version 4 keys"]);
     // Other versions, vehicle versions without a kind included, are refused by number.
-    for version in [json!(0), json!(2), json!(3), json!(5), json!(6), json!(8), json!("4"), json!(4.5)] {
+    for version in [json!(0), json!(2), json!(3), json!(5), json!(6), json!(9), json!("4"), json!(4.5)] {
         refused(
             &|s| {
                 version_4(s);
                 s["version"] = version.clone();
             },
-            &["is not supported", "versions 1, 4 and 7"],
+            &["is not supported", "versions 1, 4, 7 and 8"],
         );
     }
 }
@@ -1388,4 +1388,152 @@ fn a_parts_footprint_unlike_the_models_marks_the_asset_stale() {
     assert!(!stale(ring.clone()));
     ring[0][1][0] += 0.002;
     assert!(stale(ring));
+}
+
+// The fixture as a version 8 sidecar: version 4 plus two chimneys.
+fn version_8(sidecar: &mut Value) {
+    version_4(sidecar);
+    sidecar["version"] = json!(8);
+    sidecar["chimneys"] = json!([
+        {"name": "ridge", "kind": "house", "top": [0.9, 4.0, -0.4], "width_m": 0.26},
+        {"name": "fan", "kind": "vent", "top": [-1.0, 3.5, 0.5], "width_m": 0.4}
+    ]);
+}
+
+#[test]
+fn the_reader_takes_chimneys_in_version_8_only_and_refuses_bad_ones() {
+    let facts = facts_with(version_8).unwrap();
+    let chimneys = facts.chimneys.as_ref().unwrap();
+    assert_eq!((chimneys.len(), chimneys[0].top), (2, [0.9, 4.0, -0.4]));
+    assert_eq!(facts.balconies, None, "optional in version 8");
+    let with_balconies = facts_with(|s| {
+        version_7(s);
+        let balconies = s["balconies"].clone();
+        version_8(s);
+        s["balconies"] = balconies;
+    })
+    .unwrap();
+    assert_eq!(with_balconies.balconies.unwrap().len(), 2);
+    let none = facts_with(|s| {
+        version_8(s);
+        s["chimneys"] = json!([]);
+    });
+    assert_eq!(none.unwrap().chimneys, Some(Vec::new()));
+    assert_eq!(facts_with(version_4).unwrap().chimneys, None);
+
+    let refused = |edit: &dyn Fn(&mut Value), expected: &str| {
+        let error = facts_with(|s| {
+            version_8(s);
+            edit(s);
+        })
+        .unwrap_err();
+        assert!(error.contains(expected), "{expected}: {error}");
+    };
+    refused(&|s| drop(s.as_object_mut().unwrap().remove("chimneys")), "required in version 8");
+    for version in [1, 4, 7] {
+        let error = facts_with(|s| {
+            match version {
+                1 => {}
+                4 => version_4(s),
+                _ => version_7(s),
+            }
+            s["chimneys"] = json!([]);
+        })
+        .unwrap_err();
+        assert!(error.contains("not allowed"), "{version}: {error}");
+    }
+    let many = json!((0..65)
+        .map(|i| json!({"name": format!("c{i}"), "kind": "vent", "top": [0, 3, 0], "width_m": 0.3}))
+        .collect::<Vec<_>>());
+    refused(&|s| s["chimneys"] = many.clone(), "more than 64");
+    let cases: [(&str, Option<Value>, &str); 14] = [
+        ("flue", Some(json!(1)), "unknown field"),
+        ("kind", Some(json!("boiler")), "unknown variant"),
+        ("kind", None, "missing field"),
+        ("name", Some(json!(" ")), "empty or repeated"),
+        ("name", Some(json!("fan")), "empty or repeated"),
+        ("top", Some(json!([0.9, 4.0])), "invalid length"),
+        ("top", Some(json!([0.9, null, 0.0])), "invalid type"),
+        ("top", Some(json!([60.0, 4.0, 0.0])), "plan bounds"),
+        ("top", Some(json!([0.0, 4.0, 60.0])), "plan bounds"),
+        ("top", Some(json!([0.0, 0.0, 0.0])), "over the ground"),
+        ("top", Some(json!([0.0, 60.0, 0.0])), "not over the model"),
+        ("width_m", Some(json!(0)), "over 0"),
+        ("width_m", Some(json!(-1)), "over 0"),
+        ("width_m", Some(json!(60)), "no wider"),
+    ];
+    for (key, value, expected) in cases {
+        refused(
+            &|s| {
+                let chimney = s["chimneys"][0].as_object_mut().unwrap();
+                match &value {
+                    Some(value) => chimney.insert(key.into(), value.clone()),
+                    None => chimney.remove(key),
+                };
+            },
+            expected,
+        );
+        // Every refusal names its entry.
+        let error = facts_with(|s| {
+            version_8(s);
+            let chimney = s["chimneys"][0].as_object_mut().unwrap();
+            match &value {
+                Some(value) => chimney.insert(key.into(), value.clone()),
+                None => chimney.remove(key),
+            };
+        })
+        .unwrap_err();
+        assert!(error.contains("chimney '") || error.contains("chimney name '"), "{error}");
+    }
+}
+
+// The draft copies the chimneys onto the drafted part, and the stale report compares them by
+// name; an older sidecar gets one information line.
+#[test]
+fn the_draft_declares_the_models_chimneys_and_the_stale_report_compares_them() {
+    let mut fixture = Fixture::new();
+    let v4 = fixture.inputs().facts;
+    version_8(&mut fixture.sidecar);
+    fixture.write_sidecar();
+    let inputs = fixture.inputs();
+    let derived = derive(&inputs, &fixture.mods(), &fixture.root).unwrap();
+    let drafted = derived.document["params"]["mesh_parts"][0]["chimneys"].clone();
+    assert_eq!(drafted[0], fixture.sidecar["chimneys"][0]);
+    write_ledger(&fixture.pack(), ASSET, &inputs.sidecar, &fixture.role(), None).unwrap();
+    assert_eq!(read_ledger(&fixture.pack(), ASSET).unwrap(), Some(inputs.facts.clone()));
+
+    let walk = "[[-3.57, 3], [1.43, 3], [1.43, 10], [-3.57, 10]]";
+    let files = published(&fixture, &v4);
+    let chimneys = |lines: Vec<Line>| -> Vec<(bool, String)> {
+        lines
+            .into_iter()
+            .filter(|l| l.check == "chimneys")
+            .map(|l| (l.stale, l.message))
+            .collect()
+    };
+    let part_name = format!("part '{NAME}_lod0.glb'");
+    let mut manifest = hand_manifest([-1.14, 0.0, 1.58], walk);
+    let lines = chimneys(stale_report(&inputs.facts, None, &manifest, &files));
+    assert_eq!(
+        lines,
+        [
+            (true, format!("the model has chimney 'fan', {part_name} does not")),
+            (true, format!("the model has chimney 'ridge', {part_name} does not")),
+        ]
+    );
+    manifest.mesh_parts[0].chimneys = serde_json::from_value(drafted).unwrap();
+    assert!(chimneys(stale_report(&inputs.facts, None, &manifest, &files)).is_empty());
+    let mut taller = inputs.facts.clone();
+    taller.chimneys.as_mut().unwrap()[0].top[1] += 0.2;
+    let report = stale_report(&taller, Some(&inputs.facts), &manifest, &files);
+    assert!(report.iter().any(|l| l.stale && l.message.starts_with("chimneys changed")), "{report:?}");
+    assert_eq!(
+        chimneys(report),
+        [(true, format!("chimney 'ridge' of {part_name} differs from the model's"))]
+    );
+    let old = chimneys(stale_report(&v4, None, &manifest, &files));
+    assert_eq!(old.len(), 1, "{old:?}");
+    assert!(!old[0].0 && old[0].1.contains("keeps its 2 as authored"), "{old:?}");
+    manifest.mesh_parts[0].chimneys.clear();
+    assert!(chimneys(stale_report(&v4, None, &manifest, &files)).is_empty());
 }

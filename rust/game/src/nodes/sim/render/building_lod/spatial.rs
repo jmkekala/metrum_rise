@@ -229,6 +229,25 @@ pub(in crate::nodes::sim) fn yard_part_rise(
         .map_or(0.0, |ground| ground - allocator.buildings[building].support_height_m)
 }
 
+/// Where part `index` of building `building`, a model of `entry`, is drawn: its mesh's frame to the
+/// world. What stands on a part's mesh (its chimneys' smoke, `CIV-07`) goes through it too. O(1)
+/// for a part that is no yard prop.
+pub(in crate::nodes::sim) fn placed_part(
+    allocator: &BuildingAllocator,
+    building: usize,
+    entry: &AssetEntry,
+    index: usize,
+) -> Mat4 {
+    let row = &allocator.buildings[building];
+    building_part_pose(
+        Vector2::new(row.center_x, row.center_y),
+        row.support_height_m + yard_part_rise(allocator, building, entry, index),
+        row.facing_dir,
+        Some(entry),
+        &entry.manifest.mesh_parts[index],
+    )
+}
+
 impl SpatialBatches {
     /// Rebuild only at catalog boundaries; runtime ordinals never leak into authored data.
     pub fn load_catalog(&mut self, registry: &AssetRegistry) {
@@ -496,21 +515,13 @@ impl SpatialBatches {
                                 );
                                 for part in range.clone() {
                                     let index = catalog[part].index;
-                                    let model = &entry.manifest.mesh_parts[index];
-                                    let y = building.support_height_m + yard_part_rise(allocator, id, entry, index);
                                     chunk.instances.push(Instance {
                                         building: id,
                                         part,
                                         deserted,
                                         scheme,
                                         lighting,
-                                        transform: building_part_pose(
-                                            Vector2::new(building.center_x, building.center_y),
-                                            y,
-                                            building.facing_dir,
-                                            Some(entry),
-                                            model,
-                                        ),
+                                        transform: placed_part(allocator, id, entry, index),
                                     });
                                 }
                             }
