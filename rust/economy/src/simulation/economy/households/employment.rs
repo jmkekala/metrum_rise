@@ -2750,6 +2750,7 @@ mod tests {
                 "school_town",
                 "university",
                 "car_repair_small",
+                "hospital_city",
             ],
             "an office sells to businesses, not to households"
         );
