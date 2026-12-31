@@ -2,8 +2,8 @@
 
 //! Illness (`CIV-04`, `docs/economy.md#illness-and-hospitals-civ-04`): once a day, at its own daily
 //! phase, a well resident may fall ill, by a hash of its seed and the day, and an illness ends in a
-//! hospital bed (`households/care.rs`), for the hospital fee, or by itself. Who is ill is one byte of the agent
-//! (`Agent::ill`): the schedule reads it to keep the ill at home or in their bed, the happiness of
+//! hospital bed (`households/care.rs`), for the hospital fee, or by itself. Who is ill is one byte of
+//! the agent (`Agent::ill`): the schedule reads it to keep the ill at home or in their bed, the happiness of
 //! their household to feel it, a pupil's school day to skip it. An employer counts its ill workers
 //! (`Building::ill_workers`) and makes that much less.
 
