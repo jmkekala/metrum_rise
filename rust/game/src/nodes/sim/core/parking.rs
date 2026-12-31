@@ -4,14 +4,14 @@
 
 use super::SimCore;
 use crate::assets::AnchorType;
-use crate::simulation::buildings::allocator::RimEnd;
+use crate::simulation::buildings::allocator::{Building, RimEnd};
 use crate::simulation::core::handles::Handle;
-use crate::simulation::economy::agents::VEHICLE_HEARSE;
+use crate::simulation::economy::agents::{VEHICLE_AMBULANCE, VEHICLE_HEARSE};
 use crate::simulation::network::types::EdgeClass;
 use crate::simulation::parking::validation::is_combination_class;
 use crate::simulation::parking::kerb::{KerbBlocker, kerb_bays, kerb_blockers};
 use crate::simulation::parking::{
-    Bay, DockWay, ParkedPublication, PlaceSource, holds_parking, paint,
+    Bay, DockWay, ParkedPublication, ParkingSystem, PlaceSource, holds_parking, paint,
 };
 use crate::simulation::parking::lots::{
     LotProof, dock_anchor_count, has_freight_anchors, lot_bays, lot_proof,
@@ -710,6 +710,21 @@ impl SimCore {
     }
 }
 
+// Draws a parked vehicle of `vehicle_type` in each dock of `base` whose bay, by its anchor, has its
+// vehicle `at_home`, and none in the others. O(bays x vehicles out).
+fn show_at_home(
+    parking: &mut ParkingSystem,
+    base: Handle<Building>,
+    vehicle_type: u8,
+    at_home: impl Fn(u32) -> bool,
+) {
+    let docks: Vec<_> = parking.building_docks(base.to_bits()).collect();
+    for dock in docks {
+        let stands = parking.dock_anchor(dock).is_some_and(&at_home);
+        parking.set_dock_parked(dock, stands.then_some(vehicle_type));
+    }
+}
+
 impl SimCore {
     /// The sim thread's end of a step: answers the renderer, rebuilds dirty parked chunks and
     /// returns the publication for the snapshot being built, whose moving cars come from the
@@ -729,8 +744,9 @@ impl SimCore {
     /// decides either; a count or a dock that stays as it was marks no row. O(1) with none marked,
     /// else O(log yards) and O(bays × hearses out) a cemetery marked. The log landings' piles go
     /// with them ([`Self::show_changed_piles`]), and the machines in their forest areas
-    /// ([`Self::show_forest_machines`]) and the garbage trucks and sweepers at home
-    /// ([`Self::show_services_at_home`]).
+    /// ([`Self::show_forest_machines`]), the garbage trucks and sweepers at home
+    /// ([`Self::show_services_at_home`]) and, as the hearses, the ambulances of each hospital marked
+    /// (`CIV-04`).
     pub(crate) fn show_changed_yards(&mut self) {
         self.show_changed_piles();
         self.show_forest_machines();
@@ -748,11 +764,12 @@ impl SimCore {
                 );
                 self.lot_fences.set_graves_shown(key, shown);
             }
-            let docks: Vec<_> = self.parking.building_docks(cemetery.to_bits()).collect();
-            for dock in docks {
-                let bay = self.parking.dock_anchor(dock);
-                let at_home = bay.is_some_and(|bay| yard.hearse_at_home(bay));
-                self.parking.set_dock_parked(dock, at_home.then_some(VEHICLE_HEARSE));
+            show_at_home(&mut self.parking, cemetery, VEHICLE_HEARSE, |bay| yard.hearse_at_home(bay));
+        }
+        while let Some(hospital) = self.households.hospitals.take_changed() {
+            let building = self.allocator.building_handles.resolve(hospital);
+            if let Some(row) = building.and_then(|index| self.households.hospitals.row(index)) {
+                show_at_home(&mut self.parking, hospital, VEHICLE_AMBULANCE, |bay| row.ambulance_at_home(bay));
             }
         }
     }

@@ -1667,8 +1667,7 @@ share of those who turned 18 with secondary schooling.
 #### The ambulances
 
 A hospital has as many ambulances as loading bays, each with a bay of its own, and they fetch one patient
-in three from home. As built in round ILL-3b: a parked ambulance is not drawn yet, and one on the road is
-drawn as a van. They bear on happiness only by who is in a bed sooner or later.
+in three from home. Built in rounds ILL-3b (the trips) and ILL-3d (how they are drawn). They bear on happiness only by who is in a bed sooner or later.
 
 - **Who.** One illness in three (`ambulance_one_in` in `[runtime_tuning.illness]`), by a hash of the
   resident's seed and the day it fell ill (`needs_ambulance`), so it stands from the first day on.
@@ -1688,6 +1687,12 @@ drawn as a van. They bear on happiness only by who is in a bed sooner or later.
   either; `marks_match` holds them to each other in tests, at an undo and at a load). A family that moves
   is fetched from its new home. An ambulance still out a day after its patient's illness must have ended is
   taken off the road at the day close.
+- **Drawn** (ILL-3d) as the shipped [ambulance](vehicles.md#ambulance), its blue lights flashing from leaving
+  its bay until it stands in it again, and [parked in its bay](vehicles.md#hearses-at-home-econ-74) while it is
+  not out, as a hearse is: each change of a hospital's ambulances marks it, and the next snapshot shows the
+  marked ones (`Hospitals::take_changed`, `SimCore::show_changed_yards`). A placement, an undo, a load, an
+  asset reload and docks published anew mark it too. O(1) without a mark, else O(log hospitals + bays ×
+  ambulances out) a hospital marked. Nothing of it is saved.
 - **Counted:** the patients who have waited since the day before, at their daily phase
   (`waited_a_day`, today and yesterday). Nothing shows it yet.
 - **Saved** (format 158): `hospital_fetches`, `hospital_totals` and the mark in `agents.ill`. A mark without

@@ -25,7 +25,7 @@ use crate::simulation::buildings::allocator::Building;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
 use crate::simulation::economy::agents::{
-    AgentHandle, VEHICLE_GARBAGE_TRUCK, VEHICLE_SWEEPER, hearse_identity, service_base, service_trip,
+    AgentHandle, VEHICLE_AMBULANCE, VEHICLE_GARBAGE_TRUCK, VEHICLE_SWEEPER, hearse_identity, service_base, service_trip,
 };
 use crate::simulation::parking::lots::dock_anchor_count;
 use crate::simulation::parking::{ParkingTripPhase, Place};
@@ -593,9 +593,14 @@ impl SimCore {
             && !self.agents.parking_trip[i].freight_gate
     }
 
-    /// Whether agent `i` has its beacon on: a truck at bins, and a sweeper wherever it is out. O(1).
+    /// Whether agent `i` has its beacon on: a truck at bins, a sweeper wherever it is out, and an
+    /// ambulance (`CIV-04`) from leaving its bay until it stands in it again. O(1).
     pub(crate) fn has_beacon_on(&self, i: usize) -> bool {
-        self.agents.vehicle_type[i] == VEHICLE_SWEEPER || self.empties_bins(i)
+        match self.agents.vehicle_type[i] {
+            VEHICLE_SWEEPER => true,
+            VEHICLE_AMBULANCE => self.agents.parking_trip[i].phase != ParkingTripPhase::AtDock,
+            _ => self.empties_bins(i),
+        }
     }
 
     /// The service vehicles, for the game's scripts. O(vehicles).

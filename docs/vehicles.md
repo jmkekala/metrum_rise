@@ -213,7 +213,7 @@ model has no glow, halo or beam geometry; the game adds those.
 | 10 | `fog_front` | white | optional | reserved |
 | 11 | `fog_rear` | red | optional | reserved |
 | 12 | `plate` | white | rear plate lamp, optional | reserved |
-| 13 | `beacon` | blue (emergency), amber (maintenance) | roof, a left and a right lens, none across the centre line | left and right flash in turn on the driven ambulance |
+| 13 | `beacon` | blue (emergency), amber (maintenance) | roof, a left and a right lens, none across the centre line | left and right flash in turn on an ambulance on a call, the player's or the city's |
 | 14 | `sign` | not defined yet | taxi sign, bus destination board | reserved |
 | 15 | `marker` | amber, white, red | truck and bus outline lamps | reserved |
 | 16 | `work` | white | the cab roof of a tractor, wheel loader, harvester or forwarder, front and rear; refused on every other class | reserved |
@@ -636,7 +636,8 @@ position convention and the hot-path cost are in [car following](traffic.md#car-
 - A hearse (`ECON-74`, [cemeteries](economy.md#cemeteries-econ-74)) is a van in every one of these but
   the quote and the timeout: it carries no shipment, and its fetch ends at a day close. It draws the
   [hearse model](#which-look-a-vehicle-gets), and stands parked in its bay while it is
-  [at home](#hearses-at-home-econ-74).
+  [at home](#hearses-at-home-econ-74). So is a hospital's ambulance (`CIV-04`, `vehicle_type` 13), with the
+  [ambulance model](#ambulance).
 - The lot proof table reads the same two lengths; the proofs are unchanged.
 - Walkers queue single file 0.6 m apart (0.5 m, a standing person's body depth, plus the
   standstill gap), where they kept the cars' 2.7 m. Since `TRAFFIC-40` only behind a walker
@@ -1134,10 +1135,11 @@ other vehicle from the car class; the class `timber_truck` has the order timber 
 car, and a truck and trailer (type 6) asks for it; `peat_truck` has the same after its own and a bulk
 truck and trailer (type 7) asks for it, so without the peat models it is the timber train; the towed and
 off-road classes are never drawn by a pick; a hearse (type 8) draws from the models of the family
-`hearse`, which no other vehicle draws, and as a delivery van without one; a splitmix64 hash of the identity picks the model by spawn
+`hearse`, which no other vehicle draws, and as a delivery van without one; an ambulance (type 13) draws the
+first model of the vehicle class `ambulance`, and as a delivery van without one; a splitmix64 hash of the identity picks the model by spawn
 weight, the variant uniformly, the paint by palette weight (from a second mix) and a blink phase.
 The identity is the parking vehicle handle when the car has one (moving and parked alike, so a car
-keeps its look across the handoff), a hearse's its cemetery and bay, else the agent's render id. O(models of the class + paints), no
+keeps its look across the handoff), a hearse's or an ambulance's its building and bay, else the agent's render id. O(models of the class + paints), no
 allocation. With the bundled pack every car is one of the seven car models by weight, every delivery van the
 panel van, every freight truck the truck, about half of them `haulier`, and every truck and trailer the timber
 truck with its dolly and trailer, or for peat the peat truck, half of them green, with the dolly and a
@@ -1157,7 +1159,7 @@ A row is the MultiMesh transform (12 floats) and one custom-data vector:
 | `custom.w` | the look word, a whole number: bits 0-5 paint index, 6-9 blink phase | the snapshot |
 
 Lamp bits: 0 lights on (driving), 1 brake, 2 indicator left, 3 indicator right, 4 reverse,
-5 high beam, 6 beacon (the driven ambulance and garbage truck, and the city's own sweeper and garbage truck at work); bit 7 (128) is no lamp and hides the model's `load` part (`RENDER-101`),
+5 high beam, 6 beacon (the driven ambulance and garbage truck, and the city's own sweeper and garbage truck at work and its ambulance out of its bay); bit 7 (128) is no lamp and hides the model's `load` part (`RENDER-101`),
 0 on every vehicle but an empty truck and trailer. The snapshot writes the vector per posed car
 (`RenderSnapshot::car_custom`, aligned with `car_transforms`); the smoothing carries it unchanged
 into the drawn rows and compares it in its untouched-bucket test, so a car at rest uploads
@@ -1709,6 +1711,8 @@ parked copy: each loading bay of a cemetery whose hearse is not out draws a hear
 - `SimCore::show_changed_yards` puts it there and takes it away, for the cemeteries whose hearses or docks
   changed ([cemeteries](economy.md#cemeteries-econ-74)). A hearse that leaves or returns rebuilds its
   chunk once; fourteen bays are fourteen rows a tier. A city without a cemetery has none of it.
+- A hospital's [ambulances](economy.md#the-ambulances) (`CIV-04`, round ILL-3d) stand in their bays by the same
+  steps, marked by their hospital (`Hospitals::take_changed`).
 
 ## Forest machines (`ECON-82`)
 
@@ -2351,8 +2355,10 @@ paint of the palette, as the traffic's estate does.
 `vehicle.ambulance.ambulanssi_ela`, in the bundled pack `healthcare`: 5.97 × 2.05 × 2.61 m, one
 livery, tiers of 3,182, 946, 252 and 36 triangles drafted from the models' source (2026-12-27) with a
 left and a right blue lens in each roof bar, a close-up of 109,000 triangles with a driver in the cab. Its `spawn_weight` is 0, so it is in the car menu but not
-in the traffic. Its blue lenses flash alternately by day and night while it is on a call, from taking it
-until it is paid (lamp bit 6), and after dark each throws blue light on what is around it. The jobs phone offers it
+in the ordinary traffic; a hospital's own [ambulances](economy.md#the-ambulances) are drawn with it, on the
+road and parked in their bays. Its blue lenses flash alternately by day and night while it is on a call
+(lamp bit 6): the city's own from leaving its bay until it stands in it again, the player's from taking a call
+until it is paid, and after dark each of the player's throws blue light on what is around it. The jobs phone offers it
 [emergency calls](#emergency-calls).
 
 ### Street sweeper
@@ -2417,7 +2423,7 @@ back edge of the lot, straight ahead of the ambulance way in: middles at x 20.25
 bays 3 and 4 have a way in of their own (`route_in`), as the straight one would cut the island. It
 backs out of the bay, stops, and drives forward to "ambulance out"
 ([out in reverse](traffic.md#stage-b-drive-through-routes-park-21-as-built), `PARK-61`). [The ambulances](economy.md#the-ambulances)
-drive from them and back, but nothing is drawn parked there yet.
+drive from them and back, and each stands parked in its own while it is not out.
 
 ### Dirt on the driven vehicle
 

@@ -2,9 +2,10 @@
 
 //! What `pupils_lose_a_demolished_school_and_the_undo_returns_them` asks of a hospital's ambulances
 //! (`CIV-04`) in its town: each leaves its own bay and comes back to it with its patient, and
-//! whatever else ends a fetch ends the patient's wait with it.
+//! whatever else ends a fetch ends the patient's wait with it. Each stands drawn in its bay while it is
+//! at home.
 
-use super::super::hospital_fixtures::{self, WITH_BAYS, ambulances, register};
+use super::super::hospital_fixtures::{self, WITH_BAYS, ambulances, assert_drawn, parked, register};
 use super::*;
 use crate::nodes::sim::core::street_scene::place_explicit;
 use crate::simulation::economy::agents::ACTIVITY_CARE;
@@ -18,6 +19,7 @@ pub(super) fn whatever_ends_a_fetch_ends_the_wait(core: &mut SimCore) {
     let base = spots.find_map(|at| place_explicit(core, WITH_BAYS, at).ok()).expect("room for it");
     let base = core.allocator.building_handles.handle(base).to_bits();
     assert_eq!(core.parking.building_docks(base).count(), 2, "{:?}", core.parking.dock_diagnostics);
+    assert_eq!(assert_drawn(core), 2);
     it_comes_back_to_its_bay_with_its_patient(core);
     nobody_waits_without_a_road(core);
     the_illness_ends_first(core);
@@ -110,7 +112,9 @@ fn it_comes_back_to_its_bay_with_its_patient(core: &mut SimCore) {
     let mut left = [false; 2];
     let mut held = [None; 2];
     let mut home = [true; 2];
+    let mut at_home = [false; 3];
     until(core, "both are back", |core| {
+        at_home[assert_drawn(core)] = true;
         let mut open = 2;
         for k in 0..2 {
             let Some(ambulance) = core.agents.resolve_agent(sent[k].vehicle) else {
@@ -142,6 +146,7 @@ fn it_comes_back_to_its_bay_with_its_patient(core: &mut SimCore) {
         }
         open == 0
     });
+    assert!(at_home[0] && at_home[1], "{at_home:?}");
     until(core, "the second is in its bed", |core| {
         // Its daily phase may have healed it there since.
         let i = at(core, patients[1]);
@@ -149,6 +154,7 @@ fn it_comes_back_to_its_bay_with_its_patient(core: &mut SimCore) {
     });
     until(core, "the third is in its bed", |core| find(core, patients[2]).is_none());
     assert!(!waits(core, patients[2]));
+    assert_eq!(assert_drawn(core), 2);
 }
 
 // A hospital on an island is called and nobody comes: the patient travels itself.
@@ -160,8 +166,10 @@ fn nobody_waits_without_a_road(core: &mut SimCore) {
     let patient = call(core, island, 1)[0];
     assert!(!waits(core, patient) && find(core, patient).is_none());
     assert_eq!(core.agents.care_building[at(core, patient)], island);
+    assert_eq!(assert_drawn(core), 4);
     let island = core.allocator.building_handles.resolve(handle).unwrap();
     assert!(core.bulldoze_building(island));
+    assert_eq!(assert_drawn(core), 2);
     recount(core);
 }
 
@@ -191,6 +199,7 @@ fn the_illness_ends_first(core: &mut SimCore) {
     assert!(out.who.agent.is_none());
     until(core, "it comes home", |core| core.agents.resolve_agent(ambulance).is_none());
     recount(core);
+    assert_drawn(core);
 }
 
 // The home goes with the ambulance under way: both are gone, and the undo gives the home back.
@@ -199,6 +208,7 @@ fn the_home_goes(core: &mut SimCore) {
     until(core, "every ambulance is at home", |core| fetches(core).is_empty());
     let patient = call(core, base, 1)[0];
     until_on_the_road(core, patient);
+    assert_eq!(assert_drawn(core), 1);
     let fetch = find(core, patient).unwrap();
     let home = core.agents.home_building[at(core, patient)];
     assert!(core.bulldoze_building(home));
@@ -209,6 +219,7 @@ fn the_home_goes(core: &mut SimCore) {
         recount(core);
     };
     quiet(core);
+    assert_eq!(assert_drawn(core), 2);
     assert!(core.undo_action_internal());
     quiet(core);
     assert_ne!(core.agents.home_building[at(core, patient)], usize::MAX);
@@ -227,7 +238,9 @@ fn the_hospital_goes(core: &mut SimCore) {
         if undone {
             assert!(core.undo_action_internal());
             assert!(fetches(core).is_empty());
+            core.publish_pending_building_site_changes();
         }
+        assert_eq!(assert_drawn(core), if undone { 2 } else { 0 });
         assert_eq!(core.households.hospitals.rows().len(), rows - usize::from(!undone));
         assert!(ambulances(core).is_empty());
         for &patient in &patients {
@@ -251,6 +264,7 @@ fn the_bays_go(core: &mut SimCore) {
         core.parking.building_docks(base).next().is_none()
     });
     assert!(!waits(core, patients[2]) && waits(core, patients[0]));
+    assert!(parked(core).is_empty());
     recount(core);
     let base = hospital(core);
     let next = call(core, base, 1)[0];

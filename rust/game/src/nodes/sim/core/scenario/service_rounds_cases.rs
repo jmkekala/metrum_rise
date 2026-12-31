@@ -238,6 +238,9 @@ fn a_served_towns_day_is_the_same_after_a_load_on_any_workers_and_with_somebody_
     assert!(healed > 0, "nobody healed in a hospital bed");
     fetched.report("the day");
     assert!(!fetched.to_bed.is_empty(), "no ambulance brought anyone to bed");
+    // Each ambulance at home is drawn in its bay, in the loaded city too, which showed none before.
+    let drawn = [&mut core, &mut loaded, &mut seen].map(hospital_fixtures::assert_drawn);
+    assert_eq!(drawn, [drawn[0]; 3]);
     // The depot's streets are swept, so the families on them lack nothing there.
     let [homes, dirty] = on_dirty_streets(&core);
     assert!(dirty < homes, "{dirty} of {homes} families beside a depot");

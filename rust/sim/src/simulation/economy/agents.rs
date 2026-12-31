@@ -268,7 +268,8 @@ pub fn has_own_bay(vehicle_type: u8) -> bool {
 }
 
 /// The identity the hearse of the loading bay `anchor` of the cemetery `cemetery` (handle bits)
-/// is drawn by (`ECON-74`), or the garbage truck of a waste station's (`TRAFFIC-61`), driving and standing in its bay alike; bit 62, a parking car's, is
+/// is drawn by (`ECON-74`), the ambulance of a hospital's (`CIV-04`) or the garbage truck of a waste
+/// station's (`TRAFFIC-61`), driving and standing in its bay alike; bit 62, a parking car's, is
 /// clear. O(1).
 pub fn hearse_identity(cemetery: u64, anchor: u32) -> u64 {
     (cemetery ^ (u64::from(anchor) << 40)) & !(1 << 62)

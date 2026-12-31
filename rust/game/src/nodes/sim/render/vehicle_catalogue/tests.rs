@@ -199,6 +199,28 @@ fn only_a_hearse_draws_the_bundled_hearse() {
     assert!(paints[0] > 1300 && paints[1] > 350, "{paints:?}");
 }
 
+// An ambulance (type 13) draws the shipped ambulance, in its one livery whatever its identity, and no
+// other vehicle does; without the model it is drawn as a delivery van is.
+#[test]
+fn only_an_ambulance_draws_the_shipped_ambulance() {
+    let with = bundled();
+    let without = VehicleCatalogue::from_registry(&registry_of(|id| !id.contains("ambulance")));
+    for identity in 0..500u64 {
+        let drawn = with.pick_type(VEHICLE_AMBULANCE, identity).unwrap();
+        assert_eq!(with.models[usize::from(drawn.model)].id, ON_DUTY[0]);
+        assert_eq!(with.model_type(VEHICLE_AMBULANCE, identity), Some(drawn.model));
+        assert_eq!(without.pick_type(VEHICLE_AMBULANCE, identity), without.pick_type(5, identity));
+        for vehicle_type in 0..VEHICLE_AMBULANCE {
+            assert_ne!(with.model_type(vehicle_type, identity), Some(drawn.model));
+        }
+    }
+    let model = &with.models[usize::from(with.model_type(VEHICLE_AMBULANCE, 0).unwrap())];
+    assert_eq!((model.data.body_class, model.data.variants.len()), (BodyClass::Van, 1));
+    assert!(model.size[0] <= VAN_BODY_LENGTH_M);
+    let beacons = model.data.lamps.iter().filter(|lamp| lamp.group == LampGroup::Beacon);
+    assert!(beacons.count() >= 2, "a left and a right one flash in turn");
+}
+
 // Without a van model a van is drawn as a car, never as the longer truck; a van model takes every
 // van and leaves cars and trucks as they were.
 #[test]
