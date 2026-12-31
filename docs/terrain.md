@@ -27600,6 +27600,13 @@ patches) and 5 of the 8 then reported a patch tracked without a held request 32 
 mend they ended over ready payloads in 6 of 6 forced runs (32 to 128 patches) and no request
 was handed back and no ready payload dropped. No forced run printed the assertion: it compares
 counts only, and why the jobs held enough other requests there is not attributed.
+Unforced, the same test, two runs side by side beside one Rust test run of the round's: without
+the mend the assertion printed in 0 of 40 runs (beside the whole suite, one-minute load average
+90 to 610), with it in 0 of 200 (beside the checks package, then the bridge package's tests at
+eight jobs, load 25 to 140), every run passing with no script error. Both loads are below the
+earlier round's (about 750, four runs side by side), under which it had printed in 5 of 169:
+the unforced runs show no new failure and cannot show the old one, so the forced order carries
+the proof.
 
 The main thread's visits to the simulation core (round TB1, `CODE-26`'s rule): a hover frame
 reads the hit from the published surface and the preview (status, mask, Flatten's target)
