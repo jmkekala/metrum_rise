@@ -9,7 +9,7 @@ use super::save_fixtures::{differing_tables, save};
 use super::*;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
 use crate::simulation::economy::agents::ages::{ELDER_AGE, age_on};
-use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy};
+use crate::simulation::economy::definitions::{EducationTier, TestEconomy, stand_on_test_economy};
 use crate::simulation::economy::households::ServiceFunding;
 use std::path::PathBuf;
 
@@ -84,17 +84,21 @@ fn town_releasing_workers() -> (SimCore, usize) {
         .take(6)
         .collect();
     assert_eq!(extra.len(), 6);
+    let moved: Vec<_> = extra.iter().map(|&agent| core.agents.handles.handle(agent)).collect();
     for agent in extra {
-        let old = core.agents.work_building[agent];
-        let workers = core.allocator.buildings[old].worker_count;
-        core.allocator.set_worker_count(old, workers - 1);
-        let workers = core.allocator.buildings[plant].worker_count;
-        core.allocator.set_worker_count(plant, workers + 1);
+        let (old, ill) = (core.agents.work_building[agent], core.agents.ill[agent] > 0);
+        core.allocator.remove_worker(old, EducationTier::None, ill);
+        core.allocator.add_worker(plant, EducationTier::None, ill);
         core.agents.assign_work_building(agent, plant, 3);
     }
     run_hours(core, 24);
     let plant = core.allocator.building_handles.resolve(handle).unwrap();
-    assert_eq!(core.allocator.buildings[plant].worker_count, 9);
+    // One of its first three may have taken another job that day.
+    for worker in moved {
+        let worker = core.agents.handles.resolve(worker).unwrap();
+        assert_eq!(core.agents.work_building[worker], plant);
+    }
+    assert!(core.allocator.buildings[plant].worker_count > 3);
     (town.core, plant)
 }
 

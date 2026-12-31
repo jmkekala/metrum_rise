@@ -297,7 +297,8 @@ pub(super) fn release_worker(
     agent_idx: usize,
     work: usize,
 ) {
-    allocator.remove_worker(work, EducationTier::from_u8(agents.job_level[agent_idx]));
+    let level = EducationTier::from_u8(agents.job_level[agent_idx]);
+    allocator.remove_worker(work, level, agents.ill[agent_idx] > 0);
     reassign_worker(households, agents, agent_idx, usize::MAX, EducationTier::None, 0);
 }
 
@@ -1499,11 +1500,12 @@ fn apply_workplace_plan(
             continue;
         }
 
+        let ill = agents.ill[plan.agent_idx] > 0;
         if plan.old_job < allocator.buildings.len() {
             let old_level = EducationTier::from_u8(agents.job_level[plan.agent_idx]);
-            allocator.remove_worker(plan.old_job, old_level);
+            allocator.remove_worker(plan.old_job, old_level, ill);
         }
-        allocator.add_worker(job, choice.level);
+        allocator.add_worker(job, choice.level, ill);
         let lock_days = job_lock_days(plan.agent_idx, job);
         reassign_worker(households, agents, plan.agent_idx, job, choice.level, lock_days);
         debug_log!(
@@ -1574,7 +1576,8 @@ fn enforce_worker_capacities(
             *kept_workers = kept_workers.saturating_add(1);
             continue;
         }
-        allocator.leave_job_level(work, EducationTier::from_u8(agents.job_level[agent_idx]));
+        let level = EducationTier::from_u8(agents.job_level[agent_idx]);
+        allocator.leave_job_level(work, level, agents.ill[agent_idx] > 0);
         reassign_worker(households, agents, agent_idx, usize::MAX, EducationTier::None, 0);
         agents.consecutive_unpaid_days[agent_idx] = 0;
     }

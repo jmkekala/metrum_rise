@@ -6,6 +6,7 @@ use crate::nodes::sim::core::frame::FRAME_DT_S;
 use crate::nodes::sim::core::scenario::GrowthScenario;
 use crate::nodes::sim::core::scenario::diagnostics::GrowthReport;
 use crate::nodes::sim::core::state::SimCore;
+use crate::simulation::economy::households::assert_worker_counts_match_assignments;
 use crate::simulation::zoning::ZoneType;
 
 // `fresh` makes the scenario the save loads into: its registry must hold the saved assets.
@@ -29,6 +30,8 @@ pub(super) fn assert_growth_continues_after_reload_into(
         .core
         .load_game_internal(path.to_str().unwrap())
         .unwrap();
+    let core = &loaded.core;
+    assert_worker_counts_match_assignments(&core.agents, &core.allocator, &core.households);
     loaded.core.time.speed_multiplier = source.core.time.speed_multiplier;
     // The harness counts departures from its start, and the source has run already.
     loaded.departures = source.departures;

@@ -43,8 +43,9 @@ pub struct EnrolmentRound {
     free: [u32; EDUCATION_TIERS],
 }
 
-/// Counts resident `agent_idx`'s school day at its daily phase, before its age is applied: one
-/// when its school has at least half the workers its enrolment funds. A child who is 18 on `day`
+/// Counts resident `agent_idx`'s school day at its daily phase, before its age and its illness are
+/// applied: one when its school has at least half the workers its enrolment funds and it is not ill
+/// (`CIV-04`), which costs no place. A child who is 18 on `day`
 /// with [`SECONDARY_DAYS`] of them leaves school with secondary schooling and asks for a
 /// university, this once ([`HouseholdSystem::wants_school`]). O(1).
 pub fn attend_school(
@@ -57,7 +58,9 @@ pub fn attend_school(
     if agents.age_group[agent_idx] != AGE_CHILD {
         return;
     }
-    if holds_classes(catalog, allocator, agents.school_building[agent_idx]) {
+    if agents.ill[agent_idx] == 0
+        && holds_classes(catalog, allocator, agents.school_building[agent_idx])
+    {
         let days = &mut agents.agents.schooling[agent_idx];
         *days = days.saturating_add(1);
     }

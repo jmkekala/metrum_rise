@@ -204,7 +204,7 @@ impl SimCore {
                     agent_idx,
                     day,
                     &mut self.agents,
-                    &self.allocator,
+                    &mut self.allocator,
                     air,
                     &catalog,
                     &tuning,

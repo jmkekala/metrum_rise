@@ -2037,6 +2037,7 @@ impl BuildingAllocator {
             occupancy: 0,
             worker_count: 0,
             schooled_workers: [0; 2],
+            ill_workers: 0,
             enrolled: 0,
             service_funding_override: -1.0,
             asset_id: placement.asset_id,

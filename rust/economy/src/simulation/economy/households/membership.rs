@@ -180,8 +180,8 @@ pub(super) fn expected_wage(
         })
 }
 
-/// Asserts that every building's `worker_count`, and its workers in each job level, equal its
-/// assigned working-age agents, none in a job above its schooling. The
+/// Asserts that every building's `worker_count`, its workers in each job level and its ill
+/// workers equal its assigned working-age agents, none in a job above its schooling. The
 /// hiring, release and removal mutators maintain the counts; nothing recounts them
 /// (`SIM-02-I`).
 #[cfg(any(test, feature = "test-support"))]
@@ -203,11 +203,13 @@ pub fn assert_worker_counts_match_assignments(
     }
     let mut counts = vec![0_u32; allocator.buildings.len()];
     let mut by_level = vec![[0_u32; 3]; allocator.buildings.len()];
+    let mut ill = vec![0_u32; allocator.buildings.len()];
     for (i, (&work, &age_group)) in agents.work_building.iter().zip(&agents.age_group).enumerate() {
         let level = agents.job_level[i];
         if age_group_can_work(age_group) && work < counts.len() {
             counts[work] += 1;
             by_level[work][usize::from(level)] += 1;
+            ill[work] += u32::from(agents.ill[i] > 0);
             assert!(level <= agents.education[i], "agent {i} works above its schooling");
         } else {
             assert_eq!(level, 0, "agent {i} has a job level and no job");
@@ -223,5 +225,6 @@ pub fn assert_worker_counts_match_assignments(
             by_level[index],
             "building {index} workers by level"
         );
+        assert_eq!(building.ill_workers, ill[index], "building {index} ill workers");
     }
 }

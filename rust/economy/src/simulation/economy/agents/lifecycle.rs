@@ -1300,7 +1300,8 @@ impl AgentSystem {
             && work != usize::MAX
             && work < allocator.buildings.len()
         {
-            allocator.remove_worker(work, EducationTier::from_u8(self.agents.job_level[index]));
+            let level = EducationTier::from_u8(self.agents.job_level[index]);
+            allocator.remove_worker(work, level, self.agents.ill[index] > 0);
         }
 
         self.give_up_place(index, allocator);

@@ -19,7 +19,8 @@ const MARGIN: u32 = 5;
 #[derive(Clone, Copy, Debug)]
 struct Walk {
     // The minute of the day its seed gives it to be there, whether it had its place and home at
-    // midnight already, and the seconds it stood on the way there.
+    // midnight already and was well (who recovers in the morning, `CIV-04`, leaves at once and may
+    // be late), and the seconds it stood on the way there.
     due: u32,
     settled: bool,
     stood_s: f32,
@@ -126,6 +127,7 @@ fn follow(core: &mut SimCore, days: u32, ends: &mut PathEnds) -> (Vec<Walk>, u32
     let mut watched: BTreeMap<u64, Watched> = BTreeMap::new();
     let mut left_over: BTreeMap<u64, u32> = BTreeMap::new();
     let mut since_midnight = BTreeMap::new();
+    let mut ill_at_midnight = BTreeSet::new();
     while core.time.day_index < end {
         let day = core.time.day_index;
         core.step_frame(FRAME_DT_S);
@@ -166,7 +168,8 @@ fn follow(core: &mut SimCore, days: u32, ends: &mut PathEnds) -> (Vec<Walk>, u32
                             + MARGIN
                             + (seed ^ "school_day".len() as u32)
                                 % (LAST_ARRIVAL - OPEN - 2 * MARGIN),
-                        settled: since_midnight.get(&handle) == Some(&(home, school)),
+                        settled: since_midnight.get(&handle) == Some(&(home, school))
+                            && !ill_at_midnight.contains(&handle),
                         stood_s: 0.0,
                         rides: a.cycling[i],
                         left: now,
@@ -222,6 +225,10 @@ fn follow(core: &mut SimCore, days: u32, ends: &mut PathEnds) -> (Vec<Walk>, u32
             pupil_days +=
                 since_midnight.iter().filter(|(handle, at)| pupils.get(handle) == Some(at)).count();
             since_midnight = pupils;
+            ill_at_midnight = (0..a.len())
+                .filter(|&i| a.ill[i] > 0)
+                .map(|i| a.handles.handle(i).to_bits())
+                .collect();
         }
     }
     (walks, pupil_days as u32)
@@ -255,8 +262,8 @@ fn report(name: &str, walks: &[Walk], pupil_days: u32, ends: &PathEnds) {
         done.iter().map(|walk| f64::from(walk.minutes())).sum::<f64>() / done.len().max(1) as f64,
         &longest[..longest.len().min(12)],
     );
-    // Of the pupils who had their place since midnight, by length: walks, those that ended before
-    // eight and after nine, and the most minutes off the authored one.
+    // Of the pupils who had their place and were well since midnight, by length: walks, those that
+    // ended before eight and after nine, and the most minutes off the authored one.
     let mut off: BTreeMap<u32, (u32, u32, u32, u32)> = BTreeMap::new();
     let mut outside = BTreeMap::new();
     for walk in done.iter().filter(|walk| walk.settled) {
@@ -279,7 +286,7 @@ fn report(name: &str, walks: &[Walk], pupil_days: u32, ends: &PathEnds) {
     eprintln!("SCHOOL_WALKS {name} settled and outside, by (minutes off, seconds it stood) {outside:?}");
     let unsettled: Vec<_> = done.iter().filter(|walk| !walk.settled).collect();
     eprintln!(
-        "SCHOOL_WALKS {name} on the day of the place or home {} of them outside {}",
+        "SCHOOL_WALKS {name} on the day of the place, home or recovery {} of them outside {}",
         unsettled.len(),
         unsettled.iter().filter(|walk| !(OPEN..=LAST_ARRIVAL).contains(&arrival(walk))).count(),
     );

@@ -657,15 +657,21 @@ fn free_resident_left_by_its_building(
 // A car or truck at its access mouth waiting to join its lane with no place held there keeps
 // `NO_JOIN_HOLD` in its `lane_distance` (`TRAFFIC-45`), the running game's state: clearing it
 // sent the vehicle into its destination (`SAVE-19`). Off the road only.
-/// Counts every building's workers by the level of the job they hold, which the save keeps with
-/// the agents only (`ECON-35`). O(agents).
-pub(super) fn count_schooled_workers(agents: &AgentSystem, allocator: &mut BuildingAllocator) {
-    for (&work, &level) in agents.work_building.iter().zip(&agents.job_level) {
-        if let Some(building) = allocator.buildings.get_mut(work)
-            && let Some(schooled) = (EducationTier::from_u8(level) as usize).checked_sub(1)
-        {
+/// Counts every building's workers by the level of the job they hold (`ECON-35`) and those who are
+/// ill (`CIV-04`), which the save keeps with the agents only. O(agents).
+pub(super) fn count_workers_by_level_and_ill(
+    agents: &AgentSystem,
+    allocator: &mut BuildingAllocator,
+) {
+    for (i, &work) in agents.work_building.iter().enumerate() {
+        let Some(building) = allocator.buildings.get_mut(work) else {
+            continue;
+        };
+        let level = EducationTier::from_u8(agents.job_level[i]);
+        if let Some(schooled) = (level as usize).checked_sub(1) {
             building.schooled_workers[schooled] += 1;
         }
+        building.ill_workers += u32::from(agents.ill[i] > 0);
     }
 }
 

@@ -666,7 +666,7 @@ impl SimulationNode {
                     dict.set(
                         "power_staffed_capacity_kw",
                         (profile.power_capacity_kw
-                            * b.worker_count.min(profile.worker_capacity) as f32
+                            * b.workers_present().min(profile.worker_capacity) as f32
                             / profile.worker_capacity.max(1) as f32) as f64,
                     );
                     dict.set(

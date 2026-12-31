@@ -177,7 +177,7 @@ fn a_jobless_adult_takes_an_empty_workplace_before_a_nearer_one_with_workers() {
         let mut street = Street::new(&jobs);
         let first = street.move_in(NONE, 0);
         street.agents.assign_work_building(first, FACTORY, 9);
-        street.allocator.add_worker(FACTORY, EducationTier::None);
+        street.allocator.add_worker(FACTORY, EducationTier::None, false);
         street.households.households[0].employed_adults = 1;
         street
     };
@@ -208,12 +208,71 @@ fn a_jobless_adult_takes_an_empty_workplace_before_a_nearer_one_with_workers() {
     let lanes = &settled.network.lane_system;
     settled.allocator.rebuild_entrance_cache(&settled.graph, lanes);
     settled.agents.assign_work_building(adult, 4, 0);
-    settled.allocator.add_worker(4, EducationTier::None);
+    settled.allocator.add_worker(4, EducationTier::None, false);
     let household = &mut settled.households.households[1];
     (household.employed_adults, household.gross_daily_wages) = (1, 90.0);
     (household.budget, household.stock, household.stock_days) = (0.0, 0.0, 0.0);
     settled.search();
     assert_eq!(settled.job(adult), (FACTORY, NONE), "an adult with a job is not sent to the farm");
+}
+
+// `CIV-04`: with one of its four workers ill a factory makes three quarters and has no free job;
+// the count of its ill follows them through recovery, release, hire and death.
+#[test]
+fn an_ill_worker_keeps_the_job_and_its_work_stays_undone() {
+    const FACTORY: usize = 1;
+    let mut street = Street::new(&[("machinery_factory_basic", 4)]);
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let profile = catalog.profile_for_id("machinery_factory_basic").unwrap();
+    for input in &profile.inputs {
+        let factory = &mut street.allocator.buildings[FACTORY];
+        factory.set_inventory_units(input.resource_runtime_id, input.units_per_day);
+    }
+    let crew = [(); 4].map(|()| street.move_in(DEGREE, 0));
+    street.search();
+    assert!(crew.iter().all(|&worker| street.job(worker).0 == FACTORY));
+    let output = |street: &Street| {
+        let factory = &street.allocator.buildings[FACTORY];
+        building_operation_factors(&catalog, factory, profile).throughput_factor
+    };
+    let set_ill = |street: &mut Street, worker: usize, ill: bool| {
+        street.agents.agents.ill[worker] = u8::from(ill);
+        street.allocator.count_ill_worker(street.agents.work_building[worker], ill);
+    };
+    let ill_workers = |street: &Street| {
+        let factory = &street.allocator.buildings[FACTORY];
+        (factory.ill_workers, factory.worker_count)
+    };
+    let full = output(&street);
+    assert_eq!(full, 4.0 / profile.worker_capacity as f32);
+    set_ill(&mut street, crew[0], true);
+    assert_eq!(output(&street), full * 0.75);
+
+    let jobless = street.move_in(DEGREE, 0);
+    street.search();
+    assert_eq!(street.job(jobless).0, usize::MAX, "an ill worker's job is not free");
+    let free = street.allocator.buildings[FACTORY].free_jobs_by_level(profile, 4);
+    assert_eq!((free, ill_workers(&street)), ([0; 3], (1, 4)));
+    set_ill(&mut street, crew[0], false);
+    assert_eq!(output(&street), full);
+
+    set_ill(&mut street, crew[1], true);
+    super::super::employment::release_worker(
+        &mut street.households.households,
+        &mut street.agents,
+        &mut street.allocator,
+        crew[1],
+        FACTORY,
+    );
+    assert_worker_counts_match_assignments(&street.agents, &street.allocator, &street.households);
+    assert_eq!((ill_workers(&street), output(&street)), ((0, 3), full * 0.75));
+    // Whichever of the two ill people without a job takes the free one.
+    set_ill(&mut street, jobless, true);
+    street.search();
+    assert_eq!((ill_workers(&street), output(&street)), ((1, 4), full * 0.75));
+    let hired = [crew[1], jobless].into_iter().find(|&adult| street.job(adult).0 == FACTORY);
+    street.agents.remove_dead_resident(hired.unwrap(), &mut street.allocator);
+    assert_eq!((ill_workers(&street), output(&street)), ((0, 3), full * 0.75));
 }
 
 // After the funded jobs fell a level holds more than its count: nobody is moved or hired there,

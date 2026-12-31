@@ -17,12 +17,13 @@ use crate::simulation::economy::agents::ages::{age_on, arrival_school_days};
 use crate::simulation::economy::agents::tick::estimate_building_origin_trip_seconds;
 use crate::simulation::economy::building_lifecycle::BuildingLifecycle as _;
 use crate::simulation::economy::agents::{
-    ACTIVITY_SHOPPING, ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, AGE_ELDER, AgentHandle,
+    ACTIVITY_SHOPPING, ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, AGE_ELDER, AgentHandle, NO_BIRTH_DAY,
 };
 use crate::simulation::economy::definitions::{
     EducationTier, SchoolingShares, TestEconomy, load_runtime_economy_catalog,
-    stand_on_test_economy,
+    load_runtime_economy_tuning, stand_on_test_economy,
 };
+use crate::simulation::economy::households::happiness::CityAir;
 use crate::simulation::economy::households::{
     LabourBySchooling, assert_worker_counts_match_assignments, attend_school,
     filled_jobs_by_level, household_is_housed,
@@ -630,6 +631,38 @@ fn a_school_day_counts_with_half_the_staff() {
     }
 }
 
+// `CIV-04`: of eleven days at a staffed school an illness that is healed in a day costs one, one that
+// ends by itself five, and neither the place.
+#[test]
+fn a_pupil_gains_no_school_day_while_it_is_ill() {
+    let (mut core, [school, _]) = two_schools();
+    let child = of_school_age(&core)[0];
+    core.allocator.buildings[school].worker_count = 15;
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    for (healed, counted) in [(true, 10), (false, 6)] {
+        make_child(&mut core, child, 10, 0, 0, school);
+        // Without a birth day it does not fall ill again.
+        core.agents.agents.birth_day[child] = NO_BIRTH_DAY;
+        for day in 0..11 {
+            attend_school(child, day, &mut core.agents, &mut core.allocator, &catalog);
+            if day == 3 {
+                core.agents.agents.ill[child] = 1;
+                continue;
+            }
+            if healed {
+                core.agents.agents.ill[child] = 0;
+            }
+            let air = CityAir { config: &core.config, smoke: &core.pollution, noise: &core.noise };
+            core.households.live_illness(
+                child, day, &mut core.agents, &mut core.allocator, air, &catalog, &tuning,
+            );
+        }
+        let a = &core.agents;
+        assert_eq!((a.schooling[child], a.school_building[child]), (counted, school), "{healed}");
+    }
+}
+
 // What the days at school and at a university earn, on the birthdays that end them.
 #[test]
 fn schooling_is_earned_by_nine_days_at_school_and_three_at_a_university() {
@@ -772,7 +805,7 @@ impl EconomyObserver for SchoolDays {
         let school = core.agents.school_building[i];
         if school != usize::MAX {
             let handle = core.agents.handles.handle(i).to_bits();
-            let day = (school, staffed_by_half(core, school));
+            let day = (school, staffed_by_half(core, school) && core.agents.ill[i] == 0);
             assert_eq!(self.0.insert(handle, day), None, "one school day a day");
         }
     }
@@ -785,13 +818,15 @@ fn with_nine_days(core: &SimCore) -> BTreeSet<u64> {
 
 // Runs `days` more days, adds them to `lives` and follows every resident from day's end to day's end:
 // its school day, its eighteenth and its twenty-second birthday come out as the staff its school had
-// when its day was judged says. `brought` holds who had nine school days before its first day here.
-// On each day every student is a child to its household, nobody with a place works, drives
-// or shops, the counts are recounts, the residents changed by the day's born, arrived, died and
-// departed, and no money appeared.
+// and its own illness (`CIV-04`) when its day was judged say. `brought` holds who had nine school
+// days before its first day here. On each day every student is a child to its household, nobody with
+// a place works, drives or shops, the counts are recounts, the residents changed by the day's born,
+// arrived, died and departed, and no money appeared.
 fn live(town: &mut GrowthScenario, days: u32, lives: &mut Lives, brought: &mut BTreeSet<u64>) {
     let mut money = MoneyCheck::new(&town.core);
     let mut before = residents(&town.core);
+    let today = &town.core.households.day_totals;
+    let mut opened = [today.came_of_age, today.retired];
     for _ in 0..days {
         let day = town.day();
         let mut school_days = SchoolDays::default();
@@ -887,8 +922,12 @@ fn live(town: &mut GrowthScenario, days: u32, lives: &mut Lives, brought: &mut B
             }
         }
         lives.most_students = lives.most_students.max(students);
-        assert!(came_of_age <= totals.came_of_age && retired <= totals.retired);
-        assert!(totals.came_of_age - came_of_age <= totals.departed + totals.died);
+        // Midnight's own slot closes the day and then runs the first residents' phases of the next.
+        let open = [core.households.day_totals.came_of_age, core.households.day_totals.retired];
+        let adults = totals.came_of_age + open[0] - opened[0];
+        assert!(came_of_age <= adults && retired <= totals.retired + open[1] - opened[1]);
+        assert!(adults - came_of_age <= totals.departed + totals.died);
+        opened = open;
         let a = &core.agents;
         for i in (0..a.len()).filter(|&i| a.school_building[i] != usize::MAX) {
             assert_eq!(a.work_building[i], usize::MAX);

@@ -13,6 +13,12 @@ impl Building {
         by_tier(self.worker_count, self.schooled_workers)
     }
 
+    /// Its workers who are not ill (`CIV-04`), late or on the road or not: what the building makes
+    /// this hour is made by them. Jobs, wages and plans read [`Self::worker_count`]. O(1).
+    pub fn workers_present(&self) -> u32 {
+        self.worker_count.saturating_sub(self.ill_workers)
+    }
+
     /// Free jobs of each level, lowest first, when `funded` jobs of `profile` are funded: the
     /// level's jobs less their holders, and never more than all its free jobs, since after
     /// `funded` fell a level may hold more than its count until its holders leave. O(1).
@@ -44,25 +50,44 @@ impl BuildingAllocator {
         self.record_production_change(index);
     }
 
-    /// Puts one more worker into a job of `level`. O(1).
-    pub fn add_worker(&mut self, index: usize, level: EducationTier) {
+    /// Puts one more worker, `ill` or well, into a job of `level`. O(1).
+    pub fn add_worker(&mut self, index: usize, level: EducationTier, ill: bool) {
         if let Some(schooled) = (level as usize).checked_sub(1) {
             self.buildings[index].schooled_workers[schooled] += 1;
+        }
+        if ill {
+            self.count_ill_worker(index, true);
         }
         self.set_worker_count(index, self.buildings[index].worker_count.saturating_add(1));
     }
 
-    /// Takes one worker out of a job of `level`. O(1).
-    pub fn remove_worker(&mut self, index: usize, level: EducationTier) {
-        self.leave_job_level(index, level);
+    /// Takes one worker, `ill` or well, out of a job of `level`. O(1).
+    pub fn remove_worker(&mut self, index: usize, level: EducationTier, ill: bool) {
+        self.leave_job_level(index, level, ill);
         self.set_worker_count(index, self.buildings[index].worker_count.saturating_sub(1));
     }
 
-    /// The level's half of [`Self::remove_worker`], for a caller that sets the count itself.
-    pub fn leave_job_level(&mut self, index: usize, level: EducationTier) {
+    /// [`Self::remove_worker`] without the number of workers, for a caller that sets it itself.
+    pub fn leave_job_level(&mut self, index: usize, level: EducationTier, ill: bool) {
         if let Some(schooled) = (level as usize).checked_sub(1) {
             let holders = &mut self.buildings[index].schooled_workers[schooled];
             *holders = holders.saturating_sub(1);
+        }
+        if ill {
+            self.count_ill_worker(index, false);
+        }
+    }
+
+    /// Counts that a worker of building `index` fell `ill` or is well again (`CIV-04`); nothing
+    /// for `usize::MAX`, who has no job. The census reads the jobs held, so this is no production
+    /// change to it. O(1).
+    pub fn count_ill_worker(&mut self, index: usize, ill: bool) {
+        if let Some(building) = self.buildings.get_mut(index) {
+            building.ill_workers = if ill {
+                building.ill_workers + 1
+            } else {
+                building.ill_workers.saturating_sub(1)
+            };
         }
     }
 

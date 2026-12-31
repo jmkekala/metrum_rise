@@ -297,6 +297,9 @@ pub struct Building {
     /// [`Self::worker_count`] hold jobs that ask for no schooling. Counted from the agents' job
     /// levels after a load, not saved.
     pub schooled_workers: [u32; 2],
+    /// Those of [`Self::worker_count`] who are ill at home (`CIV-04`): they keep their jobs and
+    /// make nothing ([`Self::workers_present`]). Counted from the agents after a load, not saved.
+    pub ill_workers: u32,
     /// Children enrolled at this school (`ECON-78`), 0 for any other building. Counted from the
     /// agents' schools after a load, not saved.
     pub enrolled: u32,

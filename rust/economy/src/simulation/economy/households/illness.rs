@@ -3,7 +3,8 @@
 //! Illness (`CIV-04`, `docs/economy.md#illness-civ-04`): once a day, at its own daily phase, a well
 //! resident may fall ill, by a hash of its seed and the day, and an illness ends by itself. Who is
 //! ill is one byte of the agent (`Agent::ill`): the schedule reads it to keep the ill at home, the
-//! happiness of their household to feel it.
+//! happiness of their household to feel it, a pupil's school day to skip it. An employer counts its
+//! ill workers (`Building::ill_workers`) and makes that much less.
 
 use super::HouseholdSystem;
 use super::happiness::CityAir;
@@ -32,7 +33,7 @@ impl HouseholdSystem {
         agent_idx: usize,
         day: u32,
         agents: &mut AgentSystem,
-        allocator: &BuildingAllocator,
+        allocator: &mut BuildingAllocator,
         air: CityAir,
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
@@ -41,6 +42,7 @@ impl HouseholdSystem {
         let ill = agents.ill[agent_idx];
         if ill >= rules.days {
             agents.agents.ill[agent_idx] = 0;
+            allocator.count_ill_worker(agents.work_building[agent_idx], false);
             self.day_totals.recovered += 1;
             return;
         }
@@ -66,6 +68,7 @@ impl HouseholdSystem {
         let cared = household.happiness.services_served & health_care != 0;
         if draw < chance(usual, smoky || household.stock_days == 0.0, cared) {
             agents.fall_ill(agent_idx);
+            allocator.count_ill_worker(agents.work_building[agent_idx], true);
             self.day_totals.fell_ill += 1;
         }
     }
@@ -137,7 +140,7 @@ mod tests {
                 member,
                 day,
                 &mut self.agents,
-                &self.allocator,
+                &mut self.allocator,
                 self.air.view(),
                 &load_runtime_economy_catalog().unwrap(),
                 &load_runtime_economy_tuning().unwrap(),
@@ -228,8 +231,11 @@ mod tests {
         assert_eq!(family.agents.work_building[adult], 0);
         assert_eq!(family.agents.activity[adult], ACTIVITY_HOME);
         assert_eq!(family.agents.planned_target_building[adult], usize::MAX);
-        let course: Vec<_> = (1..=5).map(|day| family.live(adult, DAY + day)).collect();
-        assert_eq!(course, [2, 3, 4, 5, 0]);
+        assert_eq!(family.allocator.buildings[0].ill_workers, 1);
+        let course: Vec<_> = (1..=5)
+            .map(|day| (family.live(adult, DAY + day), family.allocator.buildings[0].ill_workers))
+            .collect();
+        assert_eq!(course, [(2, 1), (3, 1), (4, 1), (5, 1), (0, 0)]);
         let totals = &family.households.day_totals;
         assert_eq!((totals.fell_ill, totals.recovered), (1, 1));
 
