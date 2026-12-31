@@ -52,9 +52,7 @@ walk of receipts the hourly census publication makes anyway, one table lookup a 
 | Noise | the level at the home, from 50 (none) to 90 (all) | to -15 | Noise |
 | No home | it has no home that can be lived in | -30 | No home |
 | Garbage | sacks lie beside a bin that has been full for 2 days | -5 | Garbage not collected |
-| Streets | days since a sweeper last served the home's own street: from 3 | -1 | Dirty streets |
-| | from 5 | -2 | Dirty streets |
-| | from 7, or never | -3 | Dirty streets |
+| Streets | the home's own street was last swept, or built, 3 days ago or more, or never | -1 | Dirty streets |
 | The dead | the share of yesterday's dead of the city buried outside it, rounded up; the same for every household | to -5 | Dead not buried in the city |
 
 - A homeless household has "No home" and the causes that need no home: food, food aid, savings
@@ -72,12 +70,14 @@ walk of receipts the hourly census publication makes anyway, one table lookup a 
 - Garbage follows the bins as the trucks count them, not as the bins drawn at the house share
   their load, so a camera changes nothing. A bin that was knocked over is no cause.
 - Dirty streets (`CIV-10`) are what a street depot is for: without one every home by a paved street has
-  the -3, and a depot takes it away within 700 m, where its sweepers go. The home reads the minute its
+  the -1, and a depot takes it away within 700 m, where its sweepers go. The home reads the minute its
   street, one direction of the road, was last served, which the [sweepers](traffic.md#service-vehicles)
   keep anyway, forget after seven days and save. A swept street gives nothing. A gravel road has no such
   cause, as no street dirt is drawn on it, and neither has a home without a car lane at its own kerb, by a walkway or
   on the left of a one-way street, as no sweeper is ever sent there. The dirt that is drawn is not read.
-  An edit that moves the middle of a street, as a split does, makes it a new street, never served.
+  A new street counts as swept when it is built, so its homes have three days before the cause comes; so
+  do the halves of a split one, and any whose middle an edit moves. A street rebuilt where it was keeps
+  its time, and one that undo brings back may count as new.
 - The dead are counted once, as the day closes, also in a city without a cemetery. A body given up
   later in the day counts with the next day's.
 - A need met in the ordinary way gives 0, so more causes do not sink a well-run city.
@@ -181,24 +181,27 @@ Homes by level at the end of the test towns, without and with the limits on a ho
 The first three never hold a home back. The repair town first does on day 8, the producer town, which has
 no churchyard and no waste station, on day 11.
 
-The same towns without and with "Dirty streets" (`CIV-10`, 2026-12-31, test build). None of them has a street
-depot, so every home by a street has the full -3:
+The same towns without and with "Dirty streets" (`CIV-10`, 2026-12-31, test build). None of them has a
+street depot, so from day 4 on every home by a street has the -1:
 
 | Town | Mean happiness | Families under 40 | Level 1, 2 | Treasury |
 |---|---:|---:|---:|---:|
-| Starter, day 731 | 58.6 / 55.6 | 0 / 0 of 173 | 20, 53 / 20, 53 | 466,289 both |
-| Commercial, day 14 | 54.8 / 51.7 | 2 / 13 of 380 | 57, 25 / 61, 21 | 1,000.08 million both |
+| Starter, day 731 | 58.6 / 57.6 | 0 / 0 of 173 | 20, 53 / 20, 53 | 466,289 both |
+| Commercial, day 14 | 54.8 / 53.8 | 2 / 3 of 380 | 57, 25 / 57, 25 | 1,000.08 million both |
 | Garden, day 2 | 50.0 / 50.0 | 0 / 0 of 1 | 68, 0 / 68, 0 | the same |
-| Repair, day 37 | 53.9 / 50.7 | 11 / 42 of 1,110 and 1,106 | 140, 118 / 143, 115 | 1,000.85 / 1,000.84 million |
-| Producer, day 731 | 29.7 / 27.7 | 176 / 171 of 185 | 35, 39 / 33, 41 | 355,209 / 248,607 |
+| Repair, day 37 | 53.9 / 52.6 | 11 / 9 of 1,110 and 1,107 | 140, 118 / 142, 116 | 1,000.85 million both |
+| Producer, day 731 | 29.7 / 30.0 | 176 / 173 of 185 | 35, 39 / 29, 45 | 355,209 / 392,800 |
 
-In the producer town, the only one that lacks a churchyard and a waste station too, more families then fall
-under 20 and leave: 259 leave unhappy or without a home in two years, where 29 did. Its workplaces fill worse, the two food
-factories with 13.8 workers of 24 on days 30 to 217 where they had 15.9, and one of them goes bankrupt on day 218.
-With a depot by its homes the town is as before: a mean of 30.0, 23 leavers and no bankruptcy.
+The producer town is the one whose families are unhappy already, as it lacks a churchyard and a waste
+station too. Over two years its mean is 29.2 where it was 30.0, 23 families leave unhappy or without a home
+where 29 did, and no firm goes bankrupt. Its two food factories have 16.3 workers of 24 on days 30 to 217 where they had 15.9, the
+machinery works 14.8 of 16 both times and the steel mill 15.7 of 18 where it had 15.4.
 
-The served town's sweepers take the cause from all of its 74 homes in the first night after the depot is
-placed, and no home has it on days 13 to 26.
+The town of the better homes' four services has a depot, as a sensibly built town does: without one two
+families moved from a level 2 home down to a level 1 home, which its test forbids. With it no home has the cause.
+
+The served town, eight days old when its depot is placed, has the cause at every home until then. Its sweepers
+take it from all of them in the first night, and no home has it later, to day 26.
 
 ## What the player sees
 

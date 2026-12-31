@@ -297,12 +297,10 @@ pub struct HappinessRuntimeTuning {
     pub garbage_left: i8,
     /// Days a bin has been full before the sacks beside it count.
     pub garbage_left_days: u32,
-    /// Days since a sweeper last served the home's own street from which each of
-    /// [`Self::dirty_streets`] counts.
-    pub dirty_streets_days: [u32; 3],
-    /// A home's street unswept for each of [`Self::dirty_streets_days`]; the last also for one no
-    /// sweeper ever served.
-    pub dirty_streets: [i8; 3],
+    /// The home's own street unswept for [`Self::dirty_streets_days`], or never swept.
+    pub dirty_streets: i8,
+    /// Days since a sweeper last served a street, or it was built, before its dirt counts.
+    pub dirty_streets_days: u32,
     /// All of yesterday's dead were buried outside the city, in proportion to their share.
     pub dead_outside: i8,
     /// The score under which a household looks for a better home.

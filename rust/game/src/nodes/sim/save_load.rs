@@ -47,8 +47,10 @@ impl SimCore {
         self.publish_deferred_parking_frontages();
         self.complete_parking_economy_publication();
         self.clear_every_left_dock_holder();
-        // Arrivals an edit noted since the last frame, as that frame's start would (`PERF-40`).
+        // Arrivals (`PERF-40`) and streets (`CIV-10`) that an edit noted since the last frame, as
+        // that frame's start would.
         self.schedule_trip_arrivals();
+        self.serve_new_streets();
         self.save_game_at(path, camera, saved_at_unix)
     }
 

@@ -224,6 +224,8 @@ impl SimCore {
 
     /// Goes on with the rounds of a loaded city, whose agents have the handles they were saved with.
     pub(crate) fn adopt_loaded_services(&mut self, saved: SavedRounds) {
+        // The load built every lane; its streets are as old as they were.
+        self.transit_network.lane_system.take_new_streets();
         self.rounds = ServiceRounds {
             vehicles: saved.vehicles,
             sought: saved.sought.into_iter().collect(),

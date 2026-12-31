@@ -121,12 +121,8 @@ fn each_cause_turns_at_its_limits() {
     assert_eq!(felt(&home(|h| h.around.noise = 50.0), "noise").points, 0);
     assert_eq!(felt(&home(|h| h.around.noise = 95.0), "noise").points, -15);
     assert_eq!(felt(&home(|h| h.around.garbage_left = true), "garbage").points, -5);
-    // A street without dirt or swept just now, 2 days 23 hours 59 minutes ago, and each day a step
-    // begins on.
-    for (unswept_min, points) in [
-        (0, 0), (3 * 1_440 - 1, 0), (3 * 1_440, -1), (5 * 1_440 - 1, -1), (5 * 1_440, -2),
-        (7 * 1_440 - 1, -2), (7 * 1_440, -3), (u32::MAX, -3),
-    ] {
+    // A street without dirt or swept just now, 2 days 23 hours 59 minutes ago, 3 days ago, never.
+    for (unswept_min, points) in [(0, 0), (3 * 1_440 - 1, 0), (3 * 1_440, -1), (u32::MAX, -1)] {
         let around = Surroundings { unswept_min, ..HOME.around };
         let felt = felt(&at(HomeInputs { around, ..HOME }), "streets");
         assert_eq!((felt.points, felt.word), (points, if points < 0 { "dirty_streets" } else { "" }), "{unswept_min}");

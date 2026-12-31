@@ -430,7 +430,7 @@ mod tests {
         let inputs = CauseInputs { dead: [1, 3], home: Some(home), ..CauseInputs::default() };
         let seen = Seen { inputs, ..Seen::default() };
         let targets = [0, 1, 2].map(|kind| target(&seen.for_score(kind), &tuning));
-        assert_eq!(targets, [50 - 15 - 5 - 3 - 2 - 10 - 8, 50 - 15 - 3 - 2 - 10 - 8, 50 - 15]);
+        assert_eq!(targets, [50 - 15 - 5 - 1 - 2 - 10 - 8, 50 - 15 - 1 - 2 - 10 - 8, 50 - 15]);
         assert_eq!(target(&seen.inputs, &tuning), targets[0]);
     }
 

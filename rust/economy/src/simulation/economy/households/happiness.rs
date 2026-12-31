@@ -53,7 +53,7 @@ pub struct Surroundings {
     pub noise: f32,
     /// Garbage lies beside a bin that has been full for `garbage_left_days`.
     pub garbage_left: bool,
-    /// Minutes since a sweeper last served the home's own street, `u32::MAX` for never; 0 where no
+    /// Minutes since the home's own street was last swept or built, `u32::MAX` for never; 0 where no
     /// street dirt is drawn or no sweeper's lane passes the home.
     pub unswept_min: u32,
 }
@@ -172,9 +172,8 @@ pub const CAUSES: [Cause; 16] = [
         when(c.home.is_some_and(|h| h.around.garbage_left), "garbage_left", t.garbage_left)
     }),
     ("streets", |c, t| {
-        let days = c.home.map_or(0, |h| h.around.unswept_min / 1_440);
-        let steps = t.dirty_streets_days.iter().filter(|&&from| days >= from).count();
-        when(steps > 0, "dirty_streets", t.dirty_streets[steps.saturating_sub(1)])
+        let unswept_days = c.home.map_or(0, |h| h.around.unswept_min / 1_440);
+        when(unswept_days >= t.dirty_streets_days, "dirty_streets", t.dirty_streets)
     }),
     // Rounded up: one of the dead outside is felt in any city.
     ("the_dead", |c, t| {
