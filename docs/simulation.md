@@ -839,7 +839,7 @@ bytes; `placements.json` re-pinned.
 
 Save format 158 (`CIV-04`, 2026-12-31): `agents` gains `ill`, the day of a resident's
 [illness](economy.md#illness-and-hospitals-civ-04), 0 for a well one, and `care_building`, the hospital
-whose bed it holds; the saved day totals gain the residents who fell ill, who recovered and who died without care, and the
+whose bed it holds; the saved day totals gain the residents who fell ill, who recovered, who died without care and who had no bed, and the
 destination front the hospitals as kind −2. The fiscal policy gains `hospital_fee`, and the day totals and the
 budget history `hospital_fees`. Saves of format 157 and older are refused. The Kuopio reference save (no resident) is
 re-saved at format 158 as at 157, with the new columns and counts put in first; a second run writes the same bytes;
@@ -850,6 +850,10 @@ The same format (`CIV-04`, round ILL-3b, 2026-12-31): the hospitals'
 marks who waits for one; a mark without its fetch, or the reverse, is refused. The reference save is
 re-saved with the two tables put in first: nothing else in it differs, a second run writes the same bytes,
 and `placements.json` is re-pinned.
+
+The same format (`CIV-04`, round ILL-2c, 2026-12-31): the day totals' count of who had no bed. The
+reference save is re-saved with it put in as 0 first: nothing else in it differs, a second run writes the
+same bytes, and `placements.json` is re-pinned.
 
 The same format (`PARK-61`, 2026-12-31): a dock whose vehicle backs out and then
 [drives forward to another gate](traffic.md#stage-b-drive-through-routes-park-21-as-built) saves the

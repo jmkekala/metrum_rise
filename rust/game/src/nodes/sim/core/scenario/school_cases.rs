@@ -26,7 +26,7 @@ use crate::simulation::economy::definitions::{
 };
 use crate::simulation::economy::households::happiness::CityAir;
 use crate::simulation::economy::households::{
-    LabourBySchooling, assert_worker_counts_match_assignments, attend_school,
+    CareState, HospitalCard, HospitalState, LabourBySchooling, assert_worker_counts_match_assignments, attend_school,
     filled_jobs_by_level, household_is_housed,
 };
 use crate::simulation::economy::schools::{HospitalFault, SchoolFault};
@@ -313,6 +313,19 @@ fn a_schools_jobs_are_one_for_ten_pupils() {
         assert_eq!(core.allocator.buildings[university].funded_job_capacity, 0);
         let building = &core.allocator.buildings[hospital];
         assert_eq!((building.patients, building.funded_job_capacity), (patients, beds_in_use));
+        assert_eq!(hospital_card(&core, school), None);
+        // Half of the funded jobs, and one short of it.
+        let half = beds_in_use.div_ceil(2);
+        let too_few = (beds_in_use > 0).then(|| (half - 1, HospitalState::TooFewStaff));
+        let enough = if patients == 0 { HospitalState::NoPatients } else { HospitalState::Open };
+        for (workers, state) in too_few.into_iter().chain([(half, enough)]) {
+            let held = std::mem::replace(&mut core.allocator.buildings[hospital].worker_count, workers);
+            let card = hospital_card(&core, hospital).unwrap();
+            assert_eq!(card.state, state, "{workers} workers for {patients} patients");
+            assert_eq!((card.beds, card.patients, card.ambulances), (60, patients, 0));
+            core.allocator.buildings[hospital].worker_count = held;
+        }
+        let building = &core.allocator.buildings[hospital];
         if pupils == 10 {
             // Six hours of the day it was placed on, all without a patient.
             let used = building.daily_electricity.workplace.consumed_kwh;
@@ -320,6 +333,12 @@ fn a_schools_jobs_are_one_for_ten_pupils() {
             assert_eq!((building.worker_count, building.paid_workers_in_window), (0, 0));
         }
     }
+}
+
+// What the inspector of building `building` reads of a hospital.
+fn hospital_card(core: &SimCore, building: usize) -> Option<HospitalCard> {
+    let catalog = core.demand.runtime_catalog();
+    core.households.hospital_card(building, &core.allocator, catalog, &core.parking)
 }
 
 // The school with a free place that is the quickest on foot from `home`, by every school.

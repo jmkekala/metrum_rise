@@ -705,7 +705,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     let lives = &mut households.last_day_totals;
     (lives.born, lives.died, lives.arrived) = (1, 2, 3);
     (lives.departed, lives.came_of_age, lives.retired) = (4, 5, 6);
-    lives.died_without_care = 7;
+    (lives.died_without_care, lives.ill_without_bed) = (7, 8);
     households.last_day_totals.utility_local_revenue = [0.0, 1.5, 0.75];
     households.coal_inventory_kg = 11.0;
     // Ten days of households that left (`CIV-03`).
@@ -1280,7 +1280,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     );
     assert_eq!((lives.born, lives.died, lives.arrived), (1, 2, 3));
     assert_eq!((lives.departed, lives.came_of_age, lives.retired), (4, 5, 6));
-    assert_eq!(lives.died_without_care, 7);
+    assert_eq!((lives.died_without_care, lives.ill_without_bed), (7, 8));
     assert_eq!(loaded.households.coal_inventory_kg, 11.0);
     let (saved_hour, loaded_hour) = (
         &households.electricity_hour,

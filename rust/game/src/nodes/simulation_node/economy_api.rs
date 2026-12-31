@@ -117,7 +117,7 @@ impl SimulationNode {
     /// `adults`, `elders`), their `mean_age` in years, and the last closed day's `born`, `died`,
     /// `arrived`, `departed`, `came_of_age` and `retired`; of the `died`, those with a grave in the
     /// city (`buried_in_city`) and the others (`buried_outside`), and those an illness took
-    /// (`died_without_care`, `CIV-04`); and the housed `households`, with
+    /// (`died_without_care`, `CIV-04`); who `fell_ill` and who `recovered`; and the housed `households`, with
     /// those `on_food_aid` (`ECON-62`). Then how happy the city is (`CIV-03`), by the last finished
     /// hour: `happiness`, the mean that paces the newcomers, `unhappy_percent` of the families, and
     /// `left_in_ten_days`, the families that left unhappy or homeless; all three null in a city
@@ -143,6 +143,8 @@ impl SimulationNode {
             "mean_age": population.mean_age(),
             "born": yesterday.born as i64,
             "died": yesterday.died as i64,
+            "fell_ill": i64::from(yesterday.fell_ill),
+            "recovered": i64::from(yesterday.recovered),
             "died_without_care": i64::from(yesterday.died_without_care),
             "buried_in_city": i64::from(in_city),
             "buried_outside": i64::from(yesterday.died.saturating_sub(in_city)),
@@ -206,6 +208,16 @@ impl SimulationNode {
     pub fn get_burial_warnings(&self) -> VarDictionary {
         let [no_grave, not_fetched] = self.snapshot.read().unwrap().burial_warnings;
         vdict! { "no_grave": i64::from(no_grave), "not_fetched": i64::from(not_fetched) }
+    }
+
+    /// Yesterday's ill the city warns of, as of the latest render snapshot (`CIV-04`): `no_bed`, who
+    /// passed their daily phase ill and without a hospital bed, 0 while a city without a hospital
+    /// has fewer than a hundred, and `no_ambulance`, who had waited for one for a day. Never waits
+    /// for the core.
+    #[func]
+    pub fn get_care_warnings(&self) -> VarDictionary {
+        let [no_bed, no_ambulance] = self.snapshot.read().unwrap().care_warnings;
+        vdict! { "no_bed": i64::from(no_bed), "no_ambulance": i64::from(no_ambulance) }
     }
 
     /// What somebody in the city would call the mayor about (`UI-25`), or `false` while the

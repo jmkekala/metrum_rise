@@ -35,7 +35,7 @@ pub struct CareRound {
 
 /// Whether the hospital at `building` has at least half the workers its patients fund, without
 /// which nobody heals there; `None` when it is no operating hospital. O(1).
-pub fn hospital_has_staff(catalog: &RuntimeEconomyCatalog, building: &Building) -> Option<bool> {
+pub(super) fn hospital_has_staff(catalog: &RuntimeEconomyCatalog, building: &Building) -> Option<bool> {
     hospital_of(catalog, building)?;
     has_half_its_staff(catalog, building)
 }

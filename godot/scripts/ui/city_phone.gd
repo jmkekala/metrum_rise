@@ -22,6 +22,8 @@ const ICONS := {
 	"jam": preload("res://assets/ui/icons/junction.svg"),
 	"stranded": preload("res://assets/ui/icons/agents.svg"),
 	"hearses": preload("res://assets/ui/icons/cross.svg"),
+	"beds": preload("res://assets/ui/icons/healthcare.svg"),
+	"ambulances": preload("res://assets/ui/icons/healthcare.svg"),
 	"school": preload("res://assets/ui/icons/education.svg"),
 	"closing": preload("res://assets/ui/icons/commercial.svg"),
 	"cut_off": preload("res://assets/ui/icons/agents.svg"),
@@ -41,6 +43,8 @@ const TINTS := {
 	"jam": Color(0.76, 0.30, 0.24),
 	"stranded": Color(0.22, 0.50, 0.72),
 	"hearses": Color(0.36, 0.38, 0.46),
+	"beds": Color(0.76, 0.30, 0.24),
+	"ambulances": Color(0.76, 0.30, 0.24),
 	"school": Color(0.72, 0.56, 0.14),
 	"closing": Color(0.76, 0.30, 0.24),
 	"cut_off": Color(0.22, 0.50, 0.72),
@@ -51,12 +55,12 @@ const TINTS := {
 # Who tells of it.
 const FROM := {
 	"dead": "Undertaker", "jam": "Police", "stranded": "Police", "closing": "Owner", "cut_off": "Job seekers", "loss": "Treasurer", "bins": "Residents",
-	"graves": "Cemetery", "hearses": "Cemetery", "school": "Parents", "jobs": "Employers", "lots": "Residents", "shops": "Residents",
+	"graves": "Cemetery", "hearses": "Cemetery", "beds": "Doctors", "ambulances": "Doctors", "school": "Parents", "jobs": "Employers", "lots": "Residents", "shops": "Residents",
 }
 # What a mute of it is said to be of.
 const MUTES := {
 	"dead": "Deaths", "jam": "Traffic jams", "stranded": "Stranded people", "closing": "Closures", "cut_off": "Ways to work", "loss": "City money", "bins": "Garbage",
-	"graves": "Full cemetery", "hearses": "Late hearses", "school": "School places", "jobs": "Open jobs", "lots": "New homes", "shops": "New shops",
+	"graves": "Full cemetery", "hearses": "Late hearses", "beds": "Hospital beds", "ambulances": "Late ambulances", "school": "School places", "jobs": "Open jobs", "lots": "New homes", "shops": "New shops",
 }
 # The zones on the City screen: Rust's key (`get_growth_overview`), the name, the icon, the colour
 # (the menu's), and the two figures its row tells.

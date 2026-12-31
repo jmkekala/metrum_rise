@@ -1510,7 +1510,7 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
 ### Illness and hospitals (`CIV-04`)
 
 Residents fall ill, stay home and recover, sooner in a [hospital](#the-hospital) bed. As built in rounds
-ILL-1, ILL-1b, ILL-2a, ILL-2b, ILL-3b, ILL-4 and ILL-5. Care is free unless the player asks a
+ILL-1, ILL-1b, ILL-2a, ILL-2b, ILL-2c, ILL-3b, ILL-4 and ILL-5. Care is free unless the player asks a
 [fee](#the-hospital-fee) for it.
 
 - **Falling ill.** Once a day, at its daily phase, a well resident with a birth day falls ill with a
@@ -1552,11 +1552,12 @@ ILL-1, ILL-1b, ILL-2a, ILL-2b, ILL-3b, ILL-4 and ILL-5. Care is free unless the 
 - **Happiness.** "Ill without care", -8 from the second day on ([the cause](happiness.md#the-causes)).
 - **State.** `Agent::ill`, one saved byte: 0 for a well resident, else the day of its illness, 1 to 5
   (`ill_day`), with bit 7 (`AMBULANCE_CALLED`) for who waits for an [ambulance](#the-ambulances).
-  The day totals (`CityDayTotals`) count who fell ill, who recovered and who died without care, saved with
-  them; who leaves the city or dies of age while ill is in none of the last two. The third is counted
+  The day totals (`CityDayTotals`) count who fell ill, who recovered, who died without care and who
+  passed a daily phase ill since an earlier day without a bed (`ill_without_bed`), saved with
+  them; who leaves the city or dies of age while ill is in neither the recovered nor the dead without care. The third is counted
   where the queue takes a resident younger than its death age, which only an illness queues, so it is
   part of the day's `died`; one drawn on the eve of its death age and taken after midnight counts as
-  dead of age. The Population page shows yesterday's as "Died without care". `Building::ill_workers` is not saved: it
+  dead of age. `Building::ill_workers` is not saved: it
   changes where an illness starts or ends and where an ill person gets, loses or leaves a job, and is
   counted after a load; `assert_worker_counts_match_assignments` holds it to a recount.
 - **Cost.** Falling ill, recovering and the draw to die: O(1) a resident a day, one hash, and O(members) for
@@ -1764,7 +1765,7 @@ drawn as a van. They bear on happiness only by who is in a bed sooner or later.
   is fetched from its new home. An ambulance still out a day after its patient's illness must have ended is
   taken off the road at the day close.
 - **Counted:** the patients who have waited since the day before, at their daily phase
-  (`waited_a_day`, today and yesterday). Nothing shows it yet.
+  (`waited_a_day`, today and yesterday); yesterday's is the warning "Too few ambulances".
 - **Saved** (format 158): `hospital_fetches`, `hospital_totals` and the mark in `agents.ill`. A mark without
   its fetch, or the reverse, is refused.
 - **Cost.** O(log hospitals + the hospital's open fetches + bays × ambulances out) a call or a check, plus
@@ -1775,6 +1776,28 @@ In the busy starter town, whose hospital has two ambulances some 500 m from the 
 patients in the 69 hours after it opened (2026-12-31): 2.8 hours from the call to the bed in the mean and
 5.3 at most, an ambulance out for 3.2 at most, and up to 4 waiting at once on the first day, when everybody
 who was ill asked together. On a later day 3 patients took 2.1 hours in the mean and nobody waited.
+
+#### What the player reads
+
+As built in round ILL-2c. Rust gives the numbers and the state (`households/care_card.rs`), the scripts
+the words.
+
+- **A hospital's inspector** (`HouseholdSystem::hospital_card`): "Patients 41 of 60 beds", the beds held;
+  "Ambulances 2 of 4 out", one for each published bay, with ", 3 waiting" for the patients none is out
+  for yet, and no such line without a bay; the jobs its patients fund and their holders, and the wages a
+  day, as a school's. "Too few staff: nobody is healed today" while fewer than half of those jobs are
+  held. An empty hospital has no jobs, so its workers' row says "No patients". Its own fees are not
+  shown: they are kept for the city only, on the Budget page.
+- **A person's inspector** (`CareState::of`): "Ill, day 2 of 5" and one of "At home without care", "Without care"
+  (no bed and not at home), "Waiting for an ambulance", "On the way to hospital" and "In hospital". Who has a
+  bed has its hospital as a link. "Waiting for an ambulance" lasts until the ambulance is back in its
+  bay, as the patient is at home until then.
+- **The Population page**: yesterday's "Fell ill", "Recovered" and "Died without care".
+- **Two warnings** among the [phone's rows](ui.md#the-citys-phone) (`care_warnings`, O(1), copied into the
+  render snapshot): "Too few hospital beds", "14 ill without a bed": yesterday's `ill_without_bed`, in a
+  city without a hospital only from 100 on; and "Too few ambulances", "3 waited a day": yesterday's
+  `waited_a_day`. Who falls ill at a daily phase is first counted a day later, so a free bed has had a day
+  to take them in. A resident without a home asks for no bed and is counted all the same.
 
 ### Cemeteries (`ECON-74`)
 

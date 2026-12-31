@@ -18,6 +18,7 @@ use crate::simulation::economy::agents::{
     TRANSIT_ACCESS_INGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_INTERSECTION,
     TRANSIT_NETWORK, VEHICLE_AMBULANCE, VEHICLE_GARBAGE_TRUCK, VEHICLE_HEARSE, VEHICLE_SWEEPER,
 };
+use crate::simulation::economy::households::CareState;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::{Lane, LaneSystem};
 use crate::simulation::zoning::ZoneType;
@@ -131,6 +132,12 @@ pub(crate) fn inspection_details(core: &SimCore, idx: usize) -> VarDictionary {
         "education": age_on(agents.birth_day[idx], core.time.day_index)
             .map_or(-1, |_| i64::from(agents.education[idx])),
         "school": building_details(core, agents.school_building[idx]),
+        // The day of its illness, 0 for who is well, of at most `ill_days`, how it is looked after
+        // and the hospital whose bed it holds (`CIV-04`).
+        "ill_day": i64::from(agents.ill_day(idx)),
+        "ill_days": i64::from(core.demand.runtime_tuning().illness.days),
+        "care": CareState::of(idx, agents).map_or("", CareState::id),
+        "hospital": building_details(core, agents.care_building[idx]),
         "carrier": carrier_label(agents.vehicle_type[idx], agents.freight_shipment_id[idx]),
         "home": building_details(core, agents.home_building[idx]),
         "work": building_details(core, agents.work_building[idx]),

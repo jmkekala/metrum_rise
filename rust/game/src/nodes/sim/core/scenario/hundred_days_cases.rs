@@ -413,9 +413,10 @@ impl Fetches {
 #[derive(Default)]
 struct Ill {
     days: HashMap<u64, u8>,
-    // Who fell ill and who recovered or was drawn to die in the open day, as of the last reading.
-    after_close: [u32; 2],
-    counts: [u32; 2],
+    // Who fell ill, who recovered or was drawn to die and who had no bed in the open day, as of the last
+    // reading.
+    after_close: [u32; 3],
+    counts: [u32; 3],
     died_without_care: u32,
     // Elders an illness queued to die who still waited at a frame's end, by when, and those of the open
     // day; the hours they waited.
@@ -475,25 +476,30 @@ impl Ill {
             );
         }
         let [totals, open] = [&core.households.last_day_totals, &core.households.day_totals]
-            .map(|totals| [totals.fell_ill, totals.recovered]);
+            .map(|totals| [totals.fell_ill, totals.recovered, totals.ill_without_bed]);
+        // Without a hospital the city hears of its ill from a hundred on.
+        let heard = if totals[2] < 100 { 0 } else { totals[2] };
+        assert_eq!(core.households.care_warnings(), [heard, 0], "day {day}");
         let died = core.households.last_day_totals.died_without_care;
         assert!(died <= core.households.last_day_totals.died, "day {day}: {died} without care");
         self.died_without_care += died;
-        let mut seen = [0_u32; 2];
+        let mut seen = [0_u32; 3];
         for (person, &ill) in &now {
             let before = self.days.get(person).copied().unwrap_or(0);
             seen[0] += u32::from(ill > 0 && (before == 0 || ill < before));
             seen[1] += u32::from(ill < before);
+            // The town has no hospital: every day of an illness after the first is without a bed.
+            seen[2] += u32::from(before > 0);
         }
         // Who left or died may have fallen ill or recovered on its last day.
         let gone = self.days.keys().filter(|person| !now.contains_key(person)).count() as u32;
-        for kind in 0..2 {
+        for kind in 0..3 {
             // An illness ends in the count of who recovered or in the queue of deaths.
             let drawn = if kind == 1 { std::mem::take(&mut self.drawn_today) } else { 0 };
             let counted = totals[kind] + open[kind] - self.after_close[kind] + drawn;
             assert!(
                 (seen[kind]..=seen[kind] + gone).contains(&counted),
-                "day {day}: {counted} counted, {} seen, {gone} gone",
+                "day {day}: {counted} of kind {kind} counted, {} seen, {gone} gone",
                 seen[kind]
             );
             self.counts[kind] += counted;
@@ -504,7 +510,7 @@ impl Ill {
     }
 
     fn end(&self) {
-        let [fell_ill, recovered] = self.counts;
+        let [fell_ill, recovered, _] = self.counts;
         let percent = 100.0 * self.ill_days[0] as f64 / self.ill_days[1] as f64;
         let Self { died_without_care: died, longest_wait: longest, .. } = self;
         eprintln!(

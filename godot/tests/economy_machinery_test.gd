@@ -95,12 +95,12 @@ func _check_economy() -> void:
 	_check_hospital_fee(simulation)
 	var population: Control = window._pages["Population"]
 	population.fill({"children": 25, "adults": 1050, "elders": 25, "mean_age": 41.2, "born": 1, "died": 1250,
-		"died_without_care": 37, "buried_in_city": 1180, "buried_outside": 70, "arrived": 3, "departed": 4, "came_of_age": 5, "retired": 6,
+		"fell_ill": 1310, "recovered": 1290, "died_without_care": 37, "buried_in_city": 1180, "buried_outside": 70, "arrived": 3, "departed": 4, "came_of_age": 5, "retired": 6,
 		"households": 2389, "on_food_aid": 43, "happiness": 57, "unhappy_percent": 8, "left_in_ten_days": 1200})
-	_expect_texts(population, ["1,100", "41", "25", "1,050", "95%", "+1", "−1,250", "Died without care", "37", "1,180", "70", "+3", "−4", "5", "6", "−1,250", "On food aid", "43 households (1.8%)",
+	_expect_texts(population, ["1,100", "41", "25", "1,050", "95%", "+1", "−1,250", "Fell ill", "1,310", "Recovered", "1,290", "Died without care", "37", "1,180", "70", "+3", "−4", "5", "6", "−1,250", "On food aid", "43 households (1.8%)",
 		"57", "Happiness", "8%", "Unhappy families", "1,200", "Left in 10 days"], "Population")
 	var nobody: Dictionary = simulation.get_population_overview()
-	_expect(nobody.has_all(["died_without_care", "households", "on_food_aid", "happiness", "unhappy_percent", "left_in_ten_days"]), "The page reads the bridge's keys")
+	_expect(nobody.has_all(["fell_ill", "recovered", "died_without_care", "households", "on_food_aid", "happiness", "unhappy_percent", "left_in_ten_days"]), "The page reads the bridge's keys")
 	population.fill(nobody)
 	_expect(population._happiness.values().all(func(figure: Label) -> bool: return figure.text == "–"), "A city without families has no happiness, not 0")
 	var education: Control = window._pages["Education"]
@@ -116,7 +116,8 @@ func _check_economy() -> void:
 	_expect(marked == [false, true, true, false], "The jobs nobody can take stand out: %s" % [marked])
 	education.fill(asked, 0)
 	_expect(not education._warning_band.visible, "No band without a child left out")
-	_expect(simulation.get_burial_warnings() == {"no_grave": 0, "not_fetched": 0} and simulation.get_schooling_warnings() == {"children": 0, "jobs": 0}, "An empty city warns of nothing")
+	_expect(simulation.get_burial_warnings() == {"no_grave": 0, "not_fetched": 0} and simulation.get_schooling_warnings() == {"children": 0, "jobs": 0}
+		and simulation.get_care_warnings() == {"no_bed": 0, "no_ambulance": 0}, "An empty city warns of nothing")
 	window.queue_free()
 	simulation.queue_free()
 	await process_frame
@@ -220,6 +221,25 @@ func _run() -> void:
 	inspector._populate({"window": window, "title_label": title, "stats_body": body}, school.merged({"is_university": true, "school_understaffed": false}, true))
 	labels = _label_texts(body)
 	_expect(labels.has("Students") and not labels.has("Too few staff: today does not count"), "A staffed university shows its students: %s" % [labels])
+	# A hospital shows its patients, ambulances, staff and wages. Without a patient it has no job.
+	var hospital := {
+		"zone_type": "utility", "business_summary": true, "business_status": "Too few staff",
+		"worker_count": 12, "worker_capacity": 60, "business_active_worker_capacity": 41,
+		"hospital_beds": 60, "patients": 41, "hospital_state": "too_few_staff",
+		"ambulances": 4, "ambulances_out": 2, "ambulances_waited_for": 3, "daily_wages": 5330.0,
+	}
+	inspector._populate({"window": window, "title_label": title, "stats_body": body}, hospital)
+	labels = _label_texts(body)
+	for text in ["Patients", "41", "of 60 beds", "2 of 4 out, 3 waiting", "12 of 41", "$5,330", "Too few staff: nobody is healed today"]:
+		_expect(labels.has(text), "A hospital shows %s: %s" % [text, labels])
+	for text in ["Output", "Today", "Yesterday", "In the bank", "No patients"]:
+		_expect(not labels.has(text), "A hospital has no %s: %s" % [text, labels])
+	_expect(inspector._subtitle(hospital) == "Hospital", "A hospital is called one")
+	inspector._populate({"window": window, "title_label": title, "stats_body": body}, hospital.merged({
+		"business_status": "No patients", "hospital_state": "no_patients", "patients": 0, "worker_count": 0,
+		"business_active_worker_capacity": 0, "ambulances_out": 0, "ambulances_waited_for": 0}, true))
+	labels = _label_texts(body)
+	_expect(labels.has("No patients") and labels.has("0 of 4 out") and not labels.has("Too few staff: nobody is healed today"), "An empty hospital says so: %s" % [labels])
 	body.free()
 	title.free()
 	window.free()

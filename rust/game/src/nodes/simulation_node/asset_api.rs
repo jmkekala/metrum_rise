@@ -6,7 +6,7 @@ use super::*;
 use crate::assets::scanner::PackStamp;
 use crate::nodes::sim::render::agent_inspection::building_name;
 use crate::simulation::economy::households::{
-    filled_jobs_by_level, household_ages, school_has_staff,
+    HospitalState, filled_jobs_by_level, household_ages, school_has_staff,
 };
 use std::sync::PoisonError;
 
@@ -182,7 +182,9 @@ impl SimulationNode {
     /// `worker_capacity`, compact business summary fields, `budget_distress`,
     /// `economy_broken`, `broken`, `pending_redevelopment`, `rezone_grace_days`,
     /// of a school its `school_places`, `pupils`, `is_university`, `school_understaffed` (its day
-    /// does not count) and `daily_wages`, of a workplace with jobs of several levels
+    /// does not count) and `daily_wages`, of a hospital its `hospital_beds`, `patients`,
+    /// `hospital_state` (`no_patients`, `too_few_staff` or `open`), `ambulances`,
+    /// `ambulances_out`, `ambulances_waited_for` and `daily_wages`, of a workplace with jobs of several levels
     /// `job_levels` and `job_levels_filled` (none, secondary, higher),
     /// `economy_profile`, `center_x`, `center_z`, residential/farm household aggregates,
     /// extractor reserve fields, `land` (the polygon of its parcel or lot, and that of its field
@@ -571,6 +573,18 @@ impl SimulationNode {
             dict.set("school_understaffed", school_staffed == Some(false));
             dict.set("daily_wages", profile.wages_of(b.workers_by_level()));
         }
+        // A hospital's patients, ambulances, staff rule and wages (`CIV-04`).
+        let hospital =
+            core.households.hospital_card(best_idx, &core.allocator, catalog, &core.parking);
+        if let Some((profile, card)) = profile.zip(hospital) {
+            dict.set("hospital_beds", i64::from(card.beds));
+            dict.set("patients", i64::from(card.patients));
+            dict.set("hospital_state", card.state.id());
+            dict.set("ambulances", i64::from(card.ambulances));
+            dict.set("ambulances_out", i64::from(card.ambulances_out));
+            dict.set("ambulances_waited_for", i64::from(card.waiting));
+            dict.set("daily_wages", profile.wages_of(b.workers_by_level()));
+        }
         dict.set("worker_count", b.worker_count as i32);
         dict.set("worker_capacity", worker_capacity as i32);
         dict.set("operating_budget", b.operating_budget as f64);
@@ -593,6 +607,12 @@ impl SimulationNode {
                 "Distressed"
             } else if let Some(staffed) = school_staffed {
                 if staffed { "Open" } else { "Too few staff" }
+            } else if let Some(card) = hospital {
+                match card.state {
+                    HospitalState::NoPatients => "No patients",
+                    HospitalState::TooFewStaff => "Too few staff",
+                    HospitalState::Open => "Open",
+                }
             } else if factors.active_worker_capacity > 0 && factors.effective_workers == 0 {
                 "No workers"
             } else if factors.input_factor < 0.5 {
@@ -614,12 +634,13 @@ impl SimulationNode {
             dict.set("business_status", GString::from(business_status));
             dict.set("business_profit_today", profit_today as f64);
             dict.set("business_profit_yesterday", b.last_day_profit as f64);
-            // A plant staffed by load, a school and a workplace with jobs of several levels show
+            // A plant staffed by load, a school, a hospital and a workplace with jobs of several levels show
             // the positions the last census funded.
             let funded = factors.active_worker_capacity.min(b.funded_job_capacity);
             let job_levels = filled_jobs_by_level(b, profile, funded);
             let open_positions = if profile.full_crew_residents.is_some()
                 || profile.school.is_some()
+                || profile.hospital.is_some()
                 || job_levels.is_some()
             {
                 funded

@@ -16,6 +16,8 @@ class City extends Node:
 	var streets := []
 	var no_grave := 0
 	var not_fetched := 0
+	var no_bed := 0
+	var no_ambulance := 0
 	var children := 0
 	var jobs := 0
 	var calls := {"closing": {}, "loss": {}, "shop": {}, "cut_off": {}}
@@ -40,6 +42,7 @@ class City extends Node:
 	func get_service_building_assets() -> Array:
 		return [{"asset_id": "a:building.government.varikko", "service_class": "government"},
 			{"asset_id": "a:building.government.jateasema", "service_class": "government"},
+			{"asset_id": "a:building.health.hospital", "service_class": "healthcare"},
 			{"asset_id": "a:building.education.university", "service_class": "education"},
 			{"asset_id": "a:building.education.school", "service_class": "education"}]
 
@@ -48,6 +51,9 @@ class City extends Node:
 
 	func get_burial_warnings() -> Dictionary:
 		return {"no_grave": no_grave, "not_fetched": not_fetched}
+
+	func get_care_warnings() -> Dictionary:
+		return {"no_bed": no_bed, "no_ambulance": no_ambulance}
 
 	func get_schooling_warnings() -> Dictionary:
 		return {"children": children, "jobs": jobs}
@@ -239,6 +245,8 @@ func _test_warnings(phone: CityPhone, city: City) -> void:
 	city.no_grave = 2
 	city.not_fetched = 1
 	city.children = 22
+	city.no_bed = 14
+	city.no_ambulance = 3
 	city.jam = {"junctions": PackedInt32Array([4, 9]), "positions": PackedVector3Array([Vector3(3.0, 0.0, 4.0), Vector3.ONE])}
 	city.stranded = {"positions": PackedVector3Array([Vector3.ONE]), "stranded": 5, "waiting_for_home": 1}
 	city.jobs = 12
@@ -249,6 +257,7 @@ func _test_warnings(phone: CityPhone, city: City) -> void:
 	_expect(_kinds(phone) == Array(ToDo.KINDS), "every kind has its row, in order: %s" % [_kinds(phone)])
 	var said := phone.to_do.rows.map(func(row: Dictionary) -> String: return row["title"] + ": " + row["detail"])
 	for line in ["Traffic is stuck: At 2 junctions", "5 can't get home: Waiting on foot, 1 needs a home", "Too few hearses: 1 not fetched in time",
+			"Too few hospital beds: 14 ill without a bed", "Too few ambulances: 3 waited a day",
 			"Too few schools: 22 without a place", "12 jobs stay empty: Nobody has the schooling", "Barber may close: Too few customers",
 			"Losing $927 a day: Biggest cost: electricity", "150 people can't get to work: No way there on foot",
 			"People want a pharmacy: No free lots for shops"]:
@@ -256,6 +265,8 @@ func _test_warnings(phone: CityPhone, city: City) -> void:
 	_expect(ToDo.stranded_row({"positions": [], "stranded": 0, "waiting_for_home": 3})["title"] == "3 need a home", "without a home alone")
 	var row_of := func(kind: String) -> Dictionary: return phone.to_do.rows[ToDo.KINDS.find(kind)]
 	_expect(row_of.call("school")["deed"]["key"] == "a:a:building.education.school", "a school for children, no university")
+	for kind in ["beds", "ambulances"]:
+		_expect(row_of.call(kind)["deed"] == {"text": "Build a hospital", "page": "buildings", "key": "a:a:building.health.hospital"}, "%s: a hospital mends it" % kind)
 	_expect(row_of.call("shops")["deed"]["key"] == "value:5", "the density the shop needs")
 	_expect(ToDo.closing_row({"count": 3, "name": "Barber", "at": Vector3.ZERO, "cause": "workers", "workers": 3, "jobs": 16})["detail"] == "One: only 3 of 16 workers", "several")
 	_expect(ToDo.closing_row({"count": 1, "name": "Machinery Factory", "at": Vector3.ZERO, "cause": "workers", "workers": 0, "jobs": 16})["title"] == "A business may close", "a long name is left out")
@@ -295,6 +306,8 @@ func _test_warnings(phone: CityPhone, city: City) -> void:
 	city.streets = []
 	city.no_grave = 0
 	city.not_fetched = 0
+	city.no_bed = 0
+	city.no_ambulance = 0
 	city.jobs = 0
 	city.calls = {"closing": {}, "loss": {}, "shop": city.calls["shop"], "cut_off": {}}
 	phone.to_do.ask()

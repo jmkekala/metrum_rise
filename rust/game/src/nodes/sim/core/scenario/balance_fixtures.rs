@@ -98,7 +98,7 @@ pub(super) fn assert_growth_continues_after_reload_into(
                 (b.born, b.arrived, b.departed)
             );
             let ill = |totals: &CityDayTotals| {
-                [totals.fell_ill, totals.recovered, totals.died_without_care]
+                [totals.fell_ill, totals.recovered, totals.died_without_care, totals.ill_without_bed]
             };
             assert_eq!(ill(a), ill(b));
         }

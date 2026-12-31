@@ -931,6 +931,8 @@ pub struct RenderSnapshot {
     pub(crate) burial_warnings: [u32; 2],
     // Yesterday's schooling the city warns of (`SchoolingReport::warnings`, `ECON-78`), likewise.
     pub(crate) schooling_warnings: [u32; 2],
+    // Yesterday's ill the city warns of (`HouseholdSystem::care_warnings`, `CIV-04`), likewise.
+    pub(crate) care_warnings: [u32; 2],
     /// Heightmap width in cells (for CSV logging on the main thread).
     pub heightmap_width: usize,
     /// Heightmap height in cells (for CSV logging on the main thread).
@@ -1015,6 +1017,7 @@ impl Default for RenderSnapshot {
             waiting_for_home: 0,
             burial_warnings: [0; 2],
             schooling_warnings: [0; 2],
+            care_warnings: [0; 2],
             heightmap_width: 0,
             terrain_world_size: godot::prelude::Vector2::ZERO,
             terrain_patch_cols: 0,
@@ -1234,6 +1237,7 @@ impl SimCore {
         snapshot.waiting_for_home = self.agents.stranded_report().waiting_for_home;
         snapshot.burial_warnings = self.households.graveyards.warnings(self.time.day_index);
         snapshot.schooling_warnings = self.households.schooling.warnings();
+        snapshot.care_warnings = self.households.care_warnings();
         snapshot.heightmap_width = self.heightmap.width;
         snapshot.heightmap_height = self.heightmap.height;
         snapshot.terrain_world_size =

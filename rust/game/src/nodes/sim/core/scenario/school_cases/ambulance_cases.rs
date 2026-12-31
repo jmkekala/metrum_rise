@@ -94,6 +94,10 @@ fn it_comes_back_to_its_bay_with_its_patient(core: &mut SimCore) {
     assert!(patients.iter().all(|&p| waits(core, p)));
     assert!(!sent[0].vehicle.is_none() && !sent[1].vehicle.is_none() && sent[2].vehicle.is_none());
     assert_ne!(sent[0].bay, sent[1].bay);
+    let card = hospital_card(core, base).unwrap();
+    assert_eq!((card.ambulances, card.ambulances_out, card.waiting), (2, 2, 1));
+    let care = |core: &SimCore, patient| CareState::of(at(core, patient), &core.agents);
+    assert!(patients.iter().all(|&p| care(core, p) == Some(CareState::AwaitsAmbulance)));
     let base_bits = core.allocator.building_handles.handle(base).to_bits();
     // The bay `ambulance` holds.
     let bay_of = |core: &SimCore, ambulance: AgentHandle| {
@@ -124,6 +128,7 @@ fn it_comes_back_to_its_bay_with_its_patient(core: &mut SimCore) {
                     assert_eq!(core.agents.care_building[patient], hospital(core));
                     if k == 0 {
                         assert_eq!(core.agents.activity[patient], ACTIVITY_CARE);
+                        assert_eq!(care(core, patients[k]), Some(CareState::InBed));
                         assert!(find(core, patients[2]).is_none_or(|f| !f.vehicle.is_none()));
                     }
                     recount(core);

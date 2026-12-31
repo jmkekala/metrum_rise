@@ -55,6 +55,7 @@ impl HouseholdSystem {
         if ill > 0 {
             self.hospitals.note_wait(agent_idx, day, agents);
             let hospital = agents.care_building[agent_idx];
+            self.day_totals.ill_without_bed += u32::from(hospital == usize::MAX);
             let in_bed = agents.is_in_bed(agent_idx);
             let healed = in_bed
                 && hospital_has_staff(catalog, &allocator.buildings[hospital]) == Some(true);
@@ -157,6 +158,7 @@ mod tests {
         load_runtime_economy_catalog, load_runtime_economy_tuning,
     };
     use crate::simulation::economy::definitions::EducationTier;
+    use crate::simulation::economy::hospitals::{Hospital, Hospitals};
     use crate::simulation::parking::ParkingSystem;
     use crate::simulation::zoning::ZoneType;
 
@@ -383,6 +385,36 @@ mod tests {
         assert!((share * 3.0 - 1.0).abs() < 0.05, "{share:.3} of the ill");
     }
 
+    // Only who has no bed is counted. A city without a hospital hears of it from 100 on, one with a
+    // hospital from the first on, and of the ambulances only with one.
+    #[test]
+    fn the_city_warns_of_yesterdays_ill_without_a_bed() {
+        let mut family = Family::new();
+        let adult = family.member(AGE_ADULT);
+        family.allocator.buildings.push(indexed_test_building(
+            "test:hospital".to_owned(),
+            ZoneType::Commercial,
+            1,
+        ));
+        for (bed, counted) in [(usize::MAX, 1), (1, 0)] {
+            family.agents.agents.ill[adult] = 1;
+            family.agents.set_care(adult, bed, &mut family.allocator);
+            family.households.day_totals = Default::default();
+            family.live(adult, DAY);
+            assert_eq!(family.households.day_totals.ill_without_bed, counted);
+        }
+        let warned = |family: &mut Family, ill: u32, hospital: bool| {
+            family.households.last_day_totals.ill_without_bed = ill;
+            let rows = hospital.then(|| Hospital::restore(1, Vec::new()));
+            family.households.hospitals = Hospitals::restore(rows.into_iter().collect(), [9, 4]);
+            family.households.care_warnings()
+        };
+        assert_eq!(warned(&mut family, 99, false), [0, 0]);
+        assert_eq!(warned(&mut family, 100, false), [100, 0]);
+        assert_eq!(warned(&mut family, 1, true), [1, 4]);
+        assert_eq!(warned(&mut family, 0, true), [0, 4]);
+    }
+
     // Each limit to the draw: a child and an adult at 100 and an elder at 300, an empty pantry or
     // full smoke at home doubles it, both no more than one, and health care halves it.
     #[test]
@@ -438,7 +470,7 @@ mod tests {
             .collect();
         assert_eq!(course, [(2, 1), (3, 1), (4, 1), (5, 1), (0, 0)]);
         let totals = &family.households.day_totals;
-        assert_eq!((totals.fell_ill, totals.recovered), (1, 1));
+        assert_eq!((totals.fell_ill, totals.recovered, totals.ill_without_bed), (1, 1, 5));
 
         let mut most = 0;
         for day in 0..20_000 {

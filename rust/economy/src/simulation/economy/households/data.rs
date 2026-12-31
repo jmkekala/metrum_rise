@@ -158,6 +158,8 @@ pub struct CityDayTotals {
     pub recovered: u32,
     /// Of the `died`, those an illness without care took before their death age.
     pub died_without_care: u32,
+    /// Residents ill since an earlier day who had no hospital bed at their daily phase.
+    pub ill_without_bed: u32,
     /// Hospital fees paid to the treasury by the households of healed patients.
     pub hospital_fees: f64,
     /// Food aid baskets paid from the treasury, VAT included (`ECON-62`).

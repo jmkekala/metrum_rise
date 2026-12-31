@@ -491,7 +491,9 @@ fn whatever_ends_a_bed_takes_its_patient_home(core: &mut SimCore, hospital: usiz
     run_to_hour(core, day, 6);
     let ill = fall_ill_at_home(core, 20);
     for &patient in &ill {
+        assert_eq!(CareState::of(patient, &core.agents), Some(CareState::AtHome));
         core.agents.set_care(patient, hospital, &mut core.allocator);
+        assert_eq!(CareState::of(patient, &core.agents), Some(CareState::OnTheWay));
     }
     run_to_hour(core, day, 9);
     let hospital_handle = core.allocator.building_handles.handle(hospital);
@@ -501,6 +503,7 @@ fn whatever_ends_a_bed_takes_its_patient_home(core: &mut SimCore, hospital: usiz
     eprintln!("BEDS at 9:00 {} of {} in bed", there.len(), ill.len());
     assert!(there.len() >= 6);
     assert!(there.iter().all(|&i| core.agents.activity[i] == ACTIVITY_CARE));
+    assert!(there.iter().all(|&i| CareState::of(i, &core.agents) == Some(CareState::InBed)));
     assert_counts_match_recount(core);
     let handle = |core: &SimCore, i: usize| core.agents.handles.handle(i);
     let mut sent: Vec<_> = there.iter().map(|&i| handle(core, i)).collect();
@@ -509,6 +512,7 @@ fn whatever_ends_a_bed_takes_its_patient_home(core: &mut SimCore, hospital: usiz
     core.agents.set_care(there[0], usize::MAX, &mut core.allocator);
     core.agents.agents.ill[there[0]] = 0;
     core.allocator.count_ill_worker(core.agents.work_building[there[0]], false);
+    assert_eq!(CareState::of(there[0], &core.agents), None);
     // A household that leaves the city.
     let (left, household) = (sent.remove(1), core.agents.household_id[there[1]]);
     core.households.remove_households(&mut vec![household], &mut core.agents, &mut core.allocator);

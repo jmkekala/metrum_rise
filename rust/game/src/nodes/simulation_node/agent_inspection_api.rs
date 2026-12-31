@@ -47,7 +47,9 @@ impl SimulationNode {
     /// The inspected agent's details: `render_id`, `mode`, `state`, `speed_mps`, `activity`,
     /// `age` (whole years, `-1` for an agent without a birth day), `education` (0 none, 1
     /// secondary, 2 higher; `-1` likewise), `freight`, `figure` (the walker's body, 0 to 3), the
-    /// buildings `home`, `work`, `school`, `destination` and `inside` (each `id`, `name`, `kind`,
+    /// `ill_day` of its illness (0 for who is well) of `ill_days` at most and how it is looked after,
+    /// `care` (`at_home`, `without_care`, `awaits_ambulance`, `on_the_way`, `in_bed`, or empty), the
+    /// buildings `home`, `work`, `school`, `hospital`, `destination` and `inside` (each `id`, `name`, `kind`,
     /// `profile`, `position`, or empty), `lane`, `lane_edge`, `lane_distance_m`,
     /// `lane_length_m`, `path_index`, `path_length`, `position` and `last_failure` (its latest
     /// trip failure line from `events`, empty if none), `trouble` and `trouble_place` while a

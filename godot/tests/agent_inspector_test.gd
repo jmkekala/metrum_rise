@@ -151,6 +151,7 @@ func _run() -> void:
 	_expect(int(details.get("age", 0)) == -1 and int(details.get("education", 0)) == -1 and panel.link("School") == null, "a car has no age and no school")
 	panel.show_agent(details.merged({"age": 19, "education": 1, "school": {"id": 3, "name": "Town University"}}, true), {})
 	_expect(panel.link("School") != null and panel.link("School").text == "Town University", "a student's school must be a link")
+	_check_illness(panel, details)
 	panel.show_agent(details, inspector.last_route)
 
 	var route: Dictionary = await _route_lines(simulation, render_id)
@@ -405,6 +406,21 @@ func _route_lines(simulation: Node, render_id: int) -> Dictionary:
 
 # An inspect click at `screen`, repeated until `done` holds: a click while the simulation thread
 # holds the core finds no ground and is dropped without effect, as in the game (`DEBUG-07`).
+# How an illness goes, with the hospital as a link for who has a bed; nothing of it for who is well.
+func _check_illness(panel: Window, details: Dictionary) -> void:
+	_expect(details.get("ill_day", -1) == 0 and details.get("care", "-") == "" and details["hospital"].is_empty(), "a car is not ill: %s" % details)
+	var wide := panel.size.x
+	for state: Array in [["at_home", "At home without care"], ["without_care", "Without care"],
+			["awaits_ambulance", "Waiting for an ambulance"], ["on_the_way", "On the way to hospital"], ["in_bed", "In hospital"]]:
+		var has_bed: bool = state[0] in ["awaits_ambulance", "on_the_way", "in_bed"]
+		var hospital := {"id": 4, "name": "Town Hospital"} if has_bed else {}
+		panel.show_agent(details.merged({"ill_day": 2, "ill_days": 5, "care": state[0], "hospital": hospital}, true), {})
+		var said := panel.find_children("*", "Label", true, false).map(func(label: Label) -> String: return label.text)
+		_expect(said.has("Ill, day 2 of 5") and said.has(state[1]), "%s says %s: %s" % [state[0], state[1], said])
+		_expect((panel.link("Hospital") != null) == has_bed, "%s: the hospital is a link with a bed" % state[0])
+		_expect(panel.size.x == wide and (panel.get_child(0) as Control).get_combined_minimum_size().x <= wide, "%s fits the card" % state[0])
+	_expect(panel.link("Hospital").text == "Town Hospital", "the hospital by its name")
+
 func _click(simulation: Node, camera: Camera3D, input: Node, screen: Vector2, done: Callable) -> void:
 	for frame in TIMEOUT_FRAMES:
 		if simulation.intersect_terrain(camera.project_ray_origin(screen), camera.project_ray_normal(screen)) != null:

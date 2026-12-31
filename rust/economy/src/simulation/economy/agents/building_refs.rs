@@ -347,8 +347,8 @@ impl AgentSystem {
         self.clear_route_and_lane_state(agent_idx);
     }
 
-    // Whether the agent stands inside `building`, not on an access path that names it. O(1).
-    fn is_inside(&self, agent_idx: usize, building: usize) -> bool {
+    /// Whether the agent stands inside `building`, not on an access path that names it. O(1).
+    pub(crate) fn is_inside(&self, agent_idx: usize, building: usize) -> bool {
         self.agents.transit[agent_idx] == TRANSIT_IN_BUILDING
             && self.agents.current_building[agent_idx] == building
     }

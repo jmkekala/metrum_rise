@@ -13,7 +13,7 @@ const GROUPS := [["children", "Children, under 18", "b"], ["adults", "Adults, 18
 # Yesterday's counts: those that change the number of people, with their sign, and the others.
 const CHANGES := [["arrived", "Moved in", 1], ["born", "Born", 1], ["departed", "Moved out", -1], ["died", "Died", -1]]
 const EVENTS := [["came_of_age", "Came of age"], ["retired", "Retired"],
-	["died_without_care", "Died without care"], ["buried_in_city", "Buried in the city"], ["buried_outside", "Buried outside the city"]]
+	["fell_ill", "Fell ill"], ["recovered", "Recovered"], ["died_without_care", "Died without care"], ["buried_in_city", "Buried in the city"], ["buried_outside", "Buried outside the city"]]
 # How happy the city is: the figure's key, its name and what it says in full (docs/happiness.md).
 const HAPPINESS := [
 	["happiness", "Happiness", "The mean of all families, from 0 to 100.\nFamilies that left unhappy or homeless in the last ten days count as 0.\nA happy city draws newcomers faster, an unhappy one slower."],
