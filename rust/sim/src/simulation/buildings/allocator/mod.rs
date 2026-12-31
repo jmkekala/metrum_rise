@@ -155,6 +155,8 @@ pub enum ExplicitServicePlacementRejection {
     Cemetery(crate::assets::asset::CemeteryFault),
     /// The selected asset breaks the school's rule (`ECON-78`).
     School(crate::simulation::economy::schools::SchoolFault),
+    /// The selected asset breaks the hospital's rule (`CIV-04`).
+    Hospital(crate::simulation::economy::schools::HospitalFault),
     /// The selected asset breaks the log landing's rule (`ECON-82`), in words.
     LogLanding(&'static str),
     /// The selected extractor asset references an unsupported or mismatched runtime profile.
@@ -300,6 +302,9 @@ pub struct Building {
     /// Children enrolled at this school (`ECON-78`), 0 for any other building. Counted from the
     /// agents' schools after a load, not saved.
     pub enrolled: u32,
+    /// Patients in the beds of this hospital (`CIV-04`), 0 for any other building. Derived like
+    /// [`Self::enrolled`], not saved; nobody is given a bed yet.
+    pub patients: u32,
     /// Per-building service funding override in `0.0..=1.0`; negative means inherit city policy.
     pub service_funding_override: f32,
     /// Qualified asset ID identifying the model for this building.

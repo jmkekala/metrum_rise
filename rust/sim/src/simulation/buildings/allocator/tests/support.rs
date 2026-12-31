@@ -42,6 +42,7 @@ pub fn indexed_test_building(asset_id: String, zone_type: ZoneType, idx: i32) ->
         worker_count: 0,
         schooled_workers: [0; 2],
         enrolled: 0,
+        patients: 0,
         service_funding_override: -1.0,
         asset_id,
         level: 1,

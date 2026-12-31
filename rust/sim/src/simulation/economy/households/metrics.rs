@@ -485,9 +485,19 @@ pub enum ServiceFunding {
     Full,
     /// A power producer's funded share of its positions.
     Share(f32),
-    /// Positions a water or sewage plant opens for the residents it serves (`ECON-44`), or a
-    /// school for its pupils (`ECON-78`).
+    /// Positions a water or sewage plant opens for the residents it serves (`ECON-44`), a school
+    /// for its pupils (`ECON-78`) or a hospital for its patients (`CIV-04`).
     Positions(u32),
+}
+
+/// Positions the people `building` looks after now fund: a school's pupils or a hospital's
+/// patients. `None` for any other profile. O(1).
+pub fn positions_for_people_served(
+    building: &Building,
+    profile: &EconomyProfileRuntime,
+) -> Option<u32> {
+    let pupils = (profile.school.as_ref()).map(|school| school.positions(building.enrolled));
+    pupils.or_else(|| Some(profile.hospital.as_ref()?.positions(building.patients)))
 }
 
 /// A service's funding ratio: its own override when set (`>= 0`), else the city's.

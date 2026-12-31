@@ -406,6 +406,7 @@ fn build_access_shared() -> AccessSharedSetup {
             worker_count: 0,
             schooled_workers: [0; 2],
             enrolled: 0,
+            patients: 0,
             paid_workers_in_window: 0,
             funded_job_capacity: 0,
             unpaid_cash_wages_in_window: 0,

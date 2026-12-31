@@ -22,7 +22,7 @@ pub(crate) use feasibility::SiteFeasibilityCache;
 pub use lot_verdicts::FitNumbers;
 
 use crate::assets::asset::{cemetery_rule, is_hearse_bay, landing_rule};
-use crate::simulation::economy::schools::school_rule;
+use crate::simulation::economy::schools::{hospital_rule, school_rule};
 use crate::assets::AnchorType;
 use crate::simulation::buildings::allocator::site_source::{LotRect, Site};
 use crate::debug_log;
@@ -692,8 +692,8 @@ impl BuildingAllocator {
                 return Err(ExplicitServicePlacementRejection::UtilityProfileUnavailable);
             }
         }
-        // The cemetery's rule (`ECON-74`) and the school's (`ECON-78`): two lookups and
-        // O(anchors), no allocation.
+        // The cemetery's rule (`ECON-74`), the school's (`ECON-78`) and the hospital's (`CIV-04`):
+        // two lookups and O(anchors), no allocation.
         let profile = (building.economy_profile.as_deref())
             .and_then(|id| catalog.profile_for_id(id))
             .filter(|profile| profile.runtime_supported)
@@ -705,8 +705,10 @@ impl BuildingAllocator {
             .any(|a| is_hearse_bay(a.anchor_type, a.vehicle_class.as_deref()));
         cemetery_rule(Some(service_class), profile, !building.grave_beds.is_empty(), bay)
             .map_err(ExplicitServicePlacementRejection::Cemetery)?;
-        school_rule(Some(service_class), profile.map(|profile| profile.0))
-            .map_err(ExplicitServicePlacementRejection::School)?;
+        let kind = profile.map(|profile| profile.0);
+        school_rule(Some(service_class), kind).map_err(ExplicitServicePlacementRejection::School)?;
+        hospital_rule(Some(service_class), kind)
+            .map_err(ExplicitServicePlacementRejection::Hospital)?;
 
         Ok(AssetPlacementParams {
             zone_type: ZoneType::None,
@@ -2038,6 +2040,7 @@ impl BuildingAllocator {
             worker_count: 0,
             schooled_workers: [0; 2],
             enrolled: 0,
+            patients: 0,
             service_funding_override: -1.0,
             asset_id: placement.asset_id,
             level: placement.initial_level,

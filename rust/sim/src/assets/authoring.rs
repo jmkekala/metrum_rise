@@ -5,7 +5,7 @@
 //! Queries run on document/catalog changes, never in a simulation or rendering hot path.
 
 use crate::simulation::economy::graveyards::CEMETERY_SERVICE_CLASS;
-use crate::simulation::economy::schools::EDUCATION_SERVICE_CLASS;
+use crate::simulation::economy::schools::{EDUCATION_SERVICE_CLASS, HEALTHCARE_SERVICE_CLASS};
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntime, EconomyProfileRuntimeKind as ProfileKind, RuntimeEconomyCatalog,
 };
@@ -120,6 +120,10 @@ fn is_school(data: &Value) -> bool {
     text(data, "service_class") == EDUCATION_SERVICE_CLASS
 }
 
+fn is_hospital(data: &Value) -> bool {
+    text(data, "service_class") == HEALTHCARE_SERVICE_CLASS
+}
+
 fn is_cemetery(data: &Value) -> bool {
     text(data, "service_class") == CEMETERY_SERVICE_CLASS
 }
@@ -155,6 +159,7 @@ pub(crate) fn profile_matches(
         "placed_industry" => profile.can_run_placed(),
         "service" if is_cemetery(data) => profile.kind == ProfileKind::Cemetery,
         "service" if is_school(data) => profile.kind == ProfileKind::School,
+        "service" if is_hospital(data) => profile.kind == ProfileKind::Hospital,
         "service" => utility_service(data).is_some_and(|service| {
             matches!(
                 profile.kind,
@@ -197,9 +202,13 @@ pub fn inspect(source: &str, catalog: Option<&RuntimeEconomyCatalog>) -> Value {
 pub(crate) fn describe(data: &Value, catalog: Option<&RuntimeEconomyCatalog>) -> Value {
     let kind = kind(data);
     let zoned = matches!(kind, "residential" | "commercial" | "industrial");
-    // A utility, a cemetery (`ECON-74`) or a school (`ECON-78`) runs on an economy profile.
+    // A utility, a cemetery (`ECON-74`), a school (`ECON-78`) or a hospital (`CIV-04`) runs on an
+    // economy profile.
     let staffed = kind == "service"
-        && (utility_service(data).is_some() || is_cemetery(data) || is_school(data));
+        && (utility_service(data).is_some()
+            || is_cemetery(data)
+            || is_school(data)
+            || is_hospital(data));
     let has_profiles = matches!(
         kind,
         "commercial" | "industrial" | "extractor" | "farm" | "placed_industry"
@@ -614,11 +623,14 @@ pub fn conversion(data: &Value, target: &str, subtype: &str) -> Result<Value, St
         "placed_industry" => candidate["private_business"] = json!(true),
         "service" => {
             candidate["service_class"] = json!(subtype);
-            if subtype == CEMETERY_SERVICE_CLASS {
-                candidate["economy_profile"] = json!("churchyard_basic");
-            }
-            if subtype == EDUCATION_SERVICE_CLASS {
-                candidate["economy_profile"] = json!("school_town");
+            let profile = match subtype {
+                CEMETERY_SERVICE_CLASS => Some("churchyard_basic"),
+                EDUCATION_SERVICE_CLASS => Some("school_town"),
+                HEALTHCARE_SERVICE_CLASS => Some("hospital_city"),
+                _ => None,
+            };
+            if let Some(profile) = profile {
+                candidate["economy_profile"] = json!(profile);
             }
         }
         _ => {}

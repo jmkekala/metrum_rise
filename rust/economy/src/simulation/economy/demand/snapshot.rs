@@ -1406,6 +1406,7 @@ fn profile_offers_work(building: &Building, profile: &EconomyProfileRuntime) -> 
             | EconomyProfileRuntimeKind::UtilityProcessor
             | EconomyProfileRuntimeKind::Cemetery
             | EconomyProfileRuntimeKind::School
+            | EconomyProfileRuntimeKind::Hospital
     ) || profile.runs_placed(building.zone_type)
 }
 

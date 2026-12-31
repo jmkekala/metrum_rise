@@ -10,6 +10,7 @@ lot_depth_cells = 6
 frontage_forward = [0, 0, 1]
 level = 1
 service_class = "healthcare"
+economy_profile = "hospital_city"
 
 [[mesh_parts]]
 name = "sairaala_ela_lod0.glb"
@@ -43,6 +44,7 @@ distance_min_m = 260
 [[mesh_parts]]
 name = "roof deck"
 position = [-25, 26.98, -11]
+rotation_degrees = [0, 0, 0]
 scale = 1
 
 [[mesh_parts.lods]]
@@ -351,6 +353,44 @@ name = "staff"
 position = [17, 0, -14.2]
 forward = [1, 0, 0]
 
+[[anchors]]
+type = "loading_bay"
+name = "ambulance 1"
+position = [20.25, 0, -21.75]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+
+[[anchors]]
+type = "loading_bay"
+name = "ambulance 2"
+position = [23.75, 0, -21.75]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+
+[[anchors]]
+type = "loading_bay"
+name = "ambulance 3"
+position = [27.25, 0, -21.75]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+route_in = [[22, -17.4], [27.25, -17.4]]
+
+[[anchors]]
+type = "loading_bay"
+name = "ambulance 4"
+position = [30.75, 0, -21.75]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+route_in = [[22, -17.4], [30.75, -17.4]]
+
 [[site_surfaces]]
 material = "asphalt"
 name = "west parking"
@@ -400,3 +440,8 @@ material = "asphalt"
 name = "ambulance out"
 setback = true
 vertices = [[31.5, 30], [38.5, 30], [38.5, 25], [31.5, 25]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "ambulance bays"
+vertices = [[18.5, -29.75], [32.5, -29.75], [32.5, -25], [18.5, -25]]

@@ -120,6 +120,7 @@ pub(super) fn assert_growth_continues_after_reload_into(
             assert_eq!(a.center_y, b.center_y);
             assert_eq!(a.worker_count, b.worker_count);
             assert_eq!(a.enrolled, b.enrolled);
+            assert_eq!(a.patients, b.patients);
             assert!(
                 (a.operating_budget - b.operating_budget).abs() < 0.01,
                 "firm cash differs after reload at day {} minute {} ({}): {} vs {}",

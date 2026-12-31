@@ -4,7 +4,8 @@
 //! schooling there and study at a university (`ECON-78`).
 
 use super::school_fixtures::{
-    AT, COLLEGE, PROFESSORS, SMALL, TOWN, UNIVERSITY, place, pupils_of, register_schools, run_to_hour,
+    AT, COLLEGE, HOSPITAL, PROFESSORS, SMALL, TOWN, UNIVERSITY, place, pupils_of,
+    register_hospitals, register_schools, run_to_hour,
 };
 use super::{GrowthScenario, commit_road};
 use crate::nodes::sim::core::frame::{EconomyObserver, FRAME_DT_S};
@@ -27,7 +28,7 @@ use crate::simulation::economy::households::{
     LabourBySchooling, assert_worker_counts_match_assignments, attend_school,
     filled_jobs_by_level, household_is_housed,
 };
-use crate::simulation::economy::schools::SchoolFault;
+use crate::simulation::economy::schools::{HospitalFault, SchoolFault};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod leaving_cases;
@@ -271,21 +272,26 @@ fn a_small_school_fills_and_its_places_pass_on() {
     assert_eq!(core.households.schooling.yesterday.children as usize, waited.len());
 }
 
-// The number of pupils decides the funded jobs, within the workers of the profile.
+// The number of pupils decides the funded jobs, within the workers of the profile, and a
+// hospital's patients one each (`CIV-04`): without any it has no worker to pay and draws its idle
+// electricity.
 #[test]
 fn a_schools_jobs_are_one_for_ten_pupils() {
     let mut core = town().core;
+    register_hospitals(&mut core);
     let school = place(&mut core, TOWN, AT[0]);
     let university = place(&mut core, UNIVERSITY, AT[1]);
-    for (pupils, jobs) in [
-        (0, 0),
-        (1, 1),
-        (10, 1),
-        (11, 2),
-        (150, 15),
-        (400, 15),
-        (0, 0),
+    let hospital = place(&mut core, HOSPITAL, (192.0, 480.0));
+    for (pupils, jobs, patients, beds_in_use) in [
+        (0, 0, 0, 0),
+        (1, 1, 0, 0),
+        (10, 1, 0, 0),
+        (11, 2, 1, 1),
+        (150, 15, 60, 60),
+        (400, 15, 70, 60),
+        (0, 0, 0, 0),
     ] {
+        core.allocator.buildings[hospital].patients = patients;
         core.allocator.buildings[school].enrolled = pupils;
         // Past the next hourly census.
         let minutes =
@@ -303,6 +309,14 @@ fn a_schools_jobs_are_one_for_ten_pupils() {
             "{pupils} pupils"
         );
         assert_eq!(core.allocator.buildings[university].funded_job_capacity, 0);
+        let building = &core.allocator.buildings[hospital];
+        assert_eq!((building.patients, building.funded_job_capacity), (patients, beds_in_use));
+        if pupils == 10 {
+            // Six hours of the day it was placed on, all without a patient.
+            let used = building.daily_electricity.workplace.consumed_kwh;
+            assert!((used - 20.0 * 6.0 / 24.0).abs() < 0.01, "{used} kWh");
+            assert_eq!((building.worker_count, building.paid_workers_in_window), (0, 0));
+        }
     }
 }
 
@@ -558,7 +572,18 @@ fn a_school_is_placed_only_with_a_school_profile() {
             "{asset}"
         );
     }
+    register_hospitals(&mut core);
+    for (asset, fault) in [
+        ("hospitals:bare", HospitalFault::ProfileKind),
+        ("hospitals:utility", HospitalFault::ProfileKind),
+        ("hospitals:parks", HospitalFault::ServiceClass),
+    ] {
+        let refused = core.place_service_building_internal(asset, AT[0].0, AT[0].1);
+        let fault = ExplicitServicePlacementRejection::Hospital(fault);
+        assert_eq!(refused, Err(fault), "{asset}");
+    }
     assert_eq!(place(&mut core, TOWN, AT[0]), 0);
+    assert_eq!(place(&mut core, HOSPITAL, AT[1]), 1);
 }
 
 // Whether a day at `school` counts, by the rule read straight from its building and profile.

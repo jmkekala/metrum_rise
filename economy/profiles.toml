@@ -1563,6 +1563,20 @@ units_per_day = 80.0
 resource = "business_services"
 units_per_day = 1.0
 
+# A hospital's jobs follow its patients, one for each bed in use: worker_capacity is a full one's.
+[[profiles]]
+id = "hospital_city"
+electricity = { idle_kwh_per_day = 20.0, operating_kwh_per_day = 100.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Hospital"
+kind = "hospital"
+description = "A hospital: beds for the ill."
+beds = 60
+worker_capacity = 60
+job_shares = { higher = 30, secondary = 50 }
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+work_schedule_profile = "daytime_work"
+
 [runtime_tuning]
 owa_import_price_multiplier = 1.25
 owa_export_price_multiplier = 1.0

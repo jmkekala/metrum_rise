@@ -1071,10 +1071,12 @@ impl HouseholdSystem {
             .funded_job_capacity
             .min(physical_worker_capacity_for_profile(building, profile));
         // Like the midnight shedding, the first workers keep the funded jobs: once the window
-        // has paid them, an overstaffed store, school or work area releases the rest.
+        // has paid them, an overstaffed store, school, hospital or work area releases the rest.
         if (matches!(
             profile.kind,
-            EconomyProfileRuntimeKind::ServiceStore | EconomyProfileRuntimeKind::School
+            EconomyProfileRuntimeKind::ServiceStore
+                | EconomyProfileRuntimeKind::School
+                | EconomyProfileRuntimeKind::Hospital
         ) || profile_kind_uses_explicit_work_area(profile.kind))
             && building.worker_count > capacity
             && building.paid_workers_in_window >= capacity
@@ -1651,19 +1653,24 @@ fn building_offers_work(building: &Building, profile: &EconomyProfileRuntime) ->
             | EconomyProfileRuntimeKind::UtilityProcessor
             | EconomyProfileRuntimeKind::Cemetery
             | EconomyProfileRuntimeKind::School
+            | EconomyProfileRuntimeKind::Hospital
     ) || profile.runs_placed(building.zone_type)
 }
 
 // Whether a workplace's customers are the city's households (`ECON-44`): a store, a service store
-// that sells to them rather than to businesses, a city utility, a cemetery or a school. O(1).
+// that sells to them rather than to businesses, a city utility, a cemetery, a school or a
+// hospital. O(1).
 fn serves_households(catalog: &RuntimeEconomyCatalog, profile: &EconomyProfileRuntime) -> bool {
     match profile.kind {
         EconomyProfileRuntimeKind::Store => true,
         EconomyProfileRuntimeKind::ServiceStore => !catalog.is_office(profile),
         // City utilities; without this line they rank with the other workplaces.
         EconomyProfileRuntimeKind::UtilityProducer | EconomyProfileRuntimeKind::UtilityProcessor => true,
-        // Funded by the city as they are, staffed whatever the town's size (`ECON-74`, `ECON-78`).
-        EconomyProfileRuntimeKind::Cemetery | EconomyProfileRuntimeKind::School => true,
+        // Funded by the city as they are, staffed whatever the town's size (`ECON-74`, `ECON-78`,
+        // `CIV-04`).
+        EconomyProfileRuntimeKind::Cemetery
+        | EconomyProfileRuntimeKind::School
+        | EconomyProfileRuntimeKind::Hospital => true,
         _ => false,
     }
 }

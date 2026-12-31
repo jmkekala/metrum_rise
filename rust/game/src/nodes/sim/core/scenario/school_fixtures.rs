@@ -11,6 +11,7 @@ pub(super) const TOWN: &str = "schools:town";
 pub(super) const UNIVERSITY: &str = "schools:university";
 pub(super) const PROFESSORS: &str = "schools:professors";
 pub(super) const COLLEGE: &str = "schools:college";
+pub(super) const HOSPITAL: &str = "hospitals:city";
 // On the trunk west of the homes, and on a street of its own north-east of them.
 pub(super) const AT: [(f32, f32); 2] = [(-450.0, 8.0), (208.0, 550.0)];
 
@@ -31,6 +32,20 @@ pub(super) fn register_schools(core: &mut SimCore) {
             school(name, class, profile),
             String::new(),
         );
+    }
+    core.refresh_after_asset_registry();
+}
+
+// Registers hospitals on the lot of a school: a whole one and three the rule refuses (`CIV-04`).
+pub(super) fn register_hospitals(core: &mut SimCore) {
+    for (name, class, profile) in [
+        ("city", "healthcare", Some(("hospital_city", 60))),
+        ("bare", "healthcare", None),
+        ("utility", "healthcare", Some(("water_plant_basic", 9))),
+        ("parks", "parks", Some(("hospital_city", 60))),
+    ] {
+        let registry = &mut core.allocator.registry;
+        registry.register("hospitals", school(name, class, profile), String::new());
     }
     core.refresh_after_asset_registry();
 }

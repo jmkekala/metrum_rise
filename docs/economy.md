@@ -1881,6 +1881,34 @@ Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schoo
   against 8,393. Homes without food: 3.5 against 5.3. A university with free places takes nearly
   everyone who finishes school, so the town ends with few adults of secondary schooling.
 
+#### The hospital
+
+A hospital (`CIV-04`) is a city service that has beds as a school has places. As built in round
+ILL-2a: the building, its jobs and its ambulance bays. Nobody is given a bed yet, so it has no jobs
+and costs its idle electricity.
+
+| Profile | Name | Beds | Workers | Jobs asking higher / secondary / none | Electricity, idle + operating kWh a day |
+| --- | --- | ---: | ---: | --- | ---: |
+| `hospital_city` | Hospital | 60 | 60 | 30 / 50 / 20 % | 20 + 100 |
+
+It works the `daytime_work` schedule at basic wages of 80 to 100 a day, so a full crew costs 130.5 a
+worker a day.
+
+- **A hospital** has `service_class = "healthcare"` and a profile of the kind `hospital`. One function
+  (`hospital_rule`, beside `school_rule`) refuses either without the other at export, in
+  `metrum-asset check` and at placement. Its profile states `beds`, jobs, wages, `job_shares` and
+  electricity; one without beds or jobs, or with inputs, outputs, sales or a utility, fails the
+  catalog's load, and so do `beds` on another kind. The city pays it as it pays a school.
+- **Its jobs follow its patients**: one for each bed in use, at most its workers
+  (`positions_for_people_served`, which gives a school's jobs too; O(1)), read by the hourly census.
+  They serve households in the order in which adults choose jobs, and a hospital with more staff
+  than funded jobs lets workers go as a school does.
+- **The number of patients** (`Building::patients`) stands beside `enrolled`, is not saved, and is 0
+  until beds are given.
+- **Happiness.** The hospital itself changes nothing; what illness does to it comes with the
+  patients.
+- **Its bays**, one for each of its ambulances, are in [`vehicles.md`](vehicles.md#hospital).
+
 ### Agents supply labor
 
 Working-age adults without a job accept any reachable funded offer, regardless of savings. This

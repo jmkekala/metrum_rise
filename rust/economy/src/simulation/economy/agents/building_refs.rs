@@ -1299,6 +1299,7 @@ mod tests {
             worker_count: 0,
             schooled_workers: [0; 2],
             enrolled: 0,
+            patients: 0,
             service_funding_override: -1.0,
             asset_id: asset_id.to_owned(),
             level: 1,
