@@ -520,6 +520,9 @@ script is written by hand. A job file names the builds, the pack copy, the light
   first corner: the area, the gravel roads offered and the price label, nothing built. `capture.json` records
   the label, whether the click would build, how many roads are offered and how long the offer took
   (`tool.label`, `tool.can_build`, `tool.road_count`, `tool.took_ms`).
+- **A look the game does not have yet** (`CIV-07`). A named view's `"trial": {"script": "smoke.gd", ...}`
+  adds a `Node3D` script of the round's folder (relative to the job file) to the scene for the shot; its
+  `show_trial(sim, scene, trial)` reads the other keys and returns what `capture.json` records (`trial`).
 - **The paving without its kerbs** (`RENDER-108`). `"kerbs": false` (the job's, or a scene's own) leaves the
   kerbs of the lots' paving undrawn, so the edge the ground's shader draws is seen.
 - **Playing on** (`ROAD-149`). A named view's `"play": SECONDS` (at most 600) runs the save on at normal
