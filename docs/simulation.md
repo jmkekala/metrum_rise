@@ -123,8 +123,8 @@ long as the longest of them:
 | `rust-checks` | the integration tests (the two-year towns) |
 | `godot-vehicle` | headless bridge tests of the roads, vehicles, people and buildings |
 | `godot-terrain` | headless terrain and water tests and the loading screen: the tests that hold up to 2 GB, one at a time |
-| `godot-bridge` | the other headless bridge tests |
-| `godot-rendered` | the tests that read a fixture written by Rust, the asset editor's, the model draft's, every rendered test, and a few headless ones that would make another chain too long |
+| `godot-bridge` | the other headless bridge tests and the asset editor's |
+| `godot-rendered` | the tests that read a fixture written by Rust, the model draft's and every rendered test |
 
 - The unit tests yield, because the other stages run one long test after another and need a full core each.
 - `rust/.config/nextest.toml` starts the longest unit tests first: priority 100 for the tests of 60 CPU seconds or more, by exact
