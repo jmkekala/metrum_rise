@@ -175,7 +175,9 @@ no churchyard and no waste station, on day 11.
 The card of a home says "Happiness 43", whether it is rising or falling, and at most six causes
 that are not 0, the largest first, in words and points. A building of several families shows their
 mean and the mean of each cause. Rust gives the keys and points, the words stand in
-`building_inspector.gd`.
+`building_inspector.gd`. While that mean is what a home lacks to [rise a level](#what-unhappy-families-do)
+the card ends with "Needs happiness 40 to improve" (50 for level 3), and says nothing where no model of
+the next level exists (`CIV-09`, `happiness_to_rise`).
 
 The economy window's Population page says how the whole city feels, in three figures under the
 head band, each with a tooltip:

@@ -491,6 +491,10 @@ impl SimulationNode {
                     dict.set("services_served", i64::from(served));
                     dict.set("services_bought", i64::from(bought));
                 }
+                // The mean it lacks to rise a level (`CIV-09`).
+                if let Some(limit) = core.happiness_to_rise(best_idx, &happiness) {
+                    dict.set("happiness_to_rise", i64::from(limit));
+                }
             }
             dict.set("household_ages", ages_by_household);
             dict.set("household_budget_total", household_budget_total as f64);

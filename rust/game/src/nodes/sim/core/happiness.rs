@@ -13,6 +13,7 @@ use crate::simulation::economy::definitions::{
 use crate::simulation::economy::households::happiness::{
     CauseInputs, CityAir, HomeHappiness, Surroundings,
 };
+use crate::simulation::zoning::ZoneType;
 
 impl SimCore {
     /// What the causes of household `household_id`'s happiness read now. O(members + its home's
@@ -63,5 +64,19 @@ impl SimCore {
             }
         }
         happiness
+    }
+
+    /// The mean happiness home building `building` lacks to rise a level (`CIV-09`), or none when
+    /// its families, whose happiness `home` is, have it or no model of the next level exists.
+    pub(crate) fn happiness_to_rise(&self, building: usize, home: &HomeHappiness) -> Option<u8> {
+        let row = self.allocator.buildings.get(building)?;
+        if row.zone_type != ZoneType::Residential {
+            return None;
+        }
+        let target = self.allocator.registry.get(self.allocator.upgrade_target(row)?)?;
+        let level = target.manifest.building.as_ref()?.level;
+        let tuning = load_runtime_economy_tuning().expect("validated economy tuning");
+        let limit = tuning.happiness.home_rises_from(level);
+        (!home.mean_at_least(limit)).then_some(limit)
     }
 }

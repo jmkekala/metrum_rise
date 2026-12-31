@@ -231,6 +231,8 @@ fn a_building_shows_the_mean_of_its_households() {
     flats.add(50, &WELL, &t);
     flats.add(61, &CauseInputs { jobless: 2, reserve_days: 1.0, ..WELL }, &t);
     assert_eq!((flats.score(), flats.direction(), flats.services()), (Some(56), 1, None));
+    // The mean of a home's rise is not rounded: 55.5 is under 56.
+    assert!(flats.mean_at_least(55) && !flats.mean_at_least(56));
     assert_eq!(
         words(&flats),
         [("services_near", 8), ("no_work", -8), ("store_near", 5), ("savings_low", -5),
