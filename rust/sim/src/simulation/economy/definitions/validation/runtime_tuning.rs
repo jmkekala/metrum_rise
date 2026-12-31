@@ -24,7 +24,7 @@ fn validate_happiness(happiness: &HappinessRuntimeTuning) -> Result<(), String> 
             "runtime_tuning.happiness: start must be at most 100 and step_per_day > 0".to_owned(),
         );
     }
-    if lacks.iter().any(|&points| points > 0) || goods.iter().any(|&points| points < 0) {
+    if lacks.iter().chain(&h.dirty_streets).any(|&points| points > 0) || goods.iter().any(|&points| points < 0) {
         return Err(
             "runtime_tuning.happiness: a lack must have points of 0 or less, a good of 0 or more"
                 .to_owned(),
@@ -48,6 +48,8 @@ fn validate_happiness(happiness: &HappinessRuntimeTuning) -> Result<(), String> 
         || !(h.store_near_m <= h.store_far_m && h.store_far_m.is_finite())
         || !(0.0 <= h.noise_from && h.noise_from < h.noise_full && h.noise_full.is_finite())
         || !h.trip_minutes.is_sorted()
+        || h.dirty_streets_days[0] == 0
+        || !h.dirty_streets_days.is_sorted()
     {
         return Err(
             "runtime_tuning.happiness: limits must be finite, above 0 and rising".to_owned()

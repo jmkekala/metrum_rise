@@ -29,8 +29,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 /// The scores kept for a set of trip limits: with every cause; as if garbage were collected; and
-/// as if the city also had school places and graves for all and no smoke, which shows what the
-/// causes of the household itself, its trip, shops and noise give.
+/// as if the city also had school places and graves for all, swept streets and no smoke, which
+/// shows what the causes of the household itself, its trip, shops and noise give.
 const SCORES: [&str; 3] = ["score", "score_if_collected", "score_if_served"];
 
 /// What to measure: days, and the trip limits a score each is kept for.
@@ -90,6 +90,7 @@ impl Seen {
             around: Surroundings {
                 smoke: if kind < 2 { home.around.smoke } else { 0.0 },
                 garbage_left: home.around.garbage_left && kind == 0,
+                unswept_min: if kind < 2 { home.around.unswept_min } else { 0 },
                 ..home.around
             },
             ..home
@@ -424,12 +425,12 @@ mod tests {
     #[test]
     fn the_what_ifs_take_away_garbage_then_what_the_city_lacks() {
         let tuning = load_runtime_economy_tuning().unwrap().happiness.clone();
-        let around = Surroundings { smoke: 24.0, noise: 90.0, garbage_left: true };
+        let around = Surroundings { smoke: 24.0, noise: 90.0, garbage_left: true, unswept_min: u32::MAX };
         let home = HomeInputs { lacks_school: true, store_m: Some(900.0), around, ..HomeInputs::default() };
         let inputs = CauseInputs { dead: [1, 3], home: Some(home), ..CauseInputs::default() };
         let seen = Seen { inputs, ..Seen::default() };
         let targets = [0, 1, 2].map(|kind| target(&seen.for_score(kind), &tuning));
-        assert_eq!(targets, [50 - 15 - 5 - 2 - 10 - 8, 50 - 15 - 2 - 10 - 8, 50 - 15]);
+        assert_eq!(targets, [50 - 15 - 5 - 3 - 2 - 10 - 8, 50 - 15 - 3 - 2 - 10 - 8, 50 - 15]);
         assert_eq!(target(&seen.inputs, &tuning), targets[0]);
     }
 

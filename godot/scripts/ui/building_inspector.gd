@@ -406,6 +406,7 @@ const HAPPINESS_WORDS := {
 	"noise": "Noise",
 	"no_home": "No home",
 	"garbage_left": "Garbage not collected",
+	"dirty_streets": "Dirty streets",
 	"dead_outside": "Dead not buried in the city",
 }
 

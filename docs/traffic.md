@@ -172,7 +172,8 @@ the side it comes to a kerb from, below. One dispatcher says where each goes nex
   each of at most 8 streets. On the road they cost what a lorry or a van does.
 - **Dirt** is drawn, not simulated. Near the view the sweepers clean what their brushes touch. Swept ground
   is dirty again after 1,400 to 2,800 s of play, and a city with a depot is less dirty overall (0.55 instead
-  of 0.8), never clean.
+  of 0.8), never clean. A family is less happy when no sweeper has served its own street for three days
+  ([dirty streets](happiness.md#the-causes), `CIV-10`), by the minutes kept here, never by what is drawn.
 
 **The player in the way.** The city's cars, lorries and service vehicles alike stop 4.5 m behind the
 player's standing vehicle, honk, and pass it as [above](#external-vehicles); behind one within 15 m of the end

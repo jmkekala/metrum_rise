@@ -11,7 +11,7 @@ Yards have round corners and a soft edge where they meet grass, and homes have n
 
 The View menu shows [smoke](economy.md#smoke) and [noise](economy.md#noise) over the map with a
 legend (`CIV-02`, 2026-12-29; [landing record](simulation.md#landing-record-of-smoke-and-noise-civ-02-2026-12-29)). Each household has a
-[happiness](happiness.md) score that they and twelve other causes move, shown on its home's card
+[happiness](happiness.md) score that they and fourteen other causes move, streets no sweeper serves among them (`CIV-10`), shown on its home's card
 and for the whole city on the Population page (`CIV-03`, landed 2026-12-30; [landing record](simulation.md#landing-record-of-happiness-civ-03-2026-12-30)); unhappy families move, the very unhappy leave, and the
 city's mean paces its newcomers. A home rises a level only while its families are [happy enough](demand.md#level-changes)
 (`CIV-09`). Save format 157.

@@ -52,6 +52,20 @@ impl SimCore {
         self.kerb_lane(entrance.edge_idx, entrance.side == -1)
     }
 
+    /// Minutes since a sweeper last served the street at building `b`'s own kerb, `u32::MAX` for
+    /// never, as after `FORGET_MIN` (`CIV-10`). 0 on a gravel road, which draws no street dirt
+    /// (`road_asphalt.gdshader`), and without a kerb lane, where no sweeper is ever sent. O(lanes of
+    /// the road), no allocation.
+    pub(in crate::nodes::sim::core) fn street_unswept_min(&self, b: usize) -> u32 {
+        match self.own_kerb_lane(b) {
+            Some(lane) if !self.region_graph.edge(lane.edge_id).lies_level() => {
+                let served = self.rounds.served.get(&street_key(lane));
+                served.map_or(u32::MAX, |&since| self.minutes().saturating_sub(since))
+            }
+            _ => 0,
+        }
+    }
+
     /// The building a sweeper of the depot `base` goes to from the kerb of building `from`: of the
     /// streets with a building within `REACH_M` of the depot the one served longest ago, then the
     /// nearest, and there the building farthest along it, if it is home from there before the night
@@ -120,7 +134,7 @@ impl SimCore {
 
     /// Forgets the streets served longer ago than `FORGET_MIN`, those of roads that are gone among
     /// them. O(streets served).
-    pub(super) fn forget_streets(&mut self) {
+    pub(in crate::nodes::sim::core) fn forget_streets(&mut self) {
         let now = self.minutes();
         self.rounds.served.retain(|_, since| now.saturating_sub(*since) < FORGET_MIN);
     }

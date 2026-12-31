@@ -70,6 +70,9 @@ fn sweepers_are_out_at_night_alone_and_home_by_morning() {
     }
     core.time.minute_of_day = 19 * 60;
     core.time.speed_multiplier = 1.0;
+    let buildings = 0..core.allocator.buildings.len();
+    // `CIV-10`: no sweeper has been anywhere yet.
+    assert!(buildings.clone().all(|b| core.street_unswept_min(b) == u32::MAX));
     let docks = core.parking.building_docks(core.building_key(depot) as u64).count();
     assert_eq!(docks, 4, "the depot's bays");
     let mut squares: HashMap<u32, HashSet<(i32, i32)>> = HashMap::new();
@@ -110,6 +113,20 @@ fn sweepers_are_out_at_night_alone_and_home_by_morning() {
     for (id, squares) in &squares {
         assert!(squares.len() >= 8, "sweeper {id} saw only {} places", squares.len());
     }
+    // Every street with a building was served in the night, and counts from then on until the
+    // record forgets it after seven days. A gravel road shows no dirt.
+    let unswept = |core: &SimCore| buildings.clone().map(|b| core.street_unswept_min(b)).collect::<Vec<_>>();
+    let morning = unswept(&core);
+    assert!(morning.iter().all(|&minutes| (120..=11 * 60).contains(&minutes)), "{morning:?}");
+    core.time.day_index += 6;
+    assert_eq!(unswept(&core), morning.iter().map(|m| m + 6 * 1_440).collect::<Vec<_>>());
+    core.time.day_index += 1;
+    core.forget_streets();
+    assert!(unswept(&core).iter().all(|&minutes| minutes == u32::MAX));
+    let street = core.allocator.entrances[depot].edge_idx;
+    core.region_graph.edge_mut(street).gravel = true;
+    assert_eq!(core.street_unswept_min(depot), 0);
+    core.time.day_index -= 7;
     assert!(core.service_near(Vector2::new(0.0, 480.0), 3.0).is_none());
     assert!(core.service_closer(9_999).is_none());
 }

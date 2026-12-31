@@ -2,7 +2,8 @@
 
 How happy a household is: its score, the causes with their points, what unhappy families do, and
 how to add a cause (`CIV-03`). Smoke and noise themselves are in [`economy.md`](economy.md#smoke)
-([noise](economy.md#noise)), garbage in [`vehicles.md`](vehicles.md), food aid and the cemeteries
+([noise](economy.md#noise)), garbage in [`vehicles.md`](vehicles.md), the street
+sweepers in [`traffic.md`](traffic.md#service-vehicles), food aid and the cemeteries
 in [`economy.md`](economy.md).
 
 ## The score
@@ -21,10 +22,10 @@ day counter is kept. A household whose members are still on their way keeps its 
 The start, the step, every point and every limit stand in `[runtime_tuning.happiness]` of
 `economy/profiles.toml`. A load refuses a lack with points above 0, a good with points below 0 and
 limits that do not rise. The code is `economy/households/happiness.rs`; what it reads of the whole
-city (the two grids, the bins) is handed in by `nodes/sim/core/happiness.rs`.
+city (the two grids, the bins, the sweepers' record) is handed in by `nodes/sim/core/happiness.rs`.
 
-Cost: O(members) a household a day: 15 comparisons, two grid cells, the home's bins and one walk
-of the members. No search, no allocation. Which services a household is served is noted in the
+Cost: O(members) a household a day: 16 comparisons, two grid cells, the home's bins, the lanes of
+its road and one walk of the members. No search, no allocation. Which services a household is served is noted in the
 walk of receipts the hourly census publication makes anyway, one table lookup a receipt.
 
 ## The causes
@@ -51,6 +52,9 @@ walk of receipts the hourly census publication makes anyway, one table lookup a 
 | Noise | the level at the home, from 50 (none) to 90 (all) | to -15 | Noise |
 | No home | it has no home that can be lived in | -30 | No home |
 | Garbage | sacks lie beside a bin that has been full for 2 days | -5 | Garbage not collected |
+| Streets | days since a sweeper last served the home's own street: from 3 | -1 | Dirty streets |
+| | from 5 | -2 | Dirty streets |
+| | from 7, or never | -3 | Dirty streets |
 | The dead | the share of yesterday's dead of the city buried outside it, rounded up; the same for every household | to -5 | Dead not buried in the city |
 
 - A homeless household has "No home" and the causes that need no home: food, food aid, savings
@@ -67,6 +71,13 @@ walk of receipts the hourly census publication makes anyway, one table lookup a 
 - A student at a university counts as a child, never as an adult without work.
 - Garbage follows the bins as the trucks count them, not as the bins drawn at the house share
   their load, so a camera changes nothing. A bin that was knocked over is no cause.
+- Dirty streets (`CIV-10`) are what a street depot is for: without one every home by a paved street has
+  the -3, and a depot takes it away within 700 m, where its sweepers go. The home reads the minute its
+  street, one direction of the road, was last served, which the [sweepers](traffic.md#service-vehicles)
+  keep anyway, forget after seven days and save. A swept street gives nothing. A gravel road has no such
+  cause, as no street dirt is drawn on it, and neither has a home without a car lane at its own kerb, by a walkway or
+  on the left of a one-way street, as no sweeper is ever sent there. The dirt that is drawn is not read.
+  An edit that moves the middle of a street, as a split does, makes it a new street, never served.
 - The dead are counted once, as the day closes, also in a city without a cemetery. A body given up
   later in the day counts with the next day's.
 - A need met in the ordinary way gives 0, so more causes do not sink a well-run city.
@@ -86,8 +97,8 @@ under 40 looks for a happier one:
    noise.
 
 It takes the highest home level it qualifies for that has such a home, as every move does. Both
-searches stop at 4 rings of 512 m chunks, 2 km and more. Nobody moves for a store, a school, services
-or garbage: the player mends those. A family on a farm moves like any other, and its home takes a new
+searches stop at 4 rings of 512 m chunks, 2 km and more. Nobody moves for a store, a school, services,
+garbage or dirty streets: the player mends those. A family on a farm moves like any other, and its home takes a new
 one. A smoke move takes 10 points off each time, so a family makes at most a few.
 
 **Leaving the city.** A family with a home and a score under 20 may leave. From 50 that takes at
@@ -169,6 +180,25 @@ Homes by level at the end of the test towns, without and with the limits on a ho
 
 The first three never hold a home back. The repair town first does on day 8, the producer town, which has
 no churchyard and no waste station, on day 11.
+
+The same towns without and with "Dirty streets" (`CIV-10`, 2026-12-31, test build). None of them has a street
+depot, so every home by a street has the full -3:
+
+| Town | Mean happiness | Families under 40 | Level 1, 2 | Treasury |
+|---|---:|---:|---:|---:|
+| Starter, day 731 | 58.6 / 55.6 | 0 / 0 of 173 | 20, 53 / 20, 53 | 466,289 both |
+| Commercial, day 14 | 54.8 / 51.7 | 2 / 13 of 380 | 57, 25 / 61, 21 | 1,000.08 million both |
+| Garden, day 2 | 50.0 / 50.0 | 0 / 0 of 1 | 68, 0 / 68, 0 | the same |
+| Repair, day 37 | 53.9 / 50.7 | 11 / 42 of 1,110 and 1,106 | 140, 118 / 143, 115 | 1,000.85 / 1,000.84 million |
+| Producer, day 731 | 29.7 / 27.7 | 176 / 171 of 185 | 35, 39 / 33, 41 | 355,209 / 248,607 |
+
+In the producer town, the only one that lacks a churchyard and a waste station too, more families then fall
+under 20 and leave: 259 leave unhappy or without a home in two years, where 29 did. Its workplaces fill worse, the two food
+factories with 13.8 workers of 24 on days 30 to 217 where they had 15.9, and one of them goes bankrupt on day 218.
+With a depot by its homes the town is as before: a mean of 30.0, 23 leavers and no bankruptcy.
+
+The served town's sweepers take the cause from all of its 74 homes in the first night after the depot is
+placed, and no home has it on days 13 to 26.
 
 ## What the player sees
 

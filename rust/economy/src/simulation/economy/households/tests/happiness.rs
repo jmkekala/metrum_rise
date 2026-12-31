@@ -23,7 +23,7 @@ const HOME: HomeInputs = HomeInputs {
     store_m: Some(300.0),
     lacks_school: false,
     services: [4, 6],
-    around: Surroundings { smoke: 0.0, noise: 0.0, garbage_left: false },
+    around: Surroundings { smoke: 0.0, noise: 0.0, garbage_left: false, unswept_min: 0 },
 };
 const WELL: CauseInputs = CauseInputs {
     no_food: false,
@@ -121,6 +121,16 @@ fn each_cause_turns_at_its_limits() {
     assert_eq!(felt(&home(|h| h.around.noise = 50.0), "noise").points, 0);
     assert_eq!(felt(&home(|h| h.around.noise = 95.0), "noise").points, -15);
     assert_eq!(felt(&home(|h| h.around.garbage_left = true), "garbage").points, -5);
+    // A street without dirt or swept just now, 2 days 23 hours 59 minutes ago, and each day a step
+    // begins on.
+    for (unswept_min, points) in [
+        (0, 0), (3 * 1_440 - 1, 0), (3 * 1_440, -1), (5 * 1_440 - 1, -1), (5 * 1_440, -2),
+        (7 * 1_440 - 1, -2), (7 * 1_440, -3), (u32::MAX, -3),
+    ] {
+        let around = Surroundings { unswept_min, ..HOME.around };
+        let felt = felt(&at(HomeInputs { around, ..HOME }), "streets");
+        assert_eq!((felt.points, felt.word), (points, if points < 0 { "dirty_streets" } else { "" }), "{unswept_min}");
+    }
     assert_eq!(felt(&home(|h| h.lacks_school = true), "school").points, -8);
     let one = CauseInputs { jobless: 1, no_food: true, on_food_aid: true, ..WELL };
     assert_eq!(["work", "food", "food_aid"].map(|cause| felt(&one, cause).points), [-8, -15, -6]);
@@ -212,7 +222,7 @@ fn a_building_shows_the_mean_of_its_households() {
     assert_eq!(alone.score(), None);
     let bad = HomeInputs {
         lacks_school: true,
-        around: Surroundings { smoke: 24.0, noise: 0.0, garbage_left: true },
+        around: Surroundings { smoke: 24.0, garbage_left: true, unswept_min: u32::MAX, ..HOME.around },
         ..HOME
     };
     let bad = CauseInputs { dead: [1, 5], ..at(bad) };

@@ -11,6 +11,10 @@ use super::census_fixtures::busy_town;
 use super::save_fixtures::{agent_states, differing_tables, save, save_and_load};
 use crate::assets::scan_pack_dir;
 use crate::nodes::sim::core::SimCore;
+use crate::simulation::economy::definitions::{
+    load_runtime_economy_catalog, load_runtime_economy_tuning,
+};
+use crate::simulation::economy::households::happiness::CAUSES;
 use crate::simulation::parcels::hash::fnv1a;
 use godot::prelude::Vector2;
 use std::path::{Path, PathBuf};
@@ -25,6 +29,8 @@ const BASES: [&str; 2] = [
 // sweeper is on the road: the bins of its eight days are partly full, some to overflowing.
 fn served_town() -> SimCore {
     let mut core = busy_town().core;
+    let [homes, dirty] = on_dirty_streets(&core);
+    assert!(homes > 0 && dirty == homes, "{dirty} of {homes} families without a depot");
     let mods = concat!(env!("CARGO_MANIFEST_DIR"), "/../../godot/bootstrap/mods");
     for pack in scan_pack_dir(Path::new(mods)).packs {
         for (manifest, dir) in pack.assets {
@@ -50,6 +56,19 @@ fn served_town() -> SimCore {
 
 fn sweeps(core: &SimCore) -> bool {
     core.seen_services().any(|v| v.duty == Duty::Sweep && v.on_lane)
+}
+
+// The families with a home and those of them who feel their street is dirty (`CIV-10`).
+fn on_dirty_streets(core: &SimCore) -> [usize; 2] {
+    let (catalog, tuning) =
+        (load_runtime_economy_catalog().unwrap(), load_runtime_economy_tuning().unwrap());
+    let (_, streets) = CAUSES.iter().find(|(name, _)| *name == "streets").unwrap();
+    let housed = (0..core.households.households.len())
+        .map(|id| core.cause_inputs(id, &catalog, &tuning))
+        .filter(|inputs| inputs.home.is_some());
+    housed.fold([0; 2], |[all, dirty], inputs| {
+        [all + 1, dirty + usize::from(streets(&inputs, &tuning.happiness).points < 0)]
+    })
 }
 
 fn temp(name: &str) -> PathBuf {
@@ -125,6 +144,9 @@ fn a_served_towns_day_is_the_same_after_a_load_on_any_workers_and_with_somebody_
     }
     // The trucks have worked, and the sweepers were home between two nights.
     assert!(rested, "the sweepers never came home");
+    // The depot's streets are swept, so the families on them lack nothing there.
+    let [homes, dirty] = on_dirty_streets(&core);
+    assert!(dirty < homes, "{dirty} of {homes} families beside a depot");
     assert!(worked && start[1] != state(&mut core, &live_file)[1]);
     for file in [live_file, file] {
         let _ = std::fs::remove_file(file);
