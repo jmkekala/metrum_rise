@@ -27,10 +27,9 @@ use crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
 use crate::simulation::economy::agents::{
     AgentHandle, VEHICLE_GARBAGE_TRUCK, VEHICLE_SWEEPER, hearse_identity, service_base, service_trip,
 };
+use crate::simulation::parking::lots::dock_anchor_count;
 use crate::simulation::parking::{ParkingTripPhase, Place};
 
-/// The vehicles of a base, each with the bay of its number.
-const VEHICLES: usize = 2;
 /// How far a building's middle may be from the kerb its bins are asked for at.
 pub(crate) const LAND_M: f32 = 45.0;
 /// The helper fetches bins brought to the kerb up to this far from the truck.
@@ -241,15 +240,27 @@ impl SimCore {
         self.parking.building_docks(v.base as u64).nth(v.bay)
     }
 
-    // Gives each finished base its vehicles, and takes those of a base that is gone and any that
-    // lost its way off the road. O(buildings), once a game hour.
+    // The vehicles of base `i`, each with the bay of its number: one for each loading bay of its
+    // asset, those no road reaches among them, whose vehicles set out from its kerb. O(anchors).
+    fn service_bays(&self, i: usize) -> usize {
+        let entry = self.allocator.registry.get(&self.allocator.buildings[i].asset_id);
+        entry.map_or(0, |entry| dock_anchor_count(&entry.manifest.anchors))
+    }
+
+    // Gives each finished base its vehicles, a loaded one those its asset has got since, and takes
+    // those of a base that is gone and any that lost its way off the road. O(buildings + vehicles x
+    // bases), once a game hour.
     fn staff_bases(&mut self) {
         let core = &*self;
-        let bases: Vec<(Duty, i64)> = [Duty::Collect, Duty::Sweep].into_iter()
-            .flat_map(|duty| core.finished(duty.base()).map(move |i| (duty, core.building_key(i))))
-            .filter(|&(_, key)| key >= 0)
+        let bases: Vec<(Duty, i64, usize)> = [Duty::Collect, Duty::Sweep].into_iter()
+            .flat_map(|duty| {
+                core.finished(duty.base()).map(move |i| (duty, core.building_key(i), core.service_bays(i)))
+            })
+            .filter(|&(_, key, _)| key >= 0)
             .collect();
-        let stands = |v: &Vehicle| bases.contains(&(v.duty, v.base));
+        let stands = |v: &Vehicle| {
+            bases.iter().any(|&(duty, base, bays)| (duty, base) == (v.duty, v.base) && v.bay < bays)
+        };
         for k in 0..self.rounds.vehicles.len() {
             let v = &self.rounds.vehicles[k];
             let on_way = |i: usize| self.agents.target_building[i] != usize::MAX;
@@ -261,16 +272,15 @@ impl SimCore {
             }
         }
         self.rounds.vehicles.retain(stands);
-        for &(duty, base) in &bases {
-            if self.rounds.vehicles.iter().any(|v| v.base == base) {
-                continue;
-            }
-            for bay in 0..VEHICLES {
+        for &(duty, base, bays) in &bases {
+            // Its bays are taken from the first on.
+            let staffed = self.rounds.vehicles.iter().filter(|v| v.base == base).count();
+            for bay in staffed..bays {
                 self.rounds.last_id += 1;
                 let (id, agent) = (self.rounds.last_id, AgentHandle::NONE.to_bits());
                 self.rounds.vehicles.push(Vehicle { id, duty, base, bay, agent, load: 0, to: None });
+                self.rounds.shown = false;
             }
-            self.rounds.shown = false;
         }
     }
 

@@ -12,7 +12,9 @@ use crate::simulation::economy::agents::AGE_CHILD;
 use crate::simulation::economy::definitions::{
     EducationTier, load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
-use crate::simulation::economy::households::happiness::{CauseInputs, CityHappiness, LEFT_DAYS};
+use crate::simulation::economy::households::happiness::{
+    CauseInputs, CityHappiness, HomeHappiness, LEFT_DAYS,
+};
 
 // Each household's score, services, money and home.
 fn scores(core: &SimCore) -> Vec<(u8, u16, u32, usize)> {
@@ -146,4 +148,37 @@ fn a_familys_people_give_its_causes() {
 
     core.households.households[id].home_building_id = usize::MAX;
     assert_eq!(read(&core, id).home, None);
+
+    // A home says what it lacks to rise, only while its families' mean lacks it, and an empty one,
+    // a shop or a home without a better model never (`CIV-09`).
+    let lacking = |core: &mut SimCore, building: usize, score: u8| {
+        for household in &mut core.households.households {
+            if household.home_building_id == building {
+                household.happiness.score = score;
+            }
+        }
+        core.happiness_to_rise(building, &core.home_happiness(building))
+    };
+    let building = (core.households.households.iter())
+        .find(|h| h.member_count > 0 && h.home_building_id < core.allocator.buildings.len())
+        .map(|h| h.home_building_id)
+        .expect("a family with a home");
+    assert_eq!(lacking(&mut core, building, 0), None, "this pack has no better model");
+    // Its own model again as level 2 and 3; the home stands as level 1, then as level 2.
+    let own = core.allocator.buildings[building].asset_id.clone();
+    let mut twin = core.allocator.registry.get(&own).unwrap().manifest.clone();
+    assert_eq!(twin.building.as_ref().unwrap().level, 1);
+    for (level, limit) in [(2, 40), (3, 50)] {
+        twin.asset_id = format!("happier-home-{level}");
+        twin.building.as_mut().unwrap().level = level;
+        core.allocator.registry.register("test", twin.clone(), String::new());
+        assert_eq!(lacking(&mut core, building, limit - 1), Some(limit));
+        assert_eq!(lacking(&mut core, building, limit), None);
+        assert_eq!(core.happiness_to_rise(building, &HomeHappiness::default()), None);
+        core.allocator.buildings[building].asset_id = format!("test:happier-home-{level}");
+    }
+    let shop = (0..core.allocator.buildings.len())
+        .find(|&b| core.allocator.buildings[b].zone_type == ZoneType::Commercial)
+        .expect("a shop");
+    assert_eq!(lacking(&mut core, shop, 0), None);
 }

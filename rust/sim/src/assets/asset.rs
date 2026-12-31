@@ -16,6 +16,7 @@ pub mod geometry;
 pub mod grave_row;
 mod model;
 pub mod pile_bed;
+pub mod chimney;
 pub mod passage;
 mod plot_need;
 mod pull_over;
@@ -49,6 +50,7 @@ pub use model::{
 pub use model::{
     AnchorStreet, AssetClass, PASSAGE_EAVES_MARGIN_M, Passage, PropData, SnapMode, TerrainBehavior,
 };
+pub use model::{Chimney, ChimneyKind};
 pub use pile_bed::shown_stacks;
 pub(crate) use pile_bed::{landing_rule, pile_fault, plan_pile};
 pub use pile_bed::PileBed;

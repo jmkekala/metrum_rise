@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use godot::prelude::Vector2;
 
-use super::super::service_rounds::{Doing, Duty};
+use super::super::service_rounds::{Doing, Duty, SavedRounds};
 use super::super::street_scene::place_explicit;
 use super::SimCore;
 use super::service_rounds_fixtures::{DEPOT, STATION, put, town};
@@ -57,8 +57,8 @@ fn a_preview_near_a_junction_says_what_the_click_does() {
     assert!(answers.len() > 1 && answers.contains_key(&None), "some are refused, some not: {answers:?}");
 }
 
-// From the evening to the next morning: by day both sweepers stand in their bays, where a click
-// finds them, at night both are out on several streets at their own pace, off the
+// From the evening to the next morning: by day the four sweepers stand in their bays, where a click
+// finds them, at night all are out on several streets at their own pace, off the
 // lane where they turn in at a kerb, and at six they are home.
 #[test]
 fn sweepers_are_out_at_night_alone_and_home_by_morning() {
@@ -71,7 +71,7 @@ fn sweepers_are_out_at_night_alone_and_home_by_morning() {
     core.time.minute_of_day = 19 * 60;
     core.time.speed_multiplier = 1.0;
     let docks = core.parking.building_docks(core.building_key(depot) as u64).count();
-    assert_eq!(docks, 2, "the depot's bays");
+    assert_eq!(docks, 4, "the depot's bays");
     let mut squares: HashMap<u32, HashSet<(i32, i32)>> = HashMap::new();
     // How long each has been on the lane: one joins it as every car does, at the yard's pace.
     let mut since: HashMap<u32, u32> = HashMap::new();
@@ -106,7 +106,7 @@ fn sweepers_are_out_at_night_alone_and_home_by_morning() {
         }
     }
     assert!(by_day > 0 && kerbs > 0, "{by_day} by day, {kerbs} at kerbs");
-    assert_eq!(squares.len(), 2, "both were out");
+    assert_eq!(squares.len(), 4, "all were out");
     for (id, squares) in &squares {
         assert!(squares.len() >= 8, "sweeper {id} saw only {} places", squares.len());
     }
@@ -168,8 +168,8 @@ fn trucks_empty_bins_from_the_kerb_and_stay_in_their_bays() {
     both.sort_unstable();
     stood.sort_unstable();
     assert_eq!(stood, both, "each kerb once");
-    assert_eq!(core.service_loads(Duty::Collect), [(0, true); 2]);
-    // At home both are drawn in their bays, and a click finds them.
+    assert_eq!(core.service_loads(Duty::Collect), [(0, true); 4]);
+    // At home all are drawn in their bays, and a click finds them.
     core.show_changed_yards();
     for v in core.seen_services().filter(|v| v.duty == Duty::Collect).collect::<Vec<_>>() {
         assert!(!v.on_lane && !v.works);
@@ -198,7 +198,16 @@ fn a_removed_building_takes_the_trucks_bound_for_it_off_the_road() {
     assert_eq!(trucks(&core).len(), 1, "one building, one truck");
     let key = core.building_key(station);
     assert!(core.bulldoze_building(depot));
-    assert_eq!((trucks(&core).len(), core.service_loads(Duty::Collect)), (0, vec![(0, true); 2]));
+    assert_eq!((trucks(&core).len(), core.service_loads(Duty::Collect)), (0, vec![(0, true); 4]));
+    // A station that was saved with fewer trucks than its asset has bays has the others an hour later.
+    let mut saved: serde_json::Value = serde_json::from_str(&core.saved_services().unwrap()).unwrap();
+    saved["vehicles"].as_array_mut().unwrap().truncate(2);
+    core.adopt_loaded_services(SavedRounds::read(&saved.to_string()).unwrap());
+    assert_eq!(core.service_loads(Duty::Collect).len(), 2);
+    core.send_services();
+    let trucks: Vec<_> = core.seen_services().map(|v| v.at).collect();
+    assert_eq!(trucks.len(), 4);
+    assert!((1..4).all(|k| trucks[..k].iter().all(|at| at.distance_to(trucks[k]) > 3.0)), "{trucks:?}");
     let station = core.allocator.building_handles
         .resolve(crate::simulation::core::handles::Handle::from_bits(key as u64)).unwrap();
     assert!(core.bulldoze_building(station));

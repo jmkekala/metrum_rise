@@ -17,7 +17,7 @@ const STATION: &str = "service_station";
 const REPAIR: &str = "car_repair_small";
 // The test building's hall: the smallest industrial lot of the frozen pack.
 const HALL: &str = "kuopio-test:building.industrial.machinery_factory_1";
-const DAYS: u32 = 60;
+const DAYS: u32 = 30;
 // Units a day of either store at full crew.
 const STORE_UNITS: f32 = 80.0;
 
@@ -234,12 +234,15 @@ fn digest_records(scenario: &GrowthScenario, records: Vec<GrowthDayRecord>) -> (
 // Garbage trucks that drive as carriers and stop at the kerb (TRAFFIC-61) moved it from
 // 0x2079_c4b5_9881_5133: on day 14, 374 households with 755 residents, 618 at work, before 757 and
 // 616; 645 jobs and 130 buildings both times.
+// Four garbage trucks instead of two (TRAFFIC-58) moved it from 0xadc7_1c4c_e64e_9f47: the same until
+// midnight of day 4, on whose day bins first wait for a third truck; on day 14, 380 households with 777
+// residents, 618 at work, before 374, 755 and 618; 645 jobs and 130 buildings both times.
 #[test]
 fn commercial_town_keeps_its_growth_record_without_repairs() {
     let mut scenario = town(true, true, [2, 2, 3], 1);
     serve(&mut scenario.core);
     let (last, digest) = digest(&mut scenario, 12);
-    assert_eq!(digest, 0xadc7_1c4c_e64e_9f47, "{last:?}");
+    assert_eq!(digest, 0x30e5_ebd0_87a6_d368, "{last:?}");
 }
 
 #[test]

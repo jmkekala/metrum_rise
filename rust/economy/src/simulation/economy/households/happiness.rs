@@ -347,6 +347,12 @@ impl HomeHappiness {
         (self.households > 0).then(|| (self.scores + self.households / 2) / self.households)
     }
 
+    /// Whether the mean is at least `limit`, unrounded as the rule of a home's rise asks it
+    /// (`CIV-09`); true without a household.
+    pub fn mean_at_least(&self, limit: u8) -> bool {
+        self.scores >= u32::from(limit) * self.households
+    }
+
     /// Where the mean goes: 1 up, -1 down, 0 when it stays.
     pub fn direction(&self) -> i32 {
         self.targets.cmp(&self.scores) as i32

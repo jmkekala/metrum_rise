@@ -890,6 +890,15 @@ fn a_smoke_or_noise_source_fails_the_load_where_the_rules_refuse_it() {
     let both = "smoke = 5\nsmoke_reach_m = 100\n";
     let plant = "electronics_plant_basic";
     assert!(stated(plant, both).is_ok());
+    // The colour of the drawn smoke (`CIV-07`): pale grey unless named, and never without smoke.
+    let tone = |lines: &str| {
+        stated(plant, lines).map(|catalog| catalog.profile_for_id(plant).unwrap().smoke_tone)
+    };
+    assert_eq!(tone(both), Ok(0.12));
+    assert_eq!(tone(&format!("{both}smoke_tone = 0.1\n")), Ok(0.1));
+    assert!(tone("smoke_tone = 0.5\n").unwrap_err().contains("smoke_tone without smoke"));
+    let dark = tone(&format!("{both}smoke_tone = 1.1\n")).unwrap_err();
+    assert!(dark.contains("'.smoke_tone must be"), "{dark}");
     for (profile, lines, expected) in [
         ("grocery_basic", both, "gives off none"),
         ("car_repair_small", both, "gives off none"),
@@ -940,6 +949,8 @@ fn the_services_homes_buy_have_a_bit_each_and_happiness_tuning_is_checked() {
         ("no_food = -15", "no_food = 15", "a lack must have points of 0 or less"),
         ("trip_minutes = [60, 180, 300]", "trip_minutes = [60, 300, 180]", "rising"),
         ("step_per_day = 3", "step_per_day = 0", "step_per_day > 0"),
+        ("home_rises_from = [40, 50]", "home_rises_from = [40, 101]", "at most 100 and not fall"),
+        ("home_rises_from = [40, 50]", "home_rises_from = [50, 40]", "at most 100 and not fall"),
     ] {
         assert_eq!(source.matches(from).count(), 1, "{from}");
         let error = super::compile_test_catalog(&source.replace(from, to)).unwrap_err();

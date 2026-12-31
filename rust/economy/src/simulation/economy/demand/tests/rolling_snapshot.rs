@@ -8,6 +8,7 @@ use super::super::setup::SavedReader;
 use super::super::snapshot::{
     DemandSnapshotSweep, SnapshotBuffer, SweepInputs, WorkforceView, connected_road_border_count,
 };
+use super::super::viability::residential_upgrade_viable;
 use super::*;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
 use crate::simulation::economy::households::{
@@ -372,6 +373,12 @@ fn assert_same_occupants(
             front.occupants.household_count(allocator, building_idx),
             occupants.household_count(allocator, building_idx)
         );
+        for limit in 0..=100 {
+            assert_eq!(
+                (front.occupants).mean_happiness_at_least(allocator, building_idx, limit),
+                occupants.mean_happiness_at_least(allocator, building_idx, limit)
+            );
+        }
         assert_eq!(
             front
                 .occupants
@@ -630,6 +637,82 @@ fn one_household_below_a_level_clears_its_buildings_income_bit() {
         |home| [1, 2, 3].map(|level| occupants.income_allows_level(&allocator, home, level));
     assert_eq!(levels(0), [true, true, false]);
     assert_eq!(levels(1), [true, false, false]);
+}
+
+// CIV-09: a game saved between two folds plans the upgrades of the town that went on, with a home
+// on each side of the limit of each level. The scores that change after the save are folded by
+// both, and those folded before it come from the save alone.
+#[test]
+fn a_save_between_two_folds_keeps_which_homes_rise() {
+    let mut allocator = BuildingAllocator::new();
+    let assets = [1, 2, 3].map(|level| {
+        let id = format!("rising_{level}");
+        register_family_asset(&mut allocator, &id, ZoneType::Residential, None, level)
+    });
+    // Mean of the first three families, folded before the save, and of the last three, after it.
+    let homes = [(1, [30, 50]), (1, [30, 49]), (2, [40, 60]), (2, [40, 59])];
+    let mut households = HouseholdSystem::new();
+    for (level, _) in homes {
+        let mut home = building(ZoneType::Residential, 0.0, 6, 0, assets[level - 1].clone());
+        home.level = level as u8;
+        allocator.buildings.push(home);
+    }
+    for family in 0..6 {
+        for (home, (_, means)) in homes.iter().enumerate() {
+            let mut household = housed_household(home, 1, 50_000.0, 3.0);
+            household.gross_daily_wages = 500.0;
+            household.happiness.score = means[family / 3];
+            households.households.push(household);
+        }
+    }
+    allocator.building_handles.register_appended(allocator.buildings.len());
+    households.handles.register_appended(households.households.len());
+    // Every family folded before the save is as unhappy as can be after it.
+    let later = changed_households(&households, |index, household| {
+        if index < 12 {
+            household.happiness.score = 0;
+        }
+    });
+    let config = load_builtin_demand_config().unwrap();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let policy = CityFiscalPolicy::from_runtime_tuning(tuning.as_ref());
+    let inputs = SweepInputs {
+        allocator: &allocator,
+        households: &households,
+        config: &config,
+        catalog: &catalog,
+        tuning: &tuning,
+        policy: &policy,
+        treasury: TREASURY,
+    };
+    let after = SweepInputs { households: &later, ..inputs };
+    let rising = |sweep: &mut DemandSnapshotSweep| -> Vec<usize> {
+        let front = sweep.take_front(&after);
+        let rising = (0..homes.len())
+            .filter(|&home| {
+                let next = &assets[homes[home].0];
+                residential_upgrade_viable(&allocator, &tuning, &front.occupants, home, next)
+            })
+            .collect();
+        sweep.restore_front(front);
+        rising
+    };
+    let mut went_on = DemandSnapshotSweep::default();
+    for slot in 0..SLOTS_PER_HOUR / 2 {
+        went_on.advance(slot, &inputs);
+    }
+    let mut loaded = DemandSnapshotSweep::restore(&went_on.save()).unwrap();
+    for sweep in [&mut went_on, &mut loaded] {
+        for slot in SLOTS_PER_HOUR / 2..SLOTS_PER_HOUR {
+            sweep.advance(slot, &after);
+        }
+        assert_eq!(rising(sweep), [0, 2]);
+    }
+    assert_eq!(loaded.save(), went_on.save());
+    // A save of the finished front, too.
+    let mut loaded = DemandSnapshotSweep::restore(&went_on.save()).unwrap();
+    assert_eq!(rising(&mut loaded), [0, 2]);
 }
 
 // ECON-40: the income bits are part of the saved front, back and planning workforce.

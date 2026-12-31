@@ -1303,6 +1303,21 @@ class StillsTests(StillsBase):
             with self.assertRaises(game.Failure, msg=bad):
                 game_stills().load_job(self.job(views=[bad]))
 
+    def test_a_view_draws_a_trial_look(self):
+        # CIV-07: a named view's `trial` script reaches the capture by its full path, its own keys kept.
+        script = self.round / "smoke.gd"
+        script.write_text("extends Node3D\n")
+        view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0], "trial": {"script": str(script), "puffs": 5}}
+        views = game_stills().load_job(self.job(views=[view]))["scenes"][0]["views"]
+        self.assertEqual(views[0]["trial"], {"script": str(script), "puffs": 5})
+        beside = dict(view, trial={"script": os.path.relpath(script, self.job().parent)})
+        views = game_stills().load_job(self.job(views=[beside]))["scenes"][0]["views"]
+        self.assertEqual(views[0]["trial"]["script"], str(script.resolve()))
+        for bad in (dict(view, trial={}), dict(view, trial="smoke.gd"), dict(view, trial={"script": "none.gd"}),
+                    {"name": "d", "preset": "street", "trial": {"script": str(script)}}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
+
     def test_a_view_opens_a_map_view(self):
         # CIV-02: a named view's `overlay` reaches the capture; a malformed one is refused.
         view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0], "overlay": "smoke"}

@@ -615,6 +615,10 @@ func _apply_weather_globals(sample: DayCycleConfig.Sample, air: Vector4, clouds:
 		"weather_sun",
 		Vector4(sun.x, sun.y, sun.z, sun_lit if simulated and cloud_shadows_allowed else 0.0)
 	)
+	# What the sun adds to a cloud, for the chimneys' smoke; it goes as the key light does at sunset.
+	var sunlight := sample.cloud_light.srgb_to_linear() - sample.cloud_shadow.srgb_to_linear()
+	RenderingServer.global_shader_parameter_set("scene_cloud_sunlight",
+		Vector3(sunlight.r, sunlight.g, sunlight.b) * smoothstep(0.0, 2.5, sample.sun_elevation_deg))
 	RenderingServer.global_shader_parameter_set("weather_rainbow", _bow_strength(sample.sun_elevation_deg))
 	_apply_cloud_shadow_window(clouds, sun, simulated)
 	_apply_water_sky(sample, maxf(sample.afterglow, WATER_LOW_SUN_SHARE * sample.golden) * (1.0 - deck),

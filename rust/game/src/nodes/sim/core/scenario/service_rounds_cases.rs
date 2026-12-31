@@ -120,7 +120,7 @@ fn a_served_towns_day_is_the_same_after_a_load_on_any_workers_and_with_somebody_
         }
         // What is drawn may lay yards, which a save holds; nothing the day is made of may change.
         assert_eq!(live[..3], state(&mut seen, &file)[..3], "looked at, hour {hour}");
-        rested |= core.service_loads(Duty::Sweep) == [(0, true); 2];
+        rested |= core.service_loads(Duty::Sweep) == [(0, true); 4];
         worked |= core.service_loads(Duty::Collect) != loads;
     }
     // The trucks have worked, and the sweepers were home between two nights.

@@ -468,6 +468,7 @@ fn encode(buffer: &SnapshotBuffer) -> Vec<u8> {
         put_u32(&mut out, entry.households);
         put_f32(&mut out, entry.min_reserve_days);
         out.push(entry.income_levels);
+        put_u32(&mut out, entry.happiness_scores);
     }
     out.extend_from_slice(&buffer.households_end.to_le_bytes());
     out.extend_from_slice(&buffer.buildings_end.to_le_bytes());
@@ -564,13 +565,14 @@ fn decode(bytes: &[u8]) -> Result<SnapshotBuffer, String> {
             })
         })
         .collect::<Result<_, String>>()?;
-    let entries = (0..reader.len(13)?)
+    let entries = (0..reader.len(17)?)
         .map(|_| {
             Ok(OccupantEntry {
                 generation: reader.u32()?,
                 households: reader.u32()?,
                 min_reserve_days: reader.f32()?,
                 income_levels: reader.u8()?,
+                happiness_scores: reader.u32()?,
             })
         })
         .collect::<Result<_, String>>()?;

@@ -1011,6 +1011,15 @@ Candidates must pass the economic viability gates in
 - **Conflicts:** when one building offers both directions, a selected upgrade wins the pass.
 - **Cheat mode** disables downgrades.
 
+**Happy enough to rise (`CIV-09`).** Beside the tests of money and occupancy, a home building rises to
+level 2 only while the mean [happiness](happiness.md) of its families is at least 40, to level 3 at
+least 50 (`home_rises_from` in `[runtime_tuning.happiness]`). The test compares the sum of their scores
+with the limit times the families, in whole numbers; a family without a day of its own yet has its
+starting 50, and the limit does not concern an empty building. It lowers no level and concerns no business. It holds no
+family back either: the moves and the `waiting` count below do not read it, so a family in a building held
+back still moves to a better home. The sum is folded with the reserve days of the same families in the
+demand snapshot: O(1) more a family and a test, no pass and no allocation of its own.
+
 **Families waiting for a better home (`ECON-52`).** A shared home building rises only when every
 family in it passes the next level's test, so a family that passes waits in it, for a new building
 of that level that [growth builds for it](#residential). It moves at its daily housing review, to
@@ -1117,7 +1126,8 @@ The save stores:
 - `households_to_admit_today` and `households_to_remove_today` (departures released today);
 - the household exit credit and whether any household was eligible to leave today;
 - the households that left unhappy or homeless on each of the last ten days, and the sum of scores and
-  count of unhappy families in both snapshot buffers (`CIV-03`);
+  count of unhappy families in both snapshot buffers (`CIV-03`), and there the sum of scores of each home
+  building (save format 157, `CIV-09`);
 - the households released to leave (the `departures` queue) and queued for a housing review, in
   order, by handle (`household_requests`);
 - the level changes (with their permits), building removals and admissions waiting for their

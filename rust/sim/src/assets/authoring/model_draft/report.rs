@@ -89,6 +89,7 @@ pub(crate) fn stale_report(
         lines.extend(entrance(facts, ledger, manifest, part));
         lines.extend(site_layout(facts, ledger, manifest, part));
         lines.extend(passages(facts, part));
+        lines.extend(chimneys(facts, part));
         lines.extend(footprint(facts, part));
     } else if part.is_none() {
         lines.push(line(
@@ -272,6 +273,10 @@ fn changed_facts(facts: &Facts, ledger: &Facts) -> Vec<Line> {
     if let (Some(new), Some(old)) = (&facts.balconies, &ledger.balconies) {
         compare(new != old, "balconies", "mesh_parts");
     }
+    // As balconies: only between two sidecars that both list them (version 8).
+    if let (Some(new), Some(old)) = (&facts.chimneys, &ledger.chimneys) {
+        compare(new != old, "chimneys", "mesh_parts");
+    }
     let old: BTreeMap<_, _> = ledger.doors.iter().map(|d| (d.id.as_str(), d)).collect();
     let new: BTreeMap<_, _> = facts.doors.iter().map(|d| (d.id.as_str(), d)).collect();
     for id in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
@@ -281,15 +286,15 @@ fn changed_facts(facts: &Facts, ledger: &Facts) -> Vec<Line> {
         };
         compare(!same, &format!("door '{id}'"), "anchors");
     }
-    // A model rebuilt to a later version states door floors and storeys (4) or balconies (7) the
-    // ledger copy has not: new facts, not a change to the asset, so information only.
+    // A model rebuilt to a later version states door floors and storeys (4), balconies (7) or
+    // chimneys (8) the ledger copy has not: new facts, not a change to the asset, so information only.
     if facts.version != ledger.version {
         lines.push(info(
             "facts",
             "ledger",
             format!(
                 "the model's sidecar is version {}, the ledger's copy version {}: door floors, \
-                 storeys and balconies are compared only when both state them",
+                 storeys, balconies and chimneys are compared only when both state them",
                 facts.version, ledger.version
             ),
         ));
@@ -352,6 +357,55 @@ fn passages(facts: &Facts, part: &MeshPart) -> Vec<Line> {
             (None, None) => continue,
         };
         lines.push(line("passages", "mesh_parts", message));
+    }
+    lines
+}
+
+// The model's chimneys against the part that shows it (`CIV-07`), by name, as passages: one the
+// part lacks, one the model lacks, or one whose kind differs or whose top or width differs by 1 mm
+// or more marks the asset stale. A sidecar before version 8 says nothing of chimneys: one
+// information line when the part has some. O(C log C).
+fn chimneys(facts: &Facts, part: &MeshPart) -> Vec<Line> {
+    let Some(model) = &facts.chimneys else {
+        if part.chimneys.is_empty() {
+            return Vec::new();
+        }
+        return vec![info(
+            "chimneys",
+            "mesh_parts",
+            format!(
+                "the model's sidecar is version {} and says nothing of chimneys; part '{}' keeps \
+                 its {} as authored",
+                facts.version,
+                part.name,
+                part.chimneys.len()
+            ),
+        )];
+    };
+    let old: BTreeMap<_, _> = part.chimneys.iter().map(|c| (c.name.as_str(), c)).collect();
+    let new: BTreeMap<_, _> = model.iter().map(|c| (c.name.as_str(), c)).collect();
+    let close = |a: f64, b: f32| (a - f64::from(b)).abs() < PASSAGE_TOLERANCE_M;
+    let mut lines = Vec::new();
+    for name in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
+        let message = match (old.get(name), new.get(name)) {
+            (None, Some(_)) => {
+                format!("the model has chimney '{name}', part '{}' does not", part.name)
+            }
+            (Some(_), None) => {
+                format!("part '{}' has chimney '{name}', the model does not", part.name)
+            }
+            (Some(a), Some(b)) => {
+                let same = a.kind == b.kind
+                    && (0..3).all(|i| close(b.top[i], a.top[i]))
+                    && close(b.width_m, a.width_m);
+                if same {
+                    continue;
+                }
+                format!("chimney '{name}' of part '{}' differs from the model's", part.name)
+            }
+            (None, None) => continue,
+        };
+        lines.push(line("chimneys", "mesh_parts", message));
     }
     lines
 }

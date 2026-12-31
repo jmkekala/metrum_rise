@@ -420,6 +420,8 @@ func _add_happiness(card: Card, info: Dictionary) -> void:
 		if str(cause[0]) == "services_near" and info.has("services_bought"):
 			words += " (%d of %d)" % [int(info["services_served"]), int(info["services_bought"])]
 		card.line(words, "%+d" % int(cause[1]))
+	if info.has("happiness_to_rise"):
+		card.line("Needs happiness %d to improve" % int(info["happiness_to_rise"]), "")
 
 # Who lives here, then who works here.
 func _add_people(card: Card, info: Dictionary) -> void:

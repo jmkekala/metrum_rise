@@ -374,6 +374,10 @@ pub(crate) fn params(
     if facts.passages.as_ref().is_some_and(|p| !p.is_empty()) {
         params["mesh_parts"][0]["passages"] = json!(facts.part_passages());
     }
+    // The model's chimneys on the same part (`CIV-07`), part-local as passages are.
+    if facts.chimneys.as_ref().is_some_and(|c| !c.is_empty()) {
+        params["mesh_parts"][0]["chimneys"] = json!(facts.part_chimneys());
+    }
     let doors = other_doors(facts, role, position).anchors;
     params["anchors"].as_array_mut().into_iter().for_each(|a| a.extend(doors.iter().cloned()));
     // The model's wall ring on the same part (`BUILD-06`): its walls are the model's, not its box.

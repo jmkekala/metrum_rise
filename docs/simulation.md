@@ -830,6 +830,13 @@ event, `TripEvent::ServiceCheck` (saved kind 14). Saves of format 155 and older 
 reference save (no service vehicle) is re-saved at format 156 as at 155, with the new table and empty
 rounds put in first; a second run writes the same bytes; `placements.json` re-pinned.
 
+Save format 157 (`CIV-09`, 2026-12-31): each home building's entry in the demand snapshot's saved
+buffers carries the sum of its families' happiness, one `u32` (17 bytes an entry instead of 13).
+Without it a loaded game would hold back the homes whose families were folded before the save. No table
+changes. Saves of format 156 and older are refused. The Kuopio reference save (no building) is
+re-saved at format 157 as at 156, its `save_meta` set to 157 first; a second run writes the same
+bytes; `placements.json` re-pinned.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per
@@ -2976,6 +2983,31 @@ three worker threads, and a save and reload in the middle give the same city.
 
 **Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
 the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
+
+### Landing record of smoke, happy homes and the bigger depots (`CIV-07`, 2026-12-31)
+
+[Chimney smoke](economy.md#chimney-smoke) (`CIV-07`), a home rises a level only while its families are
+[happy enough](demand.md#level-changes) (`CIV-09`), four garbage trucks and four street sweepers to a base
+([measured](traffic.md#service-vehicles), `TRAFFIC-58`), and the repair town's test watched for 30 days in place of 60. Save format 157.
+Unprofiled release builds, the same boot, C B B C; the control is `dev` with the faster gate. Frozen Kuopio city of 30,000 residents:
+
+| Row | Control | Landing | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 6.99 and 6.71 | 6.47 and 6.23 | limit 8 |
+| 1x p99.9 / mean, ms | 3.83 / 1.103 | 3.19 / 1.095 | better / level |
+| 32x worst unpreempted frame, ms | 10.91 and 11.50 | 10.76 and 10.89 | over the limit in both (`PERF-38`, `PERF-48`) |
+| 32x p99.9 / mean, ms | 10.81 / 4.17 | 10.52 / 4.12 | level |
+
+The frozen city has no waste station, no street depot and no chimneys stated in its pack, so these rows show what the change costs a
+city without them. The smoke's own drawing time was within the noise of a rendered comparison.
+
+**City days.** 52 of the 56 recorded `SIM-02` days moved and were recorded anew. The rule of the happy homes alone moves them: with
+both of its limits at 0 all 56 are the same, and with the rule alone they equal the landing's. On the means of the four runs homes,
+employed residents and deliveries stay within 0.01 %.
+
+**Gate.** Passed whole (5,142 tests, the two-year towns, four Godot chains; stages 6 min 2 s) except the two tests of the plant pack's
+art (`VEG-43`, `VEG-65`). Not timed: the K22 click, the economy contract, a city with these services. Not run: the macOS build and the
+release workflow.
 
 ### Landing record of the faster gate (`CODE-45`, 2026-12-31)
 

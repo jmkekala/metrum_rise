@@ -854,7 +854,7 @@ fn load_document(path: &Path) -> Result<VarDictionary, String> {
     }
     if let Some(parts) = state["params"]["mesh_parts"].as_array() {
         for part in parts {
-            for (key, what) in [("lods", "LODs"), ("passages", "passages")] {
+            for (key, what) in [("lods", "LODs"), ("passages", "passages"), ("chimneys", "chimneys")] {
                 if let Some(entries) = part.get(key)
                     && !entries
                         .as_array()

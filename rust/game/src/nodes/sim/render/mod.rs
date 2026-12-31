@@ -17,6 +17,8 @@ pub(crate) mod building_sites;
 pub mod buildings;
 pub(crate) mod car_shoves;
 pub(crate) mod car_visual;
+/// Which chimneys smoke, by 512 m building chunk (`CIV-07`).
+pub(crate) mod chimney_smoke;
 pub(crate) mod junctions;
 /// Shared lane pose sampling for render transforms.
 pub mod lane_pose;

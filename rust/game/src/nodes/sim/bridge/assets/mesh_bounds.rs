@@ -36,6 +36,7 @@ pub(super) fn import_building_bounds(
             .or_insert_with(|| read_bounds(&path, reader));
         part.imported_bounds = Some(bounds.clone()?);
         crate::assets::asset::passage::check_passages_in_bounds(part)?;
+        crate::assets::asset::chimney::check_chimneys_in_bounds(part)?;
         crate::assets::asset::walls::check_footprint_in_bounds(part)?;
     }
     Ok(())

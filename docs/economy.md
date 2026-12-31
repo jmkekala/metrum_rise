@@ -920,12 +920,15 @@ industrial land's property tax. A workshop hall of the Kuopio pack is one.
   of demand a day, with no excess stores, closures or days without customers after day ten.
   Distinct visitors fall from 128 to 20 at the station and from 36 to 3 at the repair shop.
   Since 2026-12-30 (`CIV-03`) the town has a school, a churchyard, a waste station and two streets more
-  ([happiness](happiness.md#the-town-tests)).
+  ([happiness](happiness.md#the-town-tests)). Since 2026-12-31 it is watched for 30 days: the station opens
+  for 26 of them and the repair shop for 30, two stores at most, none closed and none without customers
+  after its tenth day, 260 and 290 distinct visitors.
 - **Commercial town without repairs** (`commercial_town_keeps_its_growth_record_without_repairs`).
   Its station receives 32 visits instead of 56. Days 3–6 match and days 7–14 change, moving the
   digest from `77355901b052ce6f` to `e047e0e929b57f9d`. Both runs deliver 82 local, 277 import
   and 289 export loads with no bankruptcies. With the same three services since 2026-12-30 (`CIV-03`):
-  digest `2079c4b598815133` (`TRAFFIC-59`; `57d0dfffe602954d` before it, with 39 visits, 81 local, 277 import and 289 export loads), no bankruptcies.
+  digest `30e5ebd087a6d368` since the station has four trucks (`TRAFFIC-58`; `adc71c4ce64e9f47` with two, `TRAFFIC-61`;
+  `2079c4b598815133`, `TRAFFIC-59`; `57d0dfffe602954d` before it, with 39 visits, 81 local, 277 import and 289 export loads), no bankruptcies.
   The manual `repair_town_report` prints the daily
   records with `METRUM_TOWN_REPAIRS=0 METRUM_TOWN_WARM=1 METRUM_TOWN_DAYS=12 METRUM_TOWN_DIGEST=1`.
 
@@ -2590,6 +2593,38 @@ really made. No rule, price or resident reads the grid yet; the smoke view draws
 | `components_factory_basic`, `furniture_factory_basic`, `machine_shop_small`, `print_shop_small` | 10 | 150 |
 | `joinery_small`, `bakery_small` | 5 | 100 |
 
+### Chimney smoke
+
+`CIV-07`. Looks only: the smoke over the models' [chimneys](buildings.md#chimneys) moves no number
+of the simulation, not the smoke grid above either, and has no effect on happiness. Rust decides
+which chimneys smoke (`render/chimney_smoke.rs`), `chimney_smoke.gd` and its shader draw it.
+
+| Chimney | On | Smokes |
+|---|---|---|
+| `factory` | a workplace whose profile states `smoke` | round the clock, as strong as `recent_activity`, in the profile's `smoke_tone` (0 white steam to 1 black, pale grey, 0.12, when not stated): a long plume that leans with the wind, and from an opening of 2 m a tall stack's, over twice as long |
+| `house` | a building with residents | thinly, one day in three by the chimney's seed, 6 to 9 and 17 to 23 |
+| `factory` or `house` | any other workplace, and a `house` one at a works | thinly, round the clock, when it worked yesterday |
+| `vent` | anything | never |
+
+A building under construction or deserted gives none. The seed comes from what the building keeps
+through a save and a change of level, so a loaded city smokes as the saved one; nothing is saved.
+White (`smoke_tone = 0.0`) are both power plants, the pulp and paper mills, wastewater treatment and
+food processing.
+
+- **Buffers:** one a 512 m building chunk, 16 floats a chimney, the works' plumes first
+  (`take_chimney_smoke`). The shader decides the homes' hours by the rule in `home_smokes`; the smoke
+  comes up and dies down over six minutes. A rendered test compares the two rules.
+- **Drawing:** at most two draws a chunk in range: the works', a strip of 20 puffs a chimney, and the
+  thin smoke, 5 puffs. Thin smoke fades out from 300 to 400 m, the works' from 3.5 to 4 km. The shader
+  places each puff from the wind's clock, so smoke holds still in pause and drifts at normal pace at
+  32x. No particle systems, screen or depth reads: the Compatibility renderer draws it too.
+- **Light:** the sun's light on a cloud (`scene_cloud_sunlight`, from the lighting's own cloud colours,
+  gone at sunset with the key light), the clouds' shadow, and the horizon's sky. By night the shader
+  dims the sky's share by a tint of its own: every published light is too bright for a dark shape.
+- **Work:** nothing in a frame without a change. A changed building builds its chunk again; a load
+  or a road edit all of them, in parallel. New residents and yesterday's work show from the day's
+  turn, when one chunk a frame is looked at and built again only if one of its chimneys changed.
+
 ### Noise
 
 `CIV-02`. A street is as loud as the traffic that really drove on it, and a workplace as its work.
@@ -2776,7 +2811,9 @@ level change.
 
 - **Residential upgrade:**
   - occupancy is at least the target level's minimum (0 / 0.65 / 0.85);
-  - every occupant household meets the target level's move-in reserve.
+  - every occupant household meets the target level's move-in reserve;
+  - their mean happiness is at least 40 for level 2 and 50 for level 3 (`CIV-09`,
+    [demand](demand.md#level-changes)).
 - **Residential downgrade:**
   - occupancy is at most the current level's maximum (1.0 / 0.20 / 0.15);
   - the lost homes fit within the ready housing left after workplace claims, the 10% vacancy

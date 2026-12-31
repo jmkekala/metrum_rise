@@ -585,7 +585,7 @@ godot_vehicle_chain() {
         road_tunnels_test road_batch_preview_test road_height_handles_test agent_inspector_test \
         core_busy_input_test biome_map_api_test bicycle_test build_menu_test \
         building_card_test building_signs_test building_textures_test building_vertex_shading_test car_dirt_test car_wash_test \
-        cargo_crew_test drive_crossings_test drive_doors_sound_test drive_taxi_test \
+        cargo_crew_test chimney_smoke_test drive_crossings_test drive_doors_sound_test drive_taxi_test \
         driver_seat_test floor_handoff_test garbage_round_test grass_tracks_test gym_people_test \
         hearse_round_test helicopter_test kiosk_people_test on_foot_test rain_sound_test ride_sound_test \
         road_card_view_test scooter_test shore_float_wind_test site_people_test solar_panels_test \
@@ -755,8 +755,9 @@ godot_rendered_chain() {
         return 0
     fi
     # Rendered tests: the terrain shaders (the relief light's default, RENDER-78; the backdrop
-    # variant, TERRAIN-41 D2), the debug-view shader globals and the graded page
-    # growth's drawn bytes (TERRAIN-22) on the compatibility renderer, the vegetation comparisons,
+    # variant, TERRAIN-41 D2), the debug-view shader globals, the graded page
+    # growth's drawn bytes (TERRAIN-22) and the chimneys' smoke with its hours (CIV-07; its headless run
+    # above has the buffers) on the compatibility renderer, the vegetation comparisons,
     # the terrain variants on tangent-less cell meshes, the graded cells' instance data under FSR 2
     # (TERRAIN-10), the menu's paced pipeline prewarm (RENDER-43), the gameplay brush's disc
     # globals (TERRAIN-67; its headless run above skips that probe), the lots' kerbs lit alike
@@ -764,7 +765,7 @@ godot_rendered_chain() {
     # and the plot and paving lighting (RENDER-13) and the windows' looks (RENDER-118) on Forward+,
     # which the compatibility backend does not draw. They all
     # stay in this chain, so only one gamescope runs at a time.
-    for script in terrain_overlay_shader_test terrain_relief_light_test terrain_backdrop_shader_test graded_cells_shader_test debug_visual_modes_test graded_page_growth_test; do
+    for script in terrain_overlay_shader_test terrain_relief_light_test terrain_backdrop_shader_test graded_cells_shader_test debug_visual_modes_test graded_page_growth_test chimney_smoke_test; do
         echo "Running rendered $script..."
         run_rendered_godot_test 128 128 --path "$asset_test_project" \
             --rendering-method gl_compatibility --audio-driver Dummy --resolution 128x128 \

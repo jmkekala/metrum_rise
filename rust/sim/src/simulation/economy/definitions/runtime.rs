@@ -312,6 +312,15 @@ pub struct HappinessRuntimeTuning {
     pub newcomer_means: [u8; 2],
     /// Households from which the mean changes the newcomers' pace.
     pub newcomers_judge_from: u32,
+    /// The mean score of its families from which a home building rises to level 2 and to level 3.
+    pub home_rises_from: [u8; 2],
+}
+
+impl HappinessRuntimeTuning {
+    /// The mean score of its families a home building needs to rise to `level` (`CIV-09`).
+    pub fn home_rises_from(&self, level: u8) -> u8 {
+        self.home_rises_from[usize::from(level > 2)]
+    }
 }
 
 /// Building-side viability thresholds derived from `economy/profiles.toml`.
@@ -677,6 +686,9 @@ pub struct EconomyProfileRuntime {
     pub food_aid: Option<FoodAidProfile>,
     /// The smoke it gives off; `None` for every profile that states none.
     pub smoke: Option<EmissionSource>,
+    /// Colour of that smoke over its chimneys (`CIV-07`), 0 white steam to 1 black. Only the
+    /// drawing reads it.
+    pub smoke_tone: f32,
     /// The noise it makes; `None` for every profile that states none.
     pub noise: Option<EmissionSource>,
     /// Compiled typed input ports used by the live runtime.

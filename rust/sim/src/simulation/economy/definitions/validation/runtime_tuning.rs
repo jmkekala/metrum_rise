@@ -39,6 +39,11 @@ fn validate_happiness(happiness: &HappinessRuntimeTuning) -> Result<(), String> 
     if !h.newcomer_means.is_sorted() {
         return Err("runtime_tuning.happiness: newcomer_means must rise".to_owned());
     }
+    if !h.home_rises_from.is_sorted() || h.home_rises_from[1] > 100 {
+        return Err(
+            "runtime_tuning.happiness: home_rises_from must be at most 100 and not fall".to_owned()
+        );
+    }
     if !limits.iter().all(|&limit| limit.is_finite() && limit > 0.0)
         || !(h.store_near_m <= h.store_far_m && h.store_far_m.is_finite())
         || !(0.0 <= h.noise_from && h.noise_from < h.noise_full && h.noise_full.is_finite())

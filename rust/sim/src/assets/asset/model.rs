@@ -4,7 +4,7 @@
 
 use super::{BuildingData, CharacterData, VehicleData};
 use crate::assets::ManifestError;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde::de::IgnoredAny;
 
 /// One LOD tier entry inside an asset manifest.
@@ -55,6 +55,10 @@ pub struct MeshPart {
     /// opens the part's structure rectangle for the vehicle classes whose clear height it meets.
     #[serde(default)]
     pub passages: Vec<Passage>,
+    /// The openings that face up and may smoke (`[[mesh_parts.chimneys]]`, `CIV-07`), as the
+    /// model's sidecar lists them; the smoke drawn over them is all that reads them.
+    #[serde(default)]
+    pub chimneys: Vec<Chimney>,
     /// The part's walls at ground level (`BUILD-06`): simple rings of `[x, z]` points, part-local
     /// (mesh-root coordinates, as passages are), each wound positively, 3 to
     /// [`super::walls::FOOTPRINT_MAX_POINTS`] points, inside the part's imported bounds. The
@@ -71,6 +75,32 @@ pub struct MeshPart {
     /// the model, before the part's scale. Its heads light the ground with the street lamps.
     #[serde(default)]
     pub lamp: Option<super::YardLamp>,
+}
+
+/// What a chimney is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChimneyKind {
+    /// A stack of a works or a plant.
+    Factory,
+    /// A home's flue.
+    House,
+    /// A ventilation opening that could be taken for a chimney.
+    Vent,
+}
+
+/// One opening that faces up, part-local (mesh-root coordinates, as passages are).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Chimney {
+    /// Unique within the part, the same after every rebuild of the model.
+    pub name: String,
+    /// What the opening belongs to.
+    pub kind: ChimneyKind,
+    /// Centre of the opening on the plane of the rim's top.
+    pub top: [f32; 3],
+    /// Diameter of the largest circle that fits in the opening.
+    pub width_m: f32,
 }
 
 /// One opening in a mesh part that a vehicle drives into, or through when `through`.
@@ -187,6 +217,7 @@ impl MeshPart {
                 distance_max_m: None,
             }],
             passages: Vec::new(),
+            chimneys: Vec::new(),
             footprint: Vec::new(),
             yard: false,
             lamp: None,

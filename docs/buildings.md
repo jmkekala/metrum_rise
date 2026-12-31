@@ -168,15 +168,16 @@ One version sequence for the one schema, whatever the kind: a number names one d
 | 4 | buildings and boundary props | version 1 with `floor_y_m` and `storey` on every door | yes |
 | 5 | vehicles | version 3 plus `joints` | yes |
 | 7 | buildings with marked balconies | version 4 plus `balconies` ([Balconies](#balconies)) | yes |
+| 8 | buildings | version 4 plus `chimneys` ([Chimneys](#chimneys)); `balconies` where marked | yes |
 
-The models build writes version 4 for buildings and boundary props since models commit
+The models build writes version 8 for buildings (`CIV-07`). It wrote version 4 for buildings and boundary props since models commit
 `0f48233` (2026-11-23); the sidecars in the reference pack's ledger are still version 1 until the
 regenerated models are swapped in. A building sidecar without a `kind` key is read as version 1,
-4 or 7; any other version is refused by name ("sidecar version 5 is not supported; building
-sidecars are versions 1, 4 and 7"), before any field is read, so a newer file is refused for its
+4, 7 or 8; any other version is refused by name ("sidecar version 5 is not supported; building
+sidecars are versions 1, 4, 7 and 8"), before any field is read, so a newer file is refused for its
 version and not for the keys it adds. A version 1 door with either new key is refused; a version 4
-or 7 door without either is refused, naming the door. `balconies` is required in version 7 and
-refused in the others.
+7 or 8 door without either is refused, naming the door. `balconies` is required in version 7,
+optional in 8 and refused in the others; `chimneys` is required in 8 and refused in the others.
 
 ### Top-level fields
 
@@ -185,7 +186,7 @@ Keys in this order in every building version.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `schema` | string | `"metrum-model-facts"` |
-| `version` | integer | `1`, `4` or `7` ([Versions](#versions)) |
+| `version` | integer | `1`, `4`, `7` or `8` ([Versions](#versions)) |
 | `name` | string | the asset folder name, e.g. `rintamamiestalo_porch` |
 | `path` | string | repository path of the asset folder, e.g. `buildings/residential/rintamamiestalo_porch` |
 | `source.commit` | string | 40-hex commit of the models repository whose build scripts reproduce the files |
@@ -204,7 +205,8 @@ Keys in this order in every building version.
 | `preview` | `{file, sha256}` | `../preview.png`, the catalog render |
 | `hero` | boolean | whether the hero or landmark triangle ceilings apply |
 | `passages` | array, optional | every lane a vehicle drives into or through the model ([Passages](#passages-and-vehicle-lanes)) |
-| `balconies` | array, version 7 | every balcony a person can stand on ([Balconies](#balconies)) |
+| `balconies` | array, version 7 (and 8 where marked) | every balcony a person can stand on ([Balconies](#balconies)) |
+| `chimneys` | array, version 8 | every opening that faces up and may smoke ([Chimneys](#chimneys)) |
 
 The rule for the file (the models validator checks the same rule; the game's reader refuses a
 sidecar that breaks it):
@@ -271,7 +273,7 @@ number below the count of `storeys`, and either key in version 1.
 
 ### Balconies
 
-`balconies` (version 7): one entry per balcony a person can stand on.
+`balconies` (version 7, and 8 where marked): one entry per balcony a person can stand on.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -289,6 +291,29 @@ facing that is not a unit vector (within 0.01), a negative floor, a size of 0 or
 outside `storeys`, a `door_x_m` outside the width, and an unknown key. As with door floors, the
 list is kept in the pack's ledger and compared by the stale report only when both sidecars have
 it; no asset field holds a balcony and nothing in the game reads them yet.
+
+### Chimneys
+
+`chimneys` (version 8, `CIV-07`): one entry per opening that faces up, empty for none. All
+`factory` and `house` openings are listed; a `vent` only where it could be taken for a chimney
+(0.3 m or more across and 0.5 m or more over its roof), and an unclear one counts as `vent`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `name` | string | unique in the model and stable across rebuilds |
+| `kind` | string | `factory`, `house` or `vent` |
+| `top` | `[x, y, z]` | centre of the opening on the plane of the rim's top, in the `.glb`'s frame |
+| `width_m` | number | diameter of the largest circle that fits in the opening |
+
+The reader refuses, naming the entry: an unknown key or kind, an empty or repeated `name`, a `top`
+outside the plan bounds, at or under the ground or more than 1 mm over `bounds.max.y`, a `width_m`
+of 0 or less or wider than the model's smaller plan side, and more than 64 entries. The draft
+copies each entry unchanged onto the part that shows the model (`[[mesh_parts.chimneys]]`), where
+a pack load refuses a repeated name or a `top` outside the part's imported bounds. The stale
+report compares them by name; a sidecar before version 8 says nothing of chimneys and gets one
+information line when the part has some. `metrum-asset chimneys` brings them into assets drafted
+before version 8, by the hash of each part's `LOD0` file ([agent tools](agent_tools.md)). In the
+game only the [smoke](economy.md#chimney-smoke) reads them.
 
 ### Passages and vehicle lanes
 
@@ -387,6 +412,7 @@ The draft command reads every field to validate the file, and uses:
 | `lods`, `textures`, `variants`, `preview` | the published files, colour schemes (R7), thumbnail (R8), hashes and the stale report |
 | `hero` | a hero model is refused for a zoned role |
 | `passages` | the drafted part's passages |
+| `chimneys` | the drafted part's chimneys |
 
 **Stored for later: `floor_y_m` and `storey`.** No asset field holds a door: the draft turns the
 main door into the entrance anchor and keeps the rest of the model's facts only in the pack's
