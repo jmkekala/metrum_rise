@@ -13,6 +13,7 @@ const GameplayRoadBenchmark = preload("res://scripts/benchmarks/gameplay_road_be
 const KioskPeople = preload("res://scripts/renderers/kiosk_people.gd")
 const GymPeople = preload("res://scripts/renderers/gym_people.gd")
 const SitePeople = preload("res://scripts/renderers/site_people.gd")
+const ChimneySmoke = preload("res://scripts/renderers/chimney_smoke.gd")
 const WORLDS_DIR := "user://worlds"
 
 var _new_game_dialog: Window = null
@@ -31,6 +32,7 @@ func _ready() -> void:
 		add_child(GymPeople.new($SimulationNode))
 		add_child(SitePeople.new($SimulationNode))
 		add_child(KioskPeople.new($SimulationNode))
+		add_child(ChimneySmoke.new($SimulationNode))
 	if _handle_pending_launch_request():
 		return
 	_attach_top_menu()

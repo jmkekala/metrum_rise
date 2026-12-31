@@ -12,7 +12,7 @@ use crate::simulation::zoning::ZoneType;
 use godot::prelude::{Basis, Vector2};
 
 const CHUNK_M: f32 = RegionGraph::CHUNK_SIZE;
-const WORKS_PROFILE: &str = "steel_mill_basic";
+const WORKS_PROFILE: &str = "machinery_factory_basic";
 const CLEAN_PROFILE: &str = "electronics_plant_basic";
 
 fn chimney(name: &str, kind: ChimneyKind, top: [f32; 3]) -> Chimney {
@@ -103,23 +103,25 @@ fn a_chimney_smokes_by_its_kind_and_what_its_building_did() {
         drawn(&city).plumes()
     };
     // A works by yesterday's work and in its profile's colour, its boiler house's flue thinly.
-    let works = |worked: f32| {
+    let of = |id: &'static str, worked: f32| {
         move |b: &mut Building| {
-            profile(b, WORKS_PROFILE);
+            profile(b, id);
             b.recent_activity = worked;
         }
     };
+    let works = |worked: f32| of(WORKS_PROFILE, worked);
     assert_eq!(smoke(&works(0.4)), [[0.4, tone(WORKS_PROFILE), WORKS], small]);
     assert_eq!(smoke(&works(1.0))[0][0], 1.0);
-    assert!(tone("pulp_mill_basic") < tone(WORKS_PROFILE), "white steam and dark smoke");
+    assert!(tone("pulp_mill_basic") < tone(WORKS_PROFILE), "white steam and pale smoke");
     assert!(smoke(&works(0.0)).is_empty(), "it stood still yesterday");
+    // The works that give off most have the great plume, in their own colour too.
+    let great = ["power_plant_basic", "peat_power_plant_basic", "pulp_mill_basic", "steel_mill_basic"];
+    for id in great {
+        assert_eq!(smoke(&of(id, 0.4)), [[0.4, tone(id), GREAT], small], "{id}");
+    }
+    assert_eq!(smoke(&of("coal_mine_basic", 0.4))[0][2], WORKS);
     // A workplace whose profile states no smoke: both thin, when it worked.
-    let clean = |worked: f32| {
-        move |b: &mut Building| {
-            profile(b, CLEAN_PROFILE);
-            b.recent_activity = worked;
-        }
-    };
+    let clean = |worked: f32| of(CLEAN_PROFILE, worked);
     assert_eq!(smoke(&clean(0.4)), [small, small]);
     assert!(smoke(&clean(0.0)).is_empty());
     // A home: its own flue while somebody lives there.
@@ -264,6 +266,12 @@ fn only_the_chunk_whose_building_changed_is_built_again() {
     city.bump_building_ref_revision();
     assert!(smoke.frame(&city, 1).is_empty());
     assert!(built(&smoke) > start + 2);
+
+    // Another world: the old one's smoke goes in the first frame.
+    let old: Vec<i32> = smoke.chunks.keys().map(|key| key.0).collect();
+    assert!(smoke.smoke.update(&BuildingAllocator::new(), 2, 1));
+    let cleared: Vec<_> = smoke.smoke.changed().map(|(key, chunk)| (key.0, chunk.is_none())).collect();
+    assert_eq!(cleared, old.iter().map(|&chunk| (chunk, true)).collect::<Vec<_>>());
 }
 
 #[test]
@@ -310,7 +318,7 @@ fn the_rows_are_the_same_on_one_worker_and_on_six() {
         let index = put(&mut city, &id, chunk % 40);
         let building = &mut city.buildings[index];
         if index.is_multiple_of(3) {
-            profile(building, WORKS_PROFILE);
+            profile(building, if index % 2 == 0 { WORKS_PROFILE } else { "power_plant_basic" });
             building.recent_activity = 1.0 / (index + 1) as f32;
         } else {
             building.occupancy = 1;
@@ -325,7 +333,8 @@ fn the_rows_are_the_same_on_one_worker_and_on_six() {
     assert_eq!(one.len(), 40);
     for (rows, works) in one.values() {
         let kinds = rows.as_chunks::<STRIDE>().0.iter().map(|row| row[15]);
-        assert!(kinds.enumerate().all(|(at, kind)| (kind == WORKS) == (at < *works)));
+        let is_works = |kind| kind == WORKS || kind == GREAT;
+        assert!(kinds.enumerate().all(|(at, kind)| is_works(kind) == (at < *works)));
     }
     let bits = |chunks: &Chunks| -> Vec<u32> {
         chunks.values().flat_map(|(rows, _)| rows.iter().map(|v| v.to_bits())).collect()

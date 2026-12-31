@@ -340,6 +340,10 @@ scene_sky_color={
 "type": "color",
 "value": Color(0.58, 0.73, 0.86, 1)
 }
+scene_cloud_sunlight={
+"type": "vec3",
+"value": Vector3(2.95, 2.51, 2)
+}
 scene_sky_view={
 "type": "sampler2D",
 "value": ""

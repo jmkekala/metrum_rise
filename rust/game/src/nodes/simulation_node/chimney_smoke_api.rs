@@ -28,7 +28,8 @@ impl SimulationNode {
     /// works' plumes; the others are thin. An instance's transform is the opening's middle, scaled
     /// by its width; its custom data are strength 0 to 1, tone (0 white steam to 1 black), seed 0
     /// to 1 and kind: 0 a works', 1 a home's (at the hours of [`Self::get_home_smoke_hours`]), 2 a
-    /// small workplace's, all day. O(changed instances).
+    /// small workplace's, all day, 3 the great plume of a power plant and its like, one of the
+    /// `works`. O(changed instances).
     #[func]
     pub fn take_chimney_smoke(&mut self) -> VarArray {
         let mut out = VarArray::new();

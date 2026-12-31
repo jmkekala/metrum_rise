@@ -180,7 +180,7 @@ pub(super) struct EconomyProfile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) smoke_reach_m: Option<f32>,
     /// Colour of the smoke drawn over its chimneys (`CIV-07`), 0 white steam to 1 black; only
-    /// with the two numbers above, and grey when they stand alone.
+    /// with the two numbers above, and pale grey (0.12) when they stand alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) smoke_tone: Option<f32>,
     /// Noise at the workplace at full output (`CIV-02`), 0 to 100; no shop may state it.

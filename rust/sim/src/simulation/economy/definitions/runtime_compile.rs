@@ -810,10 +810,10 @@ fn compile_emission(
     Ok(Some(EmissionSource { strength, reach_m }))
 }
 
-// The colour of the smoke `profile` states, grey unless it names one (`CIV-07`).
+// The colour of the smoke `profile` states, a works' pale grey unless it names one (`CIV-07`).
 fn compile_smoke_tone(profile: &EconomyProfile) -> Result<f32, String> {
     let Some(tone) = profile.smoke_tone else {
-        return Ok(0.5);
+        return Ok(0.12);
     };
     if profile.smoke.is_none() {
         return Err(format!("profile '{}' states smoke_tone without smoke", profile.id));
