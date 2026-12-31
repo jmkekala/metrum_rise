@@ -663,7 +663,7 @@ godot_terrain_chain() {
     done
 }
 
-# Every other headless bridge test that reads no written fixture.
+# Every other headless bridge test that reads no written fixture, and the asset editor's tests.
 godot_bridge_chain() {
     local script
     run_profile_refusal_test || return 1
@@ -679,25 +679,24 @@ godot_bridge_chain() {
         zoning_stock_test debug_console_test sound_bank_test music_player_test \
         paint_tool_test parcel_paint_palette_test parcel_paint_rest_test parcel_zoning_face_test \
         junction_debug_overlay_test road_rejection_report_test \
-        street_lights_test graded_tile_renderer_test graded_page_publication_test road_render_publication_test parking_test lot_fence_test yard_props_test; do
+        street_lights_test graded_tile_renderer_test graded_page_publication_test road_render_publication_test parking_test lot_fence_test yard_props_test \
+        road_preview_stream_test drive_mode_test terrain_work_area_mask_test terrain_relief_setting_test \
+        water_reflection_math_test; do
         if [ "$script" = graded_tile_renderer_test ]; then
             run_graded_bridge_trace_test || return 1
             continue
         fi
         run_godot_bridge_test "$script" || return 1
     done
+    for script in asset_document_test asset_authoring_test asset_workspace_test asset_layout_test asset_selection_test asset_browser_test asset_editor_preview_test asset_passage_test asset_car_route_test asset_waypoint_test asset_site_tools_test asset_parcel_page_test asset_colour_schemes_test asset_pack_export_test pack_import_test pack_actions_test; do
+        run_godot_asset_test "$script" || return 1
+    done
 }
 
-# The tests that read a fixture written by Rust, each directly after its generator, the asset
-# editor's, the model draft command's and every rendered test, so one gamescope runs at a time.
+# The tests that read a fixture written by Rust, each directly after its generator, the model
+# draft command's and every rendered test, so one gamescope runs at a time.
 godot_rendered_chain() {
     local script
-    # Headless tests that would take another chain over 300 s.
-    for script in \
-        road_preview_stream_test drive_mode_test terrain_work_area_mask_test terrain_relief_setting_test \
-        water_reflection_math_test; do
-        run_godot_bridge_test "$script" || return 1
-    done
     # The sloping street with a house on each side the terrain brush test strokes with Roads
     # follow (`TERRAIN-75`), written by Rust; its headless and rendered runs both read it.
     export METRUM_TERRAIN_BRUSH_FIXTURE="$asset_test_profile/terrain-brush-street.sqlite"
@@ -748,9 +747,6 @@ godot_rendered_chain() {
     run_guarded_godot_test godot --headless --path "$asset_test_project" \
         --script res://tests/building_lod_test.gd \
         --log-file "$asset_test_profile/building_lod_test.log" -- --asset-editor || return 1
-    for script in asset_document_test asset_authoring_test asset_workspace_test asset_layout_test asset_selection_test asset_browser_test asset_editor_preview_test asset_passage_test asset_car_route_test asset_waypoint_test asset_site_tools_test asset_parcel_page_test asset_colour_schemes_test asset_pack_export_test pack_import_test pack_actions_test; do
-        run_godot_asset_test "$script" || return 1
-    done
     # The model draft command end to end (`TOOLS-33`): a generated model drafted, written and
     # reported stale through Godot, each run in its own throwaway profile, into temporary packs.
     METRUM_MODEL_DRAFT_GODOT=1 python3 "$PROJECT_ROOT/tools/test_model_draft.py" GodotDraftTests || return 1
@@ -847,7 +843,8 @@ build_gate_targets() {
     if ! python3 -m unittest discover -s "$PROJECT_ROOT/tools" -p test_game.py; then
         return 1
     fi
-    # No Rust test file lends to another module (docs/simulation.md, "Crates").
+    # No Rust test file lends to another module, and every test that runs a town is listed
+    # (docs/simulation.md, "Crates").
     if ! python3 -m unittest discover -s "$PROJECT_ROOT/tools" -p test_rust_test_modules.py; then
         return 1
     fi

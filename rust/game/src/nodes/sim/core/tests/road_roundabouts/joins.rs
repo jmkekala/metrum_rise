@@ -191,36 +191,56 @@ fn only_true_crowding_refuses() {
 // Any point of a bare ring takes a road: every 7.5 degrees, each width of road, at every size.
 // Only a road as wide as the ring refuses: at 30 m on one lane, 3+3 where a join within the snap of
 // a bare node comes in oblique, and 4+4 anywhere.
-#[test]
-fn a_bare_ring_takes_a_road_anywhere() {
-    for (diameter_m, lanes) in [
-        (30.0, 1),
-        (36.0, 1),
-        (60.0, 1),
-        (45.0, 2),
-        (50.0, 2),
-        (80.0, 2),
-    ] {
-        for arm in [1, 2, 3, 4] {
-            let mut refused = 0;
-            for step in 0..48 {
-                let (mut core, radius_m) = bare(diameter_m, lanes);
-                match draw(&mut core, stroke_at(radius_m, step as f32 * 7.5), arm) {
-                    Ok(()) => assert_ring_sound(&mut core),
-                    Err(why) => {
-                        assert_eq!(why, "roundabout_arms_too_close");
-                        refused += 1;
-                    }
+fn assert_a_bare_ring_takes_a_road_anywhere(diameter_m: f32, lanes: u8) {
+    for arm in [1, 2, 3, 4] {
+        let mut refused = 0;
+        for step in 0..48 {
+            let (mut core, radius_m) = bare(diameter_m, lanes);
+            match draw(&mut core, stroke_at(radius_m, step as f32 * 7.5), arm) {
+                Ok(()) => assert_ring_sound(&mut core),
+                Err(why) => {
+                    assert_eq!(why, "roundabout_arms_too_close");
+                    refused += 1;
                 }
             }
-            let expected = match (diameter_m, arm) {
-                (30.0, 3) => 6,
-                (30.0, 4) => 48,
-                _ => 0,
-            };
-            assert_eq!(refused, expected, "D{diameter_m} {arm}+{arm}");
         }
+        let expected = match (diameter_m, arm) {
+            (30.0, 3) => 6,
+            (30.0, 4) => 48,
+            _ => 0,
+        };
+        assert_eq!(refused, expected, "D{diameter_m} {arm}+{arm}");
     }
+}
+
+#[test]
+fn a_bare_ring_of_30_m_takes_a_road_anywhere() {
+    assert_a_bare_ring_takes_a_road_anywhere(30.0, 1);
+}
+
+#[test]
+fn a_bare_ring_of_36_m_takes_a_road_anywhere() {
+    assert_a_bare_ring_takes_a_road_anywhere(36.0, 1);
+}
+
+#[test]
+fn a_bare_ring_of_60_m_takes_a_road_anywhere() {
+    assert_a_bare_ring_takes_a_road_anywhere(60.0, 1);
+}
+
+#[test]
+fn a_bare_ring_of_two_lanes_and_45_m_takes_a_road_anywhere() {
+    assert_a_bare_ring_takes_a_road_anywhere(45.0, 2);
+}
+
+#[test]
+fn a_bare_ring_of_two_lanes_and_50_m_takes_a_road_anywhere() {
+    assert_a_bare_ring_takes_a_road_anywhere(50.0, 2);
+}
+
+#[test]
+fn a_bare_ring_of_two_lanes_and_80_m_takes_a_road_anywhere() {
+    assert_a_bare_ring_takes_a_road_anywhere(80.0, 2);
 }
 
 // Six arms in any rotation fit a bare ring at the floors, as six equal arms of a conversion do,

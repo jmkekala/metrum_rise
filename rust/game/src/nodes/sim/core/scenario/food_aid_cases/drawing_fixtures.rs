@@ -7,7 +7,7 @@ use crate::nodes::sim::core::RenderSnapshot;
 use crate::nodes::sim::core::frame::FRAME_DT_S;
 use crate::nodes::sim::core::scenario::GrowthScenario;
 use crate::nodes::sim::core::scenario::cemetery_fixtures::{CHURCHYARD, churchyard, with_yards};
-use crate::nodes::sim::core::scenario::food_aid_cases::register_yard;
+use crate::nodes::sim::core::scenario::cemetery_fixtures::register_yard;
 use crate::nodes::sim::core::state::SimCore;
 use crate::nodes::sim::render::agent_inspection::agent_position;
 use crate::simulation::core::wait_line::PLACE_SPACING_M;

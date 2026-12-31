@@ -40,34 +40,53 @@ fn a_sample_of_the_sweeps_is_clean() {
 /// area with a built one (a built parcel in the houses' claim is built land to the apartments'
 /// rows too). Then with a third of the parcels of both cuts built, no other house parcel changes
 /// and few of the apartments' do.
-#[test]
-fn houses_and_apartments_share_a_block() {
+///
+/// One pattern of [`apartment_patterns`] on every test block; `cuts`: the cuts it zones, each of
+/// which gets parcels; `moved`: the free parcels of houses and of apartments that change.
+fn assert_houses_and_apartments_share(pattern: usize, cuts: &[usize], moved: Option<(usize, usize)>) {
     let blocks = test_blocks();
-    let all = apartment_patterns();
-    let [_, alternate, quarters, _] = all;
-    let (t, b) = sweep("the test blocks", &blocks, &all, &all);
+    let one = [apartment_patterns()[pattern]];
+    let (t, b) = sweep("the test blocks", &blocks, &one, &one);
     assert_eq!(t.faults(), 0, "{}", t.line());
     assert_eq!(b.on_unzoned, 0, "{}", b.line());
-    assert!(t.parcels.iter().all(|&p| p > 0), "{}", t.line());
+    assert!(cuts.iter().all(|&c| t.parcels[c] > 0), "{}", t.line());
+    let Some(moved) = moved else { return };
     // a third of the free parcels built: the houses' others stay as they are; the apartments'
     // stay but for the parcels of a region (section 9: the strips shortened by the houses' land
     // are cut from the region's own shape, which a building in the region changes)
-    let moved = [alternate, quarters].map(|(_, pattern)| {
-        let mut by = [0usize; CUT_USES.len()];
-        for block in &blocks {
-            let z = zoning_by(block, pattern);
-            let Some(cut) = cut_block(block, &z) else { continue };
-            let free = &cut.parcels[..cut.free as usize];
-            let after = cut_block(&with_a_third_built(block, &cut), &z).unwrap();
-            let kept = &after.parcels[..after.free as usize];
-            for (i, p) in free.iter().enumerate().filter(|(i, _)| i % 3 != 0) {
-                let stands = kept.iter().any(|q| q.polygon == p.polygon);
-                by[cut_index(cut.cut_of(i).unwrap())] += usize::from(!stands);
-            }
+    let mut by = [0usize; CUT_USES.len()];
+    for block in &blocks {
+        let z = zoning_by(block, one[0].1);
+        let Some(cut) = cut_block(block, &z) else { continue };
+        let free = &cut.parcels[..cut.free as usize];
+        let after = cut_block(&with_a_third_built(block, &cut), &z).unwrap();
+        let kept = &after.parcels[..after.free as usize];
+        for (i, p) in free.iter().enumerate().filter(|(i, _)| i % 3 != 0) {
+            let stands = kept.iter().any(|q| q.polygon == p.polygon);
+            by[cut_index(cut.cut_of(i).unwrap())] += usize::from(!stands);
         }
-        (by[0], by[4])
-    });
-    assert_eq!(moved, [(0, 17), (0, 5)], "free parcels of houses and of apartments that changed");
+    }
+    assert_eq!((by[0], by[4]), moved, "free parcels of houses and of apartments that changed");
+}
+
+#[test]
+fn apartments_alone_are_cut_in_every_block() {
+    assert_houses_and_apartments_share(0, &[4], None);
+}
+
+#[test]
+fn houses_and_apartments_share_a_block_on_alternate_sides() {
+    assert_houses_and_apartments_share(1, &[0, 4], Some((0, 17)));
+}
+
+#[test]
+fn houses_and_apartments_share_a_block_on_the_quarters_of_its_sides() {
+    assert_houses_and_apartments_share(2, &[0, 4], Some((0, 5)));
+}
+
+#[test]
+fn houses_and_apartments_share_a_block_with_the_other_three_cuts() {
+    assert_houses_and_apartments_share(3, &[0, 1, 2, 3, 4], None);
 }
 
 // Bar F1-4 on the block of the worked examples: a stretch inside each side, of each cut; no
@@ -141,6 +160,26 @@ fn the_cut_does_not_depend_on_order_workers_or_writing() {
             assert_eq!(keys(&other, &again), keys(block, cut));
         }
     }
+}
+
+// `PARCEL-106`: the test block whose cut took a minute in the test build and half a minute in the
+// game: five cuts in turn on the fifths of its sides, a third of its houses' lots built. In each of
+// the three later cuts' land one crossing of two claims moved on 2 mm at a time, 4,401 times over,
+// and at each of them the overlay tested all 85,000 pairs of its 10,000 segments again: over a
+// thousand million tests. Only the pairs with a segment that changed are tested now, 11 million.
+#[test]
+fn a_crossing_that_moves_on_is_followed_alone() {
+    use crate::simulation::parcels::blocks::overlay::split::pairs_tested;
+    let block = (test_blocks().into_iter())
+        .find(|b| b.input.key == 0x3b14_3140_43ba_dc9b)
+        .unwrap();
+    let houses = zoning_by(&block, |_, l| vec![(0, l, 0)]);
+    let built = with_a_third_built(&block, &cut_block(&block, &houses).unwrap());
+    let zoning = zoning_by(&built, PATTERNS[12].1);
+    let before = pairs_tested();
+    cut_block(&built, &zoning).unwrap();
+    let tested = pairs_tested() - before;
+    assert!((10_000..20_000_000).contains(&tested), "{tested} pairs");
 }
 
 // The input written three other ways: turned to start at another vertex; turned and written

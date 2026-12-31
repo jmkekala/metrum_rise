@@ -20,8 +20,8 @@
 //! drawn waterline instead of fading out a sample before it; open water stays 0.
 //!
 //! Every sample depends only on inputs within [`EXPOSURE_REACH_M`], so a window rebuilt with
-//! that much margin equals the whole-world build bitwise. Cost: O(samples x 50) reads, parallel
-//! over rows; no per-frame or per-tick work.
+//! that much margin equals the whole-world build bitwise. Cost: O(samples x 50) reads near water,
+//! O(samples x 15) away from it, parallel over rows; no per-frame or per-tick work.
 
 use super::{Biome, BiomeMap};
 use crate::simulation::terrain::TerrainSystem;
@@ -117,8 +117,51 @@ impl ExposureInputs<'_> {
         self.classes[self.index(x, z)] & !super::ROCK_MASK == Biome::RockyForest as u8
     }
 
-    // Exposure of one dry sample, 0..1.
-    fn land(&self, x: isize, z: isize) -> f32 {
+    // Per sample of the window whether `holds` answers for one within `reach` samples of it on
+    // either axis, row-major; `None` when it answers for none. Two passes, along the rows and across
+    // them: `O(samples)` and `O(samples x reach)` bytes.
+    fn within(&self, reach: usize, holds: impl Fn(usize) -> bool + Sync) -> Option<Vec<bool>> {
+        crate::thread_pools::install(|| {
+            let width = self.width;
+            let mut along = vec![false; width * self.height];
+            let found = (along.par_chunks_mut(width).enumerate())
+                .map(|(z, out)| {
+                    let mut found = false;
+                    for x in (0..width).filter(|&x| holds(z * width + x)) {
+                        out[x.saturating_sub(reach)..(x + reach + 1).min(width)].fill(true);
+                        found = true;
+                    }
+                    found
+                })
+                .reduce(|| false, |a, b| a | b);
+            if !found {
+                return None;
+            }
+            let mut near = vec![false; width * self.height];
+            near.par_chunks_mut(width).enumerate().for_each(|(z, out)| {
+                let rows = z.saturating_sub(reach)..(z + reach + 1).min(self.height);
+                for row in along[rows.start * width..rows.end * width].chunks_exact(width) {
+                    for (out, &held) in out.iter_mut().zip(row) {
+                        *out |= held;
+                    }
+                }
+            });
+            Some(near)
+        })
+    }
+
+    // [`Self::land`]'s `near`: for each sample whether water lies in the near box round it, and
+    // whether rocky forest lies in the 3 x 3 samples round it.
+    fn near(&self) -> [Option<Vec<bool>>; 2] {
+        let near = steps(NEAR_RING_M, self.cell_m) as usize;
+        [
+            self.within(near, |i| self.depths[i] > WET_DEPTH_M),
+            self.within(1, |i| self.classes[i] & !super::ROCK_MASK == Biome::RockyForest as u8),
+        ]
+    }
+
+    // Exposure of one dry sample, 0..1; `near` are [`Self::near`]'s answers for it.
+    fn land(&self, x: isize, z: isize, [wet_near, rocky_near]: [bool; 2]) -> f32 {
         let sample = self.classes[self.index(x, z)];
         match super::rock_bits(sample) {
             super::ROCK_ADD => return 1.0,
@@ -131,13 +174,22 @@ impl ExposureInputs<'_> {
         }
         let cell = self.cell_m;
         let grade_step = steps(GRADE_SPAN_M * 0.5, cell);
-        let near = steps(NEAR_RING_M, cell);
-        let far = steps(FAR_RING_M, cell);
-        let here = self.surface(x, z);
         let run = 2.0 * grade_step as f32 * cell;
         let dx = (self.surface(x + grade_step, z) - self.surface(x - grade_step, z)) / run;
         let dz = (self.surface(x, z + grade_step) - self.surface(x, z - grade_step)) / run;
         let grade = (dx * dx + dz * dz).sqrt();
+        let face = smoothstep(0.75, 1.30, grade);
+        // Without rocky forest around there is no inland rock, and without water no shore or islet:
+        // the noise and the shape of the ground decide nothing, and a face alone is left.
+        if !rocky_near && !wet_near {
+            return match class {
+                Biome::Beach | Biome::Meadow | Biome::Lawn | Biome::KeptLawn => 0.0,
+                _ => face,
+            };
+        }
+        let near = steps(NEAR_RING_M, cell);
+        let far = steps(FAR_RING_M, cell);
+        let here = self.surface(x, z);
         let ring = self.surface(x + near, z)
             + self.surface(x - near, z)
             + self.surface(x, z + near)
@@ -168,13 +220,13 @@ impl ExposureInputs<'_> {
             * (1.0 - smoothstep(0.03, 0.13, grade))
             * smoothstep(-0.75, -0.05, convexity);
         let inland = rocky * smoothstep(0.30, 0.56, score).max(flat);
-        let face = smoothstep(0.75, 1.30, grade);
 
         // The nearest wet sample in the near box: its distance and its water level. Ties go to
         // the lower level, then the first in row-major order.
         let mut nearest: Option<(f32, f32)> = None;
-        for j in -near..=near {
-            for k in -near..=near {
+        let reach = if wet_near { near } else { -1 };
+        for j in -reach..=reach {
+            for k in -reach..=reach {
                 if !self.wet(x + k, z + j) {
                     continue;
                 }
@@ -244,7 +296,7 @@ impl ExposureInputs<'_> {
     }
 
     /// Exposure bytes of the samples `x0..x1` x `z0..z1` of the window, row-major. O(samples x
-    /// 50), parallel over rows in the extension's pool: loads, world creation and edits call it
+    /// 50) at most, parallel over rows in the extension's pool: loads, world creation and edits call it
     /// from the main thread (CODE-17).
     pub(crate) fn bytes(&self, (x0, x1): (usize, usize), (z0, z1): (usize, usize)) -> Vec<u8> {
         crate::thread_pools::install(|| {
@@ -253,6 +305,7 @@ impl ExposureInputs<'_> {
             let (mx0, mz0) = (x0.saturating_sub(1), z0.saturating_sub(1));
             let (mx1, mz1) = ((x1 + 1).min(self.width), (z1 + 1).min(self.height));
             let mwidth = mx1 - mx0;
+            let near = self.near();
             let mut land = vec![0.0f32; mwidth * (mz1 - mz0)];
             land.par_chunks_mut(mwidth)
                 .enumerate()
@@ -261,7 +314,9 @@ impl ExposureInputs<'_> {
                     for (col, value) in out.iter_mut().enumerate() {
                         let x = (mx0 + col) as isize;
                         if !self.wet(x, z) {
-                            *value = self.land(x, z);
+                            let i = self.index(x, z);
+                            let near = near.each_ref().map(|n| n.as_ref().is_some_and(|n| n[i]));
+                            *value = self.land(x, z, near);
                         }
                     }
                 });

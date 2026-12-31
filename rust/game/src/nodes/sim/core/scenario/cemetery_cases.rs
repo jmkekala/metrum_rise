@@ -4,20 +4,17 @@
 //! workers, a save continues the yards, and a yard goes and comes back with its building; the
 //! hearses of a cemetery with loading bays fetch the dead from their homes.
 
-use super::aging_fixtures::{assert_population_page_matches_recount, joined, residents_by_group};
-use super::balance_fixtures::assert_growth_continues_after_reload_into;
 use super::*;
 use crate::nodes::sim::core::populated_city::envelope_fixtures::MoneyCheck;
 use crate::simulation::economy::definitions::{
     EducationTier, TestEconomy, load_runtime_economy_catalog,
 };
-use crate::simulation::economy::agents::{AgentHandle, AgentSystem, VEHICLE_HEARSE};
+use crate::simulation::economy::agents::{AgentHandle, AgentSystem};
 use crate::simulation::economy::graveyards::LeftBecause;
 use crate::simulation::economy::households::assert_worker_counts_match_assignments;
 use crate::simulation::parking::ParkingTripPhase;
-use std::collections::HashMap;
 use super::cemetery_fixtures::{
-    CHURCHYARD, YARDS_AT, graves, register, town, town_on, with_yards,
+    CHURCHYARD, YARDS_AT, graves, hearses, register, town, town_on, with_yards,
 };
 
 const CEMETERY: &str = "graves:cemetery";
@@ -109,28 +106,6 @@ fn a_town_buries_its_dead_and_the_city_pays_its_churchyards() {
     assert!(sides.iter().all(|&homes| homes > 0), "{sides:?}");
 }
 
-// Saved in mid-day with graves taken that day and before, the town goes on for thirty days as the
-// running one, its yards the same on every frame.
-#[test]
-fn a_town_saved_in_mid_day_with_graves_taken_continues_identically() {
-    let mut town = town_with_yards();
-    let end = town.day() + 60;
-    loop {
-        assert!(town.day() < end, "somebody dies before noon within sixty days");
-        town.core.step_frame(FRAME_DT_S);
-        let day = town.core.time.day_index;
-        let today = |ring: &[u16; 25]| ring[day as usize % 25];
-        let yards = town.core.households.graveyards.yards();
-        let (used, taken) = (yards.iter())
-            .fold((0, 0), |(used, taken), yard| (used + yard.used(), taken + today(&yard.ring)));
-        if town.core.time.minute_of_day >= 600 && taken > 0 && used > u32::from(taken) {
-            break;
-        }
-    }
-    eprintln!("CHURCHYARD_SAVE day={} yards={:?}", town.day(), graves(&town.core));
-    assert_growth_continues_after_reload_into(town, crate::nodes::sim::core::scenario::cemetery_fixtures::town);
-}
-
 // Demolishing a churchyard drops its row and the other's follows its building; the undo brings it
 // back empty. An asset that loses its bed keeps the graves taken and takes no more dead.
 #[test]
@@ -157,10 +132,6 @@ fn a_yard_goes_and_comes_back_with_its_building() {
 }
 
 // The hearses on the road, by agent.
-fn hearses(core: &SimCore) -> Vec<usize> {
-    (0..core.agents.len()).filter(|&i| core.agents.vehicle_type[i] == VEHICLE_HEARSE).collect()
-}
-
 // The bays of the cemetery at building `index`, and how many of them nobody holds.
 fn bays(core: &SimCore, index: usize) -> (usize, usize) {
     let cemetery = core.allocator.building_handles.handle(index).to_bits();
@@ -527,108 +498,11 @@ fn houses_taken_by_a_road_come_back_without_their_hearses() {
     town.run_days(1);
 }
 
-// A hundred days of the ageing town with two cemeteries: no fetch outlives the day after its
-// death, the graves taken are the burials of the last 25 days less those given up, every hearse on
-// the road has its fetch, and no trip lasts two days. Each death is one of the day's counts, buried,
-// given up or outside, and the population page counts no hearse.
-#[test]
-fn hearses_serve_an_ageing_town_for_a_hundred_days() {
-    let mut town = town_with(CEMETERY);
-    let hour_s = 60.0 * town.core.time.seconds_per_minute();
-    // Burials by day less the given up, and the start of each trip under way.
-    let mut graves_of: HashMap<u32, i64> = HashMap::new();
-    let mut started: HashMap<u64, f64> = HashMap::new();
-    let (mut trips, mut trip_hours, mut longest) = (0_u32, 0.0, 0.0_f64);
-    let (mut buried, mut given_up) = (0_i64, 0_i64);
-    let mut clock_s = 0.0;
-    let end = town.day() + 100;
-    let mut before: Vec<_> = Vec::new();
-    let residents = |core: &SimCore| i64::from(residents_by_group(core).iter().sum::<u32>());
-    // The residents without those the open day counts: the books close inside the midnight tick, the
-    // residents are counted after its whole frame.
-    let mut lived = residents(&town.core) - joined(&town.core.households.day_totals);
-    while town.day() < end {
-        let day = town.day();
-        let lost = town.core.households.graveyards.outside_not_fetched;
-        town.core.step_frame(FRAME_DT_S);
-        clock_s += FRAME_DT_S * f64::from(town.core.time.speed_multiplier);
-        let core = &town.core;
-        let graveyards = &core.households.graveyards;
-        let now: Vec<_> = graveyards.yards().iter().flat_map(|yard| yard.fetches()).copied().collect();
-        let closed = town.day() != day;
-        let lost = if closed {
-            graveyards.outside_not_fetched[1] - lost[0] + graveyards.outside_not_fetched[0]
-        } else {
-            graveyards.outside_not_fetched[0] - lost[0]
-        };
-        let gone: Vec<_> = (before.iter())
-            .filter(|old: &&crate::simulation::economy::graveyards::Fetch| {
-                !now.iter().any(|new| {
-                    (new.home, new.death_day) == (old.home, old.death_day)
-                        && (old.hearse.is_none() || new.hearse == old.hearse)
-                })
-            })
-            .copied()
-            .collect();
-        assert!(lost == 0 || lost as usize == gone.len(), "a frame gives up or ends, not both");
-        for fetch in &gone {
-            let start = started.remove(&fetch.hearse.to_bits());
-            if lost > 0 {
-                given_up += 1;
-                *graves_of.entry(fetch.death_day).or_default() -= 1;
-            } else {
-                let hours = (clock_s - start.expect("it was out")) / hour_s;
-                trips += 1;
-                trip_hours += hours;
-                longest = longest.max(hours);
-            }
-        }
-        for fetch in now.iter().filter(|fetch| !fetch.hearse.is_none()) {
-            started.entry(fetch.hearse.to_bits()).or_insert(clock_s);
-        }
-        assert_eq!(hearses(core).len(), started.len(), "each hearse has its fetch");
-        if closed {
-            let died = core.households.last_day_totals.died;
-            let here = i64::from(died - graveyards.outside_full[1]);
-            buried += here;
-            *graves_of.entry(day).or_default() += here;
-            let today = town.day();
-            assert!(now.iter().all(|fetch| fetch.death_day + 1 >= today), "day {today}: {now:?}");
-            let used: u32 = graveyards.yards().iter().map(|yard| yard.used()).sum();
-            let resting: i64 =
-                graves_of.iter().filter(|row| row.0 + 25 > today).map(|row| row.1).sum();
-            assert_eq!(i64::from(used), resting, "day {today}");
-            let totals = &core.households.last_day_totals;
-            lived += joined(totals);
-            let open = joined(&core.households.day_totals);
-            assert_eq!(residents(core), lived + open, "day {today}: {totals:?}");
-            assert_population_page_matches_recount(core);
-        }
-        before = now;
-    }
-    eprintln!(
-        "HEARSES trips={trips} mean_hours={:.2} longest={longest:.2} buried={buried} given_up={given_up} open={} outside_full={:?}",
-        trip_hours / f64::from(trips),
-        before.len(),
-        town.core.households.graveyards.outside_full,
-    );
-    assert_eq!(buried, i64::from(trips) + given_up + before.len() as i64);
-    assert!(trips > 30 && longest < 48.0);
-}
-
-// Saved with a hearse on its way to a home, the town goes on for thirty days as the running one,
-// its fetches the same on every frame.
-#[test]
-fn a_town_saved_with_a_hearse_under_way_continues_identically() {
-    let town = until_a_hearse_drives(town_with(CEMETERY));
-    assert_growth_continues_after_reload_into(town, crate::nodes::sim::core::scenario::cemetery_fixtures::town);
-}
-
-// The same with jobs of several levels in every workplace: people of secondary schooling hold the
+// Jobs of several levels in every workplace (`ECON-35`): people of secondary schooling hold the
 // cemeteries' jobs that ask for it, and on a day that ends with the crews it began with the city
-// pays each job its level's wage (`ECON-35`).
+// pays each job its level's wage.
 #[test]
-fn a_town_with_schooled_cemetery_jobs_pays_them_and_continues_identically() {
+fn a_town_with_schooled_cemetery_jobs_pays_them() {
     let mut town = with_yards(mixed_jobs_town(), CEMETERY);
     let catalog = load_runtime_economy_catalog().unwrap();
     let profile = catalog.profile_for_id("churchyard_test").unwrap();
@@ -655,23 +529,6 @@ fn a_town_with_schooled_cemetery_jobs_pays_them_and_continues_identically() {
             break;
         }
     }
-    let town = until_a_hearse_drives(town);
-    assert!(crews(&town.core).iter().any(|crew| crew[1] > 0), "{:?}", crews(&town.core));
-    assert_growth_continues_after_reload_into(town, mixed_jobs_town);
-}
-
-fn until_a_hearse_drives(mut town: GrowthScenario) -> GrowthScenario {
-    let end = town.day() + 60;
-    loop {
-        assert!(town.day() < end, "somebody dies within sixty days");
-        town.core.step_frame(FRAME_DT_S);
-        let core = &town.core;
-        if hearses(core).iter().any(|&i| core.agents.current_lane_id[i] != usize::MAX) {
-            break;
-        }
-    }
-    eprintln!("HEARSE_SAVE day={} hearses={:?}", town.day(), hearses(&town.core));
-    town
 }
 
 // The grave rows shown of the cemetery at building `index`, once the marked yards are.

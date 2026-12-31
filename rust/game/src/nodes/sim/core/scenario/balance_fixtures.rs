@@ -38,24 +38,21 @@ pub(super) fn assert_growth_continues_after_reload_into(
     );
     assert_same_queued_spawns(&source, &loaded);
     let target_day = source.core.time.day_index + 30;
+    let mut first = true;
     while source.core.time.day_index < target_day {
-        source.core.step_frame(FRAME_DT_S);
+        let closed = source.core.step_frame(FRAME_DT_S).daily_ticks > 0;
         loaded.core.step_frame(FRAME_DT_S);
         assert_eq!(
             source.core.transit_network.frontage_delay_elapsed_s,
             loaded.core.transit_network.frontage_delay_elapsed_s,
         );
-        // Cash is checked to cent-level precision; discrete simulation outcomes remain exact.
-        let mut source_record = source.record();
-        let mut loaded_record = loaded.record();
-        assert!(
-            (source_record.treasury - loaded_record.treasury).abs() < 0.01,
-            "treasury differs after reload at minute {}: {source_record:?} vs {loaded_record:?}",
-            source.core.time.minute_of_day
-        );
-        source_record.treasury = 0.0;
-        loaded_record.treasury = 0.0;
-        assert_eq!(source_record, loaded_record);
+        assert_same_record(&source, &loaded);
+        if std::mem::take(&mut first) || closed {
+            let mut records = [source.record(), loaded.record()];
+            // `assert_same_record` has compared the treasuries, to the cent.
+            records.iter_mut().for_each(|record| record.treasury = 0.0);
+            assert_eq!(records[0], records[1]);
+        }
         assert_same_queued_spawns(&source, &loaded);
         assert_eq!(
             source.core.households.households.len(),
@@ -66,10 +63,16 @@ pub(super) fn assert_growth_continues_after_reload_into(
         assert_eq!(a.households.deaths, b.households.deaths);
         assert_eq!(a.households.move_outs, b.households.move_outs);
         assert_eq!(a.households.graveyards, b.households.graveyards);
+        assert_eq!(a.households.left_by_day, b.households.left_by_day);
         assert_eq!(a.agents.household_id, b.agents.household_id);
         assert_eq!(a.agents.home_building, b.agents.home_building);
         assert_eq!(a.agents.age_group, b.agents.age_group);
         assert_eq!(a.agents.birth_day, b.agents.birth_day);
+        // Where everyone is and what about: a walk under way at the save goes on.
+        assert_eq!(a.agents.activity, b.agents.activity);
+        assert_eq!(a.agents.transit, b.agents.transit);
+        assert_eq!(a.agents.current_building, b.agents.current_building);
+        assert_eq!(a.agents.planned_target_building, b.agents.planned_target_building);
         assert_eq!(a.agents.school_building, b.agents.school_building);
         assert_eq!(a.agents.school_asks, b.agents.school_asks);
         assert_eq!(a.agents.schooling, b.agents.schooling);
@@ -137,6 +140,51 @@ pub(super) fn assert_growth_continues_after_reload_into(
         (schooling.yesterday, schooling.warnings(), town.core.demand.labour_by_schooling)
     };
     assert_eq!(read(&source), read(&loaded));
+}
+
+// Compares all that `GrowthScenario::record` shows of a town, every frame, without its recount of
+// the city: the treasury to the cent, the day, demand's own counts, and one by one the fields of
+// each building, household and resident that its counts are taken from (the residents' households
+// and age groups the caller compares). Equal inputs give equal counts, and two differences that
+// cancel out in a count fail here.
+fn assert_same_record(source: &GrowthScenario, loaded: &GrowthScenario) {
+    let (a, b) = (&source.core, &loaded.core);
+    let at = (a.time.day_index, a.time.minute_of_day);
+    assert_eq!(at, (b.time.day_index, b.time.minute_of_day));
+    // Cash is checked to cent-level precision; discrete simulation outcomes remain exact.
+    assert!(
+        (a.treasury.balance - b.treasury.balance).abs() < 0.01,
+        "treasury differs after reload at {at:?}: {} vs {}",
+        a.treasury.balance,
+        b.treasury.balance
+    );
+    assert_eq!(a.demand.housing_balance(), b.demand.housing_balance(), "housing at {at:?}");
+    assert_eq!(a.agents.work_building, b.agents.work_building, "jobs at {at:?}");
+    assert_eq!(a.agents.pending_household_size, b.agents.pending_household_size);
+    // The families: their size and home.
+    let homes = |core: &SimCore, i: usize| {
+        let household = &core.households.households[i];
+        (household.member_count, household.home_building_id)
+    };
+    assert_eq!(a.households.households.len(), b.households.households.len());
+    for i in 0..a.households.households.len() {
+        assert_eq!(homes(a, i), homes(b, i), "household {i} at {at:?}");
+    }
+    // What gives a building its homes and jobs, and the homes taken.
+    let capacity = |core: &SimCore, i: usize| {
+        let building = &core.allocator.buildings[i];
+        (
+            building.zone_type,
+            building.economy_profile_runtime_id,
+            [building.broken, building.economy_broken, building.is_deserted],
+            building.work_area_scale,
+            building.occupancy,
+        )
+    };
+    assert_eq!(a.allocator.buildings.len(), b.allocator.buildings.len(), "buildings at {at:?}");
+    for i in 0..a.allocator.buildings.len() {
+        assert_eq!(capacity(a, i), capacity(b, i), "building {i} at {at:?}");
+    }
 }
 
 // The queued spawns' compared keys, borrowed: the lockstep compares them every frame.

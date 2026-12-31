@@ -123,13 +123,26 @@ long as the longest of them:
 | `rust-checks` | the integration tests (the two-year towns) |
 | `godot-vehicle` | headless bridge tests of the roads, vehicles, people and buildings |
 | `godot-terrain` | headless terrain and water tests and the loading screen: the tests that hold up to 2 GB, one at a time |
-| `godot-bridge` | the other headless bridge tests |
-| `godot-rendered` | the tests that read a fixture written by Rust, the asset editor's, the model draft's, every rendered test, and a few headless ones that would make another chain too long |
+| `godot-bridge` | the other headless bridge tests and the asset editor's |
+| `godot-rendered` | the tests that read a fixture written by Rust, the model draft's and every rendered test |
 
 - The unit tests yield, because the other stages run one long test after another and need a full core each.
 - `rust/.config/nextest.toml` starts the longest unit tests first: priority 100 for the tests of 60 CPU seconds or more, by exact
   name, 50 for the other towns and the slow terrain and road modules. A test that crosses 60 CPU seconds is added there. A renamed
   test loses its place in the order, never its run.
+- What must hold on every day of a long run is tested in one town of a hundred days,
+  `scenario/hundred_days_cases.rs`: lives, jobs by schooling, money, graves and hearses. A daily check of a new system joins it.
+- What a save and a load continue is tested in one town with every service, `scenario/whole_town_cases.rs`, at three moments:
+  a morning (pupils, students, a hearse and a food aid shopper on their way), a mid-day (graves, deaths, a move-out, an unhappy
+  family gone, a school demolished with its pupils inside) and the second evening (growth and a contest store queued). Each names
+  what is under way before it saves, then steps the saved and the loaded town side by side for 30 days. A new system joins one
+  of the three moments. The shipped economy has its own, `busy_city_continues_identically_after_save_load`.
+- The tests that run a town are listed in `tools/town_tests.txt`, whose first line is their ceiling. `tools/rust_test_modules.py` finds
+  them in the source at the start of the gate: a test that is not ignored and reaches a town's fixture, a helper that runs a city for
+  hours or days, a loop over a day's frames or a scene with a `run` step (`TOWN_ROOTS` and its neighbours there). A new town fails the
+  gate: the check goes into a town that runs already, or the test gets its line and a higher ceiling, with the reason in the commit. A
+  town that is gone takes its line and one of the ceiling with it. `--towns` prints each with the way to its root.
+- A long loop without a town is a test for each case or part, so that no single one holds up the stage.
 - Each Godot chain has its own throwaway profile and stops at its first failure. Each Godot test ends with a line
   `godot-test NAME SECONDS` in its stage's log. A chain over 300 s by those lines gives headless tests to the shortest one. A fixture
   generator stands directly before its readers, a trace recorder with its replay, and all rendered tests in one chain.
@@ -1226,6 +1239,10 @@ handle slot over the hour's slots and published at its last slot for the next ho
     least four. The key is every bit the projection reads (`BuildingEntranceKey`, mode,
     direction, manoeuvre), so a moved door projects again. A fixed 8,192 places a worker, about
     2 MB, whatever the city's size; a collision projects again. Not saved.
+    The movement shards keep theirs in the same way (`CODE-45`): a resident leaves and enters the
+    same doors and bays every day, and in the test town of 2,200 residents nine ends of ten are
+    read. A shard's slots are allocated at load. A road change empties them at no cost: it raises the
+    number an end must have been kept under.
   - **What a search still costs:** O(workplaces within reach), with no allocation: the ring scan
     stops only at the straight line at the fastest road's speed, which in a city this size is
     nearly the whole board. In a city of 1,000,000 with the same share of open workplaces the
@@ -2959,6 +2976,42 @@ three worker threads, and a save and reload in the middle give the same city.
 
 **Gate.** Passed whole except the two tests of the plant pack's art (`VEG-43`, `VEG-65`). Of the rendered tests outside
 the gate, `building_window_test` fails, as before the merge. Not run: the macOS build and the release workflow.
+
+### Landing record of the faster gate (`CODE-45`, 2026-12-31)
+
+The tests ask the same questions with less work, no check taken out; what each merged town took over was shown by planted faults.
+The game's own code changed in six places, none of them in what it does: parking ends kept by the movement shards, projections on
+plain floats, a workplace's capacity by its profile's id, the bedrock of new ground, the zoned-land raster and the cut of a crowded
+block ([`PARCEL-106`](parcels.md#2014-as-built-round-f1): up to 31 s for zoning one unusual block, now half a second).
+
+| | Before, 2026-12-30 | First landing | This landing |
+| --- | --- | --- | --- |
+| The gate's stages, side by side | 12 min 1 s | 8 min 16 s | **6 min 8 s** |
+| `rust` (unit tests) | 11 min 7 s | 8 min 16 s | 6 min 8 s |
+| `rust-checks` (the two-year towns) | 8 min 37 s | 6 min 44 s | 5 min 58 s |
+| Longest Godot chain | 12 min 1 s | 6 min 22 s | 4 min 57 s |
+
+The unit tests take 46.5 T instructions and 5,806 CPU seconds, on all of the machine's threads to the end: what is left is work, not
+order. Tried and not taken: optimisation level 2 for the test profile (7.5 % fewer CPU seconds; a build from nothing 218 in place of 96 s,
+after a one-line edit 5 to 8 s longer) and two slots for each of the longest tests (308 in place of 282 s).
+
+Unprofiled release builds, the same boot, C B B C; the control is `dev` with the city's vehicles in traffic. Frozen Kuopio city of
+30,000 residents:
+
+| Row | Control | Landing | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, ms | 7.19 and 7.09 | 7.29 and 6.84 | limit 8 |
+| 1x p99.9 / mean, ms | 3.72 / 1.104 | 3.69 / 1.099 | level |
+| 32x worst unpreempted frame, ms | 10.98 and 11.03 | 10.88 and 11.00 | over the limit in both (`PERF-38`, `PERF-48`) |
+| 32x p99.9 / mean, ms | 10.83 / 4.20 | 10.66 / 4.19 | level |
+
+A first session showed the first frame after a load about half a millisecond longer: the movement shards allocated their kept parking
+ends in it. They are allocated at load since.
+
+**City days.** All 56 recorded `SIM-02` days are the same.
+
+**Gate.** Passed whole (5,127 tests, the two-year towns, four Godot chains) except the two tests of the plant pack's art (`VEG-43`,
+`VEG-65`). Not timed: the K22 click, the economy contract. Not run: the macOS build and the release workflow.
 
 ### Landing record of the city's vehicles in traffic (`TRAFFIC-61`, 2026-12-31)
 

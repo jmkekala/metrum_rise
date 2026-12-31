@@ -968,7 +968,7 @@ fn parking_ends(
     ends
 }
 
-// `parking_ends`, kept between the quotes of a workplace shard when `keep`.
+// `parking_ends`, kept between the quotes of a workplace or movement shard when `keep`.
 fn kept_parking_ends(
     mode: u8,
     entrance: &BuildingEntrance,
@@ -980,7 +980,7 @@ fn kept_parking_ends(
 ) -> [Option<TripEnd>; 2] {
     let build = || parking_ends(mode, entrance, departing, maneuver_s, network, graph);
     if keep {
-        TripQueryScratch::kept_parking_ends(mode, entrance, departing, maneuver_s, build)
+        TripQueryScratch::kept_parking_ends(mode, entrance, departing, maneuver_s, network, build)
     } else {
         build()
     }

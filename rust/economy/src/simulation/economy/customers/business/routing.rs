@@ -1292,28 +1292,18 @@ impl BusinessMarket {
     /// Proposed-site rows and scan scratch are planner-owned and excluded.
     #[cfg(any(test, feature = "test-support"))]
     pub fn live_fingerprint_for_test(&self) -> Vec<(&'static str, u64)> {
-        let mut market = self.clone();
-        market.refresh_finance_masks();
-        let cached = market.port_masks.clone();
-        market.reset_finance_masks();
-        assert!(
-            cached
-                .iter()
-                .zip(&market.port_masks)
-                .all(|(cached, exact)| cached & exact == *exact),
-            "finance masks may be wider than exact, never narrower"
-        );
-        let live = market.indices.live_ports;
-        let b = &market.budgets;
+        let (port_masks, indices) = self.exact_finance_masks_for_test();
+        let live = self.indices.live_ports;
+        let b = &self.budgets;
         crate::exact_fingerprint!("accounts" => b.accounts, "buyer_accounts" => b.buyer_accounts,
             "buyer_tails" => b.buyer_tails, "finance" => b.finance, "committed" => b.committed,
             "owners" => b.owners, "free_receipt" => b.free_receipt, "staged_slots" => b.staged_slots,
-            "finance_staged" => b.finance_staged, "access" => market.access, "profiles" => market.profiles,
-            "identities" => market.identities[..live], "port_access" => market.port_access[..live],
-            "buyer_ports" => market.buyer_ports, "account_ports" => market.account_ports,
-            "account_available" => market.account_available, "port_available" => market.port_available[..live],
-            "port_masks" => market.port_masks[..live], "indices" => market.indices.live,
-            "revision" => market.revision)
+            "finance_staged" => b.finance_staged, "access" => self.access, "profiles" => self.profiles,
+            "identities" => self.identities[..live], "port_access" => self.port_access[..live],
+            "buyer_ports" => self.buyer_ports, "account_ports" => self.account_ports,
+            "account_available" => self.account_available, "port_available" => self.port_available[..live],
+            "port_masks" => port_masks[..live], "indices" => indices,
+            "revision" => self.revision)
     }
 
     /// Lays out buyer ports for the buildings appended since this book's census, for a

@@ -20,6 +20,8 @@ use super::*;
 use crate::simulation::buildings::allocator::SiteRamp;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use godot::prelude::Vector2;
+use std::collections::HashMap;
+use std::ops::Range;
 use super::pad_wall_fixtures::{
     WallReport, check_walls, drawn, f32s, flat_terrain, ramp_side_limit_m, site, test_pads,
     true_tops,
@@ -634,8 +636,14 @@ fn pads_within_their_banks_move_nothing() {
 }
 
 // The `GL0` lattice answer the queries gave before round W2a at `(x, z)`: the `GL0` triangle
-// under the point over its vertices' values (`query.rs` `Cell`), each a lattice point's query.
-fn lattice_answer(surface: &GradedSurface<'_>, x: f64, z: f64, scratch: &mut QueryScratch) -> f64 {
+// under the point over its vertices' values (`query.rs` `Cell`), each a lattice point's query,
+// asked once and kept in `values`.
+fn lattice_answer(
+    surface: &GradedSurface<'_>,
+    x: f64,
+    z: f64,
+    (scratch, values): &mut (QueryScratch, HashMap<[i64; 2], f64>),
+) -> f64 {
     let index = [x, z].map(|v| (v / 0.5).floor() as i64);
     let [fx, fz] = [
         (x - index[0] as f64 * 0.5) / 0.5,
@@ -653,8 +661,11 @@ fn lattice_answer(surface: &GradedSurface<'_>, x: f64, z: f64, scratch: &mut Que
             [1.0 - fz, fz - fx, fx],
         )
     };
-    let v =
-        vertices.map(|[i, j]| surface.ground_height_at(i as f64 * 0.5, j as f64 * 0.5, scratch));
+    let v = vertices.map(|at| {
+        *values.entry(at).or_insert_with(|| {
+            surface.ground_height_at(at[0] as f64 * 0.5, at[1] as f64 * 0.5, scratch)
+        })
+    });
     weights[0] * v[0] + weights[1] * v[1] + weights[2] * v[2]
 }
 
@@ -662,15 +673,15 @@ fn lattice_answer(surface: &GradedSurface<'_>, x: f64, z: f64, scratch: &mut Que
 // value bitwise or lies within three cells of a walled side (a pad row); within one cell of one the
 // answer is within 5 cm of the ported drawing, on a pad its height. Left out: points within a
 // cell of the tile's side (the stretched cell kept there) or of a ramp's road edge (the fixture
-// has no road there; in a town the road's seam owns that edge).
-#[test]
-fn queries_answer_the_drawing_beside_a_walled_side() {
+// has no road there; in a town the road's seam owns that edge). The points of
+// `rows_of_points` (of 1..640) on `tiles`.
+fn assert_queries_answer_the_drawing(tiles: &[TileKey], rows_of_points: Range<i32>) {
     let (terrain, roadbed, sites) = (flat_terrain(), RoadbedSystem::new(64.0), walled_sites());
     let payloads = bake_with(
         &terrain,
         &roadbed,
         &sites,
-        &walled_tiles(),
+        tiles,
         Level::Gl0,
         Evaluation::Lanes,
     );
@@ -680,7 +691,7 @@ fn queries_answer_the_drawing_beside_a_walled_side() {
         sites: &sites,
         query_index: None,
     };
-    let (mut scratch, mut lattice) = (QueryScratch::default(), QueryScratch::default());
+    let (mut scratch, mut lattice) = (QueryScratch::default(), Default::default());
     let mut buffer = SiteBuffer::default();
     let road_edges: Vec<[f64; 4]> = sites
         .0
@@ -709,7 +720,7 @@ fn queries_answer_the_drawing_beside_a_walled_side() {
             .collect();
         // Every 10 cm within 1.5 m of a walled side, every 70 cm elsewhere (each index-free
         // query beside a pad's edge finds its tile's walled sides again).
-        for kz in 1..640 {
+        for kz in rows_of_points.clone() {
             for kx in 1..640 {
                 let (lx, lz) = (kx as f64 * 0.1 + 0.013, kz as f64 * 0.1 + 0.007);
                 let walled = rows
@@ -763,7 +774,7 @@ fn queries_answer_the_drawing_beside_a_walled_side() {
         }
     }
     eprintln!(
-        "TERRAIN-83 W2a queries: {same} points as before, {changed} answered anew; {near} within a \
+        "TERRAIN-83 W2a queries {tiles:?} {rows_of_points:?}: {same} points as before, {changed} answered anew; {near} within a \
          cell of a walled side ({held} on a pad or ramp), within {worst:.4} m of the drawing"
     );
     assert!(changed > 0 && held > 0);
@@ -771,6 +782,37 @@ fn queries_answer_the_drawing_beside_a_walled_side() {
         worst <= 0.05,
         "the near-wall answer within 5 cm of the drawing: {worst}"
     );
+}
+
+#[test]
+fn queries_answer_the_drawing_beside_the_ramped_pads_walls() {
+    assert_queries_answer_the_drawing(&walled_tiles()[..1], 1..640);
+}
+
+#[test]
+fn queries_answer_the_drawing_past_the_tile_sides() {
+    assert_queries_answer_the_drawing(&walled_tiles()[2..], 1..640);
+}
+
+// The tile of the rows, the terraces and the turned pair, in four bands of its rows of points.
+#[test]
+fn queries_answer_the_drawing_beside_the_pads_in_the_first_16_m() {
+    assert_queries_answer_the_drawing(&walled_tiles()[1..2], 1..160);
+}
+
+#[test]
+fn queries_answer_the_drawing_beside_the_pads_from_16_to_32_m() {
+    assert_queries_answer_the_drawing(&walled_tiles()[1..2], 160..320);
+}
+
+#[test]
+fn queries_answer_the_drawing_beside_the_pads_from_32_to_48_m() {
+    assert_queries_answer_the_drawing(&walled_tiles()[1..2], 320..480);
+}
+
+#[test]
+fn queries_answer_the_drawing_beside_the_pads_from_48_m_on() {
+    assert_queries_answer_the_drawing(&walled_tiles()[1..2], 480..640);
 }
 
 // A placement that walls a neighbour's side, and its removal: at `GL0` to `GL2` the tiles the

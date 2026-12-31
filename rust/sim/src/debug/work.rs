@@ -440,6 +440,18 @@ pub mod phases {
 pub trait ExactHash {
     /// Feeds this value's contents to `state` in `Debug` order.
     fn exact_hash(&self, state: &mut ExactHasher);
+
+    /// Feeds every value of `values` in order. The numbers feed as many at once as the hasher
+    /// takes in one write, 128 bits.
+    #[inline]
+    fn exact_hash_slice(values: &[Self], state: &mut ExactHasher)
+    where
+        Self: Sized,
+    {
+        for value in values {
+            value.exact_hash(state);
+        }
+    }
 }
 
 /// Fixed-seed foldhash: deterministic across processes, unlike `RandomState`.
@@ -475,43 +487,64 @@ mod exact_hash_impls {
     use super::{ExactHash, ExactHasher};
     use std::hash::Hasher;
 
+    // A number's own write is always inlined, as the hasher's are: a test build leaves it a call
+    // for each element of a slice (`CODE-45`).
     macro_rules! integers {
         ($($ty:ty => $write:ident),*) => {$(
             impl ExactHash for $ty {
+                #[inline(always)]
                 fn exact_hash(&self, state: &mut ExactHasher) {
                     state.$write(*self);
                 }
             }
         )*};
     }
-    integers!(u8 => write_u8, u16 => write_u16, u32 => write_u32, u64 => write_u64,
-        usize => write_usize, i8 => write_i8, i32 => write_i32, i64 => write_i64);
+    integers!(u8 => write_u8, u16 => write_u16, i8 => write_i8, i32 => write_i32,
+        i64 => write_i64);
+
+    // The numbers the books hold in long slices: as many as fill one write of 128 bits together.
+    macro_rules! packed {
+        ($($ty:ty => $write:ident, $bits:expr, [$($name:ident << $shift:literal),*]);*) => {$(
+            impl ExactHash for $ty {
+                #[inline(always)]
+                fn exact_hash(&self, state: &mut ExactHasher) {
+                    state.$write($bits(*self));
+                }
+
+                fn exact_hash_slice(values: &[Self], state: &mut ExactHasher) {
+                    let (packs, rest) = values.as_chunks::<{ [$($shift),*].len() }>();
+                    for &[$($name),*] in packs {
+                        state.write_u128($(($bits($name) as u128) << $shift)|*);
+                    }
+                    for value in rest {
+                        value.exact_hash(state);
+                    }
+                }
+            }
+        )*};
+    }
+    packed!(u64 => write_u64, std::convert::identity, [a << 0, b << 64];
+        usize => write_usize, std::convert::identity, [a << 0, b << 64];
+        f64 => write_u64, f64::to_bits, [a << 0, b << 64];
+        u32 => write_u32, std::convert::identity, [a << 0, b << 32, c << 64, d << 96];
+        f32 => write_u32, f32::to_bits, [a << 0, b << 32, c << 64, d << 96]);
 
     impl ExactHash for bool {
+        #[inline(always)]
         fn exact_hash(&self, state: &mut ExactHasher) {
             state.write_u8(u8::from(*self));
         }
     }
 
-    impl ExactHash for f32 {
-        fn exact_hash(&self, state: &mut ExactHasher) {
-            state.write_u32(self.to_bits());
-        }
-    }
-
-    impl ExactHash for f64 {
-        fn exact_hash(&self, state: &mut ExactHasher) {
-            state.write_u64(self.to_bits());
-        }
-    }
-
     impl ExactHash for std::num::NonZeroUsize {
+        #[inline(always)]
         fn exact_hash(&self, state: &mut ExactHasher) {
             state.write_usize(self.get());
         }
     }
 
     impl ExactHash for godot::prelude::Vector2 {
+        #[inline(always)]
         fn exact_hash(&self, state: &mut ExactHasher) {
             self.x.exact_hash(state);
             self.y.exact_hash(state);
@@ -521,9 +554,7 @@ mod exact_hash_impls {
     impl<T: ExactHash> ExactHash for [T] {
         fn exact_hash(&self, state: &mut ExactHasher) {
             state.write_usize(self.len());
-            for value in self {
-                value.exact_hash(state);
-            }
+            T::exact_hash_slice(self, state);
         }
     }
 
@@ -580,4 +611,42 @@ mod exact_hash_impls {
         )*};
     }
     tuples!((A, B), (A, B, C), (A, B, C, D), (A, B, C, D, E));
+}
+
+#[cfg(test)]
+mod exact_hash_tests {
+    use super::{ExactHash, exact_hash};
+
+    // Every bit of every element of a slice reaches the hash, in a full write and past the last
+    // one, and so do the slice's length and order.
+    fn each_bit_counts<T: ExactHash + Copy>(bits: u32, of: impl Fn(u64) -> T) {
+        for len in 0..=9_usize {
+            let words: Vec<u64> = (0..len as u64).map(|i| 0x0101_0203 * (i + 1)).collect();
+            let hash = |words: &[u64]| {
+                let values: Vec<T> = words.iter().map(|&word| of(word)).collect();
+                exact_hash(&values)
+            };
+            let mut seen = std::collections::HashSet::from([hash(&words)]);
+            for at in 0..len {
+                for bit in 0..bits {
+                    let mut changed = words.clone();
+                    changed[at] ^= 1 << bit;
+                    assert!(seen.insert(hash(&changed)), "length {len}, element {at}, bit {bit}");
+                }
+            }
+            assert!(seen.insert(hash(&[&words[..], &[0]].concat())), "length {len} and one more");
+            let mut turned = words.clone();
+            turned.reverse();
+            assert!(len < 2 || seen.insert(hash(&turned)), "length {len}, reversed");
+        }
+    }
+
+    #[test]
+    fn a_slices_hash_reads_every_bit_of_its_numbers() {
+        each_bit_counts(64, |word| word);
+        each_bit_counts(64, |word| word as usize);
+        each_bit_counts(64, f64::from_bits);
+        each_bit_counts(32, |word| word as u32);
+        each_bit_counts(32, |word| f32::from_bits(word as u32));
+    }
 }

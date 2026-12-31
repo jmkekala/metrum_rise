@@ -672,6 +672,9 @@ pub(super) struct SiteSupply<'a> {
     fill_share: f32,
     // The contest round of the following new store proofs (`ECON-36`).
     contest: Option<ContestRound>,
+    // What the kept doors are compared with.
+    #[cfg(any(test, feature = "test-support"))]
+    fresh_doors: doors::FreshDoors,
 }
 
 impl<'a> SiteSupply<'a> {
@@ -994,6 +997,8 @@ impl<'a> SiteSupply<'a> {
             crew_cap: u32::MAX,
             fill_share: 0.0,
             contest: None,
+            #[cfg(any(test, feature = "test-support"))]
+            fresh_doors: Default::default(),
             customer_quote: ProjectCustomers::default(),
             replacement: None,
             allocator,
@@ -1814,15 +1819,20 @@ impl ProjectSupply for SiteSupply<'_> {
         // Test builds: the kept door and access equal a fresh derivation.
         #[cfg(any(test, feature = "test-support"))]
         if crate::debug::work::city_checks() {
-            let fresh = self.allocator.demand_site_entrance(
+            let fresh = self.fresh_doors.door(
                 parcel,
                 asset,
+                self.allocator,
                 self.parcels,
+                self.network,
                 self.graph,
-                &self.network.lane_system,
             );
-            assert_eq!(entrance, fresh, "a kept door must equal its derivation");
-            if let Some(fresh) = &fresh {
+            assert_eq!(
+                entrance.as_ref(),
+                fresh.map(|(entrance, _)| entrance),
+                "a kept door must equal its derivation"
+            );
+            if let Some((fresh, projected)) = fresh {
                 let quote = |access: Option<&FreightEntranceAccess>| {
                     self.logistics
                         .site_carrier_quote(
@@ -1837,7 +1847,7 @@ impl ProjectSupply for SiteSupply<'_> {
                 };
                 assert_eq!(
                     quote(access.as_ref()),
-                    quote(None),
+                    quote(Some(projected)),
                     "a kept freight access must quote as its projection"
                 );
             }

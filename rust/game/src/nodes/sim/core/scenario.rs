@@ -18,8 +18,6 @@ use std::time::Instant;
 #[cfg(test)]
 mod aging_fixtures;
 #[cfg(test)]
-mod aging_cases;
-#[cfg(test)]
 mod balance_fixtures;
 #[cfg(test)]
 mod balance_cases;
@@ -50,11 +48,11 @@ mod food_aid_cases;
 #[cfg(test)]
 mod happiness_cases;
 #[cfg(test)]
+mod hundred_days_cases;
+#[cfg(test)]
 mod forestry_cases;
 #[cfg(test)]
 mod freight_yard_cases;
-#[cfg(test)]
-mod job_level_cases;
 #[cfg(test)]
 mod garden_fixtures;
 #[cfg(test)]
@@ -112,6 +110,8 @@ pub(super) mod save_fixtures;
 #[cfg(test)]
 pub(super) mod save_cases;
 #[cfg(test)]
+mod school_fixtures;
+#[cfg(test)]
 pub(super) mod school_cases;
 #[cfg(test)]
 mod service_rounds_cases;
@@ -127,6 +127,8 @@ mod site_source_cases;
 mod trip_cases;
 #[cfg(test)]
 mod utility_plant_cases;
+#[cfg(test)]
+mod whole_town_cases;
 #[cfg(test)]
 mod yard_paving_cases;
 #[cfg(test)]
@@ -749,6 +751,11 @@ fn town_streets(
     let border = core.check_border_candidate_internal(Vector3::new(border_x, border_y, 0.0));
     assert!(border >= 0, "the trunk must end at the world edge");
     core.set_border_connection_internal(border as i32);
+    // The commits leave their publication to the player's node. Without one the ground's query index
+    // counts as behind the roads for the whole life of the town, and every query beside a pad finds
+    // its tile's moved points again (`CODE-45`).
+    core.transit_network.roadbed.compile_dirty(&core.region_graph);
+    core.publish_roadbed_terrain_changes();
     core
 }
 

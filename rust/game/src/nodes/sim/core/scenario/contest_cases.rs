@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The stores contest rounds open (`ECON-36`, `ECON-49`) in the two-district scene: each fills
-//! half its volume, the next census funds them, and a queued one survives a reload.
+//! half its volume and the next census funds them. A queued one survives a reload in
+//! `whole_town_cases`.
 
 use super::*;
 use crate::nodes::sim::game_cli::scene_core;
@@ -211,28 +212,6 @@ fn a_far_district_that_fills_half_a_pharmacy_opens_one_with_half_its_crew() {
     assert!(matches!(pharmacies[..], [jobs] if jobs >= 3), "{residents} residents: {funded:?}");
     let grocery = "kuopio-test:building.commercial.grocery_store_1";
     assert!(funded.iter().any(|(asset, _)| asset == grocery), "{residents} residents: {funded:?}");
-}
-
-// `ECON-36`: a save while a store a contest round opened is queued, not yet placed. Its next
-// proofs contest the same budget again from the queue order alone, which is all a save keeps of
-// it, so the loaded town places it and grows as the saved one does.
-#[test]
-fn a_queued_contest_store_continues_identically_after_save_load() {
-    let mut source = far_district_with_land(&small_district(), SMALL_TOWN_INDUSTRY, &[-12]);
-    let first_day = source.day();
-    let queued = |core: &SimCore| {
-        core.demand.contest_openings.iter().any(|(opened, _)| {
-            (core.pending_demand_spawns.iter())
-                .any(|queued| queued.action.parcel_id == opened.parcel_id)
-        })
-    };
-    while !queued(&source.core) {
-        assert!(source.day() < first_day + 2, "B queues a contest store");
-        source.core.step_frame(FRAME_DT_S);
-    }
-    crate::nodes::sim::core::scenario::balance_fixtures::assert_growth_continues_after_reload_into(source, || {
-        two_districts(&small_district(), SMALL_TOWN_INDUSTRY, &[-12], &[])
-    });
 }
 
 // `ECON-36`: the pass's book holds for a store under construction the units and the crew the next

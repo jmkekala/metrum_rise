@@ -1435,7 +1435,8 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
 - **Moves counted** (`MoveOutTotals`): the day's requests, those moved and those refused, each at the
   first test it failed (no job, busy, no home, too little to take along, no longer the youngest),
   for the running and the last closed day; `move_outs_day` logs the closed one. Not saved.
-- **Measured** over a hundred days of the starter town (`a_town_ages_for_a_hundred_days_and_its_books_stay_whole`,
+- **Measured** over a hundred days of the starter town (now checked in
+  `a_town_lives_a_hundred_days_and_its_books_stay_whole`, `CODE-45`;
   184 homes, no free residential land): 337 of 487 due births came (0.69; 0.62 before moving out),
   554 deaths, 404 comings of age. Of 1,561 requests 72 moved, 968 found no home (0.1 homes stand
   vacant on average), 322 were busy, 199 had no job. 7.9 % of households hold three adults or more;
@@ -1553,7 +1554,7 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
   its first body is in the ground and goes when its graves are free. Each bay whose hearse is not out
   shows a [parked hearse](vehicles.md#hearses-at-home-econ-74). O(1) without a mark. Nothing of it is
   saved; a load, an asset reload, a placement, an undo and docks published anew mark the yard.
-- **Measured** (`hearses_serve_an_ageing_town_for_a_hundred_days`, the starter town, two cemeteries of
+- **Measured** (now checked in `a_town_lives_a_hundred_days_and_its_books_stay_whole`; the starter town, two cemeteries of
   two bays, 100 days): 120 burials, 120 trips of 2.5 hours in the mean and 3.8 at most, none given up.
 - **The player's hearse** ([drive mode](vehicles.md#the-hearse)): while they drive one, or the
   [city's phone](ui.md#the-citys-phone) tells them of the dead, each cemetery leaves its latest waiting
@@ -2156,7 +2157,7 @@ named):
 
 **Measured before the shares shipped**, on the starter town with a test catalog of mixed workplaces
 (`mixed_jobs_source`), a hundred days
-(`a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days`): the counts equal a recount on every
+(now in `a_town_lives_a_hundred_days_and_its_books_stay_whole`): the counts equal a recount on every
 day, and a reload goes on identically for 30 days. At a day's end 16.5 secondary jobs stand open (33
 before this round), 0.4 higher ones and 1.5 without schooling. The rest is no longer admission's:
 all 184 homes are taken, housing need asked for more on each of 14 sampled days, and none of the
@@ -2836,8 +2837,8 @@ player paths:
 
 It then runs frame by frame at 32×. `rust/checks/tests/growth_scenario.rs`:
 
-- `concurrent_runs_record_identical_years`: determinism across concurrent runs.
-- `read_only_observer_preserves_growth`: observers do not change outcomes.
+- `concurrent_and_unobserved_runs_record_identical_years`: determinism across concurrent runs, and
+  observers do not change outcomes: a third run has one for sixty days of its middle only.
 - `starter_town_funds_industry_services_households_and_city_for_two_years`: the two-year
   healthy-growth acceptance, with firms reconciled individually. Since 2026-12-30 (`CIV-03`) on
   `GrowthScenario::starter_town_with_services`: the same streets and zoning with the works 1.1 km

@@ -1731,6 +1731,7 @@ impl BuildingAllocator {
     const OWN_PLACES_MOST: u32 = 4;
 
     /// Returns physical worker slots for a placed building, including its committed work area.
+    /// O(1).
     pub fn worker_capacity_with_catalog(
         &self,
         building_idx: usize,
@@ -1742,13 +1743,19 @@ impl BuildingAllocator {
         if b.broken || b.economy_broken || b.is_deserted || b.is_under_construction() {
             return 0;
         }
-        if let Some(profile) = catalog.profile_by_runtime_id(b.economy_profile_runtime_id)
-            && profile_kind_uses_explicit_work_area(profile.kind)
-        {
-            return physical_worker_capacity_for_profile(b, profile);
+        // The profile's id is the asset's own, resolved where the building is placed, loaded or
+        // changes its asset (`resolve_building_economy_profile_binding`): only an asset without
+        // one, whose manifest counts its workers, is looked up by name (`CODE-45`).
+        let Some(profile) = catalog.profile_by_runtime_id(b.economy_profile_runtime_id) else {
+            return self.worker_capacity_for_asset_with_catalog(&b.asset_id, catalog).unwrap_or(0);
+        };
+        if profile_kind_uses_explicit_work_area(profile.kind) {
+            physical_worker_capacity_for_profile(b, profile)
+        } else if profile.runtime_supported {
+            profile.worker_capacity
+        } else {
+            0
         }
-        self.worker_capacity_for_asset_with_catalog(&b.asset_id, catalog)
-            .unwrap_or(0)
     }
 
     /// Returns whether the placed building is a city-funded explicit service building.

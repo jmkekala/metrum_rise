@@ -87,6 +87,7 @@ impl BuildingAllocator {
             return 0.0;
         }
 
+        let (px, pz) = (world_pos.x, world_pos.y);
         let mut acc_len = 0.0;
         let mut best_dist2 = f32::INFINITY;
         let mut best_idx = usize::MAX;
@@ -94,18 +95,18 @@ impl BuildingAllocator {
         let mut best_s = 0.0;
 
         for i in 0..points.len() - 1 {
-            let p0 = Vector2::new(points[i].x, points[i].z);
-            let p1 = Vector2::new(points[i + 1].x, points[i + 1].z);
-            let seg = p1 - p0;
-            let seg_len2 = seg.length_squared();
+            let (a, b) = (points[i], points[i + 1]);
+            let (dx, dz) = (b.x - a.x, b.z - a.z);
+            let seg_len2 = dx * dx + dz * dz;
             let local_t = if seg_len2 > 1e-12 {
-                ((world_pos - p0).dot(seg) / seg_len2).clamp(0.0, 1.0)
+                (((px - a.x) * dx + (pz - a.z) * dz) / seg_len2).clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            let closest = p0 + seg * local_t;
-            let dist2 = (world_pos - closest).length_squared();
-            let seg_len = points[i].distance_to(points[i + 1]);
+            let off_x = px - (a.x + dx * local_t);
+            let off_z = pz - (a.z + dz * local_t);
+            let dist2 = off_x * off_x + off_z * off_z;
+            let seg_len = segment_length(points, i);
 
             let better = dist2 < best_dist2
                 || (dist2 == best_dist2 && (i < best_idx || (i == best_idx && local_t < best_t)));
@@ -180,15 +181,17 @@ impl BuildingAllocator {
         let mut acc_len = 0.0;
 
         for i in 0..points.len() - 1 {
-            let seg_len = points[i].distance_to(points[i + 1]);
+            let seg_len = segment_length(points, i);
             if seg_len <= 1e-6 {
                 continue;
             }
             if acc_len + seg_len >= target_s {
                 let local_t = ((target_s - acc_len) / seg_len).clamp(0.0, 1.0);
-                let p0 = Vector2::new(points[i].x, points[i].z);
-                let p1 = Vector2::new(points[i + 1].x, points[i + 1].z);
-                return p0.lerp(p1, local_t);
+                let (x0, z0) = (points[i].x, points[i].z);
+                return Vector2::new(
+                    x0 + (points[i + 1].x - x0) * local_t,
+                    z0 + (points[i + 1].z - z0) * local_t,
+                );
             }
             acc_len += seg_len;
         }
@@ -211,18 +214,19 @@ impl BuildingAllocator {
         let mut acc_len = 0.0;
 
         for i in 0..points.len() - 1 {
-            let seg_len = points[i].distance_to(points[i + 1]);
+            let seg_len = segment_length(points, i);
             if seg_len <= 1e-6 {
                 continue;
             }
             let next_acc = acc_len + seg_len;
             if next_acc >= target_s {
-                let projected =
-                    Vector2::new(points[i + 1].x - points[i].x, points[i + 1].z - points[i].z);
                 let on_start_vertex = target_s == acc_len;
                 let on_end_vertex = target_s == next_acc;
-                if !on_start_vertex && !on_end_vertex && projected.length_squared() > 1e-12 {
-                    return projected.normalized();
+                if !on_start_vertex
+                    && !on_end_vertex
+                    && let Some(tangent) = projected_tangent(points, i)
+                {
+                    return tangent;
                 }
 
                 let last_seg = points.len() - 2;
@@ -253,16 +257,39 @@ impl BuildingAllocator {
     }
 }
 
+// The lines here are read on plain floats: the engine's vector operators are calls of another
+// crate, which a test build does not inline (`CODE-45`), nor these two without being told.
+
+// 3D length of segment `i` of `points`.
+#[inline(always)]
+fn segment_length(points: &[Vector3], i: usize) -> f32 {
+    let (a, b) = (&points[i], &points[i + 1]);
+    let (dx, dy, dz) = (b.x - a.x, b.y - a.y, b.z - a.z);
+    (dx * dx + dy * dy + dz * dz).sqrt()
+}
+
+// Unit direction of segment `i` of `points` on the ground, `None` for one without length there.
+#[inline(always)]
+fn projected_tangent(points: &[Vector3], i: usize) -> Option<Vector2> {
+    let (a, b) = (&points[i], &points[i + 1]);
+    let (dx, dz) = (b.x - a.x, b.z - a.z);
+    let length_sq = dx * dx + dz * dz;
+    (length_sq > 1e-12).then(|| {
+        let length = length_sq.sqrt();
+        Vector2::new(dx / length, dz / length)
+    })
+}
+
 fn first_projected_tangent(
     points: &[Vector3],
     start_seg: usize,
     end_seg: usize,
 ) -> Option<Vector2> {
     for i in start_seg..=end_seg {
-        let seg_len = points[i].distance_to(points[i + 1]);
-        let projected = Vector2::new(points[i + 1].x - points[i].x, points[i + 1].z - points[i].z);
-        if seg_len > 1e-6 && projected.length_squared() > 1e-12 {
-            return Some(projected.normalized());
+        if segment_length(points, i) > 1e-6
+            && let Some(tangent) = projected_tangent(points, i)
+        {
+            return Some(tangent);
         }
     }
     None
@@ -270,10 +297,10 @@ fn first_projected_tangent(
 
 fn last_projected_tangent(points: &[Vector3], end_seg: usize) -> Option<Vector2> {
     for i in (0..=end_seg).rev() {
-        let seg_len = points[i].distance_to(points[i + 1]);
-        let projected = Vector2::new(points[i + 1].x - points[i].x, points[i + 1].z - points[i].z);
-        if seg_len > 1e-6 && projected.length_squared() > 1e-12 {
-            return Some(projected.normalized());
+        if segment_length(points, i) > 1e-6
+            && let Some(tangent) = projected_tangent(points, i)
+        {
+            return Some(tangent);
         }
     }
     None
@@ -392,5 +419,221 @@ mod tests {
         graph.edge_mut(1).sidewalk_widths = SidewalkWidths::new(4.0, 2.5).unwrap();
         // The left curb moves from 3.5 + 1.5 to 3.5 + 4.0 m. The right moves to 3.5 + 2.5 m.
         assert_eq!([setback(&graph, 1), setback(&graph, -1)], [7.5, 6.0]);
+    }
+
+    // The three walks as they stood on vector operators, before `CODE-45`.
+    mod on_vectors {
+        use godot::prelude::{Vector2, Vector3};
+
+        pub fn project(points: &[Vector3], world_pos: Vector2) -> f32 {
+            if points.len() < 2 {
+                return 0.0;
+            }
+
+            let mut acc_len = 0.0;
+            let mut best_dist2 = f32::INFINITY;
+            let mut best_idx = usize::MAX;
+            let mut best_t = f32::INFINITY;
+            let mut best_s = 0.0;
+
+            for i in 0..points.len() - 1 {
+                let p0 = Vector2::new(points[i].x, points[i].z);
+                let p1 = Vector2::new(points[i + 1].x, points[i + 1].z);
+                let seg = p1 - p0;
+                let seg_len2 = seg.length_squared();
+                let local_t = if seg_len2 > 1e-12 {
+                    ((world_pos - p0).dot(seg) / seg_len2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let closest = p0 + seg * local_t;
+                let dist2 = (world_pos - closest).length_squared();
+                let seg_len = points[i].distance_to(points[i + 1]);
+
+                let better = dist2 < best_dist2
+                    || (dist2 == best_dist2 && (i < best_idx || (i == best_idx && local_t < best_t)));
+                if better {
+                    best_dist2 = dist2;
+                    best_idx = i;
+                    best_t = local_t;
+                    best_s = acc_len + seg_len * local_t;
+                }
+                acc_len += seg_len;
+            }
+
+            best_s
+        }
+
+        pub fn pos(points: &[Vector3], total_len: f32, s_m: f32) -> Vector2 {
+            if points.is_empty() {
+                return Vector2::ZERO;
+            }
+            if points.len() == 1 || total_len <= 1e-6 {
+                return Vector2::new(points[0].x, points[0].z);
+            }
+
+            let target_s = s_m.clamp(0.0, total_len);
+            let mut acc_len = 0.0;
+
+            for i in 0..points.len() - 1 {
+                let seg_len = points[i].distance_to(points[i + 1]);
+                if seg_len <= 1e-6 {
+                    continue;
+                }
+                if acc_len + seg_len >= target_s {
+                    let local_t = ((target_s - acc_len) / seg_len).clamp(0.0, 1.0);
+                    let p0 = Vector2::new(points[i].x, points[i].z);
+                    let p1 = Vector2::new(points[i + 1].x, points[i + 1].z);
+                    return p0.lerp(p1, local_t);
+                }
+                acc_len += seg_len;
+            }
+
+            Vector2::new(points.last().unwrap().x, points.last().unwrap().z)
+        }
+
+        pub fn tangent(
+            points: &[Vector3],
+            total_len: f32,
+            s_m: f32,
+        ) -> Vector2 {
+            if points.len() <= 1 || total_len <= 1e-6 {
+                return Vector2::RIGHT;
+            }
+
+            let target_s = s_m.clamp(0.0, total_len);
+            let mut acc_len = 0.0;
+
+            for i in 0..points.len() - 1 {
+                let seg_len = points[i].distance_to(points[i + 1]);
+                if seg_len <= 1e-6 {
+                    continue;
+                }
+                let next_acc = acc_len + seg_len;
+                if next_acc >= target_s {
+                    let projected =
+                        Vector2::new(points[i + 1].x - points[i].x, points[i + 1].z - points[i].z);
+                    let on_start_vertex = target_s == acc_len;
+                    let on_end_vertex = target_s == next_acc;
+                    if !on_start_vertex && !on_end_vertex && projected.length_squared() > 1e-12 {
+                        return projected.normalized();
+                    }
+
+                    let last_seg = points.len() - 2;
+                    let forward_start = if on_end_vertex { i + 1 } else { i };
+                    if forward_start <= last_seg
+                        && let Some(tangent) = first_projected_tangent(points, forward_start, last_seg)
+                    {
+                        return tangent;
+                    }
+                    let backward_end = if on_start_vertex {
+                        i.saturating_sub(1)
+                    } else {
+                        i
+                    };
+                    if let Some(tangent) = last_projected_tangent(points, backward_end) {
+                        return tangent;
+                    }
+                    return Vector2::RIGHT;
+                }
+                acc_len = next_acc;
+            }
+
+            if let Some(tangent) = last_projected_tangent(points, points.len() - 2) {
+                tangent
+            } else {
+                Vector2::RIGHT
+            }
+        }
+
+        fn first_projected_tangent(
+            points: &[Vector3],
+            start_seg: usize,
+            end_seg: usize,
+        ) -> Option<Vector2> {
+            for i in start_seg..=end_seg {
+                let seg_len = points[i].distance_to(points[i + 1]);
+                let projected = Vector2::new(points[i + 1].x - points[i].x, points[i + 1].z - points[i].z);
+                if seg_len > 1e-6 && projected.length_squared() > 1e-12 {
+                    return Some(projected.normalized());
+                }
+            }
+            None
+        }
+
+        fn last_projected_tangent(points: &[Vector3], end_seg: usize) -> Option<Vector2> {
+            for i in (0..=end_seg).rev() {
+                let seg_len = points[i].distance_to(points[i + 1]);
+                let projected = Vector2::new(points[i + 1].x - points[i].x, points[i + 1].z - points[i].z);
+                if seg_len > 1e-6 && projected.length_squared() > 1e-12 {
+                    return Some(projected.normalized());
+                }
+            }
+            None
+        }
+    }
+
+    #[test]
+    fn walks_along_a_line_equal_their_vector_forms_bit_for_bit() {
+        // A fixed xorshift stream: the same lines in every run.
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut unit = move || (next() >> 40) as f32 / (1u64 << 24) as f32;
+        let bits = |v: Vector2| [v.x.to_bits(), v.y.to_bits()];
+        for case in 0..20_000 {
+            // Spans from a hair to a city block; the odd one far from the origin.
+            let span = [1e-7, 1e-3, 4.0, 300.0][case % 4];
+            let origin = if case % 7 == 0 { 9_000.0 } else { 0.0 };
+            let mut points: Vec<Vector3> = Vec::new();
+            for _ in 0..case % 12 {
+                let last = points.last().copied();
+                let at = [unit(), unit(), unit()].map(|u| origin + (u - 0.5) * span);
+                points.push(match (last, (unit() * 8.0) as u32) {
+                    (Some(last), 0) => last,
+                    // Straight up: a length in space, none on the ground.
+                    (Some(last), 1) => Vector3::new(last.x, at[1], last.z),
+                    (Some(last), 2) => Vector3::new(at[0], last.y, last.z),
+                    (_, 3) => Vector3::new(-0.0, at[1], 0.0),
+                    _ => Vector3::new(at[0], at[1], at[2]),
+                });
+            }
+            let length: f32 = points.windows(2).map(|pair| pair[0].distance_to(pair[1])).sum();
+            let knot = points.get(case % points.len().max(1)).copied().unwrap_or(Vector3::ZERO);
+            for from in [
+                Vector2::new(knot.x, knot.z),
+                Vector2::new(origin + (unit() - 0.5) * span * 3.0, origin + (unit() - 0.5) * span),
+            ] {
+                assert_eq!(
+                    BuildingAllocator::project_point_to_polyline_s(&points, from).to_bits(),
+                    on_vectors::project(&points, from).to_bits(),
+                    "case {case}: {from:?} on {points:?}",
+                );
+            }
+            // Before the start, both ends, past the end, inside, and exactly on a knot.
+            let to_knot: f32 = points
+                .windows(2)
+                .take(case % points.len().max(1))
+                .map(|pair| pair[0].distance_to(pair[1]))
+                .sum();
+            for s_m in [-1.0, 0.0, length, length + 1.0, unit() * length, to_knot] {
+                for total in [length, length * 1.5, 0.0] {
+                    assert_eq!(
+                        bits(BuildingAllocator::sample_pos_on_polyline(&points, total, s_m)),
+                        bits(on_vectors::pos(&points, total, s_m)),
+                        "case {case}: {s_m} of {total} on {points:?}",
+                    );
+                    assert_eq!(
+                        bits(BuildingAllocator::sample_tangent_on_polyline(&points, total, s_m)),
+                        bits(on_vectors::tangent(&points, total, s_m)),
+                        "case {case}: {s_m} of {total} on {points:?}",
+                    );
+                }
+            }
+        }
     }
 }

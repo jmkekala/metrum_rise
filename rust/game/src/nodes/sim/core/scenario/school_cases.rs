@@ -3,8 +3,10 @@
 //! Children take places at the city's schools, whose jobs follow their pupils, earn their
 //! schooling there and study at a university (`ECON-78`).
 
-use super::balance_fixtures::assert_growth_continues_after_reload_into;
-use super::{GrowthScenario, commit_road, school};
+use super::school_fixtures::{
+    AT, COLLEGE, PROFESSORS, SMALL, TOWN, UNIVERSITY, place, pupils_of, register_schools, run_to_hour,
+};
+use super::{GrowthScenario, commit_road};
 use crate::nodes::sim::core::frame::{EconomyObserver, FRAME_DT_S};
 use crate::nodes::sim::core::populated_city::envelope_fixtures::MoneyCheck;
 use crate::nodes::sim::core::state::SimCore;
@@ -31,41 +33,13 @@ use std::collections::{BTreeMap, BTreeSet};
 mod leaving_cases;
 mod walk_cases;
 
-const SMALL: &str = "schools:small";
-const TOWN: &str = "schools:town";
-const UNIVERSITY: &str = "schools:university";
-const PROFESSORS: &str = "schools:professors";
-const COLLEGE: &str = "schools:college";
-// On the trunk west of the homes, and on a street of its own north-east of them.
-const AT: [(f32, f32); 2] = [(-450.0, 8.0), (208.0, 550.0)];
-
 // The starter town with the school assets and a street to the second of `AT`.
 fn town() -> GrowthScenario {
     stand_on_test_economy(TestEconomy::SchoolTown);
     let mut town = GrowthScenario::starter_town();
-    for (name, class, profile) in [
-        ("small", "education", Some(("school_test", 3))),
-        ("town", "education", Some(("school_town", 15))),
-        ("university", "education", Some(("university", 52))),
-        ("professors", "education", Some(("school_professors", 15))),
-        ("college", "education", Some(("university_test", 1))),
-        ("bare", "education", None),
-        ("utility", "education", Some(("water_plant_basic", 9))),
-        ("parks", "parks", Some(("school_town", 15))),
-    ] {
-        town.core.allocator.registry.register(
-            "schools",
-            school(name, class, profile),
-            String::new(),
-        );
-    }
-    town.core.refresh_after_asset_registry();
+    register_schools(&mut town.core);
     commit_road(&mut town.core, (200.0, 400.0), (200.0, 700.0));
     town
-}
-
-fn place(core: &mut SimCore, asset: &str, (x, z): (f32, f32)) -> usize {
-    core.place_service_building_internal(asset, x, z).unwrap()
 }
 
 fn town_with_a_small_school() -> GrowthScenario {
@@ -89,12 +63,6 @@ fn assert_pupils_match_recount(core: &SimCore) {
         .map(|b| b.enrolled)
         .collect();
     assert_eq!(enrolled, pupils);
-}
-
-fn pupils_of(core: &SimCore, school: usize) -> Vec<usize> {
-    (0..core.agents.len())
-        .filter(|&i| core.agents.school_building[i] == school)
-        .collect()
 }
 
 // The education page is a serial recount: places and pupils of the schools and universities, the
@@ -167,12 +135,6 @@ fn of_school_age(core: &SimCore) -> Vec<usize> {
                     .is_some_and(|age| (7..=17).contains(&age))
         })
         .collect()
-}
-
-fn run_to_hour(core: &mut SimCore, day: u32, hour: u16) {
-    while (core.time.day_index, core.time.minute_of_day) < (day, hour * 60) {
-        core.step_frame(FRAME_DT_S);
-    }
 }
 
 // Day after day more children than the 30 places: the school fills, the others ask again, the
@@ -580,24 +542,6 @@ fn pupils_lose_a_demolished_school_and_the_undo_returns_them() {
     assert_pupils_match_recount(&core);
 }
 
-// Saved in mid-day with pupils and children who ask, the town goes on for thirty days as the
-// running one, every school's pupils the same on every frame.
-#[test]
-fn a_town_saved_with_a_school_continues_identically() {
-    let mut town = town_with_a_small_school();
-    town.run_days(20);
-    let day = town.day();
-    run_to_hour(&mut town.core, day, 11);
-    let waiting = of_school_age(&town.core)
-        .into_iter()
-        .filter(|&i| town.core.agents.school_building[i] == usize::MAX)
-        .count();
-    let enrolled = town.core.allocator.buildings[0].enrolled;
-    eprintln!("SCHOOL_SAVE enrolled={enrolled} waiting={waiting}");
-    assert!(enrolled > 10);
-    assert_growth_continues_after_reload_into(town, self::town);
-}
-
 // The class and the profile kind go together; anything else is refused.
 #[test]
 fn a_school_is_placed_only_with_a_school_profile() {
@@ -834,17 +778,20 @@ impl EconomyObserver for SchoolDays {
     }
 }
 
-// Runs `days` days and follows every resident from day's end to day's end: its school day, its
-// eighteenth and its twenty-second birthday come out as the staff its school had when its day was
-// judged says. On each day every student is a child to its household, nobody with a place works, drives
+// The residents with nine school days or more.
+fn with_nine_days(core: &SimCore) -> BTreeSet<u64> {
+    residents(core).iter().filter(|(_, is)| is.days >= 9).map(|(&handle, _)| handle).collect()
+}
+
+// Runs `days` more days, adds them to `lives` and follows every resident from day's end to day's end:
+// its school day, its eighteenth and its twenty-second birthday come out as the staff its school had
+// when its day was judged says. `brought` holds who had nine school days before its first day here.
+// On each day every student is a child to its household, nobody with a place works, drives
 // or shops, the counts are recounts, the residents changed by the day's born, arrived, died and
 // departed, and no money appeared.
-fn live(town: &mut GrowthScenario, days: u32) -> Lives {
-    let mut lives = Lives::default();
+fn live(town: &mut GrowthScenario, days: u32, lives: &mut Lives, brought: &mut BTreeSet<u64>) {
     let mut money = MoneyCheck::new(&town.core);
     let mut before = residents(&town.core);
-    let mut brought: BTreeSet<u64> =
-        before.iter().filter(|(_, is)| is.days >= 9).map(|(&handle, _)| handle).collect();
     for _ in 0..days {
         let day = town.day();
         let mut school_days = SchoolDays::default();
@@ -961,21 +908,31 @@ fn live(town: &mut GrowthScenario, days: u32) -> Lives {
         }
         before = now;
     }
-    lives
 }
 
 // Sixty days with one staffed school for everybody, opened in a town of ten days whose older
 // children are too late for nine days: each child's days are the days its school had half its
-// staff, and nine of them, no fewer, make its schooling secondary at 18.
+// staff, and nine of them, no fewer, make its schooling secondary at 18. Everybody is an adult on that
+// day until a university of two places opens; then those who finish school while a place is free
+// study, and three days of four make higher education.
 #[test]
-fn a_staffed_school_gives_its_children_secondary_schooling() {
+fn a_town_schools_its_children_and_its_university_takes_two_at_a_time() {
     let mut town = town();
     town.run_days(10);
     place(&mut town.core, TOWN, AT[0]);
-    let lives = live(&mut town, 60);
-    eprintln!("ONE_SCHOOL {lives:?} {:?}", town.record());
-    assert!(lives.finished - lives.brought > 20 && lives.unschooled > 0);
+    let (mut lives, mut brought) = (Lives::default(), with_nine_days(&town.core));
+    live(&mut town, 15, &mut lives, &mut brought);
+    let finished = lives.finished;
+    assert!(finished > 0, "nobody finished school before the university: {lives:?}");
     assert_eq!((lives.placed, lives.most_students), (0, 0), "there is no university");
+    place(&mut town.core, COLLEGE, AT[1]);
+    live(&mut town, 45, &mut lives, &mut brought);
+    eprintln!("SCHOOL_AND_COLLEGE finished_before={finished} {lives:?} {:?}", town.record());
+    assert!(lives.finished - lives.brought > 20 && lives.unschooled > 0);
+    assert_eq!(lives.most_students, 2);
+    assert!(lives.placed >= 6 && lives.placed + 10 < lives.finished - finished);
+    assert!(lives.graduated >= 4);
+    assert_eq!(lives.student_ages, BTreeSet::from([18, 19, 20, 21]));
 }
 
 // Every job of the school asks for higher education, which nobody in this town has: no day
@@ -987,26 +944,12 @@ fn a_school_without_half_its_staff_gives_nothing() {
     let nobody = SchoolingShares::default();
     town.core.demand.set_schooling_for_test("school_professors", professors, nobody);
     place(&mut town.core, PROFESSORS, AT[0]);
-    let lives = live(&mut town, 60);
+    let (mut lives, mut brought) = (Lives::default(), with_nine_days(&town.core));
+    live(&mut town, 60, &mut lives, &mut brought);
     eprintln!("UNSTAFFED_SCHOOL {lives:?} {:?}", town.record());
     assert_eq!(lives.counted, 0);
     assert!(lives.missed > 1_000 && lives.unschooled > 20);
     assert_eq!(lives.finished, lives.brought);
-}
-
-// Sixty days with a school and a university of two places: those who finish school while a place
-// is free study, the others are adults on that day; three days of four make higher education.
-#[test]
-fn a_university_takes_those_who_finish_school_while_it_has_places() {
-    let mut town = town();
-    place(&mut town.core, TOWN, AT[0]);
-    place(&mut town.core, COLLEGE, AT[1]);
-    let lives = live(&mut town, 60);
-    eprintln!("COLLEGE {lives:?} {:?}", town.record());
-    assert_eq!(lives.most_students, 2);
-    assert!(lives.placed >= 6 && lives.placed + 10 < lives.finished);
-    assert!(lives.graduated >= 4);
-    assert_eq!(lives.student_ages, BTreeSet::from([18, 19, 20, 21]));
 }
 
 // A demolished university's students lose their places, and the undo of the same day gives them
@@ -1050,36 +993,4 @@ fn students_lose_a_demolished_university_and_the_undo_returns_them() {
     assert_pupils_match_recount(&core);
     let a = &core.agents;
     assert!((0..a.len()).all(|i| a.age_group[i] != AGE_CHILD || a.education[i] == 0));
-}
-
-// Saved in mid-day with pupils and students of every age, the town goes on for thirty days as
-// the running one.
-#[test]
-fn a_town_saved_with_students_of_every_age_continues_identically() {
-    let mut town = town();
-    place(&mut town.core, TOWN, AT[0]);
-    let university = place(&mut town.core, UNIVERSITY, AT[1]);
-    town.run_days(30);
-    let ages = |core: &SimCore| -> BTreeSet<i32> {
-        (pupils_of(core, university).into_iter())
-            .map(|i| core.time.day_index as i32 - core.agents.birth_day[i])
-            .collect()
-    };
-    let end = town.day() + 20;
-    loop {
-        let day = town.day();
-        assert!(day < end, "students of every age by now");
-        run_to_hour(&mut town.core, day, 11);
-        if [18, 19, 20, 21].iter().all(|age| ages(&town.core).contains(age)) {
-            break;
-        }
-        town.run_days(1);
-    }
-    eprintln!(
-        "STUDENT_SAVE day {} students {} pupils {}",
-        town.day(),
-        town.core.allocator.buildings[university].enrolled,
-        town.core.allocator.buildings[0].enrolled
-    );
-    assert_growth_continues_after_reload_into(town, self::town);
 }
