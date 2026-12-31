@@ -102,6 +102,7 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
     let catalog = scenario.core.demand.runtime_catalog();
     let grocery = catalog.profile_for_id("grocery_basic").unwrap();
     let grocery_profile = grocery.runtime_id;
+    let crew = f64::from(grocery.worker_capacity);
     let supplies = catalog.resource_runtime_id_for_id("household_supplies").unwrap();
     let eaten_per_resident: f32 = (catalog.all_profiles().iter())
         .filter(|profile| profile.input_port(supplies).is_some())
@@ -125,8 +126,9 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
     building.operating_budget = -1_000_000.0;
     building.budget_distress = true;
     let mut report = GrowthReport::new(&scenario.core);
-    // Each grocery that got its permit, in order: the day, the residents the census counted, and the
-    // stores standing or under construction before it. The insolvent one serves nobody: the census
+    // Each grocery that got its permit, in order: the day, the residents the census counted, what the
+    // stores standing or under construction before it can make, in stores, and the
+    // shelf of each that stands. An ill worker makes nothing (`CIV-04`), an open post counts as filled. The insolvent one serves nobody: the census
     // gives it no customers from the first hour, and its replacement opens before it closes that
     // evening. A proposal in the queue is no store: when the free workers are short of schooling the
     // planner proposes several on part crews in one hour (day 31: 11 workers without it make crews of
@@ -136,13 +138,16 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
             .filter(|b| b.economy_profile_runtime_id == grocery_profile)
             .map(|b| {
                 let serves = !b.is_deserted && b.operating_budget >= 0.0;
-                ((b.parcel_id.raw(), b.build_generation), serves)
+                let well = 1.0 - f64::from(b.ill_workers) / crew;
+                let stands = serves && !b.is_under_construction();
+                let shelf = stands.then(|| b.inventory_units(supplies));
+                ((b.parcel_id.raw(), b.build_generation), if serves { well } else { 0.0 }, shelf)
             })
             .collect()
     };
     let mut openings = Vec::new();
     let mut known: std::collections::BTreeSet<_> =
-        groceries(&scenario.core).into_iter().map(|(store, _)| store).collect();
+        groceries(&scenario.core).into_iter().map(|(store, ..)| store).collect();
     while report.days.len() < 180 {
         let ticks = scenario.core.step_frame_observed(FRAME_DT_S, &mut report);
         if ticks.daily_ticks > 0 {
@@ -150,13 +155,14 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
         }
         let core = &scenario.core;
         let stores = groceries(core);
-        let mut before =
-            stores.iter().filter(|(store, serves)| *serves && known.contains(store)).count();
-        for (store, _) in stores {
+        let mut before: f64 =
+            stores.iter().filter(|(store, ..)| known.contains(store)).map(|(_, makes, _)| makes).sum();
+        let shelves: Vec<_> = stores.iter().filter_map(|&(.., shelf)| shelf).collect();
+        for (store, makes, _) in stores {
             if known.insert(store) {
                 let residents = core.households.job_funding.customers.affordable_residents();
-                openings.push((core.time.day_index, residents, before));
-                before += 1;
+                openings.push((core.time.day_index, residents, before, shelves.clone()));
+                before += makes;
             }
         }
     }
@@ -173,13 +179,15 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
         "{failed_firm:?}"
     );
     // One store replaces the failed one (day 31: 407 residents, one store of 200 left). People age
-    // (`ECON-69`), so the town may grow past what the stores serve, and only then may a further
-    // one open.
+    // (`ECON-69`) and fall ill, so the town may grow past what the stores make, and only then may a
+    // further one open: on day 59 two stores with 3 of 30 workers ill make 360 residents' supplies for
+    // 387, and their shelves are empty (`ECON-75`).
     assert!(!openings.is_empty(), "no store replaced the failed one");
-    for (day, residents, stores) in &openings {
+    for (day, residents, stores, shelves) in &openings {
         assert!(
-            *residents > residents_per_store * *stores as f64,
-            "day {day}: a store opened beside {stores}, which can serve all {residents} residents"
+            *residents > residents_per_store * stores,
+            "day {day}: a store opened beside {stores:.2} with {shelves:?} on their shelves, which can \
+             serve all {residents} residents"
         );
     }
     let opened: Vec<_> = report
