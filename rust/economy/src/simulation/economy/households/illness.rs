@@ -55,7 +55,9 @@ impl HouseholdSystem {
         if ill > 0 {
             self.hospitals.note_wait(agent_idx, day, agents);
             let hospital = agents.care_building[agent_idx];
-            self.day_totals.ill_without_bed += u32::from(hospital == usize::MAX);
+            // Who has no home asks for no bed, so the city lacks none for them.
+            let housed = agents.home_building[agent_idx] != usize::MAX;
+            self.day_totals.ill_without_bed += u32::from(housed && hospital == usize::MAX);
             let in_bed = agents.is_in_bed(agent_idx);
             let healed = in_bed
                 && hospital_has_staff(catalog, &allocator.buildings[hospital]) == Some(true);
@@ -385,7 +387,7 @@ mod tests {
         assert!((share * 3.0 - 1.0).abs() < 0.05, "{share:.3} of the ill");
     }
 
-    // Only who has no bed is counted. A city without a hospital hears of it from 100 on, one with a
+    // Only who has a home and no bed is counted. A city without a hospital hears of it from 100 on, one with a
     // hospital from the first on, and of the ambulances only with one.
     #[test]
     fn the_city_warns_of_yesterdays_ill_without_a_bed() {
@@ -396,8 +398,10 @@ mod tests {
             ZoneType::Commercial,
             1,
         ));
-        for (bed, counted) in [(usize::MAX, 1), (1, 0)] {
+        let home = family.agents.home_building[adult];
+        for (home, bed, counted) in [(home, usize::MAX, 1), (home, 1, 0), (usize::MAX, usize::MAX, 0)] {
             family.agents.agents.ill[adult] = 1;
+            family.agents.agents.home_building[adult] = home;
             family.agents.set_care(adult, bed, &mut family.allocator);
             family.households.day_totals = Default::default();
             family.live(adult, DAY);

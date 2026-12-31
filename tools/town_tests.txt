@@ -1,7 +1,7 @@
 ceiling: 259
 growth_scenario::concurrent_and_unobserved_runs_record_identical_years
 growth_scenario::producer_town_grows_and_funds_its_firms_households_and_city_for_two_years
-growth_scenario::starter_town_funds_industry_services_households_and_city_for_two_years
+growth_scenario::starter_town_funds_industry_services_households_and_city_for_four_years
 nodes::sim::core::book_adoption::tests::a_load_drops_a_running_job
 nodes::sim::core::book_adoption::tests::a_publication_waits_for_a_running_job_outside_the_pool
 nodes::sim::core::book_adoption::tests::idle_frames_call_nothing_of_the_book

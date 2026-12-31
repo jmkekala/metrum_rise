@@ -21,8 +21,8 @@ slow-timeout = { period = "30s" }
 # Priority 100: the tests of 60 CPU seconds or more in a full gate, longest first.
 [[profile.default.overrides]]
 filter = """
-test(=producer_town_grows_and_funds_its_firms_households_and_city_for_two_years)
-| test(=starter_town_funds_industry_services_households_and_city_for_two_years)
+test(=starter_town_funds_industry_services_households_and_city_for_four_years)
+| test(=producer_town_grows_and_funds_its_firms_households_and_city_for_two_years)
 | test(=concurrent_and_unobserved_runs_record_identical_years)
 | test(=nodes::sim::core::scenario::repair_town_cases::repair_and_station_share_the_towns_car_services)
 | test(=nodes::sim::core::scenario::garden_tier_cases::the_towns_products_keep_their_lanes_and_the_far_apple_trees_follow_its_edits)

@@ -6,8 +6,8 @@
 ## Top to bottom: who it is and how they travel or where they are; where they are going, how far
 ## that is and how much of the way is behind them; one yellow row when something keeps them from it;
 ## their home, their work, a pupil's school and a patient's hospital, and how an illness goes. A row
-## with nothing to say is left out. Buildings are links (`building_pressed`), `follow_pressed` asks to follow them again, `close_pressed` to end the
-## inspection.
+## with nothing to say is left out. Buildings are links (`building_pressed`), `follow_pressed` asks to
+## follow them again, `close_pressed` to end the inspection.
 ##
 ## The camera keeps the person in the middle of the screen, so the card opens at the left edge. The
 ## title drags it, and it stays there for whoever is picked next. The keyboard stays with the game.
@@ -51,6 +51,15 @@ const TROUBLES := {
 	"no_way_from_dock": "No road from the loading bay",
 	"lost": "Lost their way",
 }
+
+## What a vehicle on an errand is called and what it does, by the word Rust gives; any other is a
+## lorry on a delivery.
+const CARRIERS := {
+	"hearse": ["Hearse", "To the cemetery"],
+	"ambulance": ["Ambulance", "Fetching a patient"],
+	"garbage truck": ["Garbage truck", "Collecting garbage"],
+}
+const CARRIER := ["Lorry", "Delivery"]
 
 ## What a garbage truck and a street sweeper are doing, by the word Rust gives.
 const SERVICE_DOING := {
@@ -129,7 +138,6 @@ func show_agent(details: Dictionary, route: Dictionary) -> void:
 	_build()
 	var carrier := String(details.get("carrier", ""))
 	var freight := not carrier.is_empty()
-	var hearse := carrier == "hearse"
 	var mode := "lorry" if freight else String(details.get("mode", ""))
 	var inside: Dictionary = details.get("inside", {})
 	var is_inside := String(details.get("state", "")) == "in a building"
@@ -138,7 +146,7 @@ func show_agent(details: Dictionary, route: Dictionary) -> void:
 	var work: Dictionary = {} if freight else details.get("work", {})
 	var left_m := float(route.get("remaining_m", 0.0))
 	var goes := not is_inside and not to.is_empty()
-	(_parts["title"] as Label).text = "Hearse" if hearse else "Garbage truck" if carrier == "garbage truck" else "Lorry" if freight else DriveTaxi.name_of(
+	(_parts["title"] as Label).text = String(CARRIERS.get(carrier, CARRIER)[0]) if freight else DriveTaxi.name_of(
 		int(details.get("render_id", 0)), int(details.get("figure", 0)))
 	(_parts["subtitle"] as Label).text = _subtitle(details, is_inside, inside, home, work)
 	var trouble := ""
@@ -356,7 +364,7 @@ func _subtitle(details: Dictionary, is_inside: bool, inside: Dictionary, home: D
 		return "At %s" % place if not place.is_empty() else ""
 	var carrier := String(details.get("carrier", ""))
 	if not carrier.is_empty():
-		return "To the cemetery" if carrier == "hearse" else "Collecting garbage" if carrier == "garbage truck" else "Delivery"
+		return String(CARRIERS.get(carrier, CARRIER)[1])
 	if String(details.get("state", "")) == "moving into the city":
 		return "Moving in"
 	return String(TRAVEL.get(details.get("mode", ""), ""))

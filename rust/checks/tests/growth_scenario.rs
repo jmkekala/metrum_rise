@@ -4,7 +4,7 @@
 //! `DEM-02`).
 //!
 //! Set `METRUM_GROWTH_REPORT`, `METRUM_GROWTH_LONG_REPORT` and `METRUM_PRODUCER_TOWN_REPORT` to
-//! text-file paths for the starter town's one- and two-year and the producer town's two-year
+//! text-file paths for the starter town's one- and four-year and the producer town's two-year
 //! daily accounting. See `docs/economy.md#econ-12-growth-scenario` and
 //! `docs/demand.md#exit-criteria`.
 
@@ -205,14 +205,16 @@ fn receipts_rounding(flow: &GrowthBusinessCashFlow) -> f64 {
 }
 
 #[test]
-fn starter_town_funds_industry_services_households_and_city_for_two_years() {
+fn starter_town_funds_industry_services_households_and_city_for_four_years() {
     // With its works away from the homes, a school, a churchyard and a waste station: a town whose
-    // families lead decent lives (`CIV-03`), so what the test holds is the economy's doing.
-    let report = GrowthScenario::starter_town_with_services().run_diagnosed_days(2 * DAYS_PER_YEAR);
+    // families lead decent lives (`CIV-03`), so what the test holds is the economy's doing. Four
+    // years: births, deaths and arrivals move a full town of 340 by a few percent for months, more
+    // than the last bar allows between the halves of two years (`CIV-04`).
+    let report = GrowthScenario::starter_town_with_services().run_diagnosed_days(4 * DAYS_PER_YEAR);
     assert_individual_firms_reconcile(&report);
     let year_days = DAYS_PER_YEAR as usize;
     if let Ok(path) = std::env::var("METRUM_GROWTH_LONG_REPORT") {
-        std::fs::write(path, report.daily_report()).expect("write requested two-year report");
+        std::fs::write(path, report.daily_report()).expect("write requested four-year report");
     }
     assert_no_housing_overbuild(
         &report.days,

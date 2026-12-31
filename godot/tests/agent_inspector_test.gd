@@ -348,6 +348,9 @@ func _check_card(panel: Window, details: Dictionary) -> void:
 	panel.show_agent(trip.merged({"carrier": "truck"}, true), {"remaining_m": 1830.0})
 	_expect(panel.title_text() == "Lorry" and panel.subtitle_text() == "Delivery" and panel.distance_text() == "1.8 km", "a lorry delivers")
 	_expect(panel.link("Home") == null and panel.link("Work") == null, "a lorry has no home")
+	for named in [["hearse", "Hearse", "To the cemetery"], ["ambulance", "Ambulance", "Fetching a patient"]]:
+		panel.show_agent(trip.merged({"carrier": named[0]}, true), {})
+		_expect(panel.title_text() == named[1] and panel.subtitle_text() == named[2], "the %s must have its own words" % named[0])
 	panel.show_agent(details, {})
 
 # The car's drawn position from the render snapshot, or INF if it never appears.

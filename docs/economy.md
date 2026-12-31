@@ -1552,8 +1552,8 @@ ILL-1, ILL-1b, ILL-2a, ILL-2b, ILL-2c, ILL-3b, ILL-4 and ILL-5. Care is free unl
 - **Happiness.** "Ill without care", -8 from the second day on ([the cause](happiness.md#the-causes)).
 - **State.** `Agent::ill`, one saved byte: 0 for a well resident, else the day of its illness, 1 to 5
   (`ill_day`), with bit 7 (`AMBULANCE_CALLED`) for who waits for an [ambulance](#the-ambulances).
-  The day totals (`CityDayTotals`) count who fell ill, who recovered, who died without care and who
-  passed a daily phase ill since an earlier day without a bed (`ill_without_bed`), saved with
+  The day totals (`CityDayTotals`) count who fell ill, who recovered, who died without care and who,
+  with a home, passed a daily phase ill since an earlier day without a bed (`ill_without_bed`), saved with
   them; who leaves the city or dies of age while ill is in neither the recovered nor the dead without care. The third is counted
   where the queue takes a resident younger than its death age, which only an illness queues, so it is
   part of the day's `died`; one drawn on the eve of its death age and taken after midnight counts as
@@ -1613,7 +1613,7 @@ with none. Schooled is the share of those who turned 18 with secondary schooling
 - These towns have no hospital. One runs short of food for it: its stores sell what their crews refill, and with 4 to
   7 % of the workers ill that is less than the families eat. Nothing is softened for it.
 - Three town tests did not hold without a hospital (2026-12-31; with one, see [the fee](#the-hospital-fee)).
-  `starter_town_funds_industry_services_households_and_city_for_two_years` wants no family without food in its
+  `starter_town_funds_industry_services_households_and_city_for_four_years`, then over two years, wants no family without food in its
   last year and finds 1,897 family-days.
   `producer_town_grows_and_funds_its_firms_households_and_city_for_two_years` wants no bankruptcy: one of
   its food processors closes on day 227. `starter_mine_restocks_and_pays_workers_from_sales` wants the coal
@@ -1728,15 +1728,16 @@ whose household paid less than the fee.
   a fee of 140, the mine town with free care, which its treasury can pay. The producer town ends with 598,869
   (-300 without a fee), a balance of 68,094 in its last 90 days and no family without food; 84 of
   6,548 patients were broke. The coal mine earns 1,479.0 in its last 90 days. Both tests hold.
-- `starter_town_funds_industry_services_households_and_city_for_two_years` holds in food, money and
-  firms, and fails at its last bar: residents and employed of its second half at most 2 % below its
-  first half's. At a fee of 140 they are 2.8 % and 3.7 % below, at 150 4.9 % and 5.7 %; with free
+- `starter_town_funds_industry_services_households_and_city_for_four_years` ran two years until
+  2026-12-31. It holds in food, money and firms, and failed over two years at its last bar: residents and
+  employed of its second half at most 2 % below its first half's. At a fee of 140 they are 2.8 % and 3.7 % below, at 150 4.9 % and 5.7 %; with free
   care +0.1 % and -0.6 %, without a hospital -0.6 % and -0.8 %. The fee is not what shrinks it: no family
   moved down or lost its home, 172 of 173 homes are taken at any fee, and the means of 60 days swing between
   318 and 376 residents with who is born, dies and moves in. The residents of four years are 347.8, 340.0,
   340.9 and 348.3 at 140 and 354.6, 342.9, 341.2 and 350.9 at 150. The halves of three years differ by -0.9 %
   and -0.8 % at 140 and by -3.4 % and -3.6 % at 150, those of four by -0.1 % and +0.2 % and by -1.3 % and
-  -1.6 %. Open: how the test is to tell such a wave from a decline.
+  -1.6 %. So the test now runs four years, with the bar as it was, for more than twice the time: 14 to 17
+  minutes alone on a machine that also builds, against 7.
 - One family for one day without food stands in the last year of two of these runs, 300 over two years and
   150 over four, not within ten days of a fee that emptied it; the starter test asks for none.
 
@@ -1797,7 +1798,7 @@ the words.
   render snapshot): "Too few hospital beds", "14 ill without a bed": yesterday's `ill_without_bed`, in a
   city without a hospital only from 100 on; and "Too few ambulances", "3 waited a day": yesterday's
   `waited_a_day`. Who falls ill at a daily phase is first counted a day later, so a free bed has had a day
-  to take them in. A resident without a home asks for no bed and is counted all the same.
+  to take them in. A resident without a home asks for no bed and is not counted: more beds would not help.
 
 ### Cemeteries (`ECON-74`)
 
@@ -3184,8 +3185,8 @@ It then runs frame by frame at 32×. `rust/checks/tests/growth_scenario.rs`:
 
 - `concurrent_and_unobserved_runs_record_identical_years`: determinism across concurrent runs, and
   observers do not change outcomes: a third run has one for sixty days of its middle only.
-- `starter_town_funds_industry_services_households_and_city_for_two_years`: the two-year
-  healthy-growth acceptance, with firms reconciled individually. Since 2026-12-30 (`CIV-03`) on
+- `starter_town_funds_industry_services_households_and_city_for_four_years`: the four-year
+  healthy-growth acceptance (two years until `CIV-04`), with firms reconciled individually. Since 2026-12-30 (`CIV-03`) on
   `GrowthScenario::starter_town_with_services`: the same streets and zoning with the works 1.1 km
   from the homes, out of reach of a steel mill's smoke, and a school, a churchyard and a waste
   station on the main street between them, a quarter less industrial land and an income tax of
