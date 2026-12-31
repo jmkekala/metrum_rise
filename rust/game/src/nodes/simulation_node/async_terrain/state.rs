@@ -342,9 +342,6 @@ impl TerrainPatchPayloadAsyncState {
     // After `key`'s job ended: a request still held for it that no job will answer (it waited
     // behind the job, `wait_behind`) is handed back for a retry. `O(1)`.
     fn release_orphan(&mut self, key: TerrainPatchPayloadKey) {
-        if self.in_flight.contains_key(&key) {
-            return;
-        }
         if let Some(state) = self.requested.remove(&key) {
             self.orphaned.push(TerrainPatchPayloadRequest {
                 key,
@@ -352,6 +349,42 @@ impl TerrainPatchPayloadAsyncState {
                 surface_generation: state.surface_generation,
             });
         }
+    }
+
+    // Ends `key`'s job when `state` is that job, and says whether it was. A job that `abandon`
+    // or `clear` dropped still runs and ends later, when it is no longer its key's job: that end
+    // changes nothing, whatever was asked since (`TERRAIN-111`). Before, it was taken for the
+    // end of the key's job, and a newer request whose own job had already ended, its payload
+    // ready and not yet polled, was handed back as if it had waited behind: the payload stayed
+    // ready without a request. `O(1)`.
+    fn end_job(
+        &mut self,
+        key: TerrainPatchPayloadKey,
+        state: TerrainPatchPayloadRequestState,
+    ) -> bool {
+        if self.in_flight.get(&key).copied() != Some(state) {
+            return false;
+        }
+        self.in_flight.remove(&key);
+        true
+    }
+
+    // Ends the job of a request that gave no payload, and says whether it was its key's job: the
+    // request itself leaves the book, or the one that waited behind it is handed back. `O(1)`.
+    fn fail_job(&mut self, request: TerrainPatchPayloadRequest) -> bool {
+        let state = TerrainPatchPayloadRequestState {
+            request_id: request.request_id,
+            surface_generation: request.surface_generation,
+        };
+        if !self.end_job(request.key, state) {
+            return false;
+        }
+        if self.requested.get(&request.key).copied() == Some(state) {
+            self.requested.remove(&request.key);
+        } else {
+            self.release_orphan(request.key);
+        }
+        true
     }
 
     pub(in crate::nodes::simulation_node) fn queue_ready(&mut self, key: TerrainPatchPayloadKey) {
@@ -429,8 +462,8 @@ impl TerrainPatchPayloadAsyncState {
                 request_id: payload.request_id,
                 surface_generation: payload.surface_generation,
             };
-            if self.in_flight.get(&key).copied() == Some(completed_state) {
-                self.in_flight.remove(&key);
+            if !self.end_job(key, completed_state) {
+                continue;
             }
             if self.requested.get(&key).copied() != Some(completed_state) {
                 self.release_orphan(key);
@@ -441,24 +474,24 @@ impl TerrainPatchPayloadAsyncState {
         }
     }
 
+    // Ends the failed requests' jobs and returns the failures to report as retries: those of a
+    // key's own job, none of a job dropped since (`TERRAIN-111`). `O(failures)`, in place.
     pub(in crate::nodes::simulation_node) fn ingest_failed(
         &mut self,
-        failed: Vec<TerrainPatchPayloadRequest>,
-    ) {
-        for request in failed {
-            let state = TerrainPatchPayloadRequestState {
-                request_id: request.request_id,
-                surface_generation: request.surface_generation,
-            };
-            if self.in_flight.get(&request.key).copied() == Some(state) {
-                self.in_flight.remove(&request.key);
-            }
-            if self.requested.get(&request.key).copied() == Some(state) {
-                self.requested.remove(&request.key);
-            } else {
-                self.release_orphan(request.key);
-            }
-        }
+        mut failed: Vec<TerrainPatchPayloadRequest>,
+    ) -> Vec<TerrainPatchPayloadRequest> {
+        failed.retain(|request| self.fail_job(*request));
+        failed
+    }
+
+    // Takes the refusals since the last poll, ends their jobs like failures and returns those to
+    // report, by the same rule. `O(refusals)`.
+    pub(in crate::nodes::simulation_node) fn ingest_refused(
+        &mut self,
+    ) -> Vec<(TerrainPatchPayloadRequest, &'static str)> {
+        let mut refused = std::mem::take(&mut self.refused);
+        refused.retain(|(request, _)| self.fail_job(*request));
+        refused
     }
 
     pub(in crate::nodes::simulation_node) fn clear(&mut self) {

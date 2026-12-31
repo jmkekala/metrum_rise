@@ -18390,6 +18390,9 @@ a world load under a budget of their own (below). The rules and constants are th
   behind an older job was answered by nobody, an undo or a bulldoze cleared every in-flight
   request without an answer, and the water dropped a stale ready payload without a retry: the
   patch stayed wanted, requested and missing (sky), and the world never settled.
+  A job that an undo, a bulldoze or a world reset dropped from the jobs' book still runs; its
+  late end is no key's job and changes nothing, and only a request the jobs hold is reported as
+  tracked (`TERRAIN-111`, [record](#gameplay-terrain-shaping): "A dropped job's late end").
   Guard: each poll asserts the core's requested count (`StreamNode.get_patch_requests`) is at most
   the script's tracked requests and those at most the jobs' (`requested_after_count`), `O(1)`,
   evaluated in debug builds only (every gate run); a request lost behind the core's back breaks the
@@ -27554,7 +27557,56 @@ checks therefore stand last on the blank world, where the fixture's load rebuild
 anyway (4 of 4 loaded runs clean, too few to count). The gate stops a test at its first script
 error, so a sighting there fails it. Before the mend the test either waited for a drawn patch's
 commit or failed, so it never went on with no terrain drawn. The step that breaks the request
-books is not attributed.
+books was not attributed in that round; the next paragraph has it.
+
+**A dropped job's late end (`TERRAIN-111`, round T82, 2027-01-01).** An undo, a redo or a
+bulldoze hands every held request back and empties the payload jobs' book (`abandon`), and a
+world reset empties it (`clear`), while the jobs already on the background pool keep running.
+Such a job ends later, when its keys have been asked again. The book took that end for the end
+of the key's job: a held request that differed from it, with no job in flight, was read as one
+that had waited behind it (`wait_behind`) and was handed back as a retry. When the newer
+request's own job had already ended, its payload ready and not yet polled (a poll hands out at
+most 64), the request left the book and its payload stayed. The script heard the retry, the
+streaming core asked again, and `request_terrain_patch_payloads` reported the key as tracked for
+the ready payload alone, holding no request; the next poll dropped that payload as stale, with
+no news. From then on the script tracked a request nobody would answer and never asked again:
+the patch stayed wanted, requested and missing (a hole), and the assertion fired every frame
+until a rebuild cleared the script's book. The brush test meets it because, since `TERRAIN-81`'s
+mend, it presses Ctrl+Z a few frames after its first release, while the first payload jobs
+still run on a loaded machine. The stroke itself plays no part: no order of requests, strokes
+and generations alone leaves a ready payload without its request (read in code; the logs of the
+earlier sightings do not mark the undo).
+
+The rule as built (`async_terrain/state.rs`): a job's end counts only while that job is its
+key's job in flight (`end_job`, one map lookup). The end of a dropped job changes nothing: no
+payload, no request handed back, and neither a retry nor a refusal reported (`ingest_failed` and
+`ingest_refused` return what the poll reports; before, the poll reported a dropped job's
+failures too, and the script dropped the newer request they matched while the jobs still held
+it). A request is reported as tracked only when the jobs hold it; a ready payload never stands
+for one. Cost: `O(1)` a job's end, as before, and the poll filters its retry list in place
+where it cloned it. Nothing changes for a job that was not dropped: the save, what is drawn
+when and the order in which patches are asked for stand.
+
+Evidence, 2027-01-01. `terrain_patch_payload_async_dropped_job_ending_late_takes_no_newer_request`
+forces the order on the jobs' book without the engine (request, `abandon` or `clear`, request
+again, the newer job ends, then the dropped one ends as a payload or as a failure; and the same
+with the newer job still in flight): without the mend it fails at once, the newer request handed
+back; with it it passes. In the game the order was forced with a diagnostic build, not kept:
+the first payload job held its results until a newer job of its first key had published, and a
+poll handed out 8 payloads instead of 64, standing for a loaded machine's slow frames.
+`terrain_brush_tool_test` alone, gamescope's headless backend, a debug library, two runs side by
+side: without the mend dropped jobs ended over ready payloads in 7 of 8 forced runs (32 to 64
+patches) and 5 of the 8 then reported a patch tracked without a held request 32 to 64 times; with the
+mend they ended over ready payloads in 6 of 6 forced runs (32 to 128 patches) and no request
+was handed back and no ready payload dropped. No forced run printed the assertion: it compares
+counts only, and why the jobs held enough other requests there is not attributed.
+Unforced, the same test, two runs side by side beside one Rust test run of the round's: without
+the mend the assertion printed in 0 of 40 runs (beside the whole suite, one-minute load average
+90 to 610), with it in 0 of 200 (beside the checks package, then the bridge package's tests at
+eight jobs, load 25 to 140), every run passing with no script error. Both loads are below the
+earlier round's (about 750, four runs side by side), under which it had printed in 5 of 169:
+the unforced runs show no new failure and cannot show the old one, so the forced order carries
+the proof.
 
 The main thread's visits to the simulation core (round TB1, `CODE-26`'s rule): a hover frame
 reads the hit from the published surface and the preview (status, mask, Flatten's target)

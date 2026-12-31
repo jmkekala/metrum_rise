@@ -541,12 +541,13 @@ impl SimulationNode {
                 }
                 jobs.drop_stale_key_for_generation(key, surface_generation);
                 let in_flight = jobs.has_in_flight(key);
-                let ready = jobs.has_current_ready(key, surface_generation);
-                let current_request = jobs.has_current_request(key, surface_generation);
-                if current_request || ready {
+                // Only a request the jobs hold is reported as tracked (`TERRAIN-111`): its
+                // payload may be ready already. A ready payload answers nothing without its
+                // request (the poll drops it), so it never stands for one here.
+                if jobs.has_current_request(key, surface_generation) {
                     duplicate_count += 1;
                     in_flight_count += usize::from(in_flight);
-                    ready_count += usize::from(ready);
+                    ready_count += usize::from(jobs.has_current_ready(key, surface_generation));
                     tracked_requests.push((key, surface_generation));
                     continue;
                 }
@@ -691,7 +692,6 @@ impl SimulationNode {
             self.drain_completed_terrain_patch_payload_jobs();
         let completed_count = completed_payloads.len();
         let failed_count = failed_requests.len();
-        let mut retry_requests = failed_requests.clone();
         let max_patches = usize::try_from(max_patches).unwrap_or(0);
         let mut patches = VarArray::new();
         let mut stats = VarDictionary::new();
@@ -746,15 +746,11 @@ impl SimulationNode {
         if !completed_payloads.is_empty() {
             jobs.ingest_completed(completed_payloads);
         }
-        if !failed_requests.is_empty() {
-            jobs.ingest_failed(failed_requests);
-        }
+        // The failures of a key's own job; a job dropped since reports none (`TERRAIN-111`).
+        let mut retry_requests = jobs.ingest_failed(failed_requests);
         // Refusals by contract end their request like a failure but are reported apart, never as
         // a retry: Godot logs each once and stops asking (`TERRAIN-07-D` round 4).
-        let refused = std::mem::take(&mut jobs.refused);
-        if !refused.is_empty() {
-            jobs.ingest_failed(refused.iter().map(|(request, _)| *request).collect());
-        }
+        let refused = jobs.ingest_refused();
         // Requests that waited behind a job that has now ended (`TERRAIN-35`).
         retry_requests.append(&mut jobs.orphaned);
         stats.set(
