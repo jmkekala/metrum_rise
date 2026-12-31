@@ -216,19 +216,18 @@ fn garden_plants(core: &SimCore) -> Vec<(VegetationCell, AuthoredPlant)> {
     out
 }
 
-// The painted town grown a day, with its gardens or with every garden plant cut afterwards (the
-// same houses, hedges and wild plants), and its garden plants standing.
-fn grown(gardens: bool) -> (SimCore, usize) {
-    let (town, _) = town(24, true);
-    let mut core = town.core;
-    if !gardens {
-        for (cell, plant) in garden_plants(&core) {
-            core.vegetation_edits
-                .remove_added(cell, |p| (*p == plant).then_some(0));
-        }
+// The painted town grown a day, with its gardens.
+fn grown() -> SimCore {
+    town(24, true).0.core
+}
+
+// Cuts every garden plant: the same houses, hedges and wild plants stay.
+fn cut_gardens(core: &mut SimCore) {
+    for (cell, plant) in garden_plants(core) {
+        core.vegetation_edits
+            .remove_added(cell, |p| (*p == plant).then_some(0));
     }
-    let plants = garden_plants(&core).len();
-    (core, plants)
+    assert!(garden_plants(core).is_empty());
 }
 
 // The vegetation revision of the terrain patch that owns `key` (the residency's staleness).
@@ -367,8 +366,12 @@ fn revisions(core: &SimCore, products: &Products) -> Vec<u64> {
 #[test]
 #[ignore]
 fn record_the_towns_garden_products() {
-    for gardens in [false, true] {
-        let (core, plants) = grown(gardens);
+    let mut core = grown();
+    for gardens in [true, false] {
+        if !gardens {
+            cut_gardens(&mut core);
+        }
+        let plants = garden_plants(&core).len();
         let products = products(&core, true);
         for line in products.iter().flat_map(|(_, lines)| lines) {
             eprintln!("V41B products {gardens} {line}");
@@ -386,22 +389,24 @@ fn record_the_towns_garden_products() {
 /// bit for bit, the members' far lanes in the catalogue or not; with its gardens, its coarse
 /// patches draw a far tier for each apple tree member present, from the same records as the
 /// patch's near batch of that member; the same products on one worker and eight and the town
-/// built twice.
+/// built twice. The last of these towns then takes the edits of `the_far_tier_follows_edits`.
 #[test]
-fn the_towns_products_keep_their_lanes_and_draw_the_apple_trees_far() {
+fn the_towns_products_keep_their_lanes_and_the_far_apple_trees_follow_its_edits() {
     // The town of the recorded hash, whose jobs ask for no schooling (`ECON-35`).
     stand_on_test_economy(TestEconomy::PlainJobs);
-    let (bare, plants) = grown(false);
-    assert_eq!(plants, 0);
+    let run = || {
+        let core = grown();
+        let products = products(&core, true);
+        (core, products)
+    };
+    let (mut bare, one) = in_pool(1, run);
+    cut_gardens(&mut bare);
     assert_eq!(lines_hash(&products(&bare, true)), TOWN_WITHOUT_GARDENS);
     assert_eq!(lines_hash(&products(&bare, false)), TOWN_WITHOUT_GARDENS);
-    let run = || {
-        let (core, _) = grown(true);
-        products(&core, true)
-    };
-    let one = in_pool(1, run);
-    assert!(one == in_pool(8, run), "1 and 8 workers");
-    assert!(one == run(), "the town built twice");
+    drop(bare);
+    assert!(one == in_pool(8, run).1, "1 and 8 workers");
+    let (core, twice) = run();
+    assert!(one == twice, "the town built twice");
     // Every coarse patch's far tiers: one batch per tree member present, its records those of the
     // patch's near batch of the member (the same buffer).
     let far = (one.iter())
@@ -410,18 +415,15 @@ fn the_towns_products_keep_their_lanes_and_draw_the_apple_trees_far() {
         .filter(|line| line.contains(&format!("lod: {LOD_GARDEN_FAR},")))
         .count();
     assert!(far > 0, "the town's coarse patches draw their apple trees");
+    the_far_tier_follows_edits(core, twice);
 }
 
-/// Bar V41b-3, item 3: a house's removal and its undo, a player's old apple tree planted and cut,
-/// and a street's removal and its undo: the garden batches after the undo are the town's before (its hedge border, laid again,
-/// may hold another module count, as before this round), the products after the cut those before
-/// the planting, and every product
-/// that changed on the way (coarse ones among them) had its owner terrain patch's vegetation
-/// revision moved, the dirty path the fine patches ride.
-#[test]
-fn the_far_tier_follows_a_removal_its_undo_and_a_players_tree() {
-    let (mut core, _) = grown(true);
-    let before = products(&core, true);
+// Bar V41b-3, item 3: a house's removal and its undo, a player's old apple tree planted and cut,
+// and a street's removal and its undo: the garden batches after the undo are the town's before (its
+// hedge border, laid again, may hold another module count, as before this round), the products after
+// the cut those before the planting, and every product that changed on the way (coarse ones among
+// them) had its owner terrain patch's vegetation revision moved, the dirty path the fine patches ride.
+fn the_far_tier_follows_edits(mut core: SimCore, before: Products) {
     // a house with a garden removed, then its undo
     let index = apple_house(&core);
     let seen = revisions(&core, &before);

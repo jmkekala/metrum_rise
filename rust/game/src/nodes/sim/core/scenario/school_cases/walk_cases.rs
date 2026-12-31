@@ -370,30 +370,6 @@ fn the_school_days_do_not_read_the_walks() {
     }
 }
 
-// Pupils who are on the way at half past eight and at school at eleven, from a save of each.
-#[test]
-fn a_town_saved_while_its_pupils_walk_continues_identically() {
-    let mut core = town_with_a_school_and_a_university();
-    let day = core.time.day_index;
-    run_to_hour(&mut core, day, 8);
-    while core.time.minute_of_day < 8 * 60 + 30 {
-        core.step_frame(FRAME_DT_S);
-    }
-    let count = |walks: bool| {
-        (0..core.agents.len())
-            .filter(|&i| {
-                let school = core.agents.school_building[i];
-                core.agents.activity[i] == ACTIVITY_SCHOOL
-                    && walks != (school != usize::MAX && inside(&core, i, school))
-            })
-            .count()
-    };
-    let (walking, there) = (count(true), count(false));
-    eprintln!("SCHOOL_WALKS at 08:30 walking {walking} at school {there}");
-    assert!(walking > 0 && there > 0);
-    assert_growth_continues_after_reload_into(GrowthScenario { core, departures: 0 }, town);
-}
-
 // The numbers of pupils, and those of staff, of adults with a job and of schooled adults without
 // (`ECON-79`), are their recounts.
 fn assert_counts_match_recount(core: &SimCore) {
@@ -402,7 +378,7 @@ fn assert_counts_match_recount(core: &SimCore) {
 }
 
 // At eleven, pupils in their schools: the end of a place takes its pupil home as the end of a job
-// takes a worker, whatever ended it, and the town goes on from a save as it runs.
+// takes a worker, whatever ended it.
 #[test]
 fn whatever_ends_a_place_takes_its_pupil_home() {
     let (mut core, [first, second]) = two_schools();
@@ -489,12 +465,11 @@ fn whatever_ends_a_place_takes_its_pupil_home() {
             assert_eq!(core.agents.activity[i], ACTIVITY_HOME);
         }
     }
-    // The other school the next day, demolished at eleven too, saved in the same minute.
+    // The other school the next day, demolished at eleven too.
     run_to_hour(&mut core, day + 1, 11);
     assert!(!at_school(&core, first).is_empty());
     assert!(core.bulldoze_building(first));
     assert_counts_match_recount(&core);
-    assert_growth_continues_after_reload_into(GrowthScenario { core, departures: 0 }, town);
 }
 
 // The undo of a demolition at eleven puts its pupils back into the school, and they go home in the

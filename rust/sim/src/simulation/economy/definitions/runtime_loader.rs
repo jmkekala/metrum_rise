@@ -47,6 +47,8 @@ pub enum TestEconomy {
     GoodsBarber,
     /// `school_town_source`: the shipped catalog with a school of 30 places.
     SchoolTown,
+    /// `whole_town_source`: `MixedJobs` with the profiles of `SchoolTown`.
+    WholeTown,
     /// `plain_jobs_source`: the shipped catalog before its workplaces asked for schooling, for the
     /// towns whose recorded growth is their own and not the job levels'.
     PlainJobs,
@@ -536,6 +538,22 @@ fn school_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
         .clone()
 }
 
+/// `mixed_jobs_source` plus the profiles of `school_town_source`: the one town of the
+/// save-and-continue tests, with schools, a cemetery and jobs of every level together.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn whole_town_source() -> String {
+    mixed_jobs_source() + SCHOOL_TEST_PROFILE
+}
+
+/// The compiled `whole_town_source`.
+#[cfg(any(test, feature = "test-support"))]
+fn whole_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
+    static WHOLE: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
+    WHOLE
+        .get_or_init(|| compile_test_catalog(&whole_town_source()).map(Arc::new))
+        .clone()
+}
+
 /// `source` with `shares` as `profile`'s `job_shares`, instead of those it states, if any.
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn with_job_shares(source: &str, profile: &str, shares: &str) -> String {
@@ -593,6 +611,7 @@ pub fn load_runtime_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog>, Stri
         TestEconomy::MixedJobs => return mixed_jobs_catalog(),
         TestEconomy::GoodsBarber => return goods_barber_catalog(),
         TestEconomy::SchoolTown => return school_town_catalog(),
+        TestEconomy::WholeTown => return whole_town_catalog(),
         TestEconomy::PlainJobs => return plain_jobs_catalog(),
     }
     Ok(Arc::clone(&runtime_definitions()?.catalog))

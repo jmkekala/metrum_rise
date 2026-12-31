@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Helpers of `aging_cases` that other test modules use too.
+//! Recounts of the city's residents and of what their page shows (`ECON-69`).
 
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::economy::agents::{AGE_ADULT, AGE_CHILD, AGE_ELDER};

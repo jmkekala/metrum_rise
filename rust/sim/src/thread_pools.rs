@@ -243,6 +243,10 @@ test_economy_pool!(SCHOOL_SHARED, Shared, SchoolTown, "metrum-school-{}");
 #[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(SCHOOL_BACKGROUND, Background, SchoolTown, "metrum-school-bg-{}");
 #[cfg(any(test, feature = "test-support"))]
+test_economy_pool!(WHOLE_SHARED, Shared, WholeTown, "metrum-whole-{}");
+#[cfg(any(test, feature = "test-support"))]
+test_economy_pool!(WHOLE_BACKGROUND, Background, WholeTown, "metrum-whole-bg-{}");
+#[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(PLAIN_SHARED, Shared, PlainJobs, "metrum-plain-{}");
 #[cfg(any(test, feature = "test-support"))]
 test_economy_pool!(PLAIN_BACKGROUND, Background, PlainJobs, "metrum-plain-bg-{}");
@@ -266,6 +270,8 @@ fn pool(role: Role) -> &'static SharedPool {
         (TestEconomy::GoodsBarber, Role::Background) => return &GOODS_BACKGROUND,
         (TestEconomy::SchoolTown, Role::Shared) => return &SCHOOL_SHARED,
         (TestEconomy::SchoolTown, Role::Background) => return &SCHOOL_BACKGROUND,
+        (TestEconomy::WholeTown, Role::Shared) => return &WHOLE_SHARED,
+        (TestEconomy::WholeTown, Role::Background) => return &WHOLE_BACKGROUND,
         (TestEconomy::PlainJobs, Role::Shared) => return &PLAIN_SHARED,
         (TestEconomy::PlainJobs, Role::Background) => return &PLAIN_BACKGROUND,
     }

@@ -130,6 +130,13 @@ long as the longest of them:
 - `rust/.config/nextest.toml` starts the longest unit tests first: priority 100 for the tests of 60 CPU seconds or more, by exact
   name, 50 for the other towns and the slow terrain and road modules. A test that crosses 60 CPU seconds is added there. A renamed
   test loses its place in the order, never its run.
+- What must hold on every day of a long run is tested in one town of a hundred days,
+  `scenario/hundred_days_cases.rs`: lives, jobs by schooling, money, graves and hearses. A daily check of a new system joins it.
+- What a save and a load continue is tested in one town with every service, `scenario/whole_town_cases.rs`, at three moments:
+  a morning (pupils, students, a hearse and a food aid shopper on their way), a mid-day (graves, deaths, a move-out, an unhappy
+  family gone, a school demolished with its pupils inside) and the second evening (growth and a contest store queued). Each names
+  what is under way before it saves, then steps the saved and the loaded town side by side for 30 days. A new system joins one
+  of the three moments. The shipped economy has its own, `busy_city_continues_identically_after_save_load`.
 - Each Godot chain has its own throwaway profile and stops at its first failure. Each Godot test ends with a line
   `godot-test NAME SECONDS` in its stage's log. A chain over 300 s by those lines gives headless tests to the shortest one. A fixture
   generator stands directly before its readers, a trace recorder with its replay, and all rendered tests in one chain.

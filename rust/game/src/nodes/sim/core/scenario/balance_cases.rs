@@ -208,27 +208,6 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
 }
 
 #[test]
-fn queued_growth_continues_identically_after_save_load() {
-    let mut source = GrowthScenario::starter_town();
-    // Save after supporting construction has started, while further placements remain queued.
-    while source.core.pending_demand_spawns.is_empty()
-        || !source
-            .core
-            .allocator
-            .buildings
-            .iter()
-            .any(|building| building.is_under_construction())
-    {
-        assert!(
-            source.core.time.day_index < 3,
-            "startup must offer queued construction"
-        );
-        source.core.step_frame(FRAME_DT_S);
-    }
-    assert_growth_continues_after_reload(source);
-}
-
-#[test]
 fn busy_city_continues_identically_after_save_load() {
     let mut source = GrowthScenario::starter_town();
     source.run_days(10);
@@ -242,10 +221,6 @@ fn busy_city_continues_identically_after_save_load() {
             .iter()
             .any(|lane| lane.live_frontage_delay_s > 0.0)
     );
-    assert_growth_continues_after_reload(source);
-}
-
-fn assert_growth_continues_after_reload(source: GrowthScenario) {
     assert_growth_continues_after_reload_into(source, GrowthScenario::starter_town);
 }
 
