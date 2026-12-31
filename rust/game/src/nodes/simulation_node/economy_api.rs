@@ -116,7 +116,8 @@ impl SimulationNode {
     /// Returns the population page's figures: the housed residents by group (`children`,
     /// `adults`, `elders`), their `mean_age` in years, and the last closed day's `born`, `died`,
     /// `arrived`, `departed`, `came_of_age` and `retired`; of the `died`, those with a grave in the
-    /// city (`buried_in_city`) and the others (`buried_outside`); and the housed `households`, with
+    /// city (`buried_in_city`) and the others (`buried_outside`), and those an illness took
+    /// (`died_without_care`, `CIV-04`); and the housed `households`, with
     /// those `on_food_aid` (`ECON-62`). Then how happy the city is (`CIV-03`), by the last finished
     /// hour: `happiness`, the mean that paces the newcomers, `unhappy_percent` of the families, and
     /// `left_in_ten_days`, the families that left unhappy or homeless; all three null in a city
@@ -142,6 +143,7 @@ impl SimulationNode {
             "mean_age": population.mean_age(),
             "born": yesterday.born as i64,
             "died": yesterday.died as i64,
+            "died_without_care": i64::from(yesterday.died_without_care),
             "buried_in_city": i64::from(in_city),
             "buried_outside": i64::from(yesterday.died.saturating_sub(in_city)),
             "arrived": yesterday.arrived as i64,

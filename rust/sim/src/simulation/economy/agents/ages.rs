@@ -40,6 +40,7 @@ const DEATH_SALT: u64 = 0x4147_4544_4541_5448;
 const BIRTH_SALT: u64 = 0x4147_4542_4952_5448;
 const SCHOOL_SALT: u64 = 0x4147_4553_4348_4f4c;
 const ILLNESS_SALT: u64 = 0x4147_4549_4c4c_4e53;
+const UNTREATED_SALT: u64 = 0x4147_4555_4e54_5244;
 
 /// The age on `day` of the resident born on `birth_day`, one game day being one year; `None`
 /// without a birth day. O(1).
@@ -66,6 +67,13 @@ pub fn birth_due(schedule_seed: u32, birth_day: i32, day: u32) -> bool {
 pub fn illness_draw(schedule_seed: u32, day: u32) -> u32 {
     let roll = (u64::from(day) << 32) | u64::from(schedule_seed);
     (stable_hash64(roll ^ ILLNESS_SALT) % 10_000) as u32
+}
+
+/// The number of 0 to 99 the resident with this seed draws on `day` as an illness ends without care:
+/// it dies of it (`CIV-04`) when that is under its chance in 100. O(1).
+pub fn untreated_draw(schedule_seed: u32, day: u32) -> u32 {
+    let roll = (u64::from(day) << 32) | u64::from(schedule_seed);
+    (stable_hash64(roll ^ UNTREATED_SALT) % 100) as u32
 }
 
 /// The age of a new household's member, drawn evenly from its group's ages by its seed: an adult

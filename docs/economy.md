@@ -1501,7 +1501,7 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
     born + arrived − died − departed; the hundred-day town test asserts it every day.
   - **Population page** of the Economy Overview (`get_population_overview`): the residents of housed
     households by age group with count and share, their mean age, and the six counts of yesterday,
-    the deaths with [where the dead were buried](#cemeteries-econ-74). One parallel pass, O(residents), made once a second and only while the page is the visible one;
+    the deaths with those [without care](#illness-and-hospitals-civ-04) and [where the dead were buried](#cemeteries-econ-74). One parallel pass, O(residents), made once a second and only while the page is the visible one;
     a household waiting for a home is not in the bars.
   - **Inspectors:** a person's age in whole years ("none" for a vehicle or a family on its way in);
     on a home's People page a line a household with its members' ages, oldest first, for the first
@@ -1510,7 +1510,7 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
 ### Illness and hospitals (`CIV-04`)
 
 Residents fall ill, stay home and recover, sooner in a [hospital](#the-hospital) bed. As built in rounds
-ILL-1, ILL-1b, ILL-2a, ILL-2b and ILL-4; nobody dies of an illness and no ambulance fetches anyone. Care is
+ILL-1, ILL-1b, ILL-2a, ILL-2b, ILL-4 and ILL-5; no ambulance fetches anyone. Care is
 free unless the player asks a [fee](#the-hospital-fee) for it.
 
 - **Falling ill.** Once a day, at its daily phase, a well resident with a birth day falls ill with a
@@ -1521,6 +1521,22 @@ free unless the player asks a [fee](#the-hospital-fee) for it.
 - **Its end.** An illness ends at the next daily phase in a staffed hospital's bed, else by itself after
   five days. The numbers stand in
   `[runtime_tuning.illness]`, the chances in 10,000.
+- **Death** (round ILL-5). An illness that ran its five days without being healed, at home or in a bed of
+  a hospital without half its staff, kills a resident of 65 or more with a chance of its age less 60 in
+  100: 5 % at 65, 15 % at 75, 25 % at 85 (`dies_from_age`, `dies_years_over`). The draw is a hash of its
+  seed and the day of its own (`untreated_draw`). Its bed is given up, and it joins the `deaths`
+  queue as [one at its death age](#ages-econ-69) does: a grave, a hearse, one of the day's deaths. Until
+  the queue takes it, idle at home, it is well for every other rule.
+  - One who is at its death age that day, or past it, is queued by its age and not drawn.
+  - **The last to raise a child is spared**: an elder with a child under 18 in its household and no
+    grown member younger than itself. Arriving families are drawn so that their youngest adult lives
+    until the children are grown, and nobody else would be left with them. It gets well.
+  - Students of 18 or more come of age when no one else grown is to live on with them.
+  - Measured 2026-12-31 (deaths without care a day for each 1,000 residents, 0.83 worked out for a town
+    without a hospital): the starter town without its hospital 0.90 (225 of 4,255 deaths in two years,
+    24 % elders), the hundred-day town, which has none, 0.70 (27); the starter and the producer town
+    with their hospitals none in two years. In the hundred-day town the dead waited 0.20 hours in the
+    queue in the mean and 1.05 at most.
 - **Who is ill** starts no trip to work or school. At work or school it goes home; on the road it ends
   its trip as ever and then goes home. Without a bed it still shops, visits services and fetches food aid.
 - **Work** (round ILL-1b). An ill worker keeps its job and its wage, nobody is hired instead, and what
@@ -1534,11 +1550,15 @@ free unless the player asks a [fee](#the-hospital-fee) for it.
   school at once and may be late.
 - **Happiness.** "Ill without care", -8 from the second day on ([the cause](happiness.md#the-causes)).
 - **State.** `Agent::ill`, one saved byte: 0 for a well resident, else the day of its illness, 1 to 5.
-  The day totals (`CityDayTotals`) count who fell ill and who recovered, saved with them; who leaves
-  the city or dies while ill is in neither count of that day. `Building::ill_workers` is not saved: it
+  The day totals (`CityDayTotals`) count who fell ill, who recovered and who died without care, saved with
+  them; who leaves the city or dies of age while ill is in none of the last two. The third is counted
+  where the queue takes a resident younger than its death age, which only an illness queues, so it is
+  part of the day's `died`; one drawn on the eve of its death age and taken after midnight counts as
+  dead of age. The Population page shows yesterday's as "Died without care". `Building::ill_workers` is not saved: it
   changes where an illness starts or ends and where an ill person gets, loses or leaves a job, and is
   counted after a load; `assert_worker_counts_match_assignments` holds it to a recount.
-- **Cost.** Falling ill and recovering: O(1) a resident a day, one hash; only a draw below twice the
+- **Cost.** Falling ill, recovering and the draw to die: O(1) a resident a day, one hash, and O(members) for
+  one drawn to die; only a draw below twice the
   usual chance reads a smoke cell, the pantry and the services. Staying home: one byte read where the
   schedule of a resident inside a building is looked at. Happiness: one walk of a household's members
   a day. The ill workers of a building: O(1) a change, one subtraction where its hour is made. No

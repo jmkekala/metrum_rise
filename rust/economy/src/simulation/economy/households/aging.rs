@@ -73,11 +73,46 @@ impl HouseholdSystem {
                 false
             }
             AGE_ELDER if age == death_age(agents.schedule_seed[agent_idx]) => {
-                self.deaths.push_back(agents.agent_handle(agent_idx));
-                self.bring_children_of_age(household_id, day, agents, allocator, catalog)
+                self.queue_death(agent_idx, day, agents, allocator, catalog)
             }
             _ => false,
         }
+    }
+
+    // Queues the death of resident `agent_idx` after its household's children of 18 came of age;
+    // whether any did. O(members).
+    pub(super) fn queue_death(
+        &mut self,
+        agent_idx: usize,
+        day: u32,
+        agents: &mut AgentSystem,
+        allocator: &mut BuildingAllocator,
+        catalog: &RuntimeEconomyCatalog,
+    ) -> bool {
+        self.deaths.push_back(agents.agent_handle(agent_idx));
+        self.bring_children_of_age(agent_idx, day, agents, allocator, catalog)
+    }
+
+    // Whether a child under 18 lives with resident `agent_idx` and no grown member younger than it.
+    // The youngest grown member of an arrived family lives to its death age with every child grown
+    // (`arrival_age`), so sparing it leaves no household with children only. O(members).
+    pub(super) fn children_depend_on(
+        &self,
+        agent_idx: usize,
+        day: u32,
+        agents: &AgentSystem,
+    ) -> bool {
+        let mut child = false;
+        for member in agents.household_members(agents.household_id[agent_idx]) {
+            if agents.age_group[member] != AGE_CHILD {
+                if agents.birth_day[member] > agents.birth_day[agent_idx] {
+                    return false;
+                }
+            } else {
+                child |= age_on(agents.birth_day[member], day).is_none_or(|age| age < ADULT_AGE);
+            }
+        }
+        child
     }
 
     /// Resident `agent_idx`'s chance of a child on `day`, after its age ([`Self::age_resident`]):
@@ -137,26 +172,33 @@ impl HouseholdSystem {
         true
     }
 
-    // Makes adults of household `household_id`'s children who are 18 on `day`, as one of its elders
-    // comes to its end; whether any was. While an adult or an elder with days to live stays with
+    // Makes adults of the children who are 18 on `day` in the household of `dying`, a resident just
+    // queued to die; whether any was. While an adult or an elder with days to live stays with
     // them, students go on studying and one who may finish school today waits for its own phase
-    // (`ECON-78`); without one they are adults now, with the schooling they have. O(members).
+    // (`ECON-78`); without one they are adults now, with the schooling they have. O(members), and
+    // where a child lives with a second elder one look through the queue.
     fn bring_children_of_age(
         &mut self,
-        household_id: usize,
+        dying: usize,
         day: u32,
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
         catalog: &RuntimeEconomyCatalog,
     ) -> bool {
+        let household_id = agents.household_id[dying];
+        if !agents.household_members(household_id).any(|i| agents.age_group[i] == AGE_CHILD) {
+            return false;
+        }
         let guarded = agents.household_members(household_id).any(|member| {
             match agents.age_group[member] {
                 AGE_CHILD => false,
                 AGE_ELDER => {
                     let death = death_age(agents.schedule_seed[member]);
                     age_on(agents.birth_day[member], day).is_none_or(|age| age < death)
+                        && !self.deaths.contains(&agents.handles.handle(member))
                 }
-                _ => true,
+                // One who dies on its 65th birthday is no elder yet.
+                _ => member != dying,
             }
         });
         let mut came_of_age = 0;
@@ -206,6 +248,7 @@ impl HouseholdSystem {
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
         agents.register_appended_household_members();
         let mut died = 0;
+        let mut without_care = 0;
         // A request put back goes behind the `due` ones, so none is taken twice.
         for _ in 0..due {
             let Some(handle) = self.deaths.pop_front() else {
@@ -221,6 +264,10 @@ impl HouseholdSystem {
             }
             let household_id = agents.household_id[agent_idx];
             let home = agents.home_building[agent_idx];
+            // Age queues nobody before its death age, so only an illness does.
+            let death = death_age(agents.schedule_seed[agent_idx]);
+            without_care +=
+                u32::from(age_on(agents.birth_day[agent_idx], day).is_some_and(|age| age < death));
             agents.remove_dead_resident(agent_idx, allocator);
             died += 1;
             if agents.first_household_member(household_id) == NO_MEMBER {
@@ -237,6 +284,7 @@ impl HouseholdSystem {
             self.graveyards.bury(home, day, allocator, parking);
         }
         self.day_totals.died += died;
+        self.day_totals.died_without_care += without_care;
         self.death_stats.record_slot(due, self.deaths.len());
         died
     }

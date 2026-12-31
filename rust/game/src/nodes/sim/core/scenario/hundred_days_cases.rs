@@ -409,18 +409,48 @@ impl Fetches {
 
 // The ill from day to day (`CIV-04`): nobody is ill for more than five days, the day's counts are the
 // changes of those who live there, and who has been ill for a day or more is not at work or school
-// nor on the way there.
+// nor on the way there. Who died without care is one of the day's dead, within a day of the draw.
 #[derive(Default)]
 struct Ill {
     days: HashMap<u64, u8>,
-    // Who fell ill and recovered in the open day, as of the last reading.
+    // Who fell ill and who recovered or was drawn to die in the open day, as of the last reading.
     after_close: [u32; 2],
     counts: [u32; 2],
+    died_without_care: u32,
+    // Elders an illness queued to die who still waited at a frame's end, by when, and those of the open
+    // day; the hours they waited.
+    drawn: HashMap<u64, f64>,
+    drawn_today: u32,
+    wait_hours: f64,
+    longest_wait: f64,
     // The ill and the residents, summed over the days' ends.
     ill_days: [usize; 2],
 }
 
 impl Ill {
+    // Follows the queue of deaths over the frame that ended at `hours`.
+    fn step(&mut self, core: &SimCore, hours: f64) {
+        let (a, queue) = (&core.agents, &core.households.deaths);
+        for &handle in queue {
+            if let Some(i) = a.resolve_agent(handle)
+                && (core.time.day_index as i32 - a.birth_day[i]) < death_age(a.schedule_seed[i])
+                && !self.drawn.contains_key(&handle.to_bits())
+            {
+                self.drawn.insert(handle.to_bits(), hours);
+                self.drawn_today += 1;
+            }
+        }
+        let (waits, longest) = (&mut self.wait_hours, &mut self.longest_wait);
+        self.drawn.retain(|person, since| {
+            let waiting = queue.iter().any(|handle| handle.to_bits() == *person);
+            if !waiting {
+                *waits += hours - *since;
+                *longest = longest.max(hours - *since);
+            }
+            waiting
+        });
+    }
+
     fn day_closed(&mut self, core: &SimCore) {
         let (a, day) = (&core.agents, core.time.day_index);
         let mut now = HashMap::new();
@@ -446,6 +476,9 @@ impl Ill {
         }
         let [totals, open] = [&core.households.last_day_totals, &core.households.day_totals]
             .map(|totals| [totals.fell_ill, totals.recovered]);
+        let died = core.households.last_day_totals.died_without_care;
+        assert!(died <= core.households.last_day_totals.died, "day {day}: {died} without care");
+        self.died_without_care += died;
         let mut seen = [0_u32; 2];
         for (person, &ill) in &now {
             let before = self.days.get(person).copied().unwrap_or(0);
@@ -455,7 +488,9 @@ impl Ill {
         // Who left or died may have fallen ill or recovered on its last day.
         let gone = self.days.keys().filter(|person| !now.contains_key(person)).count() as u32;
         for kind in 0..2 {
-            let counted = totals[kind] + open[kind] - self.after_close[kind];
+            // An illness ends in the count of who recovered or in the queue of deaths.
+            let drawn = if kind == 1 { std::mem::take(&mut self.drawn_today) } else { 0 };
+            let counted = totals[kind] + open[kind] - self.after_close[kind] + drawn;
             assert!(
                 (seen[kind]..=seen[kind] + gone).contains(&counted),
                 "day {day}: {counted} counted, {} seen, {gone} gone",
@@ -471,8 +506,14 @@ impl Ill {
     fn end(&self) {
         let [fell_ill, recovered] = self.counts;
         let percent = 100.0 * self.ill_days[0] as f64 / self.ill_days[1] as f64;
-        eprintln!("ILL fell_ill={fell_ill} recovered={recovered} at once {percent:.1} %");
+        let Self { died_without_care: died, longest_wait: longest, .. } = self;
+        eprintln!(
+            "ILL fell_ill={fell_ill} ended={recovered} at once {percent:.1} %, died without care {died} in {} resident days, waited {:.2} h in the mean and {longest:.2} h at most",
+            self.ill_days[1],
+            self.wait_hours / f64::from(*died)
+        );
         assert!(recovered > 50 && fell_ill >= recovered);
+        assert!(*died > 0 && *longest < 24.0);
     }
 }
 
@@ -487,7 +528,14 @@ fn a_town_lives_a_hundred_days_and_its_books_stay_whole() {
     let mut counted: Option<(Lives, Jobs)> = None;
     let mut freight = false;
     for day in 1..=RUN_IN_DAYS + DAYS {
-        while !fetches.step(&mut town.core) {}
+        loop {
+            let closed = fetches.step(&mut town.core);
+            let hour_s = 60.0 * town.core.time.seconds_per_minute();
+            ill.step(&town.core, fetches.clock_s / hour_s);
+            if closed {
+                break;
+            }
+        }
         let record = town.record();
         let core = &town.core;
         fetches.day_closed(core);

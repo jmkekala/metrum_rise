@@ -839,7 +839,7 @@ bytes; `placements.json` re-pinned.
 
 Save format 158 (`CIV-04`, 2026-12-31): `agents` gains `ill`, the day of a resident's
 [illness](economy.md#illness-and-hospitals-civ-04), 0 for a well one, and `care_building`, the hospital
-whose bed it holds; the saved day totals gain the residents who fell ill and who recovered, and the
+whose bed it holds; the saved day totals gain the residents who fell ill, who recovered and who died without care, and the
 destination front the hospitals as kind −2. The fiscal policy gains `hospital_fee`, and the day totals and the
 budget history `hospital_fees`. Saves of format 157 and older are refused. The Kuopio reference save (no resident) is
 re-saved at format 158 as at 157, with the new columns and counts put in first; a second run writes the same bytes;
