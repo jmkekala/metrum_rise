@@ -27542,7 +27542,7 @@ without the mend both checks failed 10 of 10 runs. With the mend the first strok
 0 of 169 loaded runs; of the 113 that printed the release's state, 34 released with no patch
 drawn. The whole test with the forced checks passed 50 of 50 loaded runs.
 
-Open, found by this round and not part of it: the debug assertion of `TERRAIN-35` ("a tracked
+Open, found by this round and not part of it (`TERRAIN-111`): the debug assertion of `TERRAIN-35` ("a tracked
 terrain payload request the payload jobs no longer hold", `_poll_ready_terrain_patch_payloads`)
 fired in 5 of the 169 mended runs and in none of 77 without the mend, each time under the
 heaviest load and after a stroke was begun or ended while the terrain's payload requests were in
