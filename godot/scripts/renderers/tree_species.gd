@@ -77,10 +77,10 @@ const TREE_SHADOW_BLEND_M := 150.0
 # Share of its baked albedo an impostor keeps, conifer first, so that it renders to the near
 # level's luminance. Fitted over the poses of vegetation_level_match_test.gd.
 const IMPOSTOR_RADIANCE_MATCH := [1.025, 1.188]
-# Volume response of an impostor, conifer first, as (lift gain, wrap floor, wrap gain); see
+# Volume response of an impostor, conifer first, as (turn gain, wrap floor, wrap gain); see
 # vegetation_impostor.gdshader. Fitted with the radiance match above over the same poses, on
-# the authored trees. Crown normals already turn upward toward the tip.
-const IMPOSTOR_VOLUME := [Vector3(0.0, 0.0, 1.55), Vector3(0.0, 0.0, 1.60)]
+# the authored trees.
+const IMPOSTOR_VOLUME := [Vector3(0.0, 0.0, 1.55), Vector3(1.4, 0.0, 1.0)]
 # One baked impostor per near variant, so a tree keeps its own shape across the handover. Four
 # shared forms stood in for 24 variants, and each tree changed into another as the camera closed.
 const IMPOSTOR_SPECIES_NAMES := ["conifer", "broadleaf"]
@@ -1002,7 +1002,7 @@ static func impostor_material(species: int) -> ShaderMaterial:
 		material.set_shader_parameter("tree_frame_px", float(metadata.frame_px))
 		material.set_shader_parameter("impostor_radiance_match", IMPOSTOR_RADIANCE_MATCH[species])
 		var volume: Vector3 = IMPOSTOR_VOLUME[species]
-		material.set_shader_parameter("volume_lift_gain", volume.x)
+		material.set_shader_parameter("volume_turn_gain", volume.x)
 		material.set_shader_parameter("volume_wrap_floor", volume.y)
 		material.set_shader_parameter("volume_wrap_gain", volume.z)
 		var growth_begin := SceneLightingConfig.shadow_max_distance_m()

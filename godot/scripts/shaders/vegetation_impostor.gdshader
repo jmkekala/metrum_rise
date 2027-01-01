@@ -33,15 +33,19 @@ uniform float crown_growth_end_m = 1.0e9;
 // shortfall from unit length measures how far those normals disagreed. Renormalizing it would
 // light a whole distant crown by the one normal facing the camera, which is a closed shell,
 // and a shell halves in brightness when the camera faces the sun. The near crown is seen
-// through, so its response hardly depends on the view. Scattered texels therefore lift toward
-// up and wrap their diffuse, which is the volume response the near crown has. The wrap also
+// through, so its response depends less on the view. Scattered texels therefore wrap their
+// diffuse, which is the volume response the near crown has. They also turn toward the viewer:
+// the bake sees far cards through the gaps of a crown, and their normals point away, while the
+// near crown's cards close those gaps as they shrink on the screen and show their own side.
+// Without the turn a stand was too dark with the sun behind the camera and too bright against
+// it (VEG-65). The wrap also
 // takes a floor that does not depend on the mip: a crown of cards scatters light through itself
 // at the handover distance, where the frames are sampled near their full resolution and their
 // normals barely disagree. All three are per species and fitted; see IMPOSTOR_VOLUME in
 // tree_species.gd. Roughness stays at the near crown's one, so the impostor reflects as much sky
 // as the cards it replaces: a specular-free impostor lacked that blue and read as a warmer
 // forest than the near band.
-uniform float volume_lift_gain = 2.0;
+uniform float volume_turn_gain = 1.0;
 uniform float volume_wrap_floor = 0.0;
 uniform float volume_wrap_gain = 1.5;
 
@@ -201,8 +205,7 @@ void fragment() {
 		+ atlas_sample(normal_atlas, frame_uv01.zw, cells01.zw, lod1).xyz * weights.y
 		+ atlas_sample(normal_atlas, frame_uv2_keep.xy, cell2_layer_fade.xy, lod2).xyz * weights.z) * 2.0 - 1.0;
 	float spread = 1.0 - clamp(length(n), 0.0, 1.0);
-	vec3 object_normal = normalize(mix(n, vec3(0.0, 1.0, 0.0), clamp(volume_lift_gain * spread, 0.0, 1.0)));
-	NORMAL = normalize(normal_to_view * object_normal);
+	NORMAL = normalize(mix(normalize(normal_to_view * n), VIEW, clamp(volume_turn_gain * spread, 0.0, 1.0)));
 	// The near tree folds its instance tint into COLOR; the impostor carries the same tint.
 	vec3 tinted = albedo.rgb * tint_far.rgb * leaf_albedo_scale[int(cell2_layer_fade.z)];
 	float canopy_light = vegetation_canopy_combine(canopy_card.xy, vegetation_canopy_base(canopy_card.z, canopy_card.w))
