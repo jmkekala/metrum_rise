@@ -732,9 +732,9 @@ impl StreamNode {
         })
     }
 
-    /// Charges a script owner's measured install work to the frame's ledger: `owner` 0 the
-    /// terrain's dirty-patch commit, 2 the water's changed patches, 4 the building sites
-    /// (`schedule::Owner`'s order); others are ignored. `O(1)`.
+    /// Charges a script owner's measured install work to the frame's ledger: `owner` 0 an
+    /// edit's batch (the terrain's dirty patches, with the roads on them), 2 the water's changed
+    /// patches, 4 the building sites (`schedule::Owner`'s order); others are ignored. `O(1)`.
     #[func]
     pub fn charge_install(&mut self, owner: i64, measured_us: f64) {
         let owner = match owner {

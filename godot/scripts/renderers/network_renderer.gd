@@ -20,6 +20,7 @@ const RoadChunkHydration := preload("res://scripts/renderers/road_chunk_hydratio
 @onready var water = $"../Water"
 @onready var road_tool = $"../RoadTool"
 @onready var zoning_overlay = $"../ZoningOverlay"
+@onready var _stream: Node = get_node_or_null("../StreamNode")
 # @onready var rail_tool = $"../RailTool"  # uncomment when RailTool exists
 
 # Read live so the debug console takes effect on the next refresh.
@@ -61,7 +62,11 @@ func _process(_delta: float) -> void:
 	road_tool.chunks.release_held()
 	var pair: PackedInt64Array = simulation_node.take_visual_batch(true)
 	if not pair.is_empty():
+		var pair_start_us := Time.get_ticks_usec()
 		_show_pair(pair)
+		# An edit is never split or put off, but what streams after it in this frame yields to it.
+		if _stream != null:
+			_stream.charge_install(0, float(Time.get_ticks_usec() - pair_start_us))
 	elif road_tool.chunks.needs_hydration() and not simulation_node.is_network_dirty():
 		if _road_hydration().prepare(int(simulation_node.get_network_render_generation())):
 			_hydration.commit()
