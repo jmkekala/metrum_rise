@@ -119,13 +119,7 @@ func clear() -> void:
 static func pipeline_prewarm_surfaces() -> Array:
 	var paint := ShaderMaterial.new()
 	paint.shader = SHADER
-	var pieces := MultiMesh.new()
-	pieces.transform_format = MultiMesh.TRANSFORM_3D
-	pieces.use_colors = true
-	pieces.use_custom_data = true
-	pieces.mesh = leaf()
-	pieces.instance_count = 1
-	return [[pieces, paint]]
+	return [[leaf(), paint]]
 
 
 ## One leaf of 1 m, curled, its stalk to the back; a stone is the same mesh made small and thick.

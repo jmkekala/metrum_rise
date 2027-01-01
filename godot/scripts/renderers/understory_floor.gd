@@ -44,6 +44,9 @@ const TerrainBiomeDebug := preload("res://scripts/renderers/terrain_biome_debug.
 
 const TreeSpecies := preload("res://scripts/renderers/tree_species.gd")
 const VegetationPack := preload("res://scripts/renderers/vegetation_pack.gd")
+const PipelineTemplate := preload("res://scripts/renderers/pipeline_template.gd")
+const IMPOSTOR_SHADER := preload("res://scripts/shaders/floor_impostor.gdshader")
+const PATCH_SHADER := preload("res://scripts/shaders/floor_patch_impostor.gdshader")
 # Relative to the vegetation pack's vegetation/ folder.
 const TILE_DIR := "understory/tiles/"
 const CARD_FORMS := ["bilberry", "fern", "lingonberry", "heather", "crowberry", "bogberry",
@@ -415,7 +418,8 @@ var _jobs: Array[Job] = []
 var _bounds := {}
 var _sim: Node
 var _terrain: Node
-var _materials := {}
+# Kept across the menu and world scenes so the duff retains its compiled pipelines.
+static var _duff_surface: ShaderMaterial
 ## Impostor array layer per floor model; empty when the pack has no floor bake.
 var _impostor_layers := {}
 var _impostor_material: ShaderMaterial
@@ -467,6 +471,22 @@ var instances_drawn := 0
 var frame_us := 0
 var read_us := 0
 var publish_us := 0
+
+## What the first close view draws of the floor (`RENDER-160`): its opaque plants, their cards, the
+## patches and the duff, each on its real vertex format. No floor models or textures are loaded.
+## O(1), at startup only.
+static func pipeline_prewarm_surfaces() -> Array:
+	var source := StandardMaterial3D.new()
+	source.normal_enabled = true
+	source.vertex_color_use_as_albedo = true
+	var opaque := TreeSpecies.WindowMaterials.create(source, false,
+		TreeSpecies.WindowMaterials.DEFAULT_BRIGHTNESS, Vector2.ZERO, false, true)
+	var format := Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT | Mesh.ARRAY_FORMAT_COLOR \
+		| Mesh.ARRAY_FORMAT_TEX_UV
+	var quad := QuadMesh.new()
+	return [[PipelineTemplate.format_mesh(format), opaque],
+		[quad, PipelineTemplate.bare(IMPOSTOR_SHADER)], [quad, PipelineTemplate.bare(PATCH_SHADER)],
+		[PipelineTemplate.format_mesh(format | Mesh.ARRAY_FORMAT_TEX_UV2), _duff_material()]]
 
 func _ready() -> void:
 	# The exclusion follows the floor draw. Reuse these metre-cell cuts for
@@ -949,7 +969,7 @@ func _load_impostors() -> void:
 	var metadata: Dictionary = VegetationPack.json(IMPOSTOR_FILE)
 	var layers: Array = metadata["layers"]
 	var material := ShaderMaterial.new()
-	material.shader = preload("res://scripts/shaders/floor_impostor.gdshader")
+	material.shader = IMPOSTOR_SHADER
 	for channel in ["albedo", "normal"]:
 		var images: Array[Image] = []
 		for model: String in layers:
@@ -1013,7 +1033,7 @@ func _load_patches() -> void:
 		layers.append({"stem": "floor_group_" + layout["name"],
 			"bake": grouped["groups"][layout["name"]], "layout": layout})
 	var material := ShaderMaterial.new()
-	material.shader = preload("res://scripts/shaders/floor_patch_impostor.gdshader")
+	material.shader = PATCH_SHADER
 	for channel in ["albedo", "normal"]:
 		var images: Array[Image] = []
 		for entry: Dictionary in layers:
@@ -2020,9 +2040,9 @@ func _duff(xz: Vector2, colours: Array) -> Color:
 # colour (carried in UV and UV2.x) times the floor's baked ground of the set (layer in UV2.y,
 # understory_ground.gdshaderinc), the same ground the terrain draws past the rings, so the
 # slivers between patches show the floor's structure, not a flat colour.
-func _duff_material() -> Material:
-	if _materials.has("duff"):
-		return _materials["duff"]
+static func _duff_material() -> Material:
+	if _duff_surface != null:
+		return _duff_surface
 	var material := StandardMaterial3D.new()
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material.vertex_color_use_as_albedo = true
@@ -2048,7 +2068,7 @@ func _duff_material() -> Material:
 	lit.shader = shader
 	lit.set_shader_parameter("far_band", FAR_BAND_M)
 	lit.set_shader_parameter("floor_fade", FLOOR_FADE_M)
-	_materials["duff"] = lit
+	_duff_surface = lit
 	return lit
 
 # Same sample centres and warp as floor_weights. Choose the set independently
