@@ -4,7 +4,7 @@
 
 use super::super::fixtures::{catalogue, land, water};
 use super::super::{
-    CARD, CHUNK_M, Draw, DrawnPatch, FAR_CHUNK_M, FAR_STEP_M, FULL, FloorCatalogue, REDUCED,
+    CARD, CHUNK_M, DrawnPatch,FAR_CHUNK_M, FAR_STEP_M, FULL, FloorCatalogue, REDUCED,
     WATER_CARD,
 };
 use super::*;
@@ -137,14 +137,9 @@ fn the_shaders_hold_the_same_constants() {
 fn the_script_holds_the_same_constants() {
     use super::super::{far, near};
     for (name, value) in [
-        ("CHUNK_M", CHUNK_M),
         ("TILE_M", TILE_M),
-        ("FAR_CHUNK_M", FAR_CHUNK_M),
-        ("FAR_STEP_M", FAR_STEP_M),
         ("BED_STEP_M", BED_STEP_M),
-        ("BORDER_JITTER_M", BORDER_JITTER_M),
         ("SMALL_SWITCH_M", near::DETAIL_END_M),
-        ("SOLID_CELL_M", near::SOLID_CELL_M),
         ("PATCH_M", far::PATCH_M),
         ("PATCH_STEP_M", far::PATCH_STEP_M),
         ("GROUP_M", far::GROUP_M),
@@ -152,7 +147,6 @@ fn the_script_holds_the_same_constants() {
         ("REDUCED", REDUCED.into()),
         ("CARD", CARD.into()),
         ("WATER_CARD", WATER_CARD.into()),
-        ("WATER_CARDS", Draw::WaterCard.number() as f32),
     ] {
         let (_, rest) = SCRIPT.split_once(&format!("\nconst {name} := ")).expect(name);
         let held: f32 = rest.lines().next().unwrap().trim().parse().expect(name);

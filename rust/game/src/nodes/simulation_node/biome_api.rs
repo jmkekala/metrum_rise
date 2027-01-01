@@ -209,11 +209,7 @@ impl SimulationNode {
         if !origin.is_finite() || !span.is_finite() || span <= 0.0 {
             return -1;
         }
-        let pad = crate::simulation::biome::beach::REACH_M;
-        self.biome_map().generation_over(
-            (origin.x - pad, origin.y - pad),
-            (origin.x + span + pad, origin.y + span + pad),
-        ) as i64
+        biome_generation(&self.biome_map(), origin, span)
     }
 
     /// [`Self::get_biome_generation`] for the classes alone, which a terrain stroke leaves while
@@ -229,6 +225,15 @@ impl SimulationNode {
             (origin.x + span + pad, origin.y + span + pad),
         ) as i64
     }
+}
+
+// [`SimulationNode::get_biome_generation`] of `map`, over a good square.
+pub(super) fn biome_generation(map: &BiomeMap, origin: Vector2, span: f32) -> i64 {
+    let pad = crate::simulation::biome::beach::REACH_M;
+    map.generation_over(
+        (origin.x - pad, origin.y - pad),
+        (origin.x + span + pad, origin.y + span + pad),
+    ) as i64
 }
 
 // Include the bracketing samples, the forest kernel on their far side and a beach's reach.

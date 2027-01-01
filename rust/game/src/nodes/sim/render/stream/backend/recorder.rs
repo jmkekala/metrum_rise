@@ -4,9 +4,9 @@
 //! object (what an instance would draw), and a digest of the sequence, so the layers' per-frame
 //! invariants are checked without Godot.
 
-use super::{Handle, RenderBackend, Scenario, Shadow, TextureFormat, Vector};
+use super::{Ground, Handle, RenderBackend, Scenario, Shadow, TextureFormat, Vector};
 use crate::nodes::sim::render::vegetation_product::godot_math::Aabb;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One backend call, buffers by digest.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +40,9 @@ pub(crate) enum Command {
     InstanceFlagParameter(Handle, u32, bool),
     Texture2dCreate(Handle, [u32; 2], TextureFormat, u64),
     Texture2dReplace(Handle, [u32; 2], TextureFormat, u64),
+    MeshCreate(Handle, usize),
+    MaterialCopy(Handle),
+    MaterialVector(Handle, u32, Vector),
 }
 
 /// A recorded material: its shader and its texture parameters.
@@ -98,12 +101,23 @@ pub(crate) struct Recorder {
     upload: Vec<u8>,
     /// The 2D textures made here, live: size, format and bytes.
     pub(crate) textures_2d: BTreeMap<Handle, ([u32; 2], TextureFormat, Vec<u8>)>,
+    /// The meshes made here, live.
+    pub(crate) meshes: BTreeSet<Handle>,
     // Whether the reflection scenario exists.
     pub(crate) reflection: bool,
     next: Handle,
 }
 
 impl Recorder {
+    /// The objects that live: nothing leaks when a cleared layer leaves none.
+    pub(crate) fn live(&self) -> usize {
+        self.multimeshes.len()
+            + self.instances.len()
+            + self.materials.len()
+            + self.textures_2d.len()
+            + self.meshes.len()
+    }
+
     /// A recorder with both scenarios.
     pub(crate) fn new() -> Self {
         Self {
@@ -251,8 +265,8 @@ impl RenderBackend for Recorder {
             return None;
         }
         assert!(
-            self.multimeshes.contains_key(&base),
-            "an instance of a live multimesh"
+            self.multimeshes.contains_key(&base) || self.meshes.contains(&base),
+            "an instance of a live multimesh or mesh"
         );
         let handle = self.new_handle();
         self.commands
@@ -355,7 +369,7 @@ impl RenderBackend for Recorder {
         }
         if self.instances.remove(&handle).is_none() {
             assert!(
-                self.multimeshes.remove(&handle).is_some(),
+                self.meshes.remove(&handle) || self.multimeshes.remove(&handle).is_some(),
                 "free of a live object"
             );
             assert!(
@@ -473,6 +487,26 @@ impl RenderBackend for Recorder {
             .get_mut(&texture)
             .expect("a replace of a live 2D texture");
         *entry = (size, format, bytes);
+    }
+
+    fn mesh_create(&mut self, ground: &Ground<'_>) -> Handle {
+        let handle = self.new_handle();
+        self.commands.push(Command::MeshCreate(handle, ground.places.len()));
+        self.meshes.insert(handle);
+        handle
+    }
+
+    fn material_copy(&mut self) -> Handle {
+        let handle = self.new_handle();
+        self.commands.push(Command::MaterialCopy(handle));
+        let copy = RecordedMaterial { shader: 0, textures: BTreeMap::new() };
+        self.materials.insert(handle, copy);
+        handle
+    }
+
+    fn material_set_vector(&mut self, material: Handle, parameter: u32, value: Vector) {
+        assert!(self.materials.contains_key(&material), "a live material");
+        self.commands.push(Command::MaterialVector(material, parameter, value));
     }
 }
 

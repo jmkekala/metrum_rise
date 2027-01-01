@@ -22,11 +22,12 @@ const GROUP_SEED: f32 = 2.0;
 /// A far chunk laid out.
 #[derive(Default)]
 pub(crate) struct FarLayout {
-    /// The patches and groups, and the water's plants: a multimesh's buffer each.
-    land: Vec<f32>,
-    water: Vec<f32>,
-    /// By lattice point, row by row: the floor's cover, and the margin to thin it by.
-    cover: Vec<[u8; 2]>,
+    /// The patches and groups, and the water's plants: a multimesh's rows each, with one custom
+    /// value an instance.
+    pub(crate) land: Vec<f32>,
+    pub(crate) water: Vec<f32>,
+    /// By lattice point, row by row, 65 a side: the floor's cover, and the margin to thin it by.
+    pub(crate) cover: Vec<[u8; 2]>,
 }
 
 impl FarLayout {
@@ -65,15 +66,6 @@ impl FarLayout {
             }
         }
         out.cover = site.cover.as_chunks::<2>().0.to_vec();
-        out
-    }
-
-    /// The script's dictionary ([`SimulationNode::take_floor_layout`]). `O(values)` copied.
-    pub(super) fn to_dictionary(&self) -> VarDictionary {
-        let mut out = VarDictionary::new();
-        out.set("land", PackedFloat32Array::from(self.land.as_slice()));
-        out.set("water", PackedFloat32Array::from(self.water.as_slice()));
-        out.set("cover", PackedByteArray::from(self.cover.as_flattened()));
         out
     }
 }

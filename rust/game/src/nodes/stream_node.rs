@@ -82,8 +82,10 @@ use godot::classes::{
     DirectionalLight3D, Engine, INode, Node, RenderingServer, ResourceLoader, Script,
 };
 use godot::prelude::*;
+use floor_draws::FloorStage;
 use water_uploads::{KeptWaterExecutor, WaterExecutor, WaterUploads};
 
+mod floor_draws;
 mod water_uploads;
 
 /// Runs the streaming core's frame: pulls prepared products, follows the camera and installs
@@ -140,6 +142,8 @@ pub struct StreamNode {
     water_answers: Vec<(TerrainKey, WaterState)>,
     // The water patches' meshes (`RENDER-58`).
     water_meshes: WaterUploads,
+    // The forest floor's chunks and their draws (`RENDER-161`).
+    floor: FloorStage,
     full_world: bool,
     load_settling: bool,
     // A world load's preload (`TERRAIN-59`, `set_terrain_preload`), and its time slice a frame.
@@ -308,6 +312,7 @@ impl INode for StreamNode {
             water_scripts: None,
             water_answers: Vec::new(),
             water_meshes: WaterUploads::default(),
+            floor: FloorStage::default(),
             full_world: false,
             load_settling: false,
             preload: Preload::Off,
@@ -369,6 +374,7 @@ impl INode for StreamNode {
             server.disconnect("frame_pre_draw", &callable);
         }
         self.clear_vegetation();
+        self.floor.detach();
         self.clear_road_hydration();
         self.clear_parked_chunks();
         if let Some(draw) = self.agents.as_mut() {
@@ -561,6 +567,7 @@ impl StreamNode {
     #[func]
     pub fn set_vegetation_fresh_buffers(&mut self, fresh: bool) {
         self.vegetation.set_fresh_buffers(fresh);
+        self.floor.set_fresh(fresh);
     }
 
     /// Starts the vegetation over for a loaded world with `settings` (`vegetation.gd`'s
@@ -1726,13 +1733,14 @@ impl StreamNode {
     }
 
     /// The draw census of a pooled layer's live slots, `"vegetation"`, `"parked"`, `"agents"`,
-    /// `"paint"`, `"edges"` or `"fences"`, or of the merged draws of the plants (`"plants"`) or the
-    /// parked cars (`"cars"`) (`RENDER-44`,
-    /// the stream benchmark's census only; see `backend::slot_census`). Empty for another name
-    /// or a layer not drawing. `O(slots)`.
+    /// `"paint"`, `"edges"`, `"fences"` or `"floor"` (without the near chunks' duff, a mesh each),
+    /// or of the merged draws of the plants (`"plants"`) or the parked cars (`"cars"`)
+    /// (`RENDER-44`, the stream benchmark's census only; see `backend::slot_census`). Empty for
+    /// another name or a layer not drawing. `O(slots)`.
     #[func]
     pub fn get_draw_census(&self, layer: GString) -> VarDictionary {
         match layer.to_string().as_str() {
+            "floor" => self.floor.census(),
             "vegetation" => slot_census(self.vegetation.pool()),
             "plants" => slot_census(self.vegetation.merged().pool()),
             "cars" => self
@@ -2541,6 +2549,9 @@ impl StreamNode {
         self.vegetation.begin_pass(self.ledger_frame);
         self.run_units(residency, start);
         self.backdrop_pass(residency);
+        if residency {
+            self.floor_frame();
+        }
         self.close_ledger();
     }
 
@@ -2979,9 +2990,14 @@ impl StreamNode {
             "building_publication",
             "building_sites",
             "stream",
+            "floor",
             "free",
             "agent_casters",
         ];
+        if let Some((ms, floor)) = self.floor.perf() {
+            let record = ["forest_floor".to_variant(), ms.to_variant(), floor.to_variant()];
+            script.call("record", &record);
+        }
         for (name, us) in OWNER_NAMES.iter().zip(self.frame_charged) {
             details.set(format!("ledger_{name}_ms"), us / 1000.0);
         }

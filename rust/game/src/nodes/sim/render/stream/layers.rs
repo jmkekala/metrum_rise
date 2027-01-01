@@ -15,6 +15,8 @@ pub(crate) mod backdrop;
 pub(crate) mod agent_casters;
 /// Building LOD batches drawn through the backend's pools (`RENDER-32-L`).
 pub(crate) mod buildings;
+/// The forest floor's chunks around the camera, drawn through the backend's pools (`RENDER-161`).
+pub(crate) mod floor;
 pub(crate) mod graded;
 /// Parked car chunks drawn through the backend's pools (`RENDER-32-P`).
 pub(crate) mod parked;

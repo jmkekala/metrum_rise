@@ -2,7 +2,8 @@
 
 //! The layout of a forest floor chunk (`RENDER-151`): which plants stand where on the ground a
 //! reading answered, and the arrays its draws take. A background job lays a chunk out as soon as
-//! it has read it ([`super::floor_readings`]); the script makes Godot's objects of the result.
+//! it has read it ([`super::floor_readings`]); the streaming node draws the result
+//! (`sim/render/stream/layers/floor.rs`).
 //!
 //! - **Near chunks** ([`near`]) stamp 12 m tiles of authored plants, each plant as the models its
 //!   distance band needs, with the duff under them and the mask the grass thins under.
@@ -18,9 +19,11 @@ mod fixtures;
 mod near;
 mod rules;
 
-use far::FarLayout;
-use near::NearLayout;
-pub(crate) use rules::beds_under;
+pub(crate) use far::FarLayout;
+pub(crate) use near::{Duff, NearLayout, SOLID_CELL_M};
+#[cfg(test)]
+pub(crate) use near::{Group, Roots};
+pub(crate) use rules::{beds_under, hash};
 
 use super::floor_readings::FloorReading;
 use super::water_plant_window::WaterPlantGrid;
@@ -29,11 +32,11 @@ use godot::prelude::*;
 use std::collections::HashMap;
 
 /// A near chunk's side and the step of its ground lattice.
-pub(super) const CHUNK_M: f32 = 24.0;
+pub(crate) const CHUNK_M: f32 = 24.0;
 pub(super) const GROUND_STEP_M: f32 = 1.0;
 /// A far chunk's side and the step of its ground lattice.
-pub(super) const FAR_CHUNK_M: f32 = 96.0;
-pub(super) const FAR_STEP_M: f32 = 1.5;
+pub(crate) const FAR_CHUNK_M: f32 = 96.0;
+pub(crate) const FAR_STEP_M: f32 = 1.5;
 /// How far past a chunk its ground's classes are read: their warp, and a texel's blend.
 pub(super) const WEIGHTS_PAD_M: f32 = 11.5;
 /// The side of the square blocks that groups draw, or patches, as a whole.
@@ -55,23 +58,15 @@ const WATER_CARD: u8 = 8;
 
 /// What draws a group of plants: a model at a level, or the card that stands for every model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Draw {
+pub(crate) enum Draw {
+    /// A model's full mesh.
     Full(u16),
+    /// Its reduced mesh.
     Reduced(u16),
+    /// The pictures of every model.
     Card,
+    /// Those of the water's plants, which no patch replaces.
     WaterCard,
-}
-
-impl Draw {
-    // The script's number: twice the model, one more for its reduced level; -1 and -2 the cards.
-    fn number(self) -> i64 {
-        match self {
-            Self::Full(model) => i64::from(model) * 2,
-            Self::Reduced(model) => i64::from(model) * 2 + 1,
-            Self::Card => -1,
-            Self::WaterCard => -2,
-        }
-    }
 }
 
 /// A floor model as the layout needs it.
@@ -125,8 +120,10 @@ pub(crate) struct FloorCatalogue {
 }
 
 impl FloorCatalogue {
-    /// Reads the script's dictionary ([`SimulationNode::set_floor_catalogue`]).
-    pub(super) fn read(from: &VarDictionary) -> Option<Self> {
+    /// Reads the script's dictionary ([`StreamNode::attach_floor`]).
+    ///
+    /// [`StreamNode::attach_floor`]: crate::nodes::stream_node::StreamNode::attach_floor
+    pub(crate) fn read(from: &VarDictionary) -> Option<Self> {
         let bytes = |key: &str| from.get(key)?.try_to::<PackedByteArray>().ok();
         let floats = |key: &str| from.get(key)?.try_to::<PackedFloat32Array>().ok();
         let list = |key: &str| from.get(key)?.try_to::<VarArray>().ok();
@@ -191,6 +188,16 @@ impl FloorCatalogue {
             && (catalogue.groups_from.is_none() || !catalogue.tiles[Set::Mesic as usize].is_empty());
         whole.then_some(catalogue)
     }
+
+    /// Whether the far chunks draw groups, which stand on the drawn ground.
+    pub(crate) fn has_groups(&self) -> bool {
+        self.groups_from.is_some()
+    }
+
+    /// By model: the distance at which its reduced mesh takes over from the full one.
+    pub(crate) fn switches_m(&self) -> impl Iterator<Item = f32> + '_ {
+        self.models.iter().map(|model| model.ends_m[0])
+    }
 }
 
 impl Tile {
@@ -215,7 +222,7 @@ impl Tile {
 
 /// How the terrain draws one patch of its ungraded ground.
 #[derive(Clone, Debug)]
-struct DrawnPatch {
+pub(crate) struct DrawnPatch {
     key: Vector2i,
     /// The drawn cell in source samples.
     step: i32,
@@ -235,23 +242,22 @@ pub(crate) struct Drawn {
     patches: Vec<DrawnPatch>,
 }
 
+impl DrawnPatch {
+    /// Reads `terrain.gd` `drawn_ground`'s answer for patch `key`; `None` for one that is not whole.
+    pub(crate) fn read(key: Vector2i, from: &VarDictionary) -> Option<Self> {
+        Some(Self {
+            key,
+            step: from.get("step")?.try_to().ok()?,
+            cells: from.get("cells")?.try_to().ok()?,
+            graded: tiles_of(&from.get("graded")?)?,
+        })
+    }
+}
+
 impl Drawn {
-    /// Reads the script's dictionary ([`SimulationNode::request_floor_layout`]); `None` for one
-    /// that is not whole.
-    pub(super) fn read(from: &VarDictionary) -> Option<Self> {
-        let patches = (from.get("patches")?.try_to::<VarDictionary>().ok()?.iter_shared())
-            .map(|(key, patch)| {
-                let patch = patch.try_to::<VarDictionary>().ok()?;
-                Some(DrawnPatch {
-                    key: key.try_to().ok()?,
-                    step: patch.get("step")?.try_to().ok()?,
-                    cells: patch.get("cells")?.try_to().ok()?,
-                    graded: tiles_of(&patch.get("graded")?)?,
-                })
-            })
-            .collect::<Option<_>>()?;
-        let span = from.get("span")?.try_to::<f32>().ok().filter(|&span| span > 0.0)?;
-        Some(Self { half: from.get("half")?.try_to().ok()?, span, patches })
+    /// `patches` of `span` metres a side on a world of `world` metres.
+    pub(crate) fn new(world: Vector2, span: f32, patches: Vec<DrawnPatch>) -> Self {
+        Self { half: world * 0.5, span, patches }
     }
 
     fn patch(&self, key: Vector2i) -> Option<&DrawnPatch> {
@@ -302,13 +308,6 @@ impl FloorLayout {
                 Self::Near(NearLayout::lay(&mut site, band, drawn, slab))
             }
             FloorLevel::Far => Self::Far(FarLayout::lay(&mut site, drawn)),
-        }
-    }
-
-    pub(super) fn to_dictionary(&self) -> VarDictionary {
-        match self {
-            Self::Near(layout) => layout.to_dictionary(),
-            Self::Far(layout) => layout.to_dictionary(),
         }
     }
 }
