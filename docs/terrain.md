@@ -18842,6 +18842,26 @@ a world load under a budget of their own (below). The rules and constants are th
   `ready` and `cache` lists. Nothing drawn in a settled view changes. Guards: the book's tests
   (`water_meshes/tests.rs`, among them a random walk of 30,000 changes that ends with every shown
   wet patch on its own mesh), `water_kept_mesh_test.gd`, `terrain_backdrop_handover_test.gd`.
+  Timed with step 2 of `RENDER-51` (below) and `CODE-32` against step 1 (C B B C, two runs a side,
+  released builds, as played), the frame's mean in ms:
+
+  | View | before | after |
+  |---|---|---|
+  | 10,000 residents, still / turning | 4.28 / 7.68 | 3.97 / 7.74 |
+  | Kuopio, far zoom out | 4.45 | 3.87 |
+  | Kuopio, zoom out | 5.93 | 5.59 |
+  | Kuopio, zoom in | 6.97 | 6.71 |
+  | Kuopio, pan out / back | 4.79 / 4.31 | 4.50 / 4.14 |
+  | Kuopio, far view down to the ground | 4.16 | 3.96 |
+  | Kuopio, the lake, still | 3.76 | 3.52 |
+
+  Over Kuopio every run after is faster than every run before (two of its nine phases, the repeated
+  pan and zoom, are left out of the table: a disturbed run before); in the city the turn is level and
+  the still runs after lie 0.4 apart. The slowest hundredth is level, and a zoom in still has a
+  single frame of about 33 ms. `water.gd` itself goes from 0.34 to 0.006 ms a frame in the far zoom
+  out and from 0.06 to 0.006 in a pan. A mesh's upload takes 44 us on average (3,286 uploads), the
+  price's fixed part alone is 40; the dearest frame uploaded for 1.97 ms. The settled states are
+  equal at all eight points (ground, water meshes, roads, buildings, vegetation).
 - **One visual batch in Rust (`RENDER-51` step 2, 2027-01-01).** `NetworkRenderer` and `terrain.gd`
   each read the dirty patches, the dirty flags and the road generation for themselves, the pair read
   the generation five times, and both renderers kept lists of acknowledgements to repeat. Now Rust
