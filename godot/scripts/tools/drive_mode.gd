@@ -48,7 +48,6 @@ const TaxiHud := preload("res://scripts/ui/taxi_hud.gd")
 const DriveObstacles := preload("res://scripts/tools/drive_obstacles.gd")
 const DriveGround := preload("res://scripts/tools/drive_ground.gd")
 const GrassTracks := preload("res://scripts/tools/grass_tracks.gd")
-const UnderstoryFloor := preload("res://scripts/renderers/understory_floor.gd")
 const StickLook := preload("res://scripts/tools/stick_look.gd")
 const Flying := preload("res://scripts/tools/flying.gd")
 const HelicopterBody := preload("res://scripts/tools/helicopter_body.gd")
@@ -1626,8 +1625,7 @@ func _sail(delta: float, pedal: float, turn: float, look: Vector2, leaning: floa
 	_beds_s -= delta
 	if _beds_s <= 0.0:
 		_beds_s = BEDS_EVERY_S
-		var plants: Dictionary = simulation_node.get_water_plant_grid(Rect2(here - Vector2.ONE * 8.0, Vector2.ONE * 16.0))
-		_beds = UnderstoryFloor.beds_under(plants, here, along, _water_scooter.SIZE_M * 0.5)
+		_beds = simulation_node.get_beds_under(here, along, _water_scooter.SIZE_M * 0.5)
 		_bottom = _sounds.GROUND_BEDS.get(simulation_node.get_biome_at(here.x, here.y).get("primary_name", ""), "sand") \
 			if _water_scooter.rubs > 0.0 else "sand"
 	_sounds.brush(delta, _beds if afloat else Vector2.ZERO, _water_scooter.rubs, _bottom, _water_scooter.travels_at())

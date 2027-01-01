@@ -803,7 +803,8 @@ tracing:
   floor is there on the first frame; on new ground the plants inside 40 m land in 44 frames
   (100 before), the near ring in 140 (195) and the patches in 300 (360), at about 26 ms a frame
   while catching up against 20 ms.
-- **Building off the main thread (2026-12-22).** A camera moving over the forest spent its frames
+- **Building off the main thread (2026-12-22; since [`RENDER-151`](#the-forest-floor-is-laid-out-in-rust-2027-01-01-render-151)
+  Rust lays the chunks out, without the script's workers).** A camera moving over the forest spent its frames
   laying out chunks: panning at 24 m/s took 26.6 to 26.9 ms a frame with up to five chunks
   missing, against 17.6 to 18.3 ms panning with the floor frozen. The main thread now only reads
   the simulation for a chunk and publishes the finished buffers; up to three chunks (`BUILD_JOBS`,
@@ -3191,8 +3192,9 @@ average frame of a turn over the 10,000-resident city.
 
 **How** (`vegetation_api/floor_readings.rs`, `understory_floor.gd`):
 
-- The script asks for a chunk (`request_floor_reading`), polls each frame (`take_floor_reading`) and lays the chunk
-  out on a worker as before. It asks for two chunks more than it lays out at once.
+- The script asks for a chunk, polls each frame and takes it when it is done. At first it laid the chunk out itself on a
+  worker; since [`RENDER-151`](#the-forest-floor-is-laid-out-in-rust-2027-01-01-render-151) the same job does, and the
+  script has five chunks under way at most.
 - One reader at a time runs on the background pool. It tries the core once for all chunks asked for, copies what they
   read (the vegetation patch snapshot and the road widths) and answers them off the lock. Costs follow the chunk, not
   the city; the main thread copies the finished values and never waits for the core.
@@ -3228,6 +3230,45 @@ about a frame later. In the city neither build keeps up with a turn that fast, a
 4 or 8 chunks ahead was no better than two, nor was a second poll just before the draw.
 
 **Left.** In the turn from 150 m the floor's script still takes 0.8 ms a frame, 0.3 of it publishing chunks.
+
+### The forest floor is laid out in Rust (2027-01-01, `RENDER-151`)
+
+What stands where on a chunk of the forest floor was worked out by 1,300 lines of script on Godot's worker threads: the
+sets and their tiles, the beds in the water, the stones on their slabs, the drape on the drawn ground, the duff, the
+grass's mask and the far patches.
+
+**How.** `vegetation_api/floor_layout.rs` and below it `rules.rs` (what grows at a point), `near.rs` and `far.rs`
+(a chunk of each kind):
+
+- `understory_floor.gd` loads the pack and hands over once what a layout needs of it (`set_floor_catalogue`): each
+  model's size, card and the levels it draws by distance band, the tiles, patches and colours.
+- It asks for a chunk with the terrain's drawn steps about it (`request_floor_layout`). The background job that reads the
+  chunk's ground lays it out too. `take_floor_layout` hands over the finished buffers, and the script only makes
+  Godot's nodes of them.
+- The script still chooses which chunks to keep and when, blends them over and paints the grass's mask.
+- What a water scooter runs through is asked of the same rules (`get_beds_under`).
+- Costs follow the chunk: its lattice points and plants. Effect on happiness: none, drawing only.
+
+**The same floor.** Old script and new code laid out 1,440 chunks from the same readings, over Kuopio and a
+10,000-resident city with three seeds: 2.5 million plants, each in its place to within about a millimetre. That run
+gave the drawn steps as a plain list; `biome_map_api_test` holds the graded renderer's typed one to it.
+
+Measured against `dev` at `d337d0736` in the 10,000-resident city (`tools/stream_benchmark.py`, two loads a build in the
+order old, new, new, old, one more each for the scripts' times); mean ms:
+
+| 1 s turn | Before | After |
+|---|---|---|
+| frame (the two loads) | 9.39 (9.32, 9.46) | 8.05 (7.45, 8.66) |
+| `understory_floor.gd` | 0.53 | 0.35 |
+| all scripts | 2.29 | 1.97 |
+
+The two new loads lie 1.2 ms apart, so the gain is sure but its size is not. With the camera still the loads of one
+build differ by more than the builds do. Laying out a near chunk went from about 20 ms to 0.15, a far one from 34 to 0.3,
+on background threads.
+
+**Tests.** The rules, the drape, the beds and the constants that the water's and the floor's shaders repeat are tested
+in Rust (`floor_layout/rules/tests.rs`, `near.rs`, `far.rs`), the way over the bridge in `biome_map_api_test`, and the
+order in which the script publishes chunks in `floor_handoff_test`.
 
 ### Lake mirrors take turns, and rock slabs end at 4 km (2027-01-01, `RENDER-154`)
 
@@ -31067,10 +31108,10 @@ blade; one bilinear fetch now gives both, the same numbers for both. The cover i
 texels past the patch (one is published as the filter border), so a border texel's stand averages
 the neighbour patch's crowns rather than the grid's clamped edge, where the shader's taps had
 read the edge texel twice. The 3D floor's chunks read the same field
-(the `field` of `take_floor_reading`, the patch's bytes at every shared texel) and take the floor's
+(the `field` of `take_floor_layout`, the patch's bytes at every shared texel) and take the floor's
 share by one rule (`understory_ground_share`): the stand ramp over the crowns, the value wandering
 by up to `0.018` so the edge is no contour, then mixed toward 1 by the open share. The wander is
-value noise on a `4.5 m` lattice from a 32-bit hash the shader and `understory_floor.gd` work bit
+value noise on a `4.5 m` lattice from a 32-bit hash the shader and `floor_layout/rules.rs` work bit
 for bit (2026-12-18); the sine product it replaced repeated every `8-9 m` at `0.025` and drew rows
 of curved dark marks over every thin stand and clearing. The terrain had
 mixed first and ramped after, so one open-canopy tap in nine (`0.11`) passed the `0.07` ramp top
@@ -31340,7 +31381,7 @@ pine mire the brown dry heath; from 150 and 400 m forest reads as one green, wit
 (meadow, open mire, fields) as lighter grass in soft-edged clearings. Still off: the dry heath
 and rocky far colour reads pink-brown from above (`VEG-46` and `VEG-49` calibrate it).
 
-Road verges (2026-12-15): the floor's ground (`take_floor_reading`) closes every lattice point within `FLOOR_VERGE_M`
+Road verges (2026-12-15): the floor's ground (`take_floor_layout`) closes every lattice point within `FLOOR_VERGE_M`
 (`4 m`, one width for every road for now) of a road deck or exposed roadbed, reading a lattice
 widened by the verge so a road just outside the square still clears its side. Every level of
 the floor reads that lattice (plants, the duff, the grass mask and the far chunks' patch cover),
@@ -31613,7 +31654,7 @@ form's impostor now lies on its own ground plane as a patch does (`INSTANCE_CUST
 patches; the mesic forest from the same heights is unchanged but for fewer half-buried
 cushions.
 
-Water plants on the shore (`VEG-47`, 2026-12-15): the floor's ground (`take_floor_reading`) also
+Water plants on the shore (`VEG-47`, 2026-12-15): the floor's ground (`take_floor_layout`) also
 returns, per lattice point, the visible water's depth and its surface height (`water_depth`,
 `water_level`, both 0 on land); land points' heights and open flags are unchanged and water
 stays closed to land plants. A floor form named `lily_*` or `reed_*` (`WATER_FORMS`) is placed
@@ -31701,8 +31742,8 @@ they float by, and a turn does not read at these sizes. The shore plants cast no
 rocks and logs do), so there are no shadows to move with them. The heath's dwarf shrubs keep
 still: they are stiff woody mats a hand high, which the grass's bend would move by under a
 centimetre. The forest floor's bilberry and fern already sway through their card material.
-`shore_float_wind_test` checks the float height at the full, reduced and impostor levels, the
-sunk share, that the lift is water.gdshader's own constant, and which forms carry the wind.
+Rust tests (`floor_layout`) check the float height at every level, the sunk share and that the lift
+is water.gdshader's own constant; `shore_float_wind_test` checks which forms carry the wind.
 Stills at noon on Kuopio's shore at about `(-1150, 3140)`, before and after from the same pack:
 from a 3 m eye 20 m back the pads now lie flat on the water across the whole band, where before
 the near ones were missing under the surface and the far ones stood as upright smudges; from 2-3
@@ -31726,7 +31767,7 @@ That is the far colour now, in `DUFF` and `UNDERSTORY_FAR_COLORS` alike; rocky's
 engine as the duff is, it reads `0.22, 0.20, 0.10`, so duff, patches and terrain agree on one
 constant. The mesic patches give `0.046, 0.064, 0.016` against the mesic `0.05, 0.07, 0.025`;
 the other sets are unchanged. The near duff colours take the heath round's sand-and-litter tan.
-`understory_floor_drape_test` checks the terrain mirrors `DUFF` and that the two heath colours are
+`understory_floor_test` checks the terrain mirrors `DUFF` and that the two heath colours are
 within 3 % of what their patches draw. Limit: the terrain's ground light is quadratic in albedo,
 so the lift matches the duff only for far colours near these; at `0.38` the terrain reads about
 1.4 times the duff.
@@ -31786,17 +31827,17 @@ The renderer (slice 5, 2026-12-16; one lattice for every level, 2026-12-22). Eve
 water's far colour stand the same plants at the same points, so a bed keeps its shape from the
 shore to the overview:
 - the lattice: each point of a `1.2 m` world lattice (`BED_STEP_M`), moved by its hash, holds one
-  plant or none (`_bed_plant`, `_bed_kind`). The field's reed or lily density at the point, times
+  plant or none (`bed_plant`, `Bed`, in `floor_layout`). The field's reed or lily density at the point, times
   `BED_FILL`, must pass a stand noise (9 m and 3.2 m value noise) with a little grain per plant, so
   beds are clumps with open water between. A broad stock noise (26 m) picks the species: common
   reed or bottle sedge (`fensedge_*`) in a reed bed, lilies or club-rush (`clubrush_*`) in a lily
   bed. The tiles' own lily and reed placements are skipped. A rooted form stands on the drawn bed,
   or `0.5 m` under the surface where the bed lies deeper (`WATER_ROOT_M`);
-- near (to 88 m): `_stamp_bed` draws the full and reduced models and the water impostors
+- near (to 88 m): `near.rs` draws the full and reduced models and the water impostors
   (`IMPOSTOR_SWITCH_M`). The standing forms' full models cast shadows (`WATER_SHADOW_FORMS`), and
   their blades pass light (`WATER_PLANT_TRANSMISSION`). No crown shades them, so under cloud they
   take the ground's ambient as the grass does (`floor_open_sky`);
-- far (74-270 m): `_far_water_row` lays the impostors at the same points. The water's impostors
+- far (74-270 m): `far.rs` lays the impostors at the same points. The water's impostors
   draw their colour as painted, as the near models do, and from a lower cover (`WATER_ALPHA_CUT`),
   as thin stems fill under half of a far texel;
 - past them: `water_plant_tint.gd` reads the field over a 4 km window around the camera
@@ -31805,8 +31846,8 @@ shore to the overview:
   frames) into two R8 globals, `water_reed_map` and `water_lily_map`, with `water_plant_bounds`.
   `water.gdshader` `water_plant_bed` runs the same rule on them and takes over where the
   impostors dissolve (216-270 m): a disc for each plant while one is wider than a pixel, then the
-  beds' mean cover. Its `BED_*` constants and hash mirror `understory_floor.gd`;
-  `shore_float_wind_test.gd` compares them. The window's last 256 m fade it out.
+  beds' mean cover. Its `BED_*` constants and hash mirror `floor_layout/rules.rs`,
+  whose tests compare them. The window's last 256 m fade it out.
   Left (2026-12-22 stills): from about 40 m up the impostors, 32 texels a view, read as solid tufts.
   The denser lattice and its shadows cost no measurable frame time at a lake and a forest shore.
 - revisions: a chunk whose biome grid holds water keys its floor revision over the field's

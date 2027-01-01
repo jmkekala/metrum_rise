@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What a forest floor chunk reads of the world, read on the background pool (`RENDER-155`).
+//! Forest floor chunks, read (`RENDER-155`) and laid out (`RENDER-151`) on the background pool.
 //!
-//! The floor's script asks for a chunk's reading and lays the chunk out once it has it. One
-//! reader at a time takes the core under one `try_lock` for every reading asked for, copies what
-//! they read ([`FloorInputs`]) and answers them one after another off the lock. As calls these
+//! The floor's script asks for a chunk and makes its draws once it has it. One reader at a time
+//! takes the core under one `try_lock` for every chunk asked for, copies what they read
+//! ([`FloorInputs`]), and reads and lays them out one after another off the lock. As calls these
 //! readings held Godot's main thread for 2 to 5 ms in every second frame of a turn over a city.
 //!
 //! Currency: the script notes the published revisions when it asks, and a reading is never older
 //! than they are. An edit published later therefore always shows as a moved revision, and the
-//! script throws the reading away as it does a layout under way.
+//! script throws the chunk away.
 
+use super::floor_layout::{self, Drawn, FloorCatalogue, FloorLayout, FloorLevel};
 use super::world::VegetationPatchInputs;
 use super::*;
 use crate::nodes::sim::core::{CoreTurnstile, FrameQueries};
@@ -60,6 +61,55 @@ impl FloorRequest {
     }
 }
 
+/// A chunk asked for: what to read, and how to lay it out.
+#[derive(Clone, Debug)]
+pub(crate) struct FloorAsk {
+    request: FloorRequest,
+    level: FloorLevel,
+    drawn: Option<Drawn>,
+}
+
+impl FloorAsk {
+    fn new(key: Vector2i, level: FloorLevel, drawn: Option<Drawn>) -> Self {
+        let (span, step) = match level {
+            FloorLevel::Near(_) => (floor_layout::CHUNK_M, floor_layout::GROUND_STEP_M),
+            FloorLevel::Far => (floor_layout::FAR_CHUNK_M, floor_layout::FAR_STEP_M),
+        };
+        let origin = Vector2::new(key.x as f32, key.y as f32) * span;
+        let request = FloorRequest::new(origin, span, step, floor_layout::WEIGHTS_PAD_M)
+            .expect("a whole chunk is a good square");
+        Self { request, level, drawn }
+    }
+}
+
+/// A chunk made: its layout, and whether its ground holds water.
+pub(super) struct FloorChunk {
+    layout: FloorLayout,
+    wet: bool,
+}
+
+impl FloorChunk {
+    fn make(
+        catalogue: &FloorCatalogue,
+        inputs: &FloorInputs,
+        queries: &FrameQueries,
+        cache: &mut WaterPlantCache,
+        ask: &FloorAsk,
+    ) -> Self {
+        let reading = FloorReading::read(inputs, queries, cache, &ask.request);
+        let map = inputs.world.biome_map();
+        let slab = |p| {
+            let surface = queries.surface.as_ref();
+            surface.map_or(0.0, |surface| bedrock::surface_top(surface, Some(map), p))
+        };
+        let (origin, drawn) = (ask.request.origin, ask.drawn.as_ref());
+        Self {
+            layout: FloorLayout::of(catalogue, &reading, origin, ask.level, drawn, slab),
+            wet: reading.blend.as_ref().is_some_and(FloorBlend::wet),
+        }
+    }
+}
+
 /// What one reading reads of the core, copied under its lock.
 pub(super) struct FloorInputs {
     world: VegetationPatchInputs,
@@ -88,7 +138,7 @@ impl FloorInputs {
     }
 }
 
-/// One chunk's reading, as the script takes it.
+/// One chunk's reading, for its layout.
 pub(super) struct FloorReading {
     pub(super) lattice: FloorLattice,
     pub(super) base: FloorBase,
@@ -133,33 +183,18 @@ impl FloorReading {
             blend,
         }
     }
-
-    // The script's dictionary (`take_floor_reading`). `O(values)` copied.
-    fn to_dictionary(&self) -> VarDictionary {
-        let mut ground = self.lattice.to_dictionary();
-        self.base.publish(&mut ground);
-        let mut out = VarDictionary::new();
-        out.set("ground", ground);
-        out.set(
-            "biome",
-            (self.blend.as_ref()).map_or_else(VarDictionary::new, FloorBlend::to_dictionary),
-        );
-        out.set("field", self.field.floor_grid(&self.field_bytes));
-        if let Some(plants) = &self.plants {
-            out.set("plants", plants.to_dictionary());
-        }
-        out
-    }
 }
 
-/// The readings asked for and the ones waiting to be taken.
+/// The chunks asked for and the ones waiting to be taken.
 #[derive(Default)]
 pub(crate) struct FloorReadings {
+    // What may stand on a chunk; `None` until the script loaded it.
+    catalogue: Option<Arc<FloorCatalogue>>,
     last: i64,
     // Every live reading: waiting, being read, or landed.
     asked: HashSet<i64>,
-    waiting: VecDeque<(i64, FloorRequest)>,
-    landed: Vec<(i64, FloorReading)>,
+    waiting: VecDeque<(i64, FloorAsk)>,
+    landed: Vec<(i64, FloorChunk)>,
     // The reader is out, and with it the water plants' blocks.
     reading: bool,
     plants: WaterPlantCache,
@@ -167,26 +202,26 @@ pub(crate) struct FloorReadings {
     refused: u32,
 }
 
-/// What the script gets for a reading it asks after.
+/// What the script gets for a chunk it asks after.
 pub(super) enum Taken {
-    /// Not read yet.
+    /// Not made yet.
     Waiting,
-    /// No such reading: a world load dropped it.
+    /// No such chunk: a world load dropped it.
     Gone,
-    /// The reading, handed over once.
-    Read(Box<FloorReading>),
+    /// The chunk, handed over once.
+    Made(Box<FloorChunk>),
 }
 
 impl FloorReadings {
-    /// Asks for a reading and returns its number, above zero. `O(1)`.
-    pub(crate) fn request(&mut self, request: FloorRequest) -> i64 {
+    /// Asks for a chunk and returns its number, above zero. `O(1)`.
+    pub(crate) fn request(&mut self, ask: FloorAsk) -> i64 {
         self.last += 1;
         self.asked.insert(self.last);
-        self.waiting.push_back((self.last, request));
+        self.waiting.push_back((self.last, ask));
         self.last
     }
 
-    /// Hands over reading `serial` if it has landed. `O(landed)`.
+    /// Hands over chunk `serial` if it has landed. `O(landed)`.
     pub(super) fn take(&mut self, serial: i64) -> Taken {
         if !self.asked.contains(&serial) {
             return Taken::Gone;
@@ -195,10 +230,10 @@ impl FloorReadings {
             return Taken::Waiting;
         };
         self.asked.remove(&serial);
-        Taken::Read(Box::new(self.landed.swap_remove(at).1))
+        Taken::Made(Box::new(self.landed.swap_remove(at).1))
     }
 
-    /// Drops reading `serial`, wherever it stands. `O(waiting + landed)`.
+    /// Drops chunk `serial`, wherever it stands. `O(waiting + landed)`.
     pub(crate) fn cancel(&mut self, serial: i64) {
         if self.asked.remove(&serial) {
             self.waiting.retain(|&(waiting, _)| waiting != serial);
@@ -206,15 +241,15 @@ impl FloorReadings {
         }
     }
 
-    /// Drops every reading (a world load); one being read is dropped as it lands.
+    /// Drops every chunk (a world load); one being made is dropped as it lands.
     pub(crate) fn clear(&mut self) {
         self.asked.clear();
         self.waiting.clear();
         self.landed.clear();
     }
 
-    // The readings waiting, for the one reader; marks it out.
-    fn start(&mut self) -> Option<(Vec<(i64, FloorRequest)>, WaterPlantCache)> {
+    // The chunks waiting, for the one reader; marks it out.
+    fn start(&mut self) -> Option<(Vec<(i64, FloorAsk)>, WaterPlantCache)> {
         if self.reading || self.waiting.is_empty() {
             return None;
         }
@@ -225,15 +260,15 @@ impl FloorReadings {
         ))
     }
 
-    fn land(&mut self, serial: i64, reading: FloorReading) {
+    fn land(&mut self, serial: i64, chunk: FloorChunk) {
         if self.asked.contains(&serial) {
-            self.landed.push((serial, reading));
+            self.landed.push((serial, chunk));
         }
     }
 
     // Ends the reader: what the core could not answer waits at the front again, in order, for the
     // script's next poll to try. Whether others were asked for meanwhile and a new one can start.
-    fn end(&mut self, busy: Vec<(i64, FloorRequest)>, plants: WaterPlantCache) -> bool {
+    fn end(&mut self, busy: Vec<(i64, FloorAsk)>, plants: WaterPlantCache) -> bool {
         self.reading = false;
         self.plants = plants;
         let retry = busy.is_empty();
@@ -261,13 +296,16 @@ pub(super) struct FloorSpawner {
 /// [`LONGEST_WAIT`]: simulation frames that overrun run back to back, and leave the core free for
 /// some 40 us between two, which a try a frame hits by luck only. `O(1)` on the calling thread.
 pub(super) fn pump(spawner: &FloorSpawner) {
-    let (batch, mut plants, wait) = {
+    let (batch, mut plants, wait, catalogue) = {
         let mut readings = spawner.readings.lock().unwrap();
+        let Some(catalogue) = readings.catalogue.clone() else {
+            return;
+        };
         let Some((batch, plants)) = readings.start() else {
             return;
         };
         let refused = readings.refused;
-        (batch, plants, refused > 0 && refused.is_multiple_of(PATIENCE))
+        (batch, plants, refused > 0 && refused.is_multiple_of(PATIENCE), catalogue)
     };
     let next = spawner.clone();
     spawner.async_jobs.spawn(move || {
@@ -280,22 +318,22 @@ pub(super) fn pump(spawner: &FloorSpawner) {
         };
         if let Some(mut core) = core {
             queries = core.frame_queries().clone();
-            taken.extend(batch.iter().map(|(_, request)| FloorInputs::take(&mut core, request)));
+            taken.extend(batch.iter().map(|(_, ask)| FloorInputs::take(&mut core, &ask.request)));
         }
         taken.resize_with(batch.len(), || None);
         let mut busy = Vec::new();
-        for ((serial, request), inputs) in batch.into_iter().zip(taken) {
+        for ((serial, ask), inputs) in batch.into_iter().zip(taken) {
             let Some(inputs) = inputs else {
-                busy.push((serial, request));
+                busy.push((serial, ask));
                 continue;
             };
             if !next.readings.lock().unwrap().asked.contains(&serial) {
                 continue;
             }
-            let reading = FloorReading::read(&inputs, &queries, &mut plants, &request);
+            let chunk = FloorChunk::make(&catalogue, &inputs, &queries, &mut plants, &ask);
             // Dropped before the lock: the copies may be the last holders of large chunks.
             drop(inputs);
-            next.readings.lock().unwrap().land(serial, reading);
+            next.readings.lock().unwrap().land(serial, chunk);
         }
         let more = next.readings.lock().unwrap().end(busy, plants);
         if more {
@@ -306,52 +344,75 @@ pub(super) fn pump(spawner: &FloorSpawner) {
 
 #[godot_api(secondary)]
 impl SimulationNode {
-    /// Asks for what a forest floor chunk reads, on the background pool (`RENDER-155`): the
-    /// `span` metre square at `origin` on a lattice of `step` metres, its floor weights `pad`
-    /// metres farther. Returns the number to take it by, 0 for a bad square or more than 256
-    /// steps a side. `O(1)`.
+    /// Takes what the script loaded of the vegetation pack's floor (`RENDER-151`), once, before
+    /// the first layout; false for a dictionary that does not fit together. By model, in the
+    /// order that numbers them: `flags` (1 lies along the ground, 2 a loose stone, 4 floats),
+    /// `cards` (its layer of the cards' pictures, or -1), `sways` (the height its card sways by),
+    /// and for its full and its reduced mesh `bounds` (AABB) and `ends` (the distance past which
+    /// it draws none, or 0). `levels`: by distance band, a byte a model of what it draws there (1
+    /// full, 2 reduced, 4 its card, 8 its card on the water), and `patched_from`, the first band
+    /// past the patches' switch. By set: `tiles` (each `model`, `x`, `z`, `yaw`, `size` and
+    /// `kept`, the plants that draw past the patches), `patches` (their layers) and `duff` (three
+    /// colours a set). `beds`: the models of reeds, lilies, club-rush and sedge. `groups_from`:
+    /// the first group's layer, or -1; `far_water`: whether far chunks draw the water's plants.
     #[func]
-    pub fn request_floor_reading(&self, origin: Vector2, span: f32, step: f32, pad: f32) -> i64 {
-        let Some(request) = FloorRequest::new(origin, span, step, pad) else {
-            return 0;
+    pub fn set_floor_catalogue(&self, catalogue: VarDictionary) -> bool {
+        let read = FloorCatalogue::read(&catalogue).map(Arc::new);
+        let fits = read.is_some();
+        self.floor_readings.lock().unwrap().catalogue = read;
+        fits
+    }
+
+    /// Asks for a forest floor chunk, read and laid out on the background pool: the near chunk
+    /// `key` for distance band `band`, or the far chunk `key` for a `band` below zero. `drawn` is
+    /// how the terrain draws the patches it meets: `patches`, by patch key `step`, `cells` and
+    /// `graded` (`terrain.gd` `drawn_ground`), `half`, half the world's size, and `span`, a
+    /// patch's side; empty to stand on the graded ground alone. Returns the number to take it by,
+    /// 0 before the catalogue. `O(patches)`.
+    #[func]
+    pub fn request_floor_layout(&self, key: Vector2i, band: i32, drawn: VarDictionary) -> i64 {
+        let level = u8::try_from(band).map_or(FloorLevel::Far, FloorLevel::Near);
+        let read = Drawn::read(&drawn);
+        if read.is_none() && !drawn.is_empty() {
+            godot_error!("Understory floor: how the terrain draws chunk {key} was not understood");
+        }
+        let ask = FloorAsk::new(key, level, read);
+        let serial = {
+            let mut readings = self.floor_readings.lock().unwrap();
+            if readings.catalogue.is_none() {
+                return 0;
+            }
+            readings.request(ask)
         };
-        let serial = self.floor_readings.lock().unwrap().request(request);
         pump(&self.floor_spawner());
         serial
     }
 
-    /// Reading `serial` once it is read: empty until then, `gone` if a world load dropped it.
+    /// Layout `serial` once it is made: empty until then, `gone` if a world load dropped it.
     /// Handed over once. `O(values)` copied, never the core lock.
     ///
-    /// `ground` is the chunk's ground, `n = round(span / step) + 1` points a side, row-major from
-    /// `origin`: `heights` (PackedFloat32Array, the graded ground) and `open` (PackedByteArray, 1
-    /// where wild ground cover may grow, 2 for loose stones only. Both require natural ground: not
-    /// a road deck, paving, a building pad, a field or water, the predicates `check_site` applies
-    /// to wild plants, and not within a road's verge: Finnish roads run between cleared verges, so
-    /// the floor keeps off them and the grass shows; a road's verge grows with its carriageway
-    /// width, 1.5 to 6 m, else [`FLOOR_VERGE_M`]), with the share `margin` to thin it by toward
-    /// one. Over water, `water_depth` and `water_level` (PackedFloat32Array) give the visible
-    /// water's depth and its surface height at each point, 0 on land, so the shore's water plants
-    /// stand in shallow water; water stays closed in `open`.
+    /// `wet`: whether its ground holds water, so its plants depend on the water farther about.
     ///
-    /// The heights are the graded ground, which on ungraded ground is the bilinear source; the
-    /// terrain draws that ground as triangles over the source samples, on a diagonal and at a
-    /// step only its renderer knows. So the source samples under the square come too, on the 64 m
-    /// tile lattice around it: `base` (PackedFloat32Array, row-major), `base_first` (the first
-    /// sample's grid index, Vector2i), `base_size` (Vector2i) and `cell_m`, the sample spacing,
-    /// with which the floor puts its ground on the drawn triangles.
+    /// A near chunk: `groups`, each a draw: `draw` (twice the model's number, one more for its
+    /// reduced mesh, -1 for the cards, -2 for the water's cards), `count`, `buffer` (a multimesh's,
+    /// with one colour or custom value an instance), `bounds`, and for a mesh that ends `roots`
+    /// (the box of its plants' roots) and `radius` (the farthest of them from the bounds' middle).
+    /// `duff`: a surface's arrays, empty for none. `mask`: 25 by 25 bytes, 255 by slab, else the
+    /// floor's cover from 1, for the grass to thin under. `solid`: by 4 m square, the stones a car
+    /// cannot drive over (PackedVector4Array, the place and the radius).
     ///
-    /// `biome` is [`Self::get_floor_blend`] over the padded square; `field` the forest floor field
-    /// without revisions: RGBA8 on the 8 m land cover grid with a one-texel border, as the terrain
-    /// patches' land cover (crown cover, the 40 m stand mean's square root, the open-canopy
-    /// share), so the floor's plants and the terrain's floor colour end at the same edges
-    /// (`VEG-52`); `plants`, where the weights hold water, [`Self::get_water_plant_grid`] over the
-    /// square and a texel about it.
+    /// A far chunk: `land` and `water`, a multimesh's buffer each with one custom value an
+    /// instance, and `cover`, 65 by 65 points of two bytes: the floor's cover and the margin to
+    /// thin it by.
     #[func]
-    pub fn take_floor_reading(&self, serial: i64) -> VarDictionary {
+    pub fn take_floor_layout(&self, serial: i64) -> VarDictionary {
         let taken = self.floor_readings.lock().unwrap().take(serial);
         match taken {
-            Taken::Read(reading) => reading.to_dictionary(),
+            Taken::Made(made) => {
+                let mut out = made.layout.to_dictionary();
+                out.set("wet", made.wet);
+                out
+            }
             Taken::Gone => {
                 let mut out = VarDictionary::new();
                 out.set("gone", true);
@@ -365,9 +426,9 @@ impl SimulationNode {
         }
     }
 
-    /// Drops reading `serial`: nothing is handed over for it.
+    /// Drops layout `serial`: nothing is handed over for it.
     #[func]
-    pub fn cancel_floor_reading(&self, serial: i64) {
+    pub fn cancel_floor_layout(&self, serial: i64) {
         self.floor_readings.lock().unwrap().cancel(serial);
     }
 }
@@ -376,8 +437,8 @@ impl SimulationNode {
 mod tests {
     use super::*;
 
-    fn request() -> FloorRequest {
-        FloorRequest::new(Vector2::ZERO, 24.0, 1.0, 11.5).unwrap()
+    fn request() -> FloorAsk {
+        FloorAsk::new(Vector2i::ZERO, FloorLevel::Near(0), None)
     }
 
     #[test]

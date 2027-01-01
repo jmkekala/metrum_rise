@@ -92,6 +92,22 @@ impl FloorBlend {
         })
     }
 
+    /// A grid of given samples over `bounds` (tests).
+    #[cfg(test)]
+    pub(crate) fn of(bounds: Vector4, width: usize, pixels: Vec<[u8; 4]>) -> Self {
+        Self { height: pixels.len() / width, pixels, width, bounds }
+    }
+
+    /// The samples, row by row: RGBA as [`super::SimulationNode::get_floor_blend`] says.
+    pub(crate) fn pixels(&self) -> &[[u8; 4]] {
+        &self.pixels
+    }
+
+    /// The square they cover (corner and sides) and the samples a side.
+    pub(crate) fn extent(&self) -> (Vector4, usize, usize) {
+        (self.bounds, self.width, self.height)
+    }
+
     /// Whether a sample is water. `O(samples)`.
     pub(crate) fn wet(&self) -> bool {
         self.pixels.iter().any(|p| p[3] == Biome::Water as u8)

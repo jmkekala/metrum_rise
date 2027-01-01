@@ -137,14 +137,14 @@ func _test_floor_pairs() -> void:
 			if material is ShaderMaterial:
 				templates[PipelineInventory.surface_key(mesh, surface, material)] = material.shader
 	var floor_node := UnderstoryFloor.new()
-	var field := PackedByteArray()
-	for _texel in 16:
-		field.append_array(PackedByteArray([255, 0, 0, 0]))
-	var arrays := floor_node._duff_arrays({"n": 2, "origin": Vector2.ZERO,
-		"cover": PackedByteArray([255, 255, 255, 255]),
-		"ground": {"heights": PackedFloat32Array([0, 0, 0, 0]),
-			"margin": PackedByteArray([255, 255, 255, 255])},
-		"biome": {"world_bounds": Vector4(-128, -128, 256, 256), "width": 4, "bytes": field}})
+	# The duff's arrays as the simulation lays them out (biome_map_api_test compares the real ones).
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.BACK, Vector3.RIGHT])
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP])
+	arrays[Mesh.ARRAY_COLOR] = PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE])
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+	arrays[Mesh.ARRAY_TEX_UV2] = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 	var duff := floor_node._add_duff(arrays, floor_node)
 	_expect(duff != null, "the floor fixture produces duff")
 	var pairs := [[duff.mesh, duff.material_override]]

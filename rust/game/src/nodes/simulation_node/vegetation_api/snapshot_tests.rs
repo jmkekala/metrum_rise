@@ -769,7 +769,7 @@ fn a_floor_reading_from_the_snapshot_equals_the_live_core() {
     assert!(beds > 0);
 }
 
-// The 3D floor's chunk field (`take_floor_reading`) holds the patch's land cover bytes at
+// The 3D floor's chunk field (`take_floor_layout`) holds the patch's land cover bytes at
 // every texel the two share, so the floor's plants and the terrain's floor colour read one field:
 // a 24 m chunk at the patch's corner and one straddling its far edge.
 fn assert_chunk_field_matches(core: &SimCore, origin: Vector2, span: f32, patch: &[u8]) {

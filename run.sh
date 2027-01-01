@@ -592,7 +592,7 @@ godot_vehicle_chain() {
         standing_helicopter_test street_sand_test sun_shadow_grid_test taxi_seat_test window_rooms_test \
         stills_streets_test city_cars_test city_people_test city_phone_test \
         home_lamps_test phone_light_test puddles_test roadside_ditch_test street_litter_test \
-        water_beds_under_test water_scooter_test; do
+        understory_floor_test water_scooter_test; do
         run_godot_bridge_test "$script" || return 1
     done
     # Record and replay (`RENDER-32-I`): the zoning reference test's graded renderers record their
