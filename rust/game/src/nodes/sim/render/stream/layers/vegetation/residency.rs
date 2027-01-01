@@ -88,12 +88,12 @@ pub(crate) trait PatchJobs {
     fn cancel(&mut self, key: PatchKey);
     /// Makes every live request stale.
     fn clear(&mut self);
-    /// The land cover epoch without waiting for the core (`None`: busy, ask next frame) and, when
+    /// The land cover epoch without the core (`None`: nothing published, ask next frame) and, when
     /// it differs from `known`, every vegetation revision that is not zero, by terrain patch,
     /// in `table` (cleared first).
     fn generations(&mut self, known: i64, table: &mut Vec<(Cell, i64)>) -> Option<i64>;
-    /// An upper bound on the map's ground heights without waiting for the core (`VEG-36`,
-    /// `TerrainSystem::source_ceiling`); `None` while the core is busy, or without one (no cut).
+    /// An upper bound on the map's ground heights without the core (`VEG-36`,
+    /// `TerrainSystem::source_ceiling`); `None` before one is published (no cut).
     fn ground_ceiling(&mut self) -> Option<f64> {
         None
     }
@@ -465,8 +465,8 @@ impl VegetationResidency {
     }
 
     /// Reads the map's source ceiling from `jobs` (`VEG-36`), once a frame before the patch
-    /// units, so [`Self::keeps`] and the frame's evaluation take one value; kept while the core is
-    /// busy. A changed ceiling changes the rise, which re-evaluates the tiers. `O(1)`.
+    /// units, so [`Self::keeps`] and the frame's evaluation take one value; kept while none is
+    /// published. A changed ceiling changes the rise, which re-evaluates the tiers. `O(1)`.
     pub(crate) fn read_ceiling(&mut self, jobs: &mut impl PatchJobs) {
         if let Some(ceiling) = jobs.ground_ceiling() {
             self.ceiling = Some(ceiling);
@@ -701,8 +701,8 @@ impl VegetationResidency {
         }
     }
 
-    // Brings the vegetation revisions up to date without waiting for the core; the owners whose
-    // revision moved are marked for the staleness check. False while the core is busy.
+    // Brings the vegetation revisions up to date; the owners whose revision moved are marked for
+    // the staleness check. False while nothing is published.
     fn refresh_generations(&mut self, jobs: &mut impl PatchJobs) -> bool {
         let Some(epoch) = jobs.generations(self.epoch, &mut self.table) else {
             return false;

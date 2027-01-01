@@ -363,11 +363,11 @@ impl PatchPayloads {
     }
 
     /// Once a frame on the main thread, before the patches' units: the news go to both layers, a
-    /// refused water patch also to `water_refused`; and in one hold of the core, if it is free, what
-    /// was drawn while it was busy is acknowledged (`visual_batch.rs`), the backdrop hears of its
-    /// sources (`TERRAIN-41` D1) and the road tool gets the terrain inputs of the patches noted
-    /// since its last publication (`ROAD-68-E`), so that the next preview reads them as the commit
-    /// will. `O(asked + held + noted patches)`.
+    /// refused water patch also to `water_refused`, and the backdrop hears of its sources as they are
+    /// published (`TERRAIN-41` D1). Only when something waits for the core (`CODE-32`), and if it is
+    /// free: what was drawn is acknowledged (`visual_batch.rs`), and the road tool gets the terrain
+    /// inputs of the patches noted since its last publication (`ROAD-68-E`), so that the next
+    /// preview reads them as the commit will. `O(asked + held + noted patches)`.
     pub(crate) fn frame(
         &mut self,
         terrain: &mut PatchStream,
@@ -382,11 +382,16 @@ impl PatchPayloads {
             water_refused(key(at));
         }
         self.news = news;
+        if let Some(sources) = self.snapshot.read().unwrap().queries.sources {
+            self.backdrop.publish_key(sources);
+        }
+        if !self.road_inputs_due && !self.visual().waits_for_core() {
+            return;
+        }
         let Some(mut core) = SimulationNode::try_lock_shared_core(&self.core) else {
             return;
         };
         self.visual().acknowledge(&mut core, &self.snapshot);
-        self.backdrop.publish_key(async_backdrop::source_key(&core));
         if self.road_inputs_due && core.transit_network.roadbed.is_current() {
             self.road_inputs_due = false;
             if core.road_terrain_inputs.has_changes() {

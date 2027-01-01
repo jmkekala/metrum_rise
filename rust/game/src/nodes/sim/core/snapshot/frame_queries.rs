@@ -2,8 +2,9 @@
 
 //! The values Godot's per-frame queries read, published with the render snapshot (`CODE-26`):
 //! the land cover's revisions, the coal pit overlay revision, the growth summary, the
-//! visible surface (terrain and world-surface heights, the water level under the camera) and the
-//! construction sites' rows (`RENDER-30`). A query reads the latest publication and never takes
+//! visible surface (terrain and world-surface heights, the water level under the camera), the
+//! construction sites' rows (`RENDER-30`), and what the building renderers and the backdrop are
+//! current for (`CODE-32`). A query reads the latest publication and never takes
 //! the core lock.
 //!
 //! Freshness: a publication carries the core's state when it was built. The simulation thread
@@ -32,6 +33,9 @@ use super::super::road_terrain_inputs::RoadTerrainInputs;
 use super::super::state::SimCore;
 use super::door_steps::DoorsKey;
 use crate::nodes::sim::render::building_sites::SiteRows;
+use crate::nodes::sim::render::stream::layers::backdrop::SourceKey;
+use crate::nodes::simulation_node::async_backdrop::source_key;
+use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::demand::{GrowthDisplay, GrowthDisplayKey};
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::terrain::TerrainSystem;
@@ -49,7 +53,38 @@ pub(crate) struct SurfaceView {
     water: Arc<WaterSystem>,
 }
 
+/// What a renderer of the buildings is current for (`CODE-32`): the world, the assets and the
+/// allocator's two revisions. While it stands, the renderer need not take the core.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BuildingsKey {
+    /// The world epoch.
+    pub(crate) world: u64,
+    /// The asset registry's revision.
+    pub(crate) assets: u64,
+    /// `BuildingAllocator::building_ref_revision`.
+    pub(crate) buildings: u64,
+    /// `BuildingAllocator::building_visual_revision`.
+    pub(crate) looks: u64,
+}
+
+impl BuildingsKey {
+    /// The key of `allocator` in the world of epoch `world`. `O(1)`.
+    pub(crate) fn of(allocator: &BuildingAllocator, world: u64) -> Self {
+        Self {
+            world,
+            assets: allocator.registry.revision(),
+            buildings: allocator.building_ref_revision(),
+            looks: allocator.building_visual_revision,
+        }
+    }
+}
+
 impl SurfaceView {
+    /// An upper bound of the ground's heights (`TerrainSystem::source_ceiling`, `VEG-36`). `O(1)`.
+    pub(crate) fn source_ceiling(&self) -> f32 {
+        self.terrain.source_ceiling()
+    }
+
     /// The published road bands used to reconstruct local rock cuts for camera clearance.
     pub(crate) fn roadbed(&self) -> &RoadbedSystem {
         &self.roadbed
@@ -293,6 +328,12 @@ pub(crate) struct FrameQueries {
     pub(crate) site_rows: Arc<SiteRows>,
     /// What the doors and the steps before them are current for (`RENDER-149`).
     pub(crate) doors: DoorsKey,
+    /// What the building renderers are current for.
+    pub(crate) buildings: BuildingsKey,
+    /// The simulation's day.
+    pub(crate) day_index: u32,
+    /// What the backdrop's samples are current for; `None` before the first publication.
+    pub(crate) sources: Option<SourceKey>,
 }
 
 impl FrameQueries {
@@ -387,6 +428,9 @@ struct PublishedKey {
     surface_generation: u64,
     site_rows_generation: u64,
     doors: DoorsKey,
+    buildings: BuildingsKey,
+    day_index: u32,
+    sources: SourceKey,
 }
 
 /// The latest publication and what it was built from; derived, never saved.
@@ -416,6 +460,9 @@ impl SimCore {
             surface_generation: self.road_tool_surface_generation,
             site_rows_generation: self.site_rows.published().generation,
             doors: self.doors_key(),
+            buildings: BuildingsKey::of(&self.allocator, self.world_epoch),
+            day_index: self.time.day_index,
+            sources: source_key(self),
         }
     }
 
@@ -530,6 +577,9 @@ impl SimCore {
         queries.world_epoch = key.world_epoch;
         queries.site_rows = Arc::clone(self.site_rows.published());
         queries.doors = key.doors;
+        queries.buildings = key.buildings;
+        queries.day_index = key.day_index;
+        queries.sources = Some(key.sources);
         if surface {
             queries.surface = Some(Arc::new(SurfaceView {
                 terrain: self.shared_terrain_copy(),

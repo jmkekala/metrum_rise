@@ -173,6 +173,57 @@ fn building_lod_state_reset_with_its_slots_publishes_every_batch_again() {
     assert_eq!(offered, live, "every live batch offered again");
 }
 
+// `CODE-32`: while the simulation holds the core the camera's frames go on without the buildings.
+#[test]
+fn building_lod_follows_the_camera_without_the_core_and_waits_for_it_with_what_it_has_not_seen() {
+    let (mut allocator, mut with) = setup(1024);
+    let (_, mut without) = setup(0);
+    let revision = |allocator: &BuildingAllocator| {
+        (allocator.building_ref_revision(), allocator.building_visual_revision)
+    };
+    let here = [0, 0, 1, 0];
+    assert!(!without.is_placed());
+    assert!(!without.follow_camera(here, camera(64.0), None), "nothing was placed yet");
+    for renderer in [&mut with, &mut without] {
+        renderer.update(&allocator, here, camera(64.0), None);
+        renderer.acknowledge();
+    }
+    // Near and far tiers, away from the chunk and back: as with the core.
+    let away = [3, 0, 3, 0];
+    for renderer in [&mut with, &mut without] {
+        renderer.update(&allocator, away, camera(64.0), None);
+        renderer.acknowledge();
+    }
+    for (bounds, extent) in [(here, 64.0), (here, 1500.0), (away, 64.0), (here, 400.0)] {
+        assert!(without.has_all(revision(&allocator), bounds));
+        with.update(&allocator, bounds, camera(extent), None);
+        assert!(without.follow_camera(bounds, camera(extent), None));
+        assert_eq!(output(&without), output(&with));
+        assert!(!without.follow_camera(bounds, camera(extent), None), "the camera rests");
+        with.acknowledge();
+        without.acknowledge();
+    }
+    // A chunk never placed waits for the core, and is asked for although the camera rests.
+    let far = allocator.building_chunk_bounds.map(|[_, _, x, z]| [x, z, x, z]).unwrap();
+    assert!(!without.has_all(revision(&allocator), far));
+    without.follow_camera(far, camera(64.0), None);
+    assert!(output(&without).is_empty());
+    assert!(!without.has_all(revision(&allocator), far));
+    assert!(without.update(&allocator, far, camera(64.0), None));
+    assert!(!output(&without).is_empty());
+    // A changed building stays as it was drawn until the core is free.
+    without.update(&allocator, here, camera(64.0), None);
+    let before = output(&without);
+    allocator.mark_building_deserted(1);
+    assert!(!without.has_all(revision(&allocator), here));
+    without.follow_camera(here, camera(64.0), None);
+    assert_eq!(output(&without), before);
+    with.update(&allocator, here, camera(64.0), None);
+    without.update(&allocator, here, camera(64.0), None);
+    assert_eq!(output(&without), output(&with));
+    assert_ne!(output(&without), before);
+}
+
 #[test]
 fn building_lod_valid_meshless_sites_do_not_become_broken_placeholders() {
     let (mut allocator, mut renderer) = setup(0);

@@ -802,6 +802,7 @@ impl SimulationNode {
         jobs::Spawner {
             core: Arc::clone(&self.core),
             turnstile: Arc::clone(&self.core_turnstile),
+            snapshot: Arc::clone(&self.snapshot),
             jobs: Arc::clone(&self.vegetation_jobs),
             async_jobs: Arc::clone(&self.async_jobs),
         }

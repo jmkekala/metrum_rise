@@ -75,8 +75,8 @@ pub(crate) fn source_key(core: &SimCore) -> SourceKey {
 }
 
 /// Once a frame on the main thread: starts the sampling job when the sources' key the patch
-/// payloads' frame published this frame differs from the key the job last sampled. `O(1)`: the
-/// backdrop's lock under `try_lock`; no core lock (that frame read the key in its own hold).
+/// payloads' frame took from the published values differs from the key the job last sampled.
+/// `O(1)`: the backdrop's lock under `try_lock`; no core lock.
 pub(crate) fn check(spawner: &BackdropSpawner) {
     let Ok(mut state) = spawner.shared.state.try_lock() else {
         return;

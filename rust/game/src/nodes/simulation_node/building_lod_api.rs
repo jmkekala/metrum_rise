@@ -315,8 +315,11 @@ impl SimulationNode {
     /// Nonblocking, camera-driven building rendering (`RENDER-34`, `RENDER-32-L`): selects the
     /// tiers of the parts the camera's motion can have changed and draws the changed batches
     /// through the stream backend. `world_to_clip` is `projection` times the inverse of
-    /// `camera_transform`, as the camera renders. Returns `busy` (the core was busy: the drawn
-    /// frame stays), `reload`, `evaluated_parts`, `queried_chunks`, `uploaded_bytes` and
+    /// `camera_transform`, as the camera renders. The core is taken only for what the last frames
+    /// do not know (`CODE-32`): changed buildings, chunks never placed, and the construction sites'
+    /// machines, which move; while the simulation holds it the tiers follow the camera and those
+    /// wait, `site_generation` and `sites` with them. Returns `busy` (the core was busy and nothing
+    /// was placed before: the drawn frame stays), `reload`, `evaluated_parts`, `queried_chunks`, `uploaded_bytes` and
     /// `missing`: the groups (part, tier, deserted, scheme; four lanes each) to register before
     /// [`Self::publish_building_lods`] draws this frame. Resource loading never occurs here.
     #[func]
@@ -335,19 +338,6 @@ impl SimulationNode {
         let start = std::time::Instant::now();
         let mut result = VarDictionary::new();
         result.set("busy", true);
-        let shared = Arc::clone(&self.core);
-        let Some(mut core) = Self::try_lock_shared_core(&shared) else {
-            return result;
-        };
-        let lods = &mut self.building_lods;
-        if generation as u64 != lods.generation
-            || lods.registry_revision != core.allocator.registry.revision()
-        {
-            result.set("reload", true);
-            return result;
-        }
-        // The view reads the chunk lists and their bounds: the index's site part (`ALLOC-05`).
-        core.prepare_site_queries();
         let view = View {
             world_to_clip: mat4(world_to_clip),
             render_size: Vec2::new(render_size.x, render_size.y),
@@ -364,33 +354,73 @@ impl SimulationNode {
             ),
             projection: mat4(projection),
         };
-        let bounds = if let Some(occupied) = core.allocator.building_chunk_bounds {
-            let Some(bounds) = query_bounds(
+        let margins = [self.building_lods.horizontal_margin, self.building_lods.top_margin];
+        // The chunks in view of a city of `extent`; `None` for an invalid view.
+        let bounds_in = |extent: Option<([i32; 4], f32)>| {
+            let Some((occupied, support)) = extent else {
+                return Some([0, 0, -1, -1]);
+            };
+            query_bounds(
                 view,
                 pose.eye,
                 -pose.basis.z_axis,
                 to_vec(shadow_to_light),
                 shadow_distance,
-                lods.horizontal_margin,
-                core.allocator.max_building_support_m + lods.top_margin,
+                margins[0],
+                support + margins[1],
                 occupied,
-            ) else {
+            )
+        };
+        let (published, site_rows) = {
+            let snapshot = self.snapshot.read().unwrap();
+            (snapshot.queries.buildings, Arc::clone(&snapshot.queries.site_rows))
+        };
+        let lods = &mut self.building_lods;
+        let known = bounds_in(lods.extent());
+        let needs_core = generation as u64 != lods.generation
+            || published.assets != lods.registry_revision
+            || site_rows.generation != lods.sites.generation
+            || !site_rows.members.is_empty()
+            || lods.sites.has_work()
+            || known.is_none_or(|bounds| {
+                !lods.has_all((published.buildings, published.looks), bounds)
+            });
+        let shared = Arc::clone(&self.core);
+        let core = needs_core.then(|| Self::try_lock_shared_core(&shared)).flatten();
+        let update_start;
+        let changed = if let Some(mut core) = core {
+            if generation as u64 != lods.generation
+                || lods.registry_revision != core.allocator.registry.revision()
+            {
+                result.set("reload", true);
+                return result;
+            }
+            // The view reads the chunk lists and their bounds: the index's site part (`ALLOC-05`).
+            core.prepare_site_queries();
+            let occupied = core.allocator.building_chunk_bounds;
+            let Some(bounds) =
+                bounds_in(occupied.map(|chunks| (chunks, core.allocator.max_building_support_m)))
+            else {
                 return result;
             };
-            bounds
+            update_start = std::time::Instant::now();
+            core.refresh_site_rows();
+            let changed = lods.update(&core.allocator, bounds, view, Some(pose));
+            lods.sites.generation = core.site_rows.published().generation;
+            result.set("site_generation", lods.sites.generation as i64);
+            let sites = lods.site_frame(&core, pose.eye);
+            if !sites.is_empty() {
+                result.set("sites", sites);
+            }
+            changed
         } else {
-            [0, 0, -1, -1]
+            let (true, Some(bounds)) = (lods.is_placed(), known) else {
+                return result;
+            };
+            update_start = std::time::Instant::now();
+            lods.follow_camera(bounds, view, Some(pose))
         };
-        let update_start = std::time::Instant::now();
-        core.refresh_site_rows();
-        let changed = lods.update(&core.allocator, bounds, view, Some(pose));
-        result.set("site_generation", core.site_rows.published().generation as i64);
-        let sites = lods.site_frame(&core, pose.eye);
-        if !sites.is_empty() {
-            result.set("sites", sites);
-        }
         let update_us = update_start.elapsed().as_secs_f64() * 1e6;
-        drop(core);
         result.set("busy", false);
         // Microseconds: the frame before the tier update (lock, site queries, bounds), the update;
         // only while the perf channel is on (each key a Godot string: AUDIT-stream finding 10).

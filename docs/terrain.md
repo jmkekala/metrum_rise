@@ -24163,8 +24163,8 @@ point). The block size, the steps, the formats and what the water and land cover
 one constant each, for round D2 and the user.
 
 **Built and kept.** A sampling job on the background pool (`simulation_node/async_backdrop.rs`) keeps
-the product equal to the heightmap and the authored water. The terrain payload poll, which already
-takes the core under `try_lock` every frame, publishes the sources' key in that hold: the world
+the product equal to the heightmap and the authored water. The sources' key is published with the
+render snapshot (`FrameQueries`, `CODE-32`), no core taken: the world
 epoch, the terrain's source generation and the address of the water's depth grid (the backdrop
 holds a shared copy of that grid, so every later water write moves the grid to a new allocation:
 `TERRAIN-38`'s in-place updates as much as a fill edit's whole re-solve). The streaming node

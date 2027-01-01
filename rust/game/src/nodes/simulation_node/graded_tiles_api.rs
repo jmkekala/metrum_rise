@@ -187,6 +187,9 @@ pub(crate) struct GradedResidencyJobs {
     // An edit selection is on a payload worker: the next waits for it, so Godot takes the edits
     // in serial order (the road tool's undo hold compares serials, T61 (2)).
     selecting: bool,
+    // The serial up to which the journal's edits were taken; `None` before the first take, which
+    // starts the journal. While it is the latest one, a poll needs no core (`CODE-32`).
+    taken: Option<u64>,
     failed_tiles: Vec<(GradedTileRequest, Failure)>,
     failed_patches: Vec<(GradedPatchRequest, Failure)>,
     buffers: Vec<Vec<u8>>,
@@ -880,20 +883,28 @@ impl SimulationNode {
     // core only when `wait`, and selects the edits' dirty tiles on a payload worker. A selection
     // in flight means an earlier call took edits, so the journal is on.
     fn spawn_graded_edit_selection(&self, wait: bool) {
-        if self.graded_jobs.lock().unwrap().selecting {
-            return;
+        let latest = self.graded_edit_serial.load(std::sync::atomic::Ordering::Acquire);
+        {
+            let jobs = self.graded_jobs.lock().unwrap();
+            if jobs.selecting || !wait && jobs.taken == Some(latest) {
+                return;
+            }
         }
-        let Some(edits) = self
-            .lock_core_if(wait)
-            .map(|mut core| core.take_graded_edits())
-        else {
+        let Some((edits, taken)) = self.lock_core_if(wait).map(|mut core| {
+            let edits = core.take_graded_edits();
+            (edits, core.graded_edit_serial().load(std::sync::atomic::Ordering::Acquire))
+        }) else {
             return;
         };
-        if edits.is_empty() {
-            return;
-        }
         let jobs = Arc::clone(&self.graded_jobs);
-        jobs.lock().unwrap().selecting = true;
+        {
+            let mut jobs = jobs.lock().unwrap();
+            jobs.taken = Some(taken);
+            if edits.is_empty() {
+                return;
+            }
+            jobs.selecting = true;
+        }
         self.async_jobs.spawn(move || {
             let selections: Vec<GradedEditSelection> = with_scratch(&SELECT, |scratch| {
                 edits.iter().map(|edit| edit.select(scratch)).collect()
