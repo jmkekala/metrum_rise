@@ -6,6 +6,7 @@
 
 use super::super::super::backend::recorder::{Command, Recorder};
 use super::super::super::backend::Scenario;
+use super::super::super::merged_fixtures::{assert_draws_alike, drawn, wedge};
 use super::*;
 use crate::assets::lod_policy::LodQuality;
 use crate::nodes::sim::render::building_lod::{Chunk, Instance, Part, View};
@@ -427,4 +428,59 @@ fn a_view_over_the_slot_limit_keeps_drawing_the_chunks_that_fit() {
     assert_eq!((applied.written, applied.hidden, applied.blocked), (2, 1, 0));
     assert!(!layer.waiting());
     assert_eq!(drawn_rows(&backend), vec![c.as_flattened().to_vec(); 2]);
+}
+
+// `RENDER-159`: over a turning and moving camera, with chunks coming, changing tiers, growing and
+// leaving, the looks draw every building the batches would have drawn in the view.
+#[test]
+fn the_looks_draw_what_the_batches_drew() {
+    let (mut backend, mut plain_backend) = (Recorder::new(), Recorder::new());
+    let (mut merged, mut plain) = (layer(), layer());
+    for layer in [&mut merged, &mut plain] {
+        // Two groups of one look.
+        layer.register(key(2, 0), Look { mesh: 3, material: None });
+    }
+    merged.set_merging(&mut backend, true);
+    let mut drew = 0;
+    for step in 0..150usize {
+        let chunk = ((step % 5) as i32 - 2, (step / 5 % 4) as i32 - 2);
+        let keys = [key(1, 0), key(1, 1), key(2, 0)];
+        let mut rows = [step % 3, (step + 1) % 20, step % 2].map(|count| rows(count, chunk.0 as f32 * 90.0));
+        for (group, rows) in rows.iter_mut().enumerate() {
+            for (at, row) in rows.iter_mut().enumerate() {
+                row[11] = chunk.1 as f32 * 90.0 + group as f32;
+                row[12] = (step * 100 + at) as f32;
+            }
+        }
+        let changes = || keys.iter().zip(&rows).map(|(&key, rows)| {
+            let (low, high) = ([chunk.0 as f32 * 90.0, 0.0, chunk.1 as f32 * 90.0], [22.0, 8.0, 4.0]);
+            Change { bounds: Aabb::new(low, high), ..change(chunk, key, rows) }
+        });
+        let leaves = step % 7 == 6;
+        let removed: Vec<_> = keys.iter().map(|&key| (chunk, key)).filter(|_| leaves).collect();
+        for (layer, backend) in [(&mut merged, &mut backend), (&mut plain, &mut plain_backend)] {
+            if step > 0 && step % 11 == 0 {
+                layer.set_cast_shadows(backend, step % 22 == 0);
+            }
+            layer.apply(backend, &removed, changes().filter(|_| !leaves));
+        }
+        let eye = [(step % 40) as f32 * 9.0 - 150.0, 30.0, (step % 25) as f32 * 11.0 - 120.0];
+        let view = wedge(eye, step as f32 * 0.11);
+        merged.draw_merged(&mut backend, Some(view));
+        drew += assert_draws_alike(&backend, &plain_backend, view, step);
+        let commands = backend.commands.len();
+        merged.draw_merged(&mut backend, Some(view));
+        assert_eq!(backend.commands.len(), commands, "the same frame again sends nothing");
+    }
+    assert!(drew > 1000, "{drew}");
+    // Apart again, and a reset frees the looks too.
+    merged.set_merging(&mut backend, false);
+    merged.draw_merged(&mut backend, None);
+    for colour in [true, false] {
+        assert_eq!(drawn(&backend, Scenario::Main, colour), drawn(&plain_backend, Scenario::Main, colour));
+    }
+    merged.set_merging(&mut backend, true);
+    merged.draw_merged(&mut backend, None);
+    merged.reset(&mut backend);
+    assert!(backend.instances.is_empty() && backend.multimeshes.is_empty());
 }

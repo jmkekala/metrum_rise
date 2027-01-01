@@ -61,7 +61,7 @@ func run():
 	stream.name = "StreamNode"
 	host.add_child(stream)
 	# Each patch by itself: merged with its look (`RENDER-158`), a batch's own instance only casts.
-	stream.set_plants_merged(false)
+	stream.set_merging("plants", false)
 	var camera := Camera3D.new()
 	host.add_child(camera)
 	camera.current = true

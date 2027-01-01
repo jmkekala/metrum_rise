@@ -8,7 +8,9 @@
 //! them, so a distance here equals the one the GDScript renderer computed bit for bit.
 
 use crate::simulation::terrain::graded::{TILE_M, TileKey};
-use godot::prelude::Vector3;
+use super::merged::Planes;
+use godot::classes::Camera3D;
+use godot::prelude::{Gd, Vector3};
 
 /// The orbit camera as `CameraNode` publishes it after each move (`RENDER-32-F`): the eye in
 /// Godot's single precision, exactly the node's global position, and the orbit it comes from.
@@ -30,6 +32,19 @@ pub(crate) struct CameraSample {
     pub(crate) max_distance: f32,
     /// The factor one zoom step changes the distance by (`CameraNode`'s `zoom_speed`).
     pub(crate) zoom_rate: f32,
+}
+
+/// A camera's frustum planes, normals out (`None`: outside a viewport).
+pub(crate) fn camera_planes(camera: &Gd<Camera3D>) -> Option<Planes> {
+    let planes = camera.get_frustum();
+    if planes.len() != 6 {
+        return None;
+    }
+    let mut out = [[0.0; 4]; 6];
+    for (out, plane) in out.iter_mut().zip(planes.iter_shared()) {
+        *out = [plane.normal.x, plane.normal.y, plane.normal.z, plane.d];
+    }
+    Some(out)
 }
 
 /// A camera and the distance it travelled since it was first set.

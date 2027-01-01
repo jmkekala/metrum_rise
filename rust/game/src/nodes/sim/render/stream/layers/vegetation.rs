@@ -8,7 +8,7 @@
 //! as `water_reflection.gd` mirrored them; each impostor's shadow caster as a second instance on
 //! the impostor's own `MultiMesh` (the node path gave it a copy of the same buffer).
 //!
-//! In the game the colour of the batches is drawn together by look over all patches ([`merged`],
+//! In the game the colour of the batches is drawn together by look over all patches ([`Merged`],
 //! `RENDER-158`); a batch's own instance then only casts.
 //!
 //! The residency ([`residency`], `RENDER-32-F`) keeps the wanted set, the tiers, the bands and
@@ -31,6 +31,7 @@
 use super::super::backend::{
     Drawn, RenderBackend, Role, Shadow, SlotId, SlotKind, SlotPool, capacity_class,
 };
+use super::super::merged::{Merged, Seen, Shown, own_shadow};
 use super::super::rings::TravelBuckets;
 use super::super::schedule::{Class, Clock, FrameBudget, UnitSource, predicted_us};
 use super::super::status::LayerStatus;
@@ -40,12 +41,10 @@ use crate::nodes::sim::render::vegetation_product::{
     LOD_NEAR, SCATTER_VARIANTS, VARIANT_COUNTS, VegetationProduct,
 };
 use crate::simulation::vegetation::edits::GARDEN_FIRST_VARIANT;
-use merged::{MergedPlants, Planes, Shown};
 use std::collections::HashMap;
 
 type Map<K, V> = HashMap<K, V, foldhash::fast::FixedState>;
 
-pub(crate) mod merged;
 pub(crate) mod residency;
 
 /// A vegetation patch key: grid column, row and subdivision (`vegetation.gd`'s `Vector3i`).
@@ -338,8 +337,6 @@ pub(crate) struct Installed {
     /// Whether it holds near garden batches, or scattered or hedge ones with levels of their own.
     pub(crate) garden: bool,
     origin: [f32; 2],
-    // The install's number, from one: a slot and a stamp name one content.
-    stamp: u64,
     // The terrain hides the patch from the camera (`RENDER-112`): its instances that cast no
     // shadow of their own draw nothing. And the world box of all it draws.
     hidden: bool,
@@ -369,10 +366,9 @@ pub(crate) struct VegetationLayer {
     rules: Option<VegetationRules>,
     garden: GardenRules,
     pool: SlotPool,
-    merged: MergedPlants,
+    merged: Merged<PatchKey>,
     // Every catalogue mesh's bounds, for the batches whose product states none; empty: unknown.
     mesh_bounds: Vec<Aabb>,
-    stamps: u64,
     installed: Map<PatchKey, Installed>,
     pending: Vec<Pending>,
     // Products installed or dropped, for their storage to go back to the jobs.
@@ -425,9 +421,8 @@ impl VegetationLayer {
             rules: None,
             garden: GardenRules::default(),
             pool: SlotPool::new(limit, spare_limit),
-            merged: MergedPlants::default(),
+            merged: Merged::default(),
             mesh_bounds: Vec::new(),
-            stamps: 0,
             installed: Map::default(),
             pending: Vec::new(),
             spent: Vec::new(),
@@ -530,7 +525,7 @@ impl VegetationLayer {
         self.merged.set_fresh(fresh);
     }
 
-    /// Draws the near plants of all patches together by look (`RENDER-158`, [`merged`]) or, as
+    /// Draws the near plants of all patches together by look (`RENDER-158`, [`Merged`]) or, as
     /// at the start, each batch by itself. `O(batches)` on a change.
     pub(crate) fn set_merging(&mut self, backend: &mut impl RenderBackend, on: bool) {
         if self.merged.is_on() == on {
@@ -549,52 +544,37 @@ impl VegetationLayer {
     }
 
     /// Draws the merged plants for the camera's frustum and eye (`None`: everything), after the
-    /// frame's last install ([`merged`] states the costs).
+    /// frame's last install ([`Merged`]'s module states the costs).
     pub(crate) fn draw_merged(
         &mut self,
         backend: &mut impl RenderBackend,
-        view: Option<(Planes, [f32; 3])>,
+        view: Option<Seen>,
     ) {
-        if !self.merged.is_on() && self.merged.pool().live() == 0 {
-            return;
-        }
         let mut merged = std::mem::take(&mut self.merged);
-        let on = merged.is_on();
-        let (all, mut changed) = merged.take_changed();
-        if all {
-            changed.extend(self.installed.keys());
-        }
-        if all || !changed.is_empty() {
-            let shown = changed.iter().flat_map(|key| self.merging(on, *key));
-            merged.list(backend, &self.pool, all, &changed, shown);
-        }
-        merged.give_back(changed);
-        merged.draw(backend, &self.pool, view);
+        let every = self.installed.keys().copied();
+        merged.update(backend, &self.pool, view, every, |key| self.merging(key));
         self.merged = merged;
     }
 
     // A patch's batches whose colour merges while it is shown.
-    fn merging(&self, on: bool, key: PatchKey) -> impl Iterator<Item = Shown> {
+    fn merging(&self, key: PatchKey) -> impl Iterator<Item = Shown<PatchKey>> {
         (self.installed.get(&key).into_iter())
-            .filter(move |patch| {
-                on && self.enabled && patch.visible && !self.covered(key)
-            })
+            .filter(move |patch| self.enabled && patch.visible && !self.covered(key))
             .flat_map(move |patch| {
                 (patch.batches.iter())
                     .filter(|batch| self.may_merge(batch))
                     .map(move |batch| Shown {
                         key,
                         slot: batch.slot,
-                        stamp: patch.stamp,
-                        impostor: batch.lod == LOD_IMPOSTOR,
+                        by_square: batch.lod == LOD_IMPOSTOR,
                         hidden: patch.hidden,
                     })
-                    .filter(|shown| shown.impostor || !shown.hidden)
+                    .filter(|shown| shown.by_square || !shown.hidden)
             })
     }
 
     /// The merged plants, for inspection.
-    pub(crate) fn merged(&self) -> &MergedPlants {
+    pub(crate) fn merged(&self) -> &Merged<PatchKey> {
         &self.merged
     }
 
@@ -1251,7 +1231,6 @@ impl VegetationLayer {
         if let Some(previous) = self.installed.remove(&key) {
             self.release(backend, previous);
         }
-        self.stamps += 1;
         let delivery = &self.pending[at].delivery;
         let product = &delivery.product;
         let origin = [delivery.origin[0], 0.0, delivery.origin[1]];
@@ -1275,7 +1254,6 @@ impl VegetationLayer {
                 batch.lod == LOD_NEAR && self.garden.reach(batch.species, batch.variant).is_some()
             }),
             origin: delivery.origin,
-            stamp: self.stamps,
             hidden: false,
             bounds: None,
         };
@@ -1697,14 +1675,6 @@ fn main_shadow(
         Shadow::On
     } else {
         Shadow::Off
-    }
-}
-
-// What a batch's own instance does when its look draws its colour: the shadow alone.
-fn own_shadow(shadow: Shadow, merges: bool) -> Shadow {
-    match shadow {
-        Shadow::On if merges => Shadow::ShadowsOnly,
-        other => other,
     }
 }
 

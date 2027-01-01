@@ -26,6 +26,10 @@ pub(crate) mod cache;
 pub(crate) mod horizon;
 pub(crate) mod layers;
 pub(crate) mod levels;
+/// A layer's batches of one look drawn together (`RENDER-158`, `RENDER-159`).
+pub(crate) mod merged;
+#[cfg(test)]
+pub(crate) mod merged_fixtures;
 pub(crate) mod prepare;
 pub(crate) mod probe;
 pub(crate) mod reach;

@@ -35,7 +35,7 @@
 //! frame; when both textures are due, the one that waited goes first. A still camera costs a
 //! few comparisons. No allocation once the scratch buffers reached their size.
 
-use super::stream::backend::GodotBackend;
+use super::stream::backend::{GodotBackend, slot_census};
 use super::vegetation_product::godot_math::{Aabb, Basis, basis_axis_angle};
 use crate::assets::asset::YardLamp;
 use draw::LampDraw;
@@ -1272,6 +1272,13 @@ impl StreetLightBook {
         if let Some((backend, draw)) = self.draw.as_mut() {
             draw.set_cast_shadows(backend, cast);
         }
+    }
+
+    /// The draw census of the lamps' live slots (`RENDER-44`, a benchmark's only; see
+    /// `backend::slot_census`). Empty without a draw. `O(slots)`.
+    #[func]
+    pub fn get_draw_census(&self) -> VarDictionary {
+        self.draw.as_ref().map_or_else(VarDictionary::new, |(_, draw)| slot_census(draw.pool()))
     }
 
     /// `set_chunk` for the draw (`RENDER-52` part 2): installs chunk `key`'s lights in the

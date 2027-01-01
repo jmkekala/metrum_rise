@@ -8,6 +8,7 @@
 use super::*;
 use crate::nodes::sim::render::stream::backend::recorder::Recorder;
 use crate::nodes::sim::render::stream::backend::{Handle, Scenario};
+use crate::nodes::sim::render::stream::merged_fixtures::wedge;
 use crate::nodes::sim::render::stream::schedule::STREAM_BUDGET_US;
 use crate::nodes::sim::render::vegetation_product::{
     PLACEMENT_STRIDE, ProductCatalogue, ProductInputs, ProductSettings, build_product,
@@ -818,19 +819,6 @@ fn a_patch_draws_what_its_product_names() {
     assert!(batches.next().is_none());
 }
 
-// A frustum without near or far planes: a wedge of half angle 35 degrees about `yaw`, open above
-// and below, normals out.
-fn wedge(eye: [f32; 3], yaw: f32) -> Planes {
-    let side = |angle: f32| {
-        let normal = [angle.cos(), 0.0, angle.sin()];
-        [normal[0], 0.0, normal[2], normal[0] * eye[0] + normal[2] * eye[2]]
-    };
-    let open = [0.0, 1.0, 0.0, 1.0e6];
-    let half = 35.0f32.to_radians();
-    let quarter = std::f32::consts::FRAC_PI_2;
-    [side(yaw + half + quarter), side(yaw - half - quarter), open, open, open, open]
-}
-
 // What a scenario draws of the near plants or the `impostors`: each row in world space with its
 // mesh, material and `hands_over`, and how often; of the instances that `colour` (their colour
 // pass) or else cast.
@@ -866,7 +854,7 @@ fn drawn_rows(backend: &Recorder, scenario: Scenario, impostors: bool, colour: b
 fn rows_in_view(
     layer: &VegetationLayer,
     backend: &Recorder,
-    (planes, eye): (Planes, [f32; 3]),
+    (planes, eye): Seen,
     margin: impl Fn(f32) -> f32,
 ) -> BTreeSet<(u32, Vec<u32>)> {
     let mut seen = BTreeSet::new();
@@ -932,7 +920,7 @@ fn merged_plants_draw_what_the_patches_drew() {
             }
         }
         let eye = [(step % 40) as f32 * 9.0 - 150.0, 30.0, (step % 25) as f32 * 11.0 - 120.0];
-        let view = (wedge(eye, step as f32 * 0.11), eye);
+        let view = wedge(eye, step as f32 * 0.11);
         for (layer, backend) in [(&mut merged, &mut backend), (&mut plain, &mut plain_backend)] {
             layer.set_camera(Some(eye));
             layer.refresh(backend);
@@ -971,8 +959,11 @@ fn merged_plants_draw_what_the_patches_drew() {
         wrote = merged.merged().written()[0];
     }
     assert!(drew > 1000 && far > 1000 && wrote > 100, "{drew} {far} {wrote}");
-    // The mirrors' world goes and comes back.
+    // The mirrors' world goes and comes back, in the frame a patch changed.
+    let key = *merged.installed.keys().min().unwrap();
     for (layer, backend) in [(&mut merged, &mut backend), (&mut plain, &mut plain_backend)] {
+        layer.set_visible(backend, key, false);
+        layer.set_visible(backend, key, true);
         layer.drop_reflections(backend);
         layer.redraw_reflections(backend);
         layer.draw_merged(backend, None);

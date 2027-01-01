@@ -66,7 +66,7 @@ use crate::nodes::sim::render::stream::layers::vegetation::{
     GardenRules, VegetationUnits, VegetationLayer, VegetationRules,
 };
 use crate::nodes::sim::render::stream::probe;
-use crate::nodes::sim::render::stream::view::CameraSample;
+use crate::nodes::sim::render::stream::view::{CameraSample, camera_planes};
 use crate::nodes::sim::render::stream::schedule::{
     FrameBudget, UnitSource, MonotonicClock, OWNERS, Owner, STREAM_BUDGET_US, with_ledger,
 };
@@ -197,8 +197,10 @@ pub struct StreamNode {
     horizon_from: Option<(std::sync::Arc<Occluders>, [f32; 3])>,
     horizon_on: bool,
     // The near plants draw by look over all patches (`RENDER-158`), and that work's time this frame.
-    plants_merged: bool,
-    plants_merged_us: f64,
+    // The layers whose batches each draw by themselves (a comparison), and the merged draws' time
+    // this frame, microseconds: plants, parked cars.
+    apart: [bool; 2],
+    merged_us: [f64; 2],
     horizon_us: f64,
     // The whole map draws from the backdrop's cells (`RENDER-128`).
     far_map: bool,
@@ -240,6 +242,9 @@ struct AgentDraw {
     sun: Gd<DirectionalLight3D>,
     frame_us: f64,
 }
+
+// The layers [`StreamNode::set_merging`] names, as `apart` orders them.
+const MERGED_LAYERS: [&str; 2] = ["plants", "cars"];
 
 // The parked layer with its own backend (its own mesh catalogue, appended as buckets appear)
 // and the borrowed poses of the chunk being installed (reused storage).
@@ -322,8 +327,8 @@ impl INode for StreamNode {
             horizon: Horizon::default(),
             horizon_from: None,
             horizon_on: true,
-            plants_merged: true,
-            plants_merged_us: 0.0,
+            apart: [false; 2],
+            merged_us: [0.0; 2],
             horizon_us: 0.0,
             backdrop_layer: BackdropLayer::default(),
             far_map: false,
@@ -380,7 +385,7 @@ impl StreamNode {
     fn pre_draw(&mut self) {
         self.keep_agent_casters();
         self.run_pass(false);
-        self.draw_merged_plants();
+        self.draw_merged();
         if self.perf {
             self.record_perf();
         }
@@ -400,19 +405,24 @@ impl StreamNode {
         self.horizon_on = on;
     }
 
-    /// Draws the near plants of all patches together by look (`RENDER-158`, on from the start; off
-    /// for a comparison).
+    /// Draws the batches of layer `"plants"` or `"cars"` (the parked ones) together by look
+    /// (`RENDER-158`, `RENDER-159`, on from the start) or each by itself, for a comparison.
     #[func]
-    pub fn set_plants_merged(&mut self, on: bool) {
-        self.plants_merged = on;
+    pub fn set_merging(&mut self, layer: GString, on: bool) {
+        if let Some(at) = MERGED_LAYERS.iter().position(|&name| layer.to_string() == name) {
+            self.apart[at] = !on;
+        }
     }
 
-    /// The merged plants' picking and writing this frame, microseconds, then the looks and the
-    /// instances written since the start.
+    /// For the plants and the parked cars each: the merged draws' picking and
+    /// writing this frame, microseconds, then the looks and the instances written since the start.
     #[func]
-    pub fn get_plants_merged_stats(&self) -> PackedFloat64Array {
-        let [looks, instances] = self.vegetation.merged().written();
-        PackedFloat64Array::from([self.plants_merged_us, looks as f64, instances as f64])
+    pub fn get_merging_stats(&self) -> PackedFloat64Array {
+        let cars = self.parked.as_ref().map_or([0; 2], |draw| draw.layer.merged().written());
+        let counts = [self.vegetation.merged().written(), cars];
+        (self.merged_us.iter().zip(counts))
+            .flat_map(|(&us, [looks, instances])| [us, looks as f64, instances as f64])
+            .collect()
     }
 
     /// The last look's time, microseconds.
@@ -1755,7 +1765,8 @@ impl StreamNode {
     }
 
     /// The draw census of a pooled layer's live slots, `"vegetation"`, `"parked"`, `"agents"`,
-    /// `"paint"` or `"edges"` (`RENDER-44`,
+    /// `"paint"`, `"edges"` or `"fences"`, or of the merged draws of the plants (`"plants"`) or the
+    /// parked cars (`"cars"`) (`RENDER-44`,
     /// the stream benchmark's census only; see `backend::slot_census`). Empty for another name
     /// or a layer not drawing. `O(slots)`.
     #[func]
@@ -1763,6 +1774,10 @@ impl StreamNode {
         match layer.to_string().as_str() {
             "vegetation" => slot_census(self.vegetation.pool()),
             "plants" => slot_census(self.vegetation.merged().pool()),
+            "cars" => self
+                .parked
+                .as_ref()
+                .map_or_else(VarDictionary::new, |draw| slot_census(draw.layer.merged().pool())),
             "parked" => self
                 .parked
                 .as_ref()
@@ -2885,15 +2900,7 @@ impl StreamNode {
 
     fn camera_frustum(&self) -> Option<[[f32; 4]; 6]> {
         let camera = self.base().get_viewport()?.get_camera_3d()?;
-        let planes = camera.get_frustum();
-        if planes.len() != 6 {
-            return None;
-        }
-        let mut out = [[0.0; 4]; 6];
-        for (at, plane) in planes.iter_shared().enumerate() {
-            out[at] = [plane.normal.x, plane.normal.y, plane.normal.z, plane.d];
-        }
-        Some(out)
+        camera_planes(&camera)
     }
 
     // Keeps the agents' twins for the drawing camera and the sun's shadow range, charged to the
@@ -2935,16 +2942,22 @@ impl StreamNode {
         });
     }
 
-    // The near plants picked for the frame's final camera, after its last install.
-    fn draw_merged_plants(&mut self) {
-        let start = std::time::Instant::now();
+    // The layers' looks for the frame's final camera, after its last install.
+    fn draw_merged(&mut self) {
         let eye = self.view.map(|view| view.eye);
-        let view = self.camera_frustum().zip(eye);
+        let seen = self.camera_frustum().zip(eye);
+        let start = std::time::Instant::now();
         if let Some(backend) = self.backend.as_mut() {
-            self.vegetation.set_merging(backend, self.plants_merged);
-            self.vegetation.draw_merged(backend, view);
+            self.vegetation.set_merging(backend, !self.apart[0]);
+            self.vegetation.draw_merged(backend, seen);
         }
-        self.plants_merged_us = start.elapsed().as_secs_f64() * 1e6;
+        let plants = start.elapsed();
+        if let Some(draw) = self.parked.as_mut() {
+            draw.layer.set_merging(&mut draw.backend, !self.apart[1]);
+            draw.layer.draw_merged(&mut draw.backend, seen);
+        }
+        let cars = start.elapsed();
+        self.merged_us = [plants, cars - plants].map(|time| time.as_secs_f64() * 1e6);
     }
 
     fn record_perf(&mut self) {

@@ -3258,7 +3258,7 @@ it in play.
 Every 64 m and 128 m patch drew each of its plant models by itself, about four trees a draw, and its
 flat far trees again in the main view and in both lake mirrors: in a still view over Kuopio 682 of
 the main view's 1,689 draws, for 45 models. Now the plants of one look (mesh, lanes, material) draw
-together (`layers/vegetation/merged.rs`). The patches' own slots stay the record of what is installed
+together (`stream/merged.rs`). The patches' own slots stay the record of what is installed
 and cast the shadows as before; only their colour pass moved.
 
 - **Near plants** are picked for the view by the engine's own rules, batch by batch: the frustum
@@ -3275,7 +3275,7 @@ and cast the shadows as before; only their colour pass moved.
 - Effect on happiness: none, drawing only.
 
 Measured on one build, the plants merged against apart (`apart_plants`, which
-`StreamNode.set_plants_merged(false)` switches) in turn within one load, 2 s turns, medians; the
+`StreamNode.set_merging("plants", false)` switches) in turn within one load, 2 s turns, medians; the
 spread of equal blocks in brackets:
 
 | View | Still, ms | Turning, ms | Draws turning |
@@ -3291,6 +3291,57 @@ buildings and parked cars (`RENDER-159`). A first 4K run was too noisy to tell (
 repeated. A Rust test drives a merged layer and a separate one through 120 steps of a moving and turning
 camera with patches arriving, replaced, hidden and freed, and compares every drawn row, shadow and
 mirror.
+
+### Buildings and parked cars of one model in one draw (2027-01-01, `RENDER-159`)
+
+Buildings draw by 512 m chunk and parked cars by chunk and tier, which keeps an update local but draws one model once an
+area: in a still view of a 10,000-resident city 1,381 draws for 45 building models, almost half of them for a single
+building, and 265 for 24 car models. The merging of `RENDER-158` is now a part of the drawing base
+(`stream/merged.rs`) that a layer hands its batches to, and both layers use it. What it picks by, when it writes and what
+stays with a batch's own slot (the record, the shadow) is as for the plants; the rest is the layer's:
+
+- **Buildings** keep their 32 m extra margin in the test against the view, since a terrain stroke lifts them in the
+  shader. Their reflection proxies stay with the batches. Window light and schedule travel in the instance's custom
+  data, and a colour scheme is a material, so it draws with its own kind.
+- **Parked cars** keep each batch's distance range, so a tier's draw holds the batches whose cars may show in it; the
+  shader picks the tier car by car as before.
+- **Same mesh, same draw.** A mesh or material registered twice now has one number, so two parts or variants that share
+  a model draw together.
+- Each layer names its own batches as what changes; a building that changes its level of detail relists its two batches.
+- Effect on happiness: none, drawing only.
+
+Measured as for the plants, each layer merged against apart (`apart_buildings`, `apart_cars`), 1080p:
+
+| View and layer | Still, ms | Turning, ms | Draws turning |
+|---|---|---|---|
+| City of 10,000, buildings | 5.25 -> 4.01 (0.75) | 11.84 -> 9.72 (0.06) | -1,322 |
+| City of 10,000, parked cars | no clear difference (0.43) | 10.18 -> 9.86 (0.35) | -237 |
+| The same on the efficiency cores, buildings | 8.37 -> 5.68 (0.93) | 21.52 -> 19.49 (1.92) | -1,321 |
+| The same on the efficiency cores, parked cars | 5.59 -> 5.21 (0.06) | 19.43 -> 18.95 (0.84) | -240 |
+
+The parked cars' turning gain is within the spread; it stays because the render thread's time fell in every row and the
+draws with it. Graphics time of a turn did not change. Kuopio has no buildings in the measured view.
+
+Panning and zooming, plants, buildings and cars merged against all apart, one load each, median ms a frame:
+
+| Move | Kuopio | City of 10,000 |
+|---|---|---|
+| Pan, mean of three | 5.3 -> 4.6 | 6.3 -> 5.1 |
+| Zoom out from 60 m | 6.6 -> 5.6 | 8.0 -> 6.2 |
+| Zoom out to the farthest | 4.1 -> 3.8 | 9.5 -> 6.3 |
+
+The slowest hundredth of a pan's frames starts at 9.2 ms against 10.0 over Kuopio and 10.9 against 11.7 in the city (one
+of its three pans was slower, 15.5 against 13.6), so the far trees' squares, which are written whole when one of their
+patches changes, need no budget of their own. The city's first zoom from 800 to 60 m has two frames of about 350 ms,
+merged or apart: four shader pipelines compiled at each (`RENDER-160`).
+
+**Left apart.** The lots' fences, kerbs and bay paint were merged in the trial: 20 draws of a city view fewer and no
+measurable time. Street lights and road signs were not built: hidden altogether they save 0.04 to 0.18 ms of a frame's
+render thread, 80 to 100 draws with their shadows, so merging could save less than that.
+
+**Tests.** A turning and moving camera over chunks that come, change, grow and leave, for the buildings and for the cars:
+every instance in view drawn once, none gone or out of range, the same shadows and mirrors as a layer drawn apart. A
+plant that changed in the frame its mirrors' world was replaced was listed twice; the merging now lists each owner once.
 
 ### Each impostor is lit by its own yaw (2026-09-25)
 

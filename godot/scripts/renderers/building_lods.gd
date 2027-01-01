@@ -124,6 +124,20 @@ static func _prewarm_pairs(on_site: bool) -> Array:
 				WindowMaterials.site_variant(material) if on_site else material])
 	return pairs
 
+func _enter_tree() -> void:
+	# The buildings in view follow the camera Godot draws from: after every script moved it.
+	if not RenderingServer.frame_pre_draw.is_connected(_before_draw):
+		RenderingServer.frame_pre_draw.connect(_before_draw)
+
+func _exit_tree() -> void:
+	if RenderingServer.frame_pre_draw.is_connected(_before_draw):
+		RenderingServer.frame_pre_draw.disconnect(_before_draw)
+
+func _before_draw() -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera != null and is_instance_valid(simulation_node):
+		simulation_node.draw_building_looks(camera)
+
 func configure(simulation: Node, placeholder: Mesh) -> void:
 	simulation_node = simulation
 	_placeholder = placeholder

@@ -1,35 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The plants of one look drawn together (`RENDER-158`, `docs/terrain.md` "Streaming core"): batches
-//! of many patches with the same mesh, lanes and material go into one `MultiMesh`, so a view costs
-//! a draw a look and surface, not one a patch. The patches' own slots stay the record of what is
-//! installed and keep casting its shadows; only their colour pass is drawn here. Instances stand in
-//! world space: the shader adds a patch's origin in the same single precision.
+//! The batches of one look drawn together (`RENDER-158`, `RENDER-159`, `docs/terrain.md` "Streaming
+//! core"): a layer's batches with the same mesh, lanes and material go into one `MultiMesh`, so a
+//! view costs a draw a look and surface, not one a batch. The batches' own slots stay the record of
+//! what is installed and keep casting its shadows ([`own_shadow`]); only their colour pass is drawn
+//! here. Instances stand in world space: the shader adds a batch's origin in the same single
+//! precision.
 //!
-//! Near plants (trees, bushes, rocks, garden plants, hedges) are picked for the view as the engine
-//! would, batch by batch: the frustum against the batch's bounds and its visibility range from
-//! their centre. A look's buffer holds the batches of a view somewhat wider than the camera's
-//! ([`wide_m`]), and is written again only when a batch enters the view that it lacks, leaves its
-//! range or its patch, so a turning camera rewrites a few looks every few frames.
+//! Batches are picked for the view as the engine would: the frustum against the batch's bounds with
+//! its layer's extra margin, and its visibility range from their centre. A look's buffer holds the
+//! batches of a view somewhat wider than the camera's ([`wide_m`]), and is written again only when a
+//! batch enters the view that it lacks, leaves its range or its layer, so a turning camera rewrites
+//! a few looks every few frames.
 //!
-//! Impostors, two triangles each, are not picked: every [`CELL_M`] square of the map holds a look a
-//! species, the engine culls it whole, and it is written again only when one of its patches
-//! changes. It draws in the lakes' mirrors as well. The shader fades each tree by its own distance,
-//! so the patches' visibility ranges, which only save submission, fall away.
+//! Batches drawn by square (the far trees' cards, two triangles each) are not picked: every
+//! [`CELL_M`] square of the map holds a look a kind, the engine culls it whole, and it is written
+//! again only when one of its batches changes. It draws in the lakes' mirrors as well. Their shader
+//! fades each tree by its own distance, so the batches' visibility ranges, which only save
+//! submission, fall away.
 //!
-//! Costs a frame: nothing while neither the camera nor a patch changed; else `O(B)` box tests, B
-//! drawn near batches, and `O(rows)` for the looks written. A patch that changed gives up its
-//! batches and brings its new ones, `O(B)` for all that changed in a frame and `O(looks)` a batch.
+//! Costs a frame: nothing while neither the camera nor a batch changed; else `O(B)` box tests, B
+//! picked batches, and `O(rows)` for the looks written. An owner that changed gives up its batches
+//! and brings its new ones, `O(B)` for all that changed in a frame and `O(looks)` a batch.
 
-use super::super::super::backend::{
+use super::backend::{
     Drawn, RenderBackend, Role, Shadow, SlotId, SlotKind, SlotPool, capacity_class,
 };
-use super::{Aabb, PatchKey};
+use crate::nodes::sim::render::vegetation_product::godot_math::Aabb;
 
 /// The camera's frustum planes, normals out.
 pub(crate) type Planes = [[f32; 4]; 6];
+/// What a camera sees by: its planes and its eye.
+pub(crate) type Seen = (Planes, [f32; 3]);
 
-/// Looks at once at most: the near levels of every mesh and two a cell of the drawn map, far fewer.
+/// Looks of a layer at once at most: the levels of every mesh and two a square of the drawn map, far
+/// fewer.
 const LOOK_LIMIT: usize = 8192;
 const SPARE_LOOKS: usize = 128;
 /// How far outside the view a batch counts as in it, metres: single precision's slack.
@@ -42,11 +47,11 @@ const WIDE_SHARE: f32 = 0.15;
 /// times).
 const SHRINK_CLASSES: u8 = 4;
 
-/// The side of the squares whose impostors draw together, metres.
+/// The side of the squares that draw whole, metres.
 const CELL_M: f32 = 1024.0;
 
-// What draws together: the pooled kind without its capacity, the material override, and of
-// impostors the map square.
+// What draws together: the pooled kind without its capacity, the material override, and of batches
+// drawn by square their square.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct LookKey {
     kind: SlotKind,
@@ -54,28 +59,27 @@ struct LookKey {
     cell: Option<[i32; 2]>,
 }
 
-/// A batch that may draw, as the layer names it.
+/// A batch that may draw, as its layer names it. `K` is what owns batches in the layer and changes
+/// whole: a patch, or a batch itself.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Shown {
-    /// Its patch.
-    pub(crate) key: PatchKey,
-    /// Its slot in the layer's pool.
+pub(crate) struct Shown<K> {
+    /// Its owner.
+    pub(crate) key: K,
+    /// Its slot in the layer's pool, filled by [`SlotPool::fill_kept`].
     pub(crate) slot: SlotId,
-    /// Its install's number.
-    pub(crate) stamp: u64,
-    /// An impostor: drawn by map square and in the mirrors.
-    pub(crate) impostor: bool,
-    /// The terrain hides its patch from the camera (impostors only; a hidden near batch is not
-    /// named at all).
+    /// Drawn by map square and in the mirrors, not picked.
+    pub(crate) by_square: bool,
+    /// Hidden from the camera but not from the mirrors (by square only; a hidden picked batch is
+    /// not named at all).
     pub(crate) hidden: bool,
 }
 
 // One batch that may draw: where its rows are and what the engine would cull it by.
 #[derive(Clone, Copy, Debug)]
-struct Part {
-    key: PatchKey,
+struct Part<K> {
+    key: K,
     slot: SlotId,
-    stamp: u64,
+    filling: u64,
     origin: [f32; 3],
     low: [f32; 3],
     high: [f32; 3],
@@ -84,32 +88,34 @@ struct Part {
     takes: bool,
 }
 
-// A look's batches by patch and slot, its own slot and what its buffer holds.
+// A look's batches by owner and slot, its own slot and what its buffer holds.
 #[derive(Debug)]
-struct Look {
+struct Look<K> {
     key: LookKey,
-    parts: Vec<Part>,
+    parts: Vec<Part<K>>,
     slot: SlotId,
     class: u8,
     writing: u64,
     batches: usize,
 }
 
-/// The merged draws.
-pub(crate) struct MergedPlants {
+/// A layer's merged draws.
+pub(crate) struct Merged<K> {
     on: bool,
-    // Patches whose batches changed since the last draw, or all of them.
-    changed: Vec<PatchKey>,
+    // How far outside its bounds a batch draws (`extra_cull_margin`).
+    margin_m: f32,
+    // Owners whose batches changed since the last draw, or all of them.
+    changed: Vec<K>,
     all_changed: bool,
     pool: SlotPool,
-    looks: Vec<Look>,
-    // By slot of the layer's pool: the stamp of its batch last written and the writing it was in
+    looks: Vec<Look<K>>,
+    // By slot of the layer's pool: the filling last written and the writing it was in
     // (a look's latest writing is what its buffer holds).
     held: Vec<(u64, u64)>,
     writings: u64,
     rows: Vec<f32>,
     // The view last picked for (`None`: to be picked again).
-    seen_from: Option<Option<(Planes, [f32; 3])>>,
+    seen_from: Option<Option<Seen>>,
     written: [u64; 2],
     // The list changed since the last draw: the cells' visibility is settled again.
     relisted: bool,
@@ -141,10 +147,26 @@ fn wide_m(distance: f32) -> f32 {
     WIDE_M + WIDE_SHARE * distance
 }
 
-impl Default for MergedPlants {
+/// What a batch's own instance does when its look draws its colour: the shadow alone.
+pub(crate) fn own_shadow(shadow: Shadow, merges: bool) -> Shadow {
+    match shadow {
+        Shadow::On if merges => Shadow::ShadowsOnly,
+        other => other,
+    }
+}
+
+impl<K: Copy + Ord> Default for Merged<K> {
     fn default() -> Self {
+        Self::new(0.0)
+    }
+}
+
+impl<K: Copy + Ord> Merged<K> {
+    /// No draws yet, and merging off; a batch draws while it is within `margin_m` of the view.
+    pub(crate) fn new(margin_m: f32) -> Self {
         Self {
             on: false,
+            margin_m,
             changed: Vec::new(),
             all_changed: false,
             pool: SlotPool::new(LOOK_LIMIT, SPARE_LOOKS),
@@ -157,22 +179,21 @@ impl Default for MergedPlants {
             relisted: false,
         }
     }
-}
 
-impl MergedPlants {
     /// Whether batches draw here rather than each by itself.
     pub(crate) fn is_on(&self) -> bool {
         self.on
     }
 
-    /// Turns the merging on or off; the caller applies its patches' visibility again.
+    /// Turns the merging on or off; the layer applies its batches' own shadows and
+    /// visibility again.
     pub(crate) fn set_on(&mut self, on: bool) {
         self.on = on;
         self.all_changed = true;
     }
 
-    /// A batch of the patch appeared, went, was shown, hidden or given another mesh. `O(1)`.
-    pub(crate) fn mark_changed(&mut self, key: PatchKey) {
+    /// A batch of `key` appeared, went, was written, shown, hidden or given another mesh. `O(1)`.
+    pub(crate) fn mark_changed(&mut self, key: K) {
         if self.on && !self.all_changed {
             self.changed.push(key);
         }
@@ -203,75 +224,96 @@ impl MergedPlants {
         self.all_changed = true;
     }
 
-    /// Whether every patch is to be listed again, or else the patches that changed, in order; their
-    /// storage comes back through [`Self::give_back`].
-    pub(crate) fn take_changed(&mut self) -> (bool, Vec<PatchKey>) {
+    /// Draws for `view` (everything without one), after the frame's last change: takes what `shown`
+    /// names for each owner that changed in place of its last batches, of all owners (`every`) after
+    /// the merging was turned on or off, and draws what the view sees. `source` is the layer's pool.
+    pub(crate) fn update<I: Iterator<Item = Shown<K>>>(
+        &mut self,
+        backend: &mut impl RenderBackend,
+        source: &SlotPool,
+        view: Option<Seen>,
+        every: impl Iterator<Item = K>,
+        shown: impl Fn(K) -> I,
+    ) {
+        if !self.on && self.pool.live() == 0 {
+            return;
+        }
         let mut changed = std::mem::take(&mut self.changed);
+        let all = std::mem::take(&mut self.all_changed);
+        if all {
+            changed.clear();
+            changed.extend(every);
+        }
         changed.sort_unstable();
         changed.dedup();
-        (std::mem::take(&mut self.all_changed), changed)
-    }
-
-    /// Takes the storage of [`Self::take_changed`] back.
-    pub(crate) fn give_back(&mut self, mut changed: Vec<PatchKey>) {
+        if all || !changed.is_empty() {
+            let on = self.on;
+            let shown = changed.iter().filter(|_| on).flat_map(|&key| shown(key));
+            self.list(backend, source, all, &changed, shown);
+        }
         changed.clear();
         self.changed = changed;
+        self.draw(backend, source, view);
     }
 
-    /// Takes the batches `shown` names in place of those of the
-    /// `changed` patches, of every patch with `all`. `source` holds their rows, bounds and ranges.
-    pub(crate) fn list(
+    // Takes the batches `shown` names in place of those of the `changed` owners, of every owner
+    // with `all`. `source` holds their rows, bounds and ranges.
+    fn list(
         &mut self,
         backend: &mut impl RenderBackend,
         source: &SlotPool,
         all: bool,
-        changed: &[PatchKey],
-        shown: impl Iterator<Item = Shown>,
+        changed: &[K],
+        shown: impl Iterator<Item = Shown<K>>,
     ) {
         for look in &mut self.looks {
             look.parts.retain(|part| !all && changed.binary_search(&part.key).is_err());
         }
         self.seen_from = None;
         self.relisted = true;
-        for Shown { key, slot, stamp, impostor, hidden } in shown {
+        for Shown { key, slot, by_square, hidden } in shown {
             let held = source.slot(slot);
             let Some(drawn) = held.drawn(Role::Main) else {
                 continue;
             };
-            let low: [f32; 3] =
-                std::array::from_fn(|axis| drawn.origin[axis] + drawn.aabb.position[axis]);
+            // The instance's own bounds, or those of its `MultiMesh`.
+            let bounds = if drawn.aabb.is_zero_size() { held.multimesh_aabb() } else { drawn.aabb };
+            debug_assert!(!bounds.is_zero_size(), "a merged batch states its bounds");
+            let low: [f32; 3] = std::array::from_fn(|axis| {
+                drawn.origin[axis] + bounds.position[axis] - self.margin_m
+            });
             let part = Part {
                 key,
                 slot,
-                stamp,
+                filling: held.filling(),
                 origin: drawn.origin,
                 low,
-                high: std::array::from_fn(|axis| low[axis] + drawn.aabb.size[axis]),
+                high: std::array::from_fn(|axis| low[axis] + bounds.size[axis] + 2.0 * self.margin_m),
                 range: drawn.range,
                 hidden,
                 takes: false,
             };
             let kind = SlotKind { class: 0, ..held.kind() };
             let cell = [0, 2].map(|axis| (drawn.origin[axis] / CELL_M).floor() as i32);
-            let look = LookKey { kind, material: drawn.material, cell: impostor.then_some(cell) };
+            let look = LookKey { kind, material: drawn.material, cell: by_square.then_some(cell) };
             let at = self.looks.iter().position(|other| other.key == look).unwrap_or_else(|| {
                 let slot = self.pool.acquire(backend, kind).expect("fewer looks than the limit");
                 self.looks.push(Look { key: look, parts: Vec::new(), slot, class: 0, writing: 0, batches: 0 });
                 self.looks.len() - 1
             });
-            // By patch and slot, so a buffer's order never depends on the order of arrival.
+            // By owner and slot, so a buffer's order never depends on the order of arrival.
             let parts = &mut self.looks[at].parts;
             let place = parts.partition_point(|other| (other.key, other.slot) < (key, slot));
             parts.insert(place, part);
         }
     }
 
-    /// Draws the listed batches that `view` sees, all of them without one.
-    pub(crate) fn draw(
+    // Draws the listed batches that `view` sees, all of them without one.
+    fn draw(
         &mut self,
         backend: &mut impl RenderBackend,
         source: &SlotPool,
-        view: Option<(Planes, [f32; 3])>,
+        view: Option<Seen>,
     ) {
         if self.seen_from == Some(view) {
             return;
@@ -302,7 +344,7 @@ impl MergedPlants {
         }
     }
 
-    // A cell draws in the main view while one of its patches is not hidden by the terrain, and in
+    // A square draws in the main view while one of its batches is not hidden from the camera, and in
     // the mirrors while it holds any. `O(its batches)`.
     fn show_cell(&mut self, backend: &mut impl RenderBackend, look: usize) {
         let look = &self.looks[look];
@@ -328,7 +370,7 @@ impl MergedPlants {
 
     // Marks the batches a look would take, and returns whether its buffer must be written: it
     // lacks a batch in the view, or holds one out of its range or gone.
-    fn pick(&mut self, look: usize, view: Option<&(Planes, [f32; 3])>) -> bool {
+    fn pick(&mut self, look: usize, view: Option<&Seen>) -> bool {
         let Look { key, parts, writing, batches, .. } = &mut self.looks[look];
         let view = view.filter(|_| key.cell.is_none());
         let (mut due, mut present) = (false, 0);
@@ -342,7 +384,7 @@ impl MergedPlants {
                 None => (true, f32::NEG_INFINITY, 0.0),
             };
             part.takes = ranges && outside <= wide;
-            let held = self.held.get(part.slot as usize) == Some(&(part.stamp, *writing));
+            let held = self.held.get(part.slot as usize) == Some(&(part.filling, *writing));
             present += usize::from(held);
             due |= if held { !ranges } else { ranges && outside <= SEEN_M };
         }
@@ -371,7 +413,7 @@ impl MergedPlants {
             if self.held.len() <= at {
                 self.held.resize(at + 1, (0, 0));
             }
-            self.held[at] = (part.stamp, self.writings);
+            self.held[at] = (part.filling, self.writings);
             batches += 1;
             let from = self.rows.len();
             self.rows.extend_from_slice(source.slot(part.slot).kept_rows());
