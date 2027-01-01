@@ -3321,6 +3321,30 @@ frame. The still view has one lake, so its gain is the slabs'. A mirror in turns
 it in play.
 
 
+### A lake's mirror leaves out the ground under it (2027-01-02, `RENDER-164`)
+
+Priced by parts, nearly all of a lake mirror is the ground: about 900 draws a mirror in the still view over Kuopio,
+against 60 for its trees and rocks. Most of those patches are the lake's own bed. They stand between the mirrored camera,
+which looks up from under the surface, and the shore, and the patch's shader threw away their every pixel.
+
+- **Rule.** A mirror draws a ground patch only if its highest point reaches within 0.5 m of that mirror's lake
+  (`WET_MARGIN_M` in `water_reflection.gd`; the margin holds the soft edge of the shader's clip). The two mirrors have
+  lakes at different levels, so each has a render layer of its own in the mirrors' world, and a patch is on the layers of
+  the mirrors that can show some of it. The picture is the same.
+- **The highest point** comes with the patch's payload (`highest_m`, found by the payload's job). Under a held brush the
+  shown heights are ahead of the payload, so the patch is in both mirrors until the stroke's payload is drawn.
+- **Cost.** `O(1)` with each patch event the mirrors follow already, and `O(drawn patches)` once when a mirror takes
+  another lake.
+- **Not done.** Culling boxes of the patches' real heights, in place of boxes 8 km high, changed nothing in the main view
+  over Kuopio, near the ground or in a city (within 0.1 ms), so they stay.
+- Effect on happiness: none, it only draws.
+
+Measured over Kuopio, 1080p, old, new, new, old; mean ms a frame:
+
+| Still | 2 s turn | Zoom in | Zoom out | Far zoom out | Far to the ground |
+|---|---|---|---|---|---|
+| 3.29 to 2.79 | 7.64 to 7.07 | 6.87 to 5.83 | 5.99 to 5.47 | 4.64 to 4.44 | 4.62 to 4.39 |
+
 ### Plants of one model in one draw (2027-01-01, `RENDER-158`)
 
 Every 64 m and 128 m patch drew each of its plant models by itself, about four trees a draw, and its

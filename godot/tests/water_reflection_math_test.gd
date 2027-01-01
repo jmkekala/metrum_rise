@@ -311,6 +311,21 @@ func _test_proxy_events() -> void:
 	_expect(proxy[1] == mesh.get_rid() and proxy[2] == node.global_transform
 		and proxy[4] == node.custom_aabb and proxy[5] == node.extra_cull_margin,
 		"a shown patch's proxy must hold its mesh, transform, box and margin")
+	# Each mirror draws the ground that its own lake does not cover whole (`RENDER-164`).
+	var layers := func(highest: float) -> int:
+		book.book[shown]["last_patch_data"] = {"highest_m": highest}
+		renderer._on_terrain_patch_will_change(shown)
+		renderer._sync_proxies()
+		return renderer._proxies[shown][7]
+	_expect(layers.call(-500.0) == 1, "before a mirror has a lake its ground is all there")
+	renderer._ground_planes.assign([82.0, 135.0])
+	_expect(layers.call(140.0) == 1 and layers.call(134.8) == 1, "ground that reaches both lakes is in both mirrors")
+	_expect(layers.call(100.0) == Reflection.FIRST_MIRROR_LAYER, "ground under the higher lake is in the lower one's mirror")
+	_expect(layers.call(60.0) == 0, "a bed under both lakes is in neither mirror")
+	renderer._ground_planes.assign([135.0, 82.0])
+	_expect(layers.call(100.0) == Reflection.SECOND_MIRROR_LAYER, "the mirrors change lakes")
+	book.book[shown]["live_brush_generation"] = -1
+	_expect(layers.call(60.0) == 1, "ground under a held brush is in both mirrors")
 	# Hiding the terrain node hides every patch's proxy; showing it brings them back.
 	terrain.visible = false
 	renderer._on_terrain_visibility_changed()

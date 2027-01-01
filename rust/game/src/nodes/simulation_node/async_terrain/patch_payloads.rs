@@ -21,6 +21,9 @@ pub(in crate::nodes::simulation_node) struct TerrainPatchPayload {
     pub(in crate::nodes::simulation_node) patch: TerrainPatchSnapshot,
     pub(in crate::nodes::simulation_node) height_bytes: Vec<u8>,
     pub(in crate::nodes::simulation_node) mask_bytes: Vec<u8>,
+    /// The highest of the heights: a lake's mirror draws no ground that lies all under the lake
+    /// (`RENDER-164`).
+    pub(in crate::nodes::simulation_node) highest_m: f32,
     /// `None` when its inputs could not be taken with the heights (`RENDER-32-M`).
     pub(in crate::nodes::simulation_node) land_cover: Option<PatchLandCover>,
 }
@@ -104,12 +107,14 @@ impl CorePayload for TerrainPatchPayload {
             height_bytes: SimulationNode::f32_bytes_vec(&patch.height_data),
             patch,
             mask_bytes: Vec::new(),
+            highest_m: f32::INFINITY,
             land_cover: PatchLandCover::take(core, Vector2i::new(x as i32, z as i32)),
         })
     }
 
     fn bake(&mut self) {
         self.mask_bytes = self.patch.shading_mask_bytes();
+        self.highest_m = (self.patch.height_data.iter().copied()).fold(f32::NEG_INFINITY, f32::max);
         if let Some(land_cover) = self.land_cover.as_mut() {
             land_cover.bake();
         }
