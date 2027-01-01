@@ -8490,7 +8490,7 @@ user decides.
 
 **Why the publication grew with the network.** The commit breakdown never acknowledged a
 road-chunk upload. `road_mesh_full_replace` starts on and stays on until Godot acknowledges a
-published generation (`NetworkRenderer` → `acknowledge_network_render`), so every measured
+published generation (today `NetworkRenderer` → `acknowledge_visual_batch`), so every measured
 commit republished every occupied chunk: 2.3 s at 100k residents. In the game only the first
 publication after a load is whole. The harness now acknowledges the city's publication before
 the first click and each commit's afterwards, as Godot does (it also records the republished

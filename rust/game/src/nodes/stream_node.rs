@@ -52,7 +52,7 @@ use crate::nodes::sim::render::stream::layers::roads::{
     RoadWork,
 };
 use crate::nodes::sim::render::stream::layers::terrain::{
-    Activation, KEPT_APPLY_PRICE_US, KeptExecutor, KeptFrame, KeptMeshes, LayerFrame,
+    Activation, KeptExecutor, KeptFrame, KeptMeshes, LayerFrame,
     PatchExecutor, PatchGrid, PatchKey as TerrainKey, PatchStream, PatchWork,
     POST_LOAD_PATCH_BUDGET_US, Release, TERRAIN_COSTS, TERRAIN_LIMITS, UNIT_KIND_NAMES, UNIT_KINDS,
     WATER_COSTS, WATER_LIMITS, frame_layers, kept_mesh_bytes_max, place_bytes, place_kinds, places,
@@ -68,7 +68,7 @@ use crate::nodes::sim::render::stream::layers::vegetation::{
 use crate::nodes::sim::render::stream::probe;
 use crate::nodes::sim::render::stream::view::{CameraSample, camera_planes};
 use crate::nodes::sim::render::stream::schedule::{
-    FrameBudget, UnitSource, MonotonicClock, OWNERS, Owner, STREAM_BUDGET_US, with_ledger,
+    FrameBudget, UnitSource, MonotonicClock, OWNERS, Owner, STREAM_BUDGET_US, mesh_us, with_ledger,
 };
 use crate::nodes::sim::render::vegetation_product::godot_math::Aabb;
 use crate::nodes::sim::render::vegetation_product::{Batch, VegetationProduct};
@@ -76,12 +76,15 @@ use crate::nodes::simulation_node::SimulationNode;
 use crate::nodes::simulation_node::async_backdrop::{self, BackdropSpawner};
 use crate::nodes::sim::render::stream::horizon::{Horizon, MOVE_M, Occluders, SETTLE_M};
 use crate::nodes::simulation_node::async_horizon::HorizonSpawner;
-use crate::nodes::simulation_node::async_terrain::PatchPayloads;
+use crate::nodes::simulation_node::async_terrain::{MeshCause, PatchPayloads};
 use crate::nodes::simulation_node::vegetation_api::jobs::{self, Spawner};
 use godot::classes::{
     DirectionalLight3D, Engine, INode, Node, RenderingServer, ResourceLoader, Script,
 };
 use godot::prelude::*;
+use water_uploads::{KeptWaterExecutor, WaterExecutor, WaterUploads};
+
+mod water_uploads;
 
 /// Runs the streaming core's frame: pulls prepared products, follows the camera and installs
 /// within the frame's streaming budget through the `RenderingServer` backend.
@@ -135,6 +138,8 @@ pub struct StreamNode {
     // The water's answers to the frame's activations and builds (`TERRAIN-58`), taken after
     // the patch units; reused.
     water_answers: Vec<(TerrainKey, WaterState)>,
+    // The water patches' meshes (`RENDER-58`).
+    water_meshes: WaterUploads,
     full_world: bool,
     load_settling: bool,
     // A world load's preload (`TERRAIN-59`, `set_terrain_preload`), and its time slice a frame.
@@ -155,14 +160,12 @@ pub struct StreamNode {
     terrain_work: PatchWork,
     water_work: PatchWork,
     // The base terrain's memory budget, bytes (`TERRAIN-41` B1; none: every patch fits), and
-    // the extras the scripts report a layer (terrain, water): bytes of spare textures and water
-    // meshes, and resource sets in their pools (each a place of its layer).
+    // the extras the scripts report a layer (terrain, water): bytes of spare textures, and resource
+    // sets in their pools (each a place of its layer). The water's meshes count with them.
     terrain_budget: Option<u64>,
     patch_extras: [[i64; 2]; 2],
-    // The kept water meshes (`TERRAIN-63`): the book, the bytes of the kept meshes `water.gd` last
-    // reported (less the bytes the book dropped since), and the last frame's drops.
+    // The kept water meshes (`TERRAIN-63`): the book, and the last frame's drops.
     kept: KeptMeshes,
-    kept_bytes: u64,
     kept_dropped: Vec<TerrainKey>,
     kept_held: u8,
     // The releases since the patch grid was set, a layer (terrain, water; the debug view's).
@@ -228,6 +231,19 @@ enum Preload {
     Fill,
 }
 
+/// What the frame's patch units and water meshes are admitted on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PatchAccount {
+    /// What is left of the frame's install ledger.
+    Frame,
+    /// The load's hold without a preload: everything at once.
+    Unbudgeted,
+    /// The post-load window's own budget.
+    Window,
+    /// The preload's slice.
+    Preload,
+}
+
 /// The preload's time slice a frame, microseconds (`TERRAIN-59`): the patch units run until
 /// their measured or predicted time reaches it, then the frame returns to the engine, so the
 /// window stays responsive (progress shown, quit possible) while frames are long. It protects
@@ -291,6 +307,7 @@ impl INode for StreamNode {
             terrain_scripts: None,
             water_scripts: None,
             water_answers: Vec::new(),
+            water_meshes: WaterUploads::default(),
             full_world: false,
             load_settling: false,
             preload: Preload::Off,
@@ -309,7 +326,6 @@ impl INode for StreamNode {
             releases_total: [0; 2],
             patch_extras: [[0; 2]; 2],
             kept: KeptMeshes::default(),
-            kept_bytes: 0,
             kept_dropped: Vec::new(),
             kept_held: 0,
             roads: RoadHydration::default(),
@@ -717,7 +733,7 @@ impl StreamNode {
     }
 
     /// Charges a script owner's measured install work to the frame's ledger: `owner` 0 the
-    /// terrain's dirty-patch commit, 2 the water's mesh pipeline, 4 the building sites
+    /// terrain's dirty-patch commit, 2 the water's changed patches, 4 the building sites
     /// (`schedule::Owner`'s order); others are ignored. `O(1)`.
     #[func]
     pub fn charge_install(&mut self, owner: i64, measured_us: f64) {
@@ -1171,7 +1187,6 @@ impl StreamNode {
         self.terrain.reset(grid);
         self.water.reset(grid);
         self.kept.reset(grid);
-        self.kept_bytes = 0;
         // Nothing is resident: every patch of the map draws its backdrop cell once its block's
         // textures exist (`TERRAIN-41` D2).
         self.backdrop_layer
@@ -1182,6 +1197,7 @@ impl StreamNode {
         self.post_load_window = grid.is_some();
         self.post_load_s = 0.0;
         self.payloads = Some(simulation.bind().patch_payloads());
+        self.water_meshes.attach(simulation.bind().water_meshes());
         self.terrain_scripts = Some(terrain);
         self.water_scripts = None;
         self.update_holds_on();
@@ -1199,21 +1215,14 @@ impl StreamNode {
     }
 
     /// A layer's extras for the budget (`TERRAIN-41` B1), as totals: `layer` 0 terrain, 1 water;
-    /// `bytes` of spare textures and water meshes its built patches hold; `pooled` resource sets
-    /// in its pool (each counted as a place of the layer until freed). `O(1)`.
+    /// `bytes` of spare textures its built patches hold (the water's meshes are counted here
+    /// already); `pooled` resource sets in its pool (each counted as a place of the layer until
+    /// freed). `O(1)`.
     #[func]
     pub fn set_patch_extras(&mut self, layer: i64, bytes: i64, pooled: i64) {
         if let Some(extras) = usize::try_from(layer).ok().and_then(|layer| self.patch_extras.get_mut(layer)) {
             *extras = [bytes.max(0), pooled.max(0)];
         }
-    }
-
-    /// The bytes of the kept water meshes `water.gd` holds (`TERRAIN-63`: meshes of hidden patches
-    /// asked for by the kept cause, not shown since), reported with the extras and apart from
-    /// them: they take only the room the places leave and never move the places. `O(1)`.
-    #[func]
-    pub fn set_kept_water_mesh_bytes(&mut self, bytes: i64) {
-        self.kept_bytes = bytes.max(0) as u64;
     }
 
     /// The base terrain's budget now (`TERRAIN-41` B1 and B2, the debug view's and the
@@ -1256,7 +1265,7 @@ impl StreamNode {
         out.set("budget_bytes", self.terrain_budget.map_or(-1, |bytes| bytes as i64));
         out.set("counted_bytes", self.counted_bytes() as i64);
         out.set("extra_bytes", self.patch_extra_bytes() as i64);
-        out.set("kept_water_mesh_bytes", self.kept_bytes as i64);
+        out.set("kept_water_mesh_bytes", self.water_meshes.bytes()[1] as i64);
         out.set("kept_water_meshes", self.kept.kept_count() as i64);
         out.set("kept_wanting", self.kept.wanting_count() as i64);
         out.set("kept_asked", self.kept.asked_count() as i64);
@@ -1277,7 +1286,7 @@ impl StreamNode {
             out.set("land_cover_bytes", (terrain * cover) as i64);
             out.set("water_depth_bytes", (water * depth) as i64);
             out.set("spare_bytes", self.patch_extras[0][0].max(0));
-            out.set("water_mesh_bytes", self.patch_extras[1][0].max(0));
+            out.set("water_mesh_bytes", self.water_meshes.bytes()[0] as i64);
             let pooled = self.patch_extras[0][1].max(0) as u64 * terrain_place
                 + self.patch_extras[1][1].max(0) as u64 * water_place;
             out.set("pooled_bytes", pooled as i64);
@@ -1374,7 +1383,7 @@ impl StreamNode {
         let admits = self.kept.admits_one(
             self.terrain_budget,
             self.counted_bytes(),
-            self.kept_bytes,
+            self.water_meshes.bytes()[1],
         );
         let kept_waits = self.kept.waits(admits);
         out.set("kept_waits", kept_waits);
@@ -1399,24 +1408,11 @@ impl StreamNode {
         out
     }
 
-    /// Whether a world load's preload runs (`TERRAIN-59`): the water's mesh pipeline and the
-    /// terrain's water texture syncs work in its larger slices then. `O(1)`.
+    /// Whether a world load's preload runs (`TERRAIN-59`): the terrain's water texture syncs work in
+    /// a larger slice then. `O(1)`.
     #[func]
     pub fn is_terrain_preloading(&self) -> bool {
-        self.load_settling && self.preload != Preload::Off
-    }
-
-    /// `water.gd`'s report of a built water patch (`TERRAIN-58`): `state` 0 it has nothing to draw
-    /// (it dried), 1 its node holds a mesh (a waiting patch's first), 2 wet without a mesh (a
-    /// hidden patch that turned wet). A terrain patch held for its water draws from the next pass
-    /// once its water draws. `O(1)`.
-    #[func]
-    pub fn water_patch_state(&mut self, key: Vector2i, state: i64) {
-        if let Some(state) = WaterState::from_code(state) {
-            self.backdrop_layer.set_water_state([key.x, key.y], state);
-            // A hidden patch's report also ends its kept request (`TERRAIN-63`).
-            self.kept.report([key.x, key.y], state);
-        }
+        self.patch_account() == PatchAccount::Preload
     }
 
     /// `terrain.gd` freed a patch's node itself (a failed upload): it is wanted again as a hole.
@@ -1441,7 +1437,7 @@ impl StreamNode {
         // Nothing of the water is known: each resident patch waits for its water's show.
         self.backdrop_layer.forget_all_water();
         self.kept.reset(self.terrain.grid());
-        self.kept_bytes = 0;
+        self.water_meshes.reset(self.terrain.grid());
         self.update_holds_on();
     }
 
@@ -2051,6 +2047,24 @@ impl StreamNode {
 }
 
 impl StreamNode {
+    // `O(1)`.
+    fn patch_account(&self) -> PatchAccount {
+        match (self.load_settling, self.preload, self.post_load_window) {
+            (true, Preload::Off, _) => PatchAccount::Unbudgeted,
+            (true, ..) => PatchAccount::Preload,
+            (false, _, true) => PatchAccount::Window,
+            (false, _, false) => PatchAccount::Frame,
+        }
+    }
+
+    // What upgrades on `account` leave for holes: the frame's ledger keeps its reserve.
+    fn upgrade_reserve(&self, account: PatchAccount) -> f64 {
+        match account {
+            PatchAccount::Window | PatchAccount::Preload => 0.0,
+            _ => with_ledger(self.ledger_frame, |ledger| ledger.reserve_us()),
+        }
+    }
+
     // Sets the preload's phase on the node and both patch layers (their request limit).
     fn set_preload(&mut self, preload: Preload) {
         self.preload = preload;
@@ -2073,16 +2087,18 @@ impl StreamNode {
         product.is_some_and(|product| !product.has_pending()) && !state.running
     }
 
-    // The extras' bytes (`TERRAIN-41` B1): reported bytes, and each pooled set a place of its
-    // layer. `O(1)`.
+    // The extras' bytes (`TERRAIN-41` B1): reported bytes, each pooled set a place of its layer, and
+    // the water's meshes, the kept ones apart (`TERRAIN-63`: they take only the room the places
+    // leave, so they never move the places). `O(1)`.
     fn patch_extra_bytes(&self) -> u64 {
         let Some(grid) = self.terrain.grid() else {
             return 0;
         };
         let place = place_bytes(&grid);
-        (0..2)
+        let scripts: u64 = (0..2)
             .map(|layer| self.patch_extras[layer][0] as u64 + self.patch_extras[layer][1] as u64 * place[layer])
-            .sum()
+            .sum();
+        scripts + self.water_meshes.bytes()[0]
     }
 
     // The bytes the budget counts: the built places of both layers and the extras. `O(1)`.
@@ -2106,6 +2122,7 @@ impl StreamNode {
         self.frame_patch_us = 0.0;
         self.frame_patch_units_us = 0.0;
         self.patch_holes_deferred = false;
+        self.water_meshes.begin_frame();
         let Some(grid) = self.terrain.grid() else {
             return false;
         };
@@ -2139,12 +2156,12 @@ impl StreamNode {
             })
         };
         // A load's preload (`TERRAIN-59`) runs the hold's units under its time slice; the hold
-        // without one runs them unbudgeted.
-        let preload = self.load_settling && self.preload != Preload::Off;
-        let unbudgeted = self.load_settling && !preload;
-        // In the post-load window the patch units run under their own budget, the stream node's
-        // frame budget otherwise (vegetation shares that one).
-        let window = self.post_load_window && !self.load_settling;
+        // without one runs them unbudgeted. In the post-load window the patch units run under
+        // their own budget, the stream node's frame budget otherwise (vegetation shares that one).
+        let account = self.patch_account();
+        let preload = account == PatchAccount::Preload;
+        let unbudgeted = account == PatchAccount::Unbudgeted;
+        let window = account == PatchAccount::Window;
         if window {
             self.post_load_budget.begin_frame();
         }
@@ -2154,13 +2171,11 @@ impl StreamNode {
         let window_before = self.post_load_budget.measured_us;
         // Level changes keep the ledger's reserve while holes waited (none in the window or the
         // preload).
-        let reserve = if window || preload {
-            0.0
-        } else {
-            with_ledger(self.ledger_frame, |ledger| ledger.reserve_us())
-        };
+        let reserve = self.upgrade_reserve(account);
         self.water.set_upgrade_reserve(reserve);
         self.terrain.set_upgrade_reserve(reserve);
+        // The meshes shown water waits for go first: its ground draws in this pass.
+        self.upload_water_meshes(account, MeshCause::Hole);
         // One order across the two layers (`TERRAIN-41` L1): the water's holes, the terrain's,
         // then both layers' level changes, hides, the budget's releases and prewarm (the order is
         // stated at `frame_layers`). The water's holes are terrain
@@ -2234,12 +2249,10 @@ impl StreamNode {
         let vegetation_joins = frame_budget
             && self.backend.is_some()
             && self.vegetation.begin_units(&vegetation_in_view, &kept);
-        let budget = if preload {
-            &mut self.preload_budget
-        } else if window {
-            &mut self.post_load_budget
-        } else {
-            &mut self.budget
+        let budget = match account {
+            PatchAccount::Preload => &mut self.preload_budget,
+            PatchAccount::Window => &mut self.post_load_budget,
+            _ => &mut self.budget,
         };
         let vegetation_before = self.vegetation.install_waits()[1].measured_us;
         // Holes held beyond the vegetation's reach do not hold its replacements (`VEG-35` R1b).
@@ -2257,6 +2270,7 @@ impl StreamNode {
         let mut water_exec = self.water_scripts.as_mut().map(|scripts| WaterExecutor {
             scripts: ScriptExecutor(scripts),
             payloads: self.payloads.as_ref(),
+            meshes: &self.water_meshes,
             answers: &mut water_answers,
         });
         let mut terrain_exec = self.terrain_scripts.as_mut().map(|scripts| TerrainExecutor {
@@ -2312,7 +2326,11 @@ impl StreamNode {
             self.releases_total[0] += self.terrain_work.releases as u64;
         }
         self.follow_terrain();
-        self.kept_frame(vegetation_waits, window, preload);
+        self.upload_water_meshes(account, MeshCause::Upgrade);
+        self.kept_frame(vegetation_waits, account);
+        // What this frame showed, hid, stepped or asked for is decided: its meshes' jobs start.
+        let eye = self.view.map(|view| view.eye);
+        self.water_meshes.start(preload, grid, eye);
         // The window closes when the patches first settle with residents, or after
         // `POST_LOAD_WINDOW_S` of frames outside the load's hold (a view never let settle).
         if window {
@@ -2328,6 +2346,7 @@ impl StreamNode {
         }
         self.frame_patch_us = start.elapsed().as_secs_f64() * 1e6 - vegetation_us;
         self.frame_patch_units_us = self.budget.measured_us - units_before - vegetation_us
+            - self.water_meshes.frame_us()
             + if window {
                 self.post_load_budget.measured_us - window_before
             } else if preload {
@@ -2344,26 +2363,30 @@ impl StreamNode {
     // ground, no unit held back), and either the load's preload runs (round W2: the hand-over waits
     // for them, behind the loading screen, under the preload's slice and with its larger counts)
     // or it is a frame of the background: the load's hold (without a preload) and the post-load
-    // window (`window`) over, no vegetation patch waited for, and room in the frame's install
-    // ledger for a kept apply. `O(1)` for the conditions, then `KeptMeshes::frame`'s bound; a
+    // window over, no vegetation patch waited for, and room in the frame's install ledger for a
+    // kept mesh's upload. The kept meshes built since are uploaded first, so the requests are
+    // admitted on their bytes. `O(1)` for the conditions, then `KeptMeshes::frame`'s bound; a
     // drop's backdrop bits `O(1)` each.
-    fn kept_frame(&mut self, vegetation_waits: bool, window: bool, preload: bool) {
-        if self.water_scripts.is_none() {
+    fn kept_frame(&mut self, vegetation_waits: bool, account: PatchAccount) {
+        let Some(grid) = self.terrain.grid().filter(|_| self.water_scripts.is_some()) else {
             return;
-        }
+        };
+        self.upload_water_meshes(account, MeshCause::Kept);
+        let preload = account == PatchAccount::Preload;
+        let price = mesh_us(kept_mesh_bytes_max(&grid) as usize);
         let reserve = with_ledger(self.ledger_frame, |ledger| ledger.reserve_us());
         // What holds the requests back this frame, a bit a condition (the status's `kept_held`).
         // The preload's fill does not wait for the vegetation, nor do its kept meshes, and the
         // install ledger is the gameplay frame's: behind the loading screen it does not apply.
         let held = [
-            window || self.load_settling && !preload,
+            matches!(account, PatchAccount::Window | PatchAccount::Unbudgeted),
             vegetation_waits && !preload,
             self.patch_holes_deferred
                 || self.terrain_work.deferred > 0
                 || self.water_work.deferred > 0,
             self.terrain.has_pending_work() || self.water.has_pending_work(),
             self.backdrop_layer.held_count() > 0,
-            !preload && !self.budget.fits(KEPT_APPLY_PRICE_US + reserve),
+            !preload && !self.budget.fits(price + reserve),
         ]
         .iter()
         .enumerate()
@@ -2372,7 +2395,7 @@ impl StreamNode {
         let frame = KeptFrame {
             budget: self.terrain_budget,
             counted: self.counted_bytes(),
-            kept_bytes: self.kept_bytes,
+            kept_bytes: self.water_meshes.bytes()[1],
             may_ask: held == 0,
             preload,
         };
@@ -2382,8 +2405,9 @@ impl StreamNode {
         let Some(scripts) = self.water_scripts.as_mut() else {
             return;
         };
-        let mut exec = KeptScriptExecutor {
+        let mut exec = KeptWaterExecutor {
             scripts,
+            meshes: &self.water_meshes,
             dropped: &mut dropped,
         };
         let budget = if preload {
@@ -2391,8 +2415,7 @@ impl StreamNode {
         } else {
             &mut self.budget
         };
-        let work = self.kept.frame(eye, frame, budget, &self.clock, &mut exec);
-        self.kept_bytes = self.kept_bytes.saturating_sub(work.dropped_bytes);
+        self.kept.frame(eye, frame, budget, &self.clock, &mut exec);
         // A dropped patch is hidden and wet without a mesh, as for its ground's hold.
         for &key in &dropped {
             self.backdrop_layer.set_water_state(key, WaterState::Empty);
@@ -2514,6 +2537,7 @@ impl StreamNode {
     fn run_pass(&mut self, residency: bool) {
         let start = std::time::Instant::now();
         self.open_ledger();
+        self.hear_water();
         self.vegetation.begin_pass(self.ledger_frame);
         self.run_units(residency, start);
         self.backdrop_pass(residency);
@@ -2670,7 +2694,8 @@ impl StreamNode {
         let free_us = std::mem::take(&mut self.frame_free_pass_us);
         let holes = self.vegetation.holes_waiting()
             || self.terrain.pending()[0] > 0
-            || self.water.pending()[0] > 0;
+            || self.water.pending()[0] > 0
+            || self.water_meshes.holes_deferred();
         let holes_deferred = self.patch_holes_deferred;
         let perf = self.perf;
         let mut charged = self.frame_charged;
@@ -3322,80 +3347,6 @@ impl PatchExecutor for TerrainExecutor<'_> {
 
     fn release(&mut self, key: TerrainKey) -> Release {
         self.scripts.release(key)
-    }
-}
-
-// The water's executor (`TERRAIN-58`): `water.gd`'s units, whose activations and builds answer
-// the patch's water state where the terrain's answer a surface generation (the water's is not
-// used); the answers are kept for the backdrop's holds and the layer sees -1, as before.
-struct WaterExecutor<'a, 'b> {
-    scripts: ScriptExecutor<'a>,
-    payloads: Option<&'a PatchPayloads>,
-    answers: &'b mut Vec<(TerrainKey, WaterState)>,
-}
-
-impl PatchExecutor for WaterExecutor<'_, '_> {
-    fn request(&mut self, keys: &[i32], prewarm: bool) {
-        if let Some(payloads) = self.payloads {
-            payloads.request_water(keys, prewarm);
-        }
-    }
-
-    fn activate(&mut self, key: TerrainKey, step: u8) -> (Activation, i64) {
-        let (done, state) = self.scripts.activate(key, step);
-        if done == Activation::Done
-            && let Some(state) = WaterState::from_code(state)
-        {
-            self.answers.push((key, state));
-        }
-        (done, -1)
-    }
-
-    fn deactivate(&mut self, key: TerrainKey) {
-        self.scripts.deactivate(key);
-    }
-
-    fn build(&mut self, key: TerrainKey, step: u8) -> Option<i64> {
-        let state = self.scripts.build(key, step)?;
-        if let Some(state) = WaterState::from_code(state) {
-            self.answers.push((key, state));
-        }
-        Some(-1)
-    }
-
-    fn set_lod(&mut self, key: TerrainKey, step: u8) {
-        self.scripts.set_lod(key, step);
-    }
-
-    fn release(&mut self, key: TerrainKey) -> Release {
-        self.scripts.release(key)
-    }
-}
-
-// The kept water meshes' executor (`TERRAIN-63`): `water.gd`'s `stream_request_meshes` and
-// `stream_drop_mesh`, which call nothing back; the patches it dropped are kept for the backdrop.
-struct KeptScriptExecutor<'a, 'b> {
-    scripts: &'a mut Gd<Node>,
-    dropped: &'b mut Vec<TerrainKey>,
-}
-
-impl KeptExecutor for KeptScriptExecutor<'_, '_> {
-    fn request(&mut self, keys: &[i32], refused: &mut Vec<i32>) {
-        let keys = PackedInt32Array::from(keys);
-        let answers = self.scripts.call("stream_request_meshes", &[keys.to_variant()]);
-        if let Ok(answers) = answers.try_to::<PackedInt32Array>() {
-            refused.extend_from_slice(answers.as_slice());
-        }
-    }
-
-    // The script answers the bytes freed, or -1 when the patch held no kept mesh.
-    fn drop_mesh(&mut self, key: TerrainKey) -> Option<u64> {
-        let freed = self
-            .scripts
-            .call("stream_drop_mesh", &[Vector2i::new(key[0], key[1]).to_variant()]);
-        let freed = u64::try_from(freed.try_to::<i64>().unwrap_or(-1)).ok()?;
-        self.dropped.push(key);
-        Some(freed)
     }
 }
 

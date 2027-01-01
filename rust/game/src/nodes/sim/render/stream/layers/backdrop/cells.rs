@@ -23,7 +23,7 @@
 //! The water draws when it has nothing to draw here (dry, or its payload refused) or its patch is
 //! shown holding a mesh of any detail step; [`Cells::set_water_shown`] and
 //! [`Cells::set_water_state`] take the water layer's shows and hides and the water's reports
-//! (its answers to an activation or a build, and `water.gd`'s report of a waiting patch's first
+//! (its answers to an activation or a build, and the meshes' book's news of a waiting patch's first
 //! mesh). A resident patch is held while its water does not draw, holds are on (a water layer
 //! and a graded book to hold the patch's own draw) and its block draws its cells; the holds that
 //! changed wait in [`Cells::take_hold_news`] for the stream node, which hands them to the graded
@@ -76,7 +76,7 @@ fn water_draws(state: u8) -> bool {
     state & WATER_DRY != 0 || state & (WATER_SHOWN | WATER_MESH) == WATER_SHOWN | WATER_MESH
 }
 
-/// What the water says of a patch's water (`water.gd`'s answers and reports, `TERRAIN-58`).
+/// What the water says of a patch's water (the meshes' book's answers and news, `TERRAIN-58`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WaterState {
     /// Nothing to draw: dry, or its payload refused.
@@ -88,13 +88,22 @@ pub(crate) enum WaterState {
 }
 
 impl WaterState {
-    /// `water.gd`'s code: 0 dry, 1 a mesh, 2 wet without one (any other: none).
+    /// The state of a code: 0 dry, 1 a mesh, 2 wet without one (any other: none).
     pub(crate) fn from_code(code: i64) -> Option<Self> {
         match code {
             0 => Some(Self::Dry),
             1 => Some(Self::Mesh),
             2 => Some(Self::Empty),
             _ => None,
+        }
+    }
+
+    /// The state's code ([`Self::from_code`]).
+    pub(crate) fn code(self) -> i32 {
+        match self {
+            Self::Dry => 0,
+            Self::Mesh => 1,
+            Self::Empty => 2,
         }
     }
 }

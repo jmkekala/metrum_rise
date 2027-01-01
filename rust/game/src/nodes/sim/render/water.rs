@@ -46,6 +46,49 @@ pub(crate) struct CachedWaterPatchMesh {
     pub(crate) stats: WaterPatchMeshStats,
 }
 
+impl CachedWaterPatchMesh {
+    /// The bytes of its arrays.
+    pub(crate) fn bytes(&self) -> u64 {
+        let vertex = size_of::<Vector3>() * 2 + size_of::<Vector2>();
+        (self.vertices.len() * vertex + self.indices.len() * size_of::<i32>()) as u64
+    }
+
+    /// Whether the patch is wet all over and no cell is dropped: such a mesh, the only indexed one,
+    /// depends on its patch's size and step alone.
+    pub(crate) fn is_full_grid(&self) -> bool {
+        !self.indices.is_empty()
+    }
+
+    /// The full grid of a `span_m` wide square patch of `interval` cells at `step`.
+    pub(crate) fn full_grid(interval: usize, span_m: f32, step: usize) -> Self {
+        let samples = interval + 1;
+        let patch = WaterPatchSnapshot {
+            patch_x: 0,
+            patch_z: 0,
+            sample_width: samples,
+            sample_height: samples,
+            texture_width: samples,
+            texture_height: samples,
+            inner_offset_x: 0,
+            inner_offset_z: 0,
+            world_origin_x: -span_m * 0.5,
+            world_origin_z: -span_m * 0.5,
+            world_size_x: span_m,
+            world_size_z: span_m,
+            depth_data: vec![1.0; samples * samples],
+            depth_nonzero_count: samples * samples,
+        };
+        let key = WaterPatchMeshCacheKey {
+            patch_x: 0,
+            patch_z: 0,
+            lod_step: step,
+            cover_generation: 0,
+            depth_signature: 0,
+        };
+        build_water_patch_mesh(WaterPatchMeshBuildInput { key, patch, dropped: Vec::new() })
+    }
+}
+
 /// Mesh generation counters used by renderer debug output.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct WaterPatchMeshStats {
@@ -663,9 +706,6 @@ mod tests {
     fn the_kept_step_s_largest_mesh_is_the_kept_meshes_bound() {
         use crate::nodes::sim::render::stream::layers::terrain::{PatchGrid, kept_mesh_bytes_max};
         let grid = PatchGrid { cols: 36, rows: 36, interval: 64, cell: 8.0, world: [18432.0; 2] };
-        let bytes = |mesh: &CachedWaterPatchMesh| {
-            mesh.vertices.len() * 12 + mesh.normals.len() * 12 + mesh.uvs.len() * 8 + mesh.indices.len() * 4
-        };
         let build = |depth: Vec<f32>| {
             let wet = depth.iter().filter(|depth| **depth > 0.0).count();
             let patch = WaterPatchSnapshot {
@@ -696,8 +736,8 @@ mod tests {
         let largest = build(corners_dry);
         assert_eq!(largest.stats.cells_total, 64);
         assert_eq!(largest.stats.emitted_triangles, 128, "every cell drawn on its own");
-        assert_eq!(bytes(&largest) as u64, kept_mesh_bytes_max(&grid));
-        assert!((bytes(&build(vec![1.0; 67 * 67])) as u64) < kept_mesh_bytes_max(&grid));
+        assert_eq!(largest.bytes(), kept_mesh_bytes_max(&grid));
+        assert!(build(vec![1.0; 67 * 67]).bytes() < kept_mesh_bytes_max(&grid));
     }
 
     #[test]
@@ -718,6 +758,11 @@ mod tests {
         assert_eq!(mesh.normals.len(), mesh.vertices.len());
         assert_eq!(mesh.uvs.len(), mesh.vertices.len());
         assert_eq!(mesh.indices.len(), 24);
+        // The shared grid of its size is the same mesh about its own centre (the prewarm).
+        let shared = CachedWaterPatchMesh::full_grid(2, 20.0, 1);
+        assert!(mesh.is_full_grid() && shared.is_full_grid());
+        assert_eq!((&shared.vertices, &shared.uvs), (&mesh.vertices, &mesh.uvs));
+        assert_eq!((&shared.normals, &shared.indices), (&mesh.normals, &mesh.indices));
         assert_eq!(mesh.stats.cells_total, 4);
         assert_eq!(mesh.stats.full_cells, 4);
         assert_eq!(mesh.stats.emitted_vertices, 9);

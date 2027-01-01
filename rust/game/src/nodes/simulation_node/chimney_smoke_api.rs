@@ -9,10 +9,18 @@ use crate::nodes::sim::render::chimney_smoke::{HOME_DAYS, HOME_HOURS, home_smoke
 #[godot_api(secondary)]
 impl SimulationNode {
     /// Follows the buildings and the day, once a frame; whether [`Self::take_chimney_smoke`] has
-    /// chunks to hand over. Keeps the last frame's while the simulation is busy. O(1) in a frame
-    /// without a change; on the day's turn one chunk a frame.
+    /// chunks to hand over. Takes the core only when the published buildings or day moved or the
+    /// day's turn still looks at chunks, and keeps the last frame's while the simulation is busy.
+    /// O(1) in a frame without a change; on the day's turn one chunk a frame.
     #[func]
     pub fn update_chimney_smoke(&mut self) -> bool {
+        let (key, day) = {
+            let snapshot = self.snapshot.read().unwrap();
+            (snapshot.queries.buildings, snapshot.queries.day_index)
+        };
+        if self.chimney_smoke.is_current(key, day) {
+            return self.chimney_smoke.has_changed();
+        }
         let shared = Arc::clone(&self.core);
         let Some(mut core) = Self::try_lock_shared_core(&shared) else {
             return false;

@@ -807,8 +807,7 @@ impl SimCore {
             );
             self.authored_water_book = Some(book);
             if changed {
-                self.water_dirty = true;
-                self.bump_road_tool_query_generation();
+                self.note_water_surface_changed();
             }
             return;
         }

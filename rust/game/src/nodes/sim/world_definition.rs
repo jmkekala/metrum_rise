@@ -432,8 +432,7 @@ impl SimCore {
         {
             self.watermap = water;
             self.authored_water_patch_fill_debug_cache.clear();
-            self.water_dirty = true;
-            self.bump_road_tool_query_generation();
+            self.note_water_surface_changed();
             return Ok(());
         }
 
@@ -527,8 +526,7 @@ impl SimCore {
                 kept,
             )));
         }
-        self.water_dirty = true;
-        self.bump_road_tool_query_generation();
+        self.note_water_surface_changed();
         Ok(())
     }
 

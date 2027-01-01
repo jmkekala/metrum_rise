@@ -13,6 +13,7 @@ use crate::nodes::sim::render::stream::layers::backdrop::BackdropShared;
 use crate::nodes::sim::render::stream::layers::terrain::{PatchKey, PatchStream, Payload};
 use crate::simulation::terrain::TerrainPatchSnapshot;
 use vegetation_api::PatchLandCover;
+use visual_batch::VisualBatches;
 
 /// A terrain patch's heights, shading masks and land cover, at the patch's payload generation.
 pub(in crate::nodes::simulation_node) struct TerrainPatchPayload {
@@ -26,12 +27,15 @@ pub(in crate::nodes::simulation_node) struct TerrainPatchPayload {
 
 /// A water patch's depths, at the water's source generation and the road surface's.
 pub(in crate::nodes::simulation_node) struct WaterPatchPayload {
-    pub(in crate::nodes::simulation_node) request: PayloadRequest<(u64, u64)>,
+    pub(in crate::nodes::simulation_node) request: PayloadRequest<WaterGeneration>,
     pub(in crate::nodes::simulation_node) patch: WaterPatchSnapshot,
     pub(in crate::nodes::simulation_node) depth_bytes: Vec<u8>,
-    /// The patch's terrain payload generation, which keys its mesh (`WaterPatchMeshCacheKey`).
-    pub(in crate::nodes::simulation_node) cover_generation: u64,
 }
+
+/// What a water payload is of: the water's generation, the road meshes', and the patch's terrain
+/// payload generation, which keys its mesh (`WaterPatchMeshCacheKey::cover_generation`): a site or a
+/// brush moves it alone.
+pub(in crate::nodes::simulation_node) type WaterGeneration = (u64, u64, u64);
 
 impl PatchPayload for TerrainPatchPayload {
     type Generation = u64;
@@ -41,8 +45,8 @@ impl PatchPayload for TerrainPatchPayload {
 }
 
 impl PatchPayload for WaterPatchPayload {
-    type Generation = (u64, u64);
-    fn request(&self) -> PayloadRequest<(u64, u64)> {
+    type Generation = WaterGeneration;
+    fn request(&self) -> PayloadRequest<WaterGeneration> {
         self.request
     }
 }
@@ -123,16 +127,19 @@ impl CorePayload for WaterPatchPayload {
         &of.water
     }
 
-    fn generation(snapshot: &RenderSnapshot, _: PatchAt) -> (u64, u64) {
-        (snapshot.water_payload_generation, snapshot.network_generation)
+    fn generation(snapshot: &RenderSnapshot, (x, z): PatchAt) -> WaterGeneration {
+        let cover = snapshot.terrain_payload_generation_for_patch(x, z);
+        (snapshot.water_payload_generation, snapshot.network_generation, cover)
     }
 
     fn build(
         core: &mut SimCore,
-        request: PayloadRequest<(u64, u64)>,
+        request: PayloadRequest<WaterGeneration>,
     ) -> Result<Self, PayloadDeferral> {
         let (x, z) = request.at;
-        let generation = (core.watermap.render_generation(), core.cached_road_mesh_generation);
+        let cover = core.terrain_payload_generation_for_patch(x, z);
+        let generation =
+            (core.watermap.render_generation(), core.cached_road_mesh_generation, cover);
         if generation != request.generation || !core.transit_network.roadbed.is_current() {
             return Err(PayloadDeferral::Retry);
         }
@@ -142,7 +149,6 @@ impl CorePayload for WaterPatchPayload {
             request,
             depth_bytes: SimulationNode::f32_bytes_vec(&patch.depth_data),
             patch,
-            cover_generation: core.terrain_payload_generation_for_patch(x, z),
         })
     }
 }
@@ -150,23 +156,38 @@ impl CorePayload for WaterPatchPayload {
 /// A request that gave no payload, with the reason.
 type Ended<P> = (PayloadRequest<<P as PatchPayload>::Generation>, PayloadDeferral);
 
-/// Reads the sources of `requests` in one hold of the core, without waiting for it: a worker that
-/// did could deadlock with the core's owner, who waits for the pool. Busy, every request is a retry.
+/// The most patches whose sources are read in one hold of the core: a map-wide edit asks for all of
+/// its patches at once, and the simulation must get the core in between.
+const SOURCES_PER_HOLD: usize = 32;
+
+/// Runs `each` on `items`, [`SOURCES_PER_HOLD`] in one hold of the core, without waiting for it: a
+/// worker that did could deadlock with the core's owner, who waits for the pool. Items that find it
+/// busy get none.
+pub(in crate::nodes::simulation_node) fn hold_by_hold<T>(
+    core: &Mutex<SimCore>,
+    items: &[T],
+    mut each: impl FnMut(Option<&mut SimCore>, &T),
+) {
+    for items in items.chunks(SOURCES_PER_HOLD) {
+        let mut core = SimulationNode::try_lock_shared_core(core);
+        for item in items {
+            each(core.as_deref_mut(), item);
+        }
+    }
+}
+
+/// Reads the sources of `requests`, [`hold_by_hold`]. What finds the core busy is a retry.
 pub(in crate::nodes::simulation_node) fn build_sources<P: CorePayload>(
     core: &Mutex<SimCore>,
     requests: Vec<PayloadRequest<P::Generation>>,
 ) -> (Vec<P>, Vec<Ended<P>>) {
-    let Some(mut core) = SimulationNode::try_lock_shared_core(core) else {
-        let ended = requests.into_iter().map(|request| (request, PayloadDeferral::Retry));
-        return (Vec::new(), ended.collect());
-    };
     let (mut built, mut ended) = (Vec::with_capacity(requests.len()), Vec::new());
-    for request in requests {
-        match P::build(&mut core, request) {
+    hold_by_hold(core, &requests, |core, &request| {
+        match core.map_or(Err(PayloadDeferral::Retry), |core| P::build(core, request)) {
             Ok(payload) => built.push(payload),
             Err(why) => ended.push((request, why)),
         }
-    }
+    });
     (built, ended)
 }
 
@@ -174,11 +195,13 @@ pub(in crate::nodes::simulation_node) fn build_sources<P: CorePayload>(
 /// terrain's and the water's jobs.
 #[derive(Clone)]
 pub(crate) struct PatchPayloads {
-    core: Arc<Mutex<SimCore>>,
-    snapshot: Arc<RwLock<RenderSnapshot>>,
+    pub(in crate::nodes::simulation_node) core: Arc<Mutex<SimCore>>,
+    pub(in crate::nodes::simulation_node) snapshot: Arc<RwLock<RenderSnapshot>>,
     road_tool: Arc<RoadToolShared>,
     backdrop: Arc<BackdropShared>,
     async_jobs: Arc<async_jobs::AsyncJobs>,
+    // What the scripts draw of an edit (`RENDER-51` step 2); only the main thread locks it.
+    visual: Arc<Mutex<VisualBatches>>,
     terrain: Arc<Mutex<PayloadJobs<TerrainPatchPayload>>>,
     water: Arc<Mutex<PayloadJobs<WaterPatchPayload>>>,
     // Terrain payloads arrived, and the road tool's terrain inputs did not follow yet.
@@ -208,6 +231,7 @@ impl PatchPayloads {
             road_tool,
             backdrop,
             async_jobs,
+            visual: Default::default(),
             terrain: Default::default(),
             water: Default::default(),
             road_inputs_due: false,
@@ -220,6 +244,12 @@ impl PatchPayloads {
         &self,
     ) -> std::sync::MutexGuard<'_, PayloadJobs<P>> {
         P::jobs(self).lock().expect("patch payload jobs poisoned")
+    }
+
+    pub(in crate::nodes::simulation_node) fn visual(
+        &self,
+    ) -> std::sync::MutexGuard<'_, VisualBatches> {
+        self.visual.lock().expect("visual batches poisoned")
     }
 
     /// Asks for the terrain payloads of `keys` (flat x, z pairs); `ahead` when nothing drawn waits.
@@ -338,17 +368,19 @@ impl PatchPayloads {
         self.lock::<WaterPatchPayload>().abandon();
     }
 
-    /// Drops everything: the world is gone.
+    /// Drops everything, a waiting acknowledgement too: the world is gone.
     pub(in crate::nodes::simulation_node) fn clear(&self) {
+        self.visual().clear();
         self.lock::<TerrainPatchPayload>().clear();
         self.lock::<WaterPatchPayload>().clear();
     }
 
     /// Once a frame on the main thread, before the patches' units: the news go to both layers, a
-    /// refused water patch also to `water_refused`; and in one hold of the core, if it is free, the
-    /// backdrop hears of its sources (`TERRAIN-41` D1) and the road tool gets the terrain inputs of
-    /// the patches noted since its last publication (`ROAD-68-E`), so that the next preview reads
-    /// them as the commit will. `O(asked + held + noted patches)`.
+    /// refused water patch also to `water_refused`, and the backdrop hears of its sources as they are
+    /// published (`TERRAIN-41` D1). Only when something waits for the core (`CODE-32`), and if it is
+    /// free: what was drawn is acknowledged (`visual_batch.rs`), and the road tool gets the terrain
+    /// inputs of the patches noted since its last publication (`ROAD-68-E`), so that the next
+    /// preview reads them as the commit will. `O(asked + held + noted patches)`.
     pub(crate) fn frame(
         &mut self,
         terrain: &mut PatchStream,
@@ -363,10 +395,16 @@ impl PatchPayloads {
             water_refused(key(at));
         }
         self.news = news;
+        if let Some(sources) = self.snapshot.read().unwrap().queries.sources {
+            self.backdrop.publish_key(sources);
+        }
+        if !self.road_inputs_due && !self.visual().waits_for_core() {
+            return;
+        }
         let Some(mut core) = SimulationNode::try_lock_shared_core(&self.core) else {
             return;
         };
-        self.backdrop.publish_key(async_backdrop::source_key(&core));
+        self.visual().acknowledge(&mut core, &self.snapshot);
         if self.road_inputs_due && core.transit_network.roadbed.is_current() {
             self.road_inputs_due = false;
             if core.road_terrain_inputs.has_changes() {

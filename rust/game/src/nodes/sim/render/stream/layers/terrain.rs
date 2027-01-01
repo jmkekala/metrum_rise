@@ -52,7 +52,7 @@ mod units;
 
 pub(crate) use budget::{Keep, RELEASE_RING, keep, place_bytes, place_kinds, places};
 pub(crate) use kept_meshes::{
-    APPLY_PRICE_US as KEPT_APPLY_PRICE_US, KeptExecutor, KeptFrame, KeptMeshes, kept_mesh_bytes_max,
+    KEPT_WATER_STEP, KeptExecutor, KeptFrame, KeptMeshes, kept_mesh_bytes_max, water_mesh_bytes_max,
 };
 pub(crate) use units::{UNIT_KIND_NAMES, UNIT_KINDS, UnitKind, UnitTimes};
 
@@ -332,7 +332,7 @@ pub(crate) const TERRAIN_COSTS: UnitCosts = UnitCosts {
     release_us: 160.0,
 };
 /// Water's unit costs, measured as terrain's: a level change 4-6 us at the mean (its new mesh is
-/// the water's mesh pipeline's, charged there); a build (a depth image and texture, a material) as
+/// the meshes' book's, charged as `schedule::mesh_us`); a build (a depth image and texture, a material) as
 /// above. A shown patch is 5-9 us of its own and a hide 3-4, and each changes its terrain patch's
 /// water map at the terrain's water texture sync (binds it, or unbinds it from the terrain patch
 /// hidden a frame before): 3.7 us there and about 31 us of render CPU for the material's update

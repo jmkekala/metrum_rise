@@ -42,7 +42,7 @@ impl SimulationNode {
             core.sculpt_terrain_stroke_step_internal(pos, radius, strength);
             core
         };
-        Self::publish_terrain_render_state(&mut self.snapshot.write().unwrap(), &core);
+        core.publish_terrain_render_state(&mut self.snapshot.write().unwrap());
     }
 
     /// Raycasts the committed surface when hovering, or the current edited heights when held.
@@ -253,7 +253,7 @@ impl SimulationNode {
             core.level_terrain_stroke_step_internal(pos, radius, target_height_m, strength);
             core
         };
-        Self::publish_terrain_render_state(&mut self.snapshot.write().unwrap(), &core);
+        core.publish_terrain_render_state(&mut self.snapshot.write().unwrap());
     }
 
     /// Smooths terrain toward the local neighborhood average.
@@ -272,7 +272,7 @@ impl SimulationNode {
             core.smooth_terrain_stroke_step_internal(pos, radius, strength);
             core
         };
-        Self::publish_terrain_render_state(&mut self.snapshot.write().unwrap(), &core);
+        core.publish_terrain_render_state(&mut self.snapshot.write().unwrap());
     }
 
     /// Moves terrain toward a slope defined by two clicked rendered anchor points.
@@ -326,61 +326,17 @@ impl SimulationNode {
             );
             core
         };
-        Self::publish_terrain_render_state(&mut self.snapshot.write().unwrap(), &core);
+        core.publish_terrain_render_state(&mut self.snapshot.write().unwrap());
     }
 
-    fn publish_terrain_render_state(snapshot: &mut RenderSnapshot, core: &SimCore) {
-        snapshot.terrain_dirty = core.terrain_dirty;
-        snapshot.terrain_dirty_patch_states = Arc::new(core.terrain_dirty_patch_states());
-        snapshot.terrain_payload_global_generation = core.terrain_payload_global_generation;
-        snapshot.terrain_payload_patch_generations =
-            Arc::new(core.terrain_payload_patch_generations.clone());
-    }
-
-    /// Returns whether the terrain mesh needs rebuilding.
+    /// Whether a changed terrain patch is not drawn and acknowledged yet.
     #[func]
     pub fn is_terrain_dirty(&self) -> bool {
-        self.snapshot.read().unwrap().terrain_dirty
+        !self.snapshot.read().unwrap().terrain_dirty_patch_states.is_empty()
     }
 
-    /// Acknowledges rendered terrain patch revisions without erasing newer mutations.
-    #[func]
-    pub fn acknowledge_terrain_patches(&mut self, flat_states: PackedInt64Array) -> bool {
-        let acknowledged = flat_states
-            .as_slice()
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .filter_map(|state| {
-                Some((
-                    usize::try_from(state[0]).ok()?,
-                    usize::try_from(state[1]).ok()?,
-                    u64::try_from(state[2]).ok()?,
-                ))
-            })
-            .collect::<Vec<_>>();
-        let Some(mut core) = self.try_lock_core() else {
-            return false;
-        };
-        let accepted = core.acknowledge_terrain_render_patches(&acknowledged);
-        let terrain_dirty = core.terrain_dirty;
-        let states = core.terrain_dirty_patch_states();
-        let global_generation = core.terrain_payload_global_generation;
-        let patch_generations = core.terrain_payload_patch_generations.clone();
-        drop(core);
-
-        let mut snapshot = self.snapshot.write().unwrap();
-        snapshot.terrain_dirty = terrain_dirty;
-        snapshot.terrain_dirty_patch_states = Arc::new(states);
-        snapshot.terrain_payload_global_generation = global_generation;
-        snapshot.terrain_payload_patch_generations = Arc::new(patch_generations);
-        accepted
-    }
-
-    /// Returns true if the road/rail network was mutated and the visual mesh needs a rebuild.
-    ///
-    /// `NetworkRenderer._process` polls this each frame. The flag stays `true` until
-    /// Godot acknowledges the exact revision it uploaded.
+    /// Whether a road change is not drawn and acknowledged yet (`take_visual_batch`): what the
+    /// streaming core would draw first waits for it.
     #[func]
     pub fn is_network_dirty(&self) -> bool {
         self.snapshot.read().unwrap().network_dirty
@@ -392,40 +348,18 @@ impl SimulationNode {
         i64::try_from(self.snapshot.read().unwrap().network_generation).unwrap_or(i64::MAX)
     }
 
-    /// Acknowledges one published network revision without erasing a newer road edit.
+    /// Acknowledges the network alone at `generation`, for a test's scene that draws no roads, so
+    /// that `terrain.gd` gets its turn. False when the core is busy or the network changed again.
     #[func]
     pub fn acknowledge_network_render(&mut self, generation: i64) -> bool {
-        let Ok(generation) = u64::try_from(generation) else {
-            return false;
-        };
         let Some(mut core) = self.try_lock_core() else {
             return false;
         };
-        // The revision's chunks, for a road hydration still running (`RENDER-32-P`).
-        let installed = Arc::clone(&core.pending_road_mesh_chunks);
-        let accepted = core.acknowledge_network_render_generation(generation);
-        if !accepted {
-            return false;
+        let accepted = core.acknowledge_network_render_generation(generation as u64);
+        if accepted {
+            core.publish_network_render_state(&mut self.snapshot.write().unwrap());
         }
-
-        // Keep the core guard until the matching road fields reach RenderSnapshot. Otherwise the
-        // sim thread could publish G+1 between these locks and this acknowledgement could overwrite
-        // only its road fields with the already-clean G state.
-        let mut snapshot = self.snapshot.write().unwrap();
-        snapshot.network_dirty = core.network_dirty;
-        snapshot.network_generation = core.cached_road_mesh_generation;
-        snapshot.road_mesh_chunks = Arc::clone(&core.published_road_mesh_chunks);
-        snapshot.pending_road_mesh_chunks = Arc::clone(&core.pending_road_mesh_chunks);
-        snapshot.road_mesh_full_replace = core.road_mesh_full_replace;
-        snapshot.road_mesh_chunk_span_m = core.transit_network.roadbed.chunk_span_m();
-        let (road_chunk_origin_x_m, road_chunk_origin_z_m) =
-            core.transit_network.roadbed.chunk_origin_m();
-        snapshot.road_mesh_chunk_origin_x_m = road_chunk_origin_x_m;
-        snapshot.road_mesh_chunk_origin_z_m = road_chunk_origin_z_m;
-        drop(snapshot);
-        drop(core);
-        self.road_hydration_acknowledged(generation, &installed);
-        true
+        accepted
     }
 
     /// Returns render-patch layout metadata shared by terrain and water renderers.
@@ -455,29 +389,11 @@ impl SimulationNode {
         dict
     }
 
-    /// Returns the currently dirty terrain render patches as flat `(x, z)` pairs.
+    /// Asks for the terrain payloads of `keys` (flat x, z pairs) that something drawn waits for, in
+    /// one job; `take_terrain_patch_payload` takes each once it is built.
     #[func]
-    pub fn get_dirty_terrain_patches(&self) -> PackedInt32Array {
-        let snapshot = self.snapshot.read().unwrap();
-        let mut packed = PackedInt32Array::new();
-        for &(patch_x, patch_z, _) in snapshot.terrain_dirty_patch_states.iter() {
-            packed.push(i32::try_from(patch_x).unwrap_or(i32::MAX));
-            packed.push(i32::try_from(patch_z).unwrap_or(i32::MAX));
-        }
-        packed
-    }
-
-    /// Returns dirty terrain patches as flat `(x, z, payload_generation)` triples.
-    #[func]
-    pub fn get_dirty_terrain_patch_payload_states(&self) -> PackedInt64Array {
-        let snapshot = self.snapshot.read().unwrap();
-        let mut packed = PackedInt64Array::new();
-        for &(patch_x, patch_z, generation) in snapshot.terrain_dirty_patch_states.iter() {
-            packed.push(i64::try_from(patch_x).unwrap_or(i64::MAX));
-            packed.push(i64::try_from(patch_z).unwrap_or(i64::MAX));
-            packed.push(i64::try_from(generation).unwrap_or(i64::MAX));
-        }
-        packed
+    pub fn request_terrain_patch_payloads(&self, keys: PackedInt32Array) {
+        self.patch_payloads.request_terrain(keys.as_slice(), false);
     }
 
     /// Takes the payload patch `key` is built or changed from, as it is published now: its

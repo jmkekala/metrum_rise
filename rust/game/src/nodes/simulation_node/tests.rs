@@ -3,7 +3,8 @@
 //! Regression tests for the Godot simulation-node bridge.
 
 use super::async_terrain::{
-    CorePayload, PayloadDeferral, PayloadRequest, TerrainPatchPayload, WaterPatchPayload,
+    current_mesh_key, read_mesh_sources,
+    CorePayload, PayloadDeferral, PayloadRequest, TerrainPatchPayload, WaterGeneration, WaterPatchPayload,
     build_sources,
 };
 use super::*;

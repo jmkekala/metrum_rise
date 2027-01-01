@@ -845,7 +845,7 @@ def _flight_cause_lines(rows):
     water = ", ".join(f"{name} {total('water', key):.0f}" for name, key in (
         ("holes submitted", "mesh_hole_submitted_count"), ("applied", "mesh_hole_applied_count"),
         ("upgrades submitted", "mesh_upgrade_submitted_count"), ("applied", "mesh_upgrade_applied_count"),
-        ("returned", "mesh_upgrade_returned_count"), ("shown with their mesh", "mesh_reshow_kept_count")))
+        ("shown with their mesh", "mesh_reshow_kept_count")))
     held = sum(1 for row in rows if _flight_detail(row, "terrain", "graded_builds_held"))
     queued = _flight_detail(rows[-1], "terrain", "graded_builds_queued")
     return [f"   water meshes: {water}",

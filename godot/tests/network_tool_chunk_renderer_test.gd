@@ -21,9 +21,13 @@ class MockSimulation:
 	var response: Dictionary = {}
 	var generation: int = 0
 	var dirty: bool = false
-	var dirty_terrain_patches: PackedInt32Array = PackedInt32Array()
 	var dirty_terrain_states: PackedInt64Array = PackedInt64Array()
-	var terrain_dirty: bool = false
+	# The road and terrain pair as Rust's SimulationNode gives it: the generation taken, and whether
+	# its acknowledgement waits for the core (`core_busy`) or what follows it is still to be done.
+	var taken := -1
+	var core_busy := false
+	var acknowledgement_waits := false
+	var accepted := false
 	var full_snapshot_requests: Array[bool] = []
 	# The road hydrations taken (`RENDER-32-P`): their generations, and whether one is held.
 	var hydration_requests: Array[int] = []
@@ -32,9 +36,6 @@ class MockSimulation:
 	# The chunk renderer that builds a hydrated chunk's mesh (the streamed hydration's test).
 	var chunk_renderer: Node
 	var acknowledged_generations: Array[int] = []
-	var acknowledged_terrain_states: Array[PackedInt64Array] = []
-	var reject_acknowledgement: bool = false
-	var network_edit_on_border_query: bool = false
 	var rejection_reports: Array[Dictionary] = []
 
 	func is_network_dirty() -> bool:
@@ -97,46 +98,32 @@ class MockSimulation:
 	func end_road_mesh_hydration() -> void:
 		hydration = {}
 
-	func get_dirty_terrain_patches() -> PackedInt32Array:
-		return dirty_terrain_patches
+	func take_visual_batch(pair: bool) -> PackedInt64Array:
+		if not pair or not dirty or acknowledgement_waits or accepted:
+			return PackedInt64Array()
+		taken = generation
+		return PackedInt64Array([generation]) + dirty_terrain_states
 
-	func get_dirty_terrain_patch_payload_states() -> PackedInt64Array:
-		return dirty_terrain_states
+	func is_visual_batch_current() -> bool:
+		return taken == generation
 
-	func get_road_tool_surface_generation() -> int:
-		return generation
+	func acknowledge_visual_batch() -> void:
+		acknowledged_generations.append(taken)
+		acknowledgement_waits = true
+		if not core_busy:
+			repeat_acknowledgement()
 
-	func is_vegetation_land_cover_current(_key: Vector2i, revisions: PackedInt64Array) -> bool:
-		return revisions == PackedInt64Array([generation])
+	# The payloads' frame, once the core is free.
+	func repeat_acknowledgement() -> void:
+		acknowledgement_waits = false
+		accepted = taken == generation
+		dirty = not accepted
 
-	func is_terrain_dirty() -> bool:
-		return terrain_dirty
-
-	func take_terrain_patch_payload(_key: Vector2i, _generation: int) -> Dictionary:
-		return {}
-
-	func acknowledge_terrain_patches(states: PackedInt64Array) -> bool:
-		acknowledged_terrain_states.append(states.duplicate())
-		if reject_acknowledgement or states != dirty_terrain_states:
-			return false
-		terrain_dirty = false
-		dirty_terrain_states = PackedInt64Array()
-		dirty_terrain_patches = PackedInt32Array()
-		return true
-
-	func get_terrain_border_loop() -> PackedVector3Array:
-		if network_edit_on_border_query:
-			network_edit_on_border_query = false
-			generation += 1
-			dirty = true
-		return PackedVector3Array()
-
-	func acknowledge_network_render(acknowledged_generation: int) -> bool:
-		acknowledged_generations.append(acknowledged_generation)
-		if reject_acknowledgement or acknowledged_generation != generation:
-			return false
-		dirty = false
-		return true
+	func take_accepted_pair() -> Variant:
+		if not accepted:
+			return null
+		accepted = false
+		return PackedInt32Array([0, 0])
 
 	func log_road_tool_rejection(points, fwd, bkw, snap, validation) -> int:
 		rejection_reports.append({"points": points, "lanes": Vector2i(fwd, bkw), "snap": snap, "validation": validation})
@@ -146,30 +133,13 @@ class MockTerrain:
 	extends Node3D
 
 	var prepare_ready: bool = false
-	var commit_ready: bool = true
-	var prepare_count: int = 0
 	var commit_count: int = 0
 
-	func prepare_terrain_visual_update() -> Dictionary:
-		prepare_count += 1
-		if not prepare_ready:
-			return {}
-		return {
-			"dirty_states": PackedInt64Array([0, 0, 1]),
-			"dirty_keys": [Vector2i.ZERO],
-		}
+	func prepare_terrain_visual_update(_batch: PackedInt64Array) -> Dictionary:
+		return {"patch_stages": {}} if prepare_ready else {}
 
-	func commit_prepared_terrain_visual_update(_prepared: Dictionary) -> bool:
+	func commit_prepared_terrain_visual_update(_prepared: Dictionary) -> void:
 		commit_count += 1
-		return commit_ready
-
-class MockWater:
-	extends Node
-
-	var refresh_count: int = 0
-
-	func refresh_road_covered_patches(_keys: PackedInt32Array) -> void:
-		refresh_count += 1
 
 class MockZoningOverlay:
 	extends Node
@@ -260,7 +230,7 @@ func _run() -> void:
 	var terrain := MockTerrain.new()
 	terrain.name = "Terrain"
 	host.add_child(terrain)
-	var water := MockWater.new()
+	var water := Node.new()
 	water.name = "Water"
 	host.add_child(water)
 	var zoning_overlay := MockZoningOverlay.new()
@@ -432,7 +402,7 @@ func _run() -> void:
 		CHUNK_ORIGIN_Z_M
 	)
 	simulation.dirty = true
-	simulation.dirty_terrain_patches = PackedInt32Array([0, 0])
+	simulation.dirty_terrain_states = PackedInt64Array([0, 0, 1])
 	terrain.prepare_ready = false
 	network_renderer._process(0.0)
 	_expect(
@@ -453,30 +423,6 @@ func _run() -> void:
 	)
 
 	terrain.prepare_ready = true
-	terrain.commit_ready = false
-	network_renderer._process(0.0)
-	_expect(
-		road_tool.chunks.generation == atomic_previous_generation,
-		"a rejected terrain commit must retain the previous road generation"
-	)
-	_expect(
-		road_tool.chunks.chunks[sentinel_key] == atomic_previous_instance,
-		"a rejected terrain commit must retain previous road instances"
-	)
-	_expect(
-		road_tool.chunks._staged.is_empty(),
-		"a rejected terrain commit must discard staged road instances"
-	)
-	_expect(
-		simulation.acknowledged_generations.is_empty(),
-		"a rejected terrain commit must not acknowledge the network"
-	)
-	_expect(
-		road_tool.topology_dirty_count == atomic_previous_topology_dirty_count,
-		"a rejected terrain commit must not dirty the tool's topology"
-	)
-
-	terrain.commit_ready = true
 	road_tool.chunks.advance_generation_after_stage = true
 	network_renderer._process(0.0)
 	_expect(
@@ -484,7 +430,11 @@ func _run() -> void:
 		"a generation change during road staging must retain the previous visual pair"
 	)
 	_expect(
-		terrain.commit_count == 1,
+		road_tool.chunks.chunks[sentinel_key] == atomic_previous_instance,
+		"a generation change during road staging must retain previous road instances"
+	)
+	_expect(
+		terrain.commit_count == 0,
 		"a generation change during road staging must abort before terrain commit"
 	)
 	_expect(
@@ -509,27 +459,28 @@ func _run() -> void:
 		CHUNK_ORIGIN_X_M,
 		CHUNK_ORIGIN_Z_M
 	)
-	simulation.reject_acknowledgement = true
+	simulation.core_busy = true
 	network_renderer._process(0.0)
 	_expect(road_tool.chunks.generation == 10, "a complete terrain batch must publish its paired road generation")
 	_expect(
 		road_tool.chunks.chunks[sentinel_key] != atomic_previous_instance,
 		"a complete terrain batch must swap the staged road instance"
 	)
-	_expect(simulation.acknowledged_generations == [10], "the complete pair must reach the exact acknowledgement fence")
-	_expect(simulation.dirty, "a rejected exact acknowledgement must retain network dirtiness")
-	_expect(water.refresh_count == 0, "water clipping must wait when the exact acknowledgement fails")
-	_expect(zoning_overlay.dirty_count == 0, "zoning visuals must wait when the exact acknowledgement fails")
+	_expect(simulation.acknowledged_generations == [10], "the complete pair must be acknowledged once")
+	_expect(simulation.dirty, "a waiting acknowledgement must retain network dirtiness")
+	_expect(zoning_overlay.dirty_count == 0, "zoning visuals must wait for the acknowledgement")
 	_expect(
 		road_tool.topology_dirty_count == atomic_previous_topology_dirty_count,
-		"the tool's topology must wait when the exact acknowledgement fails"
+		"the tool's topology must wait for the acknowledgement"
 	)
 
-	simulation.reject_acknowledgement = false
 	network_renderer._process(0.0)
-	_expect(simulation.acknowledged_generations == [10, 10], "the exact paired generation must retry acknowledgement")
-	_expect(not simulation.dirty, "the successful exact acknowledgement must clear network dirtiness")
-	_expect(water.refresh_count == 1, "water clipping must refresh after exact acknowledgement")
+	_expect(terrain.commit_count == 1, "a pair whose acknowledgement waits must not be drawn again")
+	_expect(zoning_overlay.dirty_count == 0, "nothing follows while the acknowledgement waits")
+	simulation.repeat_acknowledgement()
+	for frame in 2:
+		network_renderer._process(0.0)
+	_expect(simulation.acknowledged_generations == [10], "the scripts must not repeat an acknowledgement")
 	_expect(zoning_overlay.dirty_count == 1, "zoning visuals must refresh after exact acknowledgement")
 	_expect(
 		road_tool.topology_dirty_count == atomic_previous_topology_dirty_count + 1,
@@ -551,7 +502,7 @@ func _test_streamed_hydration() -> void:
 	var simulation := MockSimulation.new()
 	simulation.name = "SimulationNode"
 	host.add_child(simulation)
-	for mock: Node in [MockTerrain.new(), MockWater.new(), MockZoningOverlay.new()]:
+	for mock: Node in [MockTerrain.new(), Node.new(), MockZoningOverlay.new()]:
 		mock.name = ["Terrain", "Water", "ZoningOverlay"][host.get_child_count() - 1]
 		host.add_child(mock)
 	var road_tool := TestRoadTool.new()

@@ -386,6 +386,9 @@ pub struct SimCore {
     pub(crate) road_mesh_full_replace: bool,
     /// Road-tool surface generation represented by the cached road mesh.
     pub(crate) cached_road_mesh_generation: u64,
+    /// Road-tool surface generation of the last change to the road meshes: a renderer that drew
+    /// them at this or a later one drew them all.
+    pub(crate) road_mesh_change_generation: u64,
     /// Roadbed generation of the last road-chunk publication, whose pieces the lanes follow:
     /// the next publication lifts only the lanes of pieces built after it. `None` before the
     /// first publication and after a world reset, when every covered piece's lanes are lifted.
@@ -560,6 +563,7 @@ impl SimCore {
             pending_road_mesh_chunks: Arc::new(BTreeSet::new()),
             road_mesh_full_replace: true,
             cached_road_mesh_generation: 0,
+            road_mesh_change_generation: 0,
             road_mesh_lane_generation: None,
             road_tool_surface_generation: 1,
             road_tool_publisher: Default::default(),
@@ -589,6 +593,13 @@ impl SimCore {
     pub(crate) fn bump_road_tool_query_generation(&mut self) {
         self.road_tool_surface_generation =
             self.road_tool_surface_generation.wrapping_add(1).max(1);
+    }
+
+    /// The water changed: it is to be drawn anew, and the surface's revision moves. The road
+    /// meshes keep theirs, water changes none of them. `O(1)`.
+    pub(crate) fn note_water_surface_changed(&mut self) {
+        self.water_dirty = true;
+        self.bump_road_tool_query_generation();
     }
 
     fn next_terrain_payload_generation(&mut self) -> u64 {
@@ -723,6 +734,7 @@ impl SimCore {
 
     fn mark_network_visuals_dirty(&mut self) {
         self.bump_road_tool_query_generation();
+        self.road_mesh_change_generation = self.road_tool_surface_generation;
         self.network_dirty = true;
     }
 
@@ -743,9 +755,11 @@ impl SimCore {
         self.mark_network_visuals_dirty();
     }
 
-    /// Acknowledges one network upload only when no newer surface mutation exists.
+    /// Acknowledges one network upload only when no road mesh changed after it. A later change of
+    /// the surface alone, as the water of the same edit makes, does not refuse it: else the edit
+    /// would stay undrawn for good.
     pub(crate) fn acknowledge_network_render_generation(&mut self, generation: u64) -> bool {
-        if self.road_tool_surface_generation != generation {
+        if generation < self.road_mesh_change_generation {
             return false;
         }
         self.network_dirty = false;

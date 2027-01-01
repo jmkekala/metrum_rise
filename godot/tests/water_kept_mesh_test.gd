@@ -1,16 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## Kept water meshes (`TERRAIN-63`, docs/terrain.md "Kept water meshes"). Part one drives the water
-## renderer's books with a recording simulation and stream node, deterministically: a kept request
-## queued, submitted and applied, each met by a show, a release, a drop and a changed depth; after
-## each the script's queues and the recorded mesh jobs agree, a shown kept patch is never a hole, a
-## submitted request makes its release busy, and a stale mesh goes in the frame its depth changed.
+## renderer with a recording simulation and stream node, deterministically: it tells the meshes' book
+## (`RENDER-58`, whose own tests are Rust's) every payload a patch draws, empties a node whose mesh
+## goes, hangs the meshes it is given, and draws every patch an edit or a road changed.
 ## Part two runs the game scene on a 20 km blank world with lakes beyond the view: after the
 ## hand-over every hidden wet patch gets a kept mesh of the coarsest step, a still camera then asks,
 ## applies and drops nothing, a water re-solve under a kept patch drops its stale mesh in that frame
 ## and a new one comes when it is wet again, a zoom-out over them meets no hole and draws every
 ## patch built hidden on its ground's height texture from its show's frame on (`TERRAIN-66`), a tight target drops kept meshes and
-## releases patches, no mesh job state outlives its patch, and a terrain edit under a shown water
+## releases patches, no record outlives its patch, and a terrain edit under a shown water
 ## patch binds the water to its ground's new height texture in the commit's frame. Part three (round W2) loads that
 ## world as a player does: the preload hands over only once every hidden wet patch holds its kept
 ## mesh (the units at `units_total - 1` exactly then), a still camera after it asks, applies and
@@ -30,14 +29,16 @@ const LAKE_RADIUS_M := 650.0
 const LAKE_DEPTH_M := 40.0
 const LAKE_LEVEL_M := -8.0
 const KEPT_FRAMES := 3000
+# The detail step of a kept mesh (`kept_meshes.rs` KEPT_WATER_STEP).
+const KEPT_STEP := 8
 const RESOLVE_FRAMES := 240
 const SAVE_PATH := "user://water_kept_mesh_test/lakes.sqlite"
 
-# The mesh jobs as the water renderer sees them: requests by key, what a poll hands back.
+# The simulation as the water renderer sees it: what it tells the meshes' book, by patch, and whether
+# the book answers that the node's mesh goes.
 class RecordingSimulation extends Node:
-	var requested := {}
-	var finished: Array[Dictionary] = []
-	var forgotten: Array[Vector2i] = []
+	var drawn := {}
+	var mesh_goes := false
 	# The payloads the jobs hold, by patch.
 	var payloads := {}
 
@@ -46,24 +47,11 @@ class RecordingSimulation extends Node:
 		payloads.erase(key)
 		return payload
 
-	func request_water_patch_meshes(flat: PackedInt32Array) -> Dictionary:
-		for at in range(0, flat.size(), 3):
-			requested[Vector2i(flat[at], flat[at + 1])] = flat[at + 2]
-		return {"accepted_count": flat.size() / 3}
-
-	func poll_ready_water_patch_meshes(budget: int) -> Dictionary:
-		var meshes := []
-		while not finished.is_empty() and meshes.size() < budget:
-			var mesh: Dictionary = finished.pop_front()
-			requested.erase(Vector2i(mesh["patch_x"], mesh["patch_z"]))
-			meshes.append(mesh)
-		return {"meshes": meshes, "requested_after_count": requested.size()}
-
-	func clear_water_patch_mesh_cache(flat: PackedInt32Array) -> void:
-		for at in range(0, flat.size(), 2):
-			var key := Vector2i(flat[at], flat[at + 1])
-			requested.erase(key)
-			forgotten.append(key)
+	func water_patch_drawn(key: Vector2i, cover: int, signature: int, wet: bool) -> bool:
+		drawn[key] = [cover, signature, wet]
+		return mesh_goes
+	func has_pending_water_meshes() -> bool:
+		return false
 
 # A water edit's dirty patches as the renderer sees them, and the payload jobs' rules: one request a
 # patch, and a payload of an older revision is dropped and asked for again.
@@ -73,9 +61,16 @@ class DirtySimulation extends RecordingSimulation:
 	var asked: Array[Vector2i] = []
 	var asked_total := 0
 	var acknowledged := false
+	var new_ground := PackedInt32Array()
 
-	func get_dirty_water_patch_payload_states() -> PackedInt64Array:
+	func take_wet_patches_on_new_ground() -> PackedInt32Array:
+		var taken := new_ground
+		new_ground = PackedInt32Array()
+		return taken
+	func take_water_batch() -> PackedInt64Array:
 		var flat := PackedInt64Array()
+		if acknowledged:
+			return flat
 		for key in dirty:
 			flat.append_array([key.x, key.y, generation])
 		return flat
@@ -83,35 +78,23 @@ class DirtySimulation extends RecordingSimulation:
 		return not acknowledged
 	func get_water_patch_payload_counts() -> Vector4i:
 		return Vector4i(0, 0, payloads.size(), 0)
-	func acknowledge_water_patches(_flat: PackedInt64Array) -> bool:
+	func acknowledge_water_batch() -> void:
 		acknowledged = true
-		return true
-	func take_water_patch_payload(key: Vector2i) -> Dictionary:
-		var payload := super(key)
-		if int(payload.get("source_generation", -1)) == generation:
-			return payload
-		if not asked.has(key):
-			asked.append(key)
-			asked_total += 1
-		return {}
+	func request_water_patch_payloads(flat: PackedInt32Array) -> void:
+		for at in range(0, flat.size(), 2):
+			var key := Vector2i(flat[at], flat[at + 1])
+			if int((payloads.get(key, {}) as Dictionary).get("source_generation", -1)) != generation:
+				payloads.erase(key)
+				if not asked.has(key):
+					asked.append(key)
+					asked_total += 1
 
-# The stream node as the water renderer calls it: reports recorded, the ledger always has room.
+# The stream node as the water renderer calls it.
 class RecordingStream extends Node:
-	var reports: Array[Vector3i] = []
-	var kept_bytes := -1
-
-	func water_patch_state(key: Vector2i, state: int) -> void:
-		reports.append(Vector3i(key.x, key.y, state))
 	func charge_install(_owner: int, _us: float) -> void:
 		pass
-	func get_install_room_us() -> float:
-		return 1000.0
 	func set_patch_extras(_layer: int, _bytes: int, _pooled: int) -> void:
 		pass
-	func set_kept_water_mesh_bytes(bytes: int) -> void:
-		kept_bytes = bytes
-	func is_terrain_preloading() -> bool:
-		return false
 	func has_water_pending_work() -> bool:
 		return false
 
@@ -126,17 +109,16 @@ func _expect(condition: bool, message: String) -> void:
 		push_error(message)
 
 func _run() -> void:
-	_test_books()
-	_test_shown_patch_changed_while_its_mesh_is_out()
+	_test_meshes_are_told_and_hung()
 	_test_dirty_patches_all_drawn()
-	_test_road_covered_patch_is_drawn()
+	_test_patch_on_new_ground_is_drawn()
 	await _test_world()
 	await _test_preload()
 	print("Water kept mesh tests: %d failures" % _failures)
 	quit(0 if _failures == 0 else 1)
 
 # ---------------------------------------------------------------------------------------------
-# Part one: the water renderer's books.
+# Part one: the water renderer alone.
 
 func _books() -> Array:
 	var water: Node = WaterRenderer.new()
@@ -146,179 +128,46 @@ func _books() -> Array:
 	water._stream = stream
 	return [water, sim, stream]
 
-# A built patch at `step`, hidden, wet without a mesh of its cover and depth (signature `depth`).
+# A built patch at `step`, hidden, wet without a mesh (depth signature `depth`).
 func _hidden_wet(water: Node, key: Vector2i, step: int, depth: int) -> void:
 	var node := MeshInstance3D.new()
 	node.mesh = water._empty_water_mesh_resource()
 	water.add_child(node)
 	water.patches[key] = {"node": node, "material": ShaderMaterial.new(), "lod_step": step,
-		"depth_nonzero_count": 10, "cover_generation": 2, "depth_signature": depth,
-		"held_mesh": PackedInt64Array(), "texture_width": 4, "texture_height": 4}
+		"depth_nonzero_count": 10, "depth_signature": depth, "texture_width": 4, "texture_height": 4}
+	water.patches[key]["depth_image"] = Image.create(4, 4, false, Image.FORMAT_RF)
+	water.patches[key]["depth_texture"] = ImageTexture.create_from_image(water.patches[key]["depth_image"])
 
-func _mesh(key: Vector2i, step: int, depth: int) -> Dictionary:
-	return {"patch_x": key.x, "patch_z": key.y, "lod_step": step, "cover_generation": 2,
-		"depth_signature": depth, "vertices": PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.BACK]),
-		"normals": PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP]),
-		"uvs": PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN]),
-		"indices": PackedInt32Array([0, 1, 2]), "mesh_estimated_bytes": 1000}
-
-# One pass of the mesh pipeline (poll, apply, submit).
-func _pipeline(water: Node) -> void:
-	water._process_mesh_refresh_queue(water.WATER_PATCH_MESH_REQUEST_BUDGET_PER_FRAME)
-
-# Puts `key`'s kept request in `stage`: "queued" (asked, not submitted), "pending" (submitted,
-# its job running) or "applied" (its node holds the kept mesh).
-func _to_stage(water: Node, sim: RecordingSimulation, key: Vector2i, stage: String) -> void:
-	_expect(water.stream_request_meshes(PackedInt32Array([key.x, key.y])).is_empty(), "%s: the request is taken" % stage)
-	if stage == "queued":
-		return
-	_pipeline(water)
-	_expect(int(sim.requested.get(key, 0)) == water.KEPT_WATER_STEP and water.mesh_pending_kept.has(key),
-		"%s: submitted at the kept step" % stage)
-	if stage == "pending":
-		return
-	sim.finished.append(_mesh(key, water.KEPT_WATER_STEP, int(water.patches[key]["depth_signature"])))
-	_pipeline(water)
-	_expect(bool(water.patches[key].get("kept_mesh", false)) and water._water_state(water.patches[key]) == 1,
-		"applied: the hidden node holds its kept mesh")
-
-# The script's kept books hold nothing for `key`, and the recorded jobs no request.
-func _expect_no_kept_work(water: Node, sim: RecordingSimulation, key: Vector2i, what: String) -> void:
-	_expect(not water.mesh_kept_requested.has(key) and not water.mesh_pending_kept.has(key),
-		"%s: no kept request left" % what)
-	_expect(water._kept_mesh_bytes == _kept_bytes(water), "%s: the kept bytes are the kept meshes'" % what)
-
-func _kept_bytes(water: Node) -> int:
-	var total := 0
-	for patch: Dictionary in water.patches.values():
-		if bool(patch.get("kept_mesh", false)):
-			total += int(patch.get("mesh_bytes", 0))
-	return total
-
-func _test_books() -> void:
-	var key := Vector2i(3, 4)
-	for stage: String in ["queued", "pending", "applied"]:
-		# Shown: the request ends; a kept mesh draws at once (no hole), a finer step is an upgrade.
-		for step: int in [8, 4]:
-			var parts := _books()
-			var water: Node = parts[0]
-			var sim: RecordingSimulation = parts[1]
-			_hidden_wet(water, key, step, 7)
-			_to_stage(water, sim, key, stage)
-			var bytes_before: int = water._mesh_bytes
-			var answer: Vector2i = water.stream_activate(key, step)
-			_expect_no_kept_work(water, sim, key, "%s, shown at step %d" % [stage, step])
-			var need: int = water._mesh_need(water.patches[key])
-			if stage == "applied":
-				_expect(answer.y == 1, "a kept patch shown draws its water at once (state %d)" % answer.y)
-				_expect(need == (water.MESH_NEED_NONE if step == 8 else water.MESH_NEED_UPGRADE),
-					"shown at step %d: never a hole (need %d)" % [step, need])
-				_expect(not bool(water.patches[key].get("kept_mesh", false)) and water._kept_mesh_bytes == 0
-					and water._mesh_bytes == bytes_before, "shown, its mesh is an ordinary one")
-				_expect(water.mesh_refresh_queue.is_empty(), "no hole queued")
-			else:
-				_expect(need == water.MESH_NEED_HOLE and water.mesh_refresh_requested_lod.has(key),
-					"%s: shown without a mesh it asks for its own step" % stage)
-			# Polled after the show: a kept job's mesh is no longer this patch's.
-			if stage == "pending":
-				sim.finished.append(_mesh(key, water.KEPT_WATER_STEP, 7))
-				_pipeline(water)
-				_expect(not bool(water.patches[key].get("kept_mesh", false)), "a kept mesh polled after the show is dropped")
-			_free_books(parts)
-		# Released: a submitted job makes the patch busy; a queued request or an applied mesh goes.
-		var parts := _books()
-		var water: Node = parts[0]
-		var sim: RecordingSimulation = parts[1]
-		_hidden_wet(water, key, 8, 7)
-		_to_stage(water, sim, key, stage)
-		var released: int = water.stream_release(key)
-		if stage == "pending":
-			_expect(released == 3, "a release while the kept job runs is busy (answered %d)" % released)
-			sim.finished.append(_mesh(key, water.KEPT_WATER_STEP, 7))
-			_pipeline(water)
-			released = water.stream_release(key)
-		_expect(released == 0 and not water.patches.has(key), "%s: released" % stage)
-		_expect(sim.forgotten.has(key), "%s: the released patch's mesh jobs are forgotten" % stage)
-		_expect_no_kept_work(water, sim, key, "%s, released" % stage)
-		_expect(water._mesh_bytes == 0 and water._kept_mesh_bytes == 0, "%s, released: no bytes left" % stage)
-		_free_books(parts)
-		# Dropped: only a kept mesh goes; the node draws nothing and its bytes are freed.
-		parts = _books()
-		water = parts[0]
-		sim = parts[1]
-		_hidden_wet(water, key, 8, 7)
-		_to_stage(water, sim, key, stage)
-		var freed: int = water.stream_drop_mesh(key)
-		if stage == "applied":
-			_expect(freed == 1000 and water._water_state(water.patches[key]) == 2, "a kept mesh dropped frees its bytes")
-		else:
-			_expect(freed == -1, "%s: nothing to drop" % stage)
-		_expect(water._mesh_bytes == 0 or stage != "applied", "dropped: no mesh bytes left")
-		_free_books(parts)
-		# The depth changed (a terrain edit, a water re-solve): the request and any stale mesh go in
-		# that call, and the state is reported even when it did not change.
-		for wet_after: bool in [true, false]:
-			parts = _books()
-			water = parts[0]
-			sim = parts[1]
-			var stream: RecordingStream = parts[2]
-			_hidden_wet(water, key, 8, 7)
-			_to_stage(water, sim, key, stage)
-			stream.reports.clear()
-			sim.payloads[key] = {"texture_width": 4, "texture_height": 4, "sample_width": 2,
-				"sample_height": 2, "inner_offset_x": 1, "inner_offset_z": 1, "world_size_x": 512.0,
-				"world_size_z": 512.0, "world_origin_x": 0.0, "world_origin_z": 0.0, "cover_generation": 2,
-				"depth_signature": 9, "depth_nonzero_count": 10 if wet_after else 0,
-				"depth_bytes": PackedFloat32Array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
-					1.0, 1.0, 1.0, 1.0]).to_byte_array()}
-			water.patches[key]["depth_image"] = Image.create(4, 4, false, Image.FORMAT_RF)
-			water.patches[key]["depth_texture"] = ImageTexture.create_from_image(water.patches[key]["depth_image"])
-			_expect(water._upload_patch(key), "the changed payload uploads")
-			var what := "%s, depth changed (%s)" % [stage, "wet" if wet_after else "dry"]
-			_expect_no_kept_work(water, sim, key, what)
-			_expect(water.patches[key]["held_mesh"].is_empty() and int(water.patches[key].get("mesh_bytes", 0)) == 0,
-				"%s: no stale mesh left on the hidden node" % what)
-			_expect(stream.reports.size() == 1 and stream.reports[0] == Vector3i(key.x, key.y, 2 if wet_after else 0),
-				"%s: the state reported once (%s)" % [what, stream.reports])
-			# A job of the old depth that still comes back is dropped.
-			if stage == "pending":
-				sim.finished.append(_mesh(key, water.KEPT_WATER_STEP, 7))
-				_pipeline(water)
-				_expect(water.patches[key]["held_mesh"].is_empty(), "%s: the old job's mesh is dropped" % what)
-			_free_books(parts)
-	# A request the script cannot take is answered with the patch's state.
-	var parts := _books()
-	var water: Node = parts[0]
-	_hidden_wet(water, key, 8, 7)
-	water.resident_patch_lookup[key] = true
-	_expect(water.stream_request_meshes(PackedInt32Array([key.x, key.y, 9, 9])) == PackedInt32Array([key.x, key.y, 2, 9, 9, -1]),
-		"a shown or unbuilt patch's request is refused with its state")
-	_free_books(parts)
-
-# A shown patch whose depth changes while its mesh is out asks for the new depth's mesh, and the old
-# job's is dropped (`RENDER-153`: it took the old request for the new one's and never asked again).
-func _test_shown_patch_changed_while_its_mesh_is_out() -> void:
+# The renderer's whole part in the meshes: a drawn payload is told with its cover, depth and water;
+# the node's mesh goes in that call exactly when the book says so; a mesh handed over hangs on the
+# node with its counters and tells its bounds, and none hangs the empty one.
+func _test_meshes_are_told_and_hung() -> void:
 	var parts := _books()
 	var water: Node = parts[0]
 	var sim: RecordingSimulation = parts[1]
 	var key := Vector2i(3, 4)
-	_hidden_wet(water, key, 4, 7)
-	water.patches[key]["depth_image"] = Image.create(4, 4, false, Image.FORMAT_RF)
-	water.patches[key]["depth_texture"] = ImageTexture.create_from_image(water.patches[key]["depth_image"])
-	water.stream_activate(key, 4)
-	_pipeline(water)
-	_expect(int(sim.requested.get(key, 0)) == 4, "the shown patch's mesh is asked for")
-	sim.requested.erase(key)
-	sim.payloads[key] = _payload(key, 5, 9)
-	_expect(water._upload_patch(key), "the changed payload uploads")
-	sim.finished.append(_mesh(key, 4, 7))
-	_pipeline(water)
-	_expect(int(sim.requested.get(key, 0)) == 4, "the new depth's mesh is asked for")
-	_expect(water._water_state(water.patches[key]) == 2, "the old depth's mesh is dropped")
-	sim.finished.append(_mesh(key, 4, 9))
-	for frame in 3:
-		_pipeline(water)
-	_expect(water._mesh_need(water.patches[key]) == water.MESH_NEED_NONE, "the new depth's mesh is drawn")
+	_hidden_wet(water, key, 8, 7)
+	var node: MeshInstance3D = water.patches[key]["node"]
+	var changed: Array[Vector2i] = []
+	water.patch_bounds_changed.connect(func(at: Vector2i) -> void: changed.append(at))
+	var mesh := ArrayMesh.new()
+	water.stream_set_mesh(key, mesh, {"lod_step": 8, "full_cells": 5})
+	_expect(node.mesh == mesh and int(water.patches[key]["mesh_stats"]["full_cells"]) == 5, "the given mesh is drawn")
+	_expect(changed == [key], "its bounds are told once (%s)" % [changed])
+	water.stream_set_mesh(Vector2i(9, 9), mesh, {})
+	for goes: bool in [false, true]:
+		sim.mesh_goes = goes
+		sim.payloads[key] = _payload(key, 1, 9 + int(goes))
+		_expect(water._upload_patch(key), "the changed payload uploads")
+		_expect(sim.drawn[key] == [2, 9 + int(goes), true], "the payload is told (%s)" % [sim.drawn[key]])
+		_expect(node.mesh == (water.empty_water_mesh if goes else mesh), "the mesh goes when it is told so (%s)" % goes)
+	water.stream_set_mesh(key, mesh, {})
+	water.stream_set_mesh(key, null, {})
+	_expect(node.mesh == water.empty_water_mesh, "no mesh hangs the empty one")
+	_expect(water.stream_activate(key, 4) == Vector2i(0, -1) and int(water.patches[key]["lod_step"]) == 4, "shown at its step")
+	_expect(water.stream_release(key) == 3, "a shown patch is not released")
+	water.stream_deactivate(key)
+	_expect(water.stream_release(key) == 0 and water.stream_release(key) == 1, "a hidden one is, once")
 	_free_books(parts)
 
 # Every patch an edit left dirty is drawn from the edit's payloads, each asked for once, however few
@@ -334,14 +183,12 @@ func _test_dirty_patches_all_drawn() -> void:
 		var key := Vector2i(x, 0)
 		sim.dirty.append(key)
 		_hidden_wet(water, key, 8, 7)
-		water.patches[key]["depth_image"] = Image.create(4, 4, false, Image.FORMAT_RF)
-		water.patches[key]["depth_texture"] = ImageTexture.create_from_image(water.patches[key]["depth_image"])
 	sim.generation = 5
 	sim.payloads[Vector2i(3, 0)] = _payload(Vector2i(3, 0), 4, 8)
 	var frames := 0
 	while not sim.acknowledged and frames < 20:
 		frames += 1
-		water.update_water_visuals()
+		water._show_water_batch(sim.take_water_batch())
 		if not sim.asked.is_empty():
 			var key: Vector2i = sim.asked.pop_back()
 			sim.payloads[key] = _payload(key, sim.generation, 9)
@@ -351,9 +198,9 @@ func _test_dirty_patches_all_drawn() -> void:
 		_expect(int(water.patches[key]["depth_signature"]) == 9, "patch %s draws the edit's depth" % key)
 	_free_books([water, sim, stream])
 
-# A built patch that a road commit covers draws the payload of the new surface when that arrives
+# A built patch whose ground was drawn anew draws the payload of the new surface when that arrives
 # frames later, the renderer is not settled until then, and a freed patch is not waited for.
-func _test_road_covered_patch_is_drawn() -> void:
+func _test_patch_on_new_ground_is_drawn() -> void:
 	var water: Node = WaterRenderer.new()
 	var sim := DirtySimulation.new()
 	var stream := RecordingStream.new()
@@ -364,19 +211,17 @@ func _test_road_covered_patch_is_drawn() -> void:
 	var keys: Array[Vector2i] = [Vector2i(0, 0), Vector2i(1, 0)]
 	for key in keys:
 		_hidden_wet(water, key, 8, 7)
-		water.patches[key]["depth_image"] = Image.create(4, 4, false, Image.FORMAT_RF)
-		water.patches[key]["depth_texture"] = ImageTexture.create_from_image(water.patches[key]["depth_image"])
-	water.refresh_road_covered_patches(PackedInt32Array([0, 0, 1, 0, 2, 0]))
-	_expect(water._road_redraws.size() == 2, "the built patches wait for their payloads")
+	sim.new_ground = PackedInt32Array([0, 0, 1, 0])
+	water._process(0.016)
+	_expect(water._ground_redraws.size() == 2, "the built patches wait for their payloads")
 	water.patches.erase(keys[1])
-	water._road_redraws.erase(keys[1])
 	water._process(0.016)
 	_expect(int(water.patches[keys[0]]["depth_signature"]) == 7 and water.has_pending_render_work(false),
 		"without its payload the patch waits, and the renderer is not settled")
 	sim.payloads[keys[0]] = _payload(keys[0], 2, 9)
 	water._process(0.016)
 	_expect(int(water.patches[keys[0]]["depth_signature"]) == 9, "the patch draws the payload in the frame it arrives")
-	_expect(water._road_redraws.is_empty(), "and waits for no more")
+	_expect(water._ground_redraws.is_empty(), "and waits for no more, nor for a freed one")
 	_free_books([water, sim, stream])
 
 func _payload(key: Vector2i, generation: int, depth: int) -> Dictionary:
@@ -426,14 +271,14 @@ func _test_world() -> void:
 	_check_books(stream, water, sim, "after the kept fill")
 	# A still camera asks, applies and drops nothing for 120 frames.
 	var budget: Dictionary = stream.get_terrain_budget()
-	var bytes: int = water._kept_mesh_bytes
+	var counts: Dictionary = sim.get_water_mesh_counts()
 	for frame in 120:
 		camera.advance_motion(1.0 / 60.0)
 		await process_frame
 	var still: Dictionary = stream.get_terrain_budget()
 	for field: String in ["kept_asked_total", "kept_dropped_total", "kept_water_meshes", "kept_water_mesh_bytes"]:
 		_expect(still.get(field) == budget.get(field), "a still camera leaves %s alone (%s, %s)" % [field, budget.get(field), still.get(field)])
-	_expect(water._kept_mesh_bytes == bytes, "a still camera applies nothing")
+	_expect(sim.get_water_mesh_counts() == counts, "a still camera asks and uploads nothing (%s, %s)" % [counts, sim.get_water_mesh_counts()])
 	# A target that leaves the places as they are but not the kept meshes' room: kept meshes are
 	# dropped, farthest first, until they fit; nothing is released. Every patch fitting again, they
 	# are asked for again.
@@ -462,7 +307,7 @@ func _test_world() -> void:
 	for key: Vector2i in kept:
 		var centre := Vector2((key.x + 0.5) * 512.0 - 10240.0, (key.y + 0.5) * 512.0 - 10240.0)
 		var distance := centre.distance_squared_to(eye)
-		if bool(water.patches.get(key, {}).get("kept_mesh", false)):
+		if _is_kept(water, key):
 			farthest_kept = maxf(farthest_kept, distance)
 		elif int(water.patches.get(key, {}).get("depth_nonzero_count", 0)) > 0:
 			nearest_dropped = minf(nearest_dropped, distance)
@@ -495,7 +340,7 @@ func _test_world() -> void:
 		for key: Vector2i in kept_now:
 			if water.resident_patch_lookup.has(key):
 				shown += 1
-				holes += int(water._mesh_need(water.patches[key]) == water.MESH_NEED_HOLE)
+				holes += int(sim.get_water_patch_state(key) != 1)
 		for key: Vector2i in built_hidden:
 			if water.resident_patch_lookup.has(key) and not first_shows.has(key):
 				first_shows[key] = true
@@ -664,7 +509,7 @@ func _preload_until_hand_over(main: Node, what: String) -> Dictionary:
 # drained, then filled again. In the frame its depth changes its stale mesh is gone; wet again, a kept
 # mesh of the new depth comes. (A terrain edit under hidden patches is not driven here: in this
 # headless scene its road publication can stay unacknowledged and hold the water's payloads back;
-# part one drives the same `_upload_patch` rule.)
+# the meshes' book's own tests drive the rule.)
 func _edit_under_kept(camera: Node, stream: Node, water: Node, sim: Node, kept: Array[Vector2i]) -> void:
 	var lake := LAKES[0]
 	var key := Vector2i(floori((lake.x + 10240.0) / 512.0), floori((lake.y + 10240.0) / 512.0))
@@ -686,25 +531,25 @@ func _edit_under_kept(camera: Node, stream: Node, water: Node, sim: Node, kept: 
 				continue
 			if changed < 0 and int(patch.get("depth_signature", 0)) != signature:
 				changed = frame
-				var held: PackedInt64Array = patch.get("held_mesh", PackedInt64Array())
-				_expect(held.is_empty() and int(patch.get("mesh_bytes", 0)) == 0,
+				_expect((patch["node"] as MeshInstance3D).mesh == water.empty_water_mesh
+					and int(sim.get_water_patch_mesh(key)["held_step"]) == 0,
 					"%s: the stale mesh goes in the frame the depth changed" % edit)
 			# Done once its water draws or, a whole-map re-solve keeping the frames' ledger busy,
 			# RESOLVE_FRAMES after the change.
-			if changed >= 0 and (water._water_state(patch) != 2 or frame - changed >= RESOLVE_FRAMES):
+			if changed >= 0 and (sim.get_water_patch_state(key) != 2 or frame - changed >= RESOLVE_FRAMES):
 				break
 		var patch: Dictionary = water.patches.get(key, {})
 		_expect(changed >= 0, "%s: the patch's depth changed" % edit)
 		var wet := int(patch.get("depth_nonzero_count", 0)) > 0
 		var budget: Dictionary = stream.get_terrain_budget()
 		print("[water_kept_mesh] %s: depth changed at frame %d, wet %s, state %d, water dirty %s; %s" % [edit, changed, wet,
-			water._water_state(patch), sim.is_water_dirty(), _budget_line(stream)])
+			sim.get_water_patch_state(key), sim.is_water_dirty(), _budget_line(stream)])
 		_expect(wet == (edit == "refill"), "%s: the lake is %s" % [edit, "wet" if edit == "refill" else "dry"])
 		if wet:
 			# The book asks again: its mesh came, or it is wanted or asked for while the frames have
 			# no install ledger room left (a whole-map re-solve re-uploads every water patch, and
 			# a debug build's frames spend the ledger on it for thousands of frames).
-			var came: bool = water._water_state(patch) == 1 and bool(patch.get("kept_mesh", false))
+			var came: bool = sim.get_water_patch_state(key) == 1 and _is_kept(water, key)
 			var waits := ((int(budget.get("kept_wanting", 0)) > 0 or int(budget.get("kept_asked", 0)) > 0)
 				and int(budget.get("kept_held", 0)) & 32 != 0)
 			_expect(came or waits, "%s: a kept mesh of the new depth came, or the book wants it and waits for ledger room" % edit)
@@ -733,8 +578,7 @@ func _edit_under_shown(camera: Node, terrain: Node, water: Node, sim: Node) -> v
 	_expect(water.resident_patch_lookup.has(key) and bound == terrain.get_patch_height_texture(key),
 		"the shown water reads its ground's new height texture from the commit's frame on")
 
-# Frames until the budget's fill has nothing left, the kept fill nothing wanting or asked and the
-# script nothing queued.
+# Frames until the budget's fill has nothing left, and the kept fill nothing wanting or asked.
 func _frames_until_kept(camera: Node, stream: Node, water: Node) -> int:
 	for frame in KEPT_FRAMES:
 		camera.advance_motion(1.0 / 60.0)
@@ -742,8 +586,7 @@ func _frames_until_kept(camera: Node, stream: Node, water: Node) -> int:
 		var budget: Dictionary = stream.get_terrain_budget()
 		if (int(budget.get("kept_wanting", 0)) == 0 and int(budget.get("kept_asked", 0)) == 0
 				and int(budget.get("fill_left", 0)) == 0
-				and water.mesh_kept_requested.is_empty() and water.mesh_pending_kept.is_empty()
-				and water.mesh_kept_apply_queue.is_empty()):
+				and _kept_requests(water.simulation_node.get_water_mesh_counts()) == 0):
 			return frame
 	_expect(false, "the kept fill must end within %d frames (%s)" % [KEPT_FRAMES, _budget_line(stream)])
 	return KEPT_FRAMES
@@ -751,9 +594,17 @@ func _frames_until_kept(camera: Node, stream: Node, water: Node) -> int:
 func _kept_keys(water: Node) -> Array[Vector2i]:
 	var keys: Array[Vector2i] = []
 	for key: Vector2i in water.patches:
-		if bool(water.patches[key].get("kept_mesh", false)):
+		if _is_kept(water, key):
 			keys.append(key)
 	return keys
+
+# Whether `key`'s hidden node holds a mesh that came by the kept cause.
+func _is_kept(water: Node, key: Vector2i) -> bool:
+	return bool(water.simulation_node.get_water_patch_mesh(key).get("kept", false))
+
+func _kept_requests(counts: Dictionary) -> int:
+	return (int(counts["mesh_kept_waiting"]) + int(counts["mesh_kept_building"]) + int(counts["mesh_kept_ready"])
+		+ int(counts["mesh_kept_behind"]))
 
 func _hidden_wet_count(water: Node) -> int:
 	var count := 0
@@ -762,36 +613,32 @@ func _hidden_wet_count(water: Node) -> int:
 			count += 1
 	return count
 
-# The stream node's book, the script's queues and the Rust mesh jobs agree; every kept mesh is of
-# the kept step and of its patch's cover and depth; no cached mesh belongs to an unbuilt patch.
+# The kept meshes' book, the meshes' book and the script's nodes agree: every kept mesh is of the kept
+# step and its patch's own, the sums are the records', and a record is a built patch's.
 func _check_books(stream: Node, water: Node, sim: Node, what: String) -> void:
 	var budget: Dictionary = stream.get_terrain_budget()
-	var asked := int(budget.get("kept_asked", 0))
-	var script_asked: int = water.mesh_kept_requested.size() + water.mesh_pending_kept.size() + water.mesh_kept_apply_queue.size()
-	_expect(asked == script_asked, "%s: the book's asked %d, the script's %d" % [what, asked, script_asked])
-	_expect(int(budget.get("kept_water_meshes", 0)) == _kept_keys(water).size(),
-		"%s: the book's kept %s, the script's %d" % [what, budget.get("kept_water_meshes"), _kept_keys(water).size()])
-	_expect(int(budget.get("kept_water_mesh_bytes", 0)) == water._kept_mesh_bytes and water._kept_mesh_bytes == _kept_bytes(water),
-		"%s: kept bytes %s, script %d, summed %d" % [what, budget.get("kept_water_mesh_bytes"), water._kept_mesh_bytes, _kept_bytes(water)])
+	var counts: Dictionary = sim.get_water_mesh_counts()
+	_expect(int(budget.get("kept_asked", 0)) == _kept_requests(counts), "%s: asked %s, requests %s" % [what, budget.get("kept_asked"), counts])
 	_expect(int(budget.get("kept_refused_total", 0)) == 0, "%s: no request refused (books in step)" % what)
-	for key: Vector2i in _kept_keys(water):
-		var patch: Dictionary = water.patches[key]
-		var held: PackedInt64Array = patch.get("held_mesh", PackedInt64Array())
-		_expect(not water.resident_patch_lookup.has(key) and held.size() == 3 and held[0] == water.KEPT_WATER_STEP
-			and held[1] == int(patch.get("cover_generation", 0)) and held[2] == int(patch.get("depth_signature", 0)),
-			"%s: kept patch %s holds the kept step's mesh of its cover and depth" % [what, key])
-	var jobs: Dictionary = sim.get_water_mesh_job_counts()
-	var cached: PackedInt32Array = jobs.get("cache_patches", PackedInt32Array())
-	for at in range(0, cached.size(), 2):
-		var key := Vector2i(cached[at], cached[at + 1])
-		_expect(water.patches.has(key), "%s: a cached mesh of unbuilt patch %s (a leaked entry)" % [what, key])
-	# Every job ends: none runs for a patch the script no longer waits on. (The jobs' `requested`
-	# may keep a hidden patch's hole request the script dropped at its hide, as before.)
-	if script_asked == 0 and water.mesh_pending_lod.is_empty():
-		_expect(int(jobs.get("in_flight", -1)) == 0, "%s: no mesh job left running (%s)" % [what, jobs])
-	print("[water_kept_mesh] %s: jobs in flight %d, requested %d, ready %d, cache %d (%d patches)" % [what,
-		int(jobs.get("in_flight", 0)), int(jobs.get("requested", 0)), int(jobs.get("ready", 0)),
-		int(jobs.get("cache", 0)), cached.size() / 2])
+	_expect(int(counts["mesh_records"]) == water.patches.size(), "%s: %d patches built (%s)" % [what, water.patches.size(), counts])
+	var kept := 0
+	var bytes := {false: 0, true: 0}
+	for key: Vector2i in water.patches:
+		var mesh: Dictionary = sim.get_water_patch_mesh(key)
+		var is_kept := bool(mesh["kept"])
+		kept += int(is_kept)
+		bytes[is_kept] += int(mesh["bytes"])
+		_expect(bool(mesh["shown"]) == water.resident_patch_lookup.has(key), "%s: %s shown in both books" % [what, key])
+		_expect((int(mesh["held_step"]) > 0) == ((water.patches[key]["node"] as MeshInstance3D).mesh != water.empty_water_mesh),
+			"%s: the node of %s holds the mesh of its record (%s)" % [what, key, mesh])
+		if is_kept:
+			_expect(not bool(mesh["shown"]) and int(mesh["held_step"]) == KEPT_STEP and int(mesh["state"]) == 1,
+				"%s: kept patch %s holds the kept step's mesh of its cover and depth (%s)" % [what, key, mesh])
+	_expect(int(budget.get("kept_water_meshes", 0)) == kept, "%s: kept %s, records %d" % [what, budget.get("kept_water_meshes"), kept])
+	_expect(int(counts["mesh_bytes"]) == bytes[false] and int(counts["kept_mesh_bytes"]) == bytes[true]
+		and int(budget.get("kept_water_mesh_bytes", 0)) == bytes[true], "%s: bytes %s, summed %s, the budget's kept %s"
+			% [what, counts, bytes, budget.get("kept_water_mesh_bytes")])
+	print("[water_kept_mesh] %s: %s" % [what, counts])
 
 func _budget_line(stream: Node) -> String:
 	var budget: Dictionary = stream.get_terrain_budget()

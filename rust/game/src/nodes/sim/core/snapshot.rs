@@ -15,7 +15,7 @@ mod wait_lines;
 
 pub(crate) use agents::AgentPoseScratch;
 pub(crate) use door_steps::DoorsNear;
-pub(crate) use frame_queries::{FrameQueries, FrameQueriesPublisher, GroundAsked, SurfaceView};
+pub(crate) use frame_queries::{BuildingsKey, FrameQueries, FrameQueriesPublisher, GroundAsked, SurfaceView};
 pub(crate) use gyms::Gyms;
 
 use super::state::SimCore;
@@ -859,16 +859,12 @@ pub struct RenderSnapshot {
     /// Microseconds this snapshot spent on its agent instances: cull, pose, buckets and the
     /// off-lane cars' ground solve (`RENDER-28`, the perf channel).
     pub(crate) agent_instances_us: u32,
-    /// Mirrors `SimCore::terrain_dirty` at snapshot time.
-    pub terrain_dirty: bool,
     /// Sorted dirty terrain patch keys paired with their authoritative payload revisions.
     pub terrain_dirty_patch_states: Arc<Vec<(usize, usize, u64)>>,
     /// Terrain revision applying to every patch.
     pub terrain_payload_global_generation: u64,
     /// Patch-local terrain revisions newer than the global revision.
     pub terrain_payload_patch_generations: Arc<HashMap<(usize, usize), u64>>,
-    /// Mirrors `SimCore::water_dirty` at snapshot time.
-    pub water_dirty: bool,
     /// Sorted dirty water patch keys paired with their authoritative payload revisions.
     pub water_dirty_patch_states: Arc<Vec<(usize, usize, u64)>>,
     /// Current source revision shared by water payloads.
@@ -984,11 +980,9 @@ impl Default for RenderSnapshot {
             car_ground_flags: HashMap::new(),
             agent_draw_cut: [0; 2],
             agent_instances_us: 0,
-            terrain_dirty: true,
             terrain_dirty_patch_states: Arc::new(Vec::new()),
             terrain_payload_global_generation: 0,
             terrain_payload_patch_generations: Arc::new(HashMap::new()),
-            water_dirty: true,
             water_dirty_patch_states: Arc::new(Vec::new()),
             water_payload_generation: 0,
             water_border_depths: Arc::new(Vec::new()),
@@ -1100,6 +1094,36 @@ impl SimCore {
         self.build_snapshot_reusing(RenderSnapshot::default())
     }
 
+    /// Publishes which terrain patches are to be drawn anew, and every patch's revision.
+    pub(crate) fn publish_terrain_render_state(&self, snapshot: &mut RenderSnapshot) {
+        snapshot.terrain_dirty_patch_states = Arc::new(self.terrain_dirty_patch_states());
+        snapshot.terrain_payload_global_generation = self.terrain_payload_global_generation;
+        snapshot.terrain_payload_patch_generations =
+            Arc::new(self.terrain_payload_patch_generations.clone());
+    }
+
+    /// Publishes which water patches are to be drawn anew, and the water's revision.
+    pub(crate) fn publish_water_render_state(&self, snapshot: &mut RenderSnapshot) {
+        snapshot.water_dirty_patch_states = Arc::new(self.watermap.dirty_render_patch_states());
+        let generation = self.watermap.render_generation();
+        if snapshot.water_border_depths.is_empty() || snapshot.water_payload_generation != generation {
+            snapshot.water_border_depths = Arc::new(self.watermap.border_loop_depths());
+        }
+        snapshot.water_payload_generation = generation;
+    }
+
+    /// Publishes the road meshes to be drawn anew and their revision.
+    pub(crate) fn publish_network_render_state(&self, snapshot: &mut RenderSnapshot) {
+        snapshot.network_dirty = self.network_dirty;
+        snapshot.network_generation = self.cached_road_mesh_generation;
+        snapshot.road_mesh_chunks = Arc::clone(&self.published_road_mesh_chunks);
+        snapshot.pending_road_mesh_chunks = Arc::clone(&self.pending_road_mesh_chunks);
+        snapshot.road_mesh_full_replace = self.road_mesh_full_replace;
+        snapshot.road_mesh_chunk_span_m = self.transit_network.roadbed.chunk_span_m();
+        (snapshot.road_mesh_chunk_origin_x_m, snapshot.road_mesh_chunk_origin_z_m) =
+            self.transit_network.roadbed.chunk_origin_m();
+    }
+
     pub(super) fn build_snapshot_reusing(&mut self, snapshot: RenderSnapshot) -> RenderSnapshot {
         // The site-index repair and vehicle solves are parallel; the sim thread, Godot's main
         // thread and tests all build in the shared pool (CODE-17).
@@ -1154,7 +1178,6 @@ impl SimCore {
 
         let (terrain_world_w, terrain_world_h) = self.heightmap.world_size();
 
-        snapshot.terrain_dirty = self.terrain_dirty;
         let terrain_dirty_patch_states = self.terrain_dirty_patch_states();
         let patch_cols = self.heightmap.render_patch_cols();
         let patch_rows = self.heightmap.render_patch_rows();
@@ -1176,29 +1199,12 @@ impl SimCore {
             snapshot.queries.terrain_payload_global_generation;
         snapshot.terrain_payload_patch_generations =
             Arc::clone(&snapshot.queries.terrain_payload_patch_generations);
-        snapshot.water_dirty = self.water_dirty;
-        snapshot.water_dirty_patch_states = Arc::new(self.watermap.dirty_render_patch_states());
-        let water_payload_generation = self.watermap.render_generation();
-        if snapshot.water_border_depths.is_empty()
-            || snapshot.water_payload_generation != water_payload_generation
-        {
-            snapshot.water_border_depths = Arc::new(self.watermap.border_loop_depths());
-        }
-        snapshot.water_payload_generation = water_payload_generation;
+        self.publish_water_render_state(&mut snapshot);
         self.refresh_mist_map();
         snapshot.mist_map = Arc::clone(&self.mist_map);
-        snapshot.network_dirty = self.network_dirty;
-        snapshot.network_generation = self.cached_road_mesh_generation;
-        snapshot.road_mesh_chunks = Arc::clone(&self.published_road_mesh_chunks);
+        self.publish_network_render_state(&mut snapshot);
         // A persistent map: shared in O(1).
         snapshot.road_surface_chunks = self.cached_road_mesh_chunks.clone();
-        snapshot.pending_road_mesh_chunks = Arc::clone(&self.pending_road_mesh_chunks);
-        snapshot.road_mesh_full_replace = self.road_mesh_full_replace;
-        snapshot.road_mesh_chunk_span_m = self.transit_network.roadbed.chunk_span_m();
-        let (road_chunk_origin_x_m, road_chunk_origin_z_m) =
-            self.transit_network.roadbed.chunk_origin_m();
-        snapshot.road_mesh_chunk_origin_x_m = road_chunk_origin_x_m;
-        snapshot.road_mesh_chunk_origin_z_m = road_chunk_origin_z_m;
         snapshot.current_day = self.time.day_index;
         snapshot.current_minute_of_day = self.time.minute_of_day;
         snapshot.current_day_fraction = self.time.day_fraction();

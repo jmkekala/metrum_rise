@@ -1092,9 +1092,7 @@ func _record_patch_digest() -> void:
 	_report.patch_digests.append(entry)
 
 # Every wet resident water patch draws a mesh of its own step (`TERRAIN-41` L2): `wet` counted,
-# `mismatches` those that do not, with their first keys. The node's held mesh where the renderer
-# records it (its step, cover generation and depth signature), else (a control) its mesh stats'
-# step with a mesh other than the renderer's shared empty one (a baked mesh may emit no triangle).
+# `mismatches` those that do not, with their first keys.
 func _water_mesh_check() -> Dictionary:
 	var wet := 0
 	var keys := PackedStringArray()
@@ -1103,18 +1101,8 @@ func _water_mesh_check() -> Dictionary:
 		if int(patch.get("depth_nonzero_count", 0)) <= 0:
 			continue
 		wet += 1
-		var step := maxi(1, int(patch.get("lod_step", 1)))
-		var drawn := false
-		if patch.has("held_mesh"):
-			var held: PackedInt64Array = patch["held_mesh"]
-			drawn = (held.size() == 3 and held[0] == step
-				and held[1] == int(patch.get("cover_generation", 0))
-				and held[2] == int(patch.get("depth_signature", 0)))
-		else:
-			var stats: Dictionary = patch.get("mesh_stats", {})
-			var node: MeshInstance3D = patch.get("node", null)
-			drawn = (int(stats.get("lod_step", 0)) == step and node != null
-				and node.mesh != _water.get("empty_water_mesh"))
+		var mesh := _water_patch_mesh(key, patch)
+		var drawn := int(mesh["state"]) == 1 and int(mesh["held_step"]) == maxi(1, int(patch.get("lod_step", 1)))
 		if not drawn:
 			keys.append("%d,%d" % [key.x, key.y])
 	keys.sort()
@@ -1130,17 +1118,26 @@ func _water_mesh_check() -> Dictionary:
 		if _water.resident_patch_lookup.has(key):
 			continue
 		var patch: Dictionary = _water.patches[key]
-		var held: PackedInt64Array = patch.get("held_mesh", PackedInt64Array())
-		if held.size() == 3:
+		var mesh := _water_patch_mesh(key, patch)
+		if int(mesh["held_step"]) > 0:
 			hidden_meshes += 1
-			if held[1] != int(patch.get("cover_generation", 0)) or held[2] != int(patch.get("depth_signature", 0)):
+			if int(mesh["state"]) != 1:
 				stale.append("%d,%d" % [key.x, key.y])
 		hidden_wet += int(int(patch.get("depth_nonzero_count", 0)) > 0)
-		kept += int(bool(patch.get("kept_mesh", false)))
+		kept += int(mesh["kept"])
 	stale.sort()
 	return {"wet": wet, "mismatches": keys.size(), "keys": keys.slice(0, 8), "hidden_wet": hidden_wet,
 		"hidden_meshes": hidden_meshes, "kept": kept, "hidden_stale": stale.size(),
 		"hidden_stale_keys": stale.slice(0, 8)}
+
+# Built water patch `key`'s mesh as the meshes' book has it (`RENDER-58`), or, of a control before it,
+# as the script's patch does: `state` (0 dry, 1 a mesh of its cover and depth, 2 none), `held_step`, `kept`.
+func _water_patch_mesh(key: Vector2i, patch: Dictionary) -> Dictionary:
+	if _simulation.has_method("get_water_patch_mesh"):
+		return _simulation.get_water_patch_mesh(key)
+	var held: PackedInt64Array = patch.get("held_mesh", PackedInt64Array())
+	return {"state": _water._water_state(patch), "held_step": held[0] if held.size() == 3 else 0,
+		"kept": bool(patch.get("kept_mesh", false))}
 
 # The built terrain patches' land covers at a settle point (`RENDER-40`): per patch its key, the
 # bytes' digest and its revisions, from the script's own book, so a control's main-thread query
@@ -1578,7 +1575,7 @@ func _on_bed_check_post_draw() -> void:
 		var unbound: bool = water_shown.has(key) and (water.get("material") as ShaderMaterial).get_shader_parameter("heightmap") \
 			!= _terrain.get_patch_height_texture(key)
 		bed[3] += 1 if unbound else 0
-		var lacking: bool = wet and (not water_shown.has(key) or _water._mesh_need(water) == 1 or unbound)
+		var lacking: bool = wet and (not water_shown.has(key) or int(_water_patch_mesh(key, water)["state"]) == 2 or unbound)
 		if unknown:
 			# No water node yet: wet if the simulation has water over the patch's centre.
 			lacking = not is_nan(_simulation.get_camera_water_surface_at(Vector2(at.x, at.z)))

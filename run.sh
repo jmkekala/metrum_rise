@@ -658,7 +658,7 @@ godot_terrain_chain() {
     local script
     for script in \
         loading_screen_test terrain_payload_request_test terrain_budget_save_test terrain_memory_setting_test \
-        terrain_backdrop_handover_test terrain_preload_test water_mesh_upgrade_return_test water_kept_mesh_test; do
+        terrain_backdrop_handover_test terrain_preload_test water_kept_mesh_test; do
         run_godot_bridge_test "$script" || return 1
     done
 }
