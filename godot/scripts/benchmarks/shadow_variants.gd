@@ -83,7 +83,7 @@ static func apply(lighting: Variant, sun: DirectionalLight3D, variant: String) -
 			takes_bool = method.args[1].type == TYPE_BOOL
 	lighting.apply_shadow_quality(sun, quality == QUALITY_LOW if takes_bool else quality)
 	sun.shadow_enabled = not parts.has("none")
-	# The lighting sets the sun's shadow every frame since `RENDER-121`; an older tree lacks the switch.
+	# The lighting sets the sun's shadow by itself since `RENDER-121`; an older tree lacks the switch.
 	lighting.set("shadows_allowed", not parts.has("none"))
 	sun.shadow_caster_mask = 0 if parts.has("no_casters") else ALL_LAYERS
 	lighting.cloud_shadows_allowed = not parts.has("no_cloud_shadows")

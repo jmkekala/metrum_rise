@@ -3362,7 +3362,7 @@ now keeps what it last worked from and does nothing while that stands:
 - **Building signs, ambience, garbage bins:** grouped, asked for and set anew only when the view or their rows moved.
   The closest water to a still camera is asked for every 2 s, and the bins' squares are searched five times a second
   once all are here.
-- **The ground under the camera**, which five scripts ask for each frame and which takes 0.05 ms beside a yard's walls,
+- **The ground under the camera**, which four scripts ask for each frame and which takes 0.05 ms beside a yard's walls,
   is kept for the surface and the place it was asked for (`GroundAsked`).
 - **The lake mirrors' vote** reads the published ground and water. It tried the simulation's lock before and skipped the
   frames that found it taken (`CODE-32`).
