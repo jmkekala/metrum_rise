@@ -79,6 +79,8 @@
 ## order, each block from the settled base pose, and tag every sample with its `shadows` variant
 ## and `block` index; a quartet `full,X,X,full` (or a chain `full,X,X,full,Y,Y,full`) gives each
 ## variant a C B B C verdict from one load (`tools/stream_benchmark.py split`, then `compare`).
+## The parts of `effect_variants.gd` (`RENDER-134`: mirrors, slabs, forest floor, grass, vegetation
+## grid, clouds) join the same sequence.
 ## The flight phases (`TERRAIN-41`; not in the default matrix, each meant for a fresh load of a large
 ## world) travel FLIGHT_M along x through the world's centre at the game's default pitch, looking
 ## along the flight, the pivot on the ground: `flight_low` and `flight_high` at keyboard pan speed
@@ -139,6 +141,7 @@
 extends RefCounted
 
 const ShadowVariants := preload("res://scripts/benchmarks/shadow_variants.gd")
+const EffectVariants := preload("res://scripts/benchmarks/effect_variants.gd")
 const PipelineInventory := preload("res://scripts/benchmarks/pipeline_inventory.gd")
 const ProcessSplit := preload("res://scripts/benchmarks/process_split.gd")
 
@@ -312,7 +315,7 @@ func run(bench: Node) -> void:
 	_gpu_profile = OS.get_environment("METRUM_STREAM_GPU_PASSES") == "1"
 	var shadows: Array = Array(OS.get_environment("METRUM_STREAM_SHADOWS").split(",", false))
 	for variant: String in shadows:
-		if not ShadowVariants.is_known(variant):
+		if not EffectVariants.is_known(variant):
 			bench._fail("unknown METRUM_STREAM_SHADOWS variant %s" % variant)
 			return
 	if shadows.size() > 1 and phases.any(func(phase: String) -> bool: return phase not in ["still", "turns", "post_load"]):
@@ -398,10 +401,9 @@ func run(bench: Node) -> void:
 	if phases == ["trip"]:
 		# The trip alone (`VEG-35`'s 60 km row): the base pose is its start, one settle fewer.
 		base = _trip_pose(bench.simulation_node.get_terrain_world_size(), false, TRIP_LOW_M)
-	var lighting := main.get_node("SceneLighting")
 	var sun: DirectionalLight3D = main.get_node("DirectionalLight3D")
 	if not shadows.is_empty():
-		ShadowVariants.apply(lighting, sun, shadows[0])
+		EffectVariants.apply(main, sun, shadows[0])
 	settled = await _start_from(bench, base)
 	if not settled:
 		bench._fail("the base pose did not settle")
@@ -451,7 +453,7 @@ func run(bench: Node) -> void:
 	for block in maxi(1, shadows.size()):
 		var first_sample: int = _report.samples.size()
 		if block > 0:
-			ShadowVariants.apply(lighting, sun, shadows[block])
+			EffectVariants.apply(main, sun, shadows[block])
 			if not await _start_from(bench, base):
 				bench._fail("the shadow block %d's base pose did not settle" % block)
 				return
@@ -459,7 +461,7 @@ func run(bench: Node) -> void:
 			return
 		if shadows.size() > 1:
 			for sample: Dictionary in _report.samples.slice(first_sample):
-				sample.merge({"shadows": shadows[block], "block": block})
+				sample.merge({"shadows": shadows[block], "block": block, "slabs_missed": EffectVariants.slabs_missed(main)})
 	if phases.has("pan"):
 		settled = await _start_from(bench, base)
 		if not settled:

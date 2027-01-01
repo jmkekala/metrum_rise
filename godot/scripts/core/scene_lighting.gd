@@ -176,6 +176,8 @@ var _hdr := false
 var _distance_fade_environment: Environment
 ## Benchmarks clear this to measure the frame without SSIL; gameplay never changes it.
 var ssil_allowed := true
+## Benchmarks clear this to measure the frame without the key light's shadow; gameplay never changes it.
+var shadows_allowed := true
 ## Whether clouds may shade the sun. Off makes every receiver skip its cloud lookup.
 var cloud_shadows_allowed := true
 var _local_wind_clock_s := 0.0
@@ -480,7 +482,7 @@ func _apply_key_light(sample: DayCycleConfig.Sample) -> void:
 	_sun.light_color = sample.key_color
 	_sun.light_energy = sample.key_energy
 	_sun.light_indirect_energy = sample.key_indirect_energy
-	_sun.shadow_enabled = sample.key_energy >= SHADOW_MIN_ENERGY
+	_sun.shadow_enabled = shadows_allowed and sample.key_energy >= SHADOW_MIN_ENERGY
 	_apply_shadow_edges(sample)
 	_sun.global_transform = Transform3D(_key_light_basis(sample.key_direction), _sun.global_position)
 

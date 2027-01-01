@@ -6,6 +6,7 @@
 extends SceneTree
 
 const Stream := preload("res://scripts/benchmarks/stream_frame_benchmark.gd")
+const Effects := preload("res://scripts/benchmarks/effect_variants.gd")
 
 var _failures := 0
 
@@ -41,6 +42,12 @@ func _initialize() -> void:
 	other.benchmark = "idle_frame"
 	_expect(not Stream.report_errors(other).is_empty(), "another benchmark's report fails")
 	_expect(Stream.stats(PackedFloat64Array()).p50 == 0.0, "empty statistics are zeros")
+	for variant: String in ["full", "no_mirrors", "slabs_4km+no_trees", "veg_grid4+trees_2km+low"]:
+		_expect(Effects.is_known(variant), "%s is a variant" % variant)
+	for variant: String in ["no_such", "no_mirrors+no_such", "no_mirrors+one_mirror", "low+medium"]:
+		_expect(not Effects.is_known(variant), "%s is no variant" % variant)
+	_expect(Effects.shadow_part("no_floor+low+no_trees") == "low+no_trees" and Effects.shadow_part("no_floor") == "full",
+		"the shadow parts go on to the shadow variants")
 	print("stream_benchmark_report_test: %s" % ("PASS" if _failures == 0 else "FAIL"))
 	quit(_failures)
 

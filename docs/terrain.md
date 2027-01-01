@@ -3069,6 +3069,91 @@ graphics levels (`RENDER-134`).
 `tools/stream_benchmark.py run --processes` records every script's own `_process` time a frame, and `summary`
 prints it by script.
 
+### What each effect costs (2027-01-01, `RENDER-134`)
+
+What a frame gets back when one effect is switched off, so the work starts where the time is. Measured on `dev` at
+`02f50af39` with `tools/stream_benchmark.py run --as-played --cpus 0,2,4,6,8,10 --shadows full,X,X,full`: release
+build, no V-Sync and no frame limit, six P-cores of a 12900K, RX 7900 XTX, 18 km Kuopio at 1920x1080. A cost is the
+mean of the two full blocks less the mean of the two without, from one load; in brackets the spread between equal
+blocks, and "noise" where the cost lies within it. The parts are in `effect_variants.gd`, which only the benchmark uses. A full
+frame took 4.3 to 5.1 ms with the camera still and 10.8 to 12.4 in the 1 s turn.
+
+| Switched off or changed | Turn, ms a frame | Still |
+|---|---|---|
+| all trees, bushes and rocks | 4.59 (0.28) | 1.85 (0.22) |
+| both lake mirrors | 2.51 (0.23) | 1.08 (0.35) |
+| plants in 128 m groups instead of 64 m | 2.37 (0.61) | 0.97 (0.80) |
+| plants in 256 m groups | 2.99 (0.59) | 0.68 (0.24) |
+| the forest floor | 1.10 (0.32) | 0.41 (0.16) |
+| bedrock slabs past 4 km | 0.86 (0.25) | noise |
+| one mirror instead of two | 0.87 (0.29) | noise |
+| mirrors drawn by turns | 0.86 (0.35) | noise (one lake in view) |
+| trees past 2 km | 0.60 (0.26) | noise |
+| all sun shadows | 0.65 (0.09) | 0.21 (0.17) |
+| tree shadows | 0.30 (0.13) | noise |
+| grass, clouds, contact shadow, Low shadows | 0.3 or less, mostly noise | noise |
+| mirrors by turns, 128 m groups and slabs to 4 km together | 3.04 (0.27) | 0.90 (0.24) |
+| no mirrors, 128 m groups and slabs to 4 km together | 4.69 (0.17) | 1.93 (0.17) |
+
+- **The view matters.** From 150 m up the forest floor costs 2.59 (0.25) a turn frame and the 128 m groups save 1.43
+  (0.49). In the 10,000-resident city (13.3 to 14.7 ms a turn frame) the floor costs 2.64 (0.43), no mirror is in view
+  and the gain of 128 m groups is within noise.
+- **The main thread is the limit**, at 3840x2160 too: 4.5 ms still and 10.7 to 11.2 in the turn. There the mirrors
+  cost 2.29 (0.20) a turn frame, 128 m groups save 2.42 (0.53), the floor costs 0.47 (0.11). The graphics card needs
+  4.2 ms of the still frame and 7.0 of the turn's, so a slower card becomes the limit first: on it Low shadows save
+  0.64 to 0.86 ms and the clouds cost 0.43.
+- **Scripts** (every `_process` timed, which slows the frame itself): 1.4 ms still and 2.9 in the turn, of which terrain 0.70, water 0.69, forest
+  floor 0.49, buildings 0.16, garbage bins 0.16, scene lighting 0.14 (`PERF-53`).
+- **Not measured:** rain, the water's waves, rooms behind windows, panning and zooming, any other machine.
+
+The benchmark's `none` shadow part had switched nothing off since `RENDER-121`, whose lighting sets the sun's shadow
+every frame; it now goes through `shadows_allowed` in `scene_lighting.gd`, and the shadow pass reads zero draws.
+
+### Plants in larger groups farther out (design, 2027-01-01, `RENDER-136`)
+
+A terrain block (512 m) whose nearest corner is within 420 m is cut into 64 m patches, all of it: on average 468
+patches, each its own draws and its own visibility test for the camera, the shadows and both mirrors. The small side
+serves the trees near the camera: a patch is one instance, so a large one submits near meshes and bushes that their
+own distance hides, which cost 1 to 2 ms a frame of graphics time on an M2 Pro
+([the 64 m grid](#the-64-m-grid-2026-12-22)). Past the near trees a patch is impostors, bushes and rocks, and
+needs no such side.
+
+**Rule.** A block within 420 m is cut into sixteen 128 m patches. One of those is cut into four 64 m patches when it
+could hold near trees: when its centre is within the near range and its half-diagonal, 200 + 91 m, the test the near
+band already makes for a patch of that side. Blocks farther away stay whole. No hysteresis: a patch left behind waits
+hidden in the cache, as the tiers do today.
+
+| Rule | Patches within the fine range, mean of 300 camera places |
+|---|---|
+| 64 m everywhere (today) | 468 |
+| 64 m within 291 m, 128 m outside (this design) | 65 + 102 = 167 |
+| 128 m everywhere (measured above) | 117 |
+
+Expected: 86 % of the fall in patches that 128 m everywhere brings, so about 2 ms of its 2.4 in the turn. That is an
+estimate; the near trees draw as today.
+
+**What changes** (`residency.rs`, `residency/rules.rs`, `vegetation.rs`; a key already carries its divisor):
+
+- `BlockState` holds the wanted 128 m patches beside the 64 m ones; `block_state` and `diff_keys` know both. The
+  ring gets one more boundary, at 291 m. A block costs at most 80 tests, `O(subdivision²)` as today.
+- An area still draws from one grid in every frame: a patch is covered while any larger patch over it is shown, and a
+  stand-in goes when no wanted patch over its area, larger or smaller, waits for its first install.
+- The cache's release, `keeps`, the staleness check and the prepare ahead take both sides.
+- `patch_subdivision_override` stays for probes: 4 or less gives one grid.
+
+**Costs to watch.** A 128 m patch is replaced by four 64 m ones as the camera nears, one rebuild more for that area on
+the way in, prepared ahead in the background like the bands. An edit rebuilds the patches of its block as today, the
+same area in fewer pieces.
+
+**What the player may see.** Bushes and rocks between about 290 and 420 m end by the centre of a patch twice as wide, so a group
+can end up to 45 m earlier or later than today. Nothing else moves: same plants, same places. Happiness: no effect.
+
+**Acceptance.** Tests: the set against the rule on random walks; one grid over an area and no hole through a split and
+a merge; the same plants in the union of the patches; edits. Measured against the build before it: the stream
+benchmark's 1 s turn and still view in Kuopio at 1080p and 4K and the 150 m view, the count of products built in the
+turn and in a walk, and the graphics time, which must not rise past the spread. No picture comparison: the player
+judges in play.
+
 ### Each impostor is lit by its own yaw (2026-09-25)
 
 In play a birch changed its lighting as it handed over, from a crown lit on one side to one lit
@@ -14505,7 +14590,9 @@ tools/stream_benchmark.py census "$ARTIFACTS/c30-census.census"
   `no_walkers`, `no_parked`, `no_furniture`, the range `far<m>`, `agents_all` (the agents cast from their whole
   bucket nodes, as before R47's twins; SH2's `agents_near` prototype is the game's default now),
   and parts joined by `+` (`RENDER-15` SH2); the idle matrix shares them as `no_shadows`,
-  `no_blend_splits` and the same other names, and its stills take any of them). Rows record the
+  `no_blend_splits` and the same other names, and its stills take any of them). The parts of
+  `effect_variants.gd` join them the same way (`RENDER-134`): mirrors, bedrock slabs, forest floor, grass,
+  the plants' group size and range, clouds, contact shadow. Rows record the
   shadow passes' draws, objects and primitives (`shadow_pass`) and `compare --gpu` the GPU p50
   delta beside them. One
   entry runs the phases with it; a sequence runs `still` and `turns` once per entry from one load,

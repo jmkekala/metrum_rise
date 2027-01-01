@@ -78,7 +78,7 @@ import timing_session  # noqa: E402  (shares the machine settings and window che
 ROOT = Path(__file__).resolve().parent.parent
 # The benchmark's own scripts: copied over another build's scripts so both sides measure alike.
 BENCH_SCRIPTS = ["benchmarks/stream_frame_benchmark.gd", "benchmarks/gameplay_road_benchmark.gd",
-                 "core/perf_debug.gd", "benchmarks/shadow_variants.gd", "benchmarks/draw_census.gd",
+                 "core/perf_debug.gd", "benchmarks/shadow_variants.gd", "benchmarks/effect_variants.gd", "benchmarks/draw_census.gd",
                  "benchmarks/pipeline_inventory.gd", "benchmarks/process_split.gd"]
 WORKERS = "8"
 # Set in the child a run or series starts under the timed locks.
@@ -1433,7 +1433,8 @@ def add_run_options(parser, series):
     parser.add_argument("--detail", action="store_true", help="perf channel on: shares, not times")
     parser.add_argument("--digests", action="store_true", help="settle-point digests (untimed: reads back)")
     parser.add_argument("--shadows", default="", help="METRUM_STREAM_SHADOWS: a run's (a series' branch rows') "
-                        "sun-shadow variant sequence, e.g. full,none,none,full")
+                        "sun-shadow (shadow_variants.gd) and effect (effect_variants.gd) variant sequence, "
+                        "e.g. full,no_mirrors,no_mirrors,full")
     parser.add_argument("--gpu-profile", action="store_true", help="Godot's render timestamps per pass (gpu_passes)")
     parser.add_argument("--drawn", action="store_true", help="the drawn probe (instrumented: entered-to-drawn, holes)")
     parser.add_argument("--processes", action="store_true", help="every script's own _process time (a diagnostic run)")
