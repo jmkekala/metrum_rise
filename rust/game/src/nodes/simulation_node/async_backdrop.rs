@@ -4,8 +4,8 @@
 //! backdrop's product ([`backdrop`](crate::nodes::sim::render::stream::layers::backdrop)) equal
 //! to the heightmap and the authored water.
 //!
-//! The terrain payload poll, which holds the core under `try_lock` every frame, publishes the
-//! sources' key: the world epoch, the terrain's source generation and the water grid's address
+//! The patch payloads' frame (`PatchPayloads::frame`), which holds the core under `try_lock`,
+//! publishes the sources' key: the world epoch, the terrain's source generation and the water grid's address
 //! ([`source_key`], `O(1)`). The streaming node compares it once a frame ([`check`]) with the key
 //! the job last sampled; only when it moved does a job run, on the background pool, one at a time.
 //! Nothing here adds a lock of the core to a frame. The job takes the core under `try_lock` (a busy core ends it; the next frame
@@ -74,9 +74,9 @@ pub(crate) fn source_key(core: &SimCore) -> SourceKey {
     }
 }
 
-/// Once a frame on the main thread: starts the sampling job when the sources' key the terrain
-/// payload poll published this frame differs from the key the job last sampled. `O(1)`: the
-/// backdrop's lock under `try_lock`; no core lock (the poll read the key in its own hold).
+/// Once a frame on the main thread: starts the sampling job when the sources' key the patch
+/// payloads' frame published this frame differs from the key the job last sampled. `O(1)`: the
+/// backdrop's lock under `try_lock`; no core lock (that frame read the key in its own hold).
 pub(crate) fn check(spawner: &BackdropSpawner) {
     let Ok(mut state) = spawner.shared.state.try_lock() else {
         return;

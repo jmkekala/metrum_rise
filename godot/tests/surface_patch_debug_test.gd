@@ -24,19 +24,7 @@ func _run() -> void:
 	simulation.begin_world_open_water_fill_preview(Vector2.ZERO, 5.0)
 	_expect(simulation.commit_world_open_water_fill_preview(), "water fixture must commit the authored fill")
 	var key := Vector2i.ZERO
-	simulation.request_water_patch_payloads(PackedInt32Array([key.x, key.y]))
-	var payload: Dictionary = {}
-	var deadline := Time.get_ticks_msec() + 5000
-	while payload.is_empty() and Time.get_ticks_msec() < deadline:
-		var result: Dictionary = simulation.poll_ready_water_patch_payloads(1)
-		var ready: Array = result.get("patches", [])
-		if not ready.is_empty():
-			payload = ready[0]
-		else:
-			# Payload preparation may yield to an active simulation edit; the renderer retries.
-			if int(result.get("failed_count", 0)) > 0 or int(result.get("stale_ready_count", 0)) > 0:
-				simulation.request_water_patch_payloads(PackedInt32Array([key.x, key.y]))
-			await process_frame
+	var payload := await _payload(simulation.take_water_patch_payload.bind(key))
 	_expect(not payload.is_empty(), "native water payload must arrive")
 	if not payload.is_empty():
 		var renderer := WaterRenderer.new()
@@ -48,7 +36,7 @@ func _run() -> void:
 		_expect(is_equal_approx(float(stats["sum"]), expected_count * 5.0), "depth diagnostics must sum the native byte payload")
 		_expect(renderer._water_patch_depth_sample_count(payload) == expected_count, "depth sample count must match the uploaded payload")
 		var baseline: Dictionary = {}
-		deadline = Time.get_ticks_msec() + 5000
+		var deadline := Time.get_ticks_msec() + 5000
 		while baseline.is_empty() and Time.get_ticks_msec() < deadline:
 			baseline = simulation.get_water_patch_debug(key.x, key.y)
 			if baseline.is_empty():
@@ -78,21 +66,7 @@ func _run() -> void:
 
 func _check_terrain_payload(simulation: SimulationNode) -> void:
 	_expect(simulation.create_blank_world(128.0, 128.0, 8.0, -50.0), "terrain fixture must create a nonzero world")
-	# Production requests only step 0 (`_terrain_patch_payload_render_step_mm`): the graded
-	# tiles carry the detail, and Rust refuses any other step by contract.
-	var payload: Dictionary = {}
-	var request := PackedInt32Array([0, 0, 0])
-	simulation.request_terrain_patch_payloads(request)
-	var deadline := Time.get_ticks_msec() + 5000
-	while payload.is_empty() and Time.get_ticks_msec() < deadline:
-		var result: Dictionary = simulation.poll_ready_terrain_patch_payloads(1)
-		var ready: Array = result.get("patches", [])
-		if not ready.is_empty():
-			payload = ready[0]
-		else:
-			if not (result.get("retry_requests", PackedInt64Array()) as PackedInt64Array).is_empty():
-				simulation.request_terrain_patch_payloads(request)
-			await process_frame
+	var payload := await _payload(simulation.take_terrain_patch_payload.bind(Vector2i.ZERO, -1))
 	_expect(not payload.is_empty(), "native terrain payload must arrive")
 	if not payload.is_empty():
 		var renderer := TerrainRenderer.new()
@@ -109,30 +83,15 @@ func _check_terrain_payload(simulation: SimulationNode) -> void:
 		var lines: Array[String] = renderer.road_geometry_debug_patch_lines(PackedInt32Array([0, 0]))
 		_expect("\n".join(lines).contains("height_min=-50.000"), "formatted terrain diagnostics must report native heights")
 		renderer.free()
-	await _check_nonzero_step_refused(simulation)
 
-# A nonzero render step (the refined payload path, deleted in TERRAIN-07-G) comes back
-# refused with its contract reason, never as a payload and never as a retry.
-func _check_nonzero_step_refused(simulation: SimulationNode) -> void:
-	var request := PackedInt32Array([0, 0, 10000])
-	simulation.request_terrain_patch_payloads(request)
-	var reason := ""
-	var delivered := false
+# What `take` gives once the payload jobs have built it: a patch without one is asked for.
+func _payload(take: Callable) -> Dictionary:
+	var payload: Dictionary = take.call()
 	var deadline := Time.get_ticks_msec() + 5000
-	while reason.is_empty() and not delivered and Time.get_ticks_msec() < deadline:
-		var result: Dictionary = simulation.poll_ready_terrain_patch_payloads(1)
-		delivered = not (result.get("patches", []) as Array).is_empty()
-		var refused: PackedInt64Array = result.get("refused_requests", PackedInt64Array()) as PackedInt64Array
-		var reasons: PackedStringArray = result.get("refused_reasons", PackedStringArray()) as PackedStringArray
-		for index in range(refused.size() / 4):
-			if int(refused[index * 4 + 2]) == 10000 and index < reasons.size():
-				reason = reasons[index]
-		if reason.is_empty() and not delivered:
-			if not (result.get("retry_requests", PackedInt64Array()) as PackedInt64Array).is_empty():
-				simulation.request_terrain_patch_payloads(request)
-			await process_frame
-	_expect(not delivered, "a nonzero terrain render step must not deliver a payload")
-	_expect(reason == "unsupported_terrain_payload_step", "a nonzero terrain render step must be refused by contract, got '%s'" % reason)
+	while payload.is_empty() and Time.get_ticks_msec() < deadline:
+		await process_frame
+		payload = take.call()
+	return payload
 
 func _check_geometry_debug() -> void:
 	var mesh := ArrayMesh.new()

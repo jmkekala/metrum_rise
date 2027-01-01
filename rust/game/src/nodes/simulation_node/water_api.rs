@@ -122,199 +122,31 @@ impl SimulationNode {
         packed
     }
 
-    /// Requests async water patch payload preparation for flat `(patch_x, patch_z)` pairs.
+    /// Takes the payload patch `key` is built or changed from, as it is published now: its depths
+    /// and the generations they are of. Empty when no job has built it yet; it is asked for then.
     #[func]
-    pub fn request_water_patch_payloads(
-        &mut self,
-        flat_requests: PackedInt32Array,
-    ) -> VarDictionary {
-        let requests = Self::water_patch_payload_keys_from_flat(&flat_requests);
-        let raw_count = requests.len();
-        let mut stats = VarDictionary::new();
-        stats.set("raw_count", i64::try_from(raw_count).unwrap_or(i64::MAX));
-        stats.set("accepted_count", 0_i64);
-        stats.set("duplicate_count", 0_i64);
-        stats.set("in_flight_count", 0_i64);
-        stats.set("build_queued_count", 0_i64);
-        if requests.is_empty() {
-            return stats;
-        }
-
-        let (source_generation, surface_generation) = {
-            let snapshot = self.snapshot.read().unwrap();
-            (
-                snapshot.water_payload_generation,
-                snapshot.network_generation,
-            )
+    pub fn take_water_patch_payload(&self, key: Vector2i) -> VarDictionary {
+        let (Ok(x), Ok(z)) = (usize::try_from(key.x), usize::try_from(key.y)) else {
+            return VarDictionary::new();
         };
-        let mut accepted_count = 0_usize;
-        let mut duplicate_count = 0_usize;
-        let mut in_flight_count = 0_usize;
-        let mut build_queued_count = 0_usize;
-        let mut build_requests = Vec::new();
-        {
-            let mut jobs = self.lock_water_patch_payload_jobs();
-            let mut requested_key_lookup = HashSet::new();
-            for key in requests {
-                if !requested_key_lookup.insert(key) {
-                    duplicate_count += 1;
-                    continue;
-                }
-                jobs.drop_stale_key_for_generation(key, source_generation, surface_generation);
-                jobs.drop_missing_ready_payload(key);
-                let in_flight = jobs.in_flight.contains_key(&key);
-                if jobs.has_current_pending_or_ready(key, source_generation, surface_generation) {
-                    duplicate_count += 1;
-                    in_flight_count += usize::from(in_flight);
-                    continue;
-                }
-                let request_id = jobs.request(key, source_generation, surface_generation);
-                build_requests.push(WaterPatchPayloadRequest {
-                    key,
-                    request_id,
-                    source_generation,
-                    surface_generation,
-                });
-                accepted_count += 1;
-                build_queued_count += 1;
-            }
-        }
-
-        if !build_requests.is_empty() {
-            let core = Arc::clone(&self.core);
-            let jobs = Arc::clone(&self.water_patch_payload_jobs);
-            self.async_jobs.spawn(move || {
-                let (built, failed) =
-                    SimulationNode::try_prepare_water_patch_payloads(&core, build_requests);
-                let mut job_state = jobs
-                    .lock()
-                    .expect("water payload job lock poisoned during result publication");
-                job_state.completed.extend(built);
-                job_state.failed.extend(failed);
-            });
-        }
-
-        stats.set(
-            "accepted_count",
-            i64::try_from(accepted_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "duplicate_count",
-            i64::try_from(duplicate_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "in_flight_count",
-            i64::try_from(in_flight_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "build_queued_count",
-            i64::try_from(build_queued_count).unwrap_or(i64::MAX),
-        );
-        stats
+        self.patch_payloads
+            .take::<WaterPatchPayload>((x, z), None)
+            .map_or_else(VarDictionary::new, |payload| Self::water_patch_payload_dict(&payload))
     }
 
-    /// Returns ready async water patch payloads without blocking on patch extraction.
-    ///
-    /// Failed request keys, and those of requests whose ready payload went stale (its
-    /// generations moved) or missing (`TERRAIN-35`), are returned as flat `(patch_x, patch_z)`
-    /// pairs and become eligible for a later retry after their matching request state is
-    /// cleared.
+    /// The water payloads' counts, as `get_terrain_patch_payload_counts`.
     #[func]
-    pub fn poll_ready_water_patch_payloads(&mut self, max_patches: i32) -> VarDictionary {
-        let (completed_payloads, failed_payloads) = self.drain_completed_water_patch_payload_jobs();
-        let completed_count = completed_payloads.len();
-        let max_patches = usize::try_from(max_patches).unwrap_or(0);
-        let mut patches = VarArray::new();
-        let mut stats = VarDictionary::new();
-        stats.set("patches", patches.to_variant());
-        stats.set(
-            "completed_count",
-            i64::try_from(completed_count).unwrap_or(i64::MAX),
-        );
-        stats.set("ready_before_count", 0_i64);
-        stats.set("emitted_count", 0_i64);
-        stats.set("stale_ready_count", 0_i64);
-        stats.set("missing_ready_count", 0_i64);
-        stats.set("failed_count", 0_i64);
-        stats.set("failed_patch_keys", PackedInt32Array::new());
-        stats.set("requested_before_count", 0_i64);
-        stats.set("requested_after_count", 0_i64);
+    pub fn get_water_patch_payload_counts(&self) -> Vector4i {
+        self.patch_payloads.counts::<WaterPatchPayload>()
+    }
 
-        let (source_generation, surface_generation) = {
-            let snapshot = self.snapshot.read().unwrap();
-            (
-                snapshot.water_payload_generation,
-                snapshot.network_generation,
-            )
-        };
-        let mut jobs = self.lock_water_patch_payload_jobs();
-        if !completed_payloads.is_empty() {
-            jobs.ingest_completed(completed_payloads);
+    /// Refuses the water payload of patch `key` for good, for the checks: no patch of a sound
+    /// world is refused, and its ground must still draw (`TERRAIN-58`).
+    #[func]
+    pub fn refuse_water_patch_payload(&self, key: Vector2i) {
+        if let (Ok(x), Ok(z)) = (usize::try_from(key.x), usize::try_from(key.y)) {
+            self.patch_payloads.lock::<WaterPatchPayload>().refuse((x, z));
         }
-        let mut failed_keys = jobs.ingest_failed(failed_payloads);
-        let ready_before_count = jobs.ready.len();
-        let requested_before_count = jobs.requested.len();
-        let [emitted_count, stale_ready_count, missing_ready_count] = jobs.take_ready(
-            max_patches,
-            source_generation,
-            surface_generation,
-            &mut failed_keys,
-            |payload| {
-                patches.push(&Self::water_patch_payload_dict(&payload).to_variant());
-            },
-        );
-        let mut failed_patch_keys = PackedInt32Array::new();
-        for key in &failed_keys {
-            failed_patch_keys.push(i32::try_from(key.patch_x).unwrap_or(i32::MAX));
-            failed_patch_keys.push(i32::try_from(key.patch_z).unwrap_or(i32::MAX));
-        }
-        stats.set(
-            "failed_count",
-            i64::try_from(failed_keys.len()).unwrap_or(i64::MAX),
-        );
-        stats.set("failed_patch_keys", failed_patch_keys);
-        if max_patches == 0 {
-            stats.set(
-                "ready_before_count",
-                i64::try_from(ready_before_count).unwrap_or(i64::MAX),
-            );
-            stats.set(
-                "requested_before_count",
-                i64::try_from(requested_before_count).unwrap_or(i64::MAX),
-            );
-            stats.set(
-                "requested_after_count",
-                i64::try_from(jobs.requested.len()).unwrap_or(i64::MAX),
-            );
-            return stats;
-        }
-
-        stats.set("patches", patches.to_variant());
-        stats.set(
-            "ready_before_count",
-            i64::try_from(ready_before_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "emitted_count",
-            i64::try_from(emitted_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "stale_ready_count",
-            i64::try_from(stale_ready_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "missing_ready_count",
-            i64::try_from(missing_ready_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "requested_before_count",
-            i64::try_from(requested_before_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "requested_after_count",
-            i64::try_from(jobs.requested.len()).unwrap_or(i64::MAX),
-        );
-        stats
     }
 
     /// The water mesh jobs' state (`TERRAIN-63`, tests and the debug view): `in_flight` (builds

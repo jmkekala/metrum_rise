@@ -884,7 +884,7 @@ impl SimulationNode {
             return payload;
         }
         payload.set("queued", true);
-        self.lock_terrain_patch_payload_jobs().abandon();
+        self.patch_payloads.abandon();
         payload
     }
 }

@@ -69,7 +69,7 @@ func _run() -> void:
 	_expect(sim.create_blank_world(20480.0, 20480.0, 8.0, 0.0), "the 20 km blank world must load")
 	sim.set_simulation_speed(0.0)
 	input._refresh_after_world_load()
-	stream.water_payload(REFUSED, 2)
+	sim.refuse_water_patch_payload(REFUSED)
 	camera.focus_on(Vector3(EYE.x, sim.get_world_surface_height(EYE), EYE.y), 120.0)
 	await _frames_until_settled(camera, stream, terrain, "the load")
 	terrain.set_load_settling(false)

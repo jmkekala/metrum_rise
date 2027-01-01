@@ -250,7 +250,7 @@ func _settle(terrain: Node, water: Node) -> bool:
 		var busy: bool = (
 			terrain._stream.has_terrain_pending_work()
 			or terrain._stream.has_water_pending_work()
-			or not terrain.patch_payload_requested.is_empty()
+			or int(terrain.get_pending_render_work_counts()["payload_requested"]) > 0
 		)
 		stable = stable + 1 if not busy and counts == last else 0
 		last = counts

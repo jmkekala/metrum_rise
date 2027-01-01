@@ -60,11 +60,11 @@ impl SimulationNode {
         );
         dict.set(
             "source_generation",
-            i64::try_from(payload.source_generation).unwrap_or(i64::MAX),
+            i64::try_from(payload.request.generation.0).unwrap_or(i64::MAX),
         );
         dict.set(
             "surface_generation",
-            i64::try_from(payload.surface_generation).unwrap_or(i64::MAX),
+            i64::try_from(payload.request.generation.1).unwrap_or(i64::MAX),
         );
         dict.set(
             "cover_generation",

@@ -480,415 +480,49 @@ impl SimulationNode {
         packed
     }
 
-    fn packed_terrain_patch_payload_states(
-        states: impl IntoIterator<Item = (usize, usize, u32, u64)>,
-    ) -> PackedInt64Array {
-        let mut packed = PackedInt64Array::new();
-        for (patch_x, patch_z, render_step_mm, generation) in states {
-            packed.push(i64::try_from(patch_x).unwrap_or(i64::MAX));
-            packed.push(i64::try_from(patch_z).unwrap_or(i64::MAX));
-            packed.push(i64::from(render_step_mm));
-            packed.push(i64::try_from(generation).unwrap_or(i64::MAX));
-        }
-        packed
+    /// Takes the payload patch `key` is built or changed from, as it is published now: its
+    /// heights, shading masks, land cover and `surface_generation`. Empty when no job has built it
+    /// yet (it is asked for then), or when `generation` (-1: any) is no longer the patch's.
+    #[func]
+    pub fn take_terrain_patch_payload(&self, key: Vector2i, generation: i64) -> VarDictionary {
+        let (Ok(x), Ok(z)) = (usize::try_from(key.x), usize::try_from(key.y)) else {
+            return VarDictionary::new();
+        };
+        self.patch_payloads
+            .take::<TerrainPatchPayload>((x, z), u64::try_from(generation).ok())
+            .map_or_else(VarDictionary::new, |payload| Self::terrain_patch_payload_dict(&payload))
     }
 
-    /// Requests async terrain patch payload preparation for flat `(patch_x, patch_z, render_step_mm)` tuples.
+    /// The terrain payloads asked for by something drawn (x), all asked for (y), held until their
+    /// patch is built (z) and refused for good (w). `O(asked)`.
     #[func]
-    pub fn request_terrain_patch_payloads(
-        &mut self,
-        flat_requests: PackedInt32Array,
-    ) -> VarDictionary {
-        let requests = Self::terrain_patch_payload_keys_from_flat(&flat_requests);
-        let raw_count = requests.len();
-        let mut stats = VarDictionary::new();
-        stats.set("raw_count", i64::try_from(raw_count).unwrap_or(i64::MAX));
-        stats.set("accepted_count", 0_i64);
-        stats.set("duplicate_count", 0_i64);
-        stats.set("in_flight_count", 0_i64);
-        stats.set("ready_count", 0_i64);
-        stats.set("build_queued_count", 0_i64);
-        stats.set("tracked_requests", PackedInt64Array::new().to_variant());
-        if requests.is_empty() {
-            return stats;
-        }
-
-        let requests = {
-            let snapshot = self.snapshot.read().unwrap();
-            requests
-                .into_iter()
-                .map(|key| {
-                    let generation =
-                        snapshot.terrain_payload_generation_for_patch(key.patch_x, key.patch_z);
-                    (key, generation)
-                })
-                .collect::<Vec<_>>()
-        };
-        let mut accepted_count = 0_usize;
-        let mut duplicate_count = 0_usize;
-        let mut in_flight_count = 0_usize;
-        let mut ready_count = 0_usize;
-        let mut build_queued_count = 0_usize;
-        let mut build_requests = Vec::new();
-        let mut tracked_requests = Vec::new();
-        {
-            let mut jobs = self.lock_terrain_patch_payload_jobs();
-            let mut requested_key_lookup = HashSet::new();
-            for (key, surface_generation) in requests {
-                if !requested_key_lookup.insert(key) {
-                    duplicate_count += 1;
-                    continue;
-                }
-                jobs.drop_stale_key_for_generation(key, surface_generation);
-                let in_flight = jobs.has_in_flight(key);
-                // Only a request the jobs hold is reported as tracked (`TERRAIN-111`): its
-                // payload may be ready already. A ready payload answers nothing without its
-                // request (the poll drops it), so it never stands for one here.
-                if jobs.has_current_request(key, surface_generation) {
-                    duplicate_count += 1;
-                    in_flight_count += usize::from(in_flight);
-                    ready_count += usize::from(jobs.has_current_ready(key, surface_generation));
-                    tracked_requests.push((key, surface_generation));
-                    continue;
-                }
-                if in_flight {
-                    // A job for an older generation runs: the request waits behind it, tracked,
-                    // and is handed back as a retry when that job ends (`TERRAIN-35`).
-                    jobs.wait_behind(key, surface_generation);
-                    duplicate_count += 1;
-                    in_flight_count += 1;
-                    tracked_requests.push((key, surface_generation));
-                    continue;
-                }
-                let request_id = jobs.request(key, surface_generation);
-                build_requests.push(TerrainPatchPayloadRequest {
-                    key,
-                    request_id,
-                    surface_generation,
-                });
-                accepted_count += 1;
-                build_queued_count += 1;
-                tracked_requests.push((key, surface_generation));
-            }
-        }
-
-        if !build_requests.is_empty() {
-            let request_count = build_requests.len();
-            let core = Arc::clone(&self.core);
-            let jobs = Arc::clone(&self.terrain_patch_payload_jobs);
-            let backdrop = Arc::clone(&self.backdrop);
-            let backdrop_world = backdrop.world();
-            // The worker times (`TERRAIN-41`): only while the perf channel is on.
-            let spawned = crate::debug::Channel::Perf.enabled().then(|| {
-                self.lock_terrain_patch_payload_jobs().worker_perf.spawned += 1;
-                Instant::now()
-            });
-            self.async_jobs.spawn(move || {
-                let worker_start = Instant::now();
-                let perf_enabled = crate::debug::Channel::Perf.enabled();
-                if spawned.is_some() {
-                    jobs.lock()
-                        .expect("terrain payload job lock poisoned at a job's start")
-                        .worker_perf
-                        .started += 1;
-                }
-                let snapshot_start = Instant::now();
-                let (mut built, mut failed_requests, refused_requests) =
-                    SimulationNode::try_prepare_terrain_patch_payload_sources(
-                        &core,
-                        build_requests,
-                    );
-                let snapshot_ms = snapshot_start.elapsed().as_secs_f64() * 1000.0;
-                let bake_start = Instant::now();
-                if perf_enabled && snapshot_ms >= 4.0 {
-                    crate::debug_log!(
-                        "perf",
-                        "terrain_payload_worker_input requests={} ready={} failed={} snapshot_lock_ms={:.3}",
-                        request_count,
-                        built.len(),
-                        failed_requests.len(),
-                        snapshot_ms,
-                    );
-                }
-                built
-                    .par_iter_mut()
-                    .for_each(TerrainPatchPayload::bake_shading_masks);
-                // The backdrop's land cover from every payload as it is built (`TERRAIN-41` D1).
-                for payload in &built {
-                    if let Some(cover) = payload.land_cover.as_ref() {
-                        let key = Vector2i::new(
-                            i32::try_from(payload.key.patch_x).unwrap_or(i32::MAX),
-                            i32::try_from(payload.key.patch_z).unwrap_or(i32::MAX),
-                        );
-                        super::async_backdrop::note_cover(&backdrop, backdrop_world, key, cover);
-                    }
-                }
-                let bake_us = bake_start.elapsed().as_secs_f64() * 1e6;
-                let mut job_state = jobs
-                    .lock()
-                    .expect("terrain payload job lock poisoned during result publication");
-                if let Some(spawned) = spawned {
-                    let run_us = worker_start.elapsed().as_secs_f64() * 1e6;
-                    let perf = &mut job_state.worker_perf;
-                    perf.finished += 1;
-                    perf.built += built.len() as u64;
-                    perf.retried += failed_requests.len() as u64;
-                    perf.queue_us += worker_start.duration_since(spawned).as_secs_f64() * 1e6;
-                    perf.source_us += snapshot_ms * 1000.0;
-                    perf.bake_us += bake_us;
-                    perf.run_us += run_us;
-                    perf.run_max_us = perf.run_max_us.max(run_us);
-                }
-                job_state.completed.extend(built);
-                job_state.failed.append(&mut failed_requests);
-                job_state.refused.extend(refused_requests);
-                if perf_enabled && worker_start.elapsed().as_secs_f64() * 1000.0 >= 8.0 {
-                    crate::debug_log!(
-                        "perf",
-                        "terrain_payload_worker_done requests={} total_ms={:.3}",
-                        request_count,
-                        worker_start.elapsed().as_secs_f64() * 1000.0
-                    );
-                }
-            });
-        }
-
-        stats.set(
-            "accepted_count",
-            i64::try_from(accepted_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "duplicate_count",
-            i64::try_from(duplicate_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "in_flight_count",
-            i64::try_from(in_flight_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "ready_count",
-            i64::try_from(ready_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "build_queued_count",
-            i64::try_from(build_queued_count).unwrap_or(i64::MAX),
-        );
-        let packed_tracked_requests =
-            Self::packed_terrain_patch_payload_states(tracked_requests.into_iter().map(
-                |(key, generation)| (key.patch_x, key.patch_z, key.render_step_mm, generation),
-            ));
-        stats.set("tracked_requests", packed_tracked_requests.to_variant());
-        stats
+    pub fn get_terrain_patch_payload_counts(&self) -> Vector4i {
+        self.patch_payloads.counts::<TerrainPatchPayload>()
     }
 
-    /// Returns ready async terrain patch payloads without blocking on patch extraction, the
-    /// requests to make again (`retry_requests`, flat `(patch_x, patch_z, render_step_mm,
-    /// generation)`: transient failures, payloads whose generation moved, and requests that
-    /// waited behind a job that ended), and the requests refused by contract, which must not be
-    /// requested again (`refused_requests`, the same layout, with `refused_reasons`).
+    /// The terrain payload jobs' worker times since the last call while the perf channel is on
+    /// (`TERRAIN-41`): `worker_jobs_queued`, `worker_jobs_running`, `worker_jobs_finished_total`,
+    /// `worker_built`, `worker_retried`, and milliseconds `worker_queue_ms`, `worker_source_ms`
+    /// (the core held), `worker_bake_ms`, `worker_run_ms` and the longest `worker_run_max_ms`.
     #[func]
-    pub fn poll_ready_terrain_patch_payloads(&mut self, max_patches: i32) -> VarDictionary {
-        let (completed_payloads, failed_requests) =
-            self.drain_completed_terrain_patch_payload_jobs();
-        let completed_count = completed_payloads.len();
-        let failed_count = failed_requests.len();
-        let max_patches = usize::try_from(max_patches).unwrap_or(0);
-        let mut patches = VarArray::new();
-        let mut stats = VarDictionary::new();
-        stats.set("patches", patches.to_variant());
-        stats.set(
-            "completed_count",
-            i64::try_from(completed_count).unwrap_or(i64::MAX),
-        );
-        stats.set("ready_before_count", 0_i64);
-        stats.set("emitted_count", 0_i64);
-        stats.set("stale_ready_count", 0_i64);
-        stats.set("missing_ready_count", 0_i64);
-        stats.set("requested_before_count", 0_i64);
-        stats.set("requested_after_count", 0_i64);
-        stats.set(
-            "failed_count",
-            i64::try_from(failed_count).unwrap_or(i64::MAX),
-        );
-
-        let (global_generation, patch_generations) = {
-            let snapshot = self.snapshot.read().unwrap();
-            (
-                snapshot.terrain_payload_global_generation,
-                Arc::clone(&snapshot.terrain_payload_patch_generations),
-            )
-        };
-        let mut jobs = self.lock_terrain_patch_payload_jobs();
-        if crate::debug::Channel::Perf.enabled() {
-            // The worker times since the last poll (`TERRAIN-41`); the job counts are running
-            // totals, so spawned less started is the jobs queued and started less finished the
-            // jobs running.
-            let worker = jobs.worker_perf;
-            jobs.worker_perf = TerrainPayloadWorkerPerf {
-                spawned: worker.spawned,
-                started: worker.started,
-                finished: worker.finished,
-                ..TerrainPayloadWorkerPerf::default()
-            };
-            let mut perf = VarDictionary::new();
-            perf.set("jobs_queued", worker.spawned.saturating_sub(worker.started) as i64);
-            perf.set("jobs_running", worker.started.saturating_sub(worker.finished) as i64);
-            perf.set("jobs_finished_total", worker.finished as i64);
-            perf.set("built", worker.built as i64);
-            perf.set("retried", worker.retried as i64);
-            perf.set("queue_ms", worker.queue_us / 1000.0);
-            perf.set("source_ms", worker.source_us / 1000.0);
-            perf.set("bake_ms", worker.bake_us / 1000.0);
-            perf.set("run_ms", worker.run_us / 1000.0);
-            perf.set("run_max_ms", worker.run_max_us / 1000.0);
-            stats.set("worker_perf", perf.to_variant());
+    pub fn take_terrain_payload_worker_perf(&self) -> VarDictionary {
+        let worker = self.patch_payloads.lock::<TerrainPatchPayload>().take_perf();
+        let mut perf = VarDictionary::new();
+        perf.set("worker_jobs_queued", worker.spawned.saturating_sub(worker.started) as i64);
+        perf.set("worker_jobs_running", worker.started.saturating_sub(worker.finished) as i64);
+        perf.set("worker_jobs_finished_total", worker.finished as i64);
+        perf.set("worker_built", worker.built as i64);
+        perf.set("worker_retried", worker.retried as i64);
+        for (name, us) in [
+            ("worker_queue_ms", worker.queue_us),
+            ("worker_source_ms", worker.source_us),
+            ("worker_bake_ms", worker.bake_us),
+            ("worker_run_ms", worker.run_us),
+            ("worker_run_max_ms", worker.run_max_us),
+        ] {
+            perf.set(name, us / 1000.0);
         }
-        if !completed_payloads.is_empty() {
-            jobs.ingest_completed(completed_payloads);
-        }
-        // The failures of a key's own job; a job dropped since reports none (`TERRAIN-111`).
-        let mut retry_requests = jobs.ingest_failed(failed_requests);
-        // Refusals by contract end their request like a failure but are reported apart, never as
-        // a retry: Godot logs each once and stops asking (`TERRAIN-07-D` round 4).
-        let refused = jobs.ingest_refused();
-        // Requests that waited behind a job that has now ended (`TERRAIN-35`).
-        retry_requests.append(&mut jobs.orphaned);
-        stats.set(
-            "retry_requests",
-            Self::packed_terrain_patch_payload_states(retry_requests.iter().map(|request| {
-                (
-                    request.key.patch_x,
-                    request.key.patch_z,
-                    request.key.render_step_mm,
-                    request.surface_generation,
-                )
-            }))
-            .to_variant(),
-        );
-        stats.set(
-            "refused_requests",
-            Self::packed_terrain_patch_payload_states(refused.iter().map(|(request, _)| {
-                (
-                    request.key.patch_x,
-                    request.key.patch_z,
-                    request.key.render_step_mm,
-                    request.surface_generation,
-                )
-            }))
-            .to_variant(),
-        );
-        let mut reasons = PackedStringArray::new();
-        for (_, reason) in &refused {
-            reasons.push(&GString::from(*reason));
-        }
-        stats.set("refused_reasons", reasons.to_variant());
-        let ready_before_count = jobs.ready.len();
-        let requested_before_count = jobs.requested.len();
-        if max_patches == 0 {
-            stats.set(
-                "ready_before_count",
-                i64::try_from(ready_before_count).unwrap_or(i64::MAX),
-            );
-            stats.set(
-                "requested_before_count",
-                i64::try_from(requested_before_count).unwrap_or(i64::MAX),
-            );
-            stats.set(
-                "requested_after_count",
-                i64::try_from(jobs.requested.len()).unwrap_or(i64::MAX),
-            );
-            return stats;
-        }
-
-        let mut emitted_count = 0_usize;
-        let mut stale_ready_count = 0_usize;
-        let mut missing_ready_count = 0_usize;
-        let mut emitted_payloads = Vec::with_capacity(max_patches.min(jobs.ready.len()));
-        while emitted_count < max_patches {
-            let Some(key) = jobs.ready.pop() else {
-                break;
-            };
-            jobs.ready_lookup.remove(&key);
-            let Some(payload) = jobs.payloads.remove(&key) else {
-                missing_ready_count += 1;
-                if let Some(state) = jobs.requested.remove(&key) {
-                    retry_requests.push(TerrainPatchPayloadRequest {
-                        key,
-                        request_id: state.request_id,
-                        surface_generation: state.surface_generation,
-                    });
-                }
-                continue;
-            };
-            let payload_state = TerrainPatchPayloadRequestState {
-                request_id: payload.request_id,
-                surface_generation: payload.surface_generation,
-            };
-            if jobs.requested.get(&key).copied() != Some(payload_state) {
-                stale_ready_count += 1;
-                continue;
-            }
-            let current_generation = patch_generations
-                .get(&(key.patch_x, key.patch_z))
-                .copied()
-                .unwrap_or(0)
-                .max(global_generation);
-            if payload.surface_generation != current_generation {
-                stale_ready_count += 1;
-                jobs.requested.remove(&key);
-                retry_requests.push(TerrainPatchPayloadRequest {
-                    key,
-                    request_id: payload.request_id,
-                    surface_generation: payload.surface_generation,
-                });
-                continue;
-            }
-            jobs.requested.remove(&key);
-            emitted_payloads.push(payload);
-            emitted_count += 1;
-        }
-        let requested_after_count = jobs.requested.len();
-        drop(jobs);
-        for payload in emitted_payloads {
-            patches.push(&Self::terrain_patch_payload_dict(&payload).to_variant());
-        }
-        let packed_retry_requests =
-            Self::packed_terrain_patch_payload_states(retry_requests.into_iter().map(|request| {
-                (
-                    request.key.patch_x,
-                    request.key.patch_z,
-                    request.key.render_step_mm,
-                    request.surface_generation,
-                )
-            }));
-
-        stats.set("patches", patches.to_variant());
-        stats.set("retry_requests", packed_retry_requests.to_variant());
-        stats.set(
-            "ready_before_count",
-            i64::try_from(ready_before_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "emitted_count",
-            i64::try_from(emitted_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "stale_ready_count",
-            i64::try_from(stale_ready_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "missing_ready_count",
-            i64::try_from(missing_ready_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "requested_before_count",
-            i64::try_from(requested_before_count).unwrap_or(i64::MAX),
-        );
-        stats.set(
-            "requested_after_count",
-            i64::try_from(requested_after_count).unwrap_or(i64::MAX),
-        );
-        stats
+        perf
     }
 
     /// Returns the terrain-border perimeter loop as world-space top positions.

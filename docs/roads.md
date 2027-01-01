@@ -2042,7 +2042,7 @@ than every stamp, as the commit's new generation is. The patches build with the 
 and entry functions on the shared pool. The terrain half of the fingerprint is each built
 patch's source signature: the previous entry it reuses (by identity), the scope, the ownership
 flags and margin, and the sites it reads. The payloads are the dictionaries
-`poll_ready_terrain_patch_payloads` returns, with the shading masks baked as the payload
+`take_terrain_patch_payload` returns, with the shading masks baked as the payload
 workers bake them; Godot stages them with `road_terrain_preview.gd` beside the road chunks.
 Correction (`TERRAIN-07-E` round 5): the preview's terrain is now the graded tiles
 ([`terrain.md` "Preview, commit, undo and load"](terrain.md#preview-commit-undo-and-load)): each

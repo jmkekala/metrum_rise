@@ -72,8 +72,7 @@
 //! | | `acknowledge_terrain_patches` | `terrain.gd` |
 //! | | `get_terrain_patch_layout` | `terrain.gd`, `water.gd` |
 //! | | `get_dirty_terrain_patch_payload_states` | `terrain.gd` |
-//! | | `request_terrain_patch_payloads` | `terrain.gd` |
-//! | | `poll_ready_terrain_patch_payloads` | `terrain.gd` |
+//! | | `take_terrain_patch_payload`, `get_terrain_patch_payload_counts` | `terrain.gd` |
 //! | | `get_terrain_border_loop` | `terrain.gd`, `water.gd` |
 //! | | `get_height_at` | `road_tool.gd`, `building_tool.gd` |
 //! | | `intersect_terrain` | `world_editor.gd`, `terrain.gd` (authored base) |
@@ -82,8 +81,7 @@
 //! | **Water** | `is_water_dirty` | `water.gd` |
 //! | | `acknowledge_water_patches` | `water.gd` |
 //! | | `get_dirty_water_patch_payload_states` | `water.gd` |
-//! | | `request_water_patch_payloads` | `water.gd` |
-//! | | `poll_ready_water_patch_payloads` | `water.gd` |
+//! | | `take_water_patch_payload`, `get_water_patch_payload_counts` | `water.gd` |
 //! | | `request_water_patch_meshes` | `water.gd` |
 //! | | `poll_ready_water_patch_meshes` | `water.gd` |
 //! | | `clear_water_patch_mesh_cache`, `drop_unrequested_water_patch_meshes` | `water.gd` |
@@ -141,7 +139,6 @@ use crate::nodes::sim::render::water::{
 use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::network::road_edit::RoadPreviewValidation;
-use crate::simulation::terrain::TerrainPatchSnapshot;
 use crate::simulation::vegetation::VegetationConfig;
 use crate::simulation::water::WaterPatchSnapshot;
 
@@ -167,7 +164,7 @@ pub(crate) mod async_backdrop;
 mod async_clear_poles;
 pub(crate) mod async_horizon;
 mod async_jobs;
-mod async_terrain;
+pub(crate) mod async_terrain;
 mod biome_api;
 mod building_lod_api;
 mod cell_zoning_api;
@@ -194,12 +191,7 @@ mod world_api;
 mod forest_roads_api;
 mod zoning_api;
 
-use async_terrain::{
-    TerrainPatchPayload, TerrainPatchPayloadAsyncState, TerrainPatchPayloadData,
-    TerrainPatchPayloadRequest, TerrainPatchPayloadRequestState, TerrainPayloadWorkerPerf,
-    WaterPatchMeshAsyncState, WaterPatchPayload, WaterPatchPayloadAsyncState,
-    WaterPatchPayloadRequest,
-};
+use async_terrain::{PatchPayloads, TerrainPatchPayload, WaterPatchMeshAsyncState, WaterPatchPayload};
 use variant_export::budget_ledger_entry_dict;
 
 const CHEAT_MONEY_GRANT_AMOUNT: f64 = 1_000_000.0;
@@ -301,7 +293,8 @@ pub struct SimulationNode {
     /// Stuck-at-junction detector; exists only while the `junction_connectors` view is on.
     junction_stalls:
         Option<crate::simulation::economy::agents::junction_stalls::JunctionStallDetector>,
-    terrain_patch_payload_jobs: Arc<Mutex<TerrainPatchPayloadAsyncState>>,
+    /// The terrain's and the water's patch payloads, asked for and built (`RENDER-51`).
+    patch_payloads: PatchPayloads,
     /// Graded terrain residency work in flight and waiting for Godot's poll (`TERRAIN-07-D`).
     graded_jobs: Arc<Mutex<graded_tiles_api::GradedResidencyJobs>>,
     /// Vegetation patch products prepared on the background pool (`RENDER-32-D`).
@@ -318,7 +311,6 @@ pub struct SimulationNode {
     backdrop: Arc<crate::nodes::sim::render::stream::layers::backdrop::BackdropShared>,
     /// The graded edit journal's latest serial (`T61 (2)`), read without the core lock.
     graded_edit_serial: Arc<std::sync::atomic::AtomicU64>,
-    water_patch_payload_jobs: Arc<Mutex<WaterPatchPayloadAsyncState>>,
     /// Payload and mesh jobs in flight on Rayon's pool, waited for when the node is freed.
     async_jobs: Arc<async_jobs::AsyncJobs>,
     /// True when running in headless benchmark mode.
@@ -603,12 +595,20 @@ impl INode3D for SimulationNode {
             .expect("the initial roadbed generation must be publishable");
         let road_tool = Arc::new(RoadToolShared::from_publication(road_tool));
         let water_patch_mesh_jobs = Arc::new(Mutex::new(WaterPatchMeshAsyncState::new()));
-        let terrain_patch_payload_jobs = Arc::new(Mutex::new(TerrainPatchPayloadAsyncState::new()));
-        let water_patch_payload_jobs = Arc::new(Mutex::new(WaterPatchPayloadAsyncState::new()));
         let graded_edit_serial = core.graded_edit_serial();
         let core_arc = Arc::new(Mutex::new(core));
 
         let snapshot = Arc::new(RwLock::new(initial_snapshot));
+        let async_jobs = Arc::new(async_jobs::AsyncJobs::default());
+        let backdrop: Arc<crate::nodes::sim::render::stream::layers::backdrop::BackdropShared> =
+            Default::default();
+        let patch_payloads = PatchPayloads::new(
+            Arc::clone(&core_arc),
+            Arc::clone(&snapshot),
+            Arc::clone(&road_tool),
+            Arc::clone(&backdrop),
+            Arc::clone(&async_jobs),
+        );
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
 
         if generate_benchmark {
@@ -656,17 +656,16 @@ impl INode3D for SimulationNode {
             render_camera_position: None,
             render_eye: None,
             junction_stalls: None,
-            terrain_patch_payload_jobs,
+            patch_payloads,
             graded_jobs: Default::default(),
             vegetation_jobs: Default::default(),
             land_cover_jobs: Default::default(),
             floor_readings: Default::default(),
             water_plants: Default::default(),
             water_plant_window: Default::default(),
-            backdrop: Default::default(),
+            backdrop,
             graded_edit_serial,
-            water_patch_payload_jobs,
-            async_jobs: Default::default(),
+            async_jobs,
             benchmark_mode,
             asset_editor_mode,
             world_editor_mode,

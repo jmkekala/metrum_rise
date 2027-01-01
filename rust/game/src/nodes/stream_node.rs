@@ -53,7 +53,7 @@ use crate::nodes::sim::render::stream::layers::roads::{
 };
 use crate::nodes::sim::render::stream::layers::terrain::{
     Activation, KEPT_APPLY_PRICE_US, KeptExecutor, KeptFrame, KeptMeshes, LayerFrame,
-    PatchExecutor, PatchGrid, PatchKey as TerrainKey, PatchStream, PatchWork, Payload,
+    PatchExecutor, PatchGrid, PatchKey as TerrainKey, PatchStream, PatchWork,
     POST_LOAD_PATCH_BUDGET_US, Release, TERRAIN_COSTS, TERRAIN_LIMITS, UNIT_KIND_NAMES, UNIT_KINDS,
     WATER_COSTS, WATER_LIMITS, frame_layers, kept_mesh_bytes_max, place_bytes, place_kinds, places,
 };
@@ -76,6 +76,7 @@ use crate::nodes::simulation_node::SimulationNode;
 use crate::nodes::simulation_node::async_backdrop::{self, BackdropSpawner};
 use crate::nodes::sim::render::stream::horizon::{Horizon, MOVE_M, Occluders, SETTLE_M};
 use crate::nodes::simulation_node::async_horizon::HorizonSpawner;
+use crate::nodes::simulation_node::async_terrain::PatchPayloads;
 use crate::nodes::simulation_node::vegetation_api::jobs::{self, Spawner};
 use godot::classes::{
     DirectionalLight3D, Engine, INode, Node, RenderingServer, ResourceLoader, Script,
@@ -127,6 +128,8 @@ pub struct StreamNode {
     // Terrain and water patches (`RENDER-32-M`).
     terrain: PatchStream,
     water: PatchStream,
+    // Their payloads' jobs, asked and heard here (`RENDER-51`).
+    payloads: Option<PatchPayloads>,
     terrain_scripts: Option<Gd<Node>>,
     water_scripts: Option<Gd<Node>>,
     // The water's answers to the frame's activations and builds (`TERRAIN-58`), taken after
@@ -284,6 +287,7 @@ impl INode for StreamNode {
             frame_residency_us: 0.0,
             terrain: PatchStream::new(TERRAIN_LIMITS, TERRAIN_COSTS),
             water: PatchStream::new(WATER_LIMITS, WATER_COSTS),
+            payloads: None,
             terrain_scripts: None,
             water_scripts: None,
             water_answers: Vec::new(),
@@ -373,6 +377,14 @@ impl INode for StreamNode {
         self.frame_prepare_us = 0.0;
         self.frame_pulled = 0;
         self.frame_residency_us = 0.0;
+        let start = std::time::Instant::now();
+        if let Some(payloads) = self.payloads.as_mut() {
+            // A water patch without a payload never draws: its ground does not wait (`TERRAIN-58`).
+            payloads.frame(&mut self.terrain, &mut self.water, |key| {
+                self.backdrop_layer.set_water_state(key, WaterState::Dry);
+            });
+        }
+        self.frame_us += start.elapsed().as_secs_f64() * 1e6;
         self.run_pass(true);
     }
 }
@@ -1133,14 +1145,16 @@ impl StreamNode {
     }
 
     /// Starts the terrain and water patches over on a world's patch grid (`terrain.gd`'s layout:
-    /// `cols` x `rows` patches of `interval` cells of `cell` metres over `world`), executed by
-    /// `terrain` and `water` (their `stream_*` methods). Nothing is wanted, resident or built.
+    /// `cols` x `rows` patches of `interval` cells of `cell` metres over `world`), built from the
+    /// payloads of `simulation`'s jobs and executed by `terrain` and, once it registers itself
+    /// ([`Self::reset_water_patches`]), the water (their `stream_*` methods). Nothing is wanted,
+    /// resident or built.
     #[func]
     #[allow(clippy::too_many_arguments)]
     pub fn reset_terrain_patches(
         &mut self,
         terrain: Gd<Node>,
-        water: Option<Gd<Node>>,
+        simulation: Gd<SimulationNode>,
         cols: i64,
         rows: i64,
         interval: i64,
@@ -1167,8 +1181,9 @@ impl StreamNode {
         self.set_preload(Preload::Off);
         self.post_load_window = grid.is_some();
         self.post_load_s = 0.0;
+        self.payloads = Some(simulation.bind().patch_payloads());
         self.terrain_scripts = Some(terrain);
-        self.water_scripts = water;
+        self.water_scripts = None;
         self.update_holds_on();
     }
 
@@ -1384,30 +1399,11 @@ impl StreamNode {
         out
     }
 
-    /// Whether a world load's preload runs (`TERRAIN-59`): the scripts' payload polls take up to
-    /// what the layers request then. `O(1)`.
+    /// Whether a world load's preload runs (`TERRAIN-59`): the water's mesh pipeline and the
+    /// terrain's water texture syncs work in its larger slices then. `O(1)`.
     #[func]
     pub fn is_terrain_preloading(&self) -> bool {
         self.load_settling && self.preload != Preload::Off
-    }
-
-    /// A terrain patch's payload news from `terrain.gd`'s poll: 1 arrived, 0 dropped (ask
-    /// again), 2 refused. `O(1)`.
-    #[func]
-    pub fn terrain_payload(&mut self, key: Vector2i, news: i64) {
-        self.terrain.payload([key.x, key.y], Payload::from_code(news));
-    }
-
-    /// A water patch's payload news from `water.gd`'s poll (as [`Self::terrain_payload`]).
-    #[func]
-    pub fn water_payload(&mut self, key: Vector2i, news: i64) {
-        let news = Payload::from_code(news);
-        self.water.payload([key.x, key.y], news);
-        // A refused water payload never draws: its ground does not wait for it (`TERRAIN-58`).
-        if news == Payload::Refused {
-            self.backdrop_layer
-                .set_water_state([key.x, key.y], WaterState::Dry);
-        }
     }
 
     /// `water.gd`'s report of a built water patch (`TERRAIN-58`): `state` 0 it has nothing to draw
@@ -1449,16 +1445,6 @@ impl StreamNode {
         self.update_holds_on();
     }
 
-    /// `water.gd` freed a patch's node itself.
-    #[func]
-    pub fn water_patch_removed(&mut self, key: Vector2i) {
-        self.water.patch_removed([key.x, key.y]);
-        self.water.take_changes().for_each(drop);
-        self.water.take_generations().for_each(drop);
-        self.backdrop_layer.forget_water([key.x, key.y]);
-        self.kept.forget([key.x, key.y]);
-    }
-
     /// Whether the terrain patches have work a settled view waits for: wanted patches not
     /// resident, resident ones not wanted, or level checks queued.
     #[func]
@@ -1478,17 +1464,6 @@ impl StreamNode {
         self.water.has_pending_work() || self.backdrop_layer.held_count() > 0
     }
 
-    /// The terrain's prewarm square, `(min_x, min_z, max_x, max_z)` in patches (the wanted
-    /// square: the terrain builds nothing beyond it); `(0, 0, -1, -1)` before a view.
-    #[func]
-    pub fn get_terrain_halo(&self) -> Vector4i {
-        self.terrain
-            .halo()
-            .map_or(Vector4i::new(0, 0, -1, -1), |[a, b, c, d]| {
-                Vector4i::new(a, b, c, d)
-            })
-    }
-
     /// The terrain's and the water's patch counts: `<layer>_missing`, `_leaving`, `_lod_queue`,
     /// `_resident`.
     #[func]
@@ -1502,15 +1477,6 @@ impl StreamNode {
             out.set(format!("{name}_resident"), layer.resident_count() as i64);
         }
         out
-    }
-
-    /// The terrain's (x) and the water's (y) patches marked requested and not yet answered by
-    /// payload news (`TERRAIN-35`): each must be a request its script still tracks, so neither
-    /// may exceed the script's count of tracked requests. `O(1)`.
-    #[func]
-    pub fn get_patch_requests(&self) -> Vector2i {
-        let count = |layer: &PatchStream| i32::try_from(layer.requested_count()).unwrap_or(i32::MAX);
-        Vector2i::new(count(&self.terrain), count(&self.water))
     }
 
     /// The vegetation's installs since the last call, then starts over (`VEG-35` R0, the stream
@@ -2290,9 +2256,13 @@ impl StreamNode {
         let mut water_answers = std::mem::take(&mut self.water_answers);
         let mut water_exec = self.water_scripts.as_mut().map(|scripts| WaterExecutor {
             scripts: ScriptExecutor(scripts),
+            payloads: self.payloads.as_ref(),
             answers: &mut water_answers,
         });
-        let mut terrain_exec = self.terrain_scripts.as_mut().map(ScriptExecutor);
+        let mut terrain_exec = self.terrain_scripts.as_mut().map(|scripts| TerrainExecutor {
+            scripts: ScriptExecutor(scripts),
+            payloads: self.payloads.as_ref(),
+        });
         let ran = [water_exec.is_some(), terrain_exec.is_some()];
         self.patch_holes_deferred = frame_layers(
             &mut [
@@ -3277,8 +3247,6 @@ const PATCH_HIGH_M: f32 = 2500.0;
 const PATCH_TOP_M: f32 = 3.0;
 const HORIZON_FAR_M: f32 = 8000.0;
 
-// Runs a patch layer's units on `terrain.gd` / `water.gd`: their `stream_request`,
-// `stream_activate`, `stream_deactivate`, `stream_build` and `stream_set_lod`, one call a unit.
 // `road_chunk_hydration.gd`'s parts.
 struct RoadScriptExecutor<'a>(&'a mut Gd<Node>);
 
@@ -3319,19 +3287,58 @@ impl RoadExecutor for RoadScriptExecutor<'_> {
     }
 }
 
+// Runs a patch layer's units on `terrain.gd` / `water.gd`: their `stream_activate`,
+// `stream_deactivate`, `stream_build`, `stream_set_lod` and `stream_release`, one call a unit.
 struct ScriptExecutor<'a>(&'a mut Gd<Node>);
+
+// The terrain's executor: its payloads' jobs and `terrain.gd`'s units.
+struct TerrainExecutor<'a> {
+    scripts: ScriptExecutor<'a>,
+    payloads: Option<&'a PatchPayloads>,
+}
+
+impl PatchExecutor for TerrainExecutor<'_> {
+    fn request(&mut self, keys: &[i32], prewarm: bool) {
+        if let Some(payloads) = self.payloads {
+            payloads.request_terrain(keys, prewarm);
+        }
+    }
+
+    fn activate(&mut self, key: TerrainKey, step: u8) -> (Activation, i64) {
+        self.scripts.activate(key, step)
+    }
+
+    fn deactivate(&mut self, key: TerrainKey) {
+        self.scripts.deactivate(key);
+    }
+
+    fn build(&mut self, key: TerrainKey, step: u8) -> Option<i64> {
+        self.scripts.build(key, step)
+    }
+
+    fn set_lod(&mut self, key: TerrainKey, step: u8) {
+        self.scripts.set_lod(key, step);
+    }
+
+    fn release(&mut self, key: TerrainKey) -> Release {
+        self.scripts.release(key)
+    }
+}
 
 // The water's executor (`TERRAIN-58`): `water.gd`'s units, whose activations and builds answer
 // the patch's water state where the terrain's answer a surface generation (the water's is not
 // used); the answers are kept for the backdrop's holds and the layer sees -1, as before.
 struct WaterExecutor<'a, 'b> {
     scripts: ScriptExecutor<'a>,
+    payloads: Option<&'a PatchPayloads>,
     answers: &'b mut Vec<(TerrainKey, WaterState)>,
 }
 
 impl PatchExecutor for WaterExecutor<'_, '_> {
-    fn request(&mut self, keys: &[i32], prewarm: bool, news: &mut Vec<i32>) {
-        self.scripts.request(keys, prewarm, news);
+    fn request(&mut self, keys: &[i32], prewarm: bool) {
+        if let Some(payloads) = self.payloads {
+            payloads.request_water(keys, prewarm);
+        }
     }
 
     fn activate(&mut self, key: TerrainKey, step: u8) -> (Activation, i64) {
@@ -3392,17 +3399,7 @@ impl KeptExecutor for KeptScriptExecutor<'_, '_> {
     }
 }
 
-impl PatchExecutor for ScriptExecutor<'_> {
-    fn request(&mut self, keys: &[i32], prewarm: bool, news: &mut Vec<i32>) {
-        let keys = PackedInt32Array::from(keys);
-        let answers = self
-            .0
-            .call("stream_request", &[keys.to_variant(), prewarm.to_variant()]);
-        if let Ok(answers) = answers.try_to::<PackedInt32Array>() {
-            news.extend_from_slice(answers.as_slice());
-        }
-    }
-
+impl ScriptExecutor<'_> {
     // The script answers `Vector2i(status, generation)`: status 0 done, 2 blocked, else not
     // ready.
     fn activate(&mut self, key: TerrainKey, step: u8) -> (Activation, i64) {

@@ -628,10 +628,10 @@ func _check_production_renderer(host: Node3D, simulation: SimulationNode) -> voi
 	var junction_patch := Vector2i(((Vector2(0.0, 10.0) + world_size * 0.5) / terrain.patch_span_m).floor())
 	_expect(terrain.patches.has(junction_patch) and terrain.resident_patch_lookup.has(junction_patch),
 		"the junction's patch %s installs: %d patches" % [junction_patch, terrain.patches.size()])
-	for key: Vector2i in terrain.patch_payload_requested.keys():
-		_expect(false, "patch %s still waits for its payload" % key)
 	# A request Rust refuses by contract is a bug, reported apart from the retries.
-	_expect(terrain.patch_payload_refused.is_empty(), "no payload request is refused: %s" % terrain.patch_payload_refused)
+	var work: Dictionary = terrain.get_pending_render_work_counts()
+	_expect(int(work["payload_requested"]) == 0 and int(work["refused"]) == 0,
+		"no patch waits for its payload and no request is refused: %s" % work)
 	_expect(int(graded.get_pool_counters()["refused"]) == 0, "no graded request is refused: %s" % graded.get_pool_counters())
 	_expect(graded.installed.has(Vector2i(0, 0)), "the junction's tile installs graded")
 	_expect(graded.patch_cells.has(junction_patch) and bool(graded.patch_cells[junction_patch]["shown"]), "the junction's patch draws cells")
@@ -698,7 +698,8 @@ func _check_production_renderer(host: Node3D, simulation: SimulationNode) -> voi
 		var p2 := corners[order[t + 2]]
 		var turn := (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x)
 		_expect(turn < 0.0, "wall quad triangle %d is clockwise seen from its lit side" % (t / 3))
-	_expect(terrain.patch_payload_refused.is_empty(), "no payload request is refused after the bridge: %s" % terrain.patch_payload_refused)
+	work = terrain.get_pending_render_work_counts()
+	_expect(int(work["refused"]) == 0, "no payload request is refused after the bridge: %s" % work)
 	print("graded walls: %d faces over %d installed tiles" % [faces, graded.installed.size()])
 	if not bridge_trace.is_empty():
 		# The load's renderer records none; this one's trace ends with its disposal at the load.
@@ -811,6 +812,8 @@ func _check_staged_commit(host: Node3D, simulation: SimulationNode, terrain) -> 
 	var staged := 0
 	var largest_step := 0
 	var committed := false
+	var edited_again := false
+	var wanted := {}
 	for frame in TIMEOUT_FRAMES:
 		await process_frame
 		if simulation.is_network_dirty():
@@ -819,12 +822,24 @@ func _check_staged_commit(host: Node3D, simulation: SimulationNode, terrain) -> 
 		var now: int = terrain._dirty_stages.size()
 		largest_step = maxi(largest_step, now - staged)
 		staged = now
+		# An edit under the patch staged first: its kept stage is of an older generation now.
+		if now > 0 and not edited_again:
+			edited_again = true
+			simulation.sculpt_terrain(point, 24.0, 1.0)
+		var states: PackedInt64Array = simulation.get_dirty_terrain_patch_payload_states()
+		for at in range(0, states.size(), 3):
+			wanted[Vector2i(states[at], states[at + 1])] = states[at + 2]
 		if dirty > 0 and not simulation.is_terrain_dirty():
 			committed = true
 			break
 	process_frame.disconnect(spend)
 	_expect(dirty >= 2, "the sculpt dirties several patches: %d" % dirty)
 	_expect(committed, "the staged commit completes with the ledger spent")
+	_expect(edited_again, "the second edit met a kept stage")
+	for key: Vector2i in wanted:
+		if terrain.patches.has(key):
+			_expect(terrain.get_patch_surface_generation(key) == wanted[key],
+				"patch %s draws the last edit, not its kept stage" % key)
 	_expect(largest_step <= 1, "at most one patch stages a frame with the ledger spent: %d" % largest_step)
 	print("graded staged commit: %d dirty patches, at most %d staged a frame" % [dirty, largest_step])
 	_expect(await _settle_production(terrain, simulation), "the sculpt's terrain must settle: %s" % terrain.get_pending_render_work_counts())

@@ -566,7 +566,7 @@ pub(crate) struct BackdropState {
     /// The serial of the last job started: a job that is no longer the last one (a world's setup
     /// built in its place, `TERRAIN-99`) writes nothing.
     pub(crate) job: u64,
-    /// The sources' key as the terrain payload poll last read it.
+    /// The sources' key as the patch payloads' frame last read it.
     pub(crate) published: Option<SourceKey>,
     /// Counters.
     pub(crate) stats: Stats,
@@ -613,7 +613,7 @@ impl BackdropShared {
         state.sampled = Sampled::default();
     }
 
-    /// Publishes the sources' key read under the core (the terrain payload poll's hold, once a
+    /// Publishes the sources' key read under the core (the patch payloads' hold, once a
     /// frame); a busy state skips this frame's. `O(1)`.
     pub(crate) fn publish_key(&self, key: SourceKey) {
         if let Ok(mut state) = self.state.try_lock() {

@@ -47,10 +47,16 @@ func _run() -> void:
 	input._refresh_after_world_load()
 	camera.focus_on(Vector3(0, _sim.get_world_surface_height(Vector2.ZERO), 0), 120.0)
 	camera.advance_motion(1.0 / 60.0)
-	await process_frame
 	# The commits run while the first payload requests are in flight (none of the near patches is
-	# resident yet): a commit moves the generation of every patch its road touches.
-	var counts: Dictionary = _terrain.get_pending_render_work_counts()
+	# resident yet): a commit moves the generation of every patch its road touches. A job that finds
+	# the simulation busy hands its requests back at once, so a frame may end with none.
+	var counts := {}
+	for frame in 60:
+		await process_frame
+		counts = _terrain.get_pending_render_work_counts()
+		if int(counts["payload_requested"]) > 0:
+			break
+	_expect(int(counts["terrain_resident"]) == 0, "no patch is resident at the first commit: %s" % counts)
 	_expect(int(counts.get("payload_requested", 0)) > 0, "payload requests must be in flight at the first commit: %s" % counts)
 	var roads := [
 		[Vector2(-1100, 0), Vector2(1100, 0), 1], [Vector2(0, 0), Vector2(0, 300), 1],

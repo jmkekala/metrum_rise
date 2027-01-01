@@ -1011,6 +1011,26 @@ fn build_t_junction() -> (RegionGraph, u32, usize, usize, usize) {
     (graph, n_jct, e_w, e_e, e_n)
 }
 
+// Two edits make the same streets whether a frame asks for the new ones between them or not: a city
+// is saved with them, and two equal runs must save equal (`TRAFFIC-71`).
+#[test]
+fn the_new_streets_of_two_edits_do_not_hang_on_when_they_are_asked_for() {
+    let made = |asked_between: bool| {
+        let mut lanes = LaneSystem::new();
+        let mut road = RegionGraph::new();
+        let ends = [-100.0, 100.0].map(|x| road.add_node(Vector3::new(x, 0.0, 50.0), NodeType::Junction));
+        add_road_edge(&mut road, ends[0], ends[1]);
+        road.rebuild_adjacency_list();
+        lanes.rebuild(&mut road);
+        let mut made = if asked_between { lanes.take_new_streets() } else { Default::default() };
+        lanes.rebuild(&mut build_t_junction().0);
+        made.extend(lanes.take_new_streets());
+        made
+    };
+    assert_eq!(made(false), made(true));
+    assert_eq!(made(true).len(), 2 + 6, "the road's two streets and the junction's six");
+}
+
 /// Returns the IDs of vehicle connection lanes from `inbound_edge` (arriving at `junction_node`)
 /// that lead to `outbound_edge` (departing from `junction_node`).
 fn vehicle_conns_for_turn(

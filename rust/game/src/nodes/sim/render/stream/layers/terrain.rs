@@ -377,13 +377,12 @@ pub(crate) enum Release {
     Blocked,
 }
 
-/// What executes a layer's units: the scripts' pooled nodes (`terrain.gd`, `water.gd`) in the
-/// game, a recorder in tests.
+/// What executes a layer's units: the payload jobs and the scripts' pooled nodes (`terrain.gd`,
+/// `water.gd`) in the game, a recorder in tests.
 pub(crate) trait PatchExecutor {
-    /// Requests the payloads of `keys` (flat x, z pairs), for prewarm builds when `prewarm`. A
-    /// key the scripts already hold a payload or node for, or refused, is answered at once:
-    /// appends `x, z, news` (as [`Payload::from_code`]) to `news`.
-    fn request(&mut self, keys: &[i32], prewarm: bool, news: &mut Vec<i32>);
+    /// Requests the payloads of `keys` (flat x, z pairs), for prewarm builds when `prewarm`. Each
+    /// is answered by [`PatchStream::payload`] news.
+    fn request(&mut self, keys: &[i32], prewarm: bool);
     /// Makes `key` resident at `step`, building its node from its payload when needed; with the
     /// surface generation the node now carries (-1: unknown).
     fn activate(&mut self, key: PatchKey, step: u8) -> (Activation, i64);
@@ -409,26 +408,15 @@ const REFUSED: u8 = 32;
 const MISMATCH: u8 = 64;
 const QUEUED: u8 = 128;
 
-/// A payload's news from the scripts.
+/// A payload's news from its jobs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Payload {
-    /// The request was dropped (a retry, a prune) or a ready payload was dropped: ask again.
+    /// The request or its ready payload was dropped (a retry, a patch no longer wanted): ask again.
     Dropped,
     /// The request's payload arrived.
     Ready,
     /// The request was refused: not asked again.
     Refused,
-}
-
-impl Payload {
-    /// The scripts' code: 0 dropped, 1 ready, 2 refused (any other: dropped).
-    pub(crate) fn from_code(code: i64) -> Self {
-        match code {
-            1 => Self::Ready,
-            2 => Self::Refused,
-            _ => Self::Dropped,
-        }
-    }
 }
 
 /// A resident patch's change, for a layer that follows the entries themselves (the graded book,
@@ -513,8 +501,6 @@ pub(crate) struct PatchStream {
     refused: usize,
     extra: usize,
     resident: usize,
-    // Patches marked requested: asked for, no news yet (`TERRAIN-35`'s guard).
-    requested: usize,
     // Built patches (`BUILT`), and the budget's state (`TERRAIN-41` B1): the places it holds
     // (none: the layer's own prewarm halo, no release), the keep it gives about the square, the
     // release rectangle (none: nothing is released), the built patches that may lie outside it
@@ -538,6 +524,8 @@ pub(crate) struct PatchStream {
     // The wanted square (terrain) and the prewarm square.
     square: Option<[i32; 4]>,
     halo: Option<[i32; 4]>,
+    // The prewarm square at the last `take_halo_moved`.
+    halo_heard: Option<[i32; 4]>,
     prewarm_dirty: bool,
     gate: LodGate,
     ring_height: Option<f32>,
@@ -547,7 +535,6 @@ pub(crate) struct PatchStream {
     generations: Vec<(PatchKey, i64)>,
     // The resident patches' changes of this frame, while a follower takes them (`follow`).
     follow: Option<Vec<(PatchKey, Follow)>>,
-    news: Vec<i32>,
     // Scratch.
     order: Vec<(Class, f64, u32)>,
     wanting: Vec<(Class, f64, u32)>,
@@ -587,7 +574,6 @@ impl PatchStream {
             refused: 0,
             extra: 0,
             resident: 0,
-            requested: 0,
             built: 0,
             places: None,
             keep: None,
@@ -600,13 +586,13 @@ impl PatchStream {
             budget_full: true,
             square: None,
             halo: None,
+            halo_heard: None,
             prewarm_dirty: false,
             gate: LodGate::default(),
             ring_height: None,
             changes: Vec::new(),
             generations: Vec::new(),
             follow: None,
-            news: Vec::new(),
             order: Vec::new(),
             wanting: Vec::new(),
             requests: Vec::new(),
@@ -654,7 +640,6 @@ impl PatchStream {
             follow.clear();
             follow.reserve(len);
         }
-        self.news.clear();
         self.requests.clear();
         let lattice = grid.map_or(
             Lattice {
@@ -674,7 +659,6 @@ impl PatchStream {
         self.refused = 0;
         self.extra = 0;
         self.resident = 0;
-        self.requested = 0;
         self.built = 0;
         self.keep = None;
         self.release = None;
@@ -746,14 +730,6 @@ impl PatchStream {
     /// Resident patches.
     pub(crate) fn resident_count(&self) -> usize {
         self.resident
-    }
-
-    /// Patches marked requested: asked for through [`PatchExecutor::request`] and not yet
-    /// answered by [`Self::payload`] news. Each is a request its executor still tracks; one it
-    /// dropped without news is never asked for again (`TERRAIN-35`), so the scripts check this
-    /// count against their own. `O(1)`.
-    pub(crate) fn requested_count(&self) -> usize {
-        self.requested
     }
 
     /// Built patches (resident or kept). `O(1)`.
@@ -890,13 +866,12 @@ impl PatchStream {
             })
     }
 
-    /// A payload's news (`terrain.gd` / `water.gd` poll). `O(1)`.
+    /// A payload's news. `O(1)`.
     pub(crate) fn payload(&mut self, key: PatchKey, news: Payload) {
         let Some(grid) = self.grid.filter(|grid| grid.contains(key)) else {
             return;
         };
         let index = grid.index(key);
-        self.requested -= usize::from(self.flags[index] & REQUESTED != 0);
         let flags = self.flags[index] & !REQUESTED;
         if news == Payload::Refused && flags & (WANTED | RESIDENT | REFUSED) == WANTED {
             self.refused += 1;
@@ -962,7 +937,25 @@ impl PatchStream {
         }
     }
 
+    /// Whether a payload of `key` has a use: the patch is wanted, or built (an edit changes it),
+    /// or the prewarm square's. `O(1)`.
+    pub(crate) fn keeps_payload(&self, key: PatchKey) -> bool {
+        let Some(grid) = self.grid.filter(|grid| grid.contains(key)) else {
+            return false;
+        };
+        self.flags[grid.index(key)] & (WANTED | BUILT) != 0
+            || self.halo.is_some_and(|[x0, z0, x1, z1]| {
+                (x0..=x1).contains(&key[0]) && (z0..=z1).contains(&key[1])
+            })
+    }
+
+    /// Whether the prewarm square moved since the last call.
+    pub(crate) fn take_halo_moved(&mut self) -> bool {
+        std::mem::replace(&mut self.halo_heard, self.halo) != self.halo
+    }
+
     /// The prewarm square: the wanted square widened by the halo.
+    #[cfg(test)]
     pub(crate) fn halo(&self) -> Option<[i32; 4]> {
         self.halo
     }
@@ -1698,19 +1691,12 @@ impl PatchStream {
         for &(_, _, index) in wanting.iter().take(limit) {
             let key = grid.key(index as usize);
             self.flags[index as usize] |= REQUESTED;
-            self.requested += 1;
             self.requests.extend_from_slice(&key);
         }
         self.wanting = wanting;
         if !self.requests.is_empty() {
             self.work.requests = self.requests.len() / 2;
-            let mut news = std::mem::take(&mut self.news);
-            news.clear();
-            exec.request(&self.requests, prewarm, &mut news);
-            for &[x, z, code] in news.as_chunks::<3>().0 {
-                self.payload([x, z], Payload::from_code(i64::from(code)));
-            }
-            self.news = news;
+            exec.request(&self.requests, prewarm);
         }
     }
 
