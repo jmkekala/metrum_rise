@@ -3222,6 +3222,36 @@ about a frame later. In the city neither build keeps up with a turn that fast, a
 
 **Left.** In the turn from 150 m the floor's script still takes 0.8 ms a frame, 0.3 of it publishing chunks.
 
+### Lake mirrors take turns, and rock slabs end at 4 km (2027-01-01, `RENDER-154`)
+
+Each of up to two lake mirrors drew the scene again in every frame, and the bedrock slabs drew at any distance.
+
+- **Turns.** While both mirrors draw, one draws a frame and the other may keep its picture (`rests` in
+  `water_reflection.gd`). The water samples each mirror through that mirror's own matrix and crop, and both stay as they
+  were when the picture was drawn, so a reflection stays in its place while the camera turns; what moves lags by one
+  frame. A mirror alone draws every frame.
+- **When a mirror does not rest.** When it starts, its lake changes, or the screen's size or the lens does. When the
+  camera turned farther than the picture's margin, which grew from 3 to 6 % of the screen for it: beyond it the water at
+  the leading edge would show sky in every other frame. When the eye moved more than a tenth of its height above the
+  lake, and always below 10 m (walking, driving, a boat): the picture has no depth, so a near shore would stand shifted
+  against a far one, by turns with a fresh picture.
+- **Slabs** end 4 km from the camera, where one is a pixel or two of grey on ground that has the rock's colour itself.
+  The heath on them, which its own fade hides past 150 m, is no longer handed over beyond that.
+
+Measured against `RENDER-155`, one library, four loads a view in the order old, new, new, old; mean ms a frame, in
+brackets the spread between two loads of one build:
+
+| View | Still | Turn |
+|---|---|---|
+| Kuopio, 1080p, 4 s turn | 5.0 to 4.9 (0.4) | 10.0 to 9.2 (0.5) |
+| Kuopio, 1080p, 1 s turn | | 11.5 to 10.6 (0.8) |
+| Kuopio, 3840x2160, 4 s turn | 4.5 to 4.3 (0.1) | 8.0 to 6.9 (0.1) |
+
+The 4 s turn draws 3,360 things a frame, 4,330 before, and takes 0.05 ms less of the graphics card at 1080p and 0.24 at
+3840x2160, the wider margin included. In the 1 s turn a mirror seldom rests, as the view moves past the margin within a
+frame. The still view has one lake, so its gain is the slabs'. A mirror in turns is a change of look: the player judges
+it in play.
+
 ### Each impostor is lit by its own yaw (2026-09-25)
 
 In play a birch changed its lighting as it handed over, from a crown lit on one side to one lit

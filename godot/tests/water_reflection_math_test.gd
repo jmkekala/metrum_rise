@@ -114,8 +114,34 @@ func _test_held_mirror() -> void:
 	_expect(is_nan(mirrors._held_levels[0]), "a sweep past a lake must not draw its mirror for seconds")
 	mirrors.free()
 
+# A resting mirror's picture serves while it covers the view and the eye has hardly moved
+# (`RENDER-154`).
+func _test_resting_mirror() -> void:
+	var projection := Projection.create_perspective(75.0, 16.0 / 9.0, 0.1, 1000.0)
+	var eye := Transform3D(Basis(Vector3.UP, 0.4), Vector3(5.0, 90.0, 5.0))
+	var turned := func(degrees: float) -> Transform3D:
+		return Transform3D(eye.basis.rotated(Vector3.UP, deg_to_rad(degrees)), eye.origin)
+	_expect(Reflection.rests(eye, eye, projection, 80.0), "a still camera keeps the picture")
+	_expect(Reflection.rests(eye, turned.call(1.5), projection, 80.0), "an ordinary turn keeps it")
+	_expect(not Reflection.rests(eye, turned.call(4.0), projection, 80.0), "a fast turn leaves it")
+	_expect(Reflection.rests(eye, eye.translated(Vector3(4.0, 0.0, 0.0)), projection, 80.0),
+		"a pan high above the lake keeps it")
+	_expect(not Reflection.rests(eye, eye.translated(Vector3(20.0, 0.0, 0.0)), projection, 80.0),
+		"a jump leaves it")
+	_expect(not Reflection.rests(eye, eye, projection, 3.0), "an eye by the water has a fresh one")
+	# What the rule promises: the view's edge after the turn lies within the picture's margin.
+	for degrees: float in [0.5, 1.0, 2.0]:
+		if Reflection.rests(eye, turned.call(degrees), projection, 80.0):
+			var edge: Vector3 = (turned.call(degrees) as Transform3D) * Vector3(
+				-1.0 / projection.x.x, 0.0, -1.0)
+			var seen := eye.affine_inverse() * edge
+			var clip := projection * Vector4(seen.x, seen.y, seen.z, 1.0)
+			_expect(absf(clip.x / clip.w) <= 1.0 + 2.1 * Reflection.REST_TURN_SHARE,
+				"the view reaches %.3f at %.1f degrees" % [absf(clip.x / clip.w), degrees])
+
 func _run() -> void:
 	_test_held_mirror()
+	_test_resting_mirror()
 	_test_vote_cache()
 	_test_fixed_target()
 	_test_proxy_events()

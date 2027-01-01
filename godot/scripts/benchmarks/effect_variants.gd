@@ -7,11 +7,10 @@
 ##
 ## - `no_mirrors`: no lake mirror draws; the water marches the screen for its reflections, as it does
 ##   where a mirror does not reach. `one_mirror`: the second lake's mirror does not draw.
-##   `turn_mirrors`: with both drawing, one a frame by turns; a mirror alone draws every frame. The
-##   water reads a mirror a frame old through the newest camera, so this prices the drawing only: its
-##   picture is not the one a game would show.
-## - `no_slabs`: no bedrock slabs with their heath. `slabs_4km`: none past SLABS_FAR_M. Both reach the
-##   patches resident when the variant starts (`slabs_missed` counts those made since).
+##   `both_mirrors`: with both drawing, both every frame rather than by turns (`RENDER-154`). The
+##   one that would rest draws its last camera again: the price is right, not the picture.
+## - `no_slabs`: no bedrock slabs with their heath. It reaches the patches resident when the variant
+##   starts (`slabs_missed` counts those made since).
 ## - `no_floor`: no forest floor (ground cover, its chunks and distant patches). `no_grass`: no grass.
 ## - `veg_grid4`, `veg_grid2`: a terrain patch is cut into 4 x 4 or 2 x 2 vegetation patches, not 8 x 8.
 ## - `trees_2km`: no tree past TREES_FAR_M. `no_vegetation`: no tree, bush, rock or hedge.
@@ -23,13 +22,12 @@ extends RefCounted
 
 const ShadowVariants := preload("res://scripts/benchmarks/shadow_variants.gd")
 
-const NAMES: Array[String] = ["no_mirrors", "one_mirror", "turn_mirrors", "no_slabs", "slabs_4km",
+const NAMES: Array[String] = ["no_mirrors", "one_mirror", "both_mirrors", "no_slabs",
 	"no_floor", "no_grass", "veg_grid4", "veg_grid2", "trees_2km", "no_vegetation", "no_clouds",
 	"no_contact"]
 # Parts of which a variant takes one at most.
-const EXCLUSIVE := [["no_mirrors", "one_mirror", "turn_mirrors"], ["no_slabs", "slabs_4km"],
+const EXCLUSIVE := [["no_mirrors", "one_mirror", "both_mirrors"],
 	["veg_grid4", "veg_grid2", "no_vegetation"], ["trees_2km", "no_vegetation"]]
-const SLABS_FAR_M := 4000.0
 const TREES_FAR_M := 2000.0
 
 # The mirror part in effect, read before every draw.
@@ -58,10 +56,9 @@ static func apply(main: Node, sun: DirectionalLight3D, variant: String) -> void:
 	var lighting := main.get_node("SceneLighting")
 	ShadowVariants.apply(lighting, sun, shadow_part(variant))
 	_set_mirrors(main, "no_mirrors" if parts.has("no_mirrors") else "one_mirror" if parts.has("one_mirror")
-		else "turn_mirrors" if parts.has("turn_mirrors") else "")
+		else "both_mirrors" if parts.has("both_mirrors") else "")
 	for slabs: MeshInstance3D in _slabs(main):
 		slabs.visible = not parts.has("no_slabs")
-		slabs.visibility_range_end = SLABS_FAR_M if parts.has("slabs_4km") else 0.0
 		slabs.set_meta(&"effect_variant", true)
 	_set_layer(main.get_node_or_null("UnderstoryFloor"), not parts.has("no_floor"))
 	_set_layer(main.get_node_or_null("Grass"), not parts.has("no_grass"))
@@ -100,18 +97,15 @@ static func _set_mirrors(main: Node, part: String) -> void:
 		RenderingServer.frame_pre_draw.connect(_hold_mirrors)
 	elif part.is_empty() and RenderingServer.frame_pre_draw.is_connected(_hold_mirrors):
 		RenderingServer.frame_pre_draw.disconnect(_hold_mirrors)
-	# The reflection sets a mirror's target only when it starts or stops: let it start them again.
+	# Both start again, each with a picture of its own.
 	for mirror: Array in _reflection.get("_mirrors"):
 		_reflection.call("_set_active", mirror, false)
 
 static func _hold_mirrors() -> void:
 	var mirrors: Array = _reflection.get("_mirrors")
-	if _mirror_part == "turn_mirrors":
-		var both: bool = mirrors[0][3] and mirrors[1][3]
-		for index in mirrors.size():
-			var drawn: bool = mirrors[index][3] and (not both or Engine.get_frames_drawn() % 2 == index)
-			mirrors[index][0].render_target_update_mode = (
-				SubViewport.UPDATE_ALWAYS if drawn else SubViewport.UPDATE_DISABLED)
+	if _mirror_part == "both_mirrors":
+		for mirror: Array in mirrors:
+			_reflection.call("_set_active", mirror, mirror[3])
 		return
 	for index in range(1 if _mirror_part == "one_mirror" else 0, mirrors.size()):
 		_reflection.call("_set_active", mirrors[index], false)

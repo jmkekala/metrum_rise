@@ -1990,6 +1990,12 @@ func _slab_mesh(data: Dictionary) -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods)
 	return mesh
 
+# How far the bedrock slabs draw (`RENDER-154`): past it one is a pixel or two of grey on ground that
+# has the rock's colour itself, and those slabs took 0.9 ms of a turn over Kuopio.
+const SLAB_RANGE_M := 4000.0
+# The band over which the heath on them fades out.
+const SHELF_HEATH_FADE_M := Vector2(90.0, 150.0)
+
 # The reduced heath normally fades out at close range. Cut shelves keep
 # that model throughout, without changing the forest floor's materials.
 var _shelf_heath: ArrayMesh
@@ -2004,7 +2010,7 @@ func _shelf_heath_mesh() -> ArrayMesh:
 			if material != null:
 				var own := material.duplicate() as ShaderMaterial
 				own.set_shader_parameter("floor_fade_in_m", Vector2(-2, -1))
-				own.set_shader_parameter("floor_fade_m", Vector2(90, 150))
+				own.set_shader_parameter("floor_fade_m", SHELF_HEATH_FADE_M)
 				_shelf_heath.surface_set_material(surface, own)
 	return _shelf_heath
 
@@ -2037,6 +2043,9 @@ func _commit_slabs(parent: MeshInstance3D, stage: Dictionary) -> void:
 	if slabs.mesh == mesh:
 		return
 	slabs.mesh = mesh
+	# Measured to the middle of the slabs' bounds, as the engine does.
+	var reach := 0.5 * mesh.get_aabb().size.length() if mesh != null else 0.0
+	slabs.visibility_range_end = SLAB_RANGE_M + reach
 	var plants := slabs.get_node_or_null(^"Heath") as MultiMeshInstance3D
 	var batch: MultiMesh = stage.get("heath")
 	if plants == null:
@@ -2046,6 +2055,7 @@ func _commit_slabs(parent: MeshInstance3D, stage: Dictionary) -> void:
 		plants.name = "Heath"
 		slabs.add_child(plants)
 	plants.multimesh = batch
+	plants.visibility_range_end = SHELF_HEATH_FADE_M.y + reach
 
 func _commit_patch_land_cover(patch: Dictionary, stage: Dictionary) -> void:
 	_graded_material_changed(patch.get("key"))
