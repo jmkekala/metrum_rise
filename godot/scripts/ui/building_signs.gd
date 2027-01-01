@@ -4,7 +4,8 @@
 ## (docs/ui.md "Signs over buildings"): one over each building where there is room on the screen, else
 ## one for a street with the number of its buildings, and further out one for several streets. Which
 ## buildings comes from the simulation; this layer groups, draws and answers clicks.
-## O(streets in view) five times a second, O(signs) a frame.
+## O(streets in view) five times a second and O(signs) a frame while the view moves or a sign comes, goes
+## or slides; O(1) else.
 ##
 ## Rust methods called: get_building_signs()
 class_name BuildingSigns
@@ -66,7 +67,11 @@ var _split: Dictionary[int, bool] = {}
 var _joined: Dictionary[int, int] = {}
 var _ask_wait := 0.0
 var _group_wait := 0.0
-var _seen_from := Transform3D()
+# What the signs were last placed for, whether they were grouped for that, and whether one still moves
+# or fades.
+var _seen_from := []
+var _is_grouped := false
+var _is_easing := false
 var _plate := StyleBoxFlat.new()
 
 
@@ -107,12 +112,27 @@ func _process(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
 		return
+	var seen_from := [camera.global_transform, camera.fov, get_viewport_rect().size, UIStyle.scaled_px(SIZE)]
+	var moves := seen_from != _seen_from
+	_seen_from = seen_from
+	_is_grouped = _is_grouped and not moves
 	_group_wait -= delta
-	if _group_wait <= 0.0:
+	if _group_wait <= 0.0 and not _is_grouped:
 		_group_wait = GROUP_S
 		_group(camera)
-	var moves := camera.global_transform != _seen_from
-	_seen_from = camera.global_transform
+		_is_grouped = true
+		_is_easing = true
+		# A number may have changed where nothing moves.
+		moves = true
+	if _is_easing:
+		_is_easing = _ease(delta)
+	if moves or _is_easing:
+		queue_redraw()
+
+
+# Brings each sign nearer to its place and its look. Whether one was not there yet.
+func _ease(delta: float) -> bool:
+	var moves := false
 	for key: Variant in _signs.keys():
 		var sign_: Sign = _signs[key]
 		var alpha := move_toward(sign_.alpha, 1.0 if sign_.stays else 0.0, delta / FADE_S)
@@ -123,8 +143,7 @@ func _process(delta: float) -> void:
 			sign_.at = sign_.goal
 		if alpha == 0.0 and not sign_.stays:
 			_signs.erase(key)
-	if moves:
-		queue_redraw()
+	return moves
 
 
 # With nothing being built, and the city's windows on the screen: they go while the player drives.
@@ -145,6 +164,7 @@ func _ask() -> void:
 
 ## Takes the buildings as `get_building_signs()` gives them.
 func set_rows(rows: PackedFloat32Array) -> void:
+	_is_grouped = false
 	var streets: Dictionary[int, Street] = {}
 	for i in range(0, rows.size(), FLOATS):
 		var id := int(rows[i + 4])

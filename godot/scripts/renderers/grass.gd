@@ -36,7 +36,8 @@ const FAR_WINDOW_CELLS := 151
 const VIEW_MARGIN_M := 6.0
 const MASK_SIZE := 1024
 const PATCH_SLOTS := 4
-# Copy bindings, never images. Changes include water uploads, crown edits and pooled materials.
+# Copy bindings, never images, when `material_revision` of the terrain says that one may have changed:
+# water uploads, crown edits and pooled materials among them.
 const TERRAIN_PARAMETERS := [
 	&"heightmap", &"heightmap_texture_size", &"inner_sample_offset_texels",
 	&"inner_sample_size_texels", &"patch_world_size_m", &"terrain_cell_m",
@@ -67,6 +68,8 @@ var _mask_meshes: Array[MeshInstance3D] = []
 var _graded_mask_cells: Array[Array] = []
 var _graded_mask_revisions: Array[int] = []
 var _bindings: Array[Dictionary] = []
+# Per draw, the patch its `_bindings` were last copied from (_process `source_state`).
+var _bound: Array[Array] = []
 var _keys: Array[Vector2i] = []
 # Private mask renders scheduled since setup. The renderer and idle-frame regression read this
 # monotonic counter; steady frames only compare revisions and do not advance it.
@@ -101,6 +104,7 @@ func _ready() -> void:
 	_bindings.resize(PATCH_SLOTS * 3)
 	for index in _bindings.size():
 		_bindings[index] = {}
+		_bound.append([])
 
 func _create_draw(
 	mesh: Mesh, radius_m: float, window_cells: int, slot: int
@@ -139,8 +143,9 @@ func rebuild_from_simulation_state() -> void:
 		for mirror: Array in _graded_mask_cells[slot]:
 			RenderingServer.instance_set_visible(mirror[0], false)
 			mirror[2] = -1
-	for binding in _bindings:
-		binding.clear()
+	for index in _bindings.size():
+		_bindings[index].clear()
+		_bound[index].clear()
 
 func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
@@ -202,8 +207,10 @@ func _process(_delta: float) -> void:
 		_sync_graded_mask(slot, source, graded_cells, key)
 		mask_mesh.visible = graded_cells.is_empty()
 		var mask_material := mask_mesh.material_override as ShaderMaterial
-		if _keys[slot] != key or mask_mesh.mesh != source.mesh or mask_material.get_shader_parameter(
-				&"heightmap") != terrain_material.get_shader_parameter(&"heightmap"):
+		var outer_index := 2 * PATCH_SLOTS + slot
+		var source_state := [key, terrain_material, source.mesh, source.position, _terrain.material_revision]
+		if _bound[outer_index] != source_state and (_keys[slot] != key or mask_mesh.mesh != source.mesh
+				or mask_material.get_shader_parameter(&"heightmap") != terrain_material.get_shader_parameter(&"heightmap")):
 			_keys[slot] = key
 			mask_mesh.mesh = source.mesh
 			mask_mesh.position = source.position
@@ -218,15 +225,14 @@ func _process(_delta: float) -> void:
 		var mask_size := (_masks[slot].get_node("Camera") as Camera3D).size
 		var mask_bounds := Vector4(source.position.x - mask_size * 0.5,
 			source.position.z - mask_size * 0.5, mask_size, mask_size)
-		var outer_index := 2 * PATCH_SLOTS + slot
 		_set_binding(outer_index, &"far_radius_m", far_radius)
-		_place_layer(outer_index, source, terrain_material, patch_min, patch_size, mask_bounds,
+		_place_layer(outer_index, source_state, source, terrain_material, patch_min, patch_size, mask_bounds,
 			center, FAR_CELL_M, far_half, view, far_reach)
 		if _draws[slot].visible:
-			_place_layer(slot, source, terrain_material, patch_min, patch_size, mask_bounds,
+			_place_layer(slot, source_state, source, terrain_material, patch_min, patch_size, mask_bounds,
 				center, CELL_M, half_cells, view, reach)
 		if _near_draws[slot].visible:
-			_place_layer(PATCH_SLOTS + slot, source, terrain_material, patch_min, patch_size,
+			_place_layer(PATCH_SLOTS + slot, source_state, source, terrain_material, patch_min, patch_size,
 				mask_bounds, center, NEAR_CELL_M, near_half_cells, view, near_reach)
 
 # The box, in ground directions times a layer's reach, around what `camera` can see of the ground
@@ -281,7 +287,7 @@ static func _layer_cells(
 # patch. Both patches submit a cell straddling their seam; the shader's half-open root test
 # chooses exactly one owner after jitter, so crossing a seam cannot move a card.
 func _place_layer(
-	index: int, source: MeshInstance3D, terrain_material: ShaderMaterial, patch_min: Vector2,
+	index: int, source_state: Array, source: MeshInstance3D, terrain_material: ShaderMaterial, patch_min: Vector2,
 	patch_size: Vector2, mask_bounds: Vector4, center: Vector2, cell_m: float, half_cells: int,
 	view: Rect2, reach: float
 ) -> void:
@@ -296,6 +302,9 @@ func _place_layer(
 	draw.position = Vector3(snapped_center.x, 0.0, snapped_center.y)
 	_set_binding(index, &"window_cell", Vector2(cells.position))
 	_set_binding(index, &"window_columns", counts.x)
+	if _bound[index] == source_state:
+		return
+	_bound[index] = source_state
 	_set_binding(index, &"patch_origin", patch_min)
 	_set_binding(index, &"mask_world_bounds", mask_bounds)
 	var plane := source.mesh as PlaneMesh

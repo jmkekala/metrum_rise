@@ -401,7 +401,7 @@ func _apply_variant(variant: String) -> void:
 		floor_node.set_process(floor_on)
 		floor_node.visible = floor_on
 	var effects := not (minimal or variant == "no_ssil_glow")
-	# The day cycle writes ssil_enabled every frame (on only while windows can be lit).
+	# The day cycle writes ssil_enabled by itself (on only while windows can be lit).
 	_lighting.ssil_allowed = effects and variant != "no_ssil"
 	_environment.glow_enabled = effects and variant != "no_glow"
 	# The sun's shadows and the receivers' cloud lookup (`shadow_variants.gd`).

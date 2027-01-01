@@ -212,7 +212,13 @@ var _mist_map_generation := -1
 # The shadow window the cloud effect baked last frame, as the receivers' global reads it.
 var _baked_shadow_window := Vector4.ZERO
 var _simulation: Node
-# Written in place every frame, so the per-frame lighting path allocates nothing.
+# What the last whole pass of the day cycle was for, what the camera alone moved by was seen from since,
+# and what following the camera needs of that pass.
+var _sky_taken := []
+var _camera_taken := []
+var _clouds := Vector4.ZERO
+var _clear_air := 0.0
+# Written in place, so the lighting's values allocate nothing.
 var _day_sample := DayCycleConfig.create_sample()
 var _preview_day := -1
 var _pinned_day_fraction := -1.0
@@ -397,18 +403,28 @@ func _process(delta: float) -> void:
 	_update_distance_fade()
 
 # Every write here is a single RenderingServer call that covers the whole world, so the cost
-# is a constant handful of calls per frame regardless of how many patches are resident.
+# is a constant handful of calls per frame regardless of how many patches are resident. Between two
+# ticks of the clock only the camera's part is done anew, and nothing while the camera stands too.
 func _apply_day_cycle() -> void:
 	var air := Vector4.ZERO
 	if _simulation != null and _simulation.has_method("get_weather_air"):
 		air = _simulation.get_weather_air(_preview_day)
-	DayCycleConfig.sample_into(_current_day_fraction(), _day_sample, _current_day(),
-		DayCycleConfig.MIDSUMMER, air.y)
+	var fraction := _current_day_fraction()
+	var day := _current_day()
 	var clouds := FALLBACK_WEATHER_CLOUDS
 	var wind := Vector4(_local_wind_clock_s, 1.0, 0.0, 0.0)
 	if _simulation != null and _simulation.has_method("get_weather_clouds"):
 		clouds = _simulation.get_weather_clouds()
 		wind = _simulation.get_weather_wind()
+	var taken := [fraction, day, air, clouds, wind, _hdr, window_spill, ssil_allowed, shadows_allowed,
+		cloud_shadows_allowed]
+	# Falling drops and mist follow the camera and the frame by themselves.
+	if taken == _sky_taken and air.x <= 0.0 and (_mist_effect == null or _mist_effect.density <= 0.0):
+		_follow_camera()
+		return
+	_sky_taken = taken
+	_camera_taken.clear()
+	DayCycleConfig.sample_into(fraction, _day_sample, day, DayCycleConfig.MIDSUMMER, air.y)
 	clouds = _clear_shower(air, clouds, wind.x)
 	var deck := smoothstep(0.8, 1.0, clouds.z)
 	if deck > 0.0:
@@ -417,8 +433,29 @@ func _apply_day_cycle() -> void:
 	_apply_environment_palette(_day_sample)
 	_apply_shader_globals(_day_sample)
 	_apply_weather_globals(_day_sample, air, clouds, deck, wind)
-	_apply_sun_haze(_day_sample, (1.0 - deck) * (1.0 - air.x))
+	_clouds = clouds
+	_clear_air = (1.0 - deck) * (1.0 - air.x)
+	_apply_sun_haze(_day_sample, _clear_air)
 	_apply_sky_palette(_day_sample, clouds.z, air.x, deck)
+
+# What hangs on the camera under an unchanged sky: the shadow grid, the haze near the ground and the
+# baked cloud shadows' window. Nothing once the camera stands over unchanged ground, the sun's shadow
+# keeps its settings and all of them have come to rest.
+func _follow_camera() -> void:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var taken := [] if camera == null or _sun == null else [camera.global_transform, camera.fov, camera.size, camera.near,
+		camera.far, camera.get_viewport().get_visible_rect().size, _height_over_ground(camera),
+		_sun.directional_shadow_mode, _sun.directional_shadow_max_distance, _sun.directional_shadow_blend_splits,
+		_sun.light_angular_distance]
+	if taken == _camera_taken and _shadow_grid.is_settled():
+		return
+	# The cloud shadows' window is published a frame after it is set, so one more pass follows a change.
+	var window := _baked_shadow_window
+	_apply_key_light(_day_sample)
+	_apply_sun_haze(_day_sample, _clear_air)
+	_apply_cloud_shadow_window(_clouds, _day_sample.sun_direction, _simulation != null
+		and _simulation.has_method("get_weather_clouds"))
+	_camera_taken = taken if window == _baked_shadow_window else []
 
 # A continuous roof screens distant air independently of the light on the ground.
 func _apply_deck_light(sample: DayCycleConfig.Sample, deck: float, rain: float) -> void:
@@ -449,7 +486,7 @@ func pin_hour_of_day(hour: float, day_choice := "") -> void:
 	_apply_day_cycle()
 
 ## Returns the lighting state the last applied frame resolved to. Read-only: the node rewrites
-## it every frame.
+## it whenever the sky changes.
 func current_sample() -> DayCycleConfig.Sample:
 	return _day_sample
 
@@ -505,13 +542,17 @@ func _key_light_basis(direction: Vector3) -> Basis:
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if camera == null:
 		return _shadow_grid.turn(direction, Vector3.ZERO)
-	var at := camera.global_position
-	var height := at.y
-	if _simulation != null and _simulation.has_method("get_world_surface_height"):
-		height -= _simulation.get_world_surface_height(Vector2(at.x, at.z))
+	var height := _height_over_ground(camera)
 	if _sun.shadow_enabled:
 		_shadow_grid.fit(_sun, camera, height)
 	return _shadow_grid.turn(direction, SunShadowGrid.focus_of(camera, height))
+
+# The camera's height over the ground, or over zero where there is no world.
+func _height_over_ground(camera: Camera3D) -> float:
+	var at := camera.global_position
+	if _simulation != null and _simulation.has_method("get_world_surface_height"):
+		return at.y - _simulation.get_world_surface_height(Vector2(at.x, at.z))
+	return at.y
 
 func _request_hdr() -> void:
 	var window := get_window()
@@ -563,9 +604,7 @@ func _apply_sun_haze(sample: DayCycleConfig.Sample, clear: float) -> void:
 		share = 0.0
 	var camera := get_viewport().get_camera_3d() if share > 0.0 else null
 	if camera != null and _simulation != null and _simulation.has_method("get_world_surface_height"):
-		var at := camera.global_position
-		share *= 1.0 - smoothstep(HAZE_HEIGHT_M.x, HAZE_HEIGHT_M.y,
-			at.y - _simulation.get_world_surface_height(Vector2(at.x, at.z)))
+		share *= 1.0 - smoothstep(HAZE_HEIGHT_M.x, HAZE_HEIGHT_M.y, _height_over_ground(camera))
 	_distance_fade_environment.volumetric_fog_enabled = share > 0.01
 	_distance_fade_environment.volumetric_fog_density = HAZE_DENSITY * share
 
@@ -1001,6 +1040,7 @@ func _configure_sun(scene_root: Node) -> void:
 func apply_graphics_settings() -> void:
 	if is_instance_valid(_sun):
 		_apply_shadow_quality(_sun)
+	_sky_taken.clear()
 	GameSettings.apply_terrain_relief()
 	if _distance_fade_environment != null:
 		_request_hdr()

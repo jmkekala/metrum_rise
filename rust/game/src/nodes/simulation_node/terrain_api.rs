@@ -933,12 +933,14 @@ impl SimulationNode {
 
     /// Returns the visible world-surface height at a position: the compiled roadbed where a
     /// road covers it, else the graded surface (`TERRAIN-07-F`). Read from the published
-    /// surface (`CODE-26`), never the core lock; zero before the first publication.
+    /// surface (`CODE-26`), never the core lock; zero before the first publication. The last answer
+    /// is kept: several scripts a frame ask for the ground under the camera (`PERF-53`).
     #[func]
     pub fn get_world_surface_height(&self, pos: Vector2) -> f32 {
-        self.frame_queries()
-            .surface
-            .map_or(0.0, |surface| surface.surface_height_at(pos))
+        let surface = self.snapshot.read().unwrap().queries.surface.clone();
+        surface.map_or(0.0, |surface| {
+            self.ground_asked.borrow_mut().height(&surface, pos)
+        })
     }
 
     /// The surface a car at `from_y` stands on at a position: the visible one, or the road or

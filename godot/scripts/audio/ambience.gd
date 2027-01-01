@@ -51,6 +51,8 @@ const SHORE_REACH_BY_VIEW := 0.6
 ## Water in this share of the ways around sounds in full, a pond or a brook in fewer for less.
 const SHORE_WHOLE := 0.4
 const SHORE_INTERVAL_S := 0.15
+## Over the same ground the water is asked for only so often, for a lake dug or drained meanwhile.
+const SHORE_AGAIN_S := 2.0
 ## How far to one side the shore goes at most, and the metres at which it is there.
 const SHORE_PAN := 0.7
 const SHORE_PAN_FROM_M := 8.0
@@ -58,6 +60,8 @@ const SHORE_BUS := "AmbienceShore"
 const SILENT_DB := -80.0
 ## A place's level against its share of the ground: a thin forest is already clearly heard.
 const COVER_CURVE := 0.5
+## A smaller change of a layer's volume is not passed on.
+const HEARD_DB := 0.01
 ## Trees are heard in full from this share of the ground, and make way for the forest's own air after it.
 const TREES_WHOLE := 0.12
 ## Open water is heard from this share of the ground to that one, and the shore less by as much.
@@ -67,6 +71,7 @@ const BIRDS_SUN_DEG := Vector2(3.0, -4.0)
 
 var _sound: Node
 var _players := {}            # id -> AudioStreamPlayer
+var _layers := {}             # id -> its place, its layer and its place's sample (PLACE_SAMPLE, or -1)
 var _targets := {}            # id -> target gain, linear
 var _gains := {}              # id -> current gain, linear
 var _sample := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
@@ -89,6 +94,10 @@ var _birds_hushed := 0.0
 var _shore := 0.0
 var _shore_side := 0.0
 var _shore_elapsed := SHORE_INTERVAL_S
+# The closest water as last asked for, where that was (the focus and the reach) and how long ago.
+var _water := Vector4(0.0, 0.0, -1.0, 0.0)
+var _water_at := Vector3.INF
+var _water_age := 0.0
 var _panner: AudioEffectPanner
 # How much of the mix a louder sound hides, and how much it was told to this frame.
 var _drowned := 0.0
@@ -158,7 +167,12 @@ func _process(delta: float) -> void:
 		_shore_elapsed = 0.0
 		var reach := SHORE_REACH_M + distance * SHORE_REACH_BY_VIEW
 		var right := Vector2(camera.global_basis.x.x, camera.global_basis.x.z).normalized()
-		_hear_shore(simulation.get_water_near(focus, reach), reach, right)
+		_water_age += SHORE_INTERVAL_S
+		if _water_at != Vector3(focus.x, focus.y, reach) or _water_age >= SHORE_AGAIN_S:
+			_water_at = Vector3(focus.x, focus.y, reach)
+			_water_age = 0.0
+			_water = simulation.get_water_near(focus, reach)
+		_hear_shore(_water, reach, right)
 	if _needs_hum:
 		_hum_elapsed += delta
 		_hum_age += delta
@@ -217,17 +231,17 @@ func _mix(delta: float) -> void:
 	var birds := _birds * (1.0 - _birds_hushed)
 	_birds_hushed = 0.0
 	for id: String in _players:
-		var index: int = PLACE_SAMPLE.get(id.get_slice(".", 1), -1)
+		var place: String = _layers[id][0]
+		var layer: String = _layers[id][1]
+		var index: int = _layers[id][2]
 		var local := index >= 3
 		var target: float
 		if local:
 			# These are already distance-attenuated linear gains, independent of orbit zoom.
 			target = _sample[index]
-		elif id.begins_with("ambience.sky."):
+		elif place == "sky":
 			target = sky
 		else:
-			var layer := id.get_slice(".", 2)
-			var place := id.get_slice(".", 1)
 			var cover := cover_level(place, _sample[index]) if index >= 0 else 1.0
 			if place == "open":
 				cover = cover_level(place, 1.0 - _sample[0] - _sample[1] - _sample[2])
@@ -235,11 +249,13 @@ func _mix(delta: float) -> void:
 				cover = _shore * (1.0 - cover_level("water", _sample[index]))
 			target = cover * (far if layer == "far" else near) * (birds if layer == "birds" else 1.0)
 		_targets[id] = target
-		var gain := lerpf(_gains.get(id, 0.0), target, hum_blend if local or id.begins_with("ambience.shore.") else blend)
+		var gain := lerpf(_gains.get(id, 0.0), target, hum_blend if local or place == "shore" else blend)
 		_gains[id] = gain
 		var player: AudioStreamPlayer = _players[id]
 		var base: float = _sound.bank.events[id].settings.volume_db
-		player.volume_db = base + linear_to_db(gain * (1.0 - _drowned)) if gain > 0.0001 else SILENT_DB
+		var volume := base + linear_to_db(gain * (1.0 - _drowned)) if gain > 0.0001 else SILENT_DB
+		if absf(player.volume_db - volume) > HEARD_DB:
+			player.volume_db = volume
 		if local and player.stream_paused != (gain <= 0.0001):
 			player.stream_paused = gain <= 0.0001
 
@@ -285,6 +301,7 @@ func _rebuild_layers(changed: PackedStringArray) -> void:
 		if not wanted.has(id) or changed.is_empty() or changed.has(id):
 			_players[id].queue_free()
 			_players.erase(id)
+			_layers.erase(id)
 			if not wanted.has(id):
 				_gains.erase(id)
 				_targets.erase(id)
@@ -311,6 +328,7 @@ func _rebuild_layers(changed: PackedStringArray) -> void:
 		# never line up.
 		player.play(randf() * stream.get_length())
 		_players[id] = player
+		_layers[id] = [id.get_slice(".", 1), id.get_slice(".", 2), index]
 
 # The loops are stereo, so the shore gets a bus of its own that leans to the water's side.
 func _shore_bus(into: StringName) -> StringName:
@@ -330,10 +348,12 @@ func _stop_layers() -> void:
 		player.stream = null
 		player.queue_free()
 	_players.clear()
+	_layers.clear()
 	_gains.clear()
 	_targets.clear()
 	_sample.fill(0.0)
 	_shore = 0.0
+	_water_at = Vector3.INF
 	_sample_elapsed = SAMPLE_INTERVAL_S
 	_hum_elapsed = HUM_INTERVAL_S
 	_hum_age = 0.0

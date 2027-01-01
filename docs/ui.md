@@ -956,8 +956,8 @@ kind of trouble. A city whose garbage is collected has next to none.
 - **Clicking**, with no tool in use: a building's opens its card, a group's moves the camera there. The
   symbol is no control, so the wheel and gestures over it stay the camera's.
 - **Hidden** while anything is built, while the player drives, walks or flies, and under the pause menu.
-- **Cost.** One call a second, skipped while the simulation is busy, grouping five times a second, and
-  O(signs) a frame.
+- **Cost.** One call a second, skipped while the simulation is busy. Grouping at most five times a second,
+  and only once the view or the signs moved.
 
 ### 6. Debug Console
 

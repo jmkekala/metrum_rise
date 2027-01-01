@@ -44,6 +44,9 @@ const TerrainBiomeDebug := preload("res://scripts/renderers/terrain_biome_debug.
 
 const TreeSpecies := preload("res://scripts/renderers/tree_species.gd")
 const VegetationPack := preload("res://scripts/renderers/vegetation_pack.gd")
+const PipelineTemplate := preload("res://scripts/renderers/pipeline_template.gd")
+const IMPOSTOR_SHADER := preload("res://scripts/shaders/floor_impostor.gdshader")
+const PATCH_SHADER := preload("res://scripts/shaders/floor_patch_impostor.gdshader")
 # Relative to the vegetation pack's vegetation/ folder.
 const TILE_DIR := "understory/tiles/"
 const CARD_FORMS := ["bilberry", "fern", "lingonberry", "heather", "crowberry", "bogberry",
@@ -415,7 +418,8 @@ var _jobs: Array[Job] = []
 var _bounds := {}
 var _sim: Node
 var _terrain: Node
-var _materials := {}
+# Kept across the menu and world scenes so the duff retains its compiled pipelines.
+static var _duff_surface: ShaderMaterial
 ## Impostor array layer per floor model; empty when the pack has no floor bake.
 var _impostor_layers := {}
 var _impostor_material: ShaderMaterial
@@ -447,6 +451,8 @@ var _mask_blank := false
 # last stroke seen.
 var _strokes_pending := false
 var _stroke_seen := 0
+# What a pass that left nothing to do had seen (_stream): seeing the same again needs no pass.
+var _rest_view := []
 ## Per-frame build time; METRUM_UNDERSTORY_BUDGET_US raises it for stills.
 var _budget_us := BUILD_BUDGET_US
 # This frame's budget: _budget_us, or the catch-up budget (_process).
@@ -467,6 +473,22 @@ var instances_drawn := 0
 var frame_us := 0
 var read_us := 0
 var publish_us := 0
+
+## What the first close view draws of the floor (`RENDER-160`): its opaque plants, their cards, the
+## patches and the duff, each on its real vertex format. No floor models or textures are loaded.
+## O(1), at startup only.
+static func pipeline_prewarm_surfaces() -> Array:
+	var source := StandardMaterial3D.new()
+	source.normal_enabled = true
+	source.vertex_color_use_as_albedo = true
+	var opaque := TreeSpecies.WindowMaterials.create(source, false,
+		TreeSpecies.WindowMaterials.DEFAULT_BRIGHTNESS, Vector2.ZERO, false, true)
+	var format := Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT | Mesh.ARRAY_FORMAT_COLOR \
+		| Mesh.ARRAY_FORMAT_TEX_UV
+	var quad := QuadMesh.new()
+	return [[PipelineTemplate.format_mesh(format), opaque],
+		[quad, PipelineTemplate.bare(IMPOSTOR_SHADER)], [quad, PipelineTemplate.bare(PATCH_SHADER)],
+		[PipelineTemplate.format_mesh(format | Mesh.ARRAY_FORMAT_TEX_UV2), _duff_material()]]
 
 func _ready() -> void:
 	# The exclusion follows the floor draw. Reuse these metre-cell cuts for
@@ -674,6 +696,7 @@ func rebuild_from_simulation_state() -> void:
 	_near_heights.clear()
 	_far_heights.clear()
 	_mask_dirty = true
+	_rest_view.clear()
 
 func _process(_delta: float) -> void:
 	var entered := Time.get_ticks_usec()
@@ -681,7 +704,8 @@ func _process(_delta: float) -> void:
 	frame_us += Time.get_ticks_usec() - entered
 
 # Publishes the chunks laid out since the last frame, hands the readings that came in to the workers
-# and asks for the ones the camera wants next.
+# and asks for the ones the camera wants next. O(chunks in reach), and O(1) while the camera stands
+# over a finished floor.
 func _stream() -> void:
 	var camera := get_viewport().get_camera_3d()
 	if _debug and Engine.get_process_frames() % 120 == 0:
@@ -693,6 +717,11 @@ func _stream() -> void:
 	visible = not TerrainBiomeDebug.active()
 	var revision := int(_sim.get_biome_map_revision())
 	var stamp := int(_sim.get_biome_edit_generation())
+	var source := int(_sim.get_floor_height_revision())
+	var view := [camera.global_position, revision, stamp, source, int(_sim.get_land_cover_epoch()),
+		_terrain.stroke_number if _terrain != null else 0]
+	if view == _rest_view:
+		return
 	if revision != _biome_revision or stamp != _stamp:
 		var was := _stamp
 		_stamp = stamp
@@ -703,7 +732,6 @@ func _stream() -> void:
 		_stroke_seen = _terrain.stroke_number
 		_strokes_pending = true
 	var eye := Vector2(camera.global_position.x, camera.global_position.z)
-	var source := int(_sim.get_floor_height_revision())
 	if source != _height_revision:
 		_height_revision = source
 		_detail_heights.clear()
@@ -743,7 +771,7 @@ func _stream() -> void:
 	# past the plants for seconds after a zoom in.
 	# A stale draw uses the catch-up allowance, and the outgoing draw stays until _finish publishes.
 	var started := Time.get_ticks_usec()
-	_advance_fades()
+	var is_fading := _advance_fades()
 	var next := _next_chunk(wanted, eye, height)
 	var far_next := _next_far(far_wanted)
 	var near_edit: bool = _chunks.has(next) and _chunks[next].level < 0
@@ -751,11 +779,13 @@ func _stream() -> void:
 	# After a terrain stroke it still stands right (_stand_on), so its rebuilds take no longer frame.
 	_frame_budget_us = maxi(_budget_us, CATCH_UP_BUDGET_US) \
 		if (near_edit or far_edit) and not _strokes_pending else _budget_us
+	var has_published := false
 	# Publish what is laid out, in the order it began: the far chunk under a near one lands first.
 	while not _jobs.is_empty() and _jobs[0].task != -1 \
 			and WorkerThreadPool.is_task_completed(_jobs[0].task) \
 			and Time.get_ticks_usec() - started < _frame_budget_us:
 		var job: Job = _jobs.pop_front()
+		has_published = true
 		WorkerThreadPool.wait_for_task_completion(job.task)
 		if job.stale:
 			continue
@@ -766,9 +796,12 @@ func _stream() -> void:
 		else:
 			_finish(job.build)
 		publish_us += Time.get_ticks_usec() - publishing
+	var is_next_known := not has_published
 	while Time.get_ticks_usec() - started < _frame_budget_us:
-		next = _next_chunk(wanted, eye, height)
-		far_next = _next_far(far_wanted)
+		if not is_next_known:
+			next = _next_chunk(wanted, eye, height)
+			far_next = _next_far(far_wanted)
+		is_next_known = false
 		near_edit = _chunks.has(next) and _chunks[next].level < 0
 		far_edit = _far.has(far_next)
 		if _jobs.size() >= BUILD_JOBS + READ_AHEAD + int(near_edit or far_edit):
@@ -799,6 +832,10 @@ func _stream() -> void:
 	if _strokes_pending and _jobs.is_empty() and next.x == NO_CHUNK and far_next.x == NO_CHUNK:
 		_strokes_pending = not _terrain.drop_released_strokes()
 	_update_mask(eye)
+	# A moving camera asks by where it will be (_leaves), so the floor rests from its second still frame.
+	var is_done: bool = _jobs.is_empty() and next.x == NO_CHUNK and far_next.x == NO_CHUNK \
+		and step == Vector3.ZERO and not is_fading and not has_published and not _strokes_pending
+	_rest_view = view if is_done else []
 
 # Asks for a chunk's reading and notes the revisions it will be at least as new as. An `edit` goes
 # ahead of every chunk not being laid out yet. O(_jobs).
@@ -949,7 +986,7 @@ func _load_impostors() -> void:
 	var metadata: Dictionary = VegetationPack.json(IMPOSTOR_FILE)
 	var layers: Array = metadata["layers"]
 	var material := ShaderMaterial.new()
-	material.shader = preload("res://scripts/shaders/floor_impostor.gdshader")
+	material.shader = IMPOSTOR_SHADER
 	for channel in ["albedo", "normal"]:
 		var images: Array[Image] = []
 		for model: String in layers:
@@ -1013,7 +1050,7 @@ func _load_patches() -> void:
 		layers.append({"stem": "floor_group_" + layout["name"],
 			"bake": grouped["groups"][layout["name"]], "layout": layout})
 	var material := ShaderMaterial.new()
-	material.shader = preload("res://scripts/shaders/floor_patch_impostor.gdshader")
+	material.shader = PATCH_SHADER
 	for channel in ["albedo", "normal"]:
 		var images: Array[Image] = []
 		for entry: Dictionary in layers:
@@ -2020,9 +2057,9 @@ func _duff(xz: Vector2, colours: Array) -> Color:
 # colour (carried in UV and UV2.x) times the floor's baked ground of the set (layer in UV2.y,
 # understory_ground.gdshaderinc), the same ground the terrain draws past the rings, so the
 # slivers between patches show the floor's structure, not a flat colour.
-func _duff_material() -> Material:
-	if _materials.has("duff"):
-		return _materials["duff"]
+static func _duff_material() -> Material:
+	if _duff_surface != null:
+		return _duff_surface
 	var material := StandardMaterial3D.new()
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material.vertex_color_use_as_albedo = true
@@ -2048,7 +2085,7 @@ func _duff_material() -> Material:
 	lit.shader = shader
 	lit.set_shader_parameter("far_band", FAR_BAND_M)
 	lit.set_shader_parameter("floor_fade", FLOOR_FADE_M)
-	_materials["duff"] = lit
+	_duff_surface = lit
 	return lit
 
 # Same sample centres and warp as floor_weights. Choose the set independently
@@ -2698,10 +2735,12 @@ func _fade_detail(node: Node3D, chunk: Chunk) -> void:
 func _set_soil_cut(chunk: Chunk) -> void:
 	chunk.retiring_duff.set_instance_shader_parameter(&"floor_cut", -float(chunk.soil_step) / FADE_STEPS)
 
-func _advance_fades() -> void:
+func _advance_fades() -> bool:
+	var is_fading := false
 	for key: Vector2i in _chunks:
 		var chunk: Chunk = _chunks[key]
 		if chunk.progress < FADE_STEPS:
+			is_fading = true
 			chunk.progress += 1
 			if chunk.detail_from > 0.0:
 				_fade_detail(chunk.node, chunk)
@@ -2715,6 +2754,7 @@ func _advance_fades() -> void:
 		# Terrain already has the painted soil. Uncover it on one clock
 		# across the stroke while the old plants wait for replacements.
 		if chunk.retiring_duff != null:
+			is_fading = true
 			chunk.soil_step += 1
 			if chunk.soil_step >= FADE_STEPS:
 				chunk.retiring_duff.visible = false
@@ -2723,6 +2763,7 @@ func _advance_fades() -> void:
 				_set_soil_cut(chunk)
 	for key: Vector2i in _far:
 		var entry: Dictionary = _far[key]
+		is_fading = is_fading or entry.progress < FADE_STEPS
 		if entry.progress == 0:
 			# A newer edit must never wait for its own superseded draw.
 			if _paint_pending and entry.revision == _stamp:
@@ -2734,6 +2775,7 @@ func _advance_fades() -> void:
 			_fade_pair(entry.node, entry.outgoing, entry.progress)
 			if entry.progress == FADE_STEPS:
 				entry.outgoing = null
+	return is_fading
 
 func _child_progress(parent: Vector2i, water: bool) -> Vector4:
 	var rows := Vector4.ZERO

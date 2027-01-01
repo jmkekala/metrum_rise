@@ -257,8 +257,9 @@ fn editing_a_town(e: &mut Entries, core: &mut SimCore) {
             Vector3::new(-0.25, -1.0, 0.0).normalized(),
             Vector3::new(0.25, -1.0, 0.0).normalized(),
         ];
+        core.refresh_frame_queries();
         let levels = super::super::water_api::first_water_surfaces_for_rays(
-            core,
+            core.frame_queries().surface.as_ref().unwrap(),
             Vector3::new(0.0, 500.0, 0.0),
             &directions,
             1_000.0,

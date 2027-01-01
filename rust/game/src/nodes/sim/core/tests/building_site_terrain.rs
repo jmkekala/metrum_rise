@@ -3,6 +3,7 @@
 //! Zoned yard coverage on sloping roads, using production placement and terrain compilation.
 
 use super::*;
+use crate::nodes::sim::core::GroundAsked;
 use crate::nodes::sim::core::street_scene::make_explicit;
 use crate::simulation::terrain::graded::{
     GradedSurface, GroundClass, QueryScratch, TerrainQueryIndex,
@@ -297,18 +298,31 @@ fn terrain_query_index_stays_fresh_across_road_load_site_and_base_mutations() {
 // The published per-frame values (`CODE-26`) after an edit equal the core's: the surface and
 // terrain heights on a grid over roads, sites and graded ground, the land cover revisions of
 // every patch, the coal pit revision and the growth summary. A refresh with nothing changed
-// publishes nothing.
-fn assert_frame_queries_current(core: &mut SimCore, stage: &str) {
+// publishes nothing. Returns how many of the places asked for have another height than before.
+fn assert_frame_queries_current(core: &mut SimCore, stage: &str) -> usize {
     let before = core.frame_queries().sequence;
+    let former = core.frame_queries().surface.clone();
     assert!(core.refresh_frame_queries().is_some(), "{stage}: the edit republishes");
     assert!(core.frame_queries().sequence > before, "{stage}: sequence");
     assert!(core.refresh_frame_queries().is_none(), "{stage}: a second refresh publishes");
     let queries = core.frame_queries().clone();
     let surface = queries.surface.as_ref().expect("a publication has a surface");
     core.prepare_site_queries();
+    // The kept height is asked twice for each place, after the surface before answered it there.
+    let mut asked = GroundAsked::default();
+    let mut moved = 0;
     for z in (-220..=220).step_by(11) {
         for x in (-220..=220).step_by(13) {
             let pos = Vector2::new(x as f32 + 0.37, z as f32 + 0.19);
+            let before = asked.height(former.as_ref().unwrap_or(surface), pos);
+            moved += usize::from(before.to_bits() != surface.surface_height_at(pos).to_bits());
+            for _ in 0..2 {
+                assert_eq!(
+                    asked.height(surface, pos).to_bits(),
+                    surface.surface_height_at(pos).to_bits(),
+                    "{stage}: the kept height at {pos:?}"
+                );
+            }
             assert_eq!(
                 surface.surface_height_at(pos).to_bits(),
                 core.get_world_surface_height_internal(pos).to_bits(),
@@ -366,6 +380,7 @@ fn assert_frame_queries_current(core: &mut SimCore, stage: &str) {
     );
     assert_eq!(*queries.growth, core.demand.growth_display(), "{stage}: growth summary");
     crate::nodes::sim::render::building_sites::assert_site_rows_match_scans(core, stage);
+    moved
 }
 
 #[test]
@@ -375,7 +390,8 @@ fn published_frame_queries_follow_every_kind_of_edit() {
     assert_frame_queries_current(&mut core, "initial road");
     core.benchmark_mode = false;
     crate::nodes::sim::core::tests::graded_edits_fixtures::commit_stroke(&mut core, strokes[1]);
-    assert_frame_queries_current(&mut core, "road commit");
+    let moved = assert_frame_queries_current(&mut core, "road commit");
+    assert!(moved > 0, "the kept heights are asked over ground the road moved");
     assert!(core.undo_action_internal());
     assert_frame_queries_current(&mut core, "road undo");
 

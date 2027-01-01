@@ -784,7 +784,7 @@ func _vote_planes(camera: Camera3D) -> PackedFloat32Array:
 	if _simulation == null:
 		return _voted_levels
 	var sources: PackedInt64Array = _simulation.get_water_reflection_sources(_vote_sources)
-	# No lock means retry next frame, not a successful vote for these inputs.
+	# None published yet means retry next frame, not a successful vote for these inputs.
 	if sources.is_empty():
 		return _voted_levels
 	if sources[2] == 0:
@@ -829,8 +829,7 @@ func _vote_planes(camera: Camera3D) -> PackedFloat32Array:
 					lerpf(top, 1.0, down * down)))
 	var levels: PackedFloat32Array = _simulation.get_first_water_surfaces(
 		camera.global_position, _ray_directions, VOTE_MAX_DISTANCE_M)
-	# Empty while the simulation holds its core. Last frame's levels stand in: abstaining rays
-	# emptied the vote then, and the reflection flickered off.
+	# Empty before the simulation's first publication: the levels so far stand.
 	if levels.size() != _ray_directions.size():
 		return _voted_levels
 	_ray_levels = levels

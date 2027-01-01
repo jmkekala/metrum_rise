@@ -3,14 +3,15 @@
 //! Water rendering and water-patch Godot API methods.
 
 use super::*;
+use crate::nodes::sim::core::SurfaceView;
 
 pub(super) fn first_water_surfaces_for_rays(
-    core: &SimCore,
+    surface: &SurfaceView,
     origin: Vector3,
     directions: &[Vector3],
     max_distance_m: f32,
 ) -> Vec<f32> {
-    if !core.watermap.has_water() {
+    if !surface.water().has_water() {
         return vec![f32::NAN; directions.len()];
     }
     crate::thread_pools::install(|| {
@@ -18,8 +19,8 @@ pub(super) fn first_water_surfaces_for_rays(
             .par_iter()
             .map(|&direction| {
                 crate::nodes::sim::render::water_reflection::first_water_surface(
-                    &core.watermap,
-                    &core.heightmap,
+                    surface.water(),
+                    surface.terrain(),
                     origin,
                     direction,
                     max_distance_m,
@@ -30,13 +31,13 @@ pub(super) fn first_water_surfaces_for_rays(
 }
 
 // Exact source revisions, not render acknowledgements: the march reads base terrain and depth.
-// The terrain's is the published copy's generation, which an open gameplay stroke holds until
-// release (`terrain_copy_key`, `TERRAIN-67`).
-fn reflection_sources(core: &SimCore) -> [i64; 3] {
+// An open gameplay stroke holds the published terrain until release (`terrain_copy_key`,
+// `TERRAIN-67`).
+fn reflection_sources(surface: &SurfaceView) -> [i64; 3] {
     [
-        core.terrain_copy_key().1 as i64,
-        core.watermap.render_generation() as i64,
-        i64::from(core.watermap.has_water()),
+        surface.terrain().source_generation() as i64,
+        surface.water().render_generation() as i64,
+        i64::from(surface.water().has_water()),
     ]
 }
 
@@ -632,14 +633,15 @@ impl SimulationNode {
     }
 
     /// Terrain revision, water revision and whether depth is stored, for the reflection vote.
-    /// O(1), nonblocking: empty means retry. Returns the shared previous array without a heap
-    /// allocation when unchanged. The renderer must discard it when replacing the loaded world.
+    /// O(1), from the published surface: empty before the first publication, and never the core
+    /// lock. Returns the shared previous array without a heap allocation when unchanged. The
+    /// renderer must discard it when replacing the loaded world.
     #[func]
     pub fn get_water_reflection_sources(&self, previous: PackedInt64Array) -> PackedInt64Array {
-        let Some(core) = self.try_lock_core() else {
+        let Some(surface) = self.frame_queries().surface else {
             return PackedInt64Array::new();
         };
-        let sources = reflection_sources(&core);
+        let sources = reflection_sources(&surface);
         if previous.as_slice() == sources {
             previous
         } else {
@@ -650,7 +652,8 @@ impl SimulationNode {
     /// Height of the visible water surface each ray from `origin` along a unit direction first
     /// comes down onto, or NaN where it meets land first or nothing within `max_distance_m`.
     ///
-    /// Empty while the simulation holds the core; the renderer retries without caching a miss.
+    /// Empty before the first publication; the renderer retries without caching a miss. Reads the
+    /// published surface, never the core lock.
     /// O(rays * `max_distance_m` / 4 m), rays in parallel; O(rays) for a dry world.
     #[func]
     pub fn get_first_water_surfaces(
@@ -659,11 +662,11 @@ impl SimulationNode {
         directions: PackedVector3Array,
         max_distance_m: f32,
     ) -> PackedFloat32Array {
-        let Some(core) = self.try_lock_core() else {
+        let Some(surface) = self.frame_queries().surface else {
             return PackedFloat32Array::new();
         };
         let levels =
-            first_water_surfaces_for_rays(&core, origin, directions.as_slice(), max_distance_m);
+            first_water_surfaces_for_rays(&surface, origin, directions.as_slice(), max_distance_m);
         PackedFloat32Array::from(levels.as_slice())
     }
 
@@ -713,6 +716,11 @@ impl SimulationNode {
 mod tests {
     use super::*;
 
+    fn published(core: &mut SimCore) -> Arc<SurfaceView> {
+        core.refresh_frame_queries();
+        Arc::clone(core.frame_queries().surface.as_ref().unwrap())
+    }
+
     #[test]
     fn reflection_sources_and_dry_shortcut_follow_water_and_terrain_replacements() {
         let mut core = SimCore::new(crate::simulation::core::config::WorldConfig::new(
@@ -727,13 +735,13 @@ mod tests {
             Vector3::UP,
             Vector3::new(0.1, -1.0, 0.0).normalized(),
         ];
-        let dry = reflection_sources(&core);
+        let dry = reflection_sources(&published(&mut core));
         assert_eq!(dry[2], 0);
         for depth in [0.0, 2.0, 0.0] {
             core.watermap
                 .replace_baseline_depth_from_dense(&[depth; 64])
                 .unwrap();
-            let sources = reflection_sources(&core);
+            let sources = reflection_sources(&published(&mut core));
             assert_ne!(sources[1], dry[1]);
             assert_eq!(sources[2], i64::from(depth != 0.0));
             let expected: Vec<_> = rays
@@ -749,15 +757,15 @@ mod tests {
                     .to_bits()
                 })
                 .collect();
-            let actual = first_water_surfaces_for_rays(&core, origin, &rays, 128.0);
+            let actual = first_water_surfaces_for_rays(&published(&mut core), origin, &rays, 128.0);
             assert_eq!(
                 actual.into_iter().map(f32::to_bits).collect::<Vec<_>>(),
                 expected
             );
         }
         core.heightmap.set_height(3, 3, 20.0);
-        assert_ne!(reflection_sources(&core)[0], dry[0]);
-        assert_eq!(reflection_sources(&core)[2], 0);
+        assert_ne!(reflection_sources(&published(&mut core))[0], dry[0]);
+        assert_eq!(reflection_sources(&published(&mut core))[2], 0);
     }
 
     // A gameplay stroke holds the reflection's terrain source until release (`TERRAIN-67`).
@@ -768,12 +776,12 @@ mod tests {
         let mut core = SimCore::new(crate::simulation::core::config::WorldConfig::new(
             640.0, 640.0, 10.0, 10.0,
         ));
-        let sources = reflection_sources(&core);
+        let sources = reflection_sources(&published(&mut core));
         let (at, zero) = (Vector2::ZERO, Vector3::ZERO);
         core.begin_game_terrain_stroke(TerrainBrushMode::Raise, at, 40.0, 1.0, zero, zero);
         assert_eq!(core.game_terrain_stroke_step(at, 0.5), 0);
-        assert_eq!(reflection_sources(&core), sources);
+        assert_eq!(reflection_sources(&published(&mut core)), sources);
         assert!(core.finish_game_terrain_stroke());
-        assert_ne!(reflection_sources(&core)[0], sources[0]);
+        assert_ne!(reflection_sources(&published(&mut core))[0], sources[0]);
     }
 }
