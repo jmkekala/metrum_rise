@@ -3347,6 +3347,39 @@ every instance in view drawn once, none gone or out of range, the same shadows a
 look goes with its last batch, so models seen once cost nothing later. A
 plant that changed in the frame its mirrors' world was replaced was listed twice; the merging now lists each owner once.
 
+### Scripts rest while nothing changes (2027-01-01, `PERF-53`)
+
+Every frame the game's scripts worked out again what had not changed since the frame before. In a 10,000-resident city
+with the camera still they took 1.0 ms of a 4.4 ms frame, and what they set again the engine then prepared again. Each
+now keeps what it last worked from and does nothing while that stands:
+
+- **Forest floor:** rests from the second frame that the camera stands over a finished floor, until the camera, the
+  biome map, the ground, the land cover or a terrain stroke moves. It looks for its next chunk once a frame, not twice.
+- **Grass:** the terrain's values are copied onto its materials when one of them or the patch under it changed
+  (`material_revision` in `terrain.gd`).
+- **Light:** the whole day pass runs when the clock, the weather or an option moved; between two ticks of the clock only
+  what hangs on the camera follows it. Rain and mist keep the whole pass.
+- **Building signs, ambience, garbage bins:** grouped, asked for and set anew only when the view or their rows moved.
+  The closest water to a still camera is asked for every 2 s, and the bins' squares are searched five times a second
+  once all are here.
+- **The ground under the camera**, which five scripts ask for each frame and which takes 0.05 ms beside a yard's walls,
+  is kept for the surface and the place it was asked for (`GroundAsked`).
+- **The lake mirrors' vote** reads the published ground and water. It tried the simulation's lock before and skipped the
+  frames that found it taken (`CODE-32`).
+- Effect on happiness: none, drawing only.
+
+Before and after in turn (before, after, after, before), 1080p on six performance cores, V-Sync off, mean ms a frame:
+
+| View | Still | Turning |
+|---|---|---|
+| City of 10,000, two sessions | 4.44 -> 3.49, 4.75 -> 4.17 | 9.84 -> 9.39, 9.47 -> 9.39 |
+| Kuopio | 3.67 -> 3.13 | 8.83 -> 8.63 |
+
+Both draw the same calls, objects and triangles in the still view. Of the scripts' own time 1.0 ms became 0.4 to 0.5
+with the camera still and 2.5 became 2.3 in the turn, where the camera moves every frame. The turn's gain in the city
+is within the spread of its runs. What is left there is led by the forest floor (0.5 ms, `RENDER-151`), the terrain
+(0.35, `RENDER-51`), the buildings (0.3) and the garbage bins (0.2, `RENDER-162`).
+
 ### Each impostor is lit by its own yaw (2026-09-25)
 
 In play a birch changed its lighting as it handed over, from a crown lit on one side to one lit
