@@ -130,8 +130,8 @@ impl Book {
     }
 
     // One frame: groups the signs anew where that is due and brings each nearer to its place and
-    // its look. Whether the screen changes. `O(streets and their buildings)` five times a second
-    // and `O(signs)` a frame while the view moves or a sign comes, goes or slides, else `O(1)`.
+    // its look. Whether the screen changes. Grouping ([`Self::group`]) at most five times a
+    // second, and `O(signs)` a frame while the view moves or a sign comes, goes or slides, else `O(1)`.
     fn advance(&mut self, view: View, delta_s: f32) -> bool {
         let mut changes = self.view != Some(view);
         self.view = Some(view);
@@ -236,7 +236,7 @@ impl Book {
     }
 
     // Whether no two buildings' signs of `street` would stand on each other. It ends at the first
-    // two that would, so at most as many signs are compared as fit beside each other.
+    // two that would; a street with room for all of its `n` buildings takes `n * n / 2` comparisons.
     fn has_room(&self, view: &View, street: &Street) -> bool {
         let room = view.sign
             * if self.split.contains(&street.id) {
@@ -383,6 +383,8 @@ struct Drawn {
     rank: i32,
     tint: Color,
     is_shown: bool,
+    // The call of `show` that last had it on the screen.
+    pass: u32,
 }
 
 /// The signs over buildings as one layer of the screen, below the control they are given.
@@ -395,6 +397,8 @@ pub struct SignBoard {
     light: f32,
     // Kept for its room.
     placed: Vec<(Key, f32, Vector2)>,
+    // Counts the calls of `show`.
+    pass: u32,
 }
 
 #[godot_api]
@@ -434,8 +438,8 @@ impl SignBoard {
     }
 
     /// One frame: the signs stand over their buildings as `camera` sees them on a screen of
-    /// `screen` pixels, each `size` wide, in the day's `light` (0 to 1). `O(signs)` while the view
-    /// moves or a sign changes, `O(1)` else.
+    /// `screen` pixels, each `size` wide, in the day's `light` (0 to 1). `O(signs log signs)` while
+    /// the view moves or a sign changes (they are drawn back to front), `O(1)` else.
     #[func]
     pub fn frame(
         &mut self,
@@ -495,6 +499,12 @@ impl SignBoard {
             .collect()
     }
 
+    /// The canvas items there are, hidden ones and those fading out too, for the tests.
+    #[func]
+    pub fn get_item_count(&self) -> i64 {
+        self.drawn.len() as i64
+    }
+
     /// Frees every canvas item. To be called before the board goes.
     #[func]
     pub fn clear_items(&mut self) {
@@ -520,10 +530,9 @@ impl SignBoard {
             }
             stays
         });
-        let mut shown = BTreeSet::new();
+        self.pass = self.pass.wrapping_add(1);
         for (rank, &(key, _, corner)) in self.placed.iter().enumerate() {
             let sign = &signs[&key];
-            shown.insert(key);
             let drawn = self.drawn.entry(key).or_insert_with(|| {
                 let item = server.canvas_item_create();
                 server.canvas_item_set_parent(item, look.parent);
@@ -539,8 +548,10 @@ impl SignBoard {
                     rank: -1,
                     tint: Color::WHITE,
                     is_shown: true,
+                    pass: 0,
                 }
             });
+            drawn.pass = self.pass;
             if drawn.count != sign.count {
                 if drawn.count > 0 {
                     server.canvas_item_clear(drawn.item);
@@ -565,8 +576,8 @@ impl SignBoard {
                 drawn.tint = tint;
             }
         }
-        for (key, drawn) in &mut self.drawn {
-            let is_shown = shown.contains(key);
+        for drawn in self.drawn.values_mut() {
+            let is_shown = drawn.pass == self.pass;
             if drawn.is_shown != is_shown {
                 server.canvas_item_set_visible(drawn.item, is_shown);
                 drawn.is_shown = is_shown;

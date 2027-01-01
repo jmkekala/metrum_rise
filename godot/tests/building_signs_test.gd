@@ -100,7 +100,7 @@ func _run() -> void:
 	city.busy = false
 	city.rows = PackedFloat32Array()
 	look.call(150.0, 2.0)
-	expect(signs.board.get_signs().is_empty(), "emptied bins take theirs away")
+	expect(signs.board.get_signs().is_empty() and signs.board.get_item_count() == 0, "emptied bins take theirs away")
 	input.current_tool = Input_.Tool.ROAD
 	signs._process(0.05)
 	expect(not signs.visible and not signs.click(middle), "none while a road is drawn")
