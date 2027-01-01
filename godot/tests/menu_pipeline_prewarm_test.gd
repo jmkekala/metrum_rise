@@ -145,20 +145,16 @@ func _test_floor_pairs() -> void:
 	arrays[Mesh.ARRAY_COLOR] = PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE])
 	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 	arrays[Mesh.ARRAY_TEX_UV2] = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
-	var duff := floor_node._add_duff(arrays, floor_node)
-	_expect(duff != null, "the floor fixture produces duff")
-	var pairs := [[duff.mesh, duff.material_override]]
+	var duff := ArrayMesh.new()
+	duff.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var pairs := [[duff, UnderstoryFloor._duff_material()]]
 	pairs.append([StreetLitter.leaf(), PipelineTemplate.bare(StreetLitter.SHADER)])
 	if VegetationPack.available():
 		# The cards and the patches as the floor draws them.
 		floor_node._load_impostors()
 		floor_node._load_patches()
-		var instance := PackedFloat32Array()
-		instance.resize(16)
-		for draw: MultiMeshInstance3D in [floor_node._impostor_draw(1, instance),
-				floor_node._impostor_draw(1, instance, floor_node._patch_material, floor_node._patch_quad)]:
-			pairs.append([draw.multimesh.mesh, draw.material_override])
-			draw.free()
+		pairs.append([floor_node._impostor_quad, floor_node._impostor_material])
+		pairs.append([floor_node._patch_quad, floor_node._patch_material])
 		for model in ["lichen_0", "lichen_0_lod1"]:
 			pairs.append([floor_node._mesh(model), null])
 	for pair: Array in pairs:

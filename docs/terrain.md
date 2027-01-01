@@ -3260,12 +3260,12 @@ grass's mask and the far patches.
 **How.** `vegetation_api/floor_layout.rs` and below it `rules.rs` (what grows at a point), `near.rs` and `far.rs`
 (a chunk of each kind):
 
-- `understory_floor.gd` loads the pack and hands over once what a layout needs of it (`set_floor_catalogue`): each
+- `understory_floor.gd` loads the pack and hands over once what a layout needs of it (`StreamNode.attach_floor`): each
   model's size, card and the levels it draws by distance band, the tiles, patches and colours.
-- It asks for a chunk with the terrain's drawn steps about it (`request_floor_layout`). The background job that reads the
-  chunk's ground lays it out too. `take_floor_layout` hands over the finished buffers, and the script only makes
-  Godot's nodes of them.
-- The script still chooses which chunks to keep and when, blends them over and paints the grass's mask.
+- A chunk is asked for with the terrain's drawn steps about it. The background job that reads the chunk's ground lays
+  it out too, and hands over the finished buffers.
+- Which chunks are kept and when, their blending and the grass's mask were the script's until `RENDER-161`, whose book
+  does them now ([Streaming core](#streaming-core-render-32)).
 - What a water scooter runs through is asked of the same rules (`get_beds_under`).
 - Costs follow the chunk: its lattice points and plants. Effect on happiness: none, drawing only.
 
@@ -3288,7 +3288,7 @@ on background threads.
 
 **Tests.** The rules, the drape, the beds and the constants that the water's and the floor's shaders repeat are tested
 in Rust (`floor_layout/rules/tests.rs`, `near.rs`, `far.rs`), the way over the bridge in `biome_map_api_test`, and the
-order in which the script publishes chunks in `floor_handoff_test`.
+order in which chunks are published in `layers/floor/book/tests.rs`.
 
 ### Lake mirrors take turns, and rock slabs end at 4 km (2027-01-01, `RENDER-154`)
 
@@ -18868,6 +18868,37 @@ a world load under a budget of their own (below). The rules and constants are th
   refused whole: its patches stay dirty and come again with the newer roads. Before, they were
   acknowledged without the roads, and the water under them was then not redrawn. A reset of the world
   drops what waits. Guards: the tests in `visual_batch.rs` and `network_tool_chunk_renderer_test.gd`.
+- **The forest floor's book (`RENDER-161` part 1, 2027-01-01).** Before, `understory_floor.gd` chose
+  the floor's chunks, asked the background for them (`request_floor_layout`, `take_floor_layout`) and
+  made a node for every draw, on a budget of its own beside the frame's ledger: 3 ms a frame, 9 after
+  an edit. Now `layers/floor.rs` does it in the streaming node's frame and on the one ledger
+  (`Owner::Floor`), and the script only loads the pack and hands its catalogue over (`attach_floor`).
+  What the sections on `RENDER-151` and `RENDER-155` say of the script's asking and publishing is the
+  book's since; the plants, levels, fades, colours and distances are unchanged.
+  - *The frame*, in the first pass, after the vegetation's installs and the backdrop: what changed
+    marks chunks; the wanted ones are found and the others dropped; every fade takes its step; laid
+    out chunks are published in the order they were asked for, edited ones first; then the next are
+    asked for, a far chunk before the near ones over it, chunks that only trim last. A publish is
+    priced from its calls and bytes (`predicted_us`); the first of a frame always runs, the others
+    while the ledger has room. Five chunks are under way at most, six while an edited one waits.
+  - *The draws* are pooled multimeshes of the backend (`SlotPool`). A near chunk's duff is a mesh of
+    its own, a far chunk's patches draw with a material of their own over its cover; both are freed
+    with the chunk. Only a changed shader parameter, range or visibility is sent.
+  - *Invariants.* Every chunk in reach is drawn once at its level when the floor rests, and twice only
+    through a fade, by complementary shares. A far chunk's `floor_rows` say at the end of every frame
+    what the near chunks over it draw. An edit, a terrain stroke or a world load sends away what was
+    read before it, and an edited chunk keeps its old draw until the new one is there. The book reads
+    published values only, never the core lock.
+  - *Bounds.* `O(chunks in reach)` a moving frame (81 near, 49 far), the near draws' ranges, and
+    `O(rows)` a publish; at rest one comparison, nothing sent or allocated. The grass's mask is laid
+    anew only when a near chunk changed or the camera crossed one.
+  - *Strokes.* `terrain.gd` tells them when they move (`set_floor_strokes`) and is asked how it draws
+    the patches under a chunk being asked for. Driving reads the loose stones from the streaming node.
+  - *Gone*: a node a draw, both budgets, `METRUM_UNDERSTORY_BUDGET_US`, `METRUM_UNDERSTORY_DEBUG`, the
+    chunk bridge of `SimulationNode`, `floor_handoff_test.gd`. Its decisions are tested beside the
+    book, with a long walk of moves, edits, strokes, late and lost chunks and resets read back from a
+    recording backend; `biome_map_api_test.gd` runs the bridge. The perf channel is `forest_floor`.
+  - Effect on happiness: none, it only draws.
 - **Deleted.** `terrain.gd` 3,357 to 2,628 lines and `water.gd` 2,522 to 2,015 (1,479 out, 245
   in): `_sync_patch_residency`, the bounds helpers, both LOD sweeps
   and queues, both prewarm queues, the water's follow-the-terrain pass, 22 terrain and 18 water

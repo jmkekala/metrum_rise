@@ -1082,11 +1082,13 @@ func apply_game_terrain_change(change: Dictionary) -> void:
 	RenderingServer.global_shader_parameter_set(STROKE_CHANGE_STROKES, _stroke_change_strokes)
 	held_stroke_rect = Rect2(origin, Vector2(size - Vector2i.ONE) * cell_m)
 	_stroke_change_shown = true
+	_tell_floor_strokes()
 
-## The strokes released so far: ground read now has them, and none of one still held outside
-## held_stroke_rect.
-func released_strokes() -> int:
-	return stroke_number - int(_stroke_held)
+# The strokes begun and released so far and the ground of a held one, for the forest floor: a chunk
+# read now has the released ones, and none of one still held outside held_stroke_rect.
+func _tell_floor_strokes() -> void:
+	if _stream != null:
+		_stream.set_floor_strokes(stroke_number, stroke_number - int(_stroke_held), held_stroke_rect)
 
 ## Lets the released strokes' changes go, once every floor draw stands on ground that has them.
 ## False while a stroke is held, or one was released so lately that its rebuilds may not be asked
@@ -1132,6 +1134,7 @@ func finish_game_terrain_heights() -> void:
 	_stroke_held = false
 	_stroke_released_ms = Time.get_ticks_msec()
 	held_stroke_rect = Rect2()
+	_tell_floor_strokes()
 
 ## The detached resources of built patch `key` for `patch_data`, for a later commit. Its land cover is
 ## `{}` while the land cover jobs build it (`RENDER-40`).

@@ -99,40 +99,101 @@ func _run() -> void:
 	await process_frame
 	quit(0 if _failures == 0 else 1)
 
-# A floor without models: a chunk then holds its duff, its cover and the grass's mask.
+# The terrain as the floor asks it, with patches that come and go at once.
+class Ground:
+	extends Node
+	## The graded tiles of its patch; null for a terrain that does not say how it draws.
+	var graded: Variant = null
+
+	func drawn_ground(_key: Vector2i) -> Dictionary:
+		return {} if graded == null else {"step": 4, "cells": true, "graded": graded}
+	func drop_released_strokes() -> bool:
+		return true
+	func stream_activate(_key: Vector2i, _step: int) -> int:
+		return 0
+	func stream_deactivate(_key: Vector2i) -> void:
+		pass
+	func stream_build(_key: Vector2i, _step: int) -> int:
+		return 1
+	func stream_set_lod(_key: Vector2i, _step: int) -> void:
+		pass
+	func stream_release(_key: Vector2i) -> int:
+		return 0
+
+# The floor's script as the streaming node sees it.
+class Holder:
+	extends Node3D
+	var mask: Texture2D
+	var bounds: Vector4
+
+	func _process(_delta: float) -> void:
+		pass
+	func thin_grass(texture: Texture2D, over: Vector4) -> void:
+		mask = texture
+		bounds = over
+
+# A floor without models: a chunk then draws its duff and thins the grass.
 func _check_floor(simulation: SimulationNode) -> void:
 	const MESIC := 0
 	simulation.paint_biome(Vector2(-300.0, -300.0), 60.0, MESIC, 3, true)
 	simulation.end_biome_stroke()
 	var key := Vector2i(-13, -13)
-	_expect(simulation.request_floor_layout(key, 0, {}) == 0, "no chunk before the catalogue")
-	_expect(not simulation.set_floor_catalogue({"flags": PackedByteArray([0])}), "a part of a catalogue is refused")
+	var ground := Ground.new()
+	var holder := Holder.new()
+	var stream := StreamNode.new()
+	var camera := Camera3D.new()
+	for node: Node in [ground, holder, stream, camera]:
+		root.add_child(node)
+	# Under the ground a chunk's distance is its distance on the map.
+	camera.position = Vector3(-300.0, -100.0, -300.0)
+	camera.make_current()
+	stream.reset_terrain_patches(ground, simulation, 2, 2, 256, 2.0, Vector2.ONE * WORLD_M)
+	_expect(not stream.attach_floor(holder, simulation, ground, {"flags": PackedByteArray([0])}),
+		"a part of a catalogue is refused")
+	_expect(stream.get_floor_status().is_empty(), "and no floor streams")
 	var floor_node := UnderstoryFloor.new()
-	_expect(simulation.set_floor_catalogue(floor_node._catalogue()), "the script's catalogue fits")
-	var near: Dictionary = await _floor_layout(simulation, simulation.request_floor_layout(key, 0, {}))
-	_expect(near.get("wet") == false and near.get("groups") == [] and near.get("solid") == {}, "a dry chunk without plants")
-	_expect(near.get("mask", PackedByteArray()).size() == 25 * 25, "the grass's mask, a byte a metre")
-	var duff := floor_node._add_duff(near.get("duff", []), floor_node)
-	_expect(duff != null, "a forest floor has duff")
-	if duff != null:
-		var template: Array = UnderstoryFloor.pipeline_prewarm_surfaces()[3]
-		_expect(PipelineInventory.surface_key(duff.mesh, 0, duff.material_override)
-			== PipelineInventory.surface_key(template[0], 0, template[1]), "the menu compiled the duff's pipeline")
-		_expect(duff.material_override.shader == template[1].shader, "and the duff keeps its shader")
-	await _check_drape(simulation, key)
-	var far: Dictionary = await _floor_layout(simulation, simulation.request_floor_layout(Vector2i(-4, -4), -1, {}))
-	var cover: PackedByteArray = far.get("cover", PackedByteArray())
-	_expect(cover.size() == 65 * 65 * 2 and cover.count(0) < cover.size() / 2, "the far chunk's cover holds floor")
-	_expect(far.get("land") == PackedFloat32Array() and far.get("water") == PackedFloat32Array(), "no patches without a pack")
-	_expect(simulation.get_beds_under(Vector2.ZERO, Vector2.UP, Vector2.ONE) == Vector2.ZERO, "no beds on dry land")
-	var dropped := simulation.request_floor_layout(key, 0, {})
-	simulation.cancel_floor_layout(dropped)
-	_expect(simulation.take_floor_layout(dropped).has("gone"), "a cancelled chunk is gone")
+	_expect(stream.attach_floor(holder, simulation, ground, floor_node._catalogue()), "the script's catalogue fits")
 	floor_node.free()
+	await _floor_rests(stream)
+	var status: Dictionary = stream.get_floor_status()
+	_expect(int(status["near"]) > 30 and int(status["far"]) == 0, "near chunks, and no patches without a pack: %s" % status)
+	_expect(holder.mask != null and holder.mask.get_size() == Vector2(264.0, 264.0) and holder.bounds.z == 264.0,
+		"the grass's mask, a texel a metre")
+	_expect(stream.solid_stones_at(Vector2(-300.0, -300.0)).is_empty(), "no stones without models")
+	var duff: RID = stream.get_floor_duff(key)
+	_expect(duff.is_valid(), "a forest floor has duff")
+	if duff.is_valid():
+		var template: Mesh = UnderstoryFloor.pipeline_prewarm_surfaces()[3][0]
+		_expect(int(RenderingServer.mesh_get_surface(duff, 0)["format"]) == template.surface_get_format(0),
+			"the menu compiled the duff's pipeline")
+		await _check_drape(simulation, stream, ground, key)
+	_expect(simulation.get_beds_under(Vector2.ZERO, Vector2.UP, Vector2.ONE) == Vector2.ZERO, "no beds on dry land")
+	stream.detach_floor()
+	_expect(stream.get_floor_status().is_empty(), "a floor that left draws nothing")
+	if UnderstoryFloor.VegetationPack.available():
+		await _check_pack(simulation, stream, ground)
+	for node: Node in [stream, holder, ground, camera]:
+		node.free()
+
+# The pack's own floor as the game adds it: plants near, patches far, and nothing once it leaves.
+func _check_pack(simulation: SimulationNode, stream: StreamNode, ground: Ground) -> void:
+	for named: Array in [[simulation, "SimulationNode"], [stream, "StreamNode"], [ground, "Terrain"]]:
+		named[0].name = named[1]
+	var floor_node := UnderstoryFloor.new()
+	root.add_child(floor_node)
+	_expect(floor_node._stream == stream, "the pack's catalogue fits")
+	await _floor_rests(stream)
+	var status: Dictionary = stream.get_floor_status()
+	var census: Dictionary = stream.get_draw_census("floor")
+	print("the pack's floor: %s, %d pooled draws" % [status, (census.values()[0] as Variant).size() if not census.is_empty() else 0])
+	_expect(int(status.get("near", 0)) > 30 and int(status.get("far", 0)) > 15, "near and far chunks: %s" % status)
+	_expect(not census.is_empty(), "and their draws")
+	floor_node.free()
+	_expect(stream.get_floor_status().is_empty(), "the pack's floor left")
 
 # On a hill the chunk stands on the cells the terrain says it draws, whether their graded tiles come in
 # the graded renderer's typed array or the script's plain one.
-func _check_drape(simulation: SimulationNode, key: Vector2i) -> void:
+func _check_drape(simulation: SimulationNode, stream: StreamNode, ground: Ground, key: Vector2i) -> void:
 	simulation.sculpt_terrain(Vector2(-310.0, -296.0), 40.0, 9.0)
 	var typed: Array[Vector2i] = []
 	var here: Array[Vector2i] = []
@@ -141,26 +202,22 @@ func _check_drape(simulation: SimulationNode, key: Vector2i) -> void:
 			here.append(Vector2i(x, z))
 	var heights := []
 	for graded: Variant in [null, [], typed, here]:
-		var drawn := {}
-		if graded != null:
-			drawn = {"patches": {Vector2i.ZERO: {"step": 4, "cells": true, "graded": graded}},
-				"half": Vector2.ONE * WORLD_M * 0.5, "span": 512.0}
-		var laid: Dictionary = await _floor_layout(simulation, simulation.request_floor_layout(key, 0, drawn))
-		var duff: Array = laid.get("duff", [])
-		heights.append(duff[Mesh.ARRAY_VERTEX] if not duff.is_empty() else PackedVector3Array())
+		ground.graded = graded
+		stream.reset_floor()
+		await _floor_rests(stream)
+		var duff: RID = stream.get_floor_duff(key)
+		heights.append(RenderingServer.mesh_surface_get_arrays(duff, 0)[Mesh.ARRAY_VERTEX] if duff.is_valid()
+			else PackedVector3Array())
 	_expect(not heights[0].is_empty() and heights[1] != heights[0], "the floor stands on the drawn cells")
 	_expect(heights[2] == heights[1], "a typed list of graded tiles is read as a plain one")
 	_expect(heights[3] == heights[0], "a graded tile keeps the graded ground")
 
-func _floor_layout(simulation: SimulationNode, serial: int) -> Dictionary:
-	_expect(serial > 0, "a chunk asked for has a number")
-	for frame in 2000:
-		var laid: Dictionary = simulation.take_floor_layout(serial)
-		if not laid.is_empty():
-			return laid
+func _floor_rests(stream: StreamNode) -> void:
+	for frame in 3000:
 		await process_frame
-	_expect(false, "the chunk came")
-	return {}
+		if stream.get_floor_status().get("rests", false):
+			return
+	_expect(false, "the floor comes to rest: %s" % stream.get_floor_status())
 
 # One stroke of the brush with the biome view on.
 func _check_brush(simulation: SimulationNode, debug: RefCounted, samples: int) -> void:

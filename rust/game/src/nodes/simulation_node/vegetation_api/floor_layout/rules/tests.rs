@@ -4,8 +4,7 @@
 
 use super::super::fixtures::{catalogue, land, water};
 use super::super::{
-    CARD, CHUNK_M, DrawnPatch,FAR_CHUNK_M, FAR_STEP_M, FULL, FloorCatalogue, REDUCED,
-    WATER_CARD,
+    CARD, DrawnPatch, FAR_CHUNK_M, FAR_STEP_M, FULL, FloorCatalogue, REDUCED, WATER_CARD,
 };
 use super::*;
 use crate::nodes::simulation_node::vegetation_api::floor_readings::FloorReading;
