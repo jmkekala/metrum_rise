@@ -78,10 +78,10 @@ fn absolute_minute(core: &SimCore) -> u64 {
 
 // What the Godot main thread does after uploading a published snapshot.
 fn acknowledge_uploads(core: &mut SimCore, published: &RenderSnapshot) {
-    if published.terrain_dirty {
+    if !published.terrain_dirty_patch_states.is_empty() {
         core.acknowledge_terrain_render_patches(&published.terrain_dirty_patch_states);
     }
-    if published.water_dirty {
+    if !published.water_dirty_patch_states.is_empty() {
         for &(patch_x, patch_z, generation) in published.water_dirty_patch_states.iter() {
             core.watermap
                 .acknowledge_render_patch(patch_x, patch_z, generation);

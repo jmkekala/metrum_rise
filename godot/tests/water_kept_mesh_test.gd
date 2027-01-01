@@ -74,8 +74,10 @@ class DirtySimulation extends RecordingSimulation:
 	var asked_total := 0
 	var acknowledged := false
 
-	func get_dirty_water_patch_payload_states() -> PackedInt64Array:
+	func take_water_batch() -> PackedInt64Array:
 		var flat := PackedInt64Array()
+		if acknowledged:
+			return flat
 		for key in dirty:
 			flat.append_array([key.x, key.y, generation])
 		return flat
@@ -83,17 +85,16 @@ class DirtySimulation extends RecordingSimulation:
 		return not acknowledged
 	func get_water_patch_payload_counts() -> Vector4i:
 		return Vector4i(0, 0, payloads.size(), 0)
-	func acknowledge_water_patches(_flat: PackedInt64Array) -> bool:
+	func acknowledge_water_batch() -> void:
 		acknowledged = true
-		return true
-	func take_water_patch_payload(key: Vector2i) -> Dictionary:
-		var payload := super(key)
-		if int(payload.get("source_generation", -1)) == generation:
-			return payload
-		if not asked.has(key):
-			asked.append(key)
-			asked_total += 1
-		return {}
+	func request_water_patch_payloads(flat: PackedInt32Array) -> void:
+		for at in range(0, flat.size(), 2):
+			var key := Vector2i(flat[at], flat[at + 1])
+			if int((payloads.get(key, {}) as Dictionary).get("source_generation", -1)) != generation:
+				payloads.erase(key)
+				if not asked.has(key):
+					asked.append(key)
+					asked_total += 1
 
 # The stream node as the water renderer calls it: reports recorded, the ledger always has room.
 class RecordingStream extends Node:
@@ -341,7 +342,7 @@ func _test_dirty_patches_all_drawn() -> void:
 	var frames := 0
 	while not sim.acknowledged and frames < 20:
 		frames += 1
-		water.update_water_visuals()
+		water._show_water_batch(sim.take_water_batch())
 		if not sim.asked.is_empty():
 			var key: Vector2i = sim.asked.pop_back()
 			sim.payloads[key] = _payload(key, sim.generation, 9)

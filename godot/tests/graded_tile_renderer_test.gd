@@ -818,7 +818,8 @@ func _check_staged_commit(host: Node3D, simulation: SimulationNode, terrain) -> 
 		await process_frame
 		if simulation.is_network_dirty():
 			simulation.acknowledge_network_render(simulation.get_network_render_generation())
-		dirty = maxi(dirty, simulation.get_dirty_terrain_patches().size() / 2)
+		var states: PackedInt64Array = simulation.take_visual_batch(false)
+		dirty = maxi(dirty, states.size() / 3)
 		var now: int = terrain._dirty_stages.size()
 		largest_step = maxi(largest_step, now - staged)
 		staged = now
@@ -826,8 +827,8 @@ func _check_staged_commit(host: Node3D, simulation: SimulationNode, terrain) -> 
 		if now > 0 and not edited_again:
 			edited_again = true
 			simulation.sculpt_terrain(point, 24.0, 1.0)
-		var states: PackedInt64Array = simulation.get_dirty_terrain_patch_payload_states()
-		for at in range(0, states.size(), 3):
+		states = simulation.take_visual_batch(false)
+		for at in range(1, states.size(), 3):
 			wanted[Vector2i(states[at], states[at + 1])] = states[at + 2]
 		if dirty > 0 and not simulation.is_terrain_dirty():
 			committed = true

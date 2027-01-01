@@ -69,9 +69,9 @@
 //! | | `smooth_terrain` | `world_editor.gd` |
 //! | | `slope_terrain` | `world_editor.gd` |
 //! | | `is_terrain_dirty` | `terrain.gd` |
-//! | | `acknowledge_terrain_patches` | `terrain.gd` |
 //! | | `get_terrain_patch_layout` | `terrain.gd`, `water.gd` |
-//! | | `get_dirty_terrain_patch_payload_states` | `terrain.gd` |
+//! | | `take_visual_batch`, `is_visual_batch_current`, `acknowledge_visual_batch` | `terrain.gd`, `network_renderer.gd` |
+//! | | `has_pending_visual_batch`, `request_terrain_patch_payloads` | `terrain.gd` |
 //! | | `take_terrain_patch_payload`, `get_terrain_patch_payload_counts` | `terrain.gd` |
 //! | | `get_terrain_border_loop` | `terrain.gd`, `water.gd` |
 //! | | `get_height_at` | `road_tool.gd`, `building_tool.gd` |
@@ -79,19 +79,18 @@
 //! | | `get_world_surface_height` | `road_tool.gd` |
 //! | | `intersect_world_surface` | `road_tool.gd`, `select_tool.gd`, `input_manager.gd` |
 //! | **Water** | `is_water_dirty` | `water.gd` |
-//! | | `acknowledge_water_patches` | `water.gd` |
-//! | | `get_dirty_water_patch_payload_states` | `water.gd` |
+//! | | `take_water_batch`, `acknowledge_water_batch`, `request_water_patch_payloads` | `water.gd` |
 //! | | `take_water_patch_payload`, `get_water_patch_payload_counts` | `water.gd` |
 //! | | `request_water_patch_meshes` | `water.gd` |
 //! | | `poll_ready_water_patch_meshes` | `water.gd` |
-//! | | `clear_water_patch_mesh_cache`, `drop_unrequested_water_patch_meshes` | `water.gd` |
+//! | | `clear_water_patch_mesh_cache` | `water.gd` |
 //! | | `get_water_patch_debug` | `water.gd` |
 //! | | `get_water_patch_authored_fill_debug` | `water.gd` |
 //! | | `get_water_border_depths` | `water.gd` |
 //! | **Network** | `add_road` | `road_tool.gd` |
 //! | | `is_network_dirty` | `network_renderer.gd` |
 //! | | `get_network_render_generation` | `network_renderer.gd` |
-//! | | `acknowledge_network_render` | `network_renderer.gd` |
+//! | | `take_accepted_pair` | `network_renderer.gd` |
 //! | | `get_road_mesh_data` | `network_tool.gd` (coordinated by `network_renderer.gd`) |
 //! | | `request_preview_road_surface` | `road_tool.gd` |
 //! | | `get_preview_road_surface_result` | `road_tool.gd` |
@@ -187,6 +186,7 @@ mod tests;
 mod variant_export;
 pub(crate) mod vegetation_api;
 mod water_api;
+mod visual_batch;
 mod world_api;
 mod forest_roads_api;
 mod zoning_api;

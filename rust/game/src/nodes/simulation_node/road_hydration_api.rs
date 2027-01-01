@@ -510,9 +510,9 @@ impl SimulationNode {
 }
 
 impl SimulationNode {
-    // An acknowledged network revision newer than the hydration's installed `chunks` itself:
-    // they leave the hydration. `O(chunks log n)`.
-    pub(super) fn road_hydration_acknowledged(
+    // A drawn network revision newer than the hydration's installed `chunks` itself: they leave the
+    // hydration before its next part, whenever the revision is acknowledged. `O(chunks log n)`.
+    pub(super) fn road_hydration_outdone(
         &mut self,
         generation: u64,
         chunks: &std::collections::BTreeSet<crate::simulation::network::roadbed::SurfaceChunkKey>,

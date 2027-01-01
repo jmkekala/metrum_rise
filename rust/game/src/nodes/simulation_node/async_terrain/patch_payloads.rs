@@ -13,6 +13,7 @@ use crate::nodes::sim::render::stream::layers::backdrop::BackdropShared;
 use crate::nodes::sim::render::stream::layers::terrain::{PatchKey, PatchStream, Payload};
 use crate::simulation::terrain::TerrainPatchSnapshot;
 use vegetation_api::PatchLandCover;
+use visual_batch::VisualBatches;
 
 /// A terrain patch's heights, shading masks and land cover, at the patch's payload generation.
 pub(in crate::nodes::simulation_node) struct TerrainPatchPayload {
@@ -174,11 +175,13 @@ pub(in crate::nodes::simulation_node) fn build_sources<P: CorePayload>(
 /// terrain's and the water's jobs.
 #[derive(Clone)]
 pub(crate) struct PatchPayloads {
-    core: Arc<Mutex<SimCore>>,
-    snapshot: Arc<RwLock<RenderSnapshot>>,
+    pub(in crate::nodes::simulation_node) core: Arc<Mutex<SimCore>>,
+    pub(in crate::nodes::simulation_node) snapshot: Arc<RwLock<RenderSnapshot>>,
     road_tool: Arc<RoadToolShared>,
     backdrop: Arc<BackdropShared>,
     async_jobs: Arc<async_jobs::AsyncJobs>,
+    // What the scripts draw of an edit (`RENDER-51` step 2); only the main thread locks it.
+    visual: Arc<Mutex<VisualBatches>>,
     terrain: Arc<Mutex<PayloadJobs<TerrainPatchPayload>>>,
     water: Arc<Mutex<PayloadJobs<WaterPatchPayload>>>,
     // Terrain payloads arrived, and the road tool's terrain inputs did not follow yet.
@@ -208,6 +211,7 @@ impl PatchPayloads {
             road_tool,
             backdrop,
             async_jobs,
+            visual: Default::default(),
             terrain: Default::default(),
             water: Default::default(),
             road_inputs_due: false,
@@ -220,6 +224,12 @@ impl PatchPayloads {
         &self,
     ) -> std::sync::MutexGuard<'_, PayloadJobs<P>> {
         P::jobs(self).lock().expect("patch payload jobs poisoned")
+    }
+
+    pub(in crate::nodes::simulation_node) fn visual(
+        &self,
+    ) -> std::sync::MutexGuard<'_, VisualBatches> {
+        self.visual.lock().expect("visual batches poisoned")
     }
 
     /// Asks for the terrain payloads of `keys` (flat x, z pairs); `ahead` when nothing drawn waits.
@@ -338,17 +348,19 @@ impl PatchPayloads {
         self.lock::<WaterPatchPayload>().abandon();
     }
 
-    /// Drops everything: the world is gone.
+    /// Drops everything, a waiting acknowledgement too: the world is gone.
     pub(in crate::nodes::simulation_node) fn clear(&self) {
+        self.visual().clear();
         self.lock::<TerrainPatchPayload>().clear();
         self.lock::<WaterPatchPayload>().clear();
     }
 
     /// Once a frame on the main thread, before the patches' units: the news go to both layers, a
-    /// refused water patch also to `water_refused`; and in one hold of the core, if it is free, the
-    /// backdrop hears of its sources (`TERRAIN-41` D1) and the road tool gets the terrain inputs of
-    /// the patches noted since its last publication (`ROAD-68-E`), so that the next preview reads
-    /// them as the commit will. `O(asked + held + noted patches)`.
+    /// refused water patch also to `water_refused`; and in one hold of the core, if it is free, what
+    /// was drawn while it was busy is acknowledged (`visual_batch.rs`), the backdrop hears of its
+    /// sources (`TERRAIN-41` D1) and the road tool gets the terrain inputs of the patches noted
+    /// since its last publication (`ROAD-68-E`), so that the next preview reads them as the commit
+    /// will. `O(asked + held + noted patches)`.
     pub(crate) fn frame(
         &mut self,
         terrain: &mut PatchStream,
@@ -366,6 +378,7 @@ impl PatchPayloads {
         let Some(mut core) = SimulationNode::try_lock_shared_core(&self.core) else {
             return;
         };
+        self.visual().acknowledge(&mut core, &self.snapshot);
         self.backdrop.publish_key(async_backdrop::source_key(&core));
         if self.road_inputs_due && core.transit_network.roadbed.is_current() {
             self.road_inputs_due = false;

@@ -3,11 +3,10 @@
 ## Water patch renderer — uploads chunk-local visible water patches and world-edge water curtains.
 ##
 ## Rust methods called: get_water_patch_debug(), get_water_patch_authored_fill_debug(),
-##   get_dirty_water_patch_payload_states(), get_water_border_depths(),
+##   take_water_batch(), request_water_patch_payloads(), get_water_border_depths(),
 ##   take_water_patch_payload(), get_water_patch_payload_counts(),
 ##   request_water_patch_meshes(), poll_ready_water_patch_meshes(),
-##   clear_water_patch_mesh_cache(), drop_unrequested_water_patch_meshes(), is_water_dirty(),
-##   acknowledge_water_patches()
+##   clear_water_patch_mesh_cache(), is_water_dirty(), acknowledge_water_batch()
 extends Node3D
 
 ## A patch's part in the water reflection's screen rectangle may have changed (`RENDER-76`): it
@@ -120,9 +119,6 @@ var resident_patch_lookup: Dictionary = {}
 var _held_draws := {}
 # Built patches a road commit changed that draw no payload of the new road surface yet.
 var _road_redraws := {}
-# The last look at a water edit found a patch whose payload is not there yet.
-var _edit_waits := false
-var pending_water_ack_states: PackedInt64Array = PackedInt64Array()
 # The mesh requests by cause (`TERRAIN-41` L2): `mesh_refresh_queue` for holes (a wet resident
 # patch whose node draws no mesh of its cover and depth), `mesh_upgrade_queue` for upgrades (it
 # draws one at another step), which are submitted and applied only inside the install ledger's
@@ -274,10 +270,10 @@ func _process(delta: float) -> void:
 	var mesh_refresh_perf_stats: Dictionary = {}
 
 	var border_changed := _current_terrain_border_revision() != terrain_border_revision
-	var water_ack_ready := _retry_pending_water_ack()
-	if water_ack_ready and simulation_node.is_water_dirty():
+	var batch: PackedInt64Array = simulation_node.take_water_batch()
+	if not batch.is_empty():
 		var upload_start_us := Time.get_ticks_usec()
-		update_water_visuals()
+		_show_water_batch(batch)
 		upload_elapsed_ms = float(Time.get_ticks_usec() - upload_start_us) / 1000.0
 	elif border_changed:
 		var border_start_us := Time.get_ticks_usec()
@@ -346,30 +342,27 @@ func _process(delta: float) -> void:
 	else:
 		_water_mesh_last_frame_elapsed_ms = float(Time.get_ticks_usec() - frame_start_us) / 1000.0
 
-func update_water_visuals() -> bool:
-	if not _retry_pending_water_ack():
-		return false
-	var dirty_states: PackedInt64Array = simulation_node.get_dirty_water_patch_payload_states()
-	var dirty_keys := _dirty_water_patch_keys_from_states(dirty_states)
-	var dirty_upload_pending := false
-	if dirty_keys.is_empty():
-		_edit_waits = false
-		return not simulation_node.is_water_dirty()
-	else:
-		for index in dirty_keys.size():
-			var key := dirty_keys[index]
-			# A patch already drawn from this revision's payload is not asked for again while others
-			# wait (`RENDER-148`).
-			if patches.has(key) and _drawn_source_generation(key) < dirty_states[index * 3 + 2]:
-				if _upload_patch(key):
-					_refresh_terrain_patch_binding(key)
-				else:
-					dirty_upload_pending = true
-	_edit_waits = dirty_upload_pending
-	if dirty_upload_pending:
-		return false
-	_rebuild_water_border()
-	return _acknowledge_water_batch(dirty_states)
+# Draws the patches a water edit changed from its payloads, those asked for together, and
+# acknowledges the edit once every one is drawn.
+func _show_water_batch(batch: PackedInt64Array) -> void:
+	var undrawn := PackedInt32Array()
+	for at in range(0, batch.size(), 3):
+		var key := Vector2i(batch[at], batch[at + 1])
+		# A patch already drawn from this revision's payload is not asked for again while others
+		# wait (`RENDER-148`).
+		if patches.has(key) and _drawn_source_generation(key) < batch[at + 2]:
+			undrawn.append_array([key.x, key.y])
+	if not undrawn.is_empty():
+		simulation_node.request_water_patch_payloads(undrawn)
+	var complete := true
+	for key in _dirty_patch_keys(undrawn):
+		if _upload_patch(key):
+			_refresh_terrain_patch_binding(key)
+		else:
+			complete = false
+	if complete:
+		_rebuild_water_border()
+		simulation_node.acknowledge_water_batch()
 
 # The water source revision of the payload a built patch draws; -1 for none.
 func _drawn_source_generation(key: Vector2i) -> int:
@@ -389,7 +382,7 @@ func get_pending_render_work_counts() -> Dictionary:
 		"payload_requested": payloads.y,
 		"prewarm_requested": payloads.y - payloads.x,
 		"payload_ready": payloads.z,
-		"pending_ack": int(pending_water_ack_states.size() / 3),
+		"edit_waits": int(simulation_node.is_water_dirty()),
 		"mesh_refresh": mesh_refresh_queue.size(),
 		"mesh_requested": mesh_refresh_requested_lod.size(),
 		"mesh_pending": mesh_pending_lod.size(),
@@ -402,16 +395,15 @@ func get_pending_render_work_counts() -> Dictionary:
 		"stream_pending": 1 if _stream.has_water_pending_work() else 0,
 	}
 
-## Payloads requested (the prewarm's only with the background cache), an edit or a road commit not
-## drawn yet, an acknowledgement or mesh work waiting, or the streaming core's water patches with
-## work; with the background cache also payloads held for a later build.
+## Payloads requested (the prewarm's only with the background cache), an edit not drawn and
+## acknowledged yet, a road commit not drawn yet, mesh work waiting, or the streaming core's water
+## patches with work; with the background cache also payloads held for a later build.
 func has_pending_render_work(include_background_cache: bool = true) -> bool:
 	var payloads: Vector4i = simulation_node.get_water_patch_payload_counts()
 	return (
 		payloads.x > 0
-		or (_edit_waits and simulation_node.is_water_dirty())
+		or simulation_node.is_water_dirty()
 		or not _road_redraws.is_empty()
-		or not pending_water_ack_states.is_empty()
 		or not mesh_refresh_queue.is_empty()
 		or not mesh_refresh_requested_lod.is_empty()
 		or not mesh_pending_lod.is_empty()
@@ -553,13 +545,15 @@ func _create_patch(key: Vector2i, initial_lod_step: int) -> void:
 ## Draws the built ones of `flat_pairs` anew after a road commit, whose surface cuts the water: at
 ## once if the payload is there, else in the frame it arrives.
 func refresh_road_covered_patches(flat_pairs: PackedInt32Array) -> void:
-	var dirty_keys: Array[Vector2i] = _dirty_patch_keys(flat_pairs)
-	if not dirty_keys.is_empty() and simulation_node.has_method("drop_unrequested_water_patch_meshes"):
-		simulation_node.drop_unrequested_water_patch_meshes(flat_pairs)
-	for key in dirty_keys:
+	var built := PackedInt32Array()
+	for key in _dirty_patch_keys(flat_pairs):
 		if patches.has(key):
 			_road_redraws[key] = true
-			_upload_patch(key)
+			built.append_array([key.x, key.y])
+	if not built.is_empty():
+		simulation_node.request_water_patch_payloads(built)
+	for key in _dirty_patch_keys(built):
+		_upload_patch(key)
 
 # Draws built `key` from its current payload; false while there is none (it is asked for then).
 func _upload_patch(key: Vector2i) -> bool:
@@ -862,9 +856,7 @@ func _clear_patches() -> void:
 	resident_patch_lookup.clear()
 	_held_draws.clear()
 	_road_redraws.clear()
-	_edit_waits = false
 	patches_cleared.emit()
-	pending_water_ack_states = PackedInt64Array()
 	mesh_refresh_queue.clear()
 	mesh_upgrade_queue.clear()
 	mesh_refresh_requested_lod.clear()
@@ -1129,35 +1121,6 @@ func _dirty_patch_keys(flat_pairs: PackedInt32Array) -> Array[Vector2i]:
 	for index in range(pair_count):
 		keys.append(Vector2i(flat_pairs[index * 2], flat_pairs[index * 2 + 1]))
 	return keys
-
-func _dirty_water_patch_keys_from_states(
-	flat_states: PackedInt64Array
-) -> Array[Vector2i]:
-	var keys: Array[Vector2i] = []
-	var state_count := flat_states.size() / 3
-	for index in range(state_count):
-		keys.append(Vector2i(
-			int(flat_states[index * 3]),
-			int(flat_states[index * 3 + 1])
-		))
-	return keys
-
-func _acknowledge_water_batch(flat_states: PackedInt64Array) -> bool:
-	if flat_states.is_empty():
-		return true
-	if simulation_node.acknowledge_water_patches(flat_states):
-		pending_water_ack_states = PackedInt64Array()
-		return true
-	pending_water_ack_states = flat_states.duplicate()
-	return false
-
-func _retry_pending_water_ack() -> bool:
-	if pending_water_ack_states.is_empty():
-		return true
-	if not simulation_node.acknowledge_water_patches(pending_water_ack_states):
-		return false
-	pending_water_ack_states = PackedInt64Array()
-	return true
 
 func road_geometry_debug_patch_lines(flat_pairs: PackedInt32Array) -> Array[String]:
 	var lines: Array[String] = []

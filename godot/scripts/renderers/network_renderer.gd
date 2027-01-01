@@ -2,14 +2,14 @@
 
 ## Coordinates visual refresh after async network mutations (roads, rails, etc.).
 ##
-## The sim thread adds roads/rails asynchronously and sets the `network_dirty` flag
-## on `SimCore`. This node polls `is_network_dirty()` once per frame and triggers
-## the visual sequence: terrain visual update → network mesh rebuild.
+## The sim thread adds roads/rails asynchronously. Rust decides what of an edit may be shown: once
+## a frame this node takes the road and terrain pair (`take_visual_batch`), has its parts built and,
+## if the pair is still current, swaps them in together and acknowledges it.
 ## Centralising the refresh here means adding a new transport mode (rail, etc.) only
 ## requires wiring that tool's mesh update call in one place.
 ##
-## Rust methods called: is_network_dirty(), get_network_render_generation(),
-##   get_dirty_terrain_patches(), acknowledge_network_render()
+## Rust methods called: take_visual_batch(), is_visual_batch_current(), acknowledge_visual_batch(),
+##   take_accepted_pair(), is_network_dirty(), get_network_render_generation()
 extends Node
 
 const PerfDebug := preload("res://scripts/core/perf_debug.gd")
@@ -28,7 +28,8 @@ var _road_debug_enabled: bool:
 		return MetrumDebug.is_enabled("road")
 # Startup-only: patch geometry dumps also need the road channel.
 var _road_geometry_debug_enabled: bool = false
-var _road_mesh_refreshed_surface_generation: int = -1
+# The pair's parts of this frame, milliseconds (the perf channel).
+var _part_ms := {}
 # Where the road tool needs its whole network (a load), its chunks stream in nearest first
 # through the streaming core instead of in one frame (RENDER-32-P).
 var _hydration: Node
@@ -52,148 +53,69 @@ func _road_hydration() -> Node:
 	return _hydration
 
 func _process(_delta: float) -> void:
-	var perf_enabled := PerfDebug.is_enabled()
-	var total_start_us := Time.get_ticks_usec() if perf_enabled else 0
+	var start_us := Time.get_ticks_usec()
+	if not _part_ms.is_empty():
+		_part_ms = {}
 	# After the terrain's process (the scene order): chunks held for a graded edit swap in the
 	# frame its batch installed (T61 (2)).
 	road_tool.chunks.release_held()
-	if not simulation_node.is_network_dirty():
-		if road_tool.chunks.needs_hydration():
-			var generation := _current_road_surface_generation()
-			if _road_hydration().prepare(generation) and _hydration.commit() == generation:
-				road_tool.mark_network_topology_dirty()
-		_road_mesh_refreshed_surface_generation = -1
-		if perf_enabled:
-			PerfDebug.record(
-				"network",
-				float(Time.get_ticks_usec() - total_start_us) / 1000.0
-			)
-		return
+	var pair: PackedInt64Array = simulation_node.take_visual_batch(true)
+	if not pair.is_empty():
+		_show_pair(pair)
+	elif road_tool.chunks.needs_hydration() and not simulation_node.is_network_dirty():
+		if _road_hydration().prepare(int(simulation_node.get_network_render_generation())):
+			_hydration.commit()
+			road_tool.mark_network_topology_dirty()
+	_follow_accepted_pair()
+	if PerfDebug.is_enabled():
+		PerfDebug.record("network", float(Time.get_ticks_usec() - start_us) / 1000.0, _part_ms)
 
-	if total_start_us == 0:
-		total_start_us = Time.get_ticks_usec()
-
-	# 1. Capture one network generation before its terrain state. A changed generation aborts
-	# before either renderer stages or commits resources.
-	var terrain_rebuild_ms := 0.0
-	var surface_generation := _current_road_surface_generation()
-	var dirty_terrain_patch_keys: PackedInt32Array = simulation_node.get_dirty_terrain_patches()
-	var dirty_patch_pairs := int(dirty_terrain_patch_keys.size() / 2)
-	if _current_road_surface_generation() != surface_generation:
+# Draws a road edit with the ground under it. Every part is built first and nothing drawn is
+# touched; after the one check the swaps cannot fail, and Godot draws nothing between them. Until
+# then the last pair stays, and the next frame tries again.
+func _show_pair(pair: PackedInt64Array) -> void:
+	var generation := pair[0]
+	var terrain_start_us := Time.get_ticks_usec()
+	var ground: Dictionary = terrain.prepare_terrain_visual_update(pair)
+	var road_start_us := Time.get_ticks_usec()
+	_part_ms["terrain_visuals"] = float(road_start_us - terrain_start_us) / 1000.0
+	if ground.is_empty():
 		return
+	var chunks: Node = road_tool.chunks
+	var hydrates: bool = chunks.needs_hydration()
+	var staged: bool = (
+		_road_hydration().prepare(generation) if hydrates
+		else chunks.update(generation, true) == generation
+	)
+	if staged and simulation_node.is_visual_batch_current():
+		terrain.commit_prepared_terrain_visual_update(ground)
+		if hydrates:
+			_hydration.commit()
+		else:
+			chunks.commit_staged(generation)
+		# rail_tool.update_main_mesh()  # add when RailTool exists
+		simulation_node.acknowledge_visual_batch()
+	else:
+		chunks.discard_staged()
+	_part_ms["road_mesh"] = float(Time.get_ticks_usec() - road_start_us) / 1000.0
 
-	# 2. Validate the complete terrain batch without mutating scene resources.
-	var road_mesh_ms := 0.0
-	var terrain_visuals_ms := 0.0
-	var prepared_terrain_update: Dictionary = {}
-	if dirty_patch_pairs > 0:
-		var terrain_visuals_start_us := Time.get_ticks_usec()
-		prepared_terrain_update = terrain.prepare_terrain_visual_update()
-		terrain_visuals_ms = float(Time.get_ticks_usec() - terrain_visuals_start_us) / 1000.0
-	if dirty_patch_pairs > 0 and prepared_terrain_update.is_empty():
-		var pending_total_ms := float(Time.get_ticks_usec() - total_start_us) / 1000.0
-		if perf_enabled:
-			PerfDebug.record(
-				"network",
-				pending_total_ms,
-				{
-					"terrain_visuals": terrain_visuals_ms,
-					"water_visuals": 0.0,
-					"road_mesh": road_mesh_ms,
-				}
-			)
+# What reads the live network follows a pair once the simulation accepted it, in the frame that drew
+# it or a later one: the road tool's topology, the water under the roads, the no-build overlay.
+func _follow_accepted_pair() -> void:
+	var patches: Variant = simulation_node.take_accepted_pair()
+	if patches == null:
 		return
-	if _current_road_surface_generation() != surface_generation:
-		return
-
-	# 3. Build and validate changed road chunks without replacing resident instances. Staging also
-	# rechecks the generation after potentially expensive ArrayMesh construction.
-	var road_mesh_staged := false
-	var road_hydration: bool = road_tool.chunks.needs_hydration()
-	if _road_mesh_refreshed_surface_generation != surface_generation:
-		var road_mesh_start_us := Time.get_ticks_usec()
-		var staged_generation: int = (
-			surface_generation if road_hydration and _road_hydration().prepare(surface_generation)
-			else -1 if road_hydration
-			else road_tool.chunks.update(surface_generation, true)
-		)
-		if staged_generation != surface_generation:
-			return
-		road_mesh_ms = float(Time.get_ticks_usec() - road_mesh_start_us) / 1000.0
-		road_mesh_staged = true
-	if _current_road_surface_generation() != surface_generation:
-		if road_mesh_staged:
-			road_tool.chunks.discard_staged()
-		return
-
-	# 4. Commit the already-validated terrain and road batches back-to-back. Godot cannot draw
-	# between these calls, so only complete generation pairs become visible.
-	if dirty_patch_pairs > 0:
-		var terrain_commit_start_us := Time.get_ticks_usec()
-		if not terrain.commit_prepared_terrain_visual_update(prepared_terrain_update):
-			if road_mesh_staged:
-				road_tool.chunks.discard_staged()
-			return
-		terrain_visuals_ms += float(Time.get_ticks_usec() - terrain_commit_start_us) / 1000.0
-	if road_mesh_staged:
-		var road_commit_start_us := Time.get_ticks_usec()
-		var rendered_generation: int = (
-			_road_hydration().commit() if road_hydration
-			else road_tool.chunks.commit_staged(surface_generation)
-		)
-		if rendered_generation != surface_generation:
-			return
-		road_mesh_ms += float(Time.get_ticks_usec() - road_commit_start_us) / 1000.0
-		_road_mesh_refreshed_surface_generation = surface_generation
-	# rail_tool.update_main_mesh()  # add when RailTool exists
-
-	# 5. An exact acknowledgement is the commit fence for consumers that read live sim state. If a
-	# newer revision arrived, the complete older visual pair may remain visible while the new pair
-	# stays dirty, but dependent water/zoning work waits for that new revision.
-	if not simulation_node.acknowledge_network_render(surface_generation):
-		return
-	_road_mesh_refreshed_surface_generation = -1
 	road_tool.mark_network_topology_dirty()
-
-	var water_visuals_start_us := Time.get_ticks_usec()
-	if water and water.has_method("refresh_road_covered_patches"):
-		water.refresh_road_covered_patches(dirty_terrain_patch_keys)
-	var water_visuals_ms := float(Time.get_ticks_usec() - water_visuals_start_us) / 1000.0
-
-	# 6. Road geometry changed → refresh no-build edge overlay geometry.
-	if zoning_overlay: zoning_overlay.mark_no_build_dirty()
-
-	var total_ms := float(Time.get_ticks_usec() - total_start_us) / 1000.0
-	if perf_enabled:
-		PerfDebug.record(
-			"network",
-			total_ms,
-			{
-				"terrain_visuals": terrain_visuals_ms,
-				"water_visuals": water_visuals_ms,
-				"road_mesh": road_mesh_ms,
-			}
-		)
+	var water_start_us := Time.get_ticks_usec()
+	if water:
+		water.refresh_road_covered_patches(patches)
+	_part_ms["water_visuals"] = float(Time.get_ticks_usec() - water_start_us) / 1000.0
+	if zoning_overlay:
+		zoning_overlay.mark_no_build_dirty()
 	if _road_debug_enabled:
-		MetrumDebug.log(
-			"road",
-			"refresh terrain_rebuild_ms=%.3f dirty_patches=%d terrain_visuals_ms=%.3f water_visuals_ms=%.3f road_mesh_ms=%.3f total_ms=%.3f"
-			% [
-				terrain_rebuild_ms,
-				dirty_patch_pairs,
-				terrain_visuals_ms,
-				water_visuals_ms,
-				road_mesh_ms,
-				total_ms,
-			]
-		)
+		MetrumDebug.log("road", "refresh dirty_patches=%d %s" % [patches.size() / 2, _part_ms])
 		if _road_geometry_debug_enabled:
-			_print_road_geometry_patch_debug(dirty_terrain_patch_keys)
-
-func _current_road_surface_generation() -> int:
-	if simulation_node.has_method("get_network_render_generation"):
-		return int(simulation_node.get_network_render_generation())
-	return 0
+			_print_road_geometry_patch_debug(patches)
 
 func _print_road_geometry_patch_debug(dirty_terrain_patch_keys: PackedInt32Array) -> void:
 	var diagnostic_start_us := Time.get_ticks_usec()

@@ -203,8 +203,8 @@ func update(expected_generation: int = -1, stage_only: bool = false) -> int:
 			return -1
 		staged_instances[key] = instance
 
-	# Building ArrayMeshes can span frames under a debugger. Never commit a stale batch.
-	if int(simulation_node.get_network_render_generation()) != surface_generation:
+	# A staged batch has the pair's one check (`is_visual_batch_current`) instead.
+	if not stage_only and int(simulation_node.get_network_render_generation()) != surface_generation:
 		_discard_staged_chunks(staged_instances)
 		return -1
 
@@ -240,8 +240,6 @@ func commit_staged(expected_generation: int) -> int:
 	if surface_generation != expected_generation or surface_generation < generation:
 		_discard_staged_chunks(staged.get("staged_instances", {}) as Dictionary)
 		return -1
-	# A newer sim revision may arrive after staging. Committing this complete older road/terrain
-	# pair is safe; its exact acknowledgement will fail and the newer pair remains dirty.
 	return install(
 		surface_generation,
 		bool(staged["full_replace"]),

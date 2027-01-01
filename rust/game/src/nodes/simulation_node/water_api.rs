@@ -43,83 +43,16 @@ fn reflection_sources(surface: &SurfaceView) -> [i64; 3] {
 
 #[godot_api(secondary)]
 impl SimulationNode {
-    /// Returns whether the water mesh needs rebuilding.
+    /// Whether a changed water patch is not drawn and acknowledged yet.
     #[func]
     pub fn is_water_dirty(&self) -> bool {
-        self.snapshot.read().unwrap().water_dirty
+        !self.snapshot.read().unwrap().water_dirty_patch_states.is_empty()
     }
 
-    /// Acknowledges rendered water patch revisions without erasing newer mutations.
+    /// Asks for the water payloads of `keys`, as `request_terrain_patch_payloads`.
     #[func]
-    pub fn acknowledge_water_patches(&mut self, flat_states: PackedInt64Array) -> bool {
-        let acknowledged = flat_states
-            .as_slice()
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .filter_map(|state| {
-                Some((
-                    usize::try_from(state[0]).ok()?,
-                    usize::try_from(state[1]).ok()?,
-                    u64::try_from(state[2]).ok()?,
-                ))
-            })
-            .collect::<Vec<_>>();
-        let Some(mut core) = self.try_lock_core() else {
-            return false;
-        };
-        let acknowledged_keys = acknowledged
-            .iter()
-            .filter_map(|&(patch_x, patch_z, generation)| {
-                (core.watermap.render_patch_generation(patch_x, patch_z) == generation)
-                    .then_some((patch_x, patch_z))
-            })
-            .collect::<Vec<_>>();
-        for (patch_x, patch_z, generation) in acknowledged {
-            core.watermap
-                .acknowledge_render_patch(patch_x, patch_z, generation);
-        }
-        core.water_dirty = !core.watermap.dirty_render_patches().is_empty();
-        let water_dirty = core.water_dirty;
-        let states = core.watermap.dirty_render_patch_states();
-        let generation = core.watermap.render_generation();
-        drop(core);
-
-        let mut snapshot = self.snapshot.write().unwrap();
-        snapshot.water_dirty = water_dirty;
-        snapshot.water_dirty_patch_states = Arc::new(states);
-        snapshot.water_payload_generation = generation;
-        drop(snapshot);
-        let mut mesh_jobs = self.lock_water_patch_mesh_jobs();
-        for (patch_x, patch_z) in acknowledged_keys {
-            mesh_jobs.forget_unrequested(patch_x, patch_z);
-        }
-        true
-    }
-
-    /// Returns the currently dirty water render patches as flat `(x, z)` pairs.
-    #[func]
-    pub fn get_dirty_water_patches(&self) -> PackedInt32Array {
-        let snapshot = self.snapshot.read().unwrap();
-        let mut packed = PackedInt32Array::new();
-        for &(patch_x, patch_z, _) in snapshot.water_dirty_patch_states.iter() {
-            packed.push(i32::try_from(patch_x).unwrap_or(i32::MAX));
-            packed.push(i32::try_from(patch_z).unwrap_or(i32::MAX));
-        }
-        packed
-    }
-
-    /// Returns dirty water patches as flat `(x, z, payload_generation)` triples.
-    #[func]
-    pub fn get_dirty_water_patch_payload_states(&self) -> PackedInt64Array {
-        let snapshot = self.snapshot.read().unwrap();
-        let mut packed = PackedInt64Array::new();
-        for &(patch_x, patch_z, generation) in snapshot.water_dirty_patch_states.iter() {
-            packed.push(i64::try_from(patch_x).unwrap_or(i64::MAX));
-            packed.push(i64::try_from(patch_z).unwrap_or(i64::MAX));
-            packed.push(i64::try_from(generation).unwrap_or(i64::MAX));
-        }
-        packed
+    pub fn request_water_patch_payloads(&self, keys: PackedInt32Array) {
+        self.patch_payloads.request_water(keys.as_slice(), false);
     }
 
     /// Takes the payload patch `key` is built or changed from, as it is published now: its depths
@@ -180,16 +113,6 @@ impl SimulationNode {
         let mut jobs = self.lock_water_patch_mesh_jobs();
         for (patch_x, patch_z) in Self::patch_keys_from_flat(&flat_patch_keys) {
             jobs.forget_patch(patch_x, patch_z);
-        }
-    }
-
-    /// Drops the water meshes nobody waits for of the patches in flat `(patch_x, patch_z)` keys,
-    /// whose roads changed; a mesh asked for and not yet handed back stays (`RENDER-153`).
-    #[func]
-    pub fn drop_unrequested_water_patch_meshes(&mut self, flat_patch_keys: PackedInt32Array) {
-        let mut jobs = self.lock_water_patch_mesh_jobs();
-        for (patch_x, patch_z) in Self::patch_keys_from_flat(&flat_patch_keys) {
-            jobs.forget_unrequested(patch_x, patch_z);
         }
     }
 
