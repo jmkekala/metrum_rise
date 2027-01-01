@@ -26,6 +26,15 @@ pub(crate) fn predicted_us(calls: usize, bytes: usize) -> f64 {
     calls as f64 * CALL_US + bytes as f64 * BYTE_US
 }
 
+/// The fixed part of [`mesh_us`], in backend calls: the mesh's resource and surface, and the script
+/// call that hangs it on its node.
+const MESH_CALLS: usize = 80;
+
+/// Predicted cost of a new mesh of `bytes` (arrays) hung on a script's node.
+pub(crate) fn mesh_us(bytes: usize) -> f64 {
+    predicted_us(MESH_CALLS, bytes)
+}
+
 /// Install classes, most urgent first. The frustum changes a chunk's class, never whether it is
 /// wanted. (An edit's atomic batch comes first of all once a layer has edits, `G2c`.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -175,16 +184,16 @@ pub(crate) const HOLE_RESERVE_US: f64 = 1000.0;
 
 /// The frame's install owners (`RENDER-32-Q`), each charging the one ledger. The process order
 /// of a frame is theirs too: the terrain's dirty-patch commit and the graded tiles
-/// (`terrain.gd`), the water's mesh pipeline (`water.gd`), the building batches and sites
-/// (`buildings.gd`), then the streaming node (patch units, vegetation) and its frees, and just
-/// before the draw the agents' shadow casters.
+/// (`terrain.gd`), the water's changed patches (`water.gd`), the building batches and sites
+/// (`buildings.gd`), then the streaming node (the water's meshes about its patch units, the
+/// vegetation) and its frees, and just before the draw the agents' shadow casters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Owner {
     /// The terrain's dirty patches, staged a patch a unit (`RENDER-40`).
     TerrainCommit,
     /// The graded tiles' poll, cell set builds and the cell and wall rewrites they cause.
     Graded,
-    /// The water's mesh request, submit, poll and apply (`WATER-01`).
+    /// The water's changed patches and its meshes' uploads (`RENDER-58`).
     Water,
     /// The building LOD batches' publication.
     BuildingPublication,
@@ -222,8 +231,9 @@ pub(crate) struct FrameLedger {
     pub(crate) holes_deferred: bool,
     /// Measured microseconds by [`Owner`] this frame.
     pub(crate) charged: [f64; OWNERS],
-    /// Predicted microseconds by [`Owner`] this frame. Only the streaming node predicts from the
-    /// fixed constants; every other owner charges its measured time here too (`TERRAIN-53`).
+    /// Predicted microseconds by [`Owner`] this frame. The streaming node and the water's meshes
+    /// predict from the fixed constants; every other owner charges its measured time here too
+    /// (`TERRAIN-53`).
     pub(crate) predicted: [f64; OWNERS],
 }
 

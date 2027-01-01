@@ -155,26 +155,34 @@ type Ended<P> = (PayloadRequest<<P as PatchPayload>::Generation>, PayloadDeferra
 /// its patches at once, and the simulation must get the core in between.
 const SOURCES_PER_HOLD: usize = 32;
 
-/// Reads the sources of `requests`, [`SOURCES_PER_HOLD`] in one hold of the core, without waiting
-/// for it: a worker that did could deadlock with the core's owner, who waits for the pool. What
-/// finds it busy is a retry.
+/// Runs `each` on `items`, [`SOURCES_PER_HOLD`] in one hold of the core, without waiting for it: a
+/// worker that did could deadlock with the core's owner, who waits for the pool. Items that find it
+/// busy get none.
+pub(in crate::nodes::simulation_node) fn hold_by_hold<T>(
+    core: &Mutex<SimCore>,
+    items: &[T],
+    mut each: impl FnMut(Option<&mut SimCore>, &T),
+) {
+    for items in items.chunks(SOURCES_PER_HOLD) {
+        let mut core = SimulationNode::try_lock_shared_core(core);
+        for item in items {
+            each(core.as_deref_mut(), item);
+        }
+    }
+}
+
+/// Reads the sources of `requests`, [`hold_by_hold`]. What finds the core busy is a retry.
 pub(in crate::nodes::simulation_node) fn build_sources<P: CorePayload>(
     core: &Mutex<SimCore>,
     requests: Vec<PayloadRequest<P::Generation>>,
 ) -> (Vec<P>, Vec<Ended<P>>) {
     let (mut built, mut ended) = (Vec::with_capacity(requests.len()), Vec::new());
-    for requests in requests.chunks(SOURCES_PER_HOLD) {
-        let Some(mut core) = SimulationNode::try_lock_shared_core(core) else {
-            ended.extend(requests.iter().map(|&request| (request, PayloadDeferral::Retry)));
-            continue;
-        };
-        for &request in requests {
-            match P::build(&mut core, request) {
-                Ok(payload) => built.push(payload),
-                Err(why) => ended.push((request, why)),
-            }
+    hold_by_hold(core, &requests, |core, &request| {
+        match core.map_or(Err(PayloadDeferral::Retry), |core| P::build(core, request)) {
+            Ok(payload) => built.push(payload),
+            Err(why) => ended.push((request, why)),
         }
-    }
+    });
     (built, ended)
 }
 

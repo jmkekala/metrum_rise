@@ -6,11 +6,11 @@
 mod node_jobs;
 mod patch_payloads;
 mod payload_jobs;
-mod state;
+mod water_meshes;
 
 pub(crate) use patch_payloads::PatchPayloads;
 pub(in crate::nodes::simulation_node) use patch_payloads::{TerrainPatchPayload, WaterPatchPayload};
-pub(in crate::nodes::simulation_node) use state::WaterPatchMeshAsyncState;
+pub(crate) use water_meshes::{MeshCause, ReadyMesh, WaterMeshes};
 
 #[cfg(test)]
 pub(in crate::nodes::simulation_node) use patch_payloads::{
@@ -18,3 +18,5 @@ pub(in crate::nodes::simulation_node) use patch_payloads::{
 };
 #[cfg(test)]
 pub(in crate::nodes::simulation_node) use payload_jobs::PayloadRequest;
+#[cfg(test)]
+pub(in crate::nodes::simulation_node) use water_meshes::{current_mesh_key, read_mesh_sources};

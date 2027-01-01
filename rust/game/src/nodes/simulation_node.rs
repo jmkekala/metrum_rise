@@ -81,9 +81,7 @@
 //! | **Water** | `is_water_dirty` | `water.gd` |
 //! | | `take_water_batch`, `acknowledge_water_batch`, `request_water_patch_payloads` | `water.gd` |
 //! | | `take_water_patch_payload`, `get_water_patch_payload_counts` | `water.gd` |
-//! | | `request_water_patch_meshes` | `water.gd` |
-//! | | `poll_ready_water_patch_meshes` | `water.gd` |
-//! | | `clear_water_patch_mesh_cache` | `water.gd` |
+//! | | `water_patch_drawn`, `has_pending_water_meshes`, `get_water_mesh_counts` | `water.gd` |
 //! | | `get_water_patch_debug` | `water.gd` |
 //! | | `get_water_patch_authored_fill_debug` | `water.gd` |
 //! | | `get_water_border_depths` | `water.gd` |
@@ -191,7 +189,7 @@ mod world_api;
 mod forest_roads_api;
 mod zoning_api;
 
-use async_terrain::{PatchPayloads, TerrainPatchPayload, WaterPatchMeshAsyncState, WaterPatchPayload};
+use async_terrain::{PatchPayloads, TerrainPatchPayload, WaterMeshes, WaterPatchPayload};
 use variant_export::budget_ledger_entry_dict;
 
 const CHEAT_MONEY_GRANT_AMOUNT: f64 = 1_000_000.0;
@@ -246,8 +244,6 @@ pub struct SimulationNode {
     /// tool configuration, never in `SimCore`, a save or the undo stack.
     pub(crate) road_types:
         Mutex<Option<crate::simulation::network::road_types::library::RoadTypeLibrary>>,
-    /// Water mesh jobs currently being prepared outside the Godot frame.
-    pub(crate) water_patch_mesh_jobs: Arc<Mutex<WaterPatchMeshAsyncState>>,
     /// Main-thread presentation cache; never serialized or used by simulation decisions.
     pub(crate) building_lods: crate::nodes::sim::render::building_lod::spatial::SpatialBatches,
     /// The smoking chimneys by building chunk (`CIV-07`); presentation state like
@@ -295,6 +291,8 @@ pub struct SimulationNode {
         Option<crate::simulation::economy::agents::junction_stalls::JunctionStallDetector>,
     /// The terrain's and the water's patch payloads, asked for and built (`RENDER-51`).
     patch_payloads: PatchPayloads,
+    // The water meshes' handle, which the streaming node shares (`RENDER-58`).
+    water_meshes: WaterMeshes,
     /// Graded terrain residency work in flight and waiting for Godot's poll (`TERRAIN-07-D`).
     graded_jobs: Arc<Mutex<graded_tiles_api::GradedResidencyJobs>>,
     /// Vegetation patch products prepared on the background pool (`RENDER-32-D`).
@@ -594,7 +592,6 @@ impl INode3D for SimulationNode {
             .publish_road_tool_view()
             .expect("the initial roadbed generation must be publishable");
         let road_tool = Arc::new(RoadToolShared::from_publication(road_tool));
-        let water_patch_mesh_jobs = Arc::new(Mutex::new(WaterPatchMeshAsyncState::new()));
         let graded_edit_serial = core.graded_edit_serial();
         let core_arc = Arc::new(Mutex::new(core));
 
@@ -609,6 +606,7 @@ impl INode3D for SimulationNode {
             Arc::clone(&backdrop),
             Arc::clone(&async_jobs),
         );
+        let water_meshes = WaterMeshes::new(Arc::clone(&core_arc), Arc::clone(&async_jobs));
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
 
         if generate_benchmark {
@@ -634,7 +632,6 @@ impl INode3D for SimulationNode {
             paint: Default::default(),
             node_markers: Default::default(),
             road_types: Mutex::new(None),
-            water_patch_mesh_jobs,
             building_lods: Default::default(),
             chimney_smoke: Default::default(),
             loaded_packs: None,
@@ -657,6 +654,7 @@ impl INode3D for SimulationNode {
             render_eye: None,
             junction_stalls: None,
             patch_payloads,
+            water_meshes,
             graded_jobs: Default::default(),
             vegetation_jobs: Default::default(),
             land_cover_jobs: Default::default(),

@@ -166,12 +166,12 @@ func _check(stream: Node, terrain: Node, what: String) -> void:
 			# those heights (`TERRAIN-66`: the zero fallback put it under its bed).
 			var unbound: bool = not lake.is_empty() and (lake["material"] as ShaderMaterial).get_shader_parameter("heightmap") \
 				!= terrain.get_patch_height_texture(key)
-			if not dry and (lake.is_empty() or not water.resident_patch_lookup.has(key) or water._mesh_need(lake) == 1 or unbound):
+			if not dry and (lake.is_empty() or not water.resident_patch_lookup.has(key) or water.simulation_node.get_water_patch_state(key) == 2 or unbound):
 				_bed += 1
 				if _first_bed.is_empty():
 					_first_bed = "%s frame %d patch %s water %s" % [what, _frames, key,
 						"none" if lake.is_empty() else ("hidden" if not water.resident_patch_lookup.has(key)
-						else ("no mesh" if water._mesh_need(lake) == 1 else "unbound"))]
+						else ("no mesh" if water.simulation_node.get_water_patch_state(key) == 2 else "unbound"))]
 
 		if node_draws == cell:
 			if node_draws:

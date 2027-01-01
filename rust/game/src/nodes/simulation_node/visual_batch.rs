@@ -156,13 +156,12 @@ impl PatchPayloads {
         Some(patches)
     }
 
-    fn water_batch_drawn(&self) -> Option<PatchStates> {
+    fn water_batch_drawn(&self) {
         let mut batches = self.visual();
-        let Showing::Taken(patches) = std::mem::take(&mut batches.water) else { return None };
-        batches.water = Showing::Drawn(Arc::clone(&patches));
+        let Showing::Taken(patches) = std::mem::take(&mut batches.water) else { return };
+        batches.water = Showing::Drawn(patches);
         drop(batches);
         self.acknowledge_drawn();
-        Some(patches)
     }
 
     fn acknowledge_drawn(&self) {
@@ -209,7 +208,6 @@ impl SimulationNode {
         };
         if let Some(generation) = batch.network {
             self.road_hydration_outdone(generation, &chunks);
-            self.forget_water_meshes(&batch.patches);
         }
     }
 
@@ -242,19 +240,7 @@ impl SimulationNode {
     /// The water batch taken last is drawn, as [`Self::acknowledge_visual_batch`].
     #[func]
     pub fn acknowledge_water_batch(&mut self) {
-        if let Some(patches) = self.patch_payloads.water_batch_drawn() {
-            self.forget_water_meshes(&patches);
-        }
-    }
-}
-
-impl SimulationNode {
-    // Drops the baked water meshes of `patches` that nobody waits for: their water or roads changed.
-    fn forget_water_meshes(&self, patches: &PatchStates) {
-        let mut jobs = self.lock_water_patch_mesh_jobs();
-        for &(x, z, _) in patches.iter() {
-            jobs.forget_unrequested(x, z);
-        }
+        self.patch_payloads.water_batch_drawn();
     }
 }
 
@@ -453,9 +439,9 @@ mod tests {
             core.water_dirty = true;
         }
         world.publish();
-        let patches = world.payloads.take_water_batch().expect("the changed water");
+        assert!(world.payloads.take_water_batch().is_some(), "the changed water");
         world.with_the_core_busy(|payloads| {
-            assert_eq!(payloads.water_batch_drawn(), Some(patches));
+            payloads.water_batch_drawn();
             assert_eq!(payloads.take_water_batch(), None);
         });
         assert!(!world.payloads.snapshot.read().unwrap().water_dirty_patch_states.is_empty());

@@ -6,7 +6,7 @@
 //!
 //! A water patch the budget keeps beyond the view (built hidden by the fill) has no mesh until it
 //! is first shown, so a zoom-out over it waits for its mesh (`TERRAIN-58` holds its ground as a
-//! backdrop cell meanwhile). The book asks `water.gd` for a mesh of [`KEPT_WATER_STEP`] for every
+//! backdrop cell meanwhile). The book asks for a mesh of [`KEPT_WATER_STEP`] for every
 //! such patch, nearest the eye first, in frames in which nothing the view waits for is pending; a
 //! patch shown with it draws its water at once, and its own finer step arrives as an upgrade.
 //!
@@ -22,8 +22,8 @@
 //! show makes it an ordinary mesh (counted with the extras, kept after a later hide, as before).
 //!
 //! The book holds no Godot type: it is fed the water's answers and reports (the same events the
-//! backdrop's holds read) and acts through a [`KeptExecutor`] (`water.gd`'s `stream_request_meshes`
-//! and `stream_drop_mesh` in the game, a recorder in tests). Storage is one byte a patch and two
+//! backdrop's holds read) and acts through a [`KeptExecutor`] (the meshes' own book in the
+//! game, `async_terrain/water_meshes.rs`, a recorder in tests). Storage is one byte a patch and two
 //! lists of patch indices, sized once a world; a frame allocates nothing once they have grown.
 
 use super::{PatchGrid, PatchKey, ground_distance_sq};
@@ -32,38 +32,36 @@ use crate::nodes::sim::render::stream::schedule::{Clock, FrameBudget};
 
 /// The detail step of a kept mesh (decision D6 (a)): the coarsest. A patch enters the wanted
 /// square at least 9.5 km from the eye, where its own step is 4 or 8, so it draws this at once and
-/// a finer step follows as an upgrade, never as a hole. `water.gd`'s `KEPT_WATER_STEP`.
+/// a finer step follows as an upgrade, never as a hole.
 pub(crate) const KEPT_WATER_STEP: usize = 8;
 /// Requests handed out a frame, and asked at once, at most: a camera move finds little in flight.
 pub(crate) const ASK_PER_FRAME: usize = 8;
 /// Kept requests in flight at once, at most.
 pub(crate) const ASKED_MAX: usize = 16;
 /// Behind the loading screen (the load's preload, `TERRAIN-63` round W2) the counts a frame give
-/// way to the scripts' time slice: requests handed out a frame and out at once, at most (the water
-/// mesh pipeline's in-flight bound in its preload caps). What is asked and in which order is the
+/// way to the preload's time slice: requests handed out a frame and out at once, at most (the
+/// meshes' book's own bound of meshes out in a preload). What is asked and in which order is the
 /// same; only how much a frame takes changes.
 pub(crate) const PRELOAD_ASKED_MAX: usize = 256;
-/// The predicted price of one kept mesh's apply in `water.gd`, microseconds: the book asks only
-/// in a frame whose install ledger has this much room (the apply itself is admitted by the
-/// ledger's room in `water.gd`, charged as measured). Measured (`TERRAIN-63`, release library, the
-/// 60 km map's background fill after a player's load): 84 us at the mean, 98 at the 95th
-/// percentile, a step-8 mesh (an `ArrayMesh` of at most 384 vertices, or the shared full grid).
-pub(crate) const APPLY_PRICE_US: f64 = 85.0;
 /// The predicted price of a drop (its node's mesh emptied), as a water hide's.
 pub(crate) const DROP_PRICE_US: f64 = 40.0;
 
-// Bytes of one mesh vertex as `water.gd` counts them: position and normal (3 x f32 each), UV
+// Bytes of one mesh vertex: position and normal (3 x f32 each), UV
 // (2 x f32).
 const VERTEX_BYTES: u64 = 12 + 12 + 8;
 
-/// `W`: the largest kept mesh on `grid`, bytes as `water.gd` counts them
-/// (`mesh_estimated_bytes`). A mesh cell is drawn as two triangles of their own vertices (6) unless
-/// the whole patch is wet, which draws an indexed grid of fewer bytes; so the largest is every
-/// cell of the patch's mesh at [`KEPT_WATER_STEP`] drawn on its own. `O(1)`.
+/// `W`: the largest kept mesh on `grid`, bytes. `O(1)`.
 pub(crate) fn kept_mesh_bytes_max(grid: &PatchGrid) -> u64 {
+    water_mesh_bytes_max(grid, KEPT_WATER_STEP)
+}
+
+/// The largest water mesh of `step` on `grid`, bytes of its arrays. A mesh cell is drawn as two
+/// triangles of their own vertices (6) unless the whole patch is wet, which draws an indexed grid of
+/// fewer bytes; so the largest is every cell of the patch's mesh drawn on its own. `O(1)`.
+pub(crate) fn water_mesh_bytes_max(grid: &PatchGrid, step: usize) -> u64 {
     let samples = grid.interval.max(1) as u64 + 1;
     // The mesh builder's `mesh_interval_count`.
-    let intervals = (samples - 1).div_ceil(KEPT_WATER_STEP as u64).max(1);
+    let intervals = (samples - 1).div_ceil(step.max(1) as u64).max(1);
     intervals * intervals * 6 * VERTEX_BYTES
 }
 
@@ -87,11 +85,11 @@ fn kept(flags: u8) -> bool {
     flags & KEPT != 0
 }
 
-/// What executes the book's units: `water.gd` in the game, a recorder in tests. Neither calls the
+/// What executes the book's units: the meshes' book in the game, a recorder in tests. Neither calls the
 /// stream node back.
 pub(crate) trait KeptExecutor {
     /// Asks for a kept mesh of each of `keys` (flat x, z pairs). Appends `x, z, state` for each key
-    /// it did not take to `refused` (`state` as `water.gd`'s `_water_state`, -1: not built or
+    /// it did not take to `refused` (`state` as [`WaterState::code`], -1: not built or
     /// shown).
     fn request(&mut self, keys: &[i32], refused: &mut Vec<i32>);
     /// Drops `key`'s kept mesh (its node draws none, hidden). Returns the bytes freed, or `None`
@@ -106,7 +104,7 @@ pub(crate) struct KeptFrame {
     pub(crate) budget: Option<u64>,
     /// The budget's counted bytes without the kept meshes: built places and extras.
     pub(crate) counted: u64,
-    /// The kept meshes' bytes `H`, as `water.gd` last reported them.
+    /// The kept meshes' bytes `H`, summed by the meshes' book.
     pub(crate) kept_bytes: u64,
     /// Nothing the view waits for is pending and the ledger has room for an apply: requests may
     /// be handed out this frame.
@@ -195,8 +193,8 @@ impl KeptMeshes {
         });
     }
 
-    /// `water.gd`'s report of built `key`'s water (`water_patch_state`). A report of a hidden
-    /// patch ends its kept request: the script reports a hidden patch only when its request was
+    /// The news of built `key`'s water. News of a hidden
+    /// patch ends its kept request: there is some of a hidden patch only when its request was
     /// answered (a mesh) or dropped with a stale mesh (its cover or depth changed). A mesh that
     /// answers a request is kept. `O(1)`.
     pub(crate) fn report(&mut self, key: PatchKey, state: WaterState) {

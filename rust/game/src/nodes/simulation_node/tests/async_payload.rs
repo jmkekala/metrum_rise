@@ -61,7 +61,7 @@ fn water_queries_wait_for_matching_surface_publication() {
         "the matching empty-road generation should produce a water payload"
     );
     assert!(
-        SimulationNode::water_patch_mesh_key_for_request(&core, 0, 0, 1).is_some(),
+        current_mesh_key(&core, (0, 0), 1).is_some(),
         "the matching empty-road generation should produce a water mesh input"
     );
 
@@ -73,7 +73,7 @@ fn water_queries_wait_for_matching_surface_publication() {
         "water payload clipping must not combine the current graph with stale road surfaces"
     );
     assert!(
-        SimulationNode::water_patch_mesh_key_for_request(&core, 0, 0, 1).is_none(),
+        current_mesh_key(&core, (0, 0), 1).is_none(),
         "water mesh clipping must wait for matching road surface publication"
     );
 }
@@ -99,7 +99,7 @@ fn blank_world_reset_publishes_empty_road_surface_for_water_payloads() {
         "water payloads must remain available immediately after a blank-world reset"
     );
     assert!(
-        SimulationNode::water_patch_mesh_key_for_request(&core, 0, 0, 1).is_some(),
+        current_mesh_key(&core, (0, 0), 1).is_some(),
         "water meshes must remain available immediately after a blank-world reset"
     );
 }
@@ -127,7 +127,7 @@ fn water_only_query_generation_change_keeps_published_surface_payloads_available
         "water-only query changes must not invalidate matching road-clipped payloads"
     );
     assert!(
-        SimulationNode::water_patch_mesh_key_for_request(&core, 0, 0, 1).is_some(),
+        current_mesh_key(&core, (0, 0), 1).is_some(),
         "water-only query changes must not invalidate matching road-clipped meshes"
     );
 }
@@ -162,10 +162,10 @@ fn water_meshes_drop_the_cells_a_road_meets_keyed_by_the_patch_generation() {
     let cell_m = core.config.zone_cell_m;
     core.allocator.prepare_building_site_query_index(cell_m);
 
-    let (key, patch) = SimulationNode::water_patch_mesh_key_for_request(&core, 0, 0, 1)
+    let (key, _) = current_mesh_key(&core, (0, 0), 1)
         .expect("the flooded patch has a mesh key");
     assert_eq!(key.cover_generation, core.terrain_payload_generation_for_patch(0, 0));
-    let input = SimulationNode::water_patch_mesh_build_input(&core, key, patch);
+    let input = read_mesh_sources(&mut core, key).expect("the sources of the patch as it is");
     let rows: Vec<Vec<bool>> = input.dropped.chunks(16).map(<[bool]>::to_vec).collect();
     let expected: Vec<Vec<bool>> = (0..16).map(|row| vec![row == 7 || row == 8; 16]).collect();
     assert_eq!(rows, expected, "the road drops the two middle rows");
@@ -182,7 +182,7 @@ fn water_meshes_drop_the_cells_a_road_meets_keyed_by_the_patch_generation() {
     );
 
     core.bump_terrain_payload_patch_generations(&[(0, 0)]);
-    let (bumped, _) = SimulationNode::water_patch_mesh_key_for_request(&core, 0, 0, 1)
+    let (bumped, _) = current_mesh_key(&core, (0, 0), 1)
         .expect("the flooded patch has a mesh key");
     assert_ne!(bumped, key, "a new patch generation misses the cached mesh");
 }

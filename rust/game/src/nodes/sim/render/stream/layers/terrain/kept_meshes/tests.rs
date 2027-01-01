@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The kept water meshes' book against a recorder of `water.gd`: the kept set under several arrival
+//! The kept water meshes' book against a recorder of the meshes' book: the kept set under several arrival
 //! orders and paces, the nearest-first admission, the farthest-first drops, a still camera, and the
 //! events that end a request.
 
@@ -24,7 +24,7 @@ impl Clock for FixedClock {
     }
 }
 
-// `water.gd`'s side: requests in flight in the order asked, the drops it did, and every call.
+// The meshes' side: requests in flight in the order asked, the drops it did, and every call.
 #[derive(Default)]
 struct Water {
     in_flight: Vec<PatchKey>,
