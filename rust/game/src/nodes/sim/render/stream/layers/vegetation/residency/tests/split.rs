@@ -3,22 +3,25 @@
 //! The fine tier's two patch sides at the shipped subdivision of 8 (`RENDER-136`): the wanted set
 //! against the stated rule on random walks, every spot near the camera drawn by exactly one patch
 //! in every frame through the cuts and merges, no outer patch built with near meshes, an edit's
-//! rebuilds, and a camera that swings over a boundary building nothing twice.
+//! rebuilds, near plants kept as long as the single grid keeps them, no plants from before an edit, and
+//! a camera that swings over a boundary building nothing twice.
 
 use super::*;
 
 fn settings_8() -> ResidencySettings {
     ResidencySettings {
         subdivision: 8,
+        upload_budget: 64,
         ..settings()
     }
 }
 
 // The rule in its own words: a block whose centre is within the 420 m range and its half-diagonal
 // is cut into sixteen; each of those whose centre is within the 200 m near range and its
-// own half-diagonal is cut into four. Any other block is whole. Every distance is far below the
-// far range, which the blocks here end at.
-fn stated(resident: &BTreeSet<Cell>, camera: [f32; 2]) -> BTreeSet<PatchKey> {
+// own half-diagonal is cut into four, and stays cut (`cut`, the ones cut so far) for 64 m more.
+// Any other block is whole. Only whole blocks reach the far range here.
+fn stated(resident: &BTreeSet<Cell>, camera: [f32; 2], cut: &mut BTreeSet<PatchKey>) -> BTreeSet<PatchKey> {
+    let before = std::mem::take(cut);
     let centre_distance = |key: PatchKey| {
         let side = TERRAIN_SPAN / f64::from(key[2]);
         let along = |axis: usize| {
@@ -38,9 +41,11 @@ fn stated(resident: &BTreeSet<Cell>, camera: [f32; 2]) -> BTreeSet<PatchKey> {
         for at in 0..16 {
             let outer = [x * 4 + at / 4, z * 4 + at % 4, 4];
             let (distance, half) = centre_distance(outer);
-            if distance > 200.0 + half {
+            let slack = if before.contains(&outer) { 64.0 } else { 0.0 };
+            if distance > 200.0 + half + slack {
                 out.insert(outer);
             } else {
+                cut.insert(outer);
                 out.extend((0..4).map(|at| [outer[0] * 2 + at / 2, outer[1] * 2 + at % 2, 8]));
             }
         }
@@ -76,7 +81,10 @@ fn walks_want_the_stated_rule_and_draw_every_spot_once() {
         let mut camera = [rng.gen_range(-2000.0..2000.0f32), rng.gen_range(-2000.0..2000.0f32)];
         world.settle(eye(camera[0], camera[1]));
         let mut heading = rng.gen_range(0.0..std::f32::consts::TAU);
-        let mut evaluated_at = camera;
+        let mut cut = BTreeSet::new();
+        let mut rule = stated(&resident, camera, &mut cut);
+        let mut near: BTreeSet<PatchKey> = BTreeSet::new();
+        let mut before: BTreeSet<PatchKey> = world.residency.wanted().collect();
         let mut last_cell = rules::camera_cell(camera, TERRAIN_SPAN / 8.0);
         for step in 0..600 {
             // A walk, a drive and a fast sweep by turns, with stops.
@@ -91,13 +99,30 @@ fn walks_want_the_stated_rule_and_draw_every_spot_once() {
             let cell = rules::camera_cell(camera, TERRAIN_SPAN / 8.0);
             assert!(work.evaluated || cell == last_cell, "a crossing is evaluated");
             if work.evaluated {
-                evaluated_at = camera;
+                rule = stated(&resident, camera, &mut cut);
                 between += usize::from(cell == last_cell);
             }
             last_cell = cell;
             let wanted: BTreeSet<PatchKey> = world.residency.wanted().collect();
-            assert_eq!(wanted, stated(&resident, evaluated_at), "seed {seed} step {step}");
+            assert_eq!(wanted, rule, "seed {seed} step {step}");
             check_every_spot_once(&world, camera, 900.0);
+            // The 64 m patches that hold near trees, bushes and rocks on a grid of their own: all
+            // of them are patches here too. Coming nearer, an outer patch may wait for its cut as
+            // near plants wait for theirs (still being built, or behind the frame's requests);
+            // moving away, none replaces a patch that holds them.
+            let held = near.clone();
+            near.clear();
+            for key in (0..160 * 160).map(|at| [at / 160, at % 160, 8]) {
+                let distance = key_distance(key, TERRAIN_SPAN, WORLD, camera);
+                if distance < 400.0 && settings_8().near_band(distance, TERRAIN_SPAN / 8.0, held.contains(&key)) {
+                    near.insert(key);
+                    let outer = patch_over(key, 4);
+                    let waits = before.contains(&outer)
+                        && (world.residency.requested.contains_key(&outer) || world.residency.is_queued(outer));
+                    assert!(waits || wanted.contains(&key), "seed {seed} step {step}: {key:?} without near plants");
+                }
+            }
+            before = wanted;
             // An outer patch is cut before it needs near meshes.
             for (key, record, _) in world.residency.records() {
                 assert!(key[2] != 4 || !record.bands.near_band, "{key:?} holds near meshes");
@@ -199,4 +224,32 @@ fn a_turn_prepares_no_outer_patch_with_near_meshes() {
         }
     }
     assert!(ahead > 0, "the turn prepared finest patches");
+}
+
+#[test]
+fn plants_from_before_an_edit_do_not_come_back_over_fresh_ones() {
+    // The area is built at one side, left for the other, edited there and entered again: the
+    // fresh patches stay until the first side is built anew. Both ways over the cut.
+    let near = eye(20.0, 20.0);
+    let away = eye(-380.0, 20.0);
+    let block = [10, 10];
+    for (first, second) in [(near, away), (away, near)] {
+        let mut world = World::with(settings_8(), all_blocks());
+        world.settle(first);
+        world.settle(second);
+        world.residency.set_surface_generation(block, 9);
+        world.settle(second);
+        let mut frames = 0;
+        while frames < 4 || world.residency.has_pending_work() {
+            world.frame(first, |at| at == 0);
+            frames += 1;
+            assert!(frames < 400);
+            check_every_spot_once(&world, [first[0], first[2]], 300.0);
+            let records: BTreeMap<PatchKey, Record> =
+                world.residency.records().map(|(key, record, _)| (key, record)).collect();
+            for key in world.drawn().into_iter().filter(|&key| patch_over(key, 1) == [10, 10, 1]) {
+                assert_eq!(records[&key].surface, 9, "{key:?} from before the edit, frame {frames}");
+            }
+        }
+    }
 }

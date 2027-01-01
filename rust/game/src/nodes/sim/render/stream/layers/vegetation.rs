@@ -1791,11 +1791,10 @@ pub(crate) fn patches_under(key: PatchKey, divisor: i32) -> impl Iterator<Item =
     (0..ratio * ratio).map(move |at| [key[0] * ratio + at / ratio, key[1] * ratio + at % ratio, divisor])
 }
 
-/// The grid of the fine tier's patches away from the near trees (`RENDER-136`): half of an even
-/// subdivision above 4 (128 m patches beside the 64 m ones), none for a coarser grid, whose
-/// patches are that large themselves.
+/// The grid of the fine tier's patches away from the near trees (`RENDER-136`): 128 m patches
+/// beside the 64 m ones of the shipped subdivision of 8, none for the probes' other grids.
 pub(crate) fn outer_grid(subdivision: i32) -> Option<i32> {
-    (subdivision > 4 && subdivision % 2 == 0).then_some(subdivision / 2)
+    (subdivision == 8).then_some(4)
 }
 
 /// The grids a terrain block is cut into below its coarse patch, the larger patches first.
