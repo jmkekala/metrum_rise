@@ -425,6 +425,7 @@ impl Slabs {
 
 #[cfg(test)]
 mod tests {
+    use super::super::fixtures::live_floor_lattice;
     use super::*;
     use crate::simulation::parcels::blocks::WorldFrame;
     use crate::simulation::parcels::book::ParcelBook;
@@ -565,7 +566,7 @@ mod tests {
         std::sync::Arc::make_mut(&mut core.biome_map)
             .replace_exposure_from_dense(&vec![32; w * h])
             .unwrap();
-        let soil = floor_lattice(&core, Vector2::ZERO, 16.0, 1.0);
+        let soil = live_floor_lattice(&core, Vector2::ZERO, 16.0, 1.0);
         assert!(soil.open.contains(&1));
         assert!(!soil.open.contains(&2));
         std::sync::Arc::make_mut(&mut core.biome_map)
@@ -587,7 +588,7 @@ mod tests {
                 assert_eq!(reserved(&core, p), centre.y > ground);
             }
         }
-        let floor = floor_lattice(&core, Vector2::ZERO, 16.0, 1.0);
+        let floor = live_floor_lattice(&core, Vector2::ZERO, 16.0, 1.0);
         assert!(!floor.open.contains(&1));
         assert!(floor.open.contains(&2));
         let p = Vector2::new(4.5, 5.5);

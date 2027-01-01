@@ -2,7 +2,7 @@
 
 //! Biome map queries for the renderer, debug views and probes, and the biome brush (`VEG-53`).
 
-mod floor;
+pub(super) mod floor;
 
 use super::*;
 use crate::nodes::sim::editing::MAX_BIOME_BRUSH_RADIUS_M;

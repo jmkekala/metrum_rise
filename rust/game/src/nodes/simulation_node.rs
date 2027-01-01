@@ -306,6 +306,8 @@ pub struct SimulationNode {
     vegetation_jobs: Arc<Mutex<vegetation_api::VegetationJobs>>,
     /// Stale terrain land covers rebuilt on the background pool (`RENDER-40`).
     land_cover_jobs: Arc<Mutex<vegetation_api::LandCoverJobs>>,
+    /// What the forest floor's chunks read, read on the background pool (`RENDER-155`).
+    floor_readings: Arc<Mutex<vegetation_api::FloorReadings>>,
     /// The shore's water plant field, built in blocks as read (`VEG-47`).
     water_plants: Mutex<crate::simulation::water::plants::WaterPlantCache>,
     /// The far water tint's window of that field, read on the background pool (`RENDER-135`).
@@ -655,6 +657,7 @@ impl INode3D for SimulationNode {
             graded_jobs: Default::default(),
             vegetation_jobs: Default::default(),
             land_cover_jobs: Default::default(),
+            floor_readings: Default::default(),
             water_plants: Default::default(),
             water_plant_window: Default::default(),
             backdrop: Default::default(),

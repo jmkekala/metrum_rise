@@ -9,7 +9,9 @@ use crate::simulation::vegetation::edits::{CanopyKind, canopy_model};
 use crate::simulation::vegetation::site::CanopyMix;
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
 use std::collections::HashSet;
-use super::fixtures::{commit_vegetation_test_road, core, square_yard, vegetation_test_path};
+use super::fixtures::{
+    commit_vegetation_test_road, core, live_floor_lattice, square_yard, vegetation_test_path,
+};
 
 fn assert_terrain_query_index_fresh(core: &SimCore, stage: &str) {
     let mut fresh = crate::simulation::terrain::graded::TerrainQueryIndex::default();
@@ -2506,7 +2508,7 @@ fn the_floor_lattice_equals_single_point_queries() {
     let origin = Vector2::splat(-48.0);
     let mut closed = 0;
     for (span, step) in [(96.0, 1.5), (24.0, 1.0)] {
-        let lattice = super::floor_lattice(&core, origin, span, step);
+        let lattice = live_floor_lattice(&core, origin, span, step);
         for at in 0..lattice.n * lattice.n {
             let p = origin + Vector2::new((at % lattice.n) as f32, (at / lattice.n) as f32) * step;
             let (x, z) = (f64::from(p.x), f64::from(p.y));
@@ -2530,7 +2532,7 @@ fn the_floor_lattice_reports_shallow_water_and_keeps_the_land() {
     let mut core = core();
     core.prepare_site_queries();
     let (origin, span, step) = (Vector2::new(-24.0, -24.0), 48.0, 1.0);
-    let dry = super::floor_lattice(&core, origin, span, step);
+    let dry = live_floor_lattice(&core, origin, span, step);
     assert!(dry.water_depth.iter().chain(&dry.water_level).all(|&d| d == 0.0));
 
     let (last_x, last_z) = core.watermap.world_to_grid_cell_clamped(1.0e6, 1.0e6);
@@ -2545,7 +2547,7 @@ fn the_floor_lattice_reports_shallow_water_and_keeps_the_land() {
         .replace_baseline_depth_from_dense(&flooded)
         .unwrap();
     core.prepare_site_queries();
-    let wet = super::floor_lattice(&core, origin, span, step);
+    let wet = live_floor_lattice(&core, origin, span, step);
     assert_eq!(wet.n, dry.n);
     let centre = (dry.n / 2) * dry.n + dry.n / 2;
     assert!(wet.water_depth[centre] > 0.5, "{}", wet.water_depth[centre]);
@@ -2584,7 +2586,7 @@ fn the_floor_lattice_opens_the_bank_above_the_drawn_waterline() {
     core.watermap.replace_baseline_depth_from_dense(&depth).unwrap();
     core.prepare_site_queries();
     // A row of points along z = 0 from the wet sample to the bank's sample, 1 m apart.
-    let lattice = super::floor_lattice(&core, Vector2::new(0.0, -4.0), 8.0, 1.0);
+    let lattice = live_floor_lattice(&core, Vector2::new(0.0, -4.0), 8.0, 1.0);
     let row = 4 * lattice.n;
     assert!(core.watermap.visible_depth_world(6.0, 0.0) > 0.1, "the bilinear depth reaches the bank");
     assert!(lattice.water_depth[row + 1] > 0.3, "{}", lattice.water_depth[row + 1]);

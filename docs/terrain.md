@@ -176,7 +176,8 @@ The stills tool also loaded the packs twice more; it no longer does.
 ## Forest floor ground reads (RENDER-124)
 
 Zooming into a town, or flying low over it, froze single frames for 100-200 ms. Each new chunk of the
-forest floor reads its ground once (`get_floor_ground`), and a 96 m chunk gathered every road and site
+forest floor reads its ground once (then a call, `get_floor_ground`; in the background since
+`RENDER-155`), and a 96 m chunk gathered every road and site
 edge of its square at once, then had each of its about 5,000 points scan them all, on the main thread
 under the simulation's lock. The per-frame build budget cannot interrupt one read.
 
@@ -3174,6 +3175,82 @@ player judges in play. Happiness: no effect.
 **Tests** (`residency/tests/split.rs`): the wanted set against the rule in its own words on random walks; every spot
 within 900 m drawn by exactly one patch in every frame; near plants held wherever the single grid held them; an edit's
 rebuilds, and none of the old plants after it; nothing built twice by a camera that swings over a boundary.
+
+### The forest floor is read in the background (2027-01-01, `RENDER-155`)
+
+Each new chunk of the forest floor reads the ground, the biome weights, the crown cover and, by a shore, the water
+plants of its square. Those were calls on Godot's main thread that waited for the simulation's core: 3 ms of the
+average frame of a turn over the 10,000-resident city.
+
+**How** (`vegetation_api/floor_readings.rs`, `understory_floor.gd`):
+
+- The script asks for a chunk (`request_floor_reading`), polls each frame (`take_floor_reading`) and lays the chunk
+  out on a worker as before. It asks for two chunks more than it lays out at once.
+- One reader at a time runs on the background pool. It tries the core once for all chunks asked for, copies what they
+  read (the vegetation patch snapshot and the road widths) and answers them off the lock. Costs follow the chunk, not
+  the city; the main thread copies the finished values and never waits for the core.
+- **Edits.** The script notes the published revisions when it asks, and a reading is never older than they are. A
+  later edit shows as a moved revision: the reading is thrown away and asked for again. An edited chunk goes ahead of
+  the others.
+- **Order.** Chunks are published in the order they were asked for. The first one not read yet holds back those after
+  it, or they could fill every worker's place and wait for it for good.
+- **A held core** puts the chunks back for the next poll. Simulation frames that overrun run back to back and leave
+  the core free for some 40 us, so after eight refusals the reader queues at the core's turnstile, for 50 ms at most.
+  It must not wait without end: the holder may itself wait for a background job.
+
+A test holds the readings to the live core bit for bit, near and far chunks over roads, a yard, a pond and bare rock.
+
+Measured against `dev` at `9cba1871f`, four loads a view in the order old, new, new, old
+(`tools/stream_benchmark.py series`, otherwise as in the cost list); mean ms a frame of the 1 s turn, in brackets the
+spread between two loads of one build:
+
+| View, 1080p | Before | After | Frames over 16.7 ms |
+|---|---|---|---|
+| city at 1x | 17.1 (1.0) | 13.1 (0.3) | 82 to 39 |
+| city, paused | 15.1 (0.6) | 12.6 (0.1) | 60 to 30 |
+| city at 32x | 18.2 (0.6) | 15.0 (1.3) | 84 to 55 |
+| from 150 m up | 10.6 (0.0) | 9.6 (0.1) | 7 to 3 |
+| Kuopio | 10.1 (0.0) | 9.3 (0.0) | 4 to 3 |
+
+With the camera still nothing changes, as no chunk is read then. The 32x and Kuopio rows are of the build before the
+edit order, the hold and the turnstile; a second Kuopio series after them was too noisy to tell (its two old loads
+1.8 ms apart).
+
+**What it costs.** From 150 m up 12 of 44 near chunks are missing on average during the turn, 10 before: a chunk comes
+about a frame later. In the city neither build keeps up with a turn that fast, and both miss the same. Asking for 0, 1,
+4 or 8 chunks ahead was no better than two, nor was a second poll just before the draw.
+
+**Left.** In the turn from 150 m the floor's script still takes 0.8 ms a frame, 0.3 of it publishing chunks.
+
+### Lake mirrors take turns, and rock slabs end at 4 km (2027-01-01, `RENDER-154`)
+
+Each of up to two lake mirrors drew the scene again in every frame, and the bedrock slabs drew at any distance.
+
+- **Turns.** While both mirrors draw, one draws a frame and the other may keep its picture (`rests` in
+  `water_reflection.gd`). The water samples each mirror through that mirror's own matrix and crop, and both stay as they
+  were when the picture was drawn, so a reflection stays in its place while the camera turns; what moves lags by one
+  frame. A mirror alone draws every frame.
+- **When a mirror does not rest.** When it starts, its lake changes, or the screen's size or the lens does. When the
+  camera turned farther than the picture's margin, which grew from 3 to 6 % of the screen for it: beyond it the water at
+  the leading edge would show sky in every other frame. When the eye moved more than a tenth of its height above the
+  lake, and always below 10 m (walking, driving, a boat): the picture has no depth, so a near shore would stand shifted
+  against a far one, by turns with a fresh picture.
+- **Slabs** end 4 km from the camera, where one is a pixel or two of grey on ground that has the rock's colour itself.
+  The heath on them, which its own fade hides past 150 m, is no longer handed over beyond that.
+
+Measured against `RENDER-155`, one library, four loads a view in the order old, new, new, old; mean ms a frame, in
+brackets the spread between two loads of one build:
+
+| View | Still | Turn |
+|---|---|---|
+| Kuopio, 1080p, 4 s turn | 5.0 to 4.9 (0.4) | 10.0 to 9.2 (0.5) |
+| Kuopio, 1080p, 1 s turn | | 11.5 to 10.6 (0.8) |
+| Kuopio, 3840x2160, 4 s turn | 4.5 to 4.3 (0.1) | 8.0 to 6.9 (0.1) |
+
+The 4 s turn draws 3,360 things a frame, 4,330 before, and takes 0.05 ms less of the graphics card at 1080p and 0.24 at
+3840x2160, the wider margin included. In the 1 s turn a mirror seldom rests, as the view moves past the margin within a
+frame. The still view has one lake, so its gain is the slabs'. A mirror in turns is a change of look: the player judges
+it in play.
 
 ### Each impostor is lit by its own yaw (2026-09-25)
 
@@ -30855,7 +30932,7 @@ blade; one bilinear fetch now gives both, the same numbers for both. The cover i
 texels past the patch (one is published as the filter border), so a border texel's stand averages
 the neighbour patch's crowns rather than the grid's clamped edge, where the shader's taps had
 read the edge texel twice. The 3D floor's chunks read the same field
-(`get_vegetation_floor_field`, the patch's bytes at every shared texel) and take the floor's
+(the `field` of `take_floor_reading`, the patch's bytes at every shared texel) and take the floor's
 share by one rule (`understory_ground_share`): the stand ramp over the crowns, the value wandering
 by up to `0.018` so the edge is no contour, then mixed toward 1 by the open share. The wander is
 value noise on a `4.5 m` lattice from a 32-bit hash the shader and `understory_floor.gd` work bit
@@ -30879,7 +30956,7 @@ plants no longer sink into half of each cell. The terrain reads the class throug
 as an irregular patch of its far colour rather than a block of `8 m` texels.
 
 `get_biome_grid(rect)` remains a point-query grid of primary classes at 8 m land-cover
-texel centres. Placement uses `get_floor_blend` instead.
+texel centres. Placement uses `get_floor_blend`'s weights instead.
 
 #### Painting the biome map
 
@@ -31128,7 +31205,7 @@ pine mire the brown dry heath; from 150 and 400 m forest reads as one green, wit
 (meadow, open mire, fields) as lighter grass in soft-edged clearings. Still off: the dry heath
 and rocky far colour reads pink-brown from above (`VEG-46` and `VEG-49` calibrate it).
 
-Road verges (2026-12-15): `get_floor_ground` closes every lattice point within `FLOOR_VERGE_M`
+Road verges (2026-12-15): the floor's ground (`take_floor_reading`) closes every lattice point within `FLOOR_VERGE_M`
 (`4 m`, one width for every road for now) of a road deck or exposed roadbed, reading a lattice
 widened by the verge so a road just outside the square still clears its side. Every level of
 the floor reads that lattice (plants, the duff, the grass mask and the far chunks' patch cover),
@@ -31401,7 +31478,7 @@ form's impostor now lies on its own ground plane as a patch does (`INSTANCE_CUST
 patches; the mesic forest from the same heights is unchanged but for fewer half-buried
 cushions.
 
-Water plants on the shore (`VEG-47`, 2026-12-15): the floor's ground (`get_floor_ground`) also
+Water plants on the shore (`VEG-47`, 2026-12-15): the floor's ground (`take_floor_reading`) also
 returns, per lattice point, the visible water's depth and its surface height (`water_depth`,
 `water_level`, both 0 on land); land points' heights and open flags are unchanged and water
 stays closed to land plants. A floor form named `lily_*` or `reed_*` (`WATER_FORMS`) is placed

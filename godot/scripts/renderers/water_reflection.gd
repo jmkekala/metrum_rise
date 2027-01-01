@@ -66,8 +66,18 @@ const FADE_S := 1.0
 const HOLD_SPEED_M_S := 40.0
 # Water levels this near a mirror's plane are its lake's, as Rust's vote has it.
 const PLANE_TOLERANCE_M := 0.5
-# Screen share added around the water's rectangle for rays the ripples bend out of it.
-const CROP_MARGIN := 0.03
+# Screen share added around the water's rectangle for rays the ripples bend out of it, and for what a
+# turning camera brings into view before a resting mirror draws again (REST_TURN_SHARE).
+const CROP_MARGIN := 0.06
+## How far, as a share of the screen, a turn may move the view before a resting mirror draws again:
+## the margin less the 2 % the water fades out at the picture's edge (water_planar_read). Beyond it
+## the water at the leading edge of the screen would show sky in every other frame.
+const REST_TURN_SHARE := CROP_MARGIN - 0.02
+## How far the eye may move, as a share of its height above the lake, before a resting mirror draws
+## again, and the height below which one never rests. A kept picture has no depth, so a near shore
+## stands shifted against a far one by what the eye moved, and by turns with a fresh picture it shook.
+const REST_MOVE_SHARE := 0.1
+const REST_MIN_HEIGHT_M := 10.0
 # Screen points (in shares) whose rays' ground the screen rectangle looks about when the hull leaves
 # a side open: the middles of the bottom, left, right and top edges (`RENDER-76`).
 const RECT_EDGE_RAYS: Array[Vector2] = [Vector2(0.5, 1.0), Vector2(0.0, 0.5), Vector2(1.0, 0.5), Vector2(0.5, 0.0)]
@@ -86,6 +96,17 @@ var _sun: DirectionalLight3D
 var _main_environment: Environment
 # One per mirror: [SubViewport, Camera3D, plane height, active, strength].
 var _mirrors: Array = []
+# While both mirrors draw they take turns, one a frame (`RENDER-154`): the one whose turn it is, and
+# per mirror the plane and the target size its picture was drawn with, a plane of NAN without one.
+# The other keeps its picture with the matrix and the crop it was drawn with, which the water samples
+# it by, so a turning camera still finds a reflection in its place, as long as the picture covers the
+# view (`rests`); what moves shows a frame late.
+var _turn := 0
+# Not packed: a packed plane is rounded to 32 bits and would never equal the mirror's.
+var _drawn_planes: Array[float] = [NAN, NAN]
+var _drawn_sizes: Array[Vector2i] = [Vector2i.ZERO, Vector2i.ZERO]
+var _drawn_cameras: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
+var _drawn_projections: Array[Projection] = [Projection(), Projection()]
 # Per mirror, its strength for that, 0 to 1, the seconds since a ray found its lake, and its lake's
 # level, which outlives the vote by HOLD_S and FADE_S.
 var _shown := PackedFloat32Array([0.0, 0.0])
@@ -319,6 +340,10 @@ func _update_mirrors() -> void:
 	var held_s := maxf(elapsed_s,
 		main_camera.global_position.distance_to(_shown_from) / HOLD_SPEED_M_S)
 	_shown_from = main_camera.global_position
+	_turn = 1 - _turn
+	var both: bool = _mirrors[0][3] and _mirrors[1][3]
+	var target := _target_size(main_viewport)
+	var projection := main_camera.get_camera_projection()
 	for index in MIRROR_COUNT:
 		var mirror: Array = _mirrors[index]
 		var level := _held_level(index, levels[index], levels[1 - index], elapsed_s, held_s)
@@ -330,6 +355,11 @@ func _update_mirrors() -> void:
 		mirror[2] = level + WATER_SURFACE_LIFT_M
 		mirror[4] = _shown[index] * (
 			1.0 - smoothstep(FADE_BEGIN_HEIGHT_M, FADE_END_HEIGHT_M, height))
+		if (both and index != _turn and _drawn_planes[index] == mirror[2]
+				and _drawn_sizes[index] == target and _drawn_projections[index] == projection
+				and rests(_drawn_cameras[index], main_camera.global_transform, projection, height)):
+			mirror[0].render_target_update_mode = SubViewport.UPDATE_DISABLED
+			continue
 		var rect_start := Time.get_ticks_usec()
 		var crop := _water_screen_rect(main_camera, mirror[2], index)
 		_rect_us += Time.get_ticks_usec() - rect_start
@@ -343,6 +373,10 @@ func _update_mirrors() -> void:
 		# Mirrored left to right: see _place_camera.
 		_place_camera(mirror, index, main_camera, main_viewport,
 			Rect2(1.0 - crop.end.x, crop.position.y, crop.size.x, crop.size.y))
+		_drawn_planes[index] = mirror[2]
+		_drawn_sizes[index] = target
+		_drawn_cameras[index] = main_camera.global_transform
+		_drawn_projections[index] = projection
 		_set_active(mirror, true)
 	_publish_planes()
 
@@ -367,9 +401,23 @@ func _held_level(index: int, voted: float, other: float, elapsed_s: float, held_
 static func shown_after(shown: float, missed_s: float, elapsed_s: float) -> float:
 	return move_toward(shown, float(missed_s < HOLD_S), elapsed_s / FADE_S)
 
+## Whether a mirror's picture, drawn from camera `drawn`, still serves camera `now` with the same
+## `projection`, `height_m` above its lake: the turn since keeps within the picture's margin and the
+## eye has hardly moved (REST_TURN_SHARE, REST_MOVE_SHARE). O(1).
+static func rests(drawn: Transform3D, now: Transform3D, projection: Projection, height_m: float) -> bool:
+	if height_m < REST_MIN_HEIGHT_M \
+			or drawn.origin.distance_to(now.origin) > REST_MOVE_SHARE * height_m:
+		return false
+	# A small turn by an angle moves the edge of the screen, at tangent t from its middle, by
+	# (1 + t^2) times the angle; the screen is 2 t wide. The side where that share is larger counts.
+	var angle := drawn.basis.get_rotation_quaternion().angle_to(now.basis.get_rotation_quaternion())
+	var across := 1.0 / projection.x.x
+	var up := 1.0 / projection.y.y
+	return angle * maxf((1.0 + across * across) / (2.0 * across), (1.0 + up * up) / (2.0 * up)) \
+		<= REST_TURN_SHARE
+
+# An active mirror draws this frame; _update_mirrors then stops one that rests.
 func _set_active(mirror: Array, active: bool) -> void:
-	if active == mirror[3]:
-		return
 	mirror[3] = active
 	mirror[0].render_target_update_mode = (
 		SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
@@ -379,6 +427,12 @@ func _publish_planes() -> void:
 	RenderingServer.global_shader_parameter_set("water_reflection_plane", Vector4(
 		_mirrors[0][2], 1.0 + _mirrors[0][4] if _mirrors[0][3] else 0.0,
 		_mirrors[1][2], 1.0 + _mirrors[1][4] if _mirrors[1][3] else 0.0))
+
+# The size of the mirrors' targets: see _place_camera.
+func _target_size(main_viewport: Viewport) -> Vector2i:
+	var share := RESOLUTION_SCALE * minf(main_viewport.scaling_3d_scale, 1.0)
+	return Vector2i((Vector2(main_viewport.get_visible_rect().size) * (1.0 + 2.0 * CROP_MARGIN)
+		* share).round()).max(Vector2i.ONE)
 
 # Mirrors the main camera through the plane of `slot`, the first or `index`th mirror. The
 # mirrored basis is left-handed; negating its x axis makes it a rotation again, which only flips
@@ -400,8 +454,7 @@ func _place_camera(
 	var camera: Camera3D = slot[1]
 	var screen := Vector2(main_viewport.get_visible_rect().size)
 	var share := RESOLUTION_SCALE * minf(main_viewport.scaling_3d_scale, 1.0)
-	var target := Vector2i((screen * (1.0 + 2.0 * CROP_MARGIN) * share).round()).max(
-		Vector2i.ONE)
+	var target := _target_size(main_viewport)
 	var size := Vector2i((screen * crop.size * share).round()).clamp(Vector2i.ONE, target)
 	if viewport.size != target:
 		viewport.size = target

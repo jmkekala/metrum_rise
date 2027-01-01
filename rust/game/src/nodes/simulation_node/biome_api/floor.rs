@@ -37,47 +37,76 @@ fn texel(map: &BiomeMap, beach: Option<&BeachField>, x: f32, z: f32) -> [u8; 4] 
     [255, ((dry * 255 + forest / 2) / forest) as u8, 0, id as u8]
 }
 
-// Include the lattice samples bracketing the padded rectangle. The caller
-// already included the several metres of domain warp on every side.
+/// The floor weights over a rectangle, RGBA8 a native sample: R forest, G dry share within
+/// forest, B shore, A class id.
+#[derive(Debug, PartialEq)]
+pub(crate) struct FloorBlend {
+    pixels: Vec<[u8; 4]>,
+    width: usize,
+    height: usize,
+    bounds: Vector4,
+}
+
 pub(super) fn grid(map: &BiomeMap, rect: Vector4) -> VarDictionary {
-    let (ox, oz) = map.origin();
-    let cell = map.cell_m();
-    let x = ox + ((rect.x - ox) / cell).floor() * cell;
-    let z = oz + ((rect.y - oz) / cell).floor() * cell;
-    let w = ((rect.x + rect.z - x) / cell).ceil() as usize + 1;
-    let h = ((rect.y + rect.w - z) / cell).ceil() as usize + 1;
-    let mut out = VarDictionary::new();
-    if w > 4096 || h > 4096 {
-        return out;
-    }
-    let (east, south) = (x + (w - 1) as f32 * cell, z + (h - 1) as f32 * cell);
-    let beach = BeachField::over(map, (x, z), (east, south));
-    let mut pixels = vec![[0u8; 4]; w * h];
-    let row = |(j, row): (usize, &mut [[u8; 4]])| {
-        for (i, p) in row.iter_mut().enumerate() {
-            *p = texel(map, beach.as_ref(), x + i as f32 * cell, z + j as f32 * cell);
+    FloorBlend::read(map, rect).map_or_else(VarDictionary::new, |blend| blend.to_dictionary())
+}
+
+impl FloorBlend {
+    /// Reads `rect` of `map`, with the lattice samples bracketing it; the caller already included
+    /// the several metres of domain warp on every side. `None` over 4096 samples a side.
+    /// `O(samples)`.
+    pub(crate) fn read(map: &BiomeMap, rect: Vector4) -> Option<Self> {
+        let (ox, oz) = map.origin();
+        let cell = map.cell_m();
+        let x = ox + ((rect.x - ox) / cell).floor() * cell;
+        let z = oz + ((rect.y - oz) / cell).floor() * cell;
+        let w = ((rect.x + rect.z - x) / cell).ceil() as usize + 1;
+        let h = ((rect.y + rect.w - z) / cell).ceil() as usize + 1;
+        if w > 4096 || h > 4096 {
+            return None;
         }
-    };
-    // Small stamp grids cost less than dispatching a pool job.
-    if pixels.len() < 1024 {
-        pixels.chunks_mut(w).enumerate().for_each(row);
-    } else {
-        crate::thread_pools::install(|| pixels.par_chunks_mut(w).enumerate().for_each(row));
+        let (east, south) = (x + (w - 1) as f32 * cell, z + (h - 1) as f32 * cell);
+        let beach = BeachField::over(map, (x, z), (east, south));
+        let mut pixels = vec![[0u8; 4]; w * h];
+        let row = |(j, row): (usize, &mut [[u8; 4]])| {
+            for (i, p) in row.iter_mut().enumerate() {
+                *p = texel(map, beach.as_ref(), x + i as f32 * cell, z + j as f32 * cell);
+            }
+        };
+        // Small stamp grids cost less than dispatching a pool job.
+        if pixels.len() < 1024 {
+            pixels.chunks_mut(w).enumerate().for_each(row);
+        } else {
+            crate::thread_pools::install(|| pixels.par_chunks_mut(w).enumerate().for_each(row));
+        }
+        Some(Self {
+            pixels,
+            width: w,
+            height: h,
+            bounds: Vector4::new(
+                x - cell * 0.5,
+                z - cell * 0.5,
+                w as f32 * cell,
+                h as f32 * cell,
+            ),
+        })
     }
-    out.set("wet", pixels.iter().any(|p| p[3] == Biome::Water as u8));
-    out.set("bytes", PackedByteArray::from(pixels.as_flattened()));
-    out.set("width", w as i64);
-    out.set("height", h as i64);
-    out.set(
-        "world_bounds",
-        Vector4::new(
-            x - cell * 0.5,
-            z - cell * 0.5,
-            w as f32 * cell,
-            h as f32 * cell,
-        ),
-    );
-    out
+
+    /// Whether a sample is water. `O(samples)`.
+    pub(crate) fn wet(&self) -> bool {
+        self.pixels.iter().any(|p| p[3] == Biome::Water as u8)
+    }
+
+    /// The script's dictionary. `O(samples)` copied.
+    pub(crate) fn to_dictionary(&self) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        out.set("wet", self.wet());
+        out.set("bytes", PackedByteArray::from(self.pixels.as_flattened()));
+        out.set("width", self.width as i64);
+        out.set("height", self.height as i64);
+        out.set("world_bounds", self.bounds);
+        out
+    }
 }
 
 #[cfg(test)]
