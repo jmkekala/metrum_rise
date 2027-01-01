@@ -184,20 +184,22 @@ impl SurfaceView {
         let reach = f64::from((high - low).x.max((high - low).y) * 0.5 + beside_m) + 0.01;
         self.with_graded_surface(|surface, scratch| {
             surface.gather_near(f64::from(middle.x), f64::from(middle.y), reach, scratch);
-            // Paving and road, each.
-            let hard = |p: Vector2, scratch: &mut QueryScratch| {
-                let (x, z) = (f64::from(p.x), f64::from(p.y));
-                let road = surface.mask_near(x, z, scratch) == GroundClass::Road;
-                (!road && surface.paved_near(x, z, scratch), road)
+            // Most points lie on no paving, the cheaper of the two to ask for.
+            let paved = |p: Vector2, scratch: &mut QueryScratch| {
+                surface.paved_near(f64::from(p.x), f64::from(p.y), scratch)
+            };
+            let road = |p: Vector2, scratch: &mut QueryScratch| {
+                surface.mask_near(f64::from(p.x), f64::from(p.y), scratch) == GroundClass::Road
             };
             (points.iter())
                 .map(|&p| {
-                    if !hard(p, scratch).0 {
+                    if !paved(p, scratch) || road(p, scratch) {
                         return Vector2::new(f32::NAN, 0.0);
                     }
                     let bare = [Vector2::RIGHT, Vector2::LEFT, Vector2::UP, Vector2::DOWN]
                         .into_iter()
-                        .filter(|way| hard(p + *way * beside_m, scratch) == (false, false))
+                        .map(|way| p + way * beside_m)
+                        .filter(|&near| !paved(near, scratch) && !road(near, scratch))
                         .count();
                     let y = surface.ground_height_near(f64::from(p.x), f64::from(p.y), scratch);
                     Vector2::new(y as f32, bare as f32 * 0.25)

@@ -2468,7 +2468,8 @@ goes at most 4 m/s. It takes no passengers, so nobody waves at it; its phone off
   lies where and lays out a stretch of about 45 m, or a square of yard, a frame, the nearest first, each on
   its own piece of the road's line, so a road's length costs nothing (`RENDER-138`). Every 8 m the script
   asks for the near streets (`get_streets_near`, from the road index, `O(log roads + their points)`); while
-  the simulation is busy it asks again in the next frame and never waits. Each flies to the suction mouth when the ground under it is swept.
+  the simulation is busy it asks again in the next frame and never waits. `get_paved_lot` asks each point for
+  paving first, as most of a square has none, and for the road only where there is some. Each flies to the suction mouth when the ground under it is swept.
   Whoever passes, on foot, riding or driving, stirs the leaves within 1.5 to 3.7 m: they tip, shiver and
   slide a hand's width, and lie as they lay a moment later (`street_stir`, one input to the shader).
 - **Grit, dust and water** (`street_spray.gd`) fly off the brushes, as much as there is dirt under them.
