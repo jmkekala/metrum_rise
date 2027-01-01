@@ -85,10 +85,10 @@ impl VisualBatches {
                     core.acknowledge_terrain_render_patches(&batch.patches);
                     // The core stays held: else the simulation could publish between the two.
                     let mut snapshot = snapshot.write().unwrap();
+                    // Both: a road edit the simulation has not published yet must not show its
+                    // ground alone.
                     core.publish_terrain_render_state(&mut snapshot);
-                    if pair {
-                        core.publish_network_render_state(&mut snapshot);
-                    }
+                    core.publish_network_render_state(&mut snapshot);
                     if pair && self.roads_drawn {
                         Showing::Accepted(batch)
                     } else {

@@ -146,6 +146,30 @@ fn apply(core: &mut SimCore, edit: Edit) {
     }
 }
 
+// Every edit's road meshes carry the revision their acknowledgement is compared with, whether its
+// water changed after they were made or not: else the edit's ground and roads stay undrawn for good
+// (`RENDER-51`, the world editor).
+#[test]
+fn an_edit_that_changes_a_lake_can_be_acknowledged() {
+    let mut core = edit_world();
+    let mut lakes_changed = 0;
+    for (name, edit) in edits() {
+        core.water_dirty = false;
+        let water = core.watermap.render_generation();
+        apply(&mut core, edit);
+        if matches!(edit, Edit::Undo) {
+            // As the undo's command does: an undo leaves its meshes to the publication.
+            core.finalize_network_render_products();
+        }
+        lakes_changed += usize::from(core.water_dirty && core.watermap.render_generation() != water);
+        if core.network_dirty {
+            let drawn = core.cached_road_mesh_generation;
+            assert!(core.acknowledge_network_render_generation(drawn), "{name}");
+        }
+    }
+    assert!(lakes_changed > 1, "the edits change the lakes");
+}
+
 // The scripted edits, then a deterministic pseudo-random walk of sculpts and undos.
 fn edits() -> Vec<(&'static str, Edit)> {
     let mut edits = vec![

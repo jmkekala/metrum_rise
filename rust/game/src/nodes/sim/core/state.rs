@@ -591,6 +591,18 @@ impl SimCore {
             self.road_tool_surface_generation.wrapping_add(1).max(1);
     }
 
+    /// The water changed: it is to be drawn anew, and the surface's revision moves. Water changes
+    /// no road mesh, so the meshes of a road edit not drawn yet take the new revision with them:
+    /// else their acknowledgement would never match it, and the edit stay undrawn for good. `O(1)`.
+    pub(crate) fn note_water_surface_changed(&mut self) {
+        let meshes_current = self.cached_road_mesh_generation == self.road_tool_surface_generation;
+        self.water_dirty = true;
+        self.bump_road_tool_query_generation();
+        if self.network_dirty && meshes_current {
+            self.cached_road_mesh_generation = self.road_tool_surface_generation;
+        }
+    }
+
     fn next_terrain_payload_generation(&mut self) -> u64 {
         self.terrain_payload_generation_counter = self
             .terrain_payload_generation_counter
