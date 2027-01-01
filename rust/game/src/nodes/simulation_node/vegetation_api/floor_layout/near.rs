@@ -8,14 +8,14 @@ use godot::classes::mesh::ArrayType;
 
 /// A full model that ends this near draws in squares of `DETAIL_CELL_M`: a 12 m tile can straddle
 /// its whole range uphill.
-const DETAIL_END_M: f32 = 12.0;
+pub(super) const DETAIL_END_M: f32 = 12.0;
 const DETAIL_CELL_M: f32 = CHUNK_M / 4.0;
 
 /// Stones at least this high stop a car, as a circle of this share of their width; they are kept
 /// in squares of `SOLID_CELL_M`, each in every square a car's side can touch it from.
 const SOLID_HEIGHT_M: f64 = 0.4;
 const SOLID_SHARE: f64 = 0.85;
-const SOLID_CELL_M: f32 = 4.0;
+pub(super) const SOLID_CELL_M: f32 = 4.0;
 const SOLID_REACH_M: f32 = 1.6;
 
 /// Plants one draw call holds: one model at one level in one square, or the chunk's cards.
@@ -161,10 +161,12 @@ impl Duff {
             return out;
         }
         out.resize(ArrayType::MAX.ord() as usize, &Variant::nil());
-        let up = vec![Vector3::UP; self.places.len()];
+        let mut up = PackedVector3Array::new();
+        up.resize(self.places.len());
+        up.fill(Vector3::UP);
         let mut set = |array: ArrayType, values: Variant| out.set(array.ord() as usize, &values);
         set(ArrayType::VERTEX, PackedVector3Array::from(self.places.as_slice()).to_variant());
-        set(ArrayType::NORMAL, PackedVector3Array::from(up).to_variant());
+        set(ArrayType::NORMAL, up.to_variant());
         set(ArrayType::COLOR, PackedColorArray::from(self.colours.as_slice()).to_variant());
         set(ArrayType::TEX_UV, PackedVector2Array::from(self.far.as_slice()).to_variant());
         set(ArrayType::TEX_UV2, PackedVector2Array::from(self.far_and_set.as_slice()).to_variant());
@@ -552,5 +554,115 @@ mod tests {
         assert_eq!(slab.groups.len(), 1);
         assert_eq!(slab.groups[0].draw, Draw::Full(0));
         held(&slab, 3.0 - 0.32);
+    }
+
+    // A tile's plants keep their places about its centre on whichever turn and mirror its hash
+    // gives it, each turned with it; past the patches only the rocks of it stand.
+    #[test]
+    fn a_tile_turns_and_mirrors_whole_and_past_the_patches_keeps_its_rocks() {
+        let mut catalogue = catalogue(vec![model(0), model(1)], FULL);
+        let plant = |model, x, z, yaw| TilePlant { model, x, z, yaw, size: 1.0 };
+        let plants = vec![plant(0, 3.0, 1.0, 0.0), plant(1, 0.0, 0.0, 0.0)];
+        catalogue.tiles[Set::Mesic as usize].push(Tile { plants, kept: vec![1] });
+        let reading = land(25, [255, 0, 0, 0]);
+        let mut poses = std::collections::HashSet::new();
+        for at in 0..25 {
+            let origin = Vector2::new((at % 5) as f32, (at / 5) as f32) * CHUNK_M;
+            let mut site = FloorSite::new(&catalogue, &reading, origin, GROUND_STEP_M);
+            let layout = NearLayout::lay(&mut site, 0, None, |_| 0.0);
+            let of = |model| drawn(&layout, Draw::Full(model))[0];
+            for (plant, middle) in
+                of(0).buffer.as_chunks::<16>().0.iter().zip(places(&of(1).buffer))
+            {
+                let way = Vector2::new(plant[3] - middle[0], plant[11] - middle[2]);
+                // Its own x axis in the world. Unmirrored, it points the way the tile's does.
+                let across = Vector2::new(plant[0], plant[8]);
+                let along = Vector2::new(-across.y, across.x);
+                let (a, b) = (way.dot(across), way.dot(along));
+                assert!((a - 3.0).abs() < 1e-4 && (b.abs() - 1.0).abs() < 1e-4, "{a} {b}");
+                let turn = across.y.atan2(across.x) / std::f32::consts::FRAC_PI_2;
+                assert!((turn - turn.round()).abs() < 1e-4);
+                poses.insert(((turn.round() as i32).rem_euclid(4), b > 0.0));
+            }
+        }
+        assert_eq!(poses.len(), 8, "every turn, mirrored and not: {poses:?}");
+
+        catalogue.patched_from = 0;
+        let layout = lay(&catalogue, &reading, 0.0);
+        assert_eq!(layout.groups.len(), 1);
+        assert_eq!((layout.groups[0].draw, layout.groups[0].count), (Draw::Full(1), 4));
+    }
+
+    // The same square of ground at both levels: where a far chunk draws the picture of a tile's
+    // square, the near one marks the plants' cards, and the picture turned back into its tile
+    // shows the square those plants stand in.
+    #[test]
+    fn a_group_is_the_picture_of_the_plants_it_replaces() {
+        let mut catalogue = catalogue(vec![model(0)], CARD);
+        let plant = TilePlant { model: 0, x: 4.0, z: -1.0, yaw: 0.0, size: 1.0 };
+        for _ in 0..2 {
+            let tile = Tile { plants: vec![plant], kept: Vec::new() };
+            catalogue.tiles[Set::Mesic as usize].push(tile);
+        }
+        assert!(drawn(&lay(&catalogue, &land(25, [255, 0, 0, 0]), 0.0), Draw::Card)[0]
+            .buffer
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .all(|card| card[15] == 0.0));
+        catalogue.groups_from = Some(100);
+        let (mut near_ground, mut far_ground) =
+            (land(25, [255, 0, 0, 0]), land(65, [255, 0, 0, 0]));
+        // A slope of one in two along x.
+        for (reading, n, step) in
+            [(&mut near_ground, 25, GROUND_STEP_M), (&mut far_ground, 65, FAR_STEP_M)]
+        {
+            for (k, height) in reading.lattice.heights.iter_mut().enumerate() {
+                *height = (k % n) as f32 * step * 0.5;
+            }
+        }
+        let near = lay(&catalogue, &near_ground, 0.0);
+        let cards = &drawn(&near, Draw::Card)[0].buffer;
+        assert_eq!(places(cards).len(), 4);
+        let mut site = FloorSite::new(&catalogue, &far_ground, Vector2::ZERO, FAR_STEP_M);
+        let far = FarLayout::lay(&mut site, None);
+        let groups = far.land().as_chunks::<16>().0;
+        assert_eq!(groups.len(), 32 * 32, "a group a square, no patch");
+        for card in cards.as_chunks::<16>().0 {
+            assert_eq!(card[15], 1.0, "a group replaces it");
+            let at = Vector2::new(card[3], card[11]);
+            let group = groups.iter().find(|of| {
+                let way = at - Vector2::new(of[3], of[11]);
+                way.x.abs() < 1.5 && way.y.abs() < 1.5
+            });
+            let group = group.expect("a group over the plant");
+            let from = at - Vector2::new(group[3], group[11]);
+            // Back along the group's own axes, which are flat ones sheared up the slope.
+            let (across, along) =
+                (Vector2::new(group[0], group[8]), Vector2::new(group[2], group[10]));
+            let square = (group[12] as i32 - 100) % 16;
+            let centre = Vector2::new((square % 4) as f32, (square / 4) as f32) * 3.0
+                - Vector2::new(4.5, 4.5);
+            let own = centre + Vector2::new(from.dot(across), from.dot(along));
+            assert!((own - Vector2::new(4.0, -1.0)).length() < 1e-3, "{own}");
+            let height = group[7] + from.dot(across) * group[4] + from.dot(along) * group[6];
+            assert!((height - card[7]).abs() < 1e-3, "upright on the slope: {height}");
+            assert!(group[13].abs() < 1e-4 && group[15] == 2.0);
+        }
+    }
+
+    // Three rows of the basis beside the place, then the plant's own numbers.
+    #[test]
+    fn an_instance_is_its_transforms_rows() {
+        let basis = Basis::from_cols(
+            Vector3::new(1.0, 2.0, 3.0),
+            Vector3::new(4.0, 5.0, 6.0),
+            Vector3::new(7.0, 8.0, 9.0),
+        );
+        let mut buffer = Vec::new();
+        let at = Transform3D::new(basis, Vector3::new(10.0, 11.0, 12.0));
+        push_instance(&mut buffer, &at, [13.0, 14.0, 15.0, 16.0]);
+        assert_eq!(buffer[..8], [1.0, 4.0, 7.0, 10.0, 2.0, 5.0, 8.0, 11.0]);
+        assert_eq!(buffer[8..], [3.0, 6.0, 9.0, 12.0, 13.0, 14.0, 15.0, 16.0]);
     }
 }

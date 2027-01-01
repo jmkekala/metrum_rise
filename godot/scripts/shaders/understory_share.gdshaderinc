@@ -31,7 +31,7 @@ float understory_stand(vec4 land_cover) {
 	return land_cover.g * land_cover.g;
 }
 // The stand ramp's wander: smooth value noise on a 4.5 m lattice, -1 to 1, from a 32-bit lattice
-// hash that understory_floor.gd _wander repeats bit for bit. Not periodic: the sine product it
+// hash that floor_layout/rules.rs wander repeats bit for bit. Not periodic: the sine product it
 // replaced repeated every 8-9 m and drew rows of curved marks across every thin stand.
 const float UNDERSTORY_WANDER_M = 4.5;
 const float UNDERSTORY_WANDER = 0.018;
@@ -53,7 +53,7 @@ float understory_wander(vec2 world_xz) {
 }
 // The bank's share of the ground from the shore weight: a ramp over the 8 m from water or lakeshore
 // to a meadow, moved by the wander at two scales so the strip widens, thins out and opens along
-// the shore and its outline is no contour. understory_floor.gd _shore_share is the same rule.
+// the shore and its outline is no contour. floor_layout/rules.rs shore_share is the same rule.
 const float UNDERSTORY_SHORE_STRETCH = 5.0;
 const vec2 UNDERSTORY_SHORE_WANDER = vec2(0.24, 0.09);
 const vec2 UNDERSTORY_SHORE_RAMP = vec2(0.20, 0.56);
@@ -84,7 +84,7 @@ vec3 floor_weights(vec2 xz) {
 // the 8 m field), then mixed toward 1 by the open share, so an open-canopy class edge blends over the
 // share's 24 m. Mixed first and ramped after, one open tap in nine (0.11) passed the 0.07 ramp
 // top and the blend was a hard edge. The 3D floor's cover lattice takes the same
-// (understory_floor.gd _floor_share), so its plants, the terrain's floor colour and the grass's
+// (floor_layout/rules.rs floor_share), so its plants, the terrain's floor colour and the grass's
 // gap end at one edge (VEG-52).
 float understory_ground_share(vec2 world_xz, float crowns, float open_share) {
 	float wander = understory_wander(world_xz);
@@ -95,7 +95,7 @@ float understory_ground_share(vec2 world_xz, float crowns, float open_share) {
 // field (bedrock.rs, from the terrain, water and classes, never the crowns), its 8 m contours
 // broken by the floor's own wander, most at half exposure and none at either end, so a solid
 // outcrop stays whole. The ground splits three ways: granite E, floor (1 - E) F and grass
-// (1 - E)(1 - F) with F the floor share above (understory_floor.gd _floor_share matches). The
+// (1 - E)(1 - F) with F the floor share above (floor_layout/rules.rs floor_share matches). The
 // backdrop's cover texture is R8, its alpha an implicit 1, so it has no rock yet.
 const float UNDERSTORY_ROCK_WANDER = 0.16;
 float understory_rock_share(vec2 world_xz, vec4 land_cover) {

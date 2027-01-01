@@ -689,7 +689,7 @@ float water_beach_share(vec2 world_xz, float depth_m) {
 // The floor draws the plants themselves out to PATCH_END_M (understory_floor.gd); the water draws
 // the same plants as its own colour from there on, coming in over the band they dissolve over.
 const vec2 WATER_PLANT_TINT_M = vec2(216.0, 270.0);
-// Per kind (understory_floor.gd _bed_kind: reed, lily, club-rush, sedge) the models' mean linear
+// Per kind (floor_layout/rules.rs Bed: reed, lily, club-rush, sedge) the models' mean linear
 // colour from above, with the radius of one plant in metres, and the share of the water under it
 // that it hides: a lily's pads leave gaps between them, a club-rush is mostly open water.
 const vec4 WATER_BED_PLANT[4] = {vec4(0.060, 0.094, 0.022, 0.78), vec4(0.039, 0.053, 0.013, 0.58),

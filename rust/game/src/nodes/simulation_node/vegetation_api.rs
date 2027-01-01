@@ -413,12 +413,6 @@ impl SimulationNode {
         )
     }
 
-    /// Height for a loose stone on a natural slab, using the camera's triangle query.
-    #[func]
-    pub fn get_slab_height(&self, pos: Vector2) -> f32 {
-        self.camera_ground(pos)
-    }
-
     /// The shore's water plants over `rect` (x world x, y world z) on the patch textures' 8 m
     /// texels, laid out as [`Self::get_biome_grid`]'s (`VEG-47`): `reed` and `lily`
     /// (PackedByteArray, one density a texel, 0 none to 255 full, row-major `width` x `height`),

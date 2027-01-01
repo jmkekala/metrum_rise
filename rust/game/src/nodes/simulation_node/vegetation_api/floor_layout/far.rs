@@ -7,15 +7,15 @@ use super::rules::{TILE_M, hash, tile_index, turned};
 use super::*;
 
 /// A patch's side, and the cells one is laid in, moved from the middle by its hash.
-const PATCH_M: f32 = 3.0;
-const PATCH_STEP_M: f32 = 2.0;
+pub(super) const PATCH_M: f32 = 3.0;
+pub(super) const PATCH_STEP_M: f32 = 2.0;
 const PATCH_JITTER: f32 = 0.3;
 /// A cell on a slope lays as many patches down the fall line as keep each one's share of it
 /// within this, at most so many.
 const PATCH_SLOPE_SHARE_M: f64 = 2.5;
 const PATCH_SLOPE_MOST: i32 = 3;
 /// A group's side: a square of its tile.
-const GROUP_M: f32 = 3.0;
+pub(super) const GROUP_M: f32 = 3.0;
 /// A group's last number: patches have a share there, their ragged edge's seed.
 const GROUP_SEED: f32 = 2.0;
 
@@ -206,6 +206,11 @@ mod tests {
     use super::*;
 
     impl FarLayout {
+        /// The patches and groups.
+        pub(in super::super) fn land(&self) -> &[f32] {
+            &self.land
+        }
+
         /// The water's plants.
         pub(in super::super) fn water(&self) -> &[f32] {
             &self.water

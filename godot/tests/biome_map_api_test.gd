@@ -119,6 +119,7 @@ func _check_floor(simulation: SimulationNode) -> void:
 		_expect(PipelineInventory.surface_key(duff.mesh, 0, duff.material_override)
 			== PipelineInventory.surface_key(template[0], 0, template[1]), "the menu compiled the duff's pipeline")
 		_expect(duff.material_override.shader == template[1].shader, "and the duff keeps its shader")
+	await _check_drape(simulation, key)
 	var far: Dictionary = await _floor_layout(simulation, simulation.request_floor_layout(Vector2i(-4, -4), -1, {}))
 	var cover: PackedByteArray = far.get("cover", PackedByteArray())
 	_expect(cover.size() == 65 * 65 * 2 and cover.count(0) < cover.size() / 2, "the far chunk's cover holds floor")
@@ -128,6 +129,28 @@ func _check_floor(simulation: SimulationNode) -> void:
 	simulation.cancel_floor_layout(dropped)
 	_expect(simulation.take_floor_layout(dropped).has("gone"), "a cancelled chunk is gone")
 	floor_node.free()
+
+# On a hill the chunk stands on the cells the terrain says it draws, whether their graded tiles come in
+# the graded renderer's typed array or the script's plain one.
+func _check_drape(simulation: SimulationNode, key: Vector2i) -> void:
+	simulation.sculpt_terrain(Vector2(-310.0, -296.0), 40.0, 9.0)
+	var typed: Array[Vector2i] = []
+	var here: Array[Vector2i] = []
+	for x in 8:
+		for z in 8:
+			here.append(Vector2i(x, z))
+	var heights := []
+	for graded: Variant in [null, [], typed, here]:
+		var drawn := {}
+		if graded != null:
+			drawn = {"patches": {Vector2i.ZERO: {"step": 4, "cells": true, "graded": graded}},
+				"half": Vector2.ONE * WORLD_M * 0.5, "span": 512.0}
+		var laid: Dictionary = await _floor_layout(simulation, simulation.request_floor_layout(key, 0, drawn))
+		var duff: Array = laid.get("duff", [])
+		heights.append(duff[Mesh.ARRAY_VERTEX] if not duff.is_empty() else PackedVector3Array())
+	_expect(not heights[0].is_empty() and heights[1] != heights[0], "the floor stands on the drawn cells")
+	_expect(heights[2] == heights[1], "a typed list of graded tiles is read as a plain one")
+	_expect(heights[3] == heights[0], "a graded tile keeps the graded ground")
 
 func _floor_layout(simulation: SimulationNode, serial: int) -> Dictionary:
 	_expect(serial > 0, "a chunk asked for has a number")

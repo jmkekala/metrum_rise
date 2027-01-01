@@ -372,7 +372,11 @@ impl SimulationNode {
     #[func]
     pub fn request_floor_layout(&self, key: Vector2i, band: i32, drawn: VarDictionary) -> i64 {
         let level = u8::try_from(band).map_or(FloorLevel::Far, FloorLevel::Near);
-        let ask = FloorAsk::new(key, level, Drawn::read(&drawn));
+        let read = Drawn::read(&drawn);
+        if read.is_none() && !drawn.is_empty() {
+            godot_error!("Understory floor: how the terrain draws chunk {key} was not understood");
+        }
+        let ask = FloorAsk::new(key, level, read);
         let serial = {
             let mut readings = self.floor_readings.lock().unwrap();
             if readings.catalogue.is_none() {

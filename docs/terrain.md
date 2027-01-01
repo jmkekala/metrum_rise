@@ -803,7 +803,8 @@ tracing:
   floor is there on the first frame; on new ground the plants inside 40 m land in 44 frames
   (100 before), the near ring in 140 (195) and the patches in 300 (360), at about 26 ms a frame
   while catching up against 20 ms.
-- **Building off the main thread (2026-12-22).** A camera moving over the forest spent its frames
+- **Building off the main thread (2026-12-22; since [`RENDER-151`](#the-forest-floor-is-laid-out-in-rust-2027-01-01-render-151)
+  Rust lays the chunks out, without the script's workers).** A camera moving over the forest spent its frames
   laying out chunks: panning at 24 m/s took 26.6 to 26.9 ms a frame with up to five chunks
   missing, against 17.6 to 18.3 ms panning with the floor frozen. The main thread now only reads
   the simulation for a chunk and publishes the finished buffers; up to three chunks (`BUILD_JOBS`,
@@ -31098,7 +31099,7 @@ read the edge texel twice. The 3D floor's chunks read the same field
 (the `field` of `take_floor_layout`, the patch's bytes at every shared texel) and take the floor's
 share by one rule (`understory_ground_share`): the stand ramp over the crowns, the value wandering
 by up to `0.018` so the edge is no contour, then mixed toward 1 by the open share. The wander is
-value noise on a `4.5 m` lattice from a 32-bit hash the shader and `understory_floor.gd` work bit
+value noise on a `4.5 m` lattice from a 32-bit hash the shader and `floor_layout/rules.rs` work bit
 for bit (2026-12-18); the sine product it replaced repeated every `8-9 m` at `0.025` and drew rows
 of curved dark marks over every thin stand and clearing. The terrain had
 mixed first and ramped after, so one open-canopy tap in nine (`0.11`) passed the `0.07` ramp top
@@ -31814,17 +31815,17 @@ The renderer (slice 5, 2026-12-16; one lattice for every level, 2026-12-22). Eve
 water's far colour stand the same plants at the same points, so a bed keeps its shape from the
 shore to the overview:
 - the lattice: each point of a `1.2 m` world lattice (`BED_STEP_M`), moved by its hash, holds one
-  plant or none (`_bed_plant`, `_bed_kind`). The field's reed or lily density at the point, times
+  plant or none (`bed_plant`, `Bed`, in `floor_layout`). The field's reed or lily density at the point, times
   `BED_FILL`, must pass a stand noise (9 m and 3.2 m value noise) with a little grain per plant, so
   beds are clumps with open water between. A broad stock noise (26 m) picks the species: common
   reed or bottle sedge (`fensedge_*`) in a reed bed, lilies or club-rush (`clubrush_*`) in a lily
   bed. The tiles' own lily and reed placements are skipped. A rooted form stands on the drawn bed,
   or `0.5 m` under the surface where the bed lies deeper (`WATER_ROOT_M`);
-- near (to 88 m): `_stamp_bed` draws the full and reduced models and the water impostors
+- near (to 88 m): `near.rs` draws the full and reduced models and the water impostors
   (`IMPOSTOR_SWITCH_M`). The standing forms' full models cast shadows (`WATER_SHADOW_FORMS`), and
   their blades pass light (`WATER_PLANT_TRANSMISSION`). No crown shades them, so under cloud they
   take the ground's ambient as the grass does (`floor_open_sky`);
-- far (74-270 m): `_far_water_row` lays the impostors at the same points. The water's impostors
+- far (74-270 m): `far.rs` lays the impostors at the same points. The water's impostors
   draw their colour as painted, as the near models do, and from a lower cover (`WATER_ALPHA_CUT`),
   as thin stems fill under half of a far texel;
 - past them: `water_plant_tint.gd` reads the field over a 4 km window around the camera

@@ -3,7 +3,10 @@
 //! The rules at single points, and that the shaders hold the same constants.
 
 use super::super::fixtures::{catalogue, land, water};
-use super::super::{DrawnPatch, FULL, FloorCatalogue};
+use super::super::{
+    CARD, CHUNK_M, Draw, DrawnPatch, FAR_CHUNK_M, FAR_STEP_M, FULL, FloorCatalogue, REDUCED,
+    WATER_CARD,
+};
 use super::*;
 use crate::nodes::simulation_node::vegetation_api::floor_readings::FloorReading;
 use godot::prelude::Vector4;
@@ -15,6 +18,11 @@ const WATER: &str = include_str!(concat!(
 const SHARE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../godot/scripts/shaders/understory_share.gdshaderinc"
+));
+
+const SCRIPT: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../godot/scripts/renderers/understory_floor.gd"
 ));
 
 fn near(value: f64, expected: f64, what: &str) {
@@ -123,6 +131,42 @@ fn the_shaders_hold_the_same_constants() {
     }
 }
 
+// The script bakes the patches and groups, looks up the stones and numbers the levels and sets by
+// its own copies.
+#[test]
+fn the_script_holds_the_same_constants() {
+    use super::super::{far, near};
+    for (name, value) in [
+        ("CHUNK_M", CHUNK_M),
+        ("TILE_M", TILE_M),
+        ("FAR_CHUNK_M", FAR_CHUNK_M),
+        ("FAR_STEP_M", FAR_STEP_M),
+        ("BED_STEP_M", BED_STEP_M),
+        ("BORDER_JITTER_M", BORDER_JITTER_M),
+        ("SMALL_SWITCH_M", near::DETAIL_END_M),
+        ("SOLID_CELL_M", near::SOLID_CELL_M),
+        ("PATCH_M", far::PATCH_M),
+        ("PATCH_STEP_M", far::PATCH_STEP_M),
+        ("GROUP_M", far::GROUP_M),
+        ("FULL", FULL.into()),
+        ("REDUCED", REDUCED.into()),
+        ("CARD", CARD.into()),
+        ("WATER_CARD", WATER_CARD.into()),
+        ("WATER_CARDS", Draw::WaterCard.number() as f32),
+    ] {
+        let (_, rest) = SCRIPT.split_once(&format!("\nconst {name} := ")).expect(name);
+        let held: f32 = rest.lines().next().unwrap().trim().parse().expect(name);
+        assert_eq!(held, value, "{name}");
+    }
+    let (_, sets) = SCRIPT.split_once("\nconst SET_NAMES := [").unwrap();
+    let sets: Vec<_> = sets.split(']').next().unwrap().split(", ").collect();
+    for (set, name) in
+        [(Set::Mesic, "mesic"), (Set::DryHeath, "dry_heath"), (Set::Lakeshore, "lakeshore")]
+    {
+        assert_eq!(sets[set as usize].trim_matches('"'), name);
+    }
+}
+
 // A closed stand at three exposures: loose stones give way to the slab by its share, and the soil
 // in its joints keeps its plants.
 #[test]
@@ -186,6 +230,64 @@ fn a_shore_grows_on_its_waters_rim_and_a_tile_by_its_most_open_point() {
         reading.lattice.open[168] = corner;
         assert_eq!(site(&nothing, &reading).tile_ground(Vector2::ZERO), expected);
     }
+}
+
+// Two lake texels, a reed bed beside open water.
+#[test]
+fn beds_blend_between_their_texels() {
+    let bounds = Vector4::new(0.0, 0.0, 16.0, 8.0);
+    let grid = WaterPlantGrid::of(bounds, vec![0, 255], vec![255, 0]);
+    for (x, reed) in [(4.0, 0.0), (8.0, 0.5), (12.0, 1.0), (99.0, 1.0)] {
+        let [reeds, lilies] = grid.densities_at(Vector2::new(x, 4.0));
+        near(reeds, reed, &format!("reeds at {x}"));
+        near(lilies, 1.0 - reed, &format!("lilies at {x}"));
+    }
+    assert!(grid.bed_in(Vector2::ZERO, 4.0));
+    let open = WaterPlantGrid::of(bounds, vec![0, 0], vec![0, 0]);
+    assert!(!open.bed_in(Vector2::ZERO, 16.0), "no bed in open water");
+}
+
+// The lakeshore's tiles come in runs of a kind along the shore; other sets take any.
+#[test]
+fn a_shore_keeps_one_kind_of_tile_for_a_stretch() {
+    let at = |x: f32, h| tile_index(Set::Lakeshore, 9, h, Vector2::new(x, 6.0));
+    let mut kinds = Vec::new();
+    for x in 0..200 {
+        let x = 6.0 + 12.0 * x as f32;
+        let kind = at(x, 0) / 3;
+        assert!((0..30).all(|h| at(x, h) / 3 == kind && at(x, h) % 3 == h as usize % 3));
+        if kinds.last() != Some(&kind) {
+            kinds.push(kind);
+        }
+    }
+    assert!((0..3).all(|kind| kinds.contains(&kind)) && kinds.len() < 120, "{kinds:?}");
+    assert_eq!(tile_index(Set::Lakeshore, 8, 13, Vector2::ZERO), 5, "no runs in an odd number");
+    assert_eq!(tile_index(Set::Mesic, 9, 13, Vector2::ZERO), 4);
+}
+
+// A bank on a slope of one in two with a stone's side at x 4, three metres up: a bank plant
+// beside it roots on the soil and closes up, and what lies flat takes the slope.
+#[test]
+fn a_bank_plant_roots_on_the_soil_beside_a_stone() {
+    let (nothing, mut reading) = (nothing(), land(13, [0, 0, 255, 7]));
+    for k in 0..169 {
+        reading.lattice.heights[k] = (k % 13) as f32 * 0.5;
+        if k % 13 == 4 {
+            (reading.lattice.heights[k], reading.lattice.open[k]) = (5.0, 2);
+        }
+    }
+    let mut site = site(&nothing, &reading);
+    site.cover = vec![64; 169];
+    let beside = Vector2::new(3.25, 6.0);
+    near(site.height_at(beside), 1.5 + 3.5 * 0.25, "the lattice climbs the stone");
+    near(site.bank_height(beside), 1.5, "the bank plant does not");
+    near(site.bank_share(beside), SHORE_STONE_SHARE, "it closes up against the stone");
+    let open = Vector2::new(8.5, 6.0);
+    near(site.bank_height(open), 4.25, "open ground");
+    near(site.bank_share(open), (64.0_f64 / 255.0).sqrt(), "thins later than the soil");
+    near(site.bank_share(Vector2::new(4.1, 6.0)), 0.0, "none on the stone");
+    let up = site.tilt_at(Vector2::new(8.5, 6.0)).col_b();
+    assert!((up - Vector3::new(-0.5, 1.0, 0.0).normalized()).length() < 1e-5, "{up}");
 }
 
 #[test]

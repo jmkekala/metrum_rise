@@ -236,21 +236,20 @@ pub(crate) struct Drawn {
 }
 
 impl Drawn {
-    /// Reads the script's dictionary ([`SimulationNode::request_floor_layout`]); `None` for an
-    /// empty one: the plants then stand on the graded query's ground.
+    /// Reads the script's dictionary ([`SimulationNode::request_floor_layout`]); `None` for one
+    /// that is not whole.
     pub(super) fn read(from: &VarDictionary) -> Option<Self> {
         let patches = (from.get("patches")?.try_to::<VarDictionary>().ok()?.iter_shared())
-            .filter_map(|(key, patch)| {
+            .map(|(key, patch)| {
                 let patch = patch.try_to::<VarDictionary>().ok()?;
-                let graded = patch.get("graded")?.try_to::<VarArray>().ok()?;
                 Some(DrawnPatch {
                     key: key.try_to().ok()?,
                     step: patch.get("step")?.try_to().ok()?,
                     cells: patch.get("cells")?.try_to().ok()?,
-                    graded: graded.iter_shared().filter_map(|tile| tile.try_to().ok()).collect(),
+                    graded: tiles_of(&patch.get("graded")?)?,
                 })
             })
-            .collect();
+            .collect::<Option<_>>()?;
         let span = from.get("span")?.try_to::<f32>().ok().filter(|&span| span > 0.0)?;
         Some(Self { half: from.get("half")?.try_to().ok()?, span, patches })
     }
@@ -258,6 +257,16 @@ impl Drawn {
     fn patch(&self, key: Vector2i) -> Option<&DrawnPatch> {
         self.patches.iter().find(|patch| patch.key == key)
     }
+}
+
+// A list of tiles: the graded renderer hands over a typed array, the script a plain one, and a
+// conversion takes only its own kind.
+fn tiles_of(from: &Variant) -> Option<Vec<Vector2i>> {
+    if let Ok(typed) = from.try_to::<Array<Vector2i>>() {
+        return Some(typed.iter_shared().collect());
+    }
+    let plain = from.try_to::<VarArray>().ok()?;
+    plain.iter_shared().map(|tile| tile.try_to().ok()).collect()
 }
 
 /// The level of detail a chunk is laid out for.

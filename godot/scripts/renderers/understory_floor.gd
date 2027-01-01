@@ -433,6 +433,8 @@ func _ready() -> void:
 		_duff_material()
 	if _sim != null and not _models.is_empty() and not _sim.set_floor_catalogue(_catalogue()):
 		push_error("Understory floor: the pack's floor does not fit together")
+		# Without one the simulation lays out nothing, so nothing is streamed.
+		_sets.clear()
 	mesh_warm_us = Time.get_ticks_usec() - started
 
 func _exit_tree() -> void:
@@ -599,8 +601,7 @@ func _process(_delta: float) -> void:
 	_stream()
 	frame_us += Time.get_ticks_usec() - entered
 
-# Publishes the chunks laid out since the last frame, hands the readings that came in to the workers
-# and asks for the ones the camera wants next. O(chunks in reach), and O(1) while the camera stands
+# Publishes the chunks laid out since the last frame and asks for the ones the camera wants next. O(chunks in reach), and O(1) while the camera stands
 # over a finished floor.
 func _stream() -> void:
 	var camera := get_viewport().get_camera_3d()
@@ -717,7 +718,8 @@ func _stream() -> void:
 	_rest_view = view if is_done else []
 
 # Asks for a chunk and notes the revisions its reading will be at least as new as. An `edit` is
-# published ahead of the others. O(_jobs).
+# published ahead of the others, which wait for it: the simulation makes JOBS chunks in about a
+# frame. O(_jobs).
 func _ask(key: Vector2i, level: int, far: bool, edit: bool) -> void:
 	var size := FAR_CHUNK_M if far else CHUNK_M
 	var job := Job.new()
