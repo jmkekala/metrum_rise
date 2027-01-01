@@ -3260,12 +3260,12 @@ grass's mask and the far patches.
 **How.** `vegetation_api/floor_layout.rs` and below it `rules.rs` (what grows at a point), `near.rs` and `far.rs`
 (a chunk of each kind):
 
-- `understory_floor.gd` loads the pack and hands over once what a layout needs of it (`set_floor_catalogue`): each
+- `understory_floor.gd` loads the pack and hands over once what a layout needs of it (`StreamNode.attach_floor`): each
   model's size, card and the levels it draws by distance band, the tiles, patches and colours.
-- It asks for a chunk with the terrain's drawn steps about it (`request_floor_layout`). The background job that reads the
-  chunk's ground lays it out too. `take_floor_layout` hands over the finished buffers, and the script only makes
-  Godot's nodes of them.
-- The script still chooses which chunks to keep and when, blends them over and paints the grass's mask.
+- A chunk is asked for with the terrain's drawn steps about it. The background job that reads the chunk's ground lays
+  it out too, and hands over the finished buffers.
+- Which chunks are kept and when, their blending and the grass's mask were the script's until `RENDER-161`, whose book
+  does them now ([Streaming core](#streaming-core-render-32)).
 - What a water scooter runs through is asked of the same rules (`get_beds_under`).
 - Costs follow the chunk: its lattice points and plants. Effect on happiness: none, drawing only.
 
@@ -3288,7 +3288,7 @@ on background threads.
 
 **Tests.** The rules, the drape, the beds and the constants that the water's and the floor's shaders repeat are tested
 in Rust (`floor_layout/rules/tests.rs`, `near.rs`, `far.rs`), the way over the bridge in `biome_map_api_test`, and the
-order in which the script publishes chunks in `floor_handoff_test`.
+order in which chunks are published in `layers/floor/book/tests.rs`.
 
 ### Lake mirrors take turns, and rock slabs end at 4 km (2027-01-01, `RENDER-154`)
 
@@ -3320,6 +3320,31 @@ The 4 s turn draws 3,360 things a frame, 4,330 before, and takes 0.05 ms less of
 frame. The still view has one lake, so its gain is the slabs'. A mirror in turns is a change of look: the player judges
 it in play.
 
+
+### A lake's mirror leaves out the ground under it (2027-01-02, `RENDER-164`)
+
+Priced by parts, nearly all of a lake mirror is the ground: about 900 draws a mirror in the still view over Kuopio,
+against 60 for its trees and rocks. Most of those patches are the lake's own bed. They stand between the mirrored camera,
+which looks up from under the surface, and the shore, and the patch's shader threw away their every pixel.
+
+- **Rule.** A mirror draws a ground patch only if its highest point reaches within 0.5 m of that mirror's lake
+  (`WET_MARGIN_M` in `water_reflection.gd`; the margin holds the soft edge of the shader's clip). The two mirrors have
+  lakes at different levels, so each has a render layer of its own in the mirrors' world, and a patch is on the layers of
+  the mirrors that can show some of it. The picture is the same, but for the clip's soft edge, half a pixel wide, where
+  a far bank drops over a metre in one pixel.
+- **The highest point** comes with the patch's payload (`highest_m`, found by the payload's job). Under a held brush the
+  shown heights are ahead of the payload, so the patch is in both mirrors until the stroke's payload is drawn.
+- **Cost.** `O(1)` with each patch event the mirrors follow already, and `O(drawn patches)` once when a mirror takes
+  another lake.
+- **Not done.** Culling boxes of the patches' real heights, in place of boxes 8 km high, changed nothing in the main view
+  over Kuopio, near the ground or in a city (within 0.1 ms), so they stay.
+- Effect on happiness: none, it only draws.
+
+Measured over Kuopio, 1080p, old, new, new, old; mean ms a frame:
+
+| Still | 2 s turn | Zoom in | Zoom out | Far zoom out | Far to the ground |
+|---|---|---|---|---|---|
+| 3.29 to 2.79 | 7.64 to 7.07 | 6.87 to 5.83 | 5.99 to 5.47 | 4.64 to 4.44 | 4.62 to 4.39 |
 
 ### Plants of one model in one draw (2027-01-01, `RENDER-158`)
 
@@ -18842,6 +18867,26 @@ a world load under a budget of their own (below). The rules and constants are th
   `ready` and `cache` lists. Nothing drawn in a settled view changes. Guards: the book's tests
   (`water_meshes/tests.rs`, among them a random walk of 30,000 changes that ends with every shown
   wet patch on its own mesh), `water_kept_mesh_test.gd`, `terrain_backdrop_handover_test.gd`.
+  Timed with step 2 of `RENDER-51` (below) and `CODE-32` against step 1 (C B B C, two runs a side,
+  released builds, as played), the frame's mean in ms:
+
+  | View | before | after |
+  |---|---|---|
+  | 10,000 residents, still / turning | 4.28 / 7.68 | 3.97 / 7.74 |
+  | Kuopio, far zoom out | 4.45 | 3.87 |
+  | Kuopio, zoom out | 5.93 | 5.59 |
+  | Kuopio, zoom in | 6.97 | 6.71 |
+  | Kuopio, pan out / back | 4.79 / 4.31 | 4.50 / 4.14 |
+  | Kuopio, far view down to the ground | 4.16 | 3.96 |
+  | Kuopio, the lake, still | 3.76 | 3.52 |
+
+  Over Kuopio every run after is faster than every run before (two of its nine phases, the repeated
+  pan and zoom, are left out of the table: a disturbed run before); in the city the turn is level and
+  the still runs after lie 0.4 apart. The slowest hundredth is level, and a zoom in still has a
+  single frame of about 33 ms. `water.gd` itself goes from 0.34 to 0.006 ms a frame in the far zoom
+  out and from 0.06 to 0.006 in a pan. A mesh's upload takes 44 us on average (3,286 uploads), the
+  price's fixed part alone is 40; the dearest frame uploaded for 1.97 ms. The settled states are
+  equal at all eight points (ground, water meshes, roads, buildings, vegetation).
 - **One visual batch in Rust (`RENDER-51` step 2, 2027-01-01).** `NetworkRenderer` and `terrain.gd`
   each read the dirty patches, the dirty flags and the road generation for themselves, the pair read
   the generation five times, and both renderers kept lists of acknowledgements to repeat. Now Rust
@@ -18868,6 +18913,59 @@ a world load under a budget of their own (below). The rules and constants are th
   refused whole: its patches stay dirty and come again with the newer roads. Before, they were
   acknowledged without the roads, and the water under them was then not redrawn. A reset of the world
   drops what waits. Guards: the tests in `visual_batch.rs` and `network_tool_chunk_renderer_test.gd`.
+- **The forest floor's book (`RENDER-161`, 2027-01-01).** Before, `understory_floor.gd` chose
+  the floor's chunks, asked the background for them and
+  made a node for every draw, on a budget of its own beside the frame's ledger: 3 ms a frame, 9 after
+  an edit. Now `layers/floor.rs` does it in the streaming node's frame and on the one ledger
+  (`Owner::Floor`), and the script only loads the pack and hands its catalogue over (`attach_floor`).
+  What the sections on `RENDER-151` and `RENDER-155` say of the script's asking and publishing is the
+  book's since; the plants, levels, fades, colours and distances are unchanged.
+  - *The frame*, in the first pass, after the vegetation's installs and the backdrop: what changed
+    marks chunks; the wanted ones are found and the others dropped; every fade takes its step; laid
+    out chunks are published in the order they were asked for, edited ones first; then the next are
+    asked for, a far chunk before the near ones over it, chunks that only trim last. A publish is
+    priced from its calls and bytes (`predicted_us`); the first of a frame always runs, the others
+    while the ledger has room. Five chunks are under way at most, six while an edited one waits.
+  - *The draws* are pooled multimeshes of the backend (`SlotPool`). A near chunk's duff is a mesh of
+    its own, a far chunk's patches draw with a material of their own over its cover; both are freed
+    with the chunk. Only a changed shader parameter, range or visibility is sent.
+  - *Invariants.* Every chunk in reach is drawn once at its level when the floor rests, and twice only
+    through a fade, by complementary shares. A far chunk's `floor_rows` say at the end of every frame
+    what the near chunks over it draw. An edit, a terrain stroke or a world load sends away what was
+    read before it, and an edited chunk keeps its old draw until the new one is there. The book reads
+    published values only, never the core lock.
+  - *Bounds.* `O(chunks in reach)` a moving frame (81 near, 49 far), the near draws' ranges, and
+    `O(rows)` a publish; at rest one comparison, nothing sent or allocated. The grass's mask is laid
+    anew only when a near chunk changed or the camera crossed one.
+  - *Strokes.* `terrain.gd` tells them when they move (`set_floor_strokes`) and is asked how it draws
+    the patches under a chunk being asked for. Driving reads the loose stones from the streaming node.
+  - *Gone*: a node a draw, both budgets, `METRUM_UNDERSTORY_BUDGET_US`, `METRUM_UNDERSTORY_DEBUG`, the
+    chunk bridge of `SimulationNode`, `floor_handoff_test.gd`. Its decisions are tested beside the
+    book, with a long walk of moves, edits, strokes, late and lost chunks and resets read back from a
+    recording backend; `biome_map_api_test.gd` runs the bridge. The perf channel is `forest_floor`.
+  - Effect on happiness: none, it only draws.
+  - *Timed* against the script (C B B C, two runs a side, released builds, as played), the frame's
+    mean in ms and its slowest hundredth of the four runs, before and after:
+
+    | View | mean | slowest hundredth |
+    |---|---|---|
+    | 60 m orbit near the ground, pan | 8.98 to 6.50 | 17.6-21.0 to 9.6-13.0 |
+    | the same, 2 s turn | 6.20 to 4.55 | 15.6-17.0 to 8.3-9.1 |
+    | Kuopio, zoom | 6.80 to 5.75 | 11.7-15.9 to 8.0-12.5 |
+    | Kuopio, 2 s turn | 7.35 to 6.94 | 14.7-15.4 to 11.5-14.3 |
+    | 10,000 residents, still | 3.84 to 3.54 | 9.8-12.8 to 8.8-9.5 |
+    | 10,000 residents, 2 s turn | 7.59 to 7.33 | level |
+
+    Still views near the ground and over Kuopio are level. The second pair over Kuopio ran on a
+    slower clock, and each pair gains. The floor is as full as before in a turn and a zoom, and fuller
+    in a pan near the ground: 49 near chunks stand on average, 40 before.
+- **What else uploads (`RENDER-161`, 2027-01-02).** `PERF-53` named three more that upload beside the
+  ledger. *Road pieces*: an edit's pair of road and ground is installed whole and never put off, but
+  it now charges the ledger (`network_renderer.gd`), so what streams after it in that frame yields.
+  *Garbage bins and grass* stay as they are: over 972 frames of a city and 4,653 over Kuopio the
+  slowest hundredth of their whole scripts takes 0.15 to 0.21 ms and 0.11 to 0.21; the bins' buffers
+  are a few kilobytes and the grass uploads none, so waiting for a turn would cost more than it
+  shares.
 - **Deleted.** `terrain.gd` 3,357 to 2,628 lines and `water.gd` 2,522 to 2,015 (1,479 out, 245
   in): `_sync_patch_residency`, the bounds helpers, both LOD sweeps
   and queues, both prewarm queues, the water's follow-the-terrain pass, 22 terrain and 18 water
@@ -31200,7 +31298,7 @@ blade; one bilinear fetch now gives both, the same numbers for both. The cover i
 texels past the patch (one is published as the filter border), so a border texel's stand averages
 the neighbour patch's crowns rather than the grid's clamped edge, where the shader's taps had
 read the edge texel twice. The 3D floor's chunks read the same field
-(the `field` of `take_floor_layout`, the patch's bytes at every shared texel) and take the floor's
+(the `field` of `FloorFeed`, the patch's bytes at every shared texel) and take the floor's
 share by one rule (`understory_ground_share`): the stand ramp over the crowns, the value wandering
 by up to `0.018` so the edge is no contour, then mixed toward 1 by the open share. The wander is
 value noise on a `4.5 m` lattice from a 32-bit hash the shader and `floor_layout/rules.rs` work bit
@@ -31473,7 +31571,7 @@ pine mire the brown dry heath; from 150 and 400 m forest reads as one green, wit
 (meadow, open mire, fields) as lighter grass in soft-edged clearings. Still off: the dry heath
 and rocky far colour reads pink-brown from above (`VEG-46` and `VEG-49` calibrate it).
 
-Road verges (2026-12-15): the floor's ground (`take_floor_layout`) closes every lattice point within `FLOOR_VERGE_M`
+Road verges (2026-12-15): the floor's ground (`FloorFeed`) closes every lattice point within `FLOOR_VERGE_M`
 (`4 m`, one width for every road for now) of a road deck or exposed roadbed, reading a lattice
 widened by the verge so a road just outside the square still clears its side. Every level of
 the floor reads that lattice (plants, the duff, the grass mask and the far chunks' patch cover),
@@ -31746,7 +31844,7 @@ form's impostor now lies on its own ground plane as a patch does (`INSTANCE_CUST
 patches; the mesic forest from the same heights is unchanged but for fewer half-buried
 cushions.
 
-Water plants on the shore (`VEG-47`, 2026-12-15): the floor's ground (`take_floor_layout`) also
+Water plants on the shore (`VEG-47`, 2026-12-15): the floor's ground (`FloorFeed`) also
 returns, per lattice point, the visible water's depth and its surface height (`water_depth`,
 `water_level`, both 0 on land); land points' heights and open flags are unchanged and water
 stays closed to land plants. A floor form named `lily_*` or `reed_*` (`WATER_FORMS`) is placed

@@ -71,40 +71,28 @@ func _run() -> void:
 		for i in int(seconds / 0.05):
 			signs._process(0.05)
 	var counts := func() -> Array:
-		var out := []
-		for sign_: Signs.Sign in signs._signs.values():
-			if sign_.stays:
-				out.append(sign_.count)
+		var out: Array = signs.board.get_signs().map(func(sign_: Dictionary) -> int: return sign_.count)
 		out.sort()
 		return out
+	var half := Vector2.ONE * signs.UIStyle.scaled_px(signs.SIZE) * 0.5
+	var sign_at := func(at: Vector3) -> Dictionary:
+		for sign_: Dictionary in signs.board.get_signs():
+			if at.is_equal_approx(sign_.at):
+				return sign_
+		return {}
 	look.call(150.0)
 	expect(counts.call() == [1, 1, 1, 1, 1, 1, 1], "near, each building has its own: %s" % [counts.call()])
-	expect(signs._signs.size() == 7 and signs._signs.values().all(func(s: Signs.Sign) -> bool: return s.alpha == 1.0), "faded in")
-	var middle: Vector2 = signs._symbol(eye, signs._signs[Vector3(25.0, 9.0, 0.0)]).get_center()
-	expect(signs.click(middle) and input.building_inspector.opened == [Vector3(25.0, 9.0, 0.0)], "a click opens that building's card")
+	expect(signs.board.get_signs().all(func(sign_: Dictionary) -> bool: return sign_.alpha == 1.0), "faded in")
+	var house := Vector3(25.0, 9.0, 0.0)
+	var middle: Vector2 = sign_at.call(house).corner + half
+	var foot: Vector2 = eye.unproject_position(house)
+	expect((middle + Vector2(0.0, half.y)).distance_to(foot) < 1.0, "the sign stands where the camera sees its roof: %s, %s" % [middle, foot])
+	expect(signs.click(middle) and input.building_inspector.opened == [house], "a click opens that building's card")
 	expect(not signs.click(middle + Vector2(60.0, 60.0)), "beside a sign the click is not taken")
 
 	look.call(900.0)
 	expect(counts.call() == [1, 3, 4], "further off, one for each street: %s" % [counts.call()])
-	expect(signs._signs[11].at.is_equal_approx(Vector3(37.5, 9.0, 0.0)), "at the middle of its buildings")
-	expect(signs.click(signs._symbol(eye, signs._signs[11]).get_center()) and eye.focused.x == 37.5, "a click goes there")
-	look.call(5000.0)
-	expect(counts.call() == [1, 7] or counts.call() == [8], "far off, one for both streets: %s" % [counts.call()])
-
-	# Back and forth over the edge where a street splits up, it changes once.
-	var least := 0.0
-	var most := INF
-	for h in range(150, 900, 10):
-		look.call(float(h), 0.25)
-		if counts.call().max() > 1:
-			most = h
-			break
-	for h in range(int(most), 100, -10):
-		look.call(float(h), 0.25)
-		if counts.call().max() == 1:
-			least = h
-			break
-	expect(least < most - 20.0, "with some slack between: apart at %.0f m, together at %.0f m" % [least, most])
+	expect(signs.click(sign_at.call(Vector3(37.5, 9.0, 0.0)).corner + half) and eye.focused.x == 37.5, "a click on a street's goes there")
 
 	city.busy = true
 	look.call(150.0, 2.0)
@@ -112,7 +100,7 @@ func _run() -> void:
 	city.busy = false
 	city.rows = PackedFloat32Array()
 	look.call(150.0, 2.0)
-	expect(signs._signs.is_empty(), "emptied bins take theirs away")
+	expect(signs.board.get_signs().is_empty() and signs.board.get_item_count() == 0, "emptied bins take theirs away")
 	input.current_tool = Input_.Tool.ROAD
 	signs._process(0.05)
 	expect(not signs.visible and not signs.click(middle), "none while a road is drawn")

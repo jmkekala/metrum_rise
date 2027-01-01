@@ -33,9 +33,12 @@ const WATER_LAYER := 1 << 17
 const KEY_LIGHT_LAYER := 1 << 18
 # Must match WATER_REFLECTION_LAYER in water_reflection.gdshaderinc.
 const REFLECTION_LAYER := 1 << 19
-# Layer 17 holds nothing; it is in the second mirror camera's mask only, so a shader can tell the
-# mirrors apart. Must match WATER_REFLECTION_SECOND_LAYER in water_reflection.gdshaderinc.
+# Layer 17 is in the second mirror camera's mask only, so a shader can tell the mirrors apart, and
+# holds the ground that only that mirror draws. Must match WATER_REFLECTION_SECOND_LAYER in water_reflection.gdshaderinc.
 const SECOND_MIRROR_LAYER := 1 << 16
+# Layer 16 of the mirrors' own world is in the first camera's mask only. With the one above it says
+# which mirror draws a ground patch (_choose_mirrors).
+const FIRST_MIRROR_LAYER := 1 << 15
 ## Lakes at distinct levels reflected at once, each by its own pass. Two cover a lake beside a
 ## lake, and a river's steps, which a single mirror left to the thin screen march by turns.
 const MIRROR_COUNT := 2
@@ -64,6 +67,10 @@ const FADE_S := 1.0
 ## metres a car makes in them. A camera sweeping over the map finds other water at every glance, and
 ## held for its whole sweep the mirrors behind it were a third of its frame's draws (`RENDER-135`).
 const HOLD_SPEED_M_S := 40.0
+# A ground patch whose highest point lies deeper than this under a mirror's lake is not drawn in it
+# (`RENDER-164`): the patch's shader would clip it. The margin holds the clip's soft edge, half a
+# pixel of the map; only where ground drops over a metre in one pixel, far off, is that edge wider.
+const WET_MARGIN_M := 0.5
 # Water levels this near a mirror's plane are its lake's, as Rust's vote has it.
 const PLANE_TOLERANCE_M := 0.5
 # Screen share added around the water's rectangle for rays the ripples bend out of it, and for what a
@@ -165,9 +172,11 @@ var _ray_levels := PackedFloat32Array()
 var _ray_weights := PackedFloat32Array()
 var _ray_directions := PackedVector3Array()
 # The terrain patches the reflection world mirrors, by patch key, to [proxy instance RID,
-# base RID, transform, material, custom AABB, extra cull margin]. Meshes are shared; terrain uses a
-# cached clip-material variant.
+# base RID, transform, material, custom AABB, extra cull margin, highest point, render layers]; a
+# slab's proxy ends with the margin. Meshes are shared; terrain uses a cached clip-material variant.
 var _proxies := {}
+# Per mirror, the plane its ground proxies were last chosen for.
+var _ground_planes: Array[float] = [-INF, -INF]
 var _slab_proxies := {}
 # Patch keys the last sync looked at, for the perf channel (`RENDER-75`).
 var _proxy_visits := 0
@@ -249,7 +258,7 @@ func _ready() -> void:
 		viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		viewport.world_3d = _world
 		var camera := Camera3D.new()
-		camera.cull_mask = ALL_LAYERS if index > 0 else ALL_LAYERS & ~SECOND_MIRROR_LAYER
+		camera.cull_mask = ALL_LAYERS & ~(FIRST_MIRROR_LAYER if index > 0 else SECOND_MIRROR_LAYER)
 		# Its own compositor replaces the environment's: no cloud march or mist for the mirror,
 		# and the distance fade as coverage in place of the environment's fog.
 		var fog := WaterReflectionFogEffect.new()
@@ -334,6 +343,7 @@ func _update_mirrors() -> void:
 	_sync_rect_hull()
 	_rect_us = Time.get_ticks_usec() - hull_start
 	var synced := false
+	var moved := false
 	var now := Time.get_ticks_usec()
 	var elapsed_s := float(now - _shown_usec) * 1.0e-6
 	_shown_usec = now
@@ -377,7 +387,16 @@ func _update_mirrors() -> void:
 		_drawn_sizes[index] = target
 		_drawn_cameras[index] = main_camera.global_transform
 		_drawn_projections[index] = projection
+		if _ground_planes[index] != mirror[2]:
+			_ground_planes[index] = mirror[2]
+			moved = true
 		_set_active(mirror, true)
+	if moved:
+		# A mirror took another lake: O(drawn patches), once.
+		var choose_start := Time.get_ticks_usec()
+		for proxy: Array in _proxies.values():
+			_choose_mirrors(proxy, proxy[6])
+		_proxy_us += Time.get_ticks_usec() - choose_start
 	_publish_planes()
 
 # The level of mirror `index`: the vote's, or while its mirror lasts without that the last one,
@@ -889,6 +908,8 @@ func _on_terrain_patch_parameters_changed(key: Vector2i, names: Array[StringName
 			if proxy[1] != base:
 				RenderingServer.instance_set_base(proxy[0], base)
 				proxy[1] = base
+			if names.has(&"terrain_brush_live_height"):
+				_choose_mirrors(proxy, highest_ground(_terrain.patches[key]))
 			if names.has(&"land_cover_texture"):
 				_sync_slabs(key, node, _world.scenario)
 			_copy_parameters(proxy[3] as ShaderMaterial, source, names)
@@ -935,6 +956,7 @@ func _sync_proxies() -> void:
 		if material != null:
 			material = _proxy_material(material, _dirty_terrain_patches[key])
 		_sync_proxy(_proxies, key, node, node.mesh.get_rid(), material, scenario)
+		_choose_mirrors(_proxies[key], highest_ground(patch))
 		_sync_slabs(key, node, scenario)
 	_dirty_terrain_patches.clear()
 
@@ -984,11 +1006,33 @@ func _sync_proxy(
 		if source.custom_aabb.has_volume():
 			RenderingServer.instance_set_custom_aabb(instance, source.custom_aabb)
 		RenderingServer.instance_set_extra_visibility_margin(instance, source.extra_cull_margin)
-		proxy.resize(6)
+		if proxy.size() < 6:
+			proxy.resize(6)
 		proxy[2] = transform
 		proxy[3] = material
 		proxy[4] = source.custom_aabb
 		proxy[5] = source.extra_cull_margin
+
+## The highest point of terrain.gd's `patch` as it is drawn, endless while it is not known: under a
+## held brush the shown heights are ahead of the payload's.
+static func highest_ground(patch: Dictionary) -> float:
+	if patch.has("live_brush_generation"):
+		return INF
+	return (patch.get("last_patch_data", {}) as Dictionary).get("highest_m", INF)
+
+# Leaves the ground proxy `proxy`, `highest` metres at its highest, to the mirrors that can show some
+# of it: those whose lake does not cover all of it.
+func _choose_mirrors(proxy: Array, highest: float) -> void:
+	if proxy.size() < 8:
+		proxy.resize(8)
+		proxy[7] = 1
+	proxy[6] = highest
+	var first := highest > _ground_planes[0] - WET_MARGIN_M
+	var second := highest > _ground_planes[1] - WET_MARGIN_M
+	var layers := 1 if first and second else FIRST_MIRROR_LAYER if first else SECOND_MIRROR_LAYER if second else 0
+	if proxy[7] != layers:
+		proxy[7] = layers
+		RenderingServer.instance_set_layer_mask(proxy[0], layers)
 
 # Use the source geometry and its displacement mode; only the mirror clip and underside
 # shading differ. Cached by source.

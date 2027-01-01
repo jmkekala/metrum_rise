@@ -36,7 +36,8 @@ The full gate takes half the time it took on 2026-12-30, and a list with a ceili
 
 The game draws faster since 2027-01-01 (`RENDER-134` track): scripts [rest while nothing changes](terrain.md#scripts-rest-while-nothing-changes-2027-01-01-perf-53)
 (`PERF-53`), and the forest floor is [read](terrain.md#the-forest-floor-is-read-in-the-background-2027-01-01-render-155) (`RENDER-155`)
-and [laid out](terrain.md#the-forest-floor-is-laid-out-in-rust-2027-01-01-render-151) (`RENDER-151`) in the background in Rust.
+and [laid out](terrain.md#the-forest-floor-is-laid-out-in-rust-2027-01-01-render-151) (`RENDER-151`) in the background in Rust. The water's meshes and the
+batches of road edits are [one book each in Rust](terrain.md#streaming-core-render-32) (`RENDER-58`, `RENDER-51`).
 
 Rain collects around some [street drains](roads.md#finnish-road-surface-and-markings-road-56).
 The player's tyres throw spray, and [running drains](sound.md#rain) are audible nearby.

@@ -538,6 +538,15 @@ func _test_streamed_hydration() -> void:
 	_expect(not stream.has_road_hydration_pending() and simulation.hydration.is_empty(),
 		"the finished hydration lets its source go")
 	_expect(road_tool.chunks.generation == 1, "the units keep the hydration's generation")
+	# A road edit takes its time from the frame's one install budget (`RENDER-161`).
+	(host.get_node("Terrain") as MockTerrain).prepare_ready = true
+	simulation.generation = 2
+	simulation.dirty = true
+	simulation.response = _batch(2, false, CHUNK_SPAN_M, [_triangle_chunk(1, 0, 2.0)], CHUNK_ORIGIN_X_M, CHUNK_ORIGIN_Z_M)
+	var room: float = stream.get_install_room_us()
+	network_renderer._process(0.0)
+	_expect(road_tool.chunks.generation == 2, "the edit installs in its own frame")
+	_expect(stream.get_install_room_us() < room, "and leaves less room for what streams after it")
 	host.queue_free()
 	await process_frame
 

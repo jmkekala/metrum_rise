@@ -38,6 +38,7 @@ impl SimulationNode {
         let mut dict = Self::terrain_patch_metadata_dict(&payload.patch);
         dict.set("height_bytes", PackedByteArray::from(payload.height_bytes.as_slice()));
         dict.set("mask_bytes", PackedByteArray::from(payload.mask_bytes.as_slice()));
+        dict.set("highest_m", payload.highest_m);
         if let Some(land_cover) = payload.land_cover.as_ref().and_then(|cover| cover.payload()) {
             dict.set("land_cover", land_cover);
         }

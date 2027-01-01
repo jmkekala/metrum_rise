@@ -789,7 +789,7 @@ def flight_lines(report, every_s):
             lines.append(f"   payload workers: {run / payloads:.3f} ms a payload ({source / payloads:.3f} under the "
                          f"core lock), {run / 1000 / wall_s:.2f} workers busy, retried "
                          f"{sum(_flight_detail(row, 'terrain', 'worker_retried') for row in rows):.0f}")
-        owners = ["terrain_commit", "graded", "water", "stream", "free"]
+        owners = ["terrain_commit", "graded", "water", "stream", "floor", "free"]
         if any(_flight_detail(row, "vegetation", "ledger_predicted_ms") for row in rows):
             lines.append("   install ledger, mean ms a frame: " + ", ".join(
                 f"{owner} {statistics.mean(_flight_detail(row, 'vegetation', f'ledger_{owner}_ms') for row in rows):.2f}"

@@ -562,15 +562,19 @@ func _view_edits(view: Dictionary) -> void:
 				_sim.get_biome_debug_colors()[int(brush["class"])] if brush.has("class") else Color(0.95, 0.35, 0.25, 1.0))
 		RenderingServer.global_shader_parameter_set("vegetation_brush_enabled", brush is Dictionary)
 
-# Until the terrain is clean and settled three frames running (at most 60 s), then `frames` more.
+# Until the terrain is clean, and it and the forest floor are settled three frames running (at most 60 s), then `frames` more.
 func _settle(frames: int) -> bool:
 	var deadline := Time.get_ticks_msec() + 60000
 	var stable := 0
+	var stream: Node = _terrain.get_node_or_null("../StreamNode")
 	while stable < 3 and Time.get_ticks_msec() < deadline:
 		await process_frame
 		var ready: bool = not _sim.is_terrain_dirty() and _terrain.is_render_settled()
 		for drawing: Node in _parcel_drawings:
 			ready = ready and (not drawing.has_method("settled") or drawing.settled())
+		# Empty without a forest floor, and on a tree that streams it in the script.
+		var floor_now: Dictionary = stream.get_floor_status() if stream != null and stream.has_method("get_floor_status") else {}
+		ready = ready and floor_now.get("rests", true)
 		stable = stable + 1 if ready else 0
 	for frame in frames:
 		await process_frame

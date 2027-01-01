@@ -4,7 +4,6 @@
 
 use super::rules::{TILE_M, hash, onto, random, tile_index, turned};
 use super::*;
-use godot::classes::mesh::ArrayType;
 
 /// A full model that ends this near draws in squares of `DETAIL_CELL_M`: a 12 m tile can straddle
 /// its whole range uphill.
@@ -15,38 +14,50 @@ const DETAIL_CELL_M: f32 = CHUNK_M / 4.0;
 /// in squares of `SOLID_CELL_M`, each in every square a car's side can touch it from.
 const SOLID_HEIGHT_M: f64 = 0.4;
 const SOLID_SHARE: f64 = 0.85;
-pub(super) const SOLID_CELL_M: f32 = 4.0;
+pub(crate) const SOLID_CELL_M: f32 = 4.0;
 const SOLID_REACH_M: f32 = 1.6;
 
 /// Plants one draw call holds: one model at one level in one square, or the chunk's cards.
-struct Group {
-    draw: Draw,
-    buffer: Vec<f32>,
-    count: usize,
-    bounds: Aabb,
-    /// The box of the plants' roots, for a level that ends, and their farthest distance from the
-    /// bounds' middle.
-    roots: Option<(Aabb, f32)>,
+pub(crate) struct Group {
+    pub(crate) draw: Draw,
+    /// A multimesh's rows: the transform, then one colour or custom value.
+    pub(crate) buffer: Vec<f32>,
+    pub(crate) count: usize,
+    /// The box of the plants; empty for cards.
+    pub(crate) bounds: Aabb,
+    /// For a level that ends.
+    pub(crate) roots: Option<Roots>,
+}
+
+/// Where the plants of a level that ends stand.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Roots {
+    /// The box of their roots.
+    pub(crate) within: Aabb,
+    /// The farthest of them from the middle of their bounds.
+    pub(crate) radius: f32,
+    /// The distance past which the level draws none.
+    pub(crate) end_m: f32,
 }
 
 /// A near chunk laid out.
 pub(crate) struct NearLayout {
-    groups: Vec<Group>,
-    duff: Duff,
-    /// By metre, row by row: 255 by slab, else the floor's cover, never 0.
-    mask: Vec<u8>,
-    /// By square of `SOLID_CELL_M`: the stones a car cannot drive over, each its place and radius.
-    solid: HashMap<(i32, i32), Vec<Vector4>>,
+    pub(crate) groups: Vec<Group>,
+    pub(crate) duff: Duff,
+    /// By metre, row by row, 25 a side: 255 by slab, else the floor's cover, never 0.
+    pub(crate) mask: Vec<u8>,
+    /// By square of [`SOLID_CELL_M`]: the stones a car cannot drive over, each its place and radius.
+    pub(crate) solid: HashMap<(i32, i32), Vec<Vector4>>,
 }
 
-// The ground under the plants: two triangles a covered cell.
+/// The ground under the plants: two triangles a covered cell, all facing up.
 #[derive(Default)]
-struct Duff {
-    places: Vec<Vector3>,
-    colours: Vec<Color>,
-    // The set's far colour, and the set.
-    far: Vec<Vector2>,
-    far_and_set: Vec<Vector2>,
+pub(crate) struct Duff {
+    pub(crate) places: Vec<Vector3>,
+    pub(crate) colours: Vec<Color>,
+    /// The set's far colour, and the set.
+    pub(crate) far: Vec<Vector2>,
+    pub(crate) far_and_set: Vec<Vector2>,
 }
 
 struct Stone {
@@ -99,20 +110,6 @@ impl NearLayout {
             solid,
         }
     }
-
-    /// The script's dictionary ([`SimulationNode::take_floor_layout`]). `O(values)` copied.
-    pub(super) fn to_dictionary(&self) -> VarDictionary {
-        let mut out = VarDictionary::new();
-        out.set("groups", self.groups.iter().map(|group| group.to_dictionary().to_variant()).collect::<VarArray>());
-        out.set("duff", self.duff.to_arrays());
-        out.set("mask", PackedByteArray::from(self.mask.as_slice()));
-        let mut solid = VarDictionary::new();
-        for (&(x, z), stones) in &self.solid {
-            solid.set(Vector2i::new(x, z), PackedVector4Array::from(stones.as_slice()));
-        }
-        out.set("solid", solid);
-        out
-    }
 }
 
 impl Group {
@@ -133,44 +130,11 @@ impl Group {
                 let first = Aabb::new(plants[0].origin, Vector3::ZERO);
                 let all = plants[1..].iter().fold(first, |all, at| all.expand(at.origin));
                 let reach = plants.iter().map(|at| at.origin.distance_to(bounds.center()));
-                roots = Some((all, reach.fold(0.0, f32::max)));
+                let radius = reach.fold(0.0, f32::max);
+                roots = Some(Roots { within: all, radius, end_m: model.ends_m[level] });
             }
         }
         Self { draw, buffer, count, bounds, roots }
-    }
-
-    fn to_dictionary(&self) -> VarDictionary {
-        let mut out = VarDictionary::new();
-        out.set("draw", self.draw.number());
-        out.set("count", self.count as i64);
-        out.set("buffer", PackedFloat32Array::from(self.buffer.as_slice()));
-        out.set("bounds", self.bounds);
-        if let Some((roots, radius)) = self.roots {
-            out.set("roots", roots);
-            out.set("radius", radius);
-        }
-        out
-    }
-}
-
-impl Duff {
-    // A surface's arrays, empty for no duff.
-    fn to_arrays(&self) -> VarArray {
-        let mut out = VarArray::new();
-        if self.places.is_empty() {
-            return out;
-        }
-        out.resize(ArrayType::MAX.ord() as usize, &Variant::nil());
-        let mut up = PackedVector3Array::new();
-        up.resize(self.places.len());
-        up.fill(Vector3::UP);
-        let mut set = |array: ArrayType, values: Variant| out.set(array.ord() as usize, &values);
-        set(ArrayType::VERTEX, PackedVector3Array::from(self.places.as_slice()).to_variant());
-        set(ArrayType::NORMAL, up.to_variant());
-        set(ArrayType::COLOR, PackedColorArray::from(self.colours.as_slice()).to_variant());
-        set(ArrayType::TEX_UV, PackedVector2Array::from(self.far.as_slice()).to_variant());
-        set(ArrayType::TEX_UV2, PackedVector2Array::from(self.far_and_set.as_slice()).to_variant());
-        out
     }
 }
 
@@ -510,9 +474,10 @@ mod tests {
             let expected = Aabb::new(Vector3::new(x - 1.0, y, z - 1.0), Vector3::splat(2.0));
             assert!((group.bounds.position - expected.position).length() < 1e-4);
             assert!((group.bounds.size - expected.size).length() < 1e-4);
-            let (roots, radius) = group.roots.unwrap();
-            assert_eq!(roots, Aabb::new(Vector3::new(x, y, z), Vector3::ZERO));
+            let Roots { within, radius, end_m } = group.roots.unwrap();
+            assert_eq!(within, Aabb::new(Vector3::new(x, y, z), Vector3::ZERO));
             assert!((radius - 1.0).abs() < 1e-4, "{radius}");
+            assert_eq!(end_m, 36.0);
         }
         assert_eq!(drawn(&whole, Draw::Card)[0].count, 4);
         assert_eq!(whole.duff.places.len(), 24 * 24 * 6);

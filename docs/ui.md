@@ -957,7 +957,13 @@ kind of trouble. A city whose garbage is collected has next to none.
   symbol is no control, so the wheel and gestures over it stay the camera's.
 - **Hidden** while anything is built, while the player drives, walks or flies, and under the pause menu.
 - **Cost.** One call a second, skipped while the simulation is busy. Grouping at most five times a second,
-  and only once the view or the signs moved.
+  and only once the view or the signs moved. Since `RENDER-163` the signs are kept, grouped and placed
+  in Rust (`SignBoard`, `sign_board.rs`), and each is a canvas item of its own: drawn when it comes or
+  its number changes, then only moved, faded and dimmed. `O(signs log signs)` a frame while the view
+  moves (back to front), `O(1)` at rest. Before, every moving frame drew all of them anew, those off the screen too: 1.3 ms of a
+  turning frame in a 10,000-resident city whose garbage is not collected. Timed there (C B B C, two runs a
+  side, released builds, as played), the 2 s turn takes 5.89 ms a frame on average, 7.91 before; still is level.
+  A group's number and its plate's border dim with the sign at night, which they did not before.
 
 ### 6. Debug Console
 

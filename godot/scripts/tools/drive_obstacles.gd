@@ -230,7 +230,7 @@ func forget(simulation: Node, tree: SceneTree) -> void:
 	_lamps = tree.root.find_child("StreetLights", true, false)
 	_traffic = tree.root.find_child("Agents", true, false)
 	_parked = tree.root.find_child("ParkedCars", true, false)
-	_floor = tree.root.find_child("UnderstoryFloor", true, false)
+	_floor = tree.root.find_child("StreamNode", true, false)
 	_vegetation = tree.root.find_child("Vegetation", true, false)
 	_bins = tree.root.find_child("GarbageBins", true, false) as GarbageBins
 	_bin_shapes.clear()

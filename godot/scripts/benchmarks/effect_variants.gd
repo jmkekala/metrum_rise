@@ -9,6 +9,8 @@
 ##   where a mirror does not reach. `one_mirror`: the second lake's mirror does not draw.
 ##   `both_mirrors`: with both drawing, both every frame rather than by turns (`RENDER-154`). The
 ##   one that would rest draws its last camera again: the price is right, not the picture.
+## - `mirror_no_plants`, `mirror_no_ground`: the mirrors draw no tree and rock, or no terrain. The
+##   second reaches the patches the mirrors know when the variant starts.
 ## - `no_slabs`: no bedrock slabs with their heath. It reaches the patches resident when the variant
 ##   starts (`slabs_missed` counts those made since).
 ## - `no_floor`: no forest floor (ground cover, its chunks and distant patches). `no_grass`: no grass.
@@ -28,7 +30,8 @@ extends RefCounted
 
 const ShadowVariants := preload("res://scripts/benchmarks/shadow_variants.gd")
 
-const NAMES: Array[String] = ["no_mirrors", "one_mirror", "both_mirrors", "no_slabs",
+const NAMES: Array[String] = ["no_mirrors", "one_mirror", "both_mirrors",
+	"mirror_no_plants", "mirror_no_ground", "no_slabs",
 	"no_floor", "no_grass", "veg_grid4", "veg_grid2", "trees_2km", "no_vegetation", "apart_plants",
 	"apart_buildings", "apart_cars", "no_clouds",
 	"no_contact", "hide_buildings", "hide_agents", "hide_parked", "hide_roads", "hide_signs",
@@ -49,6 +52,9 @@ static var _mirror_part := ""
 # The layer parts in effect.
 static var _hidden: Array[String] = []
 static var _reflection: Node
+# Whether the mirrors draw the terrain and the plants.
+static var _mirror_ground := true
+static var _mirror_plants := true
 # The vegetation's subdivision and far range overrides as last set: it starts over on a change only.
 static var _vegetation_rules := [0, 0.0]
 
@@ -73,6 +79,11 @@ static func apply(main: Node, sun: DirectionalLight3D, variant: String) -> void:
 	ShadowVariants.apply(lighting, sun, shadow_part(variant))
 	_set_mirrors(main, "no_mirrors" if parts.has("no_mirrors") else "one_mirror" if parts.has("one_mirror")
 		else "both_mirrors" if parts.has("both_mirrors") else "")
+	_set_mirror_ground(not parts.has("mirror_no_ground"))
+	if _reflection != null and _mirror_plants == parts.has("mirror_no_plants"):
+		_mirror_plants = not _mirror_plants
+		main.get_node("StreamNode").set_vegetation_reflection_scenario(
+			_reflection.call("reflection_scenario") if _mirror_plants else RID())
 	for slabs: MeshInstance3D in _slabs(main):
 		slabs.visible = not parts.has("no_slabs")
 		slabs.set_meta(&"effect_variant", true)
@@ -160,3 +171,12 @@ static func _hold_mirrors() -> void:
 	for index in range(1 if _mirror_part == "one_mirror" else 0, mirrors.size()):
 		_reflection.call("_set_active", mirrors[index], false)
 	_reflection.call("_publish_planes")
+
+# Takes the terrain the mirrors know out of their pictures, or puts it back.
+static func _set_mirror_ground(shown: bool) -> void:
+	if _reflection == null or shown == _mirror_ground:
+		return
+	_mirror_ground = shown
+	for book: Dictionary in [_reflection.get("_proxies"), _reflection.get("_slab_proxies")]:
+		for proxy: Array in book.values():
+			RenderingServer.instance_set_visible(proxy[0], shown)

@@ -93,7 +93,7 @@ fn smooth(f: Vector2) -> Vector2 {
 }
 
 /// A whole number of its own for each pair, zero or above.
-pub(super) fn hash(x: i64, z: i64) -> i64 {
+pub(crate) fn hash(x: i64, z: i64) -> i64 {
     let h = x.wrapping_mul(73_856_093) ^ z.wrapping_mul(19_349_663);
     let h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
     (h ^ (h >> 16)).wrapping_abs()

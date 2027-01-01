@@ -13,8 +13,8 @@ global uniform vec4 water_reflection_plane;
 // Render layer 20, seen only by the reflection cameras. Must match REFLECTION_LAYER in
 // water_reflection.gd.
 const uint WATER_REFLECTION_LAYER = 1u << 19u;
-// Render layer 17, which holds nothing and is in the second mirror camera's mask only, so a
-// shader can tell which mirror it is drawing for. Must match SECOND_MIRROR_LAYER.
+// Render layer 17, which is in the second mirror camera's mask only and holds nothing but the ground
+// that only that mirror draws, so a shader can tell which mirror it is drawing for. Must match SECOND_MIRROR_LAYER.
 const uint WATER_REFLECTION_SECOND_LAYER = 1u << 16u;
 
 // Height of the water plane the camera with `camera_layers` mirrors, or -1e30 for a camera that

@@ -75,6 +75,7 @@ func _check_terrain_payload(simulation: SimulationNode) -> void:
 		_expect(int(stats["nonzero"]) == count, "terrain statistics must count the native byte payload")
 		_expect(is_equal_approx(float(stats["min"]), -50.0) and is_equal_approx(float(stats["max"]), -50.0), "terrain diagnostics must preserve signed height")
 		_expect(is_equal_approx(float(stats["sum"]), count * -50.0), "terrain diagnostics must sum the uploaded samples")
+		_expect(float(payload["highest_m"]) == -50.0, "the payload names its highest point, which the lakes' mirrors read")
 		_expect(not payload.has("height_data"), "terrain exports must have one authoritative height buffer")
 		var heights := Image.create_from_data(int(payload["texture_width"]), int(payload["texture_height"]),
 			false, Image.FORMAT_RF, payload["height_bytes"])

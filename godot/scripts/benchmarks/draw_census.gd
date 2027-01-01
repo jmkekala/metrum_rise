@@ -199,6 +199,7 @@ func _slot_items(items: Array) -> void:
 	var sources := {
 		"rs:vegetation": _main.get_node("StreamNode").get_draw_census("vegetation"),
 		"rs:plants": _main.get_node("StreamNode").get_draw_census("plants"),
+		"rs:floor": _main.get_node("StreamNode").get_draw_census("floor"),
 		"rs:parked": _main.get_node("StreamNode").get_draw_census("parked"),
 		"rs:cars": _main.get_node("StreamNode").get_draw_census("cars"),
 		# The moving agents' shadow-only twins (`RENDER-15`, R47); empty on a tree without them.

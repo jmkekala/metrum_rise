@@ -586,7 +586,7 @@ godot_vehicle_chain() {
         core_busy_input_test biome_map_api_test bicycle_test build_menu_test \
         building_card_test building_signs_test building_textures_test building_vertex_shading_test car_dirt_test car_wash_test \
         cargo_crew_test chimney_smoke_test drive_crossings_test drive_doors_sound_test drive_taxi_test \
-        driver_seat_test floor_handoff_test garbage_round_test grass_tracks_test gym_people_test \
+        driver_seat_test garbage_round_test grass_tracks_test gym_people_test \
         hearse_round_test helicopter_test kiosk_people_test on_foot_test rain_sound_test ride_sound_test \
         road_card_view_test scooter_test shore_float_wind_test site_people_test solar_panels_test \
         standing_helicopter_test street_sand_test sun_shadow_grid_test taxi_seat_test window_rooms_test \

@@ -55,14 +55,33 @@ pub(crate) enum Scenario {
     Reflection,
 }
 
-/// An instance shader parameter's value beyond a float (`RENDER-32-K`: the graded cells'
-/// `cell_patch_rect_hm` and `cell_lattice_anchor_hm`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A shader parameter's value beyond a float (`RENDER-32-K`: the graded cells'
+/// `cell_patch_rect_hm` and `cell_lattice_anchor_hm`; `RENDER-161`: the forest floor's).
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Vector {
+    /// An `int`.
+    Int(i32),
     /// An `ivec2`.
     Int2([i32; 2]),
     /// An `ivec4`.
     Int4([i32; 4]),
+    /// A `vec2`.
+    Float2([f32; 2]),
+    /// A `vec3`.
+    Float3([f32; 3]),
+    /// A `vec4`.
+    Float4([f32; 4]),
+}
+
+/// A mesh of one surface of plain triangles that all face up (the forest floor's duff).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Ground<'a> {
+    /// The corners, three a triangle.
+    pub(crate) places: &'a [godot::builtin::Vector3],
+    /// A colour a corner.
+    pub(crate) colours: &'a [godot::builtin::Color],
+    /// Its two texture coordinates.
+    pub(crate) uv: [&'a [godot::builtin::Vector2]; 2],
 }
 
 /// A 2D texture's texel format (`TERRAIN-41` D1: the backdrop's channels).
@@ -72,6 +91,8 @@ pub(crate) enum TextureFormat {
     R32F,
     /// One byte a texel (`Image.FORMAT_R8`).
     R8,
+    /// Two bytes a texel (`Image.FORMAT_RG8`).
+    Rg8,
 }
 
 impl TextureFormat {
@@ -80,6 +101,7 @@ impl TextureFormat {
         match self {
             Self::R32F => 4,
             Self::R8 => 1,
+            Self::Rg8 => 2,
         }
     }
 }
@@ -209,6 +231,19 @@ pub(crate) trait RenderBackend {
         _fill: &mut dyn FnMut(&mut [u8]),
     ) {
     }
+    // The forest floor's objects beyond the pools' (`RENDER-161`): a near chunk's duff is a mesh of
+    // its own, a far chunk's patches draw with a material of their own. A backend that serves no such
+    // layer keeps the defaults: nothing is made.
+    /// A mesh of `ground`, for [`Self::instance_create`], owned by the caller.
+    fn mesh_create(&mut self, _ground: &Ground<'_>) -> Handle {
+        0
+    }
+    /// A material as the model material handed over last, owned by the caller.
+    fn material_copy(&mut self) -> Handle {
+        0
+    }
+    /// Sets a material's parameter (a catalogue index) to a vector.
+    fn material_set_vector(&mut self, _material: Handle, _parameter: u32, _value: Vector) {}
 }
 
 /// Where a layer's entries start in a shared catalogue ([`GodotBackend::add_catalogue`]): its
@@ -894,15 +929,19 @@ mod godot_backend {
     use super::*;
     use godot::classes::image::Format;
     use godot::classes::rendering_device::TextureUsageBits;
-    use godot::classes::{DisplayServer, Image, RenderingDevice, RenderingServer};
-    use godot::classes::rendering_server::{
-        InstanceFlags, MultimeshTransformFormat, ShadowCastingSetting, VisibilityRangeFadeMode,
+    use godot::classes::{
+        DisplayServer, Image, RenderingDevice, RenderingServer, ShaderMaterial, Texture,
     };
-    use godot::obj::{EngineBitfield, Singleton};
+    use godot::classes::rendering_server::{
+        ArrayType, InstanceFlags, MultimeshTransformFormat, PrimitiveType, ShadowCastingSetting,
+        VisibilityRangeFadeMode,
+    };
+    use godot::obj::{EngineBitfield, EngineEnum, Singleton};
     use godot::prelude::{
-        Basis, Gd, PackedByteArray, PackedFloat32Array, PackedInt32Array, PackedInt64Array,
-        PackedVector2Array, PackedVector3Array, Rid, StringName, ToGodot, Transform3D,
-        VarDictionary, Variant, Vector2, Vector2i, Vector3, Vector4i,
+        Basis, Gd, PackedByteArray, PackedColorArray, PackedFloat32Array, PackedInt32Array,
+        PackedInt64Array, PackedVector2Array, PackedVector3Array, Rid, StringName, ToGodot,
+        Transform3D, VarArray, VarDictionary, Variant, Vector2, Vector2i, Vector3, Vector4,
+        Vector4i,
     };
 
     /// The `RenderingServer` backend. Holds the meshes, materials and parameter names the layers
@@ -932,6 +971,8 @@ mod godot_backend {
         mirrored: bool,
         mirror: Map<Handle, Map<u32, PackedByteArray>>,
         mirror_bytes: i64,
+        // What [`RenderBackend::material_copy`] copies: a shader and the parameters set of it.
+        model: (Rid, Vec<(StringName, Variant)>),
     }
 
     impl GodotBackend {
@@ -959,7 +1000,27 @@ mod godot_backend {
                 mirrored,
                 mirror: Map::default(),
                 mirror_bytes: 0,
+                model: (Rid::Invalid, Vec::new()),
             }
+        }
+
+        /// Takes what [`RenderBackend::material_copy`] copies: `material`'s shader and the
+        /// parameters set of it, textures by RID. The caller keeps the material alive.
+        /// `O(parameters)`.
+        pub(crate) fn set_model_material(&mut self, material: &Gd<ShaderMaterial>) {
+            let Some(mut shader) = material.get_shader() else {
+                return;
+            };
+            let names = shader.get_shader_uniform_list();
+            let set = names.iter_shared().filter_map(|uniform| {
+                let uniform = uniform.try_to::<VarDictionary>().ok()?;
+                let name = StringName::from(&uniform.get("name")?.to_string());
+                let value = material.get_shader_parameter(&name);
+                let texture = value.try_to::<Gd<Texture>>().ok();
+                let value = texture.map_or(value, |texture| texture.get_rid().to_variant());
+                (!value.is_nil()).then_some((name, value))
+            });
+            self.model = (shader.get_rid(), set.collect());
         }
 
         /// The bytes of the written layers' CPU copies.
@@ -1012,6 +1073,7 @@ mod godot_backend {
             let image_format = match format {
                 TextureFormat::R32F => Format::RF,
                 TextureFormat::R8 => Format::R8,
+                TextureFormat::Rg8 => Format::RG8,
             };
             Image::create_from_data(size[0] as i32, size[1] as i32, false, image_format, &data)
                 .expect("an image of the texture's own size and format")
@@ -1298,12 +1360,44 @@ mod godot_backend {
 
         fn instance_set_vector(&mut self, instance: Handle, parameter: u32, value: Vector) {
             let name = &self.parameters[parameter as usize];
-            let value = match value {
-                Vector::Int2([x, y]) => Vector2i::new(x, y).to_variant(),
-                Vector::Int4([x, y, z, w]) => Vector4i::new(x, y, z, w).to_variant(),
-            };
+            self.server.instance_geometry_set_shader_parameter(
+                Rid::new(instance),
+                name,
+                &vector_variant(value),
+            );
+        }
+
+        fn mesh_create(&mut self, ground: &Ground<'_>) -> Handle {
+            let mut up = PackedVector3Array::new();
+            up.resize(ground.places.len());
+            up.fill(Vector3::UP);
+            let mut arrays = VarArray::new();
+            arrays.resize(ArrayType::MAX.ord() as usize, &Variant::nil());
+            let mut set = |at: ArrayType, array: Variant| arrays.set(at.ord() as usize, &array);
+            set(ArrayType::VERTEX, PackedVector3Array::from(ground.places).to_variant());
+            set(ArrayType::NORMAL, up.to_variant());
+            set(ArrayType::COLOR, PackedColorArray::from(ground.colours).to_variant());
+            set(ArrayType::TEX_UV, PackedVector2Array::from(ground.uv[0]).to_variant());
+            set(ArrayType::TEX_UV2, PackedVector2Array::from(ground.uv[1]).to_variant());
+            let mesh = self.server.mesh_create();
             self.server
-                .instance_geometry_set_shader_parameter(Rid::new(instance), name, &value);
+                .mesh_add_surface_from_arrays(mesh, PrimitiveType::TRIANGLES, &arrays);
+            mesh.to_u64()
+        }
+
+        fn material_copy(&mut self) -> Handle {
+            let material = self.server.material_create();
+            self.server.material_set_shader(material, self.model.0);
+            for (name, value) in &self.model.1 {
+                self.server.material_set_param(material, name, value);
+            }
+            material.to_u64()
+        }
+
+        fn material_set_vector(&mut self, material: Handle, parameter: u32, value: Vector) {
+            let name = &self.parameters[parameter as usize];
+            self.server
+                .material_set_param(Rid::new(material), name, &vector_variant(value));
         }
 
         fn texture_write_layer(
@@ -1444,6 +1538,17 @@ mod godot_backend {
                 name,
                 &value.to_variant(),
             );
+        }
+    }
+
+    fn vector_variant(value: Vector) -> Variant {
+        match value {
+            Vector::Int(value) => value.to_variant(),
+            Vector::Int2([x, y]) => Vector2i::new(x, y).to_variant(),
+            Vector::Int4([x, y, z, w]) => Vector4i::new(x, y, z, w).to_variant(),
+            Vector::Float2([x, y]) => Vector2::new(x, y).to_variant(),
+            Vector::Float3(value) => Vector3::from_array(value).to_variant(),
+            Vector::Float4([x, y, z, w]) => Vector4::new(x, y, z, w).to_variant(),
         }
     }
 

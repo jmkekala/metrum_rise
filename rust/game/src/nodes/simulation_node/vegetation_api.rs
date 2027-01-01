@@ -18,7 +18,7 @@ use crate::simulation::vegetation::edits::{
 use crate::simulation::vegetation::site::{self, CanopyMix};
 use crate::simulation::vegetation::{ROCK_REFERENCE_CELL_M, hash, unit, value_noise};
 use brush::preset;
-pub(crate) use floor_readings::FloorReadings;
+pub(crate) use floor_readings::{FloorFeed, FloorReadings};
 pub(crate) use jobs::VegetationJobs;
 pub(crate) use land_cover::PatchLandCover;
 pub(crate) use land_cover_jobs::LandCoverJobs;
@@ -31,8 +31,8 @@ pub(super) mod bedrock;
 mod brush;
 mod building_hum;
 mod built;
-mod floor_layout;
-mod floor_readings;
+pub(crate) mod floor_layout;
+pub(crate) mod floor_readings;
 mod hedge_runs;
 pub(crate) mod jobs;
 mod grass;
@@ -341,28 +341,6 @@ impl SimulationNode {
         generations: PackedInt64Array,
     ) -> bool {
         generations.as_slice() == self.frame_queries().land_cover_generations(key)
-    }
-
-    /// Revision of the published source samples used by the floor visibility windows.
-    #[func]
-    pub fn get_floor_height_revision(&self) -> i64 {
-        self.frame_queries()
-            .surface
-            .map_or(-1, |view| view.terrain().source_generation() as i64)
-    }
-
-    /// Maximum source elevation supporting the floor square, or the map ceiling
-    /// for a zero span. Reads the published terrain without taking the core lock.
-    #[func]
-    pub fn get_floor_ceiling(&self, origin: Vector2, span: f32) -> f32 {
-        let Some(view) = self.frame_queries().surface else {
-            return 0.0;
-        };
-        let terrain = view.terrain();
-        if !origin.is_finite() || !(0.0..=96.0).contains(&span) || span == 0.0 {
-            return terrain.source_ceiling();
-        }
-        floor_ceiling(terrain, origin, span)
     }
 
     /// The forest floor's revision over the `span` metre square at `origin`, from the per-frame
@@ -2348,7 +2326,7 @@ fn road_verge_m(
     verge
 }
 
-// The floor's lattice for [`SimulationNode::take_floor_layout`]: `n` points a side at `step`
+// The floor's lattice for [`floor_readings::FloorFeed`]: `n` points a side at `step`
 // from `origin`, row-major, with the ground heights, the open ground, and over visible water its
 // depth and surface height (0 on land). A point in water stays closed: only the shore's water
 // forms read the depth. The caller has prepared the site queries.
@@ -2622,7 +2600,7 @@ mod fixtures;
 #[cfg(test)]
 mod tests;
 
-// The source samples under `span` at `origin` for [`SimulationNode::take_floor_layout`], widened to
+// The source samples under `span` at `origin` for [`floor_readings::FloorFeed`], widened to
 // whole 64 m tiles (the coarsest drawn cell the forest floor's rings meet), clamped to the map.
 #[derive(Debug, PartialEq)]
 struct FloorBase {

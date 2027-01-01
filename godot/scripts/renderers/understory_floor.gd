@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## The forest floor around the camera: seamless 12 m tiles of 3D ground cover
-## (tools/understory_tiles.py, one file per floor set in the vegetation pack's understory/tiles)
-## stamped over CHUNK_M chunks wherever the biome map has forest floor and trees stand.
+## The forest floor's pack: seamless 12 m tiles of 3D ground cover (tools/understory_tiles.py, one
+## file per floor set in the vegetation pack's understory/tiles), their models, their baked pictures
+## and their materials.
 ##
-## The simulation reads the world for each chunk and lays it out in the background
-## (request_floor_layout): which plants stand where, their draws' buffers, the duff and the grass's
-## mask. What grows where is written there (vegetation_api/floor_layout/rules.rs). This script loads
-## the pack (_catalogue), chooses the chunks, and makes and fades their draws.
+## This script loads them and hands them to the streaming node (_catalogue, `StreamNode.attach_floor`),
+## whose Rust chooses the chunks around the camera, lays them out in the background and draws them
+## (sim/render/stream/layers/floor.rs; what grows where is in vegetation_api/floor_layout/rules.rs). It
+## keeps the resources alive, and no node is made a chunk. The floor streams while this node processes
+## and draws while it is visible.
 ##
 ## Levels: each plant draws its full model out to its own switch distance (_switch_m: SMALL_SWITCH_M
 ## for the low cover, LARGE_SWITCH_M for rocks and logs) and its reduced model beyond, handing over
@@ -17,22 +18,13 @@
 ## quad, handing over the same way. Past PATCH_SWITCH_M the plants give way to patches
 ## (patch_layouts): PATCH_M squares cut from the tiles, each baked as one impostor
 ## (impostors/floor_patches.json), scattered PATCH_STEP_M apart at any turn and overlapping by
-## their ragged edges (floor_impostor.gdshaderinc) over FAR_CHUNK_M chunks out to
+## their ragged edges (floor_impostor.gdshaderinc) out to
 ## PATCH_END_M, where they dissolve by their distance from the camera into the ground the terrain
 ## draws (understory_ground). Rocks and logs keep their reduced model to REDUCED_M, and the duff
 ## thins out over FLOOR_FADE_M. Without a patch bake the plants' impostors last to FLOOR_FADE_M.
 ## No patch carries the water's plants: the far chunks lay their impostors over the field's beds
 ## instead, and past them the water takes the beds' colour
 ## (water_plant_tint.gd).
-## A chunk carries the levels its plants can show from its nearest point (its band), so a chunk
-## that straddles a switch carries both and the shader keeps one per plant. A level that ends at a
-## set distance (_level_end_m) draws per 12 m tile, each hidden by its visibility range once all
-## its plants lie past the end, so the full models drawn follow the switch's disc rather than the
-## chunks that touch it. Near and far chunks build incrementally from one queue, nearest first,
-## BUILD_BUDGET_US per frame (CATCH_UP_BUDGET_US while plants inside the patch switch are
-## missing). Above their range the chunks hide rather than go, so a zoom back in shows them at
-## once. The grass thins under the floor by the field's share (grass.gdshader floor_ground), with
-## which the near chunks' cover mask agrees (understory_mask).
 extends Node3D
 
 const TerrainBiomeDebug := preload("res://scripts/renderers/terrain_biome_debug.gd")
@@ -79,9 +71,6 @@ const BED_STEP_M := 1.2
 # clump (1.4 m), a sedge tussock (1.4 m).
 const BED_MODELS := [[], ["reed_0", "reed_1"], ["lily_0", "lily_1", "lily_2", "lily_3"],
 	["clubrush_0", "clubrush_1"], ["fensedge_0", "fensedge_1"]]
-# How far a water edit moves the field (plants.rs FETCH_REACH_M): a chunk with water keys its
-# revision over this much around it.
-const FIELD_REACH_M := 512.0
 # Forms that bend in the wind as the grass does (vegetation_wind.gdshaderinc floor_wind_bend), by
 # their model name less its index: the lakeshore's upright plants. The heath's dwarf shrubs are
 # stiff woody mats a hand high, which a grass's bend would move by under a centimetre; the
@@ -91,10 +80,6 @@ const SWAY_FORMS := ["shore_reed", "shore_sedge", "shore_meadowsweet", "shore_ga
 	"shore_willow", "shore_green", "shore_loosestrife", "reed", "clubrush", "fensedge"]
 # Floor weights and the class-to-set mapping live in biome_api/floor.rs.
 const SET_NAMES := ["mesic", "dry_heath", "rocky", "spruce_mire", "pine_mire", "herb_rich", "lakeshore"]
-# A whole number of the 12 m tiles. Small, so the full models' share of a chunk that straddles
-# the small switch stays small.
-const CHUNK_M := 24.0
-const SOLID_CELL_M := 4.0
 # Switch distances from full to reduced models, scaled by size as plant LOD is (a fern switches
 # near, a boulder far): the hand-high cover at SMALL_SWITCH_M, rocks and logs at LARGE_SWITCH_M.
 const SMALL_SWITCH_M := 12.0
@@ -111,12 +96,10 @@ const SHORE_SWITCH_M := 8.0
 const SHORE_BLADE_SWITCH_M := 24.0
 const SHORE_BLADES := ["shore_sedge", "shore_green", "shore_reed"]
 const LITTER_FORMS := ["litter", "duff"]
-# A water form's impostor past the patch switch: no patch carries the water's plants (the patch
-# bake lays a set's land plants), so a lily or reed keeps its impostor to the ring's end, drawn
-# with a material that fades at FLOOR_FADE_M instead of at the patch switch. Its draw's number
-# (take_floor_layout `draw`).
-const WATER_CARDS := -2
-# The levels a plant may draw at (_levels).
+# The levels a plant may draw at (_levels). A water form's impostor is one of its own: no patch
+# carries the water's plants (the patch bake lays a set's land plants), so a lily or reed keeps its
+# impostor to the ring's end, with a material that fades at FLOOR_FADE_M instead of at the patch
+# switch.
 const FULL := 1
 const REDUCED := 2
 const CARD := 4
@@ -133,7 +116,7 @@ const PATCH_M := 3.0
 # Patches stand PATCH_STEP_M apart, each moved a little from its cell's centre
 # and turned by any angle, so the rounded squares the shader keeps of them overlap without a
 # lattice. On a PATCH_M grid at quarter turns the squares met edge to edge, and the six squares
-# of a set repeated as a visible grid. A whole number of steps a FAR_CHUNK_M.
+# of a set repeated as a visible grid. A whole number of steps a far chunk.
 const PATCH_STEP_M := 2.0
 const PATCHES_PER_SET := 6
 const PATCH_SQUARES := [5, 10, 3, 12, 6, 9]
@@ -150,25 +133,15 @@ const GROUP_FILE := "impostors/floor_groups.json"
 # to 220 m plus 130 m per metre of height, the last fifth dissolving: the floor's patches stand
 # under 0.4 m.
 const PATCH_END_M := Vector2(216.0, 270.0)
-const FAR_CHUNK_M := 96.0
-const FAR_STEP_M := 1.5
 const PATCH_FILE := "impostors/floor_patches.json"
 # Chunk bands: a chunk whose nearest point lies beyond a switch draws no level that ends there.
 const BANDS_M := [SMALL_SWITCH_M, LITTER_SWITCH_M, LARGE_SWITCH_M, PATCH_SWITCH_M]
-# Puts a rebuild that only drops hidden detail after every other near and far build.
-const TRIM_LAST_M := 1.0e6
+# How far the chunks of single plants reach.
 const REDUCED_M := 90.0
 # The band over which the plants and the duff thin out by their distance from the camera, ending
 # inside REDUCED_M, so the ring ends in a fray rather than the chunks' straight sides
 # (floor_fade.gdshaderinc).
 const FLOOR_FADE_M := Vector2(74.0, 88.0)
-const BUILD_BUDGET_US := 3000
-const CATCH_UP_BUDGET_US := 9000
-# Chunks asked for and not published yet: enough that the background never waits for a frame.
-const JOBS := 5
-# How far the sets' borders wander (floor_layout/rules.rs), so how far past a chunk its biome is read.
-const BORDER_JITTER_M := 3.5
-const MASK_TEXEL_M := 1.0
 # Duff colours, linear, per set: near (mottled between dark and light) and far (the carpet's lit
 # mean, which the reduced plants leave showing through).
 const DUFF := {
@@ -198,132 +171,14 @@ const DUFF := {
 }
 const FAR_BAND_M := Vector2(15.0, 45.0)
 
-# Four bits per child, four children per float. Bit 3 marks an outgoing child.
-const FADE_STEPS := 4
-# A chunk the camera will have left in this time is not started (_leaves): it takes six frames or
-# more to lay out and fade in, and in a sweep over the map, where it is gone before anyone could look
-# at it, reading, publishing and freeing them was 2 to 3 ms of every frame (`RENDER-135`).
-const STAY_S := 0.25
-# The x of the key _next_chunk and _next_far answer when nothing is wanted.
-const NO_CHUNK := 1 << 30
-
-# Godot's range sphere can overlap a slope when every root in the tile
-# is already beyond the shader cut. Bound the same roots, before sway.
-class RangedDraw:
-	extends MultiMeshInstance3D
-	var roots: AABB
-	var end_squared: float
-	var in_range := true
-
-	func update_range(eye: Vector3) -> void:
-		var nearest := eye.clamp(roots.position, roots.end)
-		var show_draw := nearest.distance_squared_to(eye) <= end_squared
-		if in_range != show_draw:
-			in_range = show_draw
-			visible = show_draw
-
-class Chunk:
-	var ranged: Array[RangedDraw] = []
-	var stale_cover := false
-	var duff: MeshInstance3D
-	var retiring_duff: MeshInstance3D
-	var soil_step := FADE_STEPS
-	var progress := FADE_STEPS
-	var detail_from := 0.0
-	var outgoing: Node3D
-	var previous_land := false
-	var previous_water := false
-	var key: Vector2i
-	var level := -1
-	## The loose stones too big to drive over, by SOLID_CELL_M square (solid_stones_at).
-	var solid := {}
-	var individuals := false
-	var node: Node3D
-	## Grass exclusion per metre. Zero means missing, 1..254 soil, 255 slab.
-	var cover: Image
-	var previous_cover: Image
-	## get_floor_revision over the chunk when its build began.
-	var ground_revision := 0
-	## Whether its biome grid holds water, so its revision reaches FIELD_REACH_M around it.
-	var wet := false
-	## get_biome_generation over the biome grid it read, when its build began.
-	var biome_generation := 0
-	# Unpadded block sum. It advances per written run, independently of
-	# the map's stroke counter and the wider rebuild footprint above.
-	var soil_generation := 0
-
-# A chunk under way: the simulation reads the world for it and lays it out in the background
-# (request_floor_layout), and the main thread makes its draws (_finish, _finish_far).
-class Job:
-	var far := false
-	## Renews a chunk whose world was edited: it goes ahead of the others (_ask).
-	var edit := false
-	## Its layout's number (request_floor_layout).
-	var layout := 0
-	## Its ground, biome or need changed: its result is thrown away.
-	var stale := false
-	var key: Vector2i
-	var origin: Vector2
-	var level := 0
-	var wet := false
-	## The revisions when it was asked for, which its reading is never older than:
-	## _ground_revision (over the wider square once the chunk proves `wet`) and _biome_generation.
-	var ground_revision := 0
-	var wet_revision := 0
-	var biome_generation := 0
-	## The terrain strokes released when it was asked for.
-	var strokes := 0
-	## The biome stamp a far chunk was read at (_check_biome).
-	var revision := 0
-
 ## Per set: Array of tiles, each a Dictionary of PackedArrays (model, x, z, yaw, size).
 var _sets := {}
 var _models: PackedStringArray = []
 # Per mesh name, its height when it sways (SWAY_FORMS), else 0 (_sway_height).
 var _sway_heights := {}
-# Direct-mapped slots cover one complete camera window. Panning one cell
-# replaces just the exposed strip. A terrain edit invalidates both windows.
-class HeightWindow:
-	var side: int
-	var samples := PackedVector3Array()
-
-	func _init(radius: float, size: float) -> void:
-		side = 2 * ceili(radius / size) + 1
-		samples.resize(side * side)
-		clear()
-
-	func clear() -> void:
-		samples.fill(Vector3.INF)
-
-	func top(key: Vector2i, size: float, sim: Node) -> float:
-		var index := posmod(key.y, side) * side + posmod(key.x, side)
-		var sample := samples[index]
-		if sample.x != key.x or sample.z != key.y:
-			var y: float = sim.get_floor_ceiling(Vector2(key) * size, size)
-			sample = Vector3(key.x, y, key.y)
-			samples[index] = sample
-		return sample.y
-
-# Refine only a potential 12 m full-model promotion. A high opposite
-# corner of the 24 m square cannot by itself justify all four mesh tiles.
-const DETAIL_CELL_M := CHUNK_M / 4.0
-var _detail_heights := HeightWindow.new(SMALL_SWITCH_M + CHUNK_M, DETAIL_CELL_M)
-var _near_heights := HeightWindow.new(REDUCED_M, CHUNK_M)
-var _far_heights := HeightWindow.new(PATCH_END_M.y, FAR_CHUNK_M)
-var _height_revision := -1
-var _ceiling := INF
-var _range_eye := Vector3.INF
-# The camera's place last frame, and where it will be STAY_S on at the same speed.
-var _last_eye := Vector3.INF
-var _eye_ahead := Vector3.ZERO
-var _near_shown := true
-var _far_shown := true
 var _meshes := {}
-var _chunks := {}
-# The jobs under way, in the order they began, which is the order they publish in.
-var _jobs: Array[Job] = []
-var _sim: Node
-var _terrain: Node
+# The node that streams and draws the floor, once it took the catalogue.
+var _stream: Node
 # Kept across the menu and world scenes so the duff retains its compiled pipelines.
 static var _duff_surface: ShaderMaterial
 ## Impostor array layer per floor model; empty when the pack has no floor bake.
@@ -339,46 +194,13 @@ var _impostor_quad: QuadMesh
 var _patch_sets := {}
 ## The first group's array layer; -1 when the pack has no group bake.
 var _group_first := -1
+# A far chunk draws with a copy of it over its own cover (layers/floor/draws.rs).
 var _patch_material: ShaderMaterial
 var _patch_quad: QuadMesh
 ## The floor seen from above per set, for the terrain (global understory_ground).
 var _ground: Texture2DArray
-## Far chunks by key: {"node": MultiMeshInstance3D or null, "revision": biome revision built at}.
-var _far := {}
-var _paint_pending := false
-var _mask_origin := Vector2(INF, INF)
-var _mask_texture: ImageTexture
-var _mask_image: Image
-var _mask_steps: Array[Image] = []
-var _mask_dirty := false
-# Whether the mask handed to the grass holds no chunk.
-var _mask_blank := false
-# Whether terrain strokes stand in the change the draws follow (_stand_on, terrain.gd), and the
-# last stroke seen.
-var _strokes_pending := false
-var _stroke_seen := 0
-# What a pass that left nothing to do had seen (_stream): seeing the same again needs no pass.
-var _rest_view := []
-## Per-frame build time; METRUM_UNDERSTORY_BUDGET_US raises it for stills.
-var _budget_us := BUILD_BUDGET_US
-# This frame's budget: _budget_us, or the catch-up budget (_process).
-var _frame_budget_us := BUILD_BUDGET_US
-var _biome_revision := -1
-var _stamp := -1
-# get_biome_map_installed_revision at the last biome check: a new value is a new map.
-var _biome_installed := -1
-# get_land_cover_epoch when the chunks were last checked against their ground.
-var _land_cover_epoch := -1
-var _debug := not OS.get_environment("METRUM_UNDERSTORY_DEBUG").is_empty()
-## Debug counters.
-var chunks_built := 0
+## Main-thread time of the models' and the catalogue's making, for the captures.
 var mesh_warm_us := 0
-var instances_drawn := 0
-## Main-thread time since the start: the whole frame step, and in it the chunks' readings and their
-## publishing.
-var frame_us := 0
-var ask_us := 0
-var publish_us := 0
 
 ## What the first close view draws of the floor (`RENDER-160`): its opaque plants, their cards, the
 ## patches and the duff, each on its real vertex format. No floor models or textures are loaded.
@@ -397,23 +219,6 @@ static func pipeline_prewarm_surfaces() -> Array:
 		[PipelineTemplate.format_mesh(format | Mesh.ARRAY_FORMAT_TEX_UV2), _duff_material()]]
 
 func _ready() -> void:
-	# The exclusion follows the floor draw. Reuse these metre-cell cuts for
-	# all edits so publication needs only blits, with no change to blade rules.
-	var side := int(CHUNK_M / MASK_TEXEL_M)
-	for step in range(1, FADE_STEPS):
-		var cut := Image.create(side + 1, side + 1, false, Image.FORMAT_LA8)
-		for y in side:
-			for x in side:
-				if _hash(x, y) % FADE_STEPS < step:
-					cut.set_pixel(x, y, Color.WHITE)
-		_mask_steps.append(cut)
-	_sim = get_parent().get_node_or_null("SimulationNode")
-	_terrain = get_parent().get_node_or_null("Terrain")
-	if _debug:
-		print("UNDERSTORY floor ready: sim %s" % [_sim != null])
-	var budget := OS.get_environment("METRUM_UNDERSTORY_BUDGET_US")
-	if budget.is_valid_int():
-		_budget_us = int(budget)
 	for set_name in SET_NAMES:
 		var data = VegetationPack.json(TILE_DIR + set_name + ".json")
 		if data == null:
@@ -426,21 +231,42 @@ func _ready() -> void:
 	# Menu pipeline templates do not import the floor GLBs or convert their
 	# vertex colours. Prime both levels before the first streaming budget.
 	var started := Time.get_ticks_usec()
-	for model in _models:
-		_mesh(model)
-		_mesh(model + "_lod1")
-	if not _models.is_empty():
-		_duff_material()
-	if _sim != null and not _models.is_empty() and not _sim.set_floor_catalogue(_catalogue()):
-		push_error("Understory floor: the pack's floor does not fit together")
-		# Without one the simulation lays out nothing, so nothing is streamed.
-		_sets.clear()
+	var sim := get_parent().get_node_or_null("SimulationNode")
+	var stream := get_parent().get_node_or_null("StreamNode")
+	if sim != null and stream != null and not _models.is_empty():
+		if stream.attach_floor(self, sim, get_parent().get_node_or_null("Terrain"), _catalogue()):
+			_stream = stream
+		else:
+			push_error("Understory floor: the pack's floor does not fit together")
 	mesh_warm_us = Time.get_ticks_usec() - started
 
 func _exit_tree() -> void:
-	for job in _jobs:
-		_sim.cancel_floor_layout(job.layout)
-	_jobs.clear()
+	if is_instance_valid(_stream):
+		_stream.detach_floor()
+
+# Both the duff and the distant patch impostors hide the class map up to their fade. Their chunks stay
+# resident under it, so closing the map restores the same floor at once.
+func _process(_delta: float) -> void:
+	visible = not TerrainBiomeDebug.active()
+
+## Another world was loaded: the pack and its meshes stay warm, and nothing drawn for the last one does.
+func rebuild_from_simulation_state() -> void:
+	if is_instance_valid(_stream):
+		_stream.reset_floor()
+
+## Hands the grass the cover of the near chunks to thin under (`StreamNode`, whenever it changed): a
+## byte a metre, over the square `bounds` (x, z, width, depth). O(grass draws).
+func thin_grass(mask: Texture2D, bounds: Vector4) -> void:
+	var grass: Node = get_parent().get_node_or_null("Grass")
+	if grass == null:
+		return
+	for i in grass.get_child_count():
+		var draw := grass.get_child(i) as MultiMeshInstance3D
+		var material := draw.material_override as ShaderMaterial if draw != null else null
+		if material != null:
+			material.set_shader_parameter("understory_mask", mask)
+			material.set_shader_parameter("understory_world_bounds", bounds)
+			material.set_shader_parameter("understory_fade_m", FLOOR_FADE_M)
 
 ## The floor models that become impostors past IMPOSTOR_SWITCH_M: every model a tile set places,
 ## less the rocks and logs (which keep their reduced model to the ring's end), sorted; an impostor
@@ -573,247 +399,10 @@ func _index_bed_models() -> void:
 				indices.append(_model_index(name))
 		_bed_models.append(indices)
 
-# Epochs and patch generations are local to one world. Keep the pack and its
-# meshes warm, but never let a previous world's draws stand in for this one.
-func rebuild_from_simulation_state() -> void:
-	for key: Vector2i in _chunks.keys():
-		_drop(key)
-	for entry: Dictionary in _far.values():
-		if entry.get("outgoing") != null:
-			entry.outgoing.queue_free()
-		if entry.node != null:
-			entry.node.queue_free()
-	_far.clear()
-	_drop_jobs()
-	_stamp = -1
-	_biome_revision = -1
-	_biome_installed = -1
-	_land_cover_epoch = -1
-	_height_revision = -1
-	_detail_heights.clear()
-	_near_heights.clear()
-	_far_heights.clear()
-	_mask_dirty = true
-	_rest_view.clear()
-
-func _process(_delta: float) -> void:
-	var entered := Time.get_ticks_usec()
-	_stream()
-	frame_us += Time.get_ticks_usec() - entered
-
-# Publishes the chunks laid out since the last frame and asks for the ones the camera wants next. O(chunks in reach), and O(1) while the camera stands
-# over a finished floor.
-func _stream() -> void:
-	var camera := get_viewport().get_camera_3d()
-	if _debug and Engine.get_process_frames() % 120 == 0:
-		print("UNDERSTORY frame: camera %s sim %s sets %d chunks %d" % [camera != null, _sim != null, _sets.size(), _chunks.size()])
-	if camera == null or _sim == null or _sets.is_empty():
-		return
-	# Both the duff and the distant patch impostors hide the class map up to their fade.
-	# Keep their chunks resident so closing the map restores the same floor immediately.
-	visible = not TerrainBiomeDebug.active()
-	var revision := int(_sim.get_biome_map_revision())
-	var stamp := int(_sim.get_biome_edit_generation())
-	var source := int(_sim.get_floor_height_revision())
-	var view := [camera.global_position, revision, stamp, source, int(_sim.get_land_cover_epoch()),
-		_terrain.stroke_number if _terrain != null else 0]
-	if view == _rest_view:
-		return
-	if revision != _biome_revision or stamp != _stamp:
-		var was := _stamp
-		_stamp = stamp
-		_biome_revision = revision
-		_check_biome(was)
-	_check_ground()
-	if _terrain != null and _terrain.stroke_number != _stroke_seen:
-		_stroke_seen = _terrain.stroke_number
-		_strokes_pending = true
-	var eye := Vector2(camera.global_position.x, camera.global_position.z)
-	if source != _height_revision:
-		_height_revision = source
-		_detail_heights.clear()
-		_near_heights.clear()
-		_far_heights.clear()
-		_ceiling = _sim.get_floor_ceiling(Vector2.ZERO, 0.0)
-	var height := camera.global_position.y
-	var step := camera.global_position - _last_eye if _last_eye.is_finite() else Vector3.ZERO
-	_last_eye = camera.global_position
-	_eye_ahead = _last_eye + step * STAY_S / maxf(get_process_delta_time(), 0.001)
-	var wanted := {}
-	# Above the rings the chunks hide rather than go: a zoom back in over the same ground then
-	# shows them at once and rebuilds only those whose band changed, each in place.
-	if height - _ceiling < REDUCED_M:
-		var reach := ceili(REDUCED_M / CHUNK_M)
-		var at := Vector2i(floori(eye.x / CHUNK_M), floori(eye.y / CHUNK_M))
-		for dz in range(-reach, reach + 1):
-			for dx in range(-reach, reach + 1):
-				var key := at + Vector2i(dx, dz)
-				var d := _chunk_distance(key, eye, height)
-				if d < REDUCED_M:
-					if d < SMALL_SWITCH_M and not _needs_full(key, eye, height):
-						d = SMALL_SWITCH_M
-					wanted[key] = _band(d)
-	_show_near(not wanted.is_empty())
-	for key: Vector2i in _chunks.keys():
-		if not wanted.has(key) and _near_shown:
-			_drop(key)
-	# A build that holds at least the detail its chunk now needs still serves it.
-	for job in _jobs:
-		if not job.far and wanted.get(job.key, -1) < job.level:
-			job.stale = true
-	var far_wanted := _far_wanted(eye, height)
-	# Near chunks and far chunks share the budget nearest first. A near chunk past the patch
-	# switch thins the grass for the patches, so the far chunk under it (whose nearest point is
-	# no farther) lands first; the near queue first starved the far one, which left bare ground
-	# past the plants for seconds after a zoom in.
-	# A stale draw uses the catch-up allowance, and the outgoing draw stays until _finish publishes.
-	var started := Time.get_ticks_usec()
-	var is_fading := _advance_fades()
-	var next := _next_chunk(wanted, eye, height)
-	var far_next := _next_far(far_wanted)
-	var near_edit: bool = _chunks.has(next) and _chunks[next].level < 0
-	var far_edit := _far.has(far_next)
-	# After a terrain stroke it still stands right (_stand_on), so its rebuilds take no longer frame.
-	_frame_budget_us = maxi(_budget_us, CATCH_UP_BUDGET_US) \
-		if (near_edit or far_edit) and not _strokes_pending else _budget_us
-	var has_taken := _take_layouts(started, far_wanted)
-	var is_next_known := not has_taken
-	while Time.get_ticks_usec() - started < _frame_budget_us:
-		if not is_next_known:
-			next = _next_chunk(wanted, eye, height)
-			far_next = _next_far(far_wanted)
-		is_next_known = false
-		near_edit = _chunks.has(next) and _chunks[next].level < 0
-		far_edit = _far.has(far_next)
-		if _jobs.size() >= JOBS + int(near_edit or far_edit):
-			break
-		var near_d := INF
-		if wanted.has(next):
-			near_d = TRIM_LAST_M if _only_trims(next, wanted) else _chunk_distance(next, eye, height)
-		var far_d: float = far_wanted.get(far_next, INF)
-		if near_d == INF and far_d == INF:
-			break
-		# Beyond the individual ring, renew the painted patches before
-		# rebuilding the 24 m exclusion lattice under them.
-		var painted: bool = far_edit and far_d < REDUCED_M and _far[far_next].get("paint") == _stamp
-		var asking := Time.get_ticks_usec()
-		if (near_edit and not far_edit) or (near_edit == far_edit and near_d <= far_d \
-				and not (painted and near_d >= PATCH_SWITCH_M)):
-			_ask(next, wanted[next], false, near_edit)
-		else:
-			_ask(far_next, 0, true, far_edit)
-		ask_us += Time.get_ticks_usec() - asking
-	if _near_shown and _range_eye != camera.global_position:
-		_range_eye = camera.global_position
-		for key: Vector2i in _chunks:
-			var chunk: Chunk = _chunks[key]
-			for draw: RangedDraw in chunk.ranged:
-				draw.update_range(_range_eye)
-	if _strokes_pending and _jobs.is_empty() and next.x == NO_CHUNK and far_next.x == NO_CHUNK:
-		_strokes_pending = not _terrain.drop_released_strokes()
-	_update_mask(eye)
-	# A moving camera asks by where it will be (_leaves), so the floor rests from its second still frame.
-	var is_done: bool = _jobs.is_empty() and next.x == NO_CHUNK and far_next.x == NO_CHUNK \
-		and step == Vector3.ZERO and not is_fading and not has_taken and not _strokes_pending
-	_rest_view = view if is_done else []
-
-# Asks for a chunk and notes the revisions its reading will be at least as new as. An `edit` is
-# published ahead of the others, which wait for it: the simulation makes JOBS chunks in about a
-# frame. O(_jobs).
-func _ask(key: Vector2i, level: int, far: bool, edit: bool) -> void:
-	var size := FAR_CHUNK_M if far else CHUNK_M
-	var job := Job.new()
-	job.far = far
-	job.edit = edit
-	job.key = key
-	job.origin = Vector2(key) * size
-	job.level = level
-	job.ground_revision = _ground_revision(job.origin, size)
-	job.wet_revision = _ground_revision(job.origin, size, true)
-	job.biome_generation = _biome_generation(job.origin, size)
-	job.strokes = _terrain.released_strokes() if _terrain != null else 0
-	job.revision = _stamp
-	job.layout = _sim.request_floor_layout(key, -1 if far else level,
-		_drawn(job.origin, size) if not far or _group_first >= 0 else {})
-	var at := _jobs.size()
-	while edit and at > 0 and not _jobs[at - 1].edit:
-		at -= 1
-	_jobs.insert(at, job)
-
-# How the terrain draws each patch a chunk meets, for the plants to stand on it (drawn_ground).
-# O(patches it meets).
-func _drawn(origin: Vector2, size: float) -> Dictionary:
-	if _terrain == null or not _terrain.has_method("drawn_ground"):
-		return {}
-	var patches := {}
-	var first: Vector2i = _terrain.patch_key_at(origin)
-	var last: Vector2i = _terrain.patch_key_at(origin + Vector2.ONE * size)
-	for z in range(first.y, last.y + 1):
-		for x in range(first.x, last.x + 1):
-			patches[Vector2i(x, z)] = _terrain.drawn_ground(Vector2i(x, z))
-	return {"patches": patches, "half": _terrain.terrain_world_size * 0.5, "span": _terrain.patch_span_m}
-
-# Publishes the chunks that are laid out while the frame's budget lasts, in the order of _jobs: the far
-# chunk under a near one lands first, so the first that has not come in holds those after it. One whose
-# world changed since it was asked for goes, and its chunk is asked for again. Whether any went or was
-# published. O(_jobs).
-func _take_layouts(started: int, far_wanted: Dictionary) -> bool:
-	for at in range(_jobs.size() - 1, -1, -1):
-		if _jobs[at].stale:
-			_sim.cancel_floor_layout(_jobs[at].layout)
-			_jobs.remove_at(at)
-	var has_taken := false
-	while not _jobs.is_empty() and Time.get_ticks_usec() - started < _frame_budget_us:
-		var publishing := Time.get_ticks_usec()
-		var job := _jobs[0]
-		var laid: Dictionary = _sim.take_floor_layout(job.layout)
-		if laid.is_empty():
-			break
-		_jobs.pop_front()
-		has_taken = true
-		if laid.has("gone") or not _serves(job, laid["wet"]):
-			continue
-		if job.far:
-			_finish_far(job, laid, far_wanted.get(job.key, INF))
-		else:
-			_finish(job, laid)
-		publish_us += Time.get_ticks_usec() - publishing
-	return has_taken
-
-# Whether a layout still stands, now that it shows whether its chunk is wet: a wet chunk's ground
-# reaches farther than _check_ground has looked, and a terrain stroke begun or released since would
-# be half in it.
-func _serves(job: Job, is_wet: bool) -> bool:
-	var size := FAR_CHUNK_M if job.far else CHUNK_M
-	job.wet = is_wet
-	if job.wet:
-		job.ground_revision = job.wet_revision
-		if job.wet_revision != _ground_revision(job.origin, size, true):
-			return false
-	return not _held_under(job.origin, size) \
-		and (_terrain == null or job.strokes == _terrain.released_strokes())
-
-# Throws away every chunk under way (_take_layouts collects them).
-func _drop_jobs() -> void:
-	for job in _jobs:
-		job.stale = true
-
-# Whether a build under way will serve the chunk. O(_jobs).
-func _under_way(key: Vector2i, far: bool) -> bool:
-	for job in _jobs:
-		if job.key == key and job.far == far and not job.stale:
-			return true
-	return false
-
-static func _band(d: float) -> int:
-	var band := 0
-	for limit: float in BANDS_M:
-		if d >= limit:
-			band += 1
-	return band
-
-# What the simulation lays a chunk out from (set_floor_catalogue): the models by number, which of their
-# levels each band draws, and the sets' tiles, patches and colours.
+# What the floor is laid out from and drawn with (`StreamNode.attach_floor`): the models by number,
+# which of their levels each band draws, and the sets' tiles, patches and colours; then every mesh and
+# material the draws take, and how far the levels reach. Two entries a model are its full mesh's and
+# its reduced one's.
 func _catalogue() -> Dictionary:
 	var flags := PackedByteArray()
 	var cards := PackedFloat32Array()
@@ -821,14 +410,31 @@ func _catalogue() -> Dictionary:
 	# Plain arrays: the simulation takes no typed ones.
 	var bounds := []
 	var ends := PackedFloat32Array()
+	var casts := PackedByteArray()
+	var open := PackedByteArray()
+	var mesh_sways := PackedFloat32Array()
+	var meshes: Array[RID] = []
 	for name in _models:
 		var form := name.get_slice("_", 0)
 		flags.append(int(LIES_FLAT.has(form)) | int(form == "rock") << 1 | int(SURFACE_FORMS.has(form)) << 2)
 		cards.append(_impostor_layers.get(name, -1))
 		sways.append(_sway_height(name + "_lod1") if _impostor_layers.has(name) else 0.0)
+		casts.append(int(SHADOW_FORMS.has(form) or WATER_SHADOW_FORMS.has(form)))
+		open.append(int(OPEN_FORMS.has(form)))
 		for mesh: String in [name, name + "_lod1"]:
 			bounds.append(_mesh(mesh).get_aabb())
 			ends.append(_level_end_m(mesh))
+			mesh_sways.append(_sway_height(mesh))
+			meshes.append(_mesh(mesh).get_rid())
+	# The plants' card and the patches', then the materials of the cards, the water's, the far water's
+	# and the duff.
+	for quad: QuadMesh in [_impostor_quad, _patch_quad]:
+		meshes.append(quad.get_rid() if quad != null else RID())
+	var materials: Array[RID] = []
+	for material: Material in [_impostor_material,
+			_water_impostor_material if _water_impostor_material != null else _impostor_material,
+			_far_water_material, _duff_material()]:
+		materials.append(material.get_rid() if material != null else RID())
 	var levels := []
 	for band in BANDS_M.size() + 1:
 		var drawn := PackedByteArray()
@@ -845,7 +451,11 @@ func _catalogue() -> Dictionary:
 	return {"flags": flags, "cards": cards, "sways": sways, "bounds": bounds, "ends": ends, "levels": levels,
 		"patched_from": BANDS_M.find(PATCH_SWITCH_M) + 1 if not _patch_sets.is_empty() else levels.size(),
 		"tiles": tiles, "patches": patches, "duff": duff, "beds": Array(_bed_models.slice(1), TYPE_NIL, &"", null),
-		"groups_from": _group_first, "far_water": _far_water_material != null}
+		"groups_from": _group_first, "far_water": _far_water_material != null,
+		"casts": casts, "open_sky": open, "mesh_sways": mesh_sways, "meshes": meshes, "materials": materials,
+		"patch_material": _patch_material if not _patch_sets.is_empty() else null,
+		"bands_m": PackedFloat32Array(BANDS_M), "cards_m": IMPOSTOR_SWITCH_M, "near_m": REDUCED_M,
+		"far_m": PATCH_END_M.y}
 
 # The levels a plant draws in a chunk of `band`: the full model while the chunk's nearest point
 # lies inside its switch, the reduced one unless its impostor has taken over, and its impostor if
@@ -1041,179 +651,6 @@ func _group_bake() -> Dictionary:
 	metadata["layouts"] = layouts
 	return metadata
 
-func _chunk_distance(key: Vector2i, eye: Vector2, height: float, size := CHUNK_M) -> float:
-	var lo := Vector2(key) * size
-	var nearest := eye.clamp(lo, lo + Vector2.ONE * size)
-	var window := _near_heights if size == CHUNK_M else _far_heights
-	var above := maxf(height - window.top(key, size, _sim), 0.0)
-	return sqrt(nearest.distance_squared_to(eye) + above * above)
-
-# Whether the camera, at its present speed, is out of a chunk's reach in STAY_S. O(1).
-func _leaves(key: Vector2i, size: float, reach_m: float) -> bool:
-	return _chunk_distance(key, Vector2(_eye_ahead.x, _eye_ahead.z), _eye_ahead.y, size) >= reach_m
-
-func _needs_full(key: Vector2i, eye: Vector2, height: float) -> bool:
-	for i in 16:
-		var cell := key * 4 + Vector2i(i % 4, i / 4)
-		var lo := Vector2(cell) * DETAIL_CELL_M
-		var nearest := eye.clamp(lo, lo + Vector2.ONE * DETAIL_CELL_M)
-		var planar := nearest.distance_squared_to(eye)
-		if planar < SMALL_SWITCH_M * SMALL_SWITCH_M:
-			var above := maxf(height - _detail_heights.top(cell, DETAIL_CELL_M, _sim), 0.0)
-			if planar + above * above < SMALL_SWITCH_M * SMALL_SWITCH_M:
-				return true
-	return false
-
-# Whether a chunk already holds the detail wanted of it and a rebuild would only drop what its
-# shaders hide at this distance.
-func _only_trims(key: Vector2i, wanted: Dictionary) -> bool:
-	var chunk: Chunk = _chunks.get(key)
-	return chunk != null and chunk.level >= 0 and chunk.level < wanted[key]
-
-# Whether a held terrain stroke is changing a square's ground: a build would read half of it.
-func _held_under(origin: Vector2, size: float) -> bool:
-	return _strokes_pending and _terrain.held_stroke_rect.intersects(Rect2(origin, Vector2.ONE * size), true)
-
-# Tells a draw which terrain strokes its ground has: it follows the later ones until it is rebuilt.
-static func _stand_on(draw: GeometryInstance3D, job: Job) -> void:
-	draw.set_instance_shader_parameter(&"floor_strokes", job.strokes)
-
-# The nearest chunk that lacks something, else the nearest that holds more than it needs: moving
-# on leaves finer chunks behind, and rebuilding those first starved the ground ahead.
-func _next_chunk(wanted: Dictionary, eye: Vector2, height: float) -> Vector2i:
-	var best := Vector2i(NO_CHUNK, 0)
-	var best_d := INF
-	for key: Vector2i in wanted:
-		var chunk: Chunk = _chunks.get(key)
-		if chunk != null and (chunk.level == wanted[key] or chunk.progress < FADE_STEPS):
-			continue
-		if chunk == null and _leaves(key, CHUNK_M, REDUCED_M):
-			continue
-		if _under_way(key, false) or _held_under(Vector2(key) * CHUNK_M, CHUNK_M):
-			continue
-		var d := _chunk_distance(key, eye, height)
-		if chunk != null and chunk.level < 0:
-			d -= REDUCED_M
-		elif _only_trims(key, wanted):
-			d += TRIM_LAST_M
-		if d < best_d:
-			best_d = d
-			best = key
-	return best
-
-# A new biome map (a world load, a rederivation) restamps every chunk, nearest first. A brush
-# stroke or its undo restamps only the chunks whose biome grid it changed: each compares
-# get_biome_generation over the grid it read (O(generation blocks) a chunk) and the rest keep
-# their draw, a far chunk current at revision `was` taking the new one as its own (one marked stale
-# by its ground stays stale). A build under way restarts only if the stroke reached it.
-func _check_biome(was: int) -> void:
-	var installed := int(_sim.get_biome_map_installed_revision())
-	if installed != _biome_installed:
-		_biome_installed = installed
-		for entry: Dictionary in _far.values():
-			entry["revision"] = -1
-		for chunk: Chunk in _chunks.values():
-			chunk.level = -1
-		_drop_jobs()
-		return
-	for chunk: Chunk in _chunks.values():
-		if chunk.biome_generation != _biome_generation(Vector2(chunk.key) * CHUNK_M, CHUNK_M):
-			chunk.level = -1
-			# The new biome is already on the terrain. Retaining its old
-			# exclusion overrides the shared cover one square at a time.
-			var origin := Vector2(chunk.key) * CHUNK_M
-			if not chunk.stale_cover and _sim.get_biome_generation(origin, CHUNK_M) != chunk.soil_generation:
-				chunk.stale_cover = true
-				chunk.retiring_duff = chunk.duff
-				chunk.soil_step = 0
-				_mask_dirty = true
-	for job in _jobs:
-		if job.biome_generation != _biome_generation(job.origin, FAR_CHUNK_M if job.far else CHUNK_M):
-			job.stale = true
-		elif job.far and job.revision == was:
-			job.revision = _stamp
-		elif job.far:
-			job.stale = true
-	for key: Vector2i in _far:
-		var entry: Dictionary = _far[key]
-		if int(entry["revision"]) == was and int(entry.get("biome", -1)) \
-				== _biome_generation(Vector2(key) * FAR_CHUNK_M, FAR_CHUNK_M):
-			entry["revision"] = _stamp
-		elif _sim.get_biome_generation(Vector2(key) * FAR_CHUNK_M, FAR_CHUNK_M) != entry.soil_generation:
-			entry["paint"] = _stamp
-
-# The biome edits under what a chunk's build reads: the field's open share reaches furthest, from a
-# texel centre up to 8 m outside the chunk by a 12 m tap and the border jitter to the 8 m texel the
-# tap lands in, whose class is the biome map's bilinear primary (8 m more). O(generation blocks).
-func _biome_generation(origin: Vector2, size: float) -> int:
-	var pad := 8.0 + 12.0 + BORDER_JITTER_M + 8.0 + 8.0
-	return int(_sim.get_biome_generation(origin - Vector2.ONE * pad, size + 2.0 * pad))
-
-# A road, pad, field, grading or vegetation edit moves the land cover epoch (O(1) to read). Then
-# each chunk compares its ground's revision with the one it was built at, and one whose ground
-# changed is rebuilt in place: its old draw stays until the new one replaces it. A build under
-# way restarts only if its own ground changed after it began: an edit elsewhere (a biome stroke
-# regrowing trees across the map) leaves it running.
-func _check_ground() -> void:
-	var epoch := int(_sim.get_land_cover_epoch())
-	if epoch == _land_cover_epoch:
-		return
-	_land_cover_epoch = epoch
-	for job in _jobs:
-		if job.ground_revision != _ground_revision(job.origin, FAR_CHUNK_M if job.far else CHUNK_M,
-				job.wet):
-			job.stale = true
-	for chunk: Chunk in _chunks.values():
-		if chunk.ground_revision != _ground_revision(Vector2(chunk.key) * CHUNK_M, CHUNK_M, chunk.wet):
-			chunk.level = -1
-	for key: Vector2i in _far:
-		var entry: Dictionary = _far[key]
-		if int(entry.get("ground", 0)) != _ground_revision(Vector2(key) * FAR_CHUNK_M, FAR_CHUNK_M,
-				entry.get("wet", false)):
-			entry["revision"] = -1
-
-# The floor revision of a chunk's square, padded by the reach of the stand ramp (a crown edit
-# next door changes the stand inside) and the biome jitter; for a chunk with water (`wet`), by
-# the water plant field's reach, as a water edit up to that far moves its beds.
-func _ground_revision(origin: Vector2, size: float, wet := false) -> int:
-	var pad := FIELD_REACH_M if wet else BORDER_JITTER_M + 24.0
-	return int(_sim.get_floor_revision(origin - Vector2.ONE * pad, size + 2.0 * pad))
-
-func _show_near(shown: bool) -> void:
-	if shown == _near_shown:
-		return
-	_near_shown = shown
-	for chunk: Chunk in _chunks.values():
-		if chunk.node != null:
-			chunk.node.visible = shown
-		if chunk.outgoing != null:
-			chunk.outgoing.visible = shown
-	_mask_dirty = true
-
-func _drop(key: Vector2i) -> void:
-	var chunk: Chunk = _chunks[key]
-	if chunk.node != null:
-		chunk.node.queue_free()
-	if chunk.outgoing != null:
-		chunk.outgoing.queue_free()
-	_chunks.erase(key)
-	_refresh_parent(key)
-	_mask_dirty = true
-
-## The loose stones a car's circle with its middle at `at` can touch: x, y, z and radius each.
-## O(1) lookups; a stone near a chunk's edge is held by its own chunk.
-func solid_stones_at(at: Vector2) -> Array:
-	var square := Vector2i((at / SOLID_CELL_M).floor())
-	var found := []
-	var from := Vector2i(((at - Vector2.ONE * SOLID_CELL_M) / CHUNK_M).floor())
-	var to := Vector2i(((at + Vector2.ONE * SOLID_CELL_M) / CHUNK_M).floor())
-	for x in range(from.x, to.x + 1):
-		for z in range(from.y, to.y + 1):
-			var chunk: Chunk = _chunks.get(Vector2i(x, z))
-			if chunk != null and chunk.solid.has(square):
-				found.append_array(Array(chunk.solid[square]))
-	return found
-
 # The camera distance past which a level keeps none of its plants (floor_fade.gdshaderinc): the
 # full model's switch, and a reduced model's impostor switch; 0 for the levels that last to the
 # ring's end.
@@ -1221,128 +658,6 @@ func _level_end_m(key: String) -> float:
 	if not key.ends_with("_lod1"):
 		return _switch_m(key)
 	return _impostor_switch_m(key) if _impostor_layers.has(key.trim_suffix("_lod1")) else 0.0
-
-# The chunk's impostors: one MultiMesh over every model, the array layer in its custom data.
-func _impostor_draw(count: int, buffer: PackedFloat32Array, material: ShaderMaterial = null,
-		quad: QuadMesh = null) -> MultiMeshInstance3D:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_custom_data = true
-	mm.mesh = quad if quad != null else _impostor_quad
-	mm.instance_count = count
-	mm.buffer = buffer
-	var draw := MultiMeshInstance3D.new()
-	draw.multimesh = mm
-	draw.material_override = material if material != null else _impostor_material
-	draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return draw
-
-
-func _finish(job: Job, laid: Dictionary) -> void:
-	var key := job.key
-	var node := Node3D.new()
-	node.name = "Chunk_%d_%d" % [key.x, key.y]
-	var count := 0
-	var ranged: Array[RangedDraw] = []
-	var level := job.level
-	var nearest: float = 0.0 if level == 0 else BANDS_M[level - 1]
-	for group: Dictionary in laid["groups"]:
-		count += int(group["count"])
-		var number: int = group["draw"]
-		if number < 0:
-			var cards := _impostor_draw(group["count"], group["buffer"],
-				_water_impostor_material if number == WATER_CARDS else null)
-			_stand_on(cards, job)
-			if nearest >= IMPOSTOR_SWITCH_M:
-				cards.set_instance_shader_parameter(&"floor_hold", true)
-			node.add_child(cards)
-			continue
-		var reduced := number % 2 == 1
-		var name := _models[number / 2] + ("_lod1" if reduced else "")
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
-		mm.mesh = _mesh(name)
-		mm.instance_count = group["count"]
-		mm.custom_aabb = group["bounds"]
-		mm.buffer = group["buffer"]
-		var draw := RangedDraw.new()
-		draw.multimesh = mm
-		_stand_on(draw, job)
-		# A tile's draw of a level that ends hides once every plant in it lies past the end. The
-		# visibility range measures to the draw's bounds centre, so the end reaches out by the
-		# plant farthest from it: the cut then removes only plants the fade has already taken.
-		if reduced and nearest >= _switch_m(name):
-			draw.set_instance_shader_parameter(&"floor_hold", true)
-		if group.has("roots"):
-			var end_m := _level_end_m(name)
-			draw.roots = group["roots"]
-			draw.end_squared = end_m * end_m
-			ranged.append(draw)
-			draw.visibility_range_end = end_m + float(group["radius"])
-		var sway := _sway_height(name)
-		if sway > 0.0:
-			draw.set_instance_shader_parameter(&"floor_sway_height_m", sway)
-		var form := name.get_slice("_", 0)
-		if OPEN_FORMS.has(form):
-			draw.set_instance_shader_parameter(&"floor_open_sky", true)
-		draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
-			if not reduced and (SHADOW_FORMS.has(form) or WATER_SHADOW_FORMS.has(form)) \
-			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.add_child(draw)
-	var duff := _add_duff(laid["duff"], node)
-	if duff != null:
-		_stand_on(duff, job)
-	var chunk: Chunk = _chunks.get(key)
-	if chunk == null:
-		chunk = Chunk.new()
-		chunk.key = key
-		_chunks[key] = chunk
-	chunk.previous_land = chunk.individuals
-	chunk.previous_water = chunk.node != null
-	# A closer band already includes both representations. Limit how
-	# much of the new one can take over, without submitting the old mesh too.
-	chunk.detail_from = 0.0
-	if chunk.level < 0 or chunk.individuals != (nearest < PATCH_SWITCH_M):
-		chunk.outgoing = chunk.node
-		# The retiring draw leaves the culling list. The shader keeps its
-		# exact cut even if the camera moves during those three frames.
-		for draw: RangedDraw in chunk.ranged:
-			draw.visible = true
-		chunk.progress = 1
-		_fade_pair(node, chunk.outgoing, 1)
-		if chunk.retiring_duff != null:
-			_set_soil_cut(chunk)
-	elif chunk.node != null:
-		if level < chunk.level:
-			chunk.detail_from = BANDS_M[chunk.level - 1]
-			chunk.progress = 1
-			_fade_detail(node, chunk)
-		chunk.node.queue_free()
-	_range_eye = Vector3.INF
-	chunk.ranged = ranged
-	chunk.duff = duff
-	chunk.node = node
-	chunk.level = level
-	chunk.individuals = nearest < PATCH_SWITCH_M
-	_refresh_parent(key)
-	var side := int(CHUNK_M) + 1
-	chunk.previous_cover = chunk.cover if chunk.outgoing != null and not chunk.stale_cover else null
-	chunk.stale_cover = false
-	chunk.cover = Image.create_from_data(side, side, false, Image.FORMAT_R8, laid["mask"])
-	chunk.ground_revision = job.ground_revision
-	chunk.wet = job.wet
-	chunk.solid = laid["solid"]
-	chunk.biome_generation = job.biome_generation
-	chunk.soil_generation = _sim.get_biome_generation(job.origin, CHUNK_M)
-	node.visible = _near_shown
-	add_child(node)
-	if _debug:
-		print("UNDERSTORY frame %d chunk %s level %d: %d plants" % [Engine.get_process_frames(), key,
-			level, count])
-	chunks_built += 1
-	instances_drawn = count
-	_mask_dirty = true
 
 func _mesh(name: String) -> ArrayMesh:
 	if _meshes.has(name):
@@ -1389,20 +704,6 @@ func _sway_height(mesh_name: String) -> float:
 			if SWAY_FORMS.has(base.substr(0, base.rfind("_"))) else 0.0
 	return _sway_heights[mesh_name]
 
-# The duff under the floor: GROUND_STEP_M cells over the cover lattice, the colour of the set at
-# each vertex, dithered out with the cover so its edge frays like the plants'.
-func _add_duff(arrays: Array, node: Node3D) -> MeshInstance3D:
-	if arrays.is_empty():
-		return null
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var draw := MeshInstance3D.new()
-	draw.mesh = mesh
-	draw.material_override = _duff_material()
-	draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.add_child(draw)
-	return draw
-
 # The duff material: the lit window material, its colour turning with distance to the set's far
 # colour (carried in UV and UV2.x) times the floor's baked ground of the set (layer in UV2.y,
 # understory_ground.gdshaderinc), the same ground the terrain draws past the rings, so the
@@ -1445,271 +746,3 @@ static func _water_kind(model_name: String) -> int:
 	if not WATER_FORMS.has(form):
 		return 0
 	return 2 if SURFACE_FORMS.has(form) else 1
-
-# The far chunks out to PATCH_END_M: wanted, dropped and built after the near ones, with what
-# is left of the frame's budget.
-# The far chunks the camera wants, each with its nearest distance; drops the others.
-func _far_wanted(eye: Vector2, height: float) -> Dictionary:
-	_paint_pending = false
-	var wanted := {}
-	if height - _ceiling < PATCH_END_M.y and not _patch_sets.is_empty():
-		var reach := ceili(PATCH_END_M.y / FAR_CHUNK_M)
-		var at := Vector2i(floori(eye.x / FAR_CHUNK_M), floori(eye.y / FAR_CHUNK_M))
-		for dz in range(-reach, reach + 1):
-			for dx in range(-reach, reach + 1):
-				var key := at + Vector2i(dx, dz)
-				var d := _chunk_distance(key, eye, height, FAR_CHUNK_M)
-				if d < PATCH_END_M.y:
-					wanted[key] = d
-					if d < REDUCED_M and _far.has(key) and _far[key].get("paint") == _stamp:
-						_paint_pending = true
-	var shown := not wanted.is_empty()
-	if shown != _far_shown:
-		_far_shown = shown
-		for entry: Dictionary in _far.values():
-			var far_node: Node3D = entry["node"]
-			if far_node != null:
-				far_node.visible = shown and entry.progress > 0
-			if entry.outgoing != null:
-				entry.outgoing.visible = shown
-	if not shown:
-		return wanted
-	for key: Vector2i in _far.keys():
-		if not wanted.has(key):
-			var node: Node = _far[key]["node"]
-			if node != null:
-				node.queue_free()
-			if _far[key].outgoing != null:
-				_far[key].outgoing.queue_free()
-			_far.erase(key)
-	for job in _jobs:
-		if job.far and not wanted.has(job.key):
-			job.stale = true
-	return wanted
-
-# The nearest wanted far chunk not built for the current biome map, or an unwanted key.
-func _next_far(wanted: Dictionary) -> Vector2i:
-	var best := Vector2i(NO_CHUNK, 0)
-	var best_d := INF
-	for key: Vector2i in wanted:
-		if _far.has(key) and (_far[key].revision == _stamp or _far[key].get("progress", FADE_STEPS) < FADE_STEPS):
-			continue
-		if not _far.has(key) and _leaves(key, FAR_CHUNK_M, PATCH_END_M.y):
-			continue
-		if _under_way(key, true) or _held_under(Vector2(key) * FAR_CHUNK_M, FAR_CHUNK_M):
-			continue
-		var d := float(wanted[key])
-		if _far.has(key):
-			if d < REDUCED_M and _far[key].get("paint") == _stamp:
-				d -= REDUCED_M
-			d -= PATCH_END_M.y
-		if d < best_d:
-			best_d = d
-			best = key
-	return best
-
-func _finish_far(job: Job, laid: Dictionary, distance_m: float) -> void:
-	var key := job.key
-	var old: Node3D = _far[key].node if _far.has(key) else null
-	var node: MultiMeshInstance3D = null
-	var land_buffer: PackedFloat32Array = laid["land"]
-	if not land_buffer.is_empty():
-		# The chunk's own material: the patch material with its cover lattice.
-		var material := _patch_material.duplicate() as ShaderMaterial
-		var n := int(FAR_CHUNK_M / FAR_STEP_M) + 1
-		material.set_shader_parameter("patch_cover", ImageTexture.create_from_image(
-			Image.create_from_data(n, n, false, Image.FORMAT_RG8, laid["cover"])))
-		material.set_shader_parameter("patch_cover_bounds", Vector4(job.origin.x - 0.5 * FAR_STEP_M,
-			job.origin.y - 0.5 * FAR_STEP_M, n * FAR_STEP_M, n * FAR_STEP_M))
-		node = _impostor_draw(land_buffer.size() / 16, land_buffer, material, _patch_quad)
-		_stand_on(node, job)
-	var land := node
-	var water_draw: MultiMeshInstance3D
-	var water_buffer: PackedFloat32Array = laid["water"]
-	if not water_buffer.is_empty():
-		var water := _impostor_draw(water_buffer.size() / 16, water_buffer, _far_water_material)
-		water_draw = water
-		_stand_on(water, job)
-		if node == null:
-			node = water
-		else:
-			node.add_child(water)
-	# At most 3 x 3 parent squares intersect the close ring. Keep their
-	# previous cards visible until the last painted one has a replacement.
-	var stage: bool = distance_m < REDUCED_M and _far.has(key) and _far[key].get("paint") == _stamp
-	if node != null:
-		node.visible = _far_shown and not stage
-		node.name = "Far_%d_%d" % [key.x, key.y]
-		add_child(node)
-	if not stage:
-		_fade_pair(node, old, 1)
-	_far[key] = {"progress": 0 if stage else 1, "outgoing": old, "land": land, "water": water_draw, "node": node, "revision": job.revision, "ground": job.ground_revision,
-		"soil_generation": _sim.get_biome_generation(job.origin, FAR_CHUNK_M),
-		"wet": job.wet, "biome": job.biome_generation}
-	_publish_children(key)
-	if _debug:
-		print("UNDERSTORY frame %d far %s water %d" % [Engine.get_process_frames(), key,
-			water_buffer.size() / 16])
-
-static func _hash(x: int, z: int) -> int:
-	var h := (x * 73856093) ^ (z * 19349663)
-	h = (h ^ (h >> 13)) * 1274126177
-	return absi(h ^ (h >> 16))
-
-# The cover of the built chunks as one R8 texture around the camera, for the grass to thin under.
-func _update_mask(eye: Vector2) -> void:
-	var reach := ceili(REDUCED_M / CHUNK_M) + 1
-	var origin := (Vector2(floori(eye.x / CHUNK_M), floori(eye.y / CHUNK_M)) - Vector2.ONE * reach) * CHUNK_M
-	if origin != _mask_origin:
-		_mask_origin = origin
-		_mask_dirty = true
-	# A mask without a chunk thins nothing wherever it lies: one such upload serves until a chunk
-	# is back, not one a frame of a sweep, with a new uniform set for each grass draw.
-	var is_blank := _chunks.is_empty() or not _near_shown
-	if not _mask_dirty or (is_blank and _mask_blank):
-		return
-	_mask_dirty = false
-	_mask_blank = is_blank
-	var size := int((2 * reach + 1) * CHUNK_M / MASK_TEXEL_M)
-	if _mask_image == null:
-		_mask_image = Image.create(size, size, false, Image.FORMAT_R8)
-	var image := _mask_image
-	image.fill(Color.BLACK)
-	var per := int(CHUNK_M / MASK_TEXEL_M)
-	# Hidden chunks thin no grass.
-	for key: Vector2i in _chunks:
-		if not _near_shown:
-			break
-		var chunk: Chunk = _chunks[key]
-		if chunk.stale_cover or chunk.cover.get_width() < per:
-			continue
-		var base := Vector2i(((Vector2(key) * CHUNK_M - origin) / MASK_TEXEL_M).round())
-		var rect := Rect2i(0, 0, per, per)
-		if chunk.progress < FADE_STEPS and chunk.detail_from == 0.0:
-			if chunk.previous_cover != null:
-				image.blit_rect(chunk.previous_cover, rect, base)
-			image.blit_rect_mask(chunk.cover, _mask_steps[chunk.progress - 1], rect, base)
-		else:
-			image.blit_rect(chunk.cover, rect, base)
-	if _mask_texture == null or _mask_texture.get_size() != Vector2(size, size):
-		_mask_texture = ImageTexture.create_from_image(image)
-	else:
-		_mask_texture.update(image)
-	# Texel i holds lattice point origin + i * MASK_TEXEL_M: the texture's texel centres sit on
-	# the lattice when its bounds start half a texel before the origin.
-	var corner := origin - Vector2.ONE * (0.5 * MASK_TEXEL_M)
-	var bounds := Vector4(corner.x, corner.y, size * MASK_TEXEL_M, size * MASK_TEXEL_M)
-	var grass: Node = get_parent().get_node_or_null("Grass")
-	if grass == null:
-		return
-	for i in grass.get_child_count():
-		var draw := grass.get_child(i) as MultiMeshInstance3D
-		if draw == null:
-			continue
-		var material := draw.material_override as ShaderMaterial
-		if material != null:
-			material.set_shader_parameter("understory_mask", _mask_texture)
-			material.set_shader_parameter("understory_world_bounds", bounds)
-			material.set_shader_parameter("understory_fade_m", FLOOR_FADE_M)
-
-# Each 96 m draw covers 4 x 4 near chunks. Refresh as a child fades.
-# Water individuals survive even in a chunk built without land individuals.
-func _refresh_parent(key: Vector2i) -> void:
-	var parent := Vector2i((Vector2(key) * (CHUNK_M / FAR_CHUNK_M)).floor())
-	if _far.has(parent):
-		_publish_children(parent)
-
-# A signed cut selects complementary subsets of the old and new draws.
-func _fade_draws(node: Node3D, cut: float) -> void:
-	if node == null:
-		return
-	if node is GeometryInstance3D:
-		node.set_instance_shader_parameter(&"floor_cut", cut)
-	for i in node.get_child_count():
-		node.get_child(i).set_instance_shader_parameter(&"floor_cut", cut)
-
-func _fade_pair(node: Node3D, old: Node3D, step: int) -> void:
-	var cut := float(step) / FADE_STEPS
-	_fade_draws(node, cut)
-	if old != null:
-		if step == FADE_STEPS:
-			old.queue_free()
-		else:
-			_fade_draws(old, -cut)
-
-func _fade_detail(node: Node3D, chunk: Chunk) -> void:
-	var limit := Vector2(chunk.detail_from, float(chunk.progress) / FADE_STEPS)
-	for i in node.get_child_count():
-		var draw := node.get_child(i) as MultiMeshInstance3D
-		if draw != null:
-			draw.set_instance_shader_parameter(&"floor_detail", limit)
-
-func _set_soil_cut(chunk: Chunk) -> void:
-	chunk.retiring_duff.set_instance_shader_parameter(&"floor_cut", -float(chunk.soil_step) / FADE_STEPS)
-
-func _advance_fades() -> bool:
-	var is_fading := false
-	for key: Vector2i in _chunks:
-		var chunk: Chunk = _chunks[key]
-		if chunk.progress < FADE_STEPS:
-			is_fading = true
-			chunk.progress += 1
-			if chunk.detail_from > 0.0:
-				_fade_detail(chunk.node, chunk)
-			else:
-				_fade_pair(chunk.node, chunk.outgoing, chunk.progress)
-				if chunk.progress == FADE_STEPS:
-					chunk.outgoing = null
-					chunk.previous_cover = null
-				_mask_dirty = true
-				_refresh_parent(key)
-		# Terrain already has the painted soil. Uncover it on one clock
-		# across the stroke while the old plants wait for replacements.
-		if chunk.retiring_duff != null:
-			is_fading = true
-			chunk.soil_step += 1
-			if chunk.soil_step >= FADE_STEPS:
-				chunk.retiring_duff.visible = false
-				chunk.retiring_duff = null
-			else:
-				_set_soil_cut(chunk)
-	for key: Vector2i in _far:
-		var entry: Dictionary = _far[key]
-		is_fading = is_fading or entry.progress < FADE_STEPS
-		if entry.progress == 0:
-			# A newer edit must never wait for its own superseded draw.
-			if _paint_pending and entry.revision == _stamp:
-				continue
-			if entry.node != null:
-				entry.node.visible = _far_shown
-		if entry.progress < FADE_STEPS:
-			entry.progress += 1
-			_fade_pair(entry.node, entry.outgoing, entry.progress)
-			if entry.progress == FADE_STEPS:
-				entry.outgoing = null
-	return is_fading
-
-func _child_progress(parent: Vector2i, water: bool) -> Vector4:
-	var rows := Vector4.ZERO
-	for i in 16:
-		var chunk: Chunk = _chunks.get(parent * 4 + Vector2i(i % 4, i / 4))
-		if chunk == null:
-			continue
-		var before := chunk.previous_water if water else chunk.previous_land
-		var after := water or chunk.individuals
-		var value := 0
-		if after:
-			value = FADE_STEPS if before else chunk.progress
-		elif before and chunk.progress < FADE_STEPS:
-			value = 8 | chunk.progress
-		rows[i / 4] += value << (4 * (i % 4))
-	return rows
-
-func _publish_children(parent: Vector2i) -> void:
-	var entry: Dictionary = _far[parent]
-	var origin := Vector2(parent) * FAR_CHUNK_M
-	for channel in 2:
-		var draw: MultiMeshInstance3D = entry["land" if channel == 0 else "water"]
-		if draw != null:
-			draw.set_instance_shader_parameter(&"floor_children", Vector3(origin.x, origin.y, CHUNK_M))
-			draw.set_instance_shader_parameter(&"floor_rows", _child_progress(parent, channel == 1))

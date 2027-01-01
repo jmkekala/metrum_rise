@@ -186,7 +186,8 @@ pub(crate) const HOLE_RESERVE_US: f64 = 1000.0;
 /// of a frame is theirs too: the terrain's dirty-patch commit and the graded tiles
 /// (`terrain.gd`), the water's changed patches (`water.gd`), the building batches and sites
 /// (`buildings.gd`), then the streaming node (the water's meshes about its patch units, the
-/// vegetation) and its frees, and just before the draw the agents' shadow casters.
+/// vegetation, the backdrop, the forest floor) and its frees, and just before the draw the
+/// agents' shadow casters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Owner {
     /// The terrain's dirty patches, staged a patch a unit (`RENDER-40`).
@@ -201,6 +202,8 @@ pub(crate) enum Owner {
     BuildingSites,
     /// The streaming node's units: terrain and water patches, vegetation.
     Stream,
+    /// The forest floor's frame: its fades, its chunks' choice and their draws (`RENDER-161`).
+    Floor,
     /// The streaming node's frees (the plan's `free` class, AUDIT-stream finding 6).
     Free,
     /// The moving agents' shadow-only twins, kept just before the frame draws (`RENDER-15`,
@@ -209,7 +212,7 @@ pub(crate) enum Owner {
 }
 
 /// Owners in [`Owner`] order.
-pub(crate) const OWNERS: usize = 8;
+pub(crate) const OWNERS: usize = 9;
 
 /// The frame's one install ledger (`RENDER-32-Q`, `PLAN-STREAM` decision 6): every owner of
 /// main-thread install work charges the frame's [`STREAM_BUDGET_US`] here, in the frame's process
