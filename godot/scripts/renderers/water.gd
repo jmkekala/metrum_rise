@@ -54,7 +54,6 @@ const WATER_REFRACTION_STRENGTH := 0.06
 const WATER_REFRACTION_MIX := 0.13
 const WATER_DISPLAY_SURFACE_SMOOTHING := 0.94
 const WATER_DISPLAY_SURFACE_BLEND_RADIUS_TEXELS := 1.0
-const WATER_MIN_VISIBLE_DEPTH_M := 0.001
 const WATER_BORDER_MIN_DEPTH_M := 0.02
 const WATER_PATCH_EXTRA_CULL_MARGIN_M := 4096.0
 const WATER_DEBUG_LOG_INTERVAL_S := 0.5
@@ -76,8 +75,6 @@ var _held_draws := {}
 var _road_redraws := {}
 var patch_resource_pool: Array[Dictionary] = []
 var terrain_world_size: Vector2 = Vector2.ZERO
-var terrain_patch_cols: int = 0
-var terrain_patch_rows: int = 0
 var terrain_patch_interval_cells: int = 1
 var terrain_patch_span_m: float = 1.0
 var fallback_height_texture: ImageTexture
@@ -126,7 +123,7 @@ func _ready() -> void:
 	add_child(litter)
 
 ## The menu's pipeline prewarm template (`RENDER-43`): a patch mesh's vertex format (positions,
-## normals, UVs, indices; `_baked_water_patch_mesh`) with the water shader.
+## normals, UVs, indices; `water_uploads.rs` `array_mesh`) with the water shader.
 static func pipeline_prewarm_surfaces() -> Array:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -150,8 +147,6 @@ static func pipeline_prewarm_border() -> Array:
 func rebuild_from_simulation_state() -> void:
 	var patch_layout: Dictionary = simulation_node.get_terrain_patch_layout()
 	terrain_world_size = simulation_node.get_terrain_world_size()
-	terrain_patch_cols = int(patch_layout.get("patch_cols", 0))
-	terrain_patch_rows = int(patch_layout.get("patch_rows", 0))
 	terrain_patch_interval_cells = max(1, int(patch_layout.get("patch_interval_cells", 1)))
 	var terrain_cell_m: float = float(patch_layout.get("terrain_cell_m", 1.0))
 	terrain_patch_span_m = terrain_cell_m * float(terrain_patch_interval_cells)
