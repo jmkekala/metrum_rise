@@ -9,10 +9,12 @@ use crate::nodes::sim::render::building_lod::{BatchKey, Part, View};
 use crate::nodes::sim::render::stream::backend::{GodotBackend, slot_census};
 use crate::nodes::sim::render::stream::probe;
 use crate::nodes::sim::render::stream::schedule::{Owner, with_ledger};
+use crate::nodes::sim::render::stream::view::camera_planes;
 use crate::nodes::sim::render::stream::layers::buildings::{
     Applied, BuildingLayer, Look, SLOT_LIMIT, SPARE_LIMIT,
 };
 use glam::{Mat3, Mat4, Vec2, Vec3};
+use godot::classes::Camera3D;
 
 #[godot_api(secondary)]
 impl SimulationNode {
@@ -197,6 +199,8 @@ impl SimulationNode {
                 layer: BuildingLayer::new(SLOT_LIMIT, SPARE_LIMIT),
                 applied: Applied::default(),
                 waited: 0,
+                apart: false,
+                merged_us: 0.0,
             });
         }
     }
@@ -230,18 +234,55 @@ impl SimulationNode {
         }
     }
 
-    /// The draw census of the building batches' live slots (`RENDER-44`, the stream benchmark's
-    /// census only; see `backend::slot_census`). Empty before the batches draw. `O(slots)`.
+    /// Draws the building batches of all chunks together by look for `camera` (`RENDER-159`), just
+    /// before the frame draws (`building_lods.gd`): until its first call each batch draws by itself.
+    /// Costs as `stream::merged` states.
     #[func]
-    pub fn get_building_draw_census(&self) -> VarDictionary {
-        self.building_draw
-            .as_ref()
-            .map_or_else(VarDictionary::new, |draw| slot_census(draw.layer.pool()))
+    pub fn draw_building_looks(&mut self, camera: Gd<Camera3D>) {
+        let Some(draw) = self.building_draw.as_mut() else {
+            return;
+        };
+        let start = std::time::Instant::now();
+        let seen = camera_planes(&camera).zip(Some(camera.get_global_position().to_array()));
+        draw.layer.set_merging(&mut draw.backend, !draw.apart);
+        draw.layer.draw_merged(&mut draw.backend, seen);
+        draw.merged_us = start.elapsed().as_secs_f64() * 1e6;
+    }
+
+    /// Draws the building batches together by look (from the start) or, for a comparison, each by
+    /// itself, from the next [`Self::draw_building_looks`].
+    #[func]
+    pub fn set_building_merging(&mut self, on: bool) {
+        if let Some(draw) = self.building_draw.as_mut() {
+            draw.apart = !on;
+        }
+    }
+
+    /// The looks' picking and writing in the last drawn frame, microseconds, then the looks and the
+    /// instances written since the start.
+    #[func]
+    pub fn get_building_merging_stats(&self) -> PackedFloat64Array {
+        self.building_draw.as_ref().map_or_else(PackedFloat64Array::new, |draw| {
+            let [looks, instances] = draw.layer.merged().written();
+            PackedFloat64Array::from([draw.merged_us, looks as f64, instances as f64])
+        })
+    }
+
+    /// The draw census of the building batches' live slots, or `merged` of their looks' (`RENDER-44`,
+    /// the stream benchmark's census only; see `backend::slot_census`). Empty before the batches
+    /// draw. `O(slots)`.
+    #[func]
+    pub fn get_building_draw_census(&self, merged: bool) -> VarDictionary {
+        self.building_draw.as_ref().map_or_else(VarDictionary::new, |draw| {
+            slot_census(if merged { draw.layer.merged().pool() } else { draw.layer.pool() })
+        })
     }
 
     /// Registers the mesh and material override (an invalid RID: none) a group draws with,
-    /// built by `building_lods.gd` when [`Self::update_building_lods`] named it missing.
+    /// built by `building_lods.gd` when [`Self::update_building_lods`] named it missing, and whether
+    /// a surface of it blends over what lies behind (see-through glass).
     #[func]
+    #[allow(clippy::too_many_arguments)]
     pub fn register_building_lod_look(
         &mut self,
         part: i64,
@@ -250,6 +291,7 @@ impl SimulationNode {
         scheme: i64,
         mesh: Rid,
         material: Rid,
+        blends: bool,
     ) {
         let Some(draw) = self.building_draw.as_mut() else {
             return;
@@ -259,6 +301,7 @@ impl SimulationNode {
             material: material
                 .is_valid()
                 .then(|| draw.backend.push_material(material)),
+            blends,
         };
         let key = BatchKey {
             part: part as usize,
@@ -520,6 +563,10 @@ pub(crate) struct BuildingDraw {
     applied: Applied,
     // Consecutive published frames with chunks waiting for slots.
     waited: u32,
+    // Each batch draws by itself (a comparison).
+    apart: bool,
+    // The looks' picking and writing in the last drawn frame, microseconds.
+    merged_us: f64,
 }
 
 // Published frames a chunk may wait for slots before the debug channel says so, once per wait.

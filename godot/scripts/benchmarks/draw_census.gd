@@ -198,10 +198,13 @@ func _node_items(items: Array, viewport: Viewport) -> void:
 func _slot_items(items: Array) -> void:
 	var sources := {
 		"rs:vegetation": _main.get_node("StreamNode").get_draw_census("vegetation"),
+		"rs:plants": _main.get_node("StreamNode").get_draw_census("plants"),
 		"rs:parked": _main.get_node("StreamNode").get_draw_census("parked"),
+		"rs:cars": _main.get_node("StreamNode").get_draw_census("cars"),
 		# The moving agents' shadow-only twins (`RENDER-15`, R47); empty on a tree without them.
 		"rs:agents": _main.get_node("StreamNode").get_draw_census("agents"),
-		"rs:buildings": _main.get_node("SimulationNode").get_building_draw_census(),
+		"rs:buildings": _main.get_node("SimulationNode").get_building_draw_census(false),
+		"rs:building_looks": _main.get_node("SimulationNode").get_building_draw_census(true),
 	}
 	for layer: String in sources:
 		var census: Dictionary = sources[layer]
@@ -280,7 +283,7 @@ func _layer_counters(viewport: Viewport, camera: Camera3D, items: Array) -> Dict
 	for entry: Array in restore:
 		if entry[0] is RID:
 			RenderingServer.instance_set_layer_mask(entry[0], entry[1])
-		else:
+		elif is_instance_valid(entry[0]):
 			entry[0].layers = entry[1]
 	await _frames(SETTLE_FRAMES)
 	out["restored"] = await _counters(viewport)

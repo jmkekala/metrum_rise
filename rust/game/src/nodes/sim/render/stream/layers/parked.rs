@@ -48,10 +48,16 @@
 //! round P13w, [`fences`]) draw through a fourth: a bucket for each piece, variant and tier, the
 //! near tiers split by cell as the cars' are (a piece with few rows in a chunk kept whole too,
 //! `PARCEL-96`), shadows cast, to [`fences::FENCE_DRAW_DISTANCE_M`].
+//!
+//! In the game the colour of the cars' batches is drawn together by mesh over all chunks
+//! ([`Merged`], `RENDER-159`), each batch picked by the range above; a batch's own instance then
+//! only casts its shadow. The lots' layers keep their batches apart: merging them saved some 20
+//! draws of a city view and no measurable time.
 
 use super::super::backend::{
     Drawn, RenderBackend, Role, Shadow, SlotId, SlotKind, SlotPool, capacity_class,
 };
+use super::super::merged::{Merged, Seen, Shown, own_shadow};
 use crate::config::CAR_DRAW_DISTANCE_M;
 use crate::nodes::sim::render::vegetation_product::godot_math::{Aabb, length3, max3, min3, sub3};
 use crate::simulation::network::graph::RegionGraph;
@@ -155,6 +161,9 @@ pub(crate) struct ParkedLayer {
     parts: Vec<Part>,
     split_rows: Vec<f32>,
     cell_starts: Vec<usize>,
+    // The colour of the batches, by mesh; of the cars only, whose slots keep their rows for it.
+    merged: Merged<(ChunkKey, Batch)>,
+    merges: bool,
 }
 
 impl ParkedLayer {
@@ -173,6 +182,8 @@ impl ParkedLayer {
             parts: Vec::new(),
             split_rows: Vec::new(),
             cell_starts: Vec::new(),
+            merged: Merged::new(EXTRA_MARGIN_M),
+            merges: true,
         }
     }
 
@@ -193,6 +204,7 @@ impl ParkedLayer {
         let mut layer = Self::new(PAINT_SLOT_LIMIT, PAINT_SPARE_LIMIT, PAINT_DRAW_DISTANCE_M);
         layer.cast_shadows = false;
         layer.stride = PAINT_STRIDE;
+        layer.merges = false;
         layer
     }
 
@@ -202,6 +214,7 @@ impl ParkedLayer {
         let mut layer = Self::new(PAINT_SLOT_LIMIT, PAINT_SPARE_LIMIT, EDGE_DRAW_DISTANCE_M);
         layer.cast_shadows = false;
         layer.stride = EDGE_STRIDE;
+        layer.merges = false;
         layer
     }
 
@@ -218,6 +231,7 @@ impl ParkedLayer {
         )
         .splitting_above(fences::SPLIT_ABOVE_LOT_ROWS);
         layer.stride = EDGE_STRIDE;
+        layer.merges = false;
         layer
     }
 
@@ -229,15 +243,51 @@ impl ParkedLayer {
     /// Whether reused slots get fresh storage (motion vectors on).
     pub(crate) fn set_fresh_buffers(&mut self, fresh: bool) {
         self.pool.set_fresh(fresh);
+        self.merged.set_fresh(fresh);
     }
 
     /// Whether the cars cast the sun's shadow, every drawn bucket at once and later ones as
     /// drawn (the shadow benchmark's caster classes, `RENDER-15`). `O(drawn buckets)`.
     pub(crate) fn set_cast_shadows(&mut self, backend: &mut impl RenderBackend, cast: bool) {
         self.cast_shadows = cast;
-        let shadow = if cast { Shadow::On } else { Shadow::Off };
+        self.apply_own(backend);
+    }
+
+    /// Draws the batches of all chunks together by mesh ([`Merged`]) or, as at the start, each by
+    /// itself. `O(drawn batches)` on a change.
+    pub(crate) fn set_merging(&mut self, backend: &mut impl RenderBackend, on: bool) {
+        let on = on && self.merges;
+        if self.merged.is_on() != on {
+            self.merged.set_on(on);
+            self.apply_own(backend);
+        }
+    }
+
+    /// Draws the meshes' batches for the camera (`None`: everything), after the frame's last
+    /// change ([`Merged`]'s module states the costs).
+    pub(crate) fn draw_merged(&mut self, backend: &mut impl RenderBackend, view: Option<Seen>) {
+        let drawn = &self.drawn;
+        self.merged.update(backend, &self.pool, view, drawn.keys().copied(), |key| {
+            drawn.get(&key).map(|&slot| Shown { key, slot, by_square: false, hidden: false }).into_iter()
+        });
+    }
+
+    /// The meshes' draws, for inspection.
+    pub(crate) fn merged(&self) -> &Merged<(ChunkKey, Batch)> {
+        &self.merged
+    }
+
+    // How a batch's own instance draws: its shadow, and whether it is shown at all.
+    fn own(&self) -> (Shadow, bool) {
+        let shadow = if self.cast_shadows { Shadow::On } else { Shadow::Off };
+        let merges = self.merged.is_on();
+        (own_shadow(shadow, merges), self.cast_shadows || !merges)
+    }
+
+    fn apply_own(&mut self, backend: &mut impl RenderBackend) {
+        let (shadow, shown) = self.own();
         for &slot in self.drawn.values() {
-            self.pool.set_shadow(backend, slot, Role::Main, shadow, true);
+            self.pool.set_shadow(backend, slot, Role::Main, shadow, shown);
         }
     }
 
@@ -266,6 +316,7 @@ impl ParkedLayer {
     /// Frees every slot (a world replaced, the renderer's end); the meshes stay registered.
     pub(crate) fn reset(&mut self, backend: &mut impl RenderBackend) {
         self.pool.clear(backend);
+        self.merged.clear(backend);
         self.drawn.clear();
         self.batches.clear();
     }
@@ -294,6 +345,7 @@ impl ParkedLayer {
             }
             self.drawn.remove(&(chunk, batch));
             self.pool.release(backend, slot);
+            self.merged.mark_changed((chunk, batch));
             false
         });
         // Taken out for the loop, which draws through `self`; put back for their capacity.
@@ -441,23 +493,25 @@ impl ParkedLayer {
             }
         };
         let (bounds, reach) = drawn_bounds(&bucket.bounds, rows, self.stride);
-        self.pool.fill(backend, slot, rows, part.count, bounds);
+        if self.merges {
+            self.pool.fill_kept(backend, slot, rows, part.count, bounds);
+        } else {
+            self.pool.fill(backend, slot, rows, part.count, bounds);
+        }
+        self.merged.mark_changed((chunk, part.batch));
         self.draw(backend, slot, batch_range(bucket.band, reach, self.draw_distance));
     }
 
     fn draw(&mut self, backend: &mut impl RenderBackend, slot: SlotId, range: [f32; 2]) {
         let fresh = self.pool.slot(slot).drawn(Role::Main).is_none();
+        let (shadow, visible) = self.own();
         let main = Drawn {
             origin: [0.0; 3],
             aabb: Aabb::default(),
             range,
             material: None,
-            shadow: if self.cast_shadows {
-                Shadow::On
-            } else {
-                Shadow::Off
-            },
-            visible: true,
+            shadow,
+            visible,
         };
         self.pool.draw(backend, slot, Role::Main, main);
         if fresh && let Some(instance) = self.pool.slot(slot).instance(Role::Main) {

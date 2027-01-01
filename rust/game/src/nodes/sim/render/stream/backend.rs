@@ -317,6 +317,8 @@ pub(crate) struct Slot {
     // The rows last written by [`SlotPool::fill_kept`] (empty after a plain fill), so a mesh
     // change can write them again into fresh storage instead of the engine reading them back.
     kept: Vec<f32>,
+    // The number of its last filling.
+    filling: u64,
 }
 
 impl Slot {
@@ -339,6 +341,17 @@ impl Slot {
     /// slot filled to it.
     pub(crate) fn visible_count(&self) -> Option<u32> {
         self.count
+    }
+
+    /// The rows last written by [`SlotPool::fill_kept`]; empty after a plain fill.
+    pub(crate) fn kept_rows(&self) -> &[f32] {
+        &self.kept
+    }
+
+    /// The number of the slot's last filling, which no other filling of the pool has: a slot and a
+    /// number name one content.
+    pub(crate) fn filling(&self) -> u64 {
+        self.filling
     }
 
     /// The `MultiMesh`'s own bounds as last set (zero size: the engine's).
@@ -365,6 +378,7 @@ pub(crate) struct SlotPool {
     fresh: bool,
     created: u64,
     freed: u64,
+    fillings: u64,
 }
 
 impl SlotPool {
@@ -382,6 +396,7 @@ impl SlotPool {
             fresh: false,
             created: 0,
             freed: 0,
+            fillings: 0,
         }
     }
 
@@ -502,6 +517,7 @@ impl SlotPool {
             count: Some(capacity),
             multimesh_aabb: Some(Aabb::default()),
             kept: Vec::new(),
+            filling: 0,
         };
         self.live += 1;
         self.created += 1;
@@ -577,6 +593,15 @@ impl SlotPool {
         }
     }
 
+    // A live slot about to be filled, numbered.
+    fn filled_slot(&mut self, id: SlotId) -> &mut Slot {
+        self.fillings += 1;
+        let filling = self.fillings;
+        let slot = self.slot_mut(id);
+        slot.filling = filling;
+        slot
+    }
+
     /// Writes `count` instances of `rows` into a live slot's `MultiMesh`, with its own bounds
     /// (zero size: the engine's). The bounds go before the buffer: a `MultiMesh` with custom
     /// bounds skips the engine's pass over the instances.
@@ -588,7 +613,7 @@ impl SlotPool {
         count: u32,
         multimesh_aabb: Aabb,
     ) {
-        let slot = self.slot_mut(id);
+        let slot = self.filled_slot(id);
         slot.kept.clear();
         write_rows(backend, slot, rows, count, multimesh_aabb);
     }
@@ -606,7 +631,7 @@ impl SlotPool {
         multimesh_aabb: Aabb,
     ) {
         let fresh = self.fresh;
-        let slot = self.slot_mut(id);
+        let slot = self.filled_slot(id);
         if fresh {
             let kind = slot.kind;
             backend.multimesh_reallocate(slot.multimesh, slot.capacity, kind.colors, kind.custom);
@@ -627,7 +652,7 @@ impl SlotPool {
         count: u32,
         multimesh_aabb: Aabb,
     ) {
-        let slot = self.slot_mut(id);
+        let slot = self.filled_slot(id);
         slot.kept.clear();
         slot.kept.extend_from_slice(rows);
         write_rows(backend, slot, rows, count, multimesh_aabb);
@@ -1023,17 +1048,16 @@ mod godot_backend {
             range
         }
 
-        /// Appends a mesh to the catalogue and returns its index (a layer registering its
-        /// meshes as it first needs them, `RENDER-32-L`).
+        /// The catalogue index of a mesh, appended at its first call (a layer registering its
+        /// meshes as it first needs them, `RENDER-32-L`), so looks that share a mesh draw
+        /// together. `O(meshes)`.
         pub(crate) fn push_mesh(&mut self, mesh: Rid) -> u32 {
-            self.meshes.push(mesh);
-            (self.meshes.len() - 1) as u32
+            index_of(&mut self.meshes, mesh)
         }
 
-        /// Appends a material to the catalogue and returns its index.
+        /// The catalogue index of a material, appended at its first call. `O(materials)`.
         pub(crate) fn push_material(&mut self, material: Rid) -> u32 {
-            self.materials.push(material);
-            (self.materials.len() - 1) as u32
+            index_of(&mut self.materials, material)
         }
 
         /// Sets or clears the reflection scenario.
@@ -1050,6 +1074,14 @@ mod godot_backend {
         pub(crate) fn take_free_us(&mut self) -> f64 {
             std::mem::take(&mut self.free_us)
         }
+    }
+
+    fn index_of(held: &mut Vec<Rid>, rid: Rid) -> u32 {
+        let at = held.iter().position(|&other| other == rid).unwrap_or_else(|| {
+            held.push(rid);
+            held.len() - 1
+        });
+        at as u32
     }
 
     /// The draw census of `pool`'s live slots (`RENDER-44`, benchmark-only: nothing calls it on

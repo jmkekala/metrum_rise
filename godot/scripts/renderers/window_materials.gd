@@ -121,6 +121,15 @@ static func create_building(source: BaseMaterial3D, brightness: float = DEFAULT_
 	set_interior(material, interior)
 	return material
 
+## Whether `material` is blended over what lies behind it (see-through glass), which the engine draws
+## far to near by instance; a cut-out or hashed edge is not.
+static func blends(material: Material) -> bool:
+	if material is BaseMaterial3D:
+		return material.transparency in [BaseMaterial3D.TRANSPARENCY_ALPHA, BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS]
+	var shader := (material as ShaderMaterial).shader if material is ShaderMaterial else null
+	return shader != null and shader.code.contains("#define WINDOW_ALPHA\n") \
+		and not shader.code.contains("#define WINDOW_CUTOUT\n") and not shader.code.contains("#define WINDOW_HASH\n")
+
 static func set_interior(material: ShaderMaterial, interior: String) -> void:
 	material.set_shader_parameter("window_interior", maxi(INTERIORS.find(interior), 0))
 

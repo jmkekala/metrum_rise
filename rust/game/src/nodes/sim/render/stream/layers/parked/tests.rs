@@ -8,6 +8,7 @@
 
 use super::super::super::backend::Scenario;
 use super::super::super::backend::recorder::{RecordedInstance, Recorder};
+use super::super::super::merged_fixtures::{assert_draws_alike, drawn as drawn_rows, wedge};
 use super::*;
 
 fn poses(count: usize, x: f32) -> Vec<f32> {
@@ -443,4 +444,39 @@ fn a_look_with_few_cars_in_a_chunk_keeps_one_batch_a_tier() {
     let lots = ParkedLayer::lot_fences();
     assert_eq!(lots.split_above, fences::SPLIT_ABOVE_LOT_ROWS);
     assert_eq!(lots.pool().available(), fences::SLOT_LIMIT);
+}
+
+// `RENDER-159`: over a turning and moving camera, with chunks of cars coming, changing and leaving,
+// the meshes' draws hold every car the batches would have drawn in the view, in every tier.
+#[test]
+fn the_merged_draws_hold_what_the_batches_drew() {
+    let (mut backend, mut plain_backend) = (Recorder::new(), Recorder::new());
+    let (mut merged, mut plain) = (tier_layer(512), tier_layer(512));
+    merged.set_merging(&mut backend, true);
+    let mut drew = 0;
+    for step in 0..120usize {
+        let chunk = ((step % 3) as i32 - 1, (step / 3 % 3) as i32 - 1);
+        let mut rows = chunk_cars(if step % 5 == 4 { 0 } else { 20 + step });
+        for (at, row) in rows.as_chunks_mut::<STRIDE>().0.iter_mut().enumerate() {
+            row[3] += chunk.0 as f32 * RegionGraph::CHUNK_SIZE;
+            row[11] += chunk.1 as f32 * RegionGraph::CHUNK_SIZE;
+            row[12] = (step * 1000 + at) as f32;
+        }
+        for (layer, backend) in [(&mut merged, &mut backend), (&mut plain, &mut plain_backend)] {
+            if step > 0 && step % 11 == 0 {
+                layer.set_cast_shadows(backend, step % 22 == 0);
+            }
+            assert!(layer.install(backend, chunk, (0..4).map(|tier| (tier, &rows[..]))));
+        }
+        let eye = [(step % 40) as f32 * 29.0 - 450.0, 20.0, (step % 25) as f32 * 31.0 - 320.0];
+        let view = wedge(eye, step as f32 * 0.11);
+        merged.draw_merged(&mut backend, Some(view));
+        drew += assert_draws_alike(&backend, &plain_backend, view, step);
+    }
+    assert!(drew > 1000, "{drew}");
+    merged.set_merging(&mut backend, false);
+    merged.draw_merged(&mut backend, None);
+    for colour in [true, false] {
+        assert_eq!(drawn_rows(&backend, Scenario::Main, colour), drawn_rows(&plain_backend, Scenario::Main, colour));
+    }
 }

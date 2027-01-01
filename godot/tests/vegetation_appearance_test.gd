@@ -60,6 +60,8 @@ func run():
 	var stream := StreamNode.new()
 	stream.name = "StreamNode"
 	host.add_child(stream)
+	# Each patch by itself: merged with its look (`RENDER-158`), a batch's own instance only casts.
+	stream.set_merging("plants", false)
 	var camera := Camera3D.new()
 	host.add_child(camera)
 	camera.current = true
@@ -129,15 +131,16 @@ func run():
 		assert(patch["origin"] == Vector2(key.x, key.y) * SPAN - simulation.get_terrain_world_size() * 0.5)
 		# The levels of one species measure their visibility range from one bounds, or the
 		# complementary near and distant ranges stop and start at different distances and
-		# drop the trees in between. A single-level species keeps its own bounds. The shared
+		# drop the trees in between. The plants of the other species are bounded batch by batch,
+		# through the catalogue's mesh bounds (`RENDER-158`). The shared
 		# bounds hold the impostors' (the near levels' are the engine's own, which the dummy
 		# renderer does not compute; the product's parity test holds them bitwise).
 		var species_bounds: Dictionary = {}
 		for batch: Dictionary in patch["batches"]:
 			var species: int = batch["species"]
 			var main: Dictionary = batch["main"]
-			nodes += 2 if batch.has("caster") else 1
-			if species_bounds.has(species):
+			nodes += 2 if batch.has("caster") else int(int(batch["count"]) > 0)
+			if species < Species.BUSH and species_bounds.has(species):
 				assert(main["aabb"] == species_bounds[species])
 			species_bounds[species] = main["aabb"]
 			if species < Species.BUSH and batch["lod"] == 2:
@@ -145,7 +148,7 @@ func run():
 			# Every instance stands at the patch origin.
 			assert(main["origin"] == Vector3(patch["origin"].x, 0.0, patch["origin"].y))
 		for species in species_bounds:
-			assert((species_bounds[species].size == Vector3.ZERO) == (species >= Species.BUSH))
+			assert(species_bounds[species].size != Vector3.ZERO)
 		# Every canopy tree past TREE_SHADOW_HANDOVER_M casts from its impostor, faced to the light,
 		# through one shadows-only instance per species on the impostor's own buffer. A patch near
 		# the camera also submits its branched canopy; the shaders split the trees.
@@ -163,11 +166,16 @@ func run():
 				assert(caster["material"] == 2 + species)
 				assert(caster["visible"])
 				proxies_seen += 1
-			# Rocks and yard plants stand in the open and cast; ground cover does not, and the
-			# branched canopy only while its patch is near the camera.
+			# A stand-in draws no plant: near the camera the canopy casts through its reduced level
+			# (`RENDER-141`).
+			if int(batch["count"]) == 0:
+				assert(species < Species.BUSH and lod == 0 and bool(patch["branched"]))
+				assert(main["shadow"] == RenderingServer.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+				continue
+			# Rocks and yard plants stand in the open and cast; ground cover and the drawn canopy do
+			# not.
 			var casts: bool = species == Species.ROCK or (species == Species.BUSH
-				and int(batch["variant"]) >= Species.LANDSCAPE_FIRST_VARIANT) or (
-				species < Species.BUSH and lod == 0 and bool(patch["branched"]))
+				and int(batch["variant"]) >= Species.LANDSCAPE_FIRST_VARIANT)
 			assert(main["shadow"] == (RenderingServer.SHADOW_CASTING_SETTING_ON
 				if casts else RenderingServer.SHADOW_CASTING_SETTING_OFF))
 			assert(main["visible"])
@@ -247,7 +255,7 @@ func run():
 		var detail_patch: Dictionary = stream.get_vegetation_patch(detail_key)
 		assert(int(detail_patch["detail"]) == wanted)
 		for batch: Dictionary in detail_patch["batches"]:
-			if int(batch["species"]) >= Species.BUSH or int(batch["lod"]) != 0:
+			if int(batch["species"]) >= Species.BUSH or int(batch["lod"]) != 0 or int(batch["count"]) == 0:
 				continue
 			assert(batch["mesh"] == _near_mesh_index(batch["species"], batch["variant"], wanted))
 	camera.global_position = Vector3.ZERO

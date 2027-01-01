@@ -59,7 +59,7 @@ static func collect(main: Node) -> Dictionary:
 	for layer: String in ["vegetation", "parked", "agents", "buildings"]:
 		var census: Dictionary = {}
 		if layer == "buildings":
-			census = simulation.get_building_draw_census() if simulation != null else {}
+			census = simulation.get_building_draw_census(false) if simulation != null else {}
 		elif stream != null:
 			census = stream.get_draw_census(layer)
 		var seen := {}

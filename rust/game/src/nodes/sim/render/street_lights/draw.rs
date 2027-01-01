@@ -532,6 +532,11 @@ impl LampDraw {
         }
     }
 
+    /// The pool (a benchmark's census).
+    pub(crate) fn pool(&self) -> &SlotPool {
+        &self.pool
+    }
+
     /// The draw's slot counts.
     pub(crate) fn ledger(&self) -> Ledger {
         let (made, freed) = self.pool.churn();

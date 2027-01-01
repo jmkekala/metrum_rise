@@ -29,10 +29,16 @@
 //! takes a spare slot of its mesh and size class again, so a turn writes rows into objects that
 //! exist rather than making and freeing objects. Costs: a frame `O(removed + changed batches +
 //! their instances)`; nothing allocates once the maps and the pool have grown.
+//!
+//! In the game the colour of the batches is drawn together by look over all chunks ([`Merged`],
+//! `RENDER-159`): a city chunk holds one or two buildings of a model, so a batch by itself is a
+//! draw a building. A batch's own instance then only casts its shadow, and its proxy still draws in
+//! the reflection's world. Groups with see-through glass stay apart ([`Look::blends`]).
 
 use super::super::backend::{
     Drawn, RenderBackend, Role, Shadow, SlotId, SlotKind, SlotPool, capacity_class,
 };
+use super::super::merged::{Merged, Seen, Shown, own_shadow};
 use crate::nodes::sim::render::building_lod::BatchKey;
 use crate::nodes::sim::render::vegetation_product::godot_math::Aabb;
 use std::collections::HashMap;
@@ -62,6 +68,10 @@ pub(crate) struct Look {
     pub(crate) mesh: u32,
     /// Material override index (`None`: the mesh's own materials).
     pub(crate) material: Option<u32>,
+    /// Some surface is blended over what lies behind it. The engine draws such instances far to
+    /// near by the middle of their bounds, so its batches draw by themselves: a draw over the whole
+    /// view has no distance of its own to a lake behind one of its buildings.
+    pub(crate) blends: bool,
 }
 
 /// One changed batch of a frame.
@@ -112,6 +122,8 @@ pub(crate) struct BuildingLayer {
     // Whether the batches cast the sun's shadow (the shadow benchmark's caster classes,
     // `RENDER-15`); the game never clears it.
     cast_shadows: bool,
+    // The colour of the batches, by look.
+    merged: Merged<(ChunkKey, BatchKey)>,
 }
 
 impl BuildingLayer {
@@ -125,6 +137,7 @@ impl BuildingLayer {
             chunks: Map::default(),
             waiting: false,
             cast_shadows: true,
+            merged: Merged::new(EXTRA_MARGIN_M),
         }
     }
 
@@ -148,15 +161,50 @@ impl BuildingLayer {
     /// Whether reused slots get fresh storage (motion vectors on).
     pub(crate) fn set_fresh_buffers(&mut self, fresh: bool) {
         self.pool.set_fresh(fresh);
+        self.merged.set_fresh(fresh);
     }
 
     /// Whether the batches cast the sun's shadow, every drawn batch at once and later ones as
     /// drawn (the shadow benchmark's caster classes, `RENDER-15`). `O(drawn batches)`.
     pub(crate) fn set_cast_shadows(&mut self, backend: &mut impl RenderBackend, cast: bool) {
         self.cast_shadows = cast;
-        let shadow = if cast { Shadow::On } else { Shadow::Off };
-        for &slot in self.drawn.values() {
-            self.pool.set_shadow(backend, slot, Role::Main, shadow, true);
+        self.apply_own(backend);
+    }
+
+    /// Draws the batches of all chunks together by look ([`Merged`]) or, as at the start, each by
+    /// itself. `O(drawn batches)` on a change.
+    pub(crate) fn set_merging(&mut self, backend: &mut impl RenderBackend, on: bool) {
+        if self.merged.is_on() != on {
+            self.merged.set_on(on);
+            self.apply_own(backend);
+        }
+    }
+
+    /// Draws the looks for the camera (`None`: everything), after the frame's last change
+    /// ([`Merged`]'s module states the costs).
+    pub(crate) fn draw_merged(&mut self, backend: &mut impl RenderBackend, view: Option<Seen>) {
+        let (drawn, looks) = (&self.drawn, &self.looks);
+        self.merged.update(backend, &self.pool, view, drawn.keys().copied(), |key| {
+            drawn.get(&key).filter(|_| !looks[&key.1].blends).map(|&slot| Shown { key, slot, by_square: false, hidden: false }).into_iter()
+        });
+    }
+
+    /// The looks' draws, for inspection.
+    pub(crate) fn merged(&self) -> &Merged<(ChunkKey, BatchKey)> {
+        &self.merged
+    }
+
+    // How a batch's own instance draws: its shadow, and whether it is shown at all.
+    fn own(&self, look: Look) -> (Shadow, bool) {
+        let shadow = if self.cast_shadows { Shadow::On } else { Shadow::Off };
+        let merges = self.merged.is_on() && !look.blends;
+        (own_shadow(shadow, merges), self.cast_shadows || !merges)
+    }
+
+    fn apply_own(&mut self, backend: &mut impl RenderBackend) {
+        for (at, &slot) in &self.drawn {
+            let (shadow, shown) = self.own(self.looks[&at.1]);
+            self.pool.set_shadow(backend, slot, Role::Main, shadow, shown);
         }
     }
 
@@ -168,6 +216,7 @@ impl BuildingLayer {
     /// Frees every slot and forgets every look (a new catalogue).
     pub(crate) fn reset(&mut self, backend: &mut impl RenderBackend) {
         self.pool.clear(backend);
+        self.merged.clear(backend);
         self.looks.clear();
         self.drawn.clear();
         self.missing.clear();
@@ -208,6 +257,7 @@ impl BuildingLayer {
         for at in removed {
             if let Some(slot) = self.drawn.remove(at) {
                 self.pool.release(backend, slot);
+                self.merged.mark_changed(*at);
                 applied.hidden += 1;
             }
         }
@@ -231,6 +281,7 @@ impl BuildingLayer {
             }
             self.drawn.remove(&at);
             self.pool.release(backend, slot);
+            self.merged.mark_changed(at);
         }
         for change in changes {
             if change.rows.is_empty() || self.chunks[&change.chunk].drawn != Some(true) {
@@ -258,7 +309,8 @@ impl BuildingLayer {
                 }
             };
             let rows = change.rows.as_flattened();
-            self.pool.fill(backend, slot, rows, count, change.bounds);
+            self.pool.fill_kept(backend, slot, rows, count, change.bounds);
+            self.merged.mark_changed(at);
             self.draw(backend, slot, look);
             applied.written += 1;
             applied.bytes += std::mem::size_of_val(rows);
@@ -325,17 +377,14 @@ impl BuildingLayer {
     // track are sent to an instance as it is made.
     fn draw(&mut self, backend: &mut impl RenderBackend, slot: SlotId, look: Look) {
         let fresh = self.pool.slot(slot).drawn(Role::Main).is_none();
+        let (shadow, visible) = self.own(look);
         let main = Drawn {
             origin: [0.0; 3],
             aabb: Aabb::default(),
             range: [0.0; 2],
             material: look.material,
-            shadow: if self.cast_shadows {
-                Shadow::On
-            } else {
-                Shadow::Off
-            },
-            visible: true,
+            shadow,
+            visible,
         };
         self.pool.draw(backend, slot, Role::Main, main);
         if fresh && let Some(instance) = self.pool.slot(slot).instance(Role::Main) {

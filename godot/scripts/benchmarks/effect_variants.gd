@@ -14,6 +14,12 @@
 ## - `no_floor`: no forest floor (ground cover, its chunks and distant patches). `no_grass`: no grass.
 ## - `veg_grid4`, `veg_grid2`: a terrain patch is cut into 4 x 4 or 2 x 2 vegetation patches, not 8 x 8.
 ## - `trees_2km`: no tree past TREES_FAR_M. `no_vegetation`: no tree, bush, rock or hedge.
+## - `apart_plants`, `apart_buildings`, `apart_cars`: each batch of the plants, the buildings or the
+##   parked cars draws by itself, not with its look over the whole map (`RENDER-158`, `RENDER-159`).
+## - `hide_buildings`, `hide_agents`, `hide_parked`, `hide_roads`, `hide_signs`, `hide_lights`: a city layer draws in no pass, its
+##   shadows and its props with it (HIDDEN_LAYERS). Its instances drop out of every render layer, so
+##   its scripts run on and the price is the drawing's; an instance made later still draws (a merged
+##   building or car draw made in the turn, so their price is a little low).
 ## - `no_clouds`, `no_contact`: without the cloud pass, the contact shadow pass.
 ##
 ## The work that only follows an effect stays (the mirrors' vote and proxies), so a part's price is
@@ -23,15 +29,25 @@ extends RefCounted
 const ShadowVariants := preload("res://scripts/benchmarks/shadow_variants.gd")
 
 const NAMES: Array[String] = ["no_mirrors", "one_mirror", "both_mirrors", "no_slabs",
-	"no_floor", "no_grass", "veg_grid4", "veg_grid2", "trees_2km", "no_vegetation", "no_clouds",
-	"no_contact"]
+	"no_floor", "no_grass", "veg_grid4", "veg_grid2", "trees_2km", "no_vegetation", "apart_plants",
+	"apart_buildings", "apart_cars", "no_clouds",
+	"no_contact", "hide_buildings", "hide_agents", "hide_parked", "hide_roads", "hide_signs",
+	"hide_lights"]
+# Per layer part, the child of Main its nodes stand under, and the Rust slots it draws.
+const HIDDEN_LAYERS := {"hide_buildings": ["Buildings", "buildings"], "hide_agents": ["Agents", "agents"],
+	"hide_parked": ["ParkedCars", "parked"], "hide_roads": ["RoadTool/RoadChunks/RoadMeshChunks", ""],
+	"hide_signs": ["RoadTool/RoadChunks/RoadSigns", ""], "hide_lights": ["RoadTool/RoadChunks/StreetLights", "lights"]}
+# The node meta keeping a hidden instance's render layers.
+const SAVED_LAYERS_META := &"effect_variant_layers"
 # Parts of which a variant takes one at most.
 const EXCLUSIVE := [["no_mirrors", "one_mirror", "both_mirrors"],
-	["veg_grid4", "veg_grid2", "no_vegetation"], ["trees_2km", "no_vegetation"]]
+	["veg_grid4", "veg_grid2", "no_vegetation"], ["trees_2km", "no_vegetation"], ["apart_plants", "no_vegetation"]]
 const TREES_FAR_M := 2000.0
 
 # The mirror part in effect, read before every draw.
 static var _mirror_part := ""
+# The layer parts in effect.
+static var _hidden: Array[String] = []
 static var _reflection: Node
 # The vegetation's subdivision and far range overrides as last set: it starts over on a change only.
 static var _vegetation_rules := [0, 0.0]
@@ -60,10 +76,16 @@ static func apply(main: Node, sun: DirectionalLight3D, variant: String) -> void:
 	for slabs: MeshInstance3D in _slabs(main):
 		slabs.visible = not parts.has("no_slabs")
 		slabs.set_meta(&"effect_variant", true)
+	for part: String in HIDDEN_LAYERS:
+		if parts.has(part) != _hidden.has(part):
+			_hide_layer(main, part, parts.has(part))
 	_set_layer(main.get_node_or_null("UnderstoryFloor"), not parts.has("no_floor"))
 	_set_layer(main.get_node_or_null("Grass"), not parts.has("no_grass"))
 	var vegetation := main.get_node("Vegetation")
 	vegetation.enabled = not parts.has("no_vegetation")
+	for layer: String in ["plants", "cars"]:
+		main.get_node("StreamNode").set_merging(layer, not parts.has("apart_" + layer))
+	main.get_node("SimulationNode").set_building_merging(not parts.has("apart_buildings"))
 	var rules := [4 if parts.has("veg_grid4") else 2 if parts.has("veg_grid2") else 0,
 		TREES_FAR_M if parts.has("trees_2km") else 0.0]
 	if rules != _vegetation_rules:
@@ -86,6 +108,34 @@ static func _set_layer(layer: Node3D, shown: bool) -> void:
 	if layer != null:
 		layer.set_process(shown)
 		layer.visible = shown
+
+# Takes a city layer's instances out of every render layer, or puts them back.
+static func _hide_layer(main: Node, part: String, hidden: bool) -> void:
+	var names: Array = HIDDEN_LAYERS[part]
+	for node: GeometryInstance3D in main.get_node(names[0] as String).find_children("*", "GeometryInstance3D", true, false):
+		if hidden:
+			node.set_meta(SAVED_LAYERS_META, node.layers)
+			node.layers = 0
+		elif node.has_meta(SAVED_LAYERS_META):
+			node.layers = node.get_meta(SAVED_LAYERS_META)
+			node.remove_meta(SAVED_LAYERS_META)
+	var stream := main.get_node("StreamNode")
+	var simulation := main.get_node("SimulationNode")
+	var censuses: Array[Dictionary] = []
+	match names[1]:
+		"buildings": censuses = [simulation.get_building_draw_census(false), simulation.get_building_draw_census(true)]
+		"parked": censuses = [stream.get_draw_census("parked"), stream.get_draw_census("cars")]
+		"agents": censuses = [stream.get_draw_census("agents")]
+		"lights": censuses = [main.get_node("RoadTool/RoadChunks/StreetLights").get("_book").get_draw_census()]
+	for census: Dictionary in censuses:
+		for key: String in ["instance", "caster"]:
+			for instance: int in census.get(key, PackedInt64Array()):
+				if instance != 0:
+					RenderingServer.instance_set_layer_mask(rid_from_int64(instance), 0 if hidden else 1)
+	if hidden:
+		_hidden.append(part)
+	else:
+		_hidden.erase(part)
 
 # The reflection decides its mirrors in `frame_pre_draw`; this runs after it, being connected later.
 static func _set_mirrors(main: Node, part: String) -> void:

@@ -124,6 +124,20 @@ static func _prewarm_pairs(on_site: bool) -> Array:
 				WindowMaterials.site_variant(material) if on_site else material])
 	return pairs
 
+func _enter_tree() -> void:
+	# The buildings in view follow the camera Godot draws from: after every script moved it.
+	if not RenderingServer.frame_pre_draw.is_connected(_before_draw):
+		RenderingServer.frame_pre_draw.connect(_before_draw)
+
+func _exit_tree() -> void:
+	if RenderingServer.frame_pre_draw.is_connected(_before_draw):
+		RenderingServer.frame_pre_draw.disconnect(_before_draw)
+
+func _before_draw() -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera != null and is_instance_valid(simulation_node):
+		simulation_node.draw_building_looks(camera)
+
 func configure(simulation: Node, placeholder: Mesh) -> void:
 	simulation_node = simulation
 	_placeholder = placeholder
@@ -354,14 +368,18 @@ func _register_look(part: int, lod: int, deserted: bool, scheme: int) -> void:
 		var group := _scheme_group(part, lod, scheme)
 		mesh = group["mesh"]
 		override = group["override"]
+	var blends := false
 	if override != null:
 		PackTextures.want(override)
+		blends = WindowMaterials.blends(override)
 	else:
 		for surface in mesh.get_surface_count():
-			PackTextures.want(mesh.surface_get_material(surface))
+			var material := mesh.surface_get_material(surface)
+			PackTextures.want(material)
+			blends = blends or WindowMaterials.blends(material)
 	_looks[Vector4i(part, lod, int(deserted), scheme)] = [mesh, override]
 	simulation_node.register_building_lod_look(part, lod, deserted, scheme, mesh.get_rid(),
-		override.get_rid() if override != null else RID())
+		override.get_rid() if override != null else RID(), blends)
 
 ## The mesh and override registered for a group (tests), or an empty array.
 func look(part: int, lod: int, deserted: bool, scheme: int) -> Array:
