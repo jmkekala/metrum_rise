@@ -628,10 +628,10 @@ func _check_production_renderer(host: Node3D, simulation: SimulationNode) -> voi
 	var junction_patch := Vector2i(((Vector2(0.0, 10.0) + world_size * 0.5) / terrain.patch_span_m).floor())
 	_expect(terrain.patches.has(junction_patch) and terrain.resident_patch_lookup.has(junction_patch),
 		"the junction's patch %s installs: %d patches" % [junction_patch, terrain.patches.size()])
-	for key: Vector2i in terrain.patch_payload_requested.keys():
-		_expect(false, "patch %s still waits for its payload" % key)
 	# A request Rust refuses by contract is a bug, reported apart from the retries.
-	_expect(terrain.patch_payload_refused.is_empty(), "no payload request is refused: %s" % terrain.patch_payload_refused)
+	var work: Dictionary = terrain.get_pending_render_work_counts()
+	_expect(int(work["payload_requested"]) == 0 and int(work["refused"]) == 0,
+		"no patch waits for its payload and no request is refused: %s" % work)
 	_expect(int(graded.get_pool_counters()["refused"]) == 0, "no graded request is refused: %s" % graded.get_pool_counters())
 	_expect(graded.installed.has(Vector2i(0, 0)), "the junction's tile installs graded")
 	_expect(graded.patch_cells.has(junction_patch) and bool(graded.patch_cells[junction_patch]["shown"]), "the junction's patch draws cells")
@@ -698,7 +698,8 @@ func _check_production_renderer(host: Node3D, simulation: SimulationNode) -> voi
 		var p2 := corners[order[t + 2]]
 		var turn := (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x)
 		_expect(turn < 0.0, "wall quad triangle %d is clockwise seen from its lit side" % (t / 3))
-	_expect(terrain.patch_payload_refused.is_empty(), "no payload request is refused after the bridge: %s" % terrain.patch_payload_refused)
+	work = terrain.get_pending_render_work_counts()
+	_expect(int(work["refused"]) == 0, "no payload request is refused after the bridge: %s" % work)
 	print("graded walls: %d faces over %d installed tiles" % [faces, graded.installed.size()])
 	if not bridge_trace.is_empty():
 		# The load's renderer records none; this one's trace ends with its disposal at the load.

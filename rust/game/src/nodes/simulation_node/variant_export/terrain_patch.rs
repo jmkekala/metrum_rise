@@ -5,20 +5,7 @@
 use super::super::*;
 
 impl SimulationNode {
-    fn set_mask_bytes(
-        dict: &mut VarDictionary,
-        patch: &crate::simulation::terrain::TerrainPatchSnapshot,
-        mask_bytes: &[u8],
-    ) {
-        let bytes = if mask_bytes.is_empty() {
-            PackedByteArray::from(patch.shading_mask_bytes().as_slice())
-        } else {
-            PackedByteArray::from(mask_bytes)
-        };
-        dict.set("mask_bytes", bytes);
-    }
-
-    pub(in crate::nodes::simulation_node) fn terrain_patch_metadata_dict(
+    fn terrain_patch_metadata_dict(
         patch: &crate::simulation::terrain::TerrainPatchSnapshot,
     ) -> VarDictionary {
         let mut dict = VarDictionary::new();
@@ -48,20 +35,15 @@ impl SimulationNode {
     pub(in crate::nodes::simulation_node) fn terrain_patch_payload_dict(
         payload: &TerrainPatchPayload,
     ) -> VarDictionary {
-        let TerrainPatchPayloadData::Regular {
-            patch,
-            height_bytes,
-        } = &payload.data;
-        let mut dict = Self::terrain_patch_metadata_dict(patch);
-        dict.set("height_bytes", PackedByteArray::from(height_bytes.as_slice()));
-        Self::set_mask_bytes(&mut dict, patch, &payload.mask_bytes);
+        let mut dict = Self::terrain_patch_metadata_dict(&payload.patch);
+        dict.set("height_bytes", PackedByteArray::from(payload.height_bytes.as_slice()));
+        dict.set("mask_bytes", PackedByteArray::from(payload.mask_bytes.as_slice()));
         if let Some(land_cover) = payload.land_cover.as_ref().and_then(|cover| cover.payload()) {
             dict.set("land_cover", land_cover);
         }
-        dict.set("render_step_mm", i64::from(payload.key.render_step_mm));
         dict.set(
             "surface_generation",
-            i64::try_from(payload.surface_generation).unwrap_or(i64::MAX),
+            i64::try_from(payload.request.generation).unwrap_or(i64::MAX),
         );
         dict
     }

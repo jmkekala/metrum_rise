@@ -41,7 +41,7 @@ impl SimulationNode {
             return false;
         }
         self.undo_answer = Some((receiver, false));
-        self.lock_terrain_patch_payload_jobs().abandon();
+        self.patch_payloads.abandon();
         true
     }
 
@@ -54,7 +54,7 @@ impl SimulationNode {
             return false;
         }
         self.undo_answer = Some((receiver, true));
-        self.lock_terrain_patch_payload_jobs().abandon();
+        self.patch_payloads.abandon();
         true
     }
 

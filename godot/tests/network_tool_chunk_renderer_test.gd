@@ -112,11 +112,8 @@ class MockSimulation:
 	func is_terrain_dirty() -> bool:
 		return terrain_dirty
 
-	func poll_ready_terrain_patch_payloads(_budget: int) -> Dictionary:
-		return {"patches": [], "retry_requests": PackedInt64Array()}
-
-	func request_terrain_patch_payloads(_requests: PackedInt32Array) -> Dictionary:
-		return {"tracked_requests": PackedInt64Array()}
+	func take_terrain_patch_payload(_key: Vector2i, _generation: int) -> Dictionary:
+		return {}
 
 	func acknowledge_terrain_patches(states: PackedInt64Array) -> bool:
 		acknowledged_terrain_states.append(states.duplicate())

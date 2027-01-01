@@ -3,36 +3,16 @@
 //! Regression tests for the Godot simulation-node bridge.
 
 use super::async_terrain::{
-    PayloadDeferral, TerrainPatchPayload, TerrainPatchPayloadAsyncState, TerrainPatchPayloadData,
-    TerrainPatchPayloadKey, TerrainPatchPayloadRequest, WaterPatchPayloadAsyncState,
-    WaterPatchPayloadKey, WaterPatchPayloadRequestState,
+    CorePayload, PayloadDeferral, PayloadRequest, TerrainPatchPayload, WaterPatchPayload,
+    build_sources,
 };
 use super::*;
-use crate::simulation::terrain::TerrainPatchSnapshot;
 use super::fixtures::{test_core_with_flat_terrain, test_snap_graph, vegetation_test_core};
 
 mod async_payload;
 mod global_pool;
 mod road_tool;
 mod shutdown;
-
-fn test_patch() -> TerrainPatchSnapshot {
-    TerrainPatchSnapshot {
-        patch_x: 0,
-        patch_z: 0,
-        sample_width: 2,
-        sample_height: 2,
-        texture_width: 2,
-        texture_height: 2,
-        inner_offset_x: 0,
-        inner_offset_z: 0,
-        world_origin_x: 0.0,
-        world_origin_z: 0.0,
-        world_size_x: 10.0,
-        world_size_z: 10.0,
-        height_data: vec![0.0; 4],
-    }
-}
 
 fn vegetation_canopy_record_count(core: &SimCore) -> usize {
     // Six floats per record, one 510 m patch away from the world edge rejection band.

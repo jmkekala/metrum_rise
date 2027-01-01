@@ -4,7 +4,7 @@
 ##
 ## Rust methods called: get_water_patch_debug(), get_water_patch_authored_fill_debug(),
 ##   get_dirty_water_patch_payload_states(), get_water_border_depths(),
-##   request_water_patch_payloads(), poll_ready_water_patch_payloads(),
+##   take_water_patch_payload(), get_water_patch_payload_counts(),
 ##   request_water_patch_meshes(), poll_ready_water_patch_meshes(),
 ##   clear_water_patch_mesh_cache(), drop_unrequested_water_patch_meshes(), is_water_dirty(),
 ##   acknowledge_water_patches()
@@ -59,7 +59,6 @@ const WATER_DEBUG_LOG_INTERVAL_S := 0.5
 const WATER_PATCH_RESOURCE_POOL_PREWARM_COUNT := 64
 # The pool takes what a steady flight returns: the budget's releases (`TERRAIN-41` B1).
 const WATER_PATCH_RESOURCE_POOL_MAX := 256
-const WATER_PATCH_PAYLOAD_POLL_BUDGET_PER_FRAME := 64
 const WATER_PATCH_MESH_REQUEST_BUDGET_PER_FRAME := 8
 const WATER_PATCH_MESH_BUSY_REQUEST_BUDGET_PER_FRAME := 4
 const WATER_PATCH_MESH_BACKLOG_REQUEST_THRESHOLD := 96
@@ -119,11 +118,6 @@ var _extras_sent := Vector2i(-1, -1)
 var resident_patch_lookup: Dictionary = {}
 # Patches whose own draw the stream node holds (stream_hold_draw).
 var _held_draws := {}
-var patch_payload_requested: Dictionary = {}
-# The prewarm's requests among them (the budget's fill, `TERRAIN-41`): a settled view does not
-# wait for them, as terrain.gd's. A key the core wants drawn leaves it.
-var _prewarm_requests: Dictionary = {}
-var patch_payload_ready: Dictionary = {}
 var pending_water_ack_states: PackedInt64Array = PackedInt64Array()
 # The mesh requests by cause (`TERRAIN-41` L2): `mesh_refresh_queue` for holes (a wet resident
 # patch whose node draws no mesh of its cover and depth), `mesh_upgrade_queue` for upgrades (it
@@ -267,15 +261,9 @@ func rebuild_from_simulation_state() -> void:
 func _process(delta: float) -> void:
 	var frame_start_us := Time.get_ticks_usec()
 	var perf_enabled := PerfDebug.is_enabled()
-	var payload_poll_start_us := frame_start_us
-	# A world load's preload (`TERRAIN-59`) polls up to what the layer requests a frame then, and
-	# its mesh pipeline runs on the preload's caps (`TERRAIN-63` W2).
+	# A world load's preload (`TERRAIN-59`) runs the mesh pipeline on its own caps (`TERRAIN-63` W2).
 	_mesh_preload = _stream.is_terrain_preloading()
-	var payload_poll_count := _poll_ready_water_patch_payloads(
-		TerrainRenderer.PRELOAD_PAYLOAD_POLL_BUDGET if _mesh_preload
-		else WATER_PATCH_PAYLOAD_POLL_BUDGET_PER_FRAME)
 	_report_extras()
-	var payload_poll_elapsed_ms := float(Time.get_ticks_usec() - payload_poll_start_us) / 1000.0
 	var upload_elapsed_ms := 0.0
 	var border_elapsed_ms := 0.0
 	var mesh_refresh_elapsed_ms := 0.0
@@ -285,7 +273,7 @@ func _process(delta: float) -> void:
 	var water_ack_ready := _retry_pending_water_ack()
 	if water_ack_ready and simulation_node.is_water_dirty():
 		var upload_start_us := Time.get_ticks_usec()
-		update_water_visuals(true)
+		update_water_visuals()
 		upload_elapsed_ms = float(Time.get_ticks_usec() - upload_start_us) / 1000.0
 	elif border_changed:
 		var border_start_us := Time.get_ticks_usec()
@@ -335,10 +323,6 @@ func _process(delta: float) -> void:
 			"full_grid_mesh_cache_count": float(full_water_grid_mesh_cache.size()),
 			"full_grid_mesh_cache_hit_count": float(_water_full_grid_mesh_cache_hit_count),
 			"full_grid_mesh_cache_miss_count": float(_water_full_grid_mesh_cache_miss_count),
-			"payload_poll": payload_poll_elapsed_ms,
-			"payload_poll_count": float(payload_poll_count),
-			"payload_requested_count": float(patch_payload_requested.size()),
-			"payload_ready_count": float(patch_payload_ready.size()),
 			"upload": upload_elapsed_ms,
 			"border": border_elapsed_ms,
 			"mesh_refresh": mesh_refresh_elapsed_ms,
@@ -356,7 +340,7 @@ func _process(delta: float) -> void:
 	else:
 		_water_mesh_last_frame_elapsed_ms = float(Time.get_ticks_usec() - frame_start_us) / 1000.0
 
-func update_water_visuals(allow_async: bool = false) -> bool:
+func update_water_visuals() -> bool:
 	if not _retry_pending_water_ack():
 		return false
 	var dirty_states: PackedInt64Array = simulation_node.get_dirty_water_patch_payload_states()
@@ -368,13 +352,11 @@ func update_water_visuals(allow_async: bool = false) -> bool:
 		for index in dirty_keys.size():
 			var key := dirty_keys[index]
 			# A patch already drawn from this revision's payload is not asked for again while others
-			# wait (`RENDER-148`): the payload jobs hand out the newest first, so asking again for
-			# the drawn ones could keep the last ones waiting for good.
+			# wait (`RENDER-148`).
 			if patches.has(key) and _drawn_source_generation(key) < dirty_states[index * 3 + 2]:
-				if _upload_patch(key, allow_async):
+				if _upload_patch(key):
 					_refresh_terrain_patch_binding(key)
-				# A payload held since before the revision is drawn, and the patch still waits.
-				if _drawn_source_generation(key) < dirty_states[index * 3 + 2]:
+				else:
 					dirty_upload_pending = true
 	if dirty_upload_pending:
 		return false
@@ -394,10 +376,11 @@ func get_resident_patch_keys() -> Array[Vector2i]:
 	return keys
 
 func get_pending_render_work_counts() -> Dictionary:
+	var payloads: Vector4i = simulation_node.get_water_patch_payload_counts()
 	return {
-		"payload_requested": patch_payload_requested.size(),
-		"prewarm_requested": _prewarm_requests.size(),
-		"payload_ready": patch_payload_ready.size(),
+		"payload_requested": payloads.y,
+		"prewarm_requested": payloads.y - payloads.x,
+		"payload_ready": payloads.z,
 		"pending_ack": int(pending_water_ack_states.size() / 3),
 		"mesh_refresh": mesh_refresh_queue.size(),
 		"mesh_requested": mesh_refresh_requested_lod.size(),
@@ -411,12 +394,14 @@ func get_pending_render_work_counts() -> Dictionary:
 		"stream_pending": 1 if _stream.has_water_pending_work() else 0,
 	}
 
-## Payloads requested (the prewarm's only with the background cache), an acknowledgement or mesh
-## work waiting, or the streaming core's water patches with work; with the background cache also
+## Payloads requested (the prewarm's only with the background cache) or arrived for an edit not drawn
+## yet, an acknowledgement or mesh work waiting, or the streaming core's water patches with work; with the background cache also
 ## payloads held for a later build.
 func has_pending_render_work(include_background_cache: bool = true) -> bool:
+	var payloads: Vector4i = simulation_node.get_water_patch_payload_counts()
 	return (
-		patch_payload_requested.size() > _prewarm_requests.size()
+		payloads.x > 0
+		or (payloads.z > 0 and simulation_node.is_water_dirty())
 		or not pending_water_ack_states.is_empty()
 		or not mesh_refresh_queue.is_empty()
 		or not mesh_refresh_requested_lod.is_empty()
@@ -424,7 +409,7 @@ func has_pending_render_work(include_background_cache: bool = true) -> bool:
 		or not mesh_apply_queue.is_empty()
 		or _water_mesh_ready_backlog_estimate > 0
 		or _stream.has_water_pending_work()
-		or (include_background_cache and (not patch_payload_ready.is_empty() or not _prewarm_requests.is_empty()))
+		or (include_background_cache and (payloads.y > 0 or payloads.z > 0))
 	)
 
 func get_water_patch_texture_binding(key: Vector2i) -> Dictionary:
@@ -449,10 +434,10 @@ func get_water_patch_texture_binding(key: Vector2i) -> Dictionary:
 		"world_size_z": float(patch.get("world_size_z", 0.0)),
 	}
 
-func _create_patch(key: Vector2i, initial_lod_step: int, allow_async: bool = true) -> void:
+func _create_patch(key: Vector2i, initial_lod_step: int) -> void:
 	if patches.has(key):
 		return
-	var patch_data: Dictionary = _water_patch_data_for_key(key, allow_async)
+	var patch_data: Dictionary = simulation_node.take_water_patch_payload(key)
 	if patch_data.is_empty():
 		return
 
@@ -562,23 +547,19 @@ func refresh_road_covered_patches(flat_pairs: PackedInt32Array) -> void:
 		simulation_node.drop_unrequested_water_patch_meshes(flat_pairs)
 	for key in dirty_keys:
 		if patches.has(key):
-			_forget_payload_request(key)
-			patch_payload_ready.erase(key)
-			_upload_patch(key, true)
+			_upload_patch(key)
 
-func _upload_patch(key: Vector2i, allow_async: bool = false) -> bool:
+# Draws built `key` from its current payload; false while there is none (it is asked for then).
+func _upload_patch(key: Vector2i) -> bool:
 	if not patches.has(key):
 		return false
 	var total_start_us := Time.get_ticks_usec()
 	var patch: Dictionary = patches[key]
 	var fetch_start_us := total_start_us
 	var fetch_elapsed_ms := 0.0
-	var patch_data: Dictionary = _water_patch_data_for_key(key, allow_async)
+	var patch_data: Dictionary = simulation_node.take_water_patch_payload(key)
 	fetch_elapsed_ms += float(Time.get_ticks_usec() - fetch_start_us) / 1000.0
 	if patch_data.is_empty():
-		if allow_async:
-			return false
-		_remove_patch(key)
 		return false
 
 	patch["last_patch_data"] = _payload_metadata(patch_data)
@@ -717,25 +698,6 @@ func _upload_patch(key: Vector2i, allow_async: bool = false) -> bool:
 # the terrain's resident patches the water's and calls these, one unit at a time under its frame
 # budget. None of them calls the StreamNode back (it is mid-frame): what it must know is returned.
 
-## Requests the water payloads of `keys` (flat x, z pairs); `prewarm` marks a prewarm build's
-## requests, which a settled view does not wait for. Answers, as flat x, z, news triples, the keys
-## whose payload is already held or built (news 1).
-func stream_request(keys: PackedInt32Array, prewarm: bool) -> PackedInt32Array:
-	var answers := PackedInt32Array()
-	var wanted: Array[Vector2i] = []
-	for index in range(0, keys.size(), 2):
-		var key := Vector2i(keys[index], keys[index + 1])
-		if patch_payload_ready.has(key) or patches.has(key):
-			answers.append_array(PackedInt32Array([key.x, key.y, 1]))
-		else:
-			if not prewarm:
-				_prewarm_requests.erase(key)
-			elif not patch_payload_requested.has(key):
-				_prewarm_requests[key] = true
-			wanted.append(key)
-	_request_water_patch_payloads(wanted, wanted.size())
-	return answers
-
 ## Makes `key` resident at mesh step `step`, building its node from its payload if needed.
 ## Answers Vector2i(status, state): status 0 resident, 1 no payload (requested again); state its
 ## water as `_water_state` (the backdrop holds its ground until its water draws, `TERRAIN-58`).
@@ -856,13 +818,6 @@ func stream_release(key: Vector2i) -> int:
 		simulation_node.clear_water_patch_mesh_cache(PackedInt32Array([key.x, key.y]))
 	return 0
 
-func _remove_patch(key: Vector2i) -> void:
-	if not patches.has(key):
-		return
-	_free_patch(key)
-	# The streaming core wants it again while its terrain patch is resident.
-	_stream.water_patch_removed(key)
-
 # Frees built `key`'s node back to the pool. Calls the stream node nothing (a release runs
 # inside its frame).
 func _free_patch(key: Vector2i) -> void:
@@ -893,9 +848,6 @@ func _clear_patches() -> void:
 	resident_patch_lookup.clear()
 	_held_draws.clear()
 	patches_cleared.emit()
-	patch_payload_requested.clear()
-	_prewarm_requests.clear()
-	patch_payload_ready.clear()
 	pending_water_ack_states = PackedInt64Array()
 	mesh_refresh_queue.clear()
 	mesh_upgrade_queue.clear()
@@ -1308,86 +1260,6 @@ func _road_geometry_water_border_line() -> String:
 
 func _patch_visible_depth_count(patch_data: Dictionary) -> int:
 	return int(patch_data.get("depth_nonzero_count", 1))
-
-# A payload request ended (answered, failed or dropped).
-func _forget_payload_request(key: Vector2i) -> void:
-	patch_payload_requested.erase(key)
-	_prewarm_requests.erase(key)
-
-func _request_water_patch_payload(key: Vector2i, include_existing: bool = false) -> bool:
-	var keys: Array[Vector2i] = []
-	keys.append(key)
-	return _request_water_patch_payloads(keys, 1, include_existing) > 0
-
-func _request_water_patch_payloads(
-	keys: Array[Vector2i],
-	budget: int,
-	include_existing: bool = false
-) -> int:
-	if budget <= 0 or not simulation_node.has_method("request_water_patch_payloads"):
-		return 0
-	var flat_requests := PackedInt32Array()
-	var requested_count := 0
-	for key in keys:
-		if requested_count >= budget:
-			break
-		if (
-			(not include_existing and patches.has(key))
-			or patch_payload_ready.has(key)
-			or patch_payload_requested.has(key)
-		):
-			continue
-		flat_requests.push_back(key.x)
-		flat_requests.push_back(key.y)
-		patch_payload_requested[key] = true
-		requested_count += 1
-	if not flat_requests.is_empty():
-		simulation_node.request_water_patch_payloads(flat_requests)
-	return requested_count
-
-func _poll_ready_water_patch_payloads(budget: int) -> int:
-	if budget <= 0 or not simulation_node.has_method("poll_ready_water_patch_payloads"):
-		return 0
-	var result: Dictionary = simulation_node.poll_ready_water_patch_payloads(budget) as Dictionary
-	var failed_patch_keys: PackedInt32Array = result.get(
-		"failed_patch_keys", PackedInt32Array()
-	) as PackedInt32Array
-	for pair_index in range(failed_patch_keys.size() >> 1):
-		var offset := pair_index * 2
-		var failed_key := Vector2i(failed_patch_keys[offset], failed_patch_keys[offset + 1])
-		_forget_payload_request(failed_key)
-		_stream.water_payload(failed_key, 0)
-	var payloads: Array = result.get("patches", []) as Array
-	var accepted_count := 0
-	for payload_variant in payloads:
-		var patch_data: Dictionary = payload_variant as Dictionary
-		var key := Vector2i(
-			int(patch_data.get("patch_x", -1)),
-			int(patch_data.get("patch_z", -1))
-		)
-		if key.x < 0 or key.y < 0:
-			continue
-		if not patch_payload_requested.has(key):
-			continue
-		patch_payload_ready[key] = patch_data
-		_forget_payload_request(key)
-		_stream.water_payload(key, 1)
-		accepted_count += 1
-	# The request books agree (`TERRAIN-35`, as terrain.gd's poll). Debug builds only; O(1).
-	assert(_stream.get_patch_requests().y <= patch_payload_requested.size(),
-		"TERRAIN-35: the streaming core waits on a water payload request no longer tracked")
-	assert(patch_payload_requested.size() <= int(result.get("requested_after_count", patch_payload_requested.size())),
-		"TERRAIN-35: a tracked water payload request the payload jobs no longer hold")
-	return accepted_count
-
-func _water_patch_data_for_key(key: Vector2i, _allow_async: bool = false) -> Dictionary:
-	if patch_payload_ready.has(key):
-		var ready_patch_data: Dictionary = patch_payload_ready[key] as Dictionary
-		patch_payload_ready.erase(key)
-		_forget_payload_request(key)
-		return ready_patch_data
-	_request_water_patch_payload(key, patches.has(key))
-	return {}
 
 # What a built patch keeps of its payload (`TERRAIN-41` B2): the metadata, without the depth
 # samples, which live on in its texture. A shallow copy. O(fields).

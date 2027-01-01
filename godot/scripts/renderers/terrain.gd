@@ -4,7 +4,8 @@
 ##
 ## Rust methods called: get_terrain_patch_layout(), get_dirty_terrain_patches(),
 ##   get_dirty_terrain_patch_payload_states(),
-##   request_terrain_patch_payloads(), poll_ready_terrain_patch_payloads(),
+##   take_terrain_patch_payload(), get_terrain_patch_payload_counts(),
+##   take_terrain_payload_worker_perf(),
 ##   get_terrain_border_loop(), get_heightmap_size(), get_terrain_world_size(),
 ##   is_terrain_dirty(), acknowledge_terrain_patches(), intersect_terrain(),
 ##   get_environment_image(), get_current_day(),
@@ -122,17 +123,14 @@ const PATCH_RESIDENCY_CULL_FAR_M := 8000.0
 const PATCH_RESOURCE_POOL_PREWARM_COUNT := 64
 # The pool takes what a steady flight returns: the budget's releases (`TERRAIN-41` B1).
 const PATCH_RESOURCE_POOL_MAX := 256
-const PATCH_PAYLOAD_POLL_BUDGET_PER_FRAME := 64
 const PATCH_WATER_TEXTURE_SYNC_BUDGET_PER_FRAME := 128
 const PATCH_WATER_TEXTURE_SYNC_BUDGET_MS := 1.0
 # A world load's preload (`TERRAIN-59`, the stream node's phases): none, the view's own patches
-# first with the fill held, the fill. While it runs the payload poll takes up to what the layers
-# request a frame (the stream node's PRELOAD_REQUESTS) and the water texture syncs run under a
-# slice like the patch units' (the load shows nothing to keep smooth; the window stays responsive).
+# first with the fill held, the fill. While it runs the water texture syncs run under a slice
+# like the patch units' (the load shows nothing to keep smooth; the window stays responsive).
 const PRELOAD_OFF := 0
 const PRELOAD_VIEW := 1
 const PRELOAD_FILL := 2
-const PRELOAD_PAYLOAD_POLL_BUDGET := 256
 const PRELOAD_WATER_TEXTURE_SYNC_BUDGET := 4096
 const PRELOAD_WATER_TEXTURE_SYNC_BUDGET_MS := 25.0
 # A dirty patch's stage (height and mask images, its land cover from the payload) as the install
@@ -211,17 +209,6 @@ var grain_albedo_texture: Texture2D
 var peat_ground_texture: Texture2D
 var patches: Dictionary = {}
 var resident_patch_lookup: Dictionary = {}
-var patch_payload_requested: Dictionary = {}
-var patch_payload_requested_generation: Dictionary = {}
-# Patch key -> [render step mm, reason] of a payload request Rust refused by contract: a bug,
-# logged once and never asked again (a refusal retried every frame hid TERRAIN-07-D's render
-# defect). Tests assert there is none (get_pending_render_work_counts()["refused"]).
-var patch_payload_refused: Dictionary = {}
-var patch_payload_ready: Dictionary = {}
-var patch_payload_road_generation: int = -1
-# Keys whose payload was requested for a prewarm build (a subset of patch_payload_requested): a
-# settled view does not wait for them.
-var _prewarm_requests: Dictionary = {}
 # The perf channel's split of this frame's patch builds (_create_patch), microseconds: builds,
 # total, resources, height texture, mesh and node, masks, material parameters, land cover.
 var _build_us := PackedFloat64Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
@@ -230,11 +217,10 @@ var _build_perf := false
 # and commit milliseconds and the patches it committed, since the last perf record.
 var _commit_us := PackedFloat64Array([0, 0, 0])
 # The dirty patches staged so far (`RENDER-40`, `RENDER-32-Q`): key -> stage, kept across frames
-# while the key's payload and spare resources still hold it, so an edit's patches stage a few a
+# while it is of the key's dirty generation and its spare texture, so an edit's patches stage a few a
 # frame inside the frame's install ledger and commit together.
 var _dirty_stages := {}
 var pending_terrain_ack_states: PackedInt64Array = PackedInt64Array()
-var dirty_patch_payload_generations: Dictionary = {}
 var patch_mesh_cache: Dictionary = {}
 var patch_resource_pool: Array[Dictionary] = []
 # Count of payload commits over all patches. See get_surface_commit_revision.
@@ -256,10 +242,6 @@ var _empty_land_cover := {}
 # The perf channel's land cover counts since the last record: asked, handed over, frames a dirty
 # commit waited for one, built patches drawing the empty one.
 var _land_cover_perf := PackedInt64Array([0, 0, 0, 0])
-# The perf channel's payload poll counts since the last record (`TERRAIN-41`): Rust's poll answers
-# summed (completed jobs' payloads, retries, payloads emitted, stale), its ready queue and requests
-# in flight before the last poll, and the payload workers' times (`worker_perf`, summed).
-var _poll_perf := {}
 # Patches whose water binding waits for a sync (`_queue_water_patch_texture_sync`): the drawn
 # ones, which a settled view waits for and which go first, then the background's, built patches
 # not drawn (a kept patch's binding follows its water patch's release or rebuild; `TERRAIN-41`).
@@ -409,7 +391,7 @@ func rebuild_from_simulation_state() -> void:
 	# the stream_* units below (`RENDER-32-M`). The water renderer registers itself as it rebuilds
 	# (`reset_water_patches`), after this.
 	_stream.reset_terrain_patches(
-		self, null, patch_cols, patch_rows, patch_interval_cells, terrain_cell_m, terrain_world_size
+		self, simulation_node, patch_cols, patch_rows, patch_interval_cells, terrain_cell_m, terrain_world_size
 	)
 	apply_terrain_memory()
 	_push_debug_modes()
@@ -481,16 +463,11 @@ func _process(delta: float) -> void:
 	var frame_start_us := Time.get_ticks_usec()
 	var perf_enabled := PerfDebug.is_enabled()
 	_build_perf = perf_enabled
-	var network_refresh_pending: bool = simulation_node.is_network_dirty()
-	var payload_poll_start_us := Time.get_ticks_usec()
 	var preloading: bool = _stream.is_terrain_preloading()
-	var payload_poll_count := _poll_ready_terrain_patch_payloads(
-		PRELOAD_PAYLOAD_POLL_BUDGET if preloading else PATCH_PAYLOAD_POLL_BUDGET_PER_FRAME)
 	_report_extras()
 	if not _land_cover_asked.is_empty():
 		_poll_land_covers()
-	var payload_poll_elapsed_ms := float(Time.get_ticks_usec() - payload_poll_start_us) / 1000.0
-	network_refresh_pending = network_refresh_pending or simulation_node.is_network_dirty()
+	var network_refresh_pending: bool = simulation_node.is_network_dirty()
 	var upload_elapsed_ms := 0.0
 	var border_elapsed_ms := 0.0
 	var water_sync_elapsed_ms := 0.0
@@ -504,11 +481,6 @@ func _process(delta: float) -> void:
 		_terrain_debug_dirty_patch_total += int(dirty_pairs.size() / 2)
 		_try_commit_standalone_terrain_visual_update()
 		upload_elapsed_ms = float(Time.get_ticks_usec() - dirty_start_us) / 1000.0
-	var prune_start_us := Time.get_ticks_usec()
-	if not simulation_node.is_terrain_dirty():
-		_prune_patch_payload_cache()
-	var prune_ms := float(Time.get_ticks_usec() - prune_start_us) / 1000.0
-
 	if not network_refresh_pending and not simulation_node.is_terrain_dirty():
 		_sync_land_cover()
 	_sync_biome_edits()
@@ -546,10 +518,6 @@ func _process(delta: float) -> void:
 			"resource_pool_release_count": float(_terrain_resource_pool_release_count),
 			"resource_pool_prewarm_count": float(_terrain_resource_pool_prewarm_count),
 			"resource_pool_size": float(patch_resource_pool.size()),
-			"payload_poll": payload_poll_elapsed_ms,
-			"payload_poll_count": float(payload_poll_count),
-			"payload_requested_count": float(patch_payload_requested.size()),
-			"payload_ready_count": float(patch_payload_ready.size()),
 			"upload": upload_elapsed_ms,
 			# The upload's parts (`RENDER-40`): dirty patches asked, the commit's prepare and
 			# commit, and the patches committed.
@@ -563,13 +531,11 @@ func _process(delta: float) -> void:
 			"land_cover_out": _land_cover_asked.size(),
 			"border": border_elapsed_ms,
 			"water_sync": water_sync_elapsed_ms,
-			# `TERRAIN-41`: the held and requested payloads' prune, and the built patches (resident
-			# or hidden: a patch that left keeps its node and textures).
-			"payload_prune": prune_ms,
+			# `TERRAIN-41`: the built patches, resident or hidden (a patch that left keeps its node
+			# and textures).
 			"patches_built": patches.size(),
 		}
-		perf_details.merge(_poll_perf)
-		_poll_perf.clear()
+		perf_details.merge(simulation_node.take_terrain_payload_worker_perf())
 		# The patch builds the streaming core ran since the last record (its units run after
 		# this script's frame).
 		var build_names := ["build_count", "build_ms", "build_resources_ms", "build_height_ms",
@@ -647,17 +613,18 @@ func get_resident_patch_keys() -> Array[Vector2i]:
 func _push_surface_generation(key: Vector2i) -> void:
 	_stream.set_terrain_surface_generation(key, get_patch_surface_generation(key))
 
-## The script's queues and the streaming core's patch counts (`terrain_missing`,
+## The payload jobs' counts, the script's queues and the streaming core's patch counts (`terrain_missing`,
 ## `terrain_leaving`, `terrain_lod_queue`, `terrain_resident` and the water's).
 func get_pending_render_work_counts() -> Dictionary:
+	var payloads: Vector4i = simulation_node.get_terrain_patch_payload_counts()
 	var counts := {
-		"payload_requested": patch_payload_requested.size(),
-		"prewarm_requested": _prewarm_requests.size(),
-		"payload_ready": patch_payload_ready.size(),
+		"payload_requested": payloads.y,
+		"prewarm_requested": payloads.y - payloads.x,
+		"payload_ready": payloads.z,
 		"pending_ack": int(pending_terrain_ack_states.size() / 3),
 		"water_texture_sync": water_texture_sync_queue.size(),
 		"water_texture_sync_background": water_texture_sync_background.size(),
-		"refused": patch_payload_refused.size(),
+		"refused": payloads.w,
 		"land_cover_asked": _land_cover_asked.size(),
 		"land_cover_landed": _land_cover_landed.size(),
 	}
@@ -670,13 +637,15 @@ func get_blocked_dirty_patch_failures() -> Array[Dictionary]:
 func has_blocked_dirty_patch_failure() -> bool:
 	return false
 
-## Payloads requested (prewarm's only with the background cache), an acknowledgement or a drawn
-## patch's water texture sync waiting, land covers asked or handed over and not uploaded, or the
+## Payloads requested (prewarm's only with the background cache) or arrived for an edit not drawn
+## yet, an acknowledgement or a drawn patch's water texture sync waiting, land covers asked or handed over and not uploaded, or the
 ## streaming core's patches missing, leaving or queued for a level check; with the background
 ## cache also payloads held for a later build and the syncs of patches not drawn.
 func has_pending_render_work(include_background_cache: bool = true) -> bool:
+	var payloads: Vector4i = simulation_node.get_terrain_patch_payload_counts()
 	return (
-		patch_payload_requested.size() > _prewarm_requests.size()
+		payloads.x > 0
+		or (payloads.z > 0 and simulation_node.is_terrain_dirty())
 		or not _land_cover_asked.is_empty()
 		or not _land_cover_landed.is_empty()
 		or not pending_terrain_ack_states.is_empty()
@@ -684,8 +653,7 @@ func has_pending_render_work(include_background_cache: bool = true) -> bool:
 		or _stream.has_terrain_pending_work()
 		or (
 			include_background_cache
-			and (not patch_payload_ready.is_empty() or not _prewarm_requests.is_empty()
-				or not water_texture_sync_background.is_empty())
+			and (payloads.y > 0 or payloads.z > 0 or not water_texture_sync_background.is_empty())
 		)
 	)
 
@@ -811,7 +779,7 @@ func _try_commit_standalone_terrain_visual_update() -> bool:
 		return false
 	var network_generation := _terrain_network_render_generation()
 	var prepare_start_us := Time.get_ticks_usec() if _build_perf else 0
-	var prepared := _prepare_staged_terrain_visual_update()
+	var prepared := prepare_terrain_visual_update(true)
 	if _build_perf:
 		_commit_us[0] += Time.get_ticks_usec() - prepare_start_us
 	if prepared.is_empty():
@@ -827,8 +795,6 @@ func _try_commit_standalone_terrain_visual_update() -> bool:
 	var commit_start_us := Time.get_ticks_usec()
 	var committed := commit_prepared_terrain_visual_update(prepared)
 	var commit_us := Time.get_ticks_usec() - commit_start_us
-	if committed:
-		_dirty_stages.clear()
 	if _stream != null:
 		_stream.charge_install(0, float(commit_us))
 	if _build_perf:
@@ -836,10 +802,17 @@ func _try_commit_standalone_terrain_visual_update() -> bool:
 		_commit_us[2] += (prepared["dirty_keys"] as Array).size() if committed else 0
 	return committed
 
-# `prepare_terrain_visual_update` for the standalone commit (`RENDER-40`): the dirty patches
-# stage a patch a unit while the frame's install ledger has room (the first of a frame always),
-# the staged ones kept across frames; ready only once every dirty patch is staged.
-func _prepare_staged_terrain_visual_update() -> Dictionary:
+func _terrain_network_render_generation() -> int:
+	if simulation_node.has_method("get_network_render_generation"):
+		return int(simulation_node.get_network_render_generation())
+	return int(simulation_node.get_road_tool_surface_generation())
+
+## Stages the drawn patches an edit left dirty from their payloads, for one commit together. Empty
+## until every one is staged: a payload not built yet is asked for, and the stages made so far are
+## kept across frames. `budgeted` (the standalone commit, `RENDER-40`): the patches stage while the
+## frame's install ledger has room, the first of a frame always; else all at once (the commit a road
+## waits for).
+func prepare_terrain_visual_update(budgeted: bool = false) -> Dictionary:
 	if not _retry_pending_terrain_ack():
 		return {}
 	var dirty_states: PackedInt64Array = simulation_node.get_dirty_terrain_patch_payload_states()
@@ -854,55 +827,53 @@ func _prepare_staged_terrain_visual_update() -> Dictionary:
 			"patch_stages": {},
 			"border_stage": _stage_terrain_border_update(),
 		}
-	if not _dirty_patch_payloads_ready_for_atomic_upload(dirty_keys):
-		return {}
-	if not _dirty_patch_payloads_renderable_for_atomic_upload(dirty_keys):
-		return {}
 	var stages := {}
 	var staged_this_frame := 0
 	var complete := true
-	for key in dirty_keys:
+	var land_cover_waits := false
+	for index in dirty_keys.size():
+		var key := dirty_keys[index]
 		if not patches.has(key):
 			continue
-		var patch_data: Dictionary = patch_payload_ready[key] as Dictionary
+		var patch: Dictionary = patches[key]
 		var stage: Dictionary = _dirty_stages.get(key, {})
-		# A kept stage holds while its payload is the one ready and no other commit took the
+		# A kept stage holds while it is of the dirty generation and no other commit took the
 		# patch's spare resources since.
 		if (
 			stage.is_empty()
-			or not is_same(stage["patch_data"], patch_data)
-			or not is_same(stage["height_texture"], (patches[key] as Dictionary).get("spare_height_texture"))
+			or int((stage["patch_data"] as Dictionary)["surface_generation"]) != dirty_states[index * 3 + 2]
+			or not is_same(stage["height_texture"], patch.get("spare_height_texture"))
 		):
-			if staged_this_frame > 0 and _stream != null and _stream.get_install_room_us() < DIRTY_STAGE_US:
+			if budgeted and staged_this_frame > 0 and _stream != null and _stream.get_install_room_us() < DIRTY_STAGE_US:
 				complete = false
 				continue
 			var start_us := Time.get_ticks_usec()
-			stage = _stage_terrain_patch_update(
-				key,
-				patch_data,
-				int(dirty_patch_payload_generations.get(key, -1)),
-				_terrain_patch_payload_render_step_mm(key)
-			)
-			if _stream != null:
-				_stream.charge_install(0, float(Time.get_ticks_usec() - start_us))
+			var patch_data: Dictionary = simulation_node.take_terrain_patch_payload(key, dirty_states[index * 3 + 2])
+			stage = {} if patch_data.is_empty() else _stage_terrain_patch_update(key, patch_data)
 			if stage.is_empty():
-				_dirty_stages.clear()
-				return {}
+				complete = false
+				continue
+			if budgeted and _stream != null:
+				_stream.charge_install(0, float(Time.get_ticks_usec() - start_us))
 			staged_this_frame += 1
+		# The streaming core may have given the patch another step since.
+		if int(stage["lod_step"]) != int(patch.get("lod_step", 1)):
+			stage["lod_step"] = int(patch.get("lod_step", 1))
+			stage["terrain_mesh"] = _terrain_patch_mesh_from_data(
+				stage["patch_data"], stage["lod_step"], stage["subdivision_factor"])
 		# The land cover alone is staged again when it is missing or went stale since (a 3x3
 		# revision moved): the batch waits for the land cover jobs' current one (`RENDER-40`),
 		# the rest of the stage kept.
 		if not _land_cover_current(key, stage["land_cover"]):
 			stage["land_cover"] = _stage_patch_land_cover(
-				key, patches[key], false, patch_data.get("land_cover", {}) as Dictionary
+				key, patch, false, (stage["patch_data"] as Dictionary).get("land_cover", {}) as Dictionary
 			)
-			if (stage["land_cover"] as Dictionary).is_empty():
-				complete = false
+			land_cover_waits = land_cover_waits or (stage["land_cover"] as Dictionary).is_empty()
 		stages[key] = stage
 	_dirty_stages = stages
-	if not complete and _build_perf:
+	if land_cover_waits and _build_perf:
 		_land_cover_perf[2] += 1
-	if not complete:
+	if not complete or land_cover_waits:
 		return {}
 	var border_stage: Dictionary = {}
 	if _dirty_patch_keys_touch_border(dirty_keys):
@@ -913,47 +884,6 @@ func _prepare_staged_terrain_visual_update() -> Dictionary:
 		"dirty_states": dirty_states,
 		"dirty_keys": dirty_keys,
 		"patch_stages": stages,
-		"border_stage": border_stage,
-	}
-
-func _terrain_network_render_generation() -> int:
-	if simulation_node.has_method("get_network_render_generation"):
-		return int(simulation_node.get_network_render_generation())
-	return int(simulation_node.get_road_tool_surface_generation())
-
-func prepare_terrain_visual_update(poll_ready: bool = true) -> Dictionary:
-	if not _retry_pending_terrain_ack():
-		return {}
-	var dirty_states: PackedInt64Array = simulation_node.get_dirty_terrain_patch_payload_states()
-	var dirty_keys := _dirty_patch_payload_keys_from_states(dirty_states)
-	if dirty_keys.is_empty():
-		if simulation_node.is_terrain_dirty():
-			return {}
-		return {
-			"dirty_states": dirty_states,
-			"dirty_keys": dirty_keys,
-			"patch_stages": {},
-			"border_stage": _stage_terrain_border_update(),
-		}
-
-	if poll_ready:
-		_poll_ready_terrain_patch_payloads(PATCH_PAYLOAD_POLL_BUDGET_PER_FRAME)
-	if not _dirty_patch_payloads_ready_for_atomic_upload(dirty_keys):
-		return {}
-	if not _dirty_patch_payloads_renderable_for_atomic_upload(dirty_keys):
-		return {}
-	var staged_result := _stage_dirty_patch_payloads_for_atomic_commit(dirty_keys)
-	if not bool(staged_result.get("valid", false)):
-		return {}
-	var border_stage: Dictionary = {}
-	if _dirty_patch_keys_touch_border(dirty_keys):
-		border_stage = _stage_dirty_border_update()
-		if not border_stage.is_empty() and not bool(border_stage.get("valid", false)):
-			return {}
-	return {
-		"dirty_states": dirty_states,
-		"dirty_keys": dirty_keys,
-		"patch_stages": staged_result["stages"],
 		"border_stage": border_stage,
 	}
 
@@ -982,11 +912,9 @@ func commit_prepared_terrain_visual_update(prepared: Dictionary) -> bool:
 	for key in dirty_keys:
 		if not patches.has(key):
 			continue
-		patch_payload_ready.erase(key)
-		patch_payload_requested.erase(key)
-		patch_payload_requested_generation.erase(key)
 		_commit_staged_patch_data(key, patch_stages[key] as Dictionary)
 		_queue_water_patch_texture_sync(key)
+	_dirty_stages.clear()
 	if not border_stage.is_empty():
 		_commit_terrain_border_stage(border_stage)
 	# Scene resources now represent this complete terrain batch. A failed exact acknowledgement
@@ -999,11 +927,11 @@ func _terrain_patch_cull_far_m(camera: Camera3D) -> float:
 	var height_scaled_far := camera_height * 4.0
 	return maxf(PATCH_RESIDENCY_CULL_FAR_M, height_scaled_far)
 
-func _create_patch(key: Vector2i, initial_lod_step: int, allow_async: bool = true) -> void:
+func _create_patch(key: Vector2i, initial_lod_step: int) -> void:
 	_graded_material_changed(key)
 	if patches.has(key):
 		return
-	var patch_data: Dictionary = _terrain_patch_data_for_key(key, false, allow_async)
+	var patch_data: Dictionary = simulation_node.take_terrain_patch_payload(key, -1)
 	if patch_data.is_empty():
 		return
 	var build_start_us := Time.get_ticks_usec() if _build_perf else 0
@@ -1142,40 +1070,6 @@ func _create_patch(key: Vector2i, initial_lod_step: int, allow_async: bool = tru
 		for part in 6:
 			_build_us[part + 2] += float(marks[part + 1] - marks[part])
 
-func _upload_patch(key: Vector2i, allow_async: bool = false) -> bool:
-	if not patches.has(key):
-		return false
-	var total_start_us := Time.get_ticks_usec()
-	var fetch_start_us := Time.get_ticks_usec()
-	var patch_data: Dictionary = _terrain_patch_data_for_key(key, false, allow_async)
-	var fetch_ms := float(Time.get_ticks_usec() - fetch_start_us) / 1000.0
-	if patch_data.is_empty():
-		if allow_async:
-			return false
-		_remove_patch(key)
-		if _road_debug_enabled:
-			MetrumDebug.log(
-				"road",
-				"terrain_upload key=(%d,%d) missing_patch_data=true fetch_ms=%.3f total_ms=%.3f"
-				% [
-					key.x,
-					key.y,
-					fetch_ms,
-					float(Time.get_ticks_usec() - total_start_us) / 1000.0,
-				]
-			)
-		return false
-	var stage := _stage_terrain_patch_update(
-		key,
-		patch_data,
-		int(patch_data.get("surface_generation", -1)),
-		_terrain_patch_payload_render_step_mm(key)
-	)
-	if stage.is_empty():
-		return false
-	_commit_staged_patch_data(key, stage, total_start_us, fetch_ms)
-	return true
-
 ## Updates only resident height textures touched by the current frame's gameplay stroke.
 ## The normal payload commit installs masks, mesh and land cover together on release.
 func apply_game_terrain_heights(updates: Array) -> void:
@@ -1284,21 +1178,10 @@ func finish_game_terrain_heights() -> void:
 	_stroke_released_ms = Time.get_ticks_msec()
 	held_stroke_rect = Rect2()
 
-## `land_cover`: the patch's land cover stage when the caller staged it already; else it is
-## staged here, and is `{}` while the land cover jobs build it (`RENDER-40`).
-func _stage_terrain_patch_update(
-	key: Vector2i,
-	patch_data: Dictionary,
-	expected_generation: int,
-	expected_render_step_mm: int,
-	land_cover: Dictionary = {}
-) -> Dictionary:
-	if not _terrain_patch_payload_is_stageable(
-		key,
-		patch_data,
-		expected_generation,
-		expected_render_step_mm
-	):
+## The detached resources of built patch `key` for `patch_data`, for a later commit. Its land cover is
+## `{}` while the land cover jobs build it (`RENDER-40`).
+func _stage_terrain_patch_update(key: Vector2i, patch_data: Dictionary) -> Dictionary:
+	if not _terrain_patch_payload_is_stageable(key, patch_data):
 		return {}
 	var patch: Dictionary = patches[key]
 	var texture_width := int(patch_data["texture_width"])
@@ -1355,15 +1238,13 @@ func _stage_terrain_patch_update(
 	if terrain_mesh == null:
 		return {}
 	var mesh_ms := float(Time.get_ticks_usec() - mesh_start_us) / 1000.0
-	if land_cover.is_empty():
-		land_cover = _stage_patch_land_cover(key, patch, false, patch_data.get("land_cover", {}) as Dictionary)
 	return {
 		"valid": true,
 		"patch_node_id": (patch["node"] as MeshInstance3D).get_instance_id(),
 		"patch_data": patch_data,
 		# The payload's land cover (built on the payload worker) when it is current, else the land
 		# cover jobs' (`RENDER-40`): never a query of the core.
-		"land_cover": land_cover,
+		"land_cover": _stage_patch_land_cover(key, patch, false, patch_data.get("land_cover", {}) as Dictionary),
 		"height_image": height_image,
 		"height_texture": height_texture,
 		"mask_image": mask_image,
@@ -1382,16 +1263,10 @@ func _stage_terrain_patch_update(
 		"mesh_ms": mesh_ms,
 	}
 
-func _commit_staged_patch_data(
-	key: Vector2i,
-	stage: Dictionary,
-	total_start_us: int = 0,
-	fetch_ms: float = 0.0
-) -> void:
+func _commit_staged_patch_data(key: Vector2i, stage: Dictionary) -> void:
 	_graded_material_changed(key)
 	patch_render_will_change.emit(key)
-	if total_start_us <= 0:
-		total_start_us = Time.get_ticks_usec()
+	var start_us := Time.get_ticks_usec()
 	var patch: Dictionary = patches[key]
 	var patch_data: Dictionary = stage["patch_data"] as Dictionary
 	var old_height_image: Image = patch["height_image"] as Image
@@ -1476,14 +1351,13 @@ func _commit_staged_patch_data(
 	if _road_debug_enabled:
 		MetrumDebug.log(
 			"road",
-			"terrain_upload key=(%d,%d) fetch_ms=%.3f texture_ms=%.3f mesh_ms=%.3f total_ms=%.3f"
+			"terrain_upload key=(%d,%d) texture_ms=%.3f mesh_ms=%.3f commit_ms=%.3f"
 			% [
 				key.x,
 				key.y,
-				fetch_ms,
 				float(stage["texture_ms"]),
 				float(stage["mesh_ms"]),
-				float(Time.get_ticks_usec() - total_start_us) / 1000.0,
+				float(Time.get_ticks_usec() - start_us) / 1000.0,
 			]
 		)
 
@@ -1507,25 +1381,6 @@ func _set_patch_node_visible(key: Vector2i, patch_node: MeshInstance3D, shown: b
 # residency, levels of detail and prewarm after the camera moved and calls these, one unit at a
 # time under its frame budget. None of them calls the StreamNode back (it is mid-frame): what it
 # must know is returned.
-
-## Requests the payloads of `keys` (flat x, z pairs); `prewarm` marks a prewarm build's requests,
-## which a settled view does not wait for. Answers, as flat x, z, news triples, the keys whose
-## payload is already held or built (news 1) or was refused (2).
-func stream_request(keys: PackedInt32Array, prewarm: bool) -> PackedInt32Array:
-	var answers := PackedInt32Array()
-	var wanted: Array[Vector2i] = []
-	for index in range(0, keys.size(), 2):
-		var key := Vector2i(keys[index], keys[index + 1])
-		if patch_payload_ready.has(key) or patches.has(key):
-			answers.append_array(PackedInt32Array([key.x, key.y, 1]))
-		elif patch_payload_refused.has(key):
-			answers.append_array(PackedInt32Array([key.x, key.y, 2]))
-		else:
-			wanted.append(key)
-			if prewarm:
-				_prewarm_requests[key] = true
-	_request_terrain_patch_payloads(wanted, wanted.size())
-	return answers
 
 ## Makes `key` resident at mesh step `step`, building its node from its payload if needed.
 ## Answers Vector2i(status, surface generation): status 0 resident, 1 no payload (requested
@@ -1572,14 +1427,13 @@ func stream_deactivate(key: Vector2i) -> void:
 
 ## Releases built, hidden `key` (`TERRAIN-41` B1: it lies beyond the budget's release rectangle):
 ## its node, material and textures go back to the pool. Answers 0 released, 1 nothing built,
-## 2 a network publication is pending (no release this frame), 3 busy (its own commit is staged
-## or its own payload request is in flight).
+## 2 a network publication is pending (no release this frame), 3 busy (its own commit is staged).
 func stream_release(key: Vector2i) -> int:
 	if not patches.has(key):
 		return 1
 	if simulation_node.is_network_dirty():
 		return 2
-	if resident_patch_lookup.has(key) or _dirty_stages.has(key) or patch_payload_requested.has(key):
+	if resident_patch_lookup.has(key) or _dirty_stages.has(key):
 		return 3
 	_free_patch(key)
 	return 0
@@ -1587,7 +1441,6 @@ func stream_release(key: Vector2i) -> int:
 ## Builds `key`'s node hidden at mesh step `step` (prewarm). Answers its surface generation, -2
 ## when nothing was built (its payload went).
 func stream_build(key: Vector2i, step: int) -> int:
-	_prewarm_requests.erase(key)
 	if not patches.has(key):
 		_create_patch(key, step)
 	if not patches.has(key):
@@ -1661,14 +1514,8 @@ func _clear_patches() -> void:
 	_stream.clear_terrain_patches()
 	if graded_tiles != null and not graded_tiles.resident_keys().is_empty():
 		graded_tiles.forget_patches()
-	patch_payload_requested.clear()
-	patch_payload_requested_generation.clear()
-	patch_payload_ready.clear()
-	dirty_patch_payload_generations.clear()
-	patch_payload_refused.clear()
-	patch_payload_road_generation = -1
+	_dirty_stages.clear()
 	pending_terrain_ack_states = PackedInt64Array()
-	_prewarm_requests.clear()
 	# A load restarts both epoch counters, so an old value could match a new world.
 	_land_cover_clean_epoch = -1
 	_biome_clean_generation = -1
@@ -2195,49 +2042,16 @@ func _dirty_patch_keys(flat_pairs: PackedInt32Array) -> Array[Vector2i]:
 		keys.append(Vector2i(flat_pairs[index * 2], flat_pairs[index * 2 + 1]))
 	return keys
 
-func _dirty_patch_payload_keys_from_states(
-	flat_states: PackedInt64Array
-) -> Array[Vector2i]:
+func _dirty_patch_payload_keys_from_states(flat_states: PackedInt64Array) -> Array[Vector2i]:
 	var keys: Array[Vector2i] = []
-	dirty_patch_payload_generations.clear()
-	var state_count := flat_states.size() / 3
-	for index in range(state_count):
-		var key := Vector2i(
-			int(flat_states[index * 3]),
-			int(flat_states[index * 3 + 1])
-		)
-		var generation := int(flat_states[index * 3 + 2])
-		var render_step_mm := _terrain_patch_payload_render_step_mm(key)
+	for index in range(0, flat_states.size(), 3):
+		var key := Vector2i(flat_states[index], flat_states[index + 1])
 		# A kept (built, hidden) patch that turns dirty is released, not restaged (`TERRAIN-41`
 		# B1): only drawn patches are staged, so the commit never waits for hidden ones; the
-		# budget's fill builds it again from a current payload. From here its requests are the
-		# streaming core's (`TERRAIN-35`).
+		# budget's fill builds it again from a current payload.
 		if patches.has(key) and not resident_patch_lookup.has(key):
 			_remove_patch(key)
-		var built := patches.has(key)
 		keys.append(key)
-		dirty_patch_payload_generations[key] = generation
-		# A built patch's request is this commit's own: retired here, asked again at the new
-		# generation. A patch without a node was asked for by the streaming core, which keeps it
-		# requested until it hears the request's end (`TERRAIN-35`): that request stays tracked,
-		# and the payload jobs (Rust), which check each payload's generation, answer it as a retry
-		# on arrival, relayed to the core as Dropped news by the poll.
-		if built and patch_payload_requested.has(key) and (
-			int(patch_payload_requested.get(key, -1)) != render_step_mm
-			or int(patch_payload_requested_generation.get(key, -1)) != generation
-		):
-			patch_payload_requested.erase(key)
-			patch_payload_requested_generation.erase(key)
-		if patch_payload_ready.has(key):
-			var ready_patch_data: Dictionary = patch_payload_ready[key] as Dictionary
-			if (
-				int(ready_patch_data.get("render_step_mm", -1)) != render_step_mm
-				or int(ready_patch_data.get("surface_generation", -1)) != generation
-			):
-				patch_payload_ready.erase(key)
-				# The core counted on this payload for a patch without a node: ask again.
-				if not built:
-					_stream.terrain_payload(key, 0)
 	return keys
 
 func _acknowledge_terrain_batch(flat_states: PackedInt64Array) -> bool:
@@ -2289,256 +2103,6 @@ func road_geometry_debug_patch_lines(flat_pairs: PackedInt32Array) -> Array[Stri
 		)
 	return lines
 
-func _terrain_patch_payload_render_step_mm(_key: Vector2i) -> int:
-	return 0
-
-func _road_surface_payload_generation() -> int:
-	if simulation_node.has_method("get_road_tool_surface_generation"):
-		return int(simulation_node.get_road_tool_surface_generation())
-	return 0
-
-func _sync_patch_payload_road_generation() -> void:
-	# Terrain payload validity is patch-local. Dirty-state generations below
-	# retire only affected requests; the road-tool revision is diagnostic here.
-	patch_payload_road_generation = _road_surface_payload_generation()
-
-func _request_terrain_patch_payload(key: Vector2i, include_existing: bool = false) -> bool:
-	var keys: Array[Vector2i] = []
-	keys.append(key)
-	return _request_terrain_patch_payloads(keys, 1, include_existing) > 0
-
-func _request_terrain_patch_payloads(
-	keys: Array[Vector2i],
-	budget: int,
-	include_existing: bool = false
-) -> int:
-	if budget <= 0 or not simulation_node.has_method("request_terrain_patch_payloads"):
-		return 0
-	var flat_requests := PackedInt32Array()
-	var requested_count := 0
-	_sync_patch_payload_road_generation()
-	for key in keys:
-		if requested_count >= budget:
-			break
-		if not include_existing and patches.has(key):
-			continue
-		var render_step_mm := _terrain_patch_payload_render_step_mm(key)
-		if patch_payload_ready.has(key):
-			var ready_patch_data: Dictionary = patch_payload_ready[key] as Dictionary
-			if int(ready_patch_data.get("render_step_mm", -1)) == render_step_mm:
-				continue
-			patch_payload_ready.erase(key)
-		if int(patch_payload_requested.get(key, -1)) == render_step_mm:
-			continue
-		if patch_payload_refused.has(key) and int(patch_payload_refused[key][0]) == render_step_mm:
-			continue
-		flat_requests.push_back(key.x)
-		flat_requests.push_back(key.y)
-		flat_requests.push_back(render_step_mm)
-		requested_count += 1
-	if not flat_requests.is_empty():
-		var result: Dictionary = simulation_node.request_terrain_patch_payloads(flat_requests)
-		var tracked_requests: PackedInt64Array = result.get(
-			"tracked_requests",
-			PackedInt64Array()
-		) as PackedInt64Array
-		var tracked_count := tracked_requests.size() / 4
-		for index in range(tracked_count):
-			var key := Vector2i(
-				int(tracked_requests[index * 4]),
-				int(tracked_requests[index * 4 + 1])
-			)
-			patch_payload_requested[key] = int(tracked_requests[index * 4 + 2])
-			patch_payload_requested_generation[key] = int(tracked_requests[index * 4 + 3])
-	return requested_count
-
-func _poll_ready_terrain_patch_payloads(budget: int) -> int:
-	if budget <= 0 or not simulation_node.has_method("poll_ready_terrain_patch_payloads"):
-		return 0
-	var call_start_us := Time.get_ticks_usec() if _build_perf else 0
-	var result: Dictionary = simulation_node.poll_ready_terrain_patch_payloads(budget) as Dictionary
-	if _build_perf:
-		# The Rust call alone (its payloads' dictionaries included), the rest is this loop's.
-		_poll_perf["poll_call_ms"] = (float(_poll_perf.get("poll_call_ms", 0.0))
-			+ float(Time.get_ticks_usec() - call_start_us) / 1000.0)
-		_note_poll_perf(result)
-	var payloads: Array = result.get("patches", []) as Array
-	var accepted_count := 0
-	_sync_patch_payload_road_generation()
-	var retry_requests: PackedInt64Array = result.get(
-		"retry_requests",
-		PackedInt64Array()
-	) as PackedInt64Array
-	var retry_count := retry_requests.size() / 4
-	for index in range(retry_count):
-		var retry_key := Vector2i(
-			int(retry_requests[index * 4]),
-			int(retry_requests[index * 4 + 1])
-		)
-		var retry_render_step_mm := int(retry_requests[index * 4 + 2])
-		var retry_generation := int(retry_requests[index * 4 + 3])
-		if (
-			int(patch_payload_requested.get(retry_key, -1)) == retry_render_step_mm
-			and int(patch_payload_requested_generation.get(retry_key, -1)) == retry_generation
-		):
-			patch_payload_requested.erase(retry_key)
-			patch_payload_requested_generation.erase(retry_key)
-			_prewarm_requests.erase(retry_key)
-			_stream.terrain_payload(retry_key, 0)
-	var refused_requests: PackedInt64Array = result.get(
-		"refused_requests",
-		PackedInt64Array()
-	) as PackedInt64Array
-	var refused_reasons: PackedStringArray = result.get("refused_reasons", PackedStringArray()) as PackedStringArray
-	for index in range(refused_requests.size() / 4):
-		var refused_key := Vector2i(int(refused_requests[index * 4]), int(refused_requests[index * 4 + 1]))
-		var refused_step := int(refused_requests[index * 4 + 2])
-		var reason := refused_reasons[index] if index < refused_reasons.size() else "unknown"
-		if int(patch_payload_requested.get(refused_key, -1)) == refused_step:
-			patch_payload_requested.erase(refused_key)
-			patch_payload_requested_generation.erase(refused_key)
-			_prewarm_requests.erase(refused_key)
-			_stream.terrain_payload(refused_key, 2)
-		if not patch_payload_refused.has(refused_key):
-			MetrumDebug.log(
-				"terrain",
-				"terrain payload refused key=(%d,%d) step_mm=%d reason=%s"
-				% [refused_key.x, refused_key.y, refused_step, reason]
-			)
-		patch_payload_refused[refused_key] = [refused_step, reason]
-	for payload_variant in payloads:
-		var patch_data: Dictionary = payload_variant as Dictionary
-		var key := Vector2i(
-			int(patch_data.get("patch_x", -1)),
-			int(patch_data.get("patch_z", -1))
-		)
-		if key.x < 0 or key.y < 0:
-			continue
-		if not patch_payload_requested.has(key):
-			continue
-		var payload_generation := int(patch_data.get("surface_generation", -1))
-		var requested_generation := int(patch_payload_requested_generation.get(key, -1))
-		if payload_generation != requested_generation:
-			continue
-		var render_step_mm := int(patch_data.get("render_step_mm", _terrain_patch_payload_render_step_mm(key)))
-		if int(patch_payload_requested.get(key, -1)) != render_step_mm:
-			continue
-		_prewarm_requests.erase(key)
-		if bool(patch_data.get("retry", false)):
-			patch_payload_requested.erase(key)
-			patch_payload_requested_generation.erase(key)
-			_stream.terrain_payload(key, 0)
-			accepted_count += 1
-			continue
-		patch_payload_ready[key] = patch_data
-		patch_payload_requested.erase(key)
-		patch_payload_requested_generation.erase(key)
-		_stream.terrain_payload(key, 1)
-		accepted_count += 1
-	# The request books agree (`TERRAIN-35`): each patch the streaming core marks requested is a
-	# request tracked here, and each request tracked here one the payload jobs still hold. A
-	# request dropped here without news to the core breaks the first (the patch is never asked
-	# for again), one the jobs end unreported the second. Debug builds only: an assert is not
-	# evaluated in a release export. O(1).
-	assert(_stream.get_patch_requests().x <= patch_payload_requested.size(),
-		"TERRAIN-35: the streaming core waits on a terrain payload request no longer tracked")
-	assert(patch_payload_requested.size() <= int(result.get("requested_after_count", patch_payload_requested.size())),
-		"TERRAIN-35: a tracked terrain payload request the payload jobs no longer hold")
-	return accepted_count
-
-# Sums one poll's answer into the perf channel's counts (`TERRAIN-41`).
-func _note_poll_perf(result: Dictionary) -> void:
-	for key: String in ["completed_count", "failed_count", "emitted_count", "stale_ready_count"]:
-		_poll_perf["poll_" + key] = int(_poll_perf.get("poll_" + key, 0)) + int(result.get(key, 0))
-	_poll_perf["poll_ready_before"] = int(result.get("ready_before_count", 0))
-	_poll_perf["poll_requested_before"] = int(result.get("requested_before_count", 0))
-	var worker: Dictionary = result.get("worker_perf", {})
-	for key: String in worker:
-		# The job counts are the latest poll's; the times are summed, the longest run kept.
-		var value: float = float(worker[key])
-		if key == "run_max_ms":
-			value = maxf(value, float(_poll_perf.get("worker_" + key, 0.0)))
-		elif not key.begins_with("jobs_"):
-			value += float(_poll_perf.get("worker_" + key, 0.0))
-		_poll_perf["worker_" + key] = value
-
-# Drops held and requested payloads the streaming core no longer wants: outside its prewarm
-# square (the wanted square), and held payloads of built patches. O(held +
-# requested payloads), none on a settled frame.
-func _prune_patch_payload_cache() -> void:
-	_sync_patch_payload_road_generation()
-	if patch_payload_ready.is_empty() and patch_payload_requested.is_empty():
-		return
-	var halo: Vector4i = _stream.get_terrain_halo()
-	var outside := func(key: Vector2i) -> bool:
-		return key.x < halo.x or key.y < halo.y or key.x > halo.z or key.y > halo.w
-	for key_variant in patch_payload_ready.keys():
-		var key: Vector2i = key_variant
-		if patches.has(key):
-			patch_payload_ready.erase(key)
-			continue
-		if outside.call(key):
-			patch_payload_ready.erase(key)
-			_stream.terrain_payload(key, 0)
-	for key_variant in patch_payload_requested.keys():
-		var key: Vector2i = key_variant
-		if not patches.has(key) and not resident_patch_lookup.has(key) and outside.call(key):
-			patch_payload_requested.erase(key)
-			patch_payload_requested_generation.erase(key)
-			_prewarm_requests.erase(key)
-			_stream.terrain_payload(key, 0)
-
-func _dirty_patch_payloads_ready_for_atomic_upload(keys: Array[Vector2i]) -> bool:
-	var all_ready := true
-	for key in keys:
-		if not patches.has(key):
-			continue
-		if not _patch_payload_ready_for_key(key):
-			all_ready = false
-	return all_ready
-
-func _dirty_patch_payloads_renderable_for_atomic_upload(keys: Array[Vector2i]) -> bool:
-	for key in keys:
-		if not patches.has(key):
-			continue
-		var patch_data: Dictionary = patch_payload_ready.get(key, {}) as Dictionary
-		if patch_data.is_empty():
-			return false
-	return true
-
-func _stage_dirty_patch_payloads_for_atomic_commit(keys: Array[Vector2i]) -> Dictionary:
-	# The land covers first: while one waits for the land cover jobs (`RENDER-40`) nothing else is
-	# staged, so a retry next frame stages no height twice.
-	var land_covers: Dictionary = {}
-	var waiting := false
-	for key in keys:
-		if not patches.has(key):
-			continue
-		var prepared: Dictionary = (patch_payload_ready[key] as Dictionary).get("land_cover", {})
-		land_covers[key] = _stage_patch_land_cover(key, patches[key], false, prepared)
-		waiting = waiting or (land_covers[key] as Dictionary).is_empty()
-	if waiting:
-		if _build_perf:
-			_land_cover_perf[2] += 1
-		return {"valid": false, "stages": {}}
-	var stages: Dictionary = {}
-	for key in keys:
-		if not patches.has(key):
-			continue
-		var patch_data: Dictionary = patch_payload_ready[key] as Dictionary
-		var expected_generation := int(dirty_patch_payload_generations.get(key, -1))
-		var stage := _stage_terrain_patch_update(
-			key,
-			patch_data,
-			expected_generation,
-			_terrain_patch_payload_render_step_mm(key),
-			land_covers[key]
-		)
-		if stage.is_empty():
-			return {"valid": false, "stages": {}}
-		stages[key] = stage
-	return {"valid": true, "stages": stages}
-
 func _terrain_patch_stage_matches_target(key: Vector2i, stage: Dictionary) -> bool:
 	if not bool(stage.get("valid", false)) or not patches.has(key):
 		return false
@@ -2557,12 +2121,7 @@ func _terrain_patch_stage_matches_target(key: Vector2i, stage: Dictionary) -> bo
 		and stage.get("terrain_mesh", null) is Mesh
 	)
 
-func _terrain_patch_payload_is_stageable(
-	key: Vector2i,
-	patch_data: Dictionary,
-	expected_generation: int,
-	expected_render_step_mm: int
-) -> bool:
+func _terrain_patch_payload_is_stageable(key: Vector2i, patch_data: Dictionary) -> bool:
 	if not patches.has(key):
 		return false
 	var patch: Dictionary = patches[key]
@@ -2579,9 +2138,6 @@ func _terrain_patch_payload_is_stageable(
 		or int(patch_data["patch_x"]) != key.x
 		or int(patch_data["patch_z"]) != key.y
 		or typeof(patch_data.get("surface_generation", null)) != TYPE_INT
-		or int(patch_data["surface_generation"]) != expected_generation
-		or typeof(patch_data.get("render_step_mm", null)) != TYPE_INT
-		or int(patch_data["render_step_mm"]) != expected_render_step_mm
 	):
 		return false
 	for field in [
@@ -2629,36 +2185,6 @@ func _terrain_patch_payload_is_stageable(
 func _terrain_numeric_field_is_finite(patch_data: Dictionary, field: String) -> bool:
 	var value = patch_data.get(field, null)
 	return (typeof(value) == TYPE_FLOAT or typeof(value) == TYPE_INT) and is_finite(float(value))
-
-func _patch_payload_ready_for_key(key: Vector2i) -> bool:
-	var expected_render_step_mm := _terrain_patch_payload_render_step_mm(key)
-	_sync_patch_payload_road_generation()
-	if patch_payload_ready.has(key):
-		var ready_patch_data: Dictionary = patch_payload_ready[key] as Dictionary
-		if int(ready_patch_data.get("render_step_mm", expected_render_step_mm)) == expected_render_step_mm:
-			return true
-		patch_payload_ready.erase(key)
-	_request_terrain_patch_payload(key, true)
-	return false
-
-func _terrain_patch_data_for_key(
-	key: Vector2i,
-	_include_debug: bool = false,
-	_allow_async: bool = false
-) -> Dictionary:
-	var expected_render_step_mm := _terrain_patch_payload_render_step_mm(key)
-	_sync_patch_payload_road_generation()
-	if patch_payload_ready.has(key):
-		var ready_patch_data: Dictionary = patch_payload_ready[key] as Dictionary
-		if int(ready_patch_data.get("render_step_mm", expected_render_step_mm)) == expected_render_step_mm:
-			patch_payload_ready.erase(key)
-			patch_payload_requested.erase(key)
-			patch_payload_requested_generation.erase(key)
-			_prewarm_requests.erase(key)
-			return ready_patch_data
-		patch_payload_ready.erase(key)
-	_request_terrain_patch_payload(key, patches.has(key))
-	return {}
 
 func _terrain_patch_height_bytes(patch_data: Dictionary) -> PackedByteArray:
 	return patch_data["height_bytes"] as PackedByteArray

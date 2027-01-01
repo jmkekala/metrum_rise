@@ -9,10 +9,11 @@
 //!   back (`Dropped`) when that job ends, for its asker to ask again (`TERRAIN-35`).
 //! - A job dropped by [`PayloadJobs::abandon`] or [`PayloadJobs::clear`] still runs, and its end
 //!   changes nothing, whatever was asked since (`TERRAIN-111`).
-//! - Every request ends in exactly one piece of news, unless it is forgotten or the world goes.
+//! - Every request ends in exactly one piece of news, unless the world goes.
+//! - A refused patch is never built again in its world: who asks hears `Refused` at once.
 
 use crate::nodes::sim::render::stream::layers::terrain::Payload;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 
 /// A render patch's column and row.
@@ -41,13 +42,34 @@ struct Asked<G> {
     ahead: bool,
 }
 
+/// The jobs' worker times while the perf channel is on (`TERRAIN-41`): a job is one batch of
+/// requests. The job counts are running totals, the rest is since [`PayloadJobs::take_perf`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(in crate::nodes::simulation_node) struct WorkerPerf {
+    pub(in crate::nodes::simulation_node) spawned: u64,
+    pub(in crate::nodes::simulation_node) started: u64,
+    pub(in crate::nodes::simulation_node) finished: u64,
+    // Payloads built, and requests handed back (the core was busy, or a generation moved).
+    pub(in crate::nodes::simulation_node) built: u64,
+    pub(in crate::nodes::simulation_node) retried: u64,
+    // Microseconds summed over the finished jobs: from the spawn to the worker's start, the
+    // sources under the core's lock, the rest of the build off it, the whole run; the longest run.
+    pub(in crate::nodes::simulation_node) queue_us: f64,
+    pub(in crate::nodes::simulation_node) source_us: f64,
+    pub(in crate::nodes::simulation_node) bake_us: f64,
+    pub(in crate::nodes::simulation_node) run_us: f64,
+    pub(in crate::nodes::simulation_node) run_max_us: f64,
+}
+
 /// The payloads asked for, built and held, by patch. Every step is `O(1)` unless it says so.
 pub(in crate::nodes::simulation_node) struct PayloadJobs<P: PatchPayload> {
     next_id: u64,
     asked: HashMap<PatchAt, Asked<P::Generation>>,
     running: HashMap<PatchAt, PayloadRequest<P::Generation>>,
     held: HashMap<PatchAt, P>,
+    refused: HashSet<PatchAt>,
     news: Vec<(PatchAt, Payload)>,
+    pub(in crate::nodes::simulation_node) perf: WorkerPerf,
 }
 
 impl<P: PatchPayload> Default for PayloadJobs<P> {
@@ -57,15 +79,17 @@ impl<P: PatchPayload> Default for PayloadJobs<P> {
             asked: HashMap::new(),
             running: HashMap::new(),
             held: HashMap::new(),
+            refused: HashSet::new(),
             news: Vec::new(),
+            perf: WorkerPerf::default(),
         }
     }
 }
 
 impl<P: PatchPayload> PayloadJobs<P> {
     /// Asks for `at` at `generation`. Returns the request a job must be started for, none when one
-    /// is on its way, when the request waits behind an older job, or when the payload is held
-    /// (which is news at once).
+    /// is on its way, when the request waits behind an older job, or when the payload is held or
+    /// was refused (which is news at once).
     pub(in crate::nodes::simulation_node) fn ask(
         &mut self,
         at: PatchAt,
@@ -78,6 +102,10 @@ impl<P: PatchPayload> PayloadJobs<P> {
                 return None;
             }
             self.held.remove(&at);
+        }
+        if self.refused.contains(&at) {
+            self.news.push((at, Payload::Refused));
+            return None;
         }
         if let Some(asked) = self.asked.get_mut(&at)
             && asked.request.generation == generation
@@ -127,10 +155,18 @@ impl<P: PatchPayload> PayloadJobs<P> {
         news: Payload,
     ) -> bool {
         let stood = self.end(request);
-        if stood {
+        if stood && news == Payload::Refused {
+            self.refuse(request.at);
+        } else if stood {
             self.news.push((request.at, news));
         }
         stood
+    }
+
+    /// Refuses the payload of `at` for good.
+    pub(in crate::nodes::simulation_node) fn refuse(&mut self, at: PatchAt) {
+        self.refused.insert(at);
+        self.news.push((at, Payload::Refused));
     }
 
     /// Takes the payload of `at` if it is of `generation`. An older one is dropped.
@@ -185,6 +221,11 @@ impl<P: PatchPayload> PayloadJobs<P> {
         *self = Self { next_id: self.next_id, ..Self::default() };
     }
 
+    /// Whether there is news to take.
+    pub(in crate::nodes::simulation_node) fn has_news(&self) -> bool {
+        !self.news.is_empty()
+    }
+
     /// The news since the last call, moved to the end of `out`, of one patch in the order they came
     /// and the patches in key order, so that no map's order shows.
     pub(in crate::nodes::simulation_node) fn take_news(
@@ -205,8 +246,23 @@ impl<P: PatchPayload> PayloadJobs<P> {
         self.held.len()
     }
 
+    /// The patches refused.
+    pub(in crate::nodes::simulation_node) fn refused_count(&self) -> usize {
+        self.refused.len()
+    }
+
+    /// The worker times since the last call.
+    pub(in crate::nodes::simulation_node) fn take_perf(&mut self) -> WorkerPerf {
+        let WorkerPerf { spawned, started, finished, .. } = self.perf;
+        std::mem::replace(
+            &mut self.perf,
+            WorkerPerf { spawned, started, finished, ..WorkerPerf::default() },
+        )
+    }
+
     /// Whether the payload of `at` is asked for.
-    pub(in crate::nodes::simulation_node) fn is_asked(&self, at: PatchAt) -> bool {
+    #[cfg(test)]
+    fn is_asked(&self, at: PatchAt) -> bool {
         self.asked.contains_key(&at)
     }
 }
@@ -296,6 +352,12 @@ mod tests {
             assert_eq!(news(&mut jobs), [of]);
             assert_eq!(jobs.asked_counts(), [0, 0]);
         }
+        // Refused for good, at any generation, until the world goes.
+        jobs.abandon();
+        assert_eq!(jobs.ask(AT, 2, false), None);
+        assert_eq!((news(&mut jobs), jobs.refused_count()), (vec![Payload::Refused], 1));
+        jobs.clear();
+        assert!(jobs.ask(AT, 2, false).is_some());
     }
 
     // `TERRAIN-35`: an undo drops the work, and each asker hears of it, in key order.

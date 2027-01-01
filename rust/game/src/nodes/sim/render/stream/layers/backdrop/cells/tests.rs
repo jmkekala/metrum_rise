@@ -475,7 +475,7 @@ struct Scripts {
 }
 
 impl PatchExecutor for Scripts {
-    fn request(&mut self, keys: &[i32], _prewarm: bool, _news: &mut Vec<i32>) {
+    fn request(&mut self, keys: &[i32], _prewarm: bool) {
         self.requested
             .extend(keys.chunks(2).map(|pair| [pair[0], pair[1]]));
     }

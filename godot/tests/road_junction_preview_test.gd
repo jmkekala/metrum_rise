@@ -472,35 +472,20 @@ func _expect_existing_road_height(preview: Dictionary) -> void:
 	_expect(checked > 0, "fixture must exercise an existing neighbor span")
 	_expect(raised == 0, "existing road must not be lifted above its terrain cutout (%d vertices)" % raised)
 
-func _retry_terrain_payloads(ready: Dictionary, pending: Dictionary) -> void:
-	# Fresh-world payload work can be deferred by the native generation fence. Honor the same
-	# explicit retry requests as the renderer rather than losing those requested patch keys.
-	var retries: PackedInt64Array = ready.get("retry_requests", PackedInt64Array())
-	var requests := PackedInt32Array()
-	for index in range(0, retries.size(), 4):
-		if pending.has(Vector2i(retries[index], retries[index + 1])):
-			requests.append_array(PackedInt32Array([retries[index], retries[index + 1], retries[index + 2]]))
-	if not requests.is_empty():
-		simulation.request_terrain_patch_payloads(requests)
-
 func _capture_terrain() -> Node3D:
 	# Use the production plain terrain payload beneath the graded preview tiles.
 	var result := Node3D.new()
 	var renderer := TerrainScript.new()
-	var requests := PackedInt32Array()
 	var pending := {}
 	for z in [1, 2]:
 		for x in [1, 2]:
-			requests.append_array(PackedInt32Array([x, z, 0]))
 			pending[Vector2i(x, z)] = true
-	simulation.request_terrain_patch_payloads(requests)
 	var deadline := Time.get_ticks_msec() + 20000
 	while not pending.is_empty() and Time.get_ticks_msec() < deadline:
-		var ready: Dictionary = simulation.poll_ready_terrain_patch_payloads(16)
-		_retry_terrain_payloads(ready, pending)
-		for data in ready.get("patches", []):
-			var key := Vector2i(data["patch_x"], data["patch_z"])
-			if not pending.has(key):
+		for key: Vector2i in pending.keys():
+			# Asked for until the payload jobs have built it.
+			var data: Dictionary = simulation.take_terrain_patch_payload(key, -1)
+			if data.is_empty():
 				continue
 			pending.erase(key)
 			var instance := MeshInstance3D.new()
