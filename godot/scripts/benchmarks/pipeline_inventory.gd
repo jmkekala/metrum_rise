@@ -56,7 +56,7 @@ static func collect(main: Node) -> Dictionary:
 	var slots := {}
 	var stream := main.get_node_or_null("StreamNode")
 	var simulation := main.get_node_or_null("SimulationNode")
-	for layer: String in ["vegetation", "parked", "agents", "buildings"]:
+	for layer: String in ["vegetation", "floor", "parked", "agents", "buildings"]:
 		var census: Dictionary = {}
 		if layer == "buildings":
 			census = simulation.get_building_draw_census(false) if simulation != null else {}

@@ -2326,7 +2326,7 @@ fn road_verge_m(
     verge
 }
 
-// The floor's lattice for [`SimulationNode::take_floor_layout`]: `n` points a side at `step`
+// The floor's lattice for [`floor_readings::FloorFeed`]: `n` points a side at `step`
 // from `origin`, row-major, with the ground heights, the open ground, and over visible water its
 // depth and surface height (0 on land). A point in water stays closed: only the shore's water
 // forms read the depth. The caller has prepared the site queries.
@@ -2600,7 +2600,7 @@ mod fixtures;
 #[cfg(test)]
 mod tests;
 
-// The source samples under `span` at `origin` for [`SimulationNode::take_floor_layout`], widened to
+// The source samples under `span` at `origin` for [`floor_readings::FloorFeed`], widened to
 // whole 64 m tiles (the coarsest drawn cell the forest floor's rings meet), clamped to the map.
 #[derive(Debug, PartialEq)]
 struct FloorBase {

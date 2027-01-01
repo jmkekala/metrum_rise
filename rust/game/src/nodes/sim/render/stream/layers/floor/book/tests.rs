@@ -228,9 +228,11 @@ impl Floor {
                 assert_eq!(self.cut_of(instance), share, "{what}");
             }
         };
-        let hidden = |set: &DrawSet| {
-            let drawn = book.draws.instances(set);
-            drawn.iter().all(|(instance, _)| !self.backend.instances[instance].visible)
+        let seen = |set: &DrawSet, shown: bool, what: &str| {
+            for (instance, in_reach) in book.draws.in_reach(set, self.eye) {
+                let visible = self.backend.instances[&instance].visible;
+                assert_eq!(visible, shown && in_reach, "{what} is seen where it should be");
+            }
         };
         for chunk in book.near.values() {
             let fades = chunk.progress < FADE_STEPS && chunk.detail_from == 0.0;
@@ -239,19 +241,25 @@ impl Floor {
                 assert!(fades, "two draws of one place stand only through a fade");
                 cut(old, -share(chunk.progress), "and share it");
             }
-            assert!((book.near_shown && self.shown) || hidden(&chunk.set));
+            let shown = book.near_shown && self.shown;
+            for set in [Some(&chunk.set), chunk.outgoing.as_ref()].into_iter().flatten() {
+                seen(set, shown, "a near chunk");
+            }
         }
         for (&key, chunk) in &book.far {
-            if chunk.progress == 0 {
-                assert!(hidden(&chunk.set), "a staged draw waits unseen");
-            } else {
+            // A staged draw waits unseen.
+            let shown = book.far_shown && self.shown;
+            seen(&chunk.set, shown && chunk.progress > 0, "a far chunk");
+            if let Some(old) = &chunk.outgoing {
+                seen(old, shown, "the far chunk it replaces");
+            }
+            if chunk.progress > 0 {
                 cut(&chunk.set, share(chunk.progress), "a far chunk's share");
             }
             if let Some(old) = &chunk.outgoing {
                 assert!(chunk.progress < FADE_STEPS);
                 cut(old, if chunk.progress == 0 { 1.0 } else { -share(chunk.progress) }, "and share");
             }
-            assert!((book.far_shown && self.shown) || hidden(&chunk.set));
             let at = PARAMETERS.iter().position(|&name| name == "floor_rows").unwrap() as u32;
             for (instance, water) in book.draws.instances(&chunk.set) {
                 let told = self.backend.instances[&instance].vectors.get(&at).copied();
@@ -483,6 +491,12 @@ fn a_brush_stroke_rebuilds_only_what_it_touched() {
     floor.world.paint(square(100.0, 4.0, 4.0));
     floor.settle();
     floor.check_whole();
+    let renewed = (floor.pool.last - asked) as usize;
+    assert!((1..30).contains(&renewed) && renewed < all[0], "{renewed} of {all:?}");
+    // So does a pad or a road on dry ground.
+    let asked = floor.pool.last;
+    floor.world.edit_ground(square(100.0, 4.0, 4.0));
+    floor.settle();
     let renewed = (floor.pool.last - asked) as usize;
     assert!((1..30).contains(&renewed) && renewed < all[0], "{renewed} of {all:?}");
     // An edit of the ground far off renews nothing, and beside a wet floor everything in its reach.

@@ -18888,8 +18888,8 @@ a world load under a budget of their own (below). The rules and constants are th
   refused whole: its patches stay dirty and come again with the newer roads. Before, they were
   acknowledged without the roads, and the water under them was then not redrawn. A reset of the world
   drops what waits. Guards: the tests in `visual_batch.rs` and `network_tool_chunk_renderer_test.gd`.
-- **The forest floor's book (`RENDER-161` part 1, 2027-01-01).** Before, `understory_floor.gd` chose
-  the floor's chunks, asked the background for them (`request_floor_layout`, `take_floor_layout`) and
+- **The forest floor's book (`RENDER-161`, 2027-01-01).** Before, `understory_floor.gd` chose
+  the floor's chunks, asked the background for them and
   made a node for every draw, on a budget of its own beside the frame's ledger: 3 ms a frame, 9 after
   an edit. Now `layers/floor.rs` does it in the streaming node's frame and on the one ledger
   (`Owner::Floor`), and the script only loads the pack and hands its catalogue over (`attach_floor`).
@@ -18919,6 +18919,28 @@ a world load under a budget of their own (below). The rules and constants are th
     book, with a long walk of moves, edits, strokes, late and lost chunks and resets read back from a
     recording backend; `biome_map_api_test.gd` runs the bridge. The perf channel is `forest_floor`.
   - Effect on happiness: none, it only draws.
+  - *Timed* against the script (C B B C, two runs a side, released builds, as played), the frame's
+    mean in ms and its slowest hundredth of the four runs, before and after:
+
+    | View | mean | slowest hundredth |
+    |---|---|---|
+    | 60 m orbit near the ground, pan | 8.98 to 6.50 | 17.6-21.0 to 9.6-13.0 |
+    | the same, 2 s turn | 6.20 to 4.55 | 15.6-17.0 to 8.3-9.1 |
+    | Kuopio, zoom | 6.80 to 5.75 | 11.7-15.9 to 8.0-12.5 |
+    | Kuopio, 2 s turn | 7.35 to 6.94 | 14.7-15.4 to 11.5-14.3 |
+    | 10,000 residents, still | 3.84 to 3.54 | 9.8-12.8 to 8.8-9.5 |
+    | 10,000 residents, 2 s turn | 7.59 to 7.33 | level |
+
+    Still views near the ground and over Kuopio are level. The second pair over Kuopio ran on a
+    slower clock, and each pair gains. The floor is as full as before in a turn and a zoom, and fuller
+    in a pan near the ground: 49 near chunks stand on average, 40 before.
+- **What else uploads (`RENDER-161`, 2027-01-02).** `PERF-53` named three more that upload beside the
+  ledger. *Road pieces*: an edit's pair of road and ground is installed whole and never put off, but
+  it now charges the ledger (`network_renderer.gd`), so what streams after it in that frame yields.
+  *Garbage bins and grass* stay as they are: over 972 frames of a city and 4,653 over Kuopio the
+  slowest hundredth of their whole scripts takes 0.15 to 0.21 ms and 0.11 to 0.21; the bins' buffers
+  are a few kilobytes and the grass uploads none, so waiting for a turn would cost more than it
+  shares.
 - **Deleted.** `terrain.gd` 3,357 to 2,628 lines and `water.gd` 2,522 to 2,015 (1,479 out, 245
   in): `_sync_patch_residency`, the bounds helpers, both LOD sweeps
   and queues, both prewarm queues, the water's follow-the-terrain pass, 22 terrain and 18 water
@@ -31251,7 +31273,7 @@ blade; one bilinear fetch now gives both, the same numbers for both. The cover i
 texels past the patch (one is published as the filter border), so a border texel's stand averages
 the neighbour patch's crowns rather than the grid's clamped edge, where the shader's taps had
 read the edge texel twice. The 3D floor's chunks read the same field
-(the `field` of `take_floor_layout`, the patch's bytes at every shared texel) and take the floor's
+(the `field` of `FloorFeed`, the patch's bytes at every shared texel) and take the floor's
 share by one rule (`understory_ground_share`): the stand ramp over the crowns, the value wandering
 by up to `0.018` so the edge is no contour, then mixed toward 1 by the open share. The wander is
 value noise on a `4.5 m` lattice from a 32-bit hash the shader and `floor_layout/rules.rs` work bit
@@ -31524,7 +31546,7 @@ pine mire the brown dry heath; from 150 and 400 m forest reads as one green, wit
 (meadow, open mire, fields) as lighter grass in soft-edged clearings. Still off: the dry heath
 and rocky far colour reads pink-brown from above (`VEG-46` and `VEG-49` calibrate it).
 
-Road verges (2026-12-15): the floor's ground (`take_floor_layout`) closes every lattice point within `FLOOR_VERGE_M`
+Road verges (2026-12-15): the floor's ground (`FloorFeed`) closes every lattice point within `FLOOR_VERGE_M`
 (`4 m`, one width for every road for now) of a road deck or exposed roadbed, reading a lattice
 widened by the verge so a road just outside the square still clears its side. Every level of
 the floor reads that lattice (plants, the duff, the grass mask and the far chunks' patch cover),
@@ -31797,7 +31819,7 @@ form's impostor now lies on its own ground plane as a patch does (`INSTANCE_CUST
 patches; the mesic forest from the same heights is unchanged but for fewer half-buried
 cushions.
 
-Water plants on the shore (`VEG-47`, 2026-12-15): the floor's ground (`take_floor_layout`) also
+Water plants on the shore (`VEG-47`, 2026-12-15): the floor's ground (`FloorFeed`) also
 returns, per lattice point, the visible water's depth and its surface height (`water_depth`,
 `water_level`, both 0 on land); land points' heights and open flags are unchanged and water
 stays closed to land plants. A floor form named `lily_*` or `reed_*` (`WATER_FORMS`) is placed

@@ -594,6 +594,16 @@ impl FloorDraws {
     pub(super) fn instances(&self, set: &DrawSet) -> Vec<(Handle, bool)> {
         set.plants.iter().map(|plants| (self.instance(plants.slot), plants.water)).collect()
     }
+
+    /// The instances of a chunk, its duff's too, each with whether it is to be seen from `eye`
+    /// while the chunk is shown: a duff until its own clock has taken it away.
+    pub(super) fn in_reach(&self, set: &DrawSet, eye: Vector3) -> Vec<(Handle, bool)> {
+        let plants = set.plants.iter().map(|plants| {
+            let in_reach = plants.ranged.is_none_or(|ranged| ranged.holds(eye));
+            (self.instance(plants.slot), in_reach)
+        });
+        plants.chain(set.duff.as_ref().map(|duff| (duff.instance, !duff.gone))).collect()
+    }
 }
 
 // The bytes a pooled buffer of `count` instances in `floats` floats takes, padded to its capacity.
