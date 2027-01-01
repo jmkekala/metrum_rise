@@ -24,28 +24,23 @@ impl LaneSystem {
     }
 
     /// The streets that road edits made since the last call, by [`street_key`], ascending. A street
-    /// an edit rebuilt where it was is none. O(those streets).
+    /// an edit rebuilt where it was is none; one that a later edit took away again is, so that what
+    /// several edits make does not hang on how often this is asked between them. O(those streets).
     pub fn take_new_streets(&mut self) -> BTreeSet<u64> {
         std::mem::take(&mut self.new_streets)
     }
 
-    fn streets_of<'a>(&'a self, edges: &'a [usize]) -> impl Iterator<Item = u64> + 'a {
+    // The streets of roads `edges` as their lanes are now. O(the roads' lanes).
+    pub(super) fn streets_of(&self, edges: &[usize]) -> HashSet<u64> {
         (edges.iter().flat_map(|&edge| [(edge, true), (edge, false)]))
             .filter_map(|(edge, forward)| self.kerb_lane(edge, forward).map(street_key))
-    }
-
-    // The streets of roads `edges` before their lanes are rebuilt, but for those that are new
-    // themselves, as an edit may rebuild a road more than once. O(the roads' lanes).
-    pub(super) fn retiring_streets(&mut self, edges: &[usize]) -> HashSet<u64> {
-        let mut old: HashSet<u64> = self.streets_of(edges).collect();
-        old.retain(|street| !self.new_streets.remove(street));
-        old
+            .collect()
     }
 
     // Notes the streets of the rebuilt roads `edges` that are not among the `old`. O(the roads'
     // lanes).
     pub(super) fn note_new_streets(&mut self, edges: &[usize], old: &HashSet<u64>) {
-        let new: Vec<u64> = self.streets_of(edges).filter(|street| !old.contains(street)).collect();
-        self.new_streets.extend(new);
+        let now = self.streets_of(edges);
+        self.new_streets.extend(now.difference(old));
     }
 }

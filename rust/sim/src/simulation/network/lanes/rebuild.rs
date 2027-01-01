@@ -100,8 +100,10 @@ impl LaneSystem {
     /// To be called after the road network topology and physical geometries have been updated.
     pub fn rebuild(&mut self, graph: &mut RegionGraph) {
         let old_roads: Vec<usize> = self.edge_lanes.keys().copied().collect();
-        let old_streets = self.retiring_streets(&old_roads);
+        let old_streets = self.streets_of(&old_roads);
+        let new_streets = std::mem::take(&mut self.new_streets);
         self.clear();
+        self.new_streets = new_streets;
 
         // Maps (edge_id, is_fwd, lane_idx) -> lane_index in self.lanes
         let mut lane_map: HashMap<(usize, bool, i8), usize> = HashMap::new();
@@ -508,7 +510,7 @@ impl LaneSystem {
         layout_nodes.dedup();
         let walkways = collect_walkways(graph, &layout_nodes, false);
         let mut retired = self.retiring_identities(graph, &rebuild_edges, &affected_nodes);
-        let old_streets = self.retiring_streets(&rebuild_edges);
+        let old_streets = self.streets_of(&rebuild_edges);
         let (old_len, old_ring_entries) = (self.lanes.len(), self.ring_entries.len());
 
         // Retire old physical lanes before appending replacements. A retired lane keeps its id
