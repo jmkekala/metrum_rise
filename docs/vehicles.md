@@ -2066,7 +2066,7 @@ off onto the shore within reach, or into the water, and it floats there until th
   Lily pads slip under it, come up again within 4 seconds, and rock on its wake. A car in the shallows
   bends them too. It shares the [pressed plants'](#drive-mode) map; per point four reads of it within 30 m of
   the hull and one of the wake, for the beds' plants only. What the hull runs through is heard by
-  `UnderstoryFloor.beds_under`, some ten lattice points ten times a second.
+  `get_beds_under` (`floor_layout/rules.rs`), some ten lattice points ten times a second.
 - **Falling.** Hitting something solid at 6 m/s, or running aground at 9.6 m/s, throws the rider into the
   water, unharmed: over the bars and clear of the hull, the way it was going or as near to that as there is
   deep, open water, and backwards over the stern when that is all there is. They come up beside it and the player swims them: back to it, where the right button or F climbs

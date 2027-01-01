@@ -13,6 +13,8 @@
 //! which band come from the script once, as the [`FloorCatalogue`]: it loads the pack.
 
 mod far;
+#[cfg(test)]
+mod fixtures;
 mod near;
 mod rules;
 
@@ -284,15 +286,7 @@ impl FloorLayout {
         slab: impl Fn(Vector2) -> f32,
     ) -> Self {
         let step = if level == FloorLevel::Far { FAR_STEP_M } else { GROUND_STEP_M };
-        let mut site = FloorSite {
-            catalogue,
-            reading,
-            origin,
-            step,
-            heights: reading.lattice.heights.clone(),
-            cover: Vec::new(),
-            grouped: HashMap::new(),
-        };
+        let mut site = FloorSite::new(catalogue, reading, origin, step);
         match level {
             FloorLevel::Near(band) => {
                 let band = usize::from(band).min(catalogue.levels.len() - 1);
@@ -322,7 +316,24 @@ struct FloorSite<'a> {
     grouped: HashMap<(i32, i32), bool>,
 }
 
-impl FloorSite<'_> {
+impl<'a> FloorSite<'a> {
+    fn new(
+        catalogue: &'a FloorCatalogue,
+        reading: &'a FloorReading,
+        origin: Vector2,
+        step: f32,
+    ) -> Self {
+        Self {
+            catalogue,
+            reading,
+            origin,
+            step,
+            heights: reading.lattice.heights.clone(),
+            cover: Vec::new(),
+            grouped: HashMap::new(),
+        }
+    }
+
     fn n(&self) -> usize {
         self.reading.lattice.n
     }

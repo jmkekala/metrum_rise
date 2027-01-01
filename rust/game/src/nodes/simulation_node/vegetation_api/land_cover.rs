@@ -43,8 +43,7 @@ pub(super) const FLOOR_BORDER_TEXELS: usize = 1 + super::STAND_RADIUS_TEXELS;
 
 /// The biome classes the forest floor grows without the stand ramp: dry heath, lakeshore, esker
 /// and water (a water texel's dry rim is shore): the classes whose floor set (`understory_set` in
-/// `understory_share.gdshaderinc`, `BIOME_SETS` in `understory_floor.gd`) is dry heath or
-/// lakeshore. Rocky forest grows the mesic floor under its stand; its rock is the exposed bedrock
+/// `understory_share.gdshaderinc`) is dry heath or lakeshore. Rocky forest grows the mesic floor under its stand; its rock is the exposed bedrock
 /// (`VEG-48`).
 const OPEN_CANOPY_CLASSES: [Biome; 4] = [
     Biome::DryHeathForest,
@@ -213,6 +212,13 @@ impl Coverage {
     fn published(&self) -> impl Iterator<Item = usize> + '_ {
         let (e, w) = (self.extra, self.width);
         (e..self.height - e).flat_map(move |z| (e..w - e).map(move |x| z * w + x))
+    }
+
+    /// A grid with no crown (tests).
+    #[cfg(test)]
+    pub(super) fn empty(origin: Vector2, width: usize, height: usize) -> Self {
+        let samples = (0..width * height).map(|_| AtomicU64::new(0)).collect();
+        Self { origin, width, height, extra: 0, samples }
     }
 
     /// The published texels' bytes, as the bridge's crown cover (tests).
@@ -475,13 +481,7 @@ mod tests {
     use super::*;
 
     fn grid_with(width: usize, height: usize, full: &[usize]) -> Coverage {
-        let coverage = Coverage {
-            origin: Vector2::ZERO,
-            width,
-            height,
-            extra: 0,
-            samples: (0..width * height).map(|_| AtomicU64::new(0)).collect(),
-        };
+        let coverage = Coverage::empty(Vector2::ZERO, width, height);
         for &i in full {
             coverage.samples[i].store(u64::MAX, Ordering::Relaxed);
         }

@@ -438,3 +438,119 @@ fn duff_colour(p: Vector2, colours: [Color; 3]) -> Color {
     let [r, g, b] = near.map(|c| (c + (grey - c) * 0.35) * 0.6);
     Color::from_rgb(r, g, b)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::fixtures::{beds, catalogue, land, model, places, water};
+    use super::*;
+
+    fn lay(catalogue: &FloorCatalogue, reading: &FloorReading, slab: f32) -> NearLayout {
+        let mut site = FloorSite::new(catalogue, reading, Vector2::ZERO, GROUND_STEP_M);
+        NearLayout::lay(&mut site, 0, None, |_| slab)
+    }
+
+    fn drawn(layout: &NearLayout, draw: Draw) -> Vec<&Group> {
+        layout.groups.iter().filter(|group| group.draw == draw).collect()
+    }
+
+    // Each bed plant stands at the same place at every level, near and far; a pad's card lies on
+    // the water and keeps still, the others stand on the bed and sway.
+    #[test]
+    fn a_bed_plant_is_the_same_at_every_level() {
+        let catalogue = beds();
+        for (reed, lily) in [(255, 0), (0, 255)] {
+            let layout = lay(&catalogue, &water(25, reed, lily), 0.0);
+            let cards = drawn(&layout, Draw::WaterCard);
+            let cards = &cards[0].buffer;
+            let mut plants = 0;
+            for model in 0..4 {
+                let full = drawn(&layout, Draw::Full(model));
+                let reduced = drawn(&layout, Draw::Reduced(model));
+                assert_eq!(full.len(), reduced.len());
+                for (full, reduced) in full.iter().zip(reduced) {
+                    assert_eq!(full.buffer, reduced.buffer, "model {model}");
+                    assert_eq!(full.buffer.len(), full.count * 16);
+                    plants += full.count;
+                }
+            }
+            assert_eq!(plants, places(cards).len(), "a card for each plant");
+            // 400 points: a full reed bed closes up, a full lily cover keeps open water.
+            assert!(if reed > 0 { plants > 240 } else { (20..240).contains(&plants) }, "{plants}");
+            for card in cards.as_chunks::<16>().0 {
+                let pad = card[12] == 1.0;
+                assert_eq!(card[13..], if pad { [2.0, 0.0, 0.0] } else { [0.0, 1.5, 0.0] });
+                assert_eq!(pad, card[7] > 5.0 || (card[7] - 5.01).abs() < 1e-4, "{}", card[7]);
+                assert!(pad || card[7] == 4.5, "a rooted plant stands on the bed: {}", card[7]);
+            }
+            let mut site = water(65, reed, lily);
+            site.lattice.n = 65;
+            let mut site = FloorSite::new(&catalogue, &site, Vector2::ZERO, FAR_STEP_M);
+            let far = FarLayout::lay(&mut site, None);
+            let far = places(far.water());
+            assert!(places(cards).iter().all(|at| far.contains(at)), "the far level's plants");
+        }
+    }
+
+    // One plant a tile on level soil, cut by a strip without a whole margin, and its square's
+    // bounds, the duff and the grass's mask.
+    #[test]
+    fn land_plants_stand_on_the_cover_with_duff_under_them() {
+        let mut catalogue = catalogue(vec![model(0)], FULL | CARD);
+        catalogue.models[0].ends_m[0] = 36.0;
+        let plant = TilePlant { model: 0, x: 1.0, z: 2.0, yaw: 0.0, size: 2.0 };
+        catalogue.tiles[Set::Mesic as usize].push(Tile { plants: vec![plant], kept: Vec::new() });
+        let mut reading = land(25, [255, 0, 0, 0]);
+        let whole = lay(&catalogue, &reading, 0.0);
+        let full = drawn(&whole, Draw::Full(0));
+        assert_eq!(full.len(), 4, "a square a tile");
+        for group in full {
+            let [x, y, z] = places(&group.buffer)[0];
+            let expected = Aabb::new(Vector3::new(x - 1.0, y, z - 1.0), Vector3::splat(2.0));
+            assert!((group.bounds.position - expected.position).length() < 1e-4);
+            assert!((group.bounds.size - expected.size).length() < 1e-4);
+            let (roots, radius) = group.roots.unwrap();
+            assert_eq!(roots, Aabb::new(Vector3::new(x, y, z), Vector3::ZERO));
+            assert!((radius - 1.0).abs() < 1e-4, "{radius}");
+        }
+        assert_eq!(drawn(&whole, Draw::Card)[0].count, 4);
+        assert_eq!(whole.duff.places.len(), 24 * 24 * 6);
+        assert_eq!(whole.mask.len(), 625);
+        assert!(whole.mask.iter().all(|&cover| cover >= 254), "the floor covers it all");
+
+        // The first column's margin is half: no duff there. A slab at one point bars the grass.
+        for row in reading.lattice.margin.chunks_mut(25) {
+            row[0] = 128;
+        }
+        reading.lattice.open[12 * 25 + 12] = 2;
+        let cut = lay(&catalogue, &reading, 0.0);
+        assert!(cut.duff.places.len() < 23 * 24 * 6 + 1, "{}", cut.duff.places.len());
+        assert!(cut.duff.places.iter().all(|place| place.x >= 1.0));
+        assert_eq!(cut.mask[0], 128);
+        assert_eq!([11 * 25 + 11, 12 * 25 + 12].map(|k| cut.mask[k]), [255; 2]);
+    }
+
+    // A loose stone on soil draws every level and stops a car; on a slab over its ground it
+    // stands on that, and only in full.
+    #[test]
+    fn a_loose_stone_stands_on_its_slab() {
+        let mut catalogue = catalogue(vec![model(0)], FULL | REDUCED | CARD);
+        catalogue.models[0].loose_stone = true;
+        let stone = TilePlant { model: 0, x: 0.0, z: 0.0, yaw: 0.0, size: 1.0 };
+        let tile = Tile { plants: vec![stone], kept: vec![0] };
+        catalogue.tiles[Set::Mesic as usize].push(tile);
+        let reading = land(25, [255, 0, 0, 0]);
+        let soil = lay(&catalogue, &reading, -1.0);
+        for draw in [Draw::Full(0), Draw::Reduced(0), Draw::Card] {
+            assert_eq!(drawn(&soil, draw)[0].count, 4, "{draw:?}");
+        }
+        let held = |layout: &NearLayout, y: f32| {
+            let here = &layout.solid[&(1, 1)];
+            assert!(here.contains(&Vector4::new(6.0, y, 6.0, 0.425)), "{here:?}");
+        };
+        held(&soil, 0.0);
+        let slab = lay(&catalogue, &reading, 3.0);
+        assert_eq!(slab.groups.len(), 1);
+        assert_eq!(slab.groups[0].draw, Draw::Full(0));
+        held(&slab, 3.0 - 0.32);
+    }
+}

@@ -10,7 +10,7 @@
 // (40 m) around each 8 m texel, stored as its square root; B the share of open-canopy classes
 // among nine taps 12 m apart through the border jitter. The shaders took 9 taps of each per pixel,
 // the grass again per blade; one bilinear fetch now gives both, the same numbers for the terrain
-// and the grass. The stand ramp below is the floor's (STAND_RAMP in understory_floor.gd).
+// and the grass. The stand ramp below is the floor's (STAND_RAMP in floor_layout/rules.rs).
 const vec2 UNDERSTORY_STAND_RAMP = vec2(0.015, 0.07);
 // The callers fetch the land cover texel once (`texture(land_cover_texture, uv)`) and read its
 // channels through these.

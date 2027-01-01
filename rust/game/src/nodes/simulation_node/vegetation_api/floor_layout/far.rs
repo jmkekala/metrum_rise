@@ -199,3 +199,44 @@ impl FloorSite<'_> {
         push_instance(land, &at, [layer as f32, over, 0.0, GROUP_SEED]);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::fixtures::{catalogue, land, places};
+    use super::*;
+
+    impl FarLayout {
+        /// The water's plants.
+        pub(in super::super) fn water(&self) -> &[f32] {
+            &self.water
+        }
+    }
+
+    // A plane rising along x: one patch a cell on gentle slopes, and on a rock face as many down
+    // the fall line as keep each one's share of it covered.
+    #[test]
+    fn a_steep_cell_lays_more_patches_down_its_slope() {
+        let mut catalogue = catalogue(Vec::new(), FULL);
+        catalogue.patches[Set::DryHeath as usize] = (0..6).collect();
+        for (grade, each) in [(0.0, 1), (0.7, 1), (1.5, 2), (3.0, 3)] {
+            let mut reading = land(9, [255, 255, 0, 2]);
+            for (k, height) in reading.lattice.heights.iter_mut().enumerate() {
+                *height = grade * (k % 9) as f32 * FAR_STEP_M;
+            }
+            let mut site = FloorSite::new(&catalogue, &reading, Vector2::ZERO, FAR_STEP_M);
+            site.far_cover();
+            for (x, y) in [(1, 1), (2, 1), (1, 2), (2, 2)] {
+                let mut land = Vec::new();
+                site.place_patch(Vector2i::new(x, y), &mut land);
+                let placed = places(&land);
+                assert_eq!(placed.len(), each, "grade {grade}");
+                for pair in placed.windows(2) {
+                    assert_eq!(pair[0][2], pair[1][2], "along the fall line");
+                    let way = Vector2::new(pair[1][0] - pair[0][0], pair[1][1] - pair[0][1]);
+                    let most = PATCH_SLOPE_SHARE_M as f32 + 0.01;
+                    assert!(way.length() <= most, "grade {grade}: {way}");
+                }
+            }
+        }
+    }
+}

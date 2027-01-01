@@ -1224,7 +1224,7 @@ void fragment() {
 			float open_share = max(weights.g, weights.b);
 #else
 			float crowns = understory_stand(land_cover_texel);
-			// The bank stands in the open: no crowns gate it (understory_floor.gd _lay).
+			// The bank stands in the open: no crowns gate it (floor_layout/near.rs).
 			float open_share = max(understory_open_share(land_cover_texel), weights.b);
 #endif
 			if (weights.r > 0.0) {

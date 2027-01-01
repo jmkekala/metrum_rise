@@ -92,6 +92,12 @@ impl FloorBlend {
         })
     }
 
+    /// A grid of given samples over `bounds` (tests).
+    #[cfg(test)]
+    pub(crate) fn of(bounds: Vector4, width: usize, pixels: Vec<[u8; 4]>) -> Self {
+        Self { height: pixels.len() / width, pixels, width, bounds }
+    }
+
     /// The samples, row by row: RGBA as [`super::SimulationNode::get_floor_blend`] says.
     pub(crate) fn pixels(&self) -> &[[u8; 4]] {
         &self.pixels

@@ -166,7 +166,7 @@ const BUILD_BUDGET_US := 3000
 const CATCH_UP_BUDGET_US := 9000
 # Chunks asked for and not published yet: enough that the background never waits for a frame.
 const JOBS := 5
-# How far the sets' borders wander (biome_api/floor.rs), so how far past a chunk its biome is read.
+# How far the sets' borders wander (floor_layout/rules.rs), so how far past a chunk its biome is read.
 const BORDER_JITTER_M := 3.5
 const MASK_TEXEL_M := 1.0
 # Duff colours, linear, per set: near (mottled between dark and light) and far (the carpet's lit

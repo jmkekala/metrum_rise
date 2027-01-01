@@ -63,6 +63,14 @@ impl WaterPlantGrid {
         })
     }
 
+    /// A grid of one density of each over its whole `bounds`, 8 m a texel (tests).
+    #[cfg(test)]
+    pub(super) fn even(bounds: Vector4, reed: u8, lily: u8) -> Self {
+        let (width, height) = ((bounds.z / 8.0) as usize, (bounds.w / 8.0) as usize);
+        let all = |of: u8| vec![of; width * height];
+        Self { reed: all(reed), lily: all(lily), sand: all(0), bounds, width, height, revision: 0 }
+    }
+
     /// The densities of the reeds and of the lilies, a byte a texel, row by row.
     pub(super) fn beds(&self) -> [&[u8]; 2] {
         [&self.reed, &self.lily]

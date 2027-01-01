@@ -8,20 +8,20 @@ const Floor := preload("res://scripts/renderers/understory_floor.gd")
 class Heights:
 	extends Node
 	var reads := 0
-	## The readings' stand-in: what each number hands over, the ones dropped, and the ground's revision.
-	var readings := {}
+	## The layouts' stand-in: what each number hands over, the ones dropped, and the ground's revision.
+	var layouts := {}
 	var asked := 0
 	var dropped: Array[int] = []
 	var revision := 5
 
-	func request_floor_reading(_origin: Vector2, _span: float, _step: float, _pad: float) -> int:
+	func request_floor_layout(_key: Vector2i, _band: int, _drawn: Dictionary) -> int:
 		asked += 1
 		return asked
 
-	func take_floor_reading(serial: int) -> Dictionary:
-		return readings.get(serial, {})
+	func take_floor_layout(serial: int) -> Dictionary:
+		return layouts.get(serial, {})
 
-	func cancel_floor_reading(serial: int) -> void:
+	func cancel_floor_layout(serial: int) -> void:
 		dropped.append(serial)
 
 	func get_floor_revision(_origin: Vector2, span: float) -> int:
@@ -139,62 +139,50 @@ func _initialize() -> void:
 	floor_node._drop_jobs()
 	assert(job.stale and floor_node._next_chunk({missing: 0}, eye, 0) == missing)
 	floor_node._jobs.clear()
-	# The packed draws are the ones a call per instance would make: three rows, then the datum.
-	var basis := Basis(Vector3.UP, 0.7).scaled(Vector3(1.5, 0.5, 2.0))
-	var at := Transform3D(basis, Vector3(3, 4, 5))
-	var buffer := Floor._buffer([Transform3D.IDENTITY, at], [2, Color(0.1, 0.2, 0.3, 0.4)])
-	assert(buffer.size() == 32 and buffer[12] == 2.0 and buffer[15] == 0.0)
-	for row in 3:
-		for column in 4:
-			var expected: float = at.origin[row] if column == 3 else at.basis[column][row]
-			assert(is_equal_approx(buffer[16 + row * 4 + column], expected))
-	assert(is_equal_approx(buffer[29], 0.2) and is_equal_approx(buffer[31], 0.4))
-	assert(Floor._buffer([at], []).slice(12) == PackedFloat32Array([1, 1, 1, 1]))
-	_check_readings(floor_node, heights)
+	_check_layouts(floor_node, heights)
 	heights.free()
 	floor_node.free()
 	quit()
 
-# A chunk waits for its reading without holding the frame, is laid out once it comes, and is dropped
-# when its world changed meanwhile.
-func _check_readings(floor_node: Node3D, sim: Heights) -> void:
+# Chunks are published in the order they were asked for, edited ones first, without holding the frame
+# for a late one; a chunk whose world changed meanwhile is dropped. The far chunks here have no cards.
+func _check_layouts(floor_node: Node3D, sim: Heights) -> void:
 	var jobs: Array = floor_node._jobs
 	var now := Time.get_ticks_usec()
+	var keys := func() -> Array: return jobs.map(func(job): return job.key.x)
 	floor_node._frame_budget_us = 1 << 40
 	for x in 5:
-		floor_node._ask(Vector2i(x, 0), 2, x == 4, false)
-	assert(sim.asked == 5 and jobs.size() == 5 and floor_node._under_way(Vector2i(4, 0), true))
-	floor_node._take_readings(3, now)
-	assert(jobs.all(func(job): return job.task == -1))
-	var read := func(wet: bool) -> Dictionary:
-		return {"ground": {"n": 0}, "biome": {"wet": wet} if wet else {}, "field": {}}
-	sim.readings = {1: read.call(false), 2: {"gone": true}, 3: read.call(true), 4: read.call(true)}
-	# Nobody needs the fourth any more: its place is free at once.
+		floor_node._ask(Vector2i(x, 0), 0, true, false)
+	assert(sim.asked == 5 and jobs.size() == 5)
+	assert(floor_node._under_way(Vector2i(4, 0), true) and not floor_node._under_way(Vector2i(4, 0), false))
+	assert(not floor_node._take_layouts(now, {}) and jobs.size() == 5)
+	var laid := func(wet: bool) -> Dictionary:
+		var cover := PackedByteArray()
+		cover.resize(65 * 65 * 2)
+		return {"wet": wet, "land": PackedFloat32Array(), "water": PackedFloat32Array(), "cover": cover}
+	# The first is late: nothing overtakes it, but one that nobody needs goes at once.
+	sim.layouts = {2: {"gone": true}, 3: laid.call(true), 4: laid.call(true), 5: laid.call(false)}
 	jobs[3].stale = true
-	floor_node._take_readings(1, now)
-	assert(jobs.map(func(job): return job.key.x) == [0, 1, 2, 4] and sim.dropped == [4])
-	assert(jobs[0].task != -1 and jobs[0].build["key"] == Vector2i.ZERO)
-	# One place to lay out chunks, and it is taken: the third's reading waits.
-	assert(jobs[2].task == -1 and jobs[2].reading == 3)
+	assert(not floor_node._take_layouts(now, {}))
+	assert(keys.call() == [0, 1, 2, 4] and sim.dropped == [4] and floor_node._far.is_empty())
 	# The second went with its world. The third proves wet, and the water within reach changed after
 	# it was asked for.
+	sim.layouts[1] = laid.call(true)
 	sim.revision = 6
-	floor_node._take_readings(2, now)
-	assert(jobs.map(func(job): return job.key.x) == [0, 4])
-	# The far chunk's reading is late. Nothing asked for after it takes a worker's place meanwhile, or
-	# it might never get one; an edited chunk goes ahead of it, and may be one more than `most`.
-	floor_node._ask(Vector2i(6, 0), 2, false, false)
-	sim.readings[6] = read.call(false)
-	floor_node._take_readings(3, now)
-	assert(jobs.map(func(job): return job.task != -1) == [true, false, false])
-	floor_node._ask(Vector2i(7, 0), 2, false, true)
-	floor_node._ask(Vector2i(8, 0), 2, false, true)
-	assert(jobs.map(func(job): return job.key.x) == [0, 7, 8, 4, 6])
-	sim.readings[7] = read.call(false)
-	sim.readings[8] = read.call(false)
-	floor_node._take_readings(1, now)
-	assert(jobs.map(func(job): return job.task != -1) == [true, true, false, false, false])
-	for job in jobs:
-		if job.task != -1:
-			WorkerThreadPool.wait_for_task_completion(job.task)
-	jobs.clear()
+	jobs[0].wet_revision = 6
+	assert(floor_node._take_layouts(now, {}))
+	assert(jobs.is_empty() and floor_node._far.keys() == [Vector2i(0, 0), Vector2i(4, 0)])
+	assert(floor_node._far[Vector2i(0, 0)].ground == 6)
+	# Edited chunks go ahead of the others, in their own order, and a spent budget publishes none.
+	floor_node._ask(Vector2i(6, 0), 0, true, false)
+	floor_node._ask(Vector2i(7, 0), 0, true, true)
+	floor_node._ask(Vector2i(8, 0), 0, true, true)
+	assert(keys.call() == [7, 8, 6])
+	sim.layouts = {6: laid.call(false), 7: laid.call(false), 8: laid.call(false)}
+	floor_node._frame_budget_us = 0
+	assert(not floor_node._take_layouts(now, {}) and jobs.size() == 3)
+	floor_node._frame_budget_us = 1 << 40
+	sim.layouts.erase(8)
+	assert(floor_node._take_layouts(now, {}) and keys.call() == [8, 6])
+	floor_node._drop_jobs()
+	assert(floor_node._take_layouts(now, {}) == false and jobs.is_empty() and sim.dropped == [4, 6, 8])
