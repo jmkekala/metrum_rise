@@ -3109,50 +3109,71 @@ frame took 4.3 to 5.1 ms with the camera still and 10.8 to 12.4 in the 1 s turn.
 The benchmark's `none` shadow part had switched nothing off since `RENDER-121`, whose lighting sets the sun's shadow
 every frame; it now goes through `shadows_allowed` in `scene_lighting.gd`, and the shadow pass reads zero draws.
 
-### Plants in larger groups farther out (design, 2027-01-01, `RENDER-136`)
+### Plants in larger groups farther out (2027-01-01, `RENDER-136`)
 
-A terrain block (512 m) whose nearest corner is within 420 m is cut into 64 m patches, all of it: on average 468
+A terrain block (512 m) whose nearest corner is within 420 m was cut into 64 m patches, all of it: on average 468
 patches, each its own draws and its own visibility test for the camera, the shadows and both mirrors. The small side
 serves the trees near the camera: a patch is one instance, so a large one submits near meshes and bushes that their
 own distance hides, which cost 1 to 2 ms a frame of graphics time on an M2 Pro
-([the 64 m grid](#the-64-m-grid-2026-12-22)). Past the near trees a patch is impostors, bushes and rocks, and
-needs no such side.
+([the 64 m grid](#the-64-m-grid-2026-12-22)). Past the near trees a patch is impostors, hedge runs and garden plants (bushes and rocks are built with
+the near trees only), and needs no such side.
 
 **Rule.** A block within 420 m is cut into sixteen 128 m patches. One of those is cut into four 64 m patches when it
 could hold near trees: when its centre is within the near range and its half-diagonal, 200 + 91 m, the test the near
-band already makes for a patch of that side. Blocks farther away stay whole. No hysteresis: a patch left behind waits
-hidden in the cache, as the tiers do today.
+band already makes for a patch of that side. Once cut it stays cut for 64 m more, the near band's hysteresis: a 64 m
+patch keeps its near plants up to 309 m, and its centre lies 45 m from the 128 m patch's, so it has lost them when
+the larger one replaces it at 355 m. Blocks farther away stay whole.
 
 | Rule | Patches within the fine range, mean of 300 camera places |
 |---|---|
-| 64 m everywhere (today) | 468 |
-| 64 m within 291 m, 128 m outside (this design) | 65 + 102 = 167 |
+| 64 m everywhere (before) | 468 |
+| 64 m within 291 m, 128 m outside (this rule; up to 355 m where the camera comes from) | 65 + 102 = 167 |
 | 128 m everywhere (measured above) | 117 |
 
-Expected: 86 % of the fall in patches that 128 m everywhere brings, so about 2 ms of its 2.4 in the turn. That is an
-estimate; the near trees draw as today.
+Measured the same day against `dev` at `02f50af39`, four loads a view in the order old, new, new, old
+(`tools/stream_benchmark.py series`, otherwise as in the cost list); ms a frame, the median, in brackets the spread
+between two loads of one build:
 
-**What changes** (`residency.rs`, `residency/rules.rs`, `vegetation.rs`; a key already carries its divisor):
+| View | Still | 1 s turn, mean of three |
+|---|---|---|
+| Kuopio, 1080p | 5.0 to 4.5 (0.2) | 12.3 to 11.7 (0.2 to 0.5) |
+| from 150 m up, 1080p | 3.9 to 3.5 (0.2) | 12.3 to 12.0 (0.2 to 0.9) |
+| Kuopio, 3840x2160 | 5.1 to 4.6 (0.1) | 12.3 to 11.1 (0.2 to 0.7) |
 
-- `BlockState` holds the wanted 128 m patches beside the 64 m ones; `block_state` and `diff_keys` know both. The
-  ring gets one more boundary, at 291 m. A block costs at most 80 tests, `O(subdivision²)` as today.
+Graphics time is level, 0.33 ms less from 150 m still and 0.07 (0.02) more at 3840x2160 still. The turn installs half as
+many patches (6,990 to 3,480 over three turns), a pan 1,253 to 675. Patches in the turn fell from 772 to 468, near the
+415 of 128 m everywhere.
+
+**Less than designed for.** The design expected about 2 ms in the turn, taking every patch to cost alike. They do
+not: a near patch draws each of its tree, bush and rock variants by itself. In the still view about 390 of the 1,780 plant
+draws' instances are near trees of some three plants each, with two or three surfaces. 128 m patches everywhere save more
+because they merge those too, and pay with a fifth more triangles. Those draws are `RENDER-156`.
+
+**How** (`residency.rs`, `residency/rules.rs`, `vegetation.rs`, `rings.rs`; a key already carried its divisor):
+
+- `BlockState` holds the wanted 128 m patches beside the 64 m ones; `block_state` and `diff_keys` know both, and the
+  ring hands the rule a block's state so far. Two more boundaries, at 291 and 355 m. A block costs at most 80 tests,
+  `O(subdivision²)` as before.
+- Tiers are evaluated when the camera crosses a 64 m cell. A 128 m patch that comes near in between is cut at the
+  moment its near band would be asked for, so none is built with near meshes and then again.
 - An area still draws from one grid in every frame: a patch is covered while any larger patch over it is shown, and a
   stand-in goes when no wanted patch over its area, larger or smaller, waits for its first install.
+- A patch cached before an edit does not come back over an area that still draws: it is built anew first. Before, its
+  old plants showed until then, which a boundary at 291 m would have brought closer to the eye.
 - The cache's release, `keeps`, the staleness check and the prepare ahead take both sides.
-- `patch_subdivision_override` stays for probes: 4 or less gives one grid.
+- `patch_subdivision_override` stays for probes: any subdivision but 8 gives one grid.
 
-**Costs to watch.** A 128 m patch is replaced by four 64 m ones as the camera nears, one rebuild more for that area on
-the way in, prepared ahead in the background like the bands. An edit rebuilds the patches of its block as today, the
+**Costs.** A 128 m patch is replaced by four 64 m ones as the camera nears, one rebuild more for that area on
+the way in, prepared ahead in the background like the bands. An edit rebuilds the patches of its block as before, the
 same area in fewer pieces.
 
-**What the player may see.** Bushes and rocks between about 290 and 420 m end by the centre of a patch twice as wide, so a group
-can end up to 45 m earlier or later than today. Nothing else moves: same plants, same places. Happiness: no effect.
+**What the player may see.** Nothing should differ: the same plants in the same places (bit for bit, by a test on a
+built-up town), near trees, bushes and rocks coming and going at the distances they did. No picture comparison: the
+player judges in play. Happiness: no effect.
 
-**Acceptance.** Tests: the set against the rule on random walks; one grid over an area and no hole through a split and
-a merge; the same plants in the union of the patches; edits. Measured against the build before it: the stream
-benchmark's 1 s turn and still view in Kuopio at 1080p and 4K and the 150 m view, the count of products built in the
-turn and in a walk, and the graphics time, which must not rise past the spread. No picture comparison: the player
-judges in play.
+**Tests** (`residency/tests/split.rs`): the wanted set against the rule in its own words on random walks; every spot
+within 900 m drawn by exactly one patch in every frame; near plants held wherever the single grid held them; an edit's
+rebuilds, and none of the old plants after it; nothing built twice by a camera that swings over a boundary.
 
 ### Each impostor is lit by its own yaw (2026-09-25)
 
