@@ -20,6 +20,7 @@ pub mod lod_policy;
 pub mod music_files;
 pub mod road_wording;
 pub mod save_files;
+pub mod sign_board;
 pub mod sim;
 pub mod simulation_node;
 pub mod stream_node;
