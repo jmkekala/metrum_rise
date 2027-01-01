@@ -76,6 +76,11 @@ impl VisualBatches {
         Some(batch)
     }
 
+    /// Whether something drawn is not acknowledged yet. `O(1)`.
+    pub(super) fn waits_for_core(&self) -> bool {
+        matches!(self.ground, Showing::Drawn(_)) || matches!(self.water, Showing::Drawn(_))
+    }
+
     /// Acknowledges what is drawn, in the caller's hold of the core. A patch that changed again
     /// stays dirty. A pair whose network changed again is refused whole, so that its patches come
     /// again with the newer roads and what follows a pair covers them too. `O(1)` when nothing waits.

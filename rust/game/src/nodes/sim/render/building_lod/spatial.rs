@@ -14,7 +14,7 @@ use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use glam::{DMat3, DVec3, Mat3, Mat4, Vec2, Vec3};
 use godot::prelude::Vector2;
 use rayon::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -198,6 +198,11 @@ pub(crate) struct SpatialBatches {
     last_view: Option<View>,
     last_bounds: Option<[i32; 4]>,
     last_revision: Option<(u64, u64)>,
+    // Chunks without a building at `last_revision`, as the queries met them, and the occupied
+    // chunks' rectangle and the greatest building support then: what a frame without the core
+    // needs to know of the city (`CODE-32`).
+    empty: HashSet<(i32, i32)>,
+    extent: Option<([i32; 4], f32)>,
     pub(crate) sites: super::super::building_sites::Draw,
     travel: Travel,
     // Chunks that left the query, at most RETAINED of them (`RENDER-34`).
@@ -352,6 +357,8 @@ impl SpatialBatches {
         self.retained.clear();
         self.ordered_chunks.clear();
         self.last_revision = None;
+        self.extent = None;
+        self.empty.clear();
         self.last_view = None;
         self.travel.last = None;
         self.sites.reset_world();
@@ -368,14 +375,68 @@ impl SpatialBatches {
         view: View,
         pose: Option<Pose>,
     ) -> bool {
+        self.extent = allocator
+            .building_chunk_bounds
+            .map(|occupied| (occupied, allocator.max_building_support_m));
+        self.advance(Some(allocator), bounds, view, pose)
+    }
+
+    /// [`Self::update`] without the buildings (`CODE-32`), for a frame in which none changed or
+    /// the simulation holds the core: the chunks placed before follow the camera as they would
+    /// have; one never placed, or placed before its buildings changed, waits for the next
+    /// `update`, and a chunk drawn now keeps its last buildings until then.
+    pub fn follow_camera(&mut self, bounds: [i32; 4], view: View, pose: Option<Pose>) -> bool {
+        self.advance(None, bounds, view, pose)
+    }
+
+    /// Whether [`Self::follow_camera`] would draw all that [`Self::update`] would for the
+    /// buildings at `revision` (the allocator's two revisions). `O(chunks in bounds)`, `O(1)`
+    /// with the last frame's bounds.
+    pub fn has_all(&self, revision: (u64, u64), bounds: [i32; 4]) -> bool {
+        self.last_revision == Some(revision)
+            && (self.last_bounds == Some(bounds)
+                || (bounds[0]..=bounds[2]).all(|x| {
+                    (bounds[1]..=bounds[3]).all(|z| {
+                        let key = (x, z);
+                        self.chunks.contains_key(&key)
+                            || self.empty.contains(&key)
+                            || (self.retained.get(&key))
+                                .is_some_and(|chunk| chunk.revision == Some(revision))
+                    })
+                }))
+    }
+
+    /// The occupied chunks' rectangle and the greatest building support at the last
+    /// [`Self::update`]; `None` in a world without buildings.
+    pub fn extent(&self) -> Option<([i32; 4], f32)> {
+        self.extent
+    }
+
+    /// Whether an [`Self::update`] ran since the world or the catalogue was reset.
+    pub fn is_placed(&self) -> bool {
+        self.last_revision.is_some()
+    }
+
+    fn advance(
+        &mut self,
+        allocator: Option<&BuildingAllocator>,
+        bounds: [i32; 4],
+        view: View,
+        pose: Option<Pose>,
+    ) -> bool {
         self.evaluated_parts = 0;
         self.queried_chunks = 0;
         self.placing_us = 0.0;
         self.evaluating_us = 0.0;
-        let revision = (
-            allocator.building_ref_revision(),
-            allocator.building_visual_revision,
-        );
+        let current = allocator.map(|allocator| {
+            (
+                allocator.building_ref_revision(),
+                allocator.building_visual_revision,
+            )
+        });
+        let Some(revision) = current.or(self.last_revision) else {
+            return false;
+        };
         if self.last_view == Some(view)
             && self.last_bounds == Some(bounds)
             && self.last_revision == Some(revision)
@@ -391,7 +452,9 @@ impl SpatialBatches {
         // part whatever the motion says.
         let motion = self.travel.advance(pose, view);
         self.last_view = Some(view);
-        self.last_bounds = Some(bounds);
+        if self.last_revision != Some(revision) {
+            self.empty.clear();
+        }
         self.last_revision = Some(revision);
         for &(x, z) in &self.ordered_chunks {
             if x < bounds[0] || z < bounds[1] || x > bounds[2] || z > bounds[3] {
@@ -404,13 +467,16 @@ impl SpatialBatches {
             }
         }
         self.ordered_chunks.clear();
+        let mut all_known = true;
         let reusable = |chunk: &Resident| chunk.revision == Some(revision);
         for x in bounds[0]..=bounds[2] {
             for z in bounds[1]..=bounds[3] {
                 self.queried_chunks += 1;
-                if allocator.building_chunks.contains_key(&(x, z))
-                    || self.chunks.contains_key(&(x, z))
-                {
+                let is_occupied = match allocator {
+                    Some(allocator) => allocator.building_chunks.contains_key(&(x, z)),
+                    None => self.retained.get(&(x, z)).is_some_and(reusable),
+                };
+                if is_occupied || self.chunks.contains_key(&(x, z)) {
                     if !self.chunks.contains_key(&(x, z)) {
                         let chunk = match self.retained.remove(&(x, z)) {
                             Some(mut chunk) if reusable(&chunk) => {
@@ -422,15 +488,22 @@ impl SpatialBatches {
                         self.chunks.insert((x, z), chunk);
                     }
                     self.ordered_chunks.push((x, z));
+                } else if allocator.is_some() {
+                    self.empty.insert((x, z));
+                } else {
+                    all_known &= self.empty.contains(&(x, z));
                 }
             }
         }
+        // With a chunk left out, the next frame looks again even if the camera rests.
+        self.last_bounds = all_known.then_some(bounds);
         self.evict_retained(bounds);
         let parts = &self.parts;
         let catalog = &self.catalog;
         let assets = &self.assets;
         let forced = self.sites.forced_index();
-        let placed_again = |chunk: &Resident| chunk.revision != Some(revision);
+        let placed_again =
+            |chunk: &Resident| allocator.is_some() && chunk.revision != Some(revision);
         // Nothing to place or evaluate: no dispatch to the pool at all. O(resident chunks).
         let work = self.chunks.values().any(|chunk| {
             placed_again(chunk)
@@ -449,7 +522,7 @@ impl SpatialBatches {
         let process = |key: &(i32, i32), chunk: &mut Resident, parallel: bool| {
                     let changed = placed_again(chunk);
                     let start = Instant::now();
-                    if changed {
+                    if changed && let Some(allocator) = allocator {
                         chunk.instances.clear();
                         // The shared catalog, once a placed chunk; `None` only if it is invalid,
                         // which the simulation reports.

@@ -222,6 +222,8 @@ pub(crate) struct Spawner {
     /// The core's turnstile (`CODE-25`): a thread waiting for the core holds it, so a prepare
     /// never takes or keeps the core while one waits.
     pub(crate) turnstile: Arc<crate::nodes::sim::core::CoreTurnstile>,
+    /// The published values the residency reads in place of the core.
+    pub(crate) snapshot: Arc<RwLock<RenderSnapshot>>,
     /// The vegetation jobs.
     pub(crate) jobs: Arc<Mutex<VegetationJobs>>,
     /// The background pool's job tracker.
@@ -428,34 +430,24 @@ pub(crate) fn prepare_patch(
     build_product(&inputs, catalogue, product);
 }
 
-/// The land cover epoch and, when it differs from `known`, every vegetation revision that is
-/// not zero by terrain patch in `out` (cleared first), without waiting for the core: `None` while
-/// the simulation holds it. `O(1)` unchanged, `O(edited patches)` when the epoch moved.
-pub(crate) fn try_generations(
-    core: &Mutex<SimCore>,
+/// The published land cover epoch and, when it differs from `known`, every vegetation revision
+/// that is not zero by terrain patch in `out` (cleared first); never the core (`CODE-32`).
+/// `O(1)` unchanged, `O(edited patches)` when the epoch moved.
+pub(crate) fn published_generations(
+    snapshot: &RwLock<RenderSnapshot>,
     known: i64,
     out: &mut Vec<([i32; 2], i64)>,
-) -> Option<i64> {
-    let core = SimulationNode::try_lock_shared_core(core)?;
-    let epoch = core
-        .terrain_payload_generation_counter
-        .wrapping_add(core.vegetation_edits.epoch()) as i64;
+) -> i64 {
+    let snapshot = snapshot.read().unwrap();
+    let epoch = snapshot.queries.land_cover_epoch as i64;
     out.clear();
     if epoch != known {
         out.extend(
-            core.vegetation_edits
-                .patch_generations()
-                .map(|(key, generation)| ([(key >> 32) as i32, key as u32 as i32], generation as i64)),
+            (snapshot.queries.vegetation_patch_generations.iter())
+                .map(|(&key, &generation)| ([(key >> 32) as i32, key as u32 as i32], generation as i64)),
         );
     }
-    Some(epoch)
-}
-
-/// The map's source ceiling (`TerrainSystem::source_ceiling`, `VEG-36`) without waiting for the
-/// core: `None` while the simulation holds it. `O(1)`.
-pub(crate) fn try_ground_ceiling(core: &Mutex<SimCore>) -> Option<f64> {
-    let core = SimulationNode::try_lock_shared_core(core)?;
-    Some(f64::from(core.heightmap.source_ceiling()))
+    epoch
 }
 
 /// The vegetation residency's jobs (`RENDER-32-F`): requests, cancels and the core's
@@ -488,11 +480,12 @@ impl PatchJobs for Spawner {
     }
 
     fn generations(&mut self, known: i64, table: &mut Vec<([i32; 2], i64)>) -> Option<i64> {
-        try_generations(&self.core, known, table)
+        Some(published_generations(&self.snapshot, known, table))
     }
 
     fn ground_ceiling(&mut self) -> Option<f64> {
-        try_ground_ceiling(&self.core)
+        let snapshot = self.snapshot.read().unwrap();
+        snapshot.queries.surface.as_ref().map(|surface| f64::from(surface.source_ceiling()))
     }
 }
 

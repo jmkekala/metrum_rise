@@ -613,7 +613,7 @@ impl BackdropShared {
         state.sampled = Sampled::default();
     }
 
-    /// Publishes the sources' key read under the core (the patch payloads' hold, once a
+    /// Takes the sources' key the simulation published (the patch payloads' frame, once a
     /// frame); a busy state skips this frame's. `O(1)`.
     pub(crate) fn publish_key(&self, key: SourceKey) {
         if let Ok(mut state) = self.state.try_lock() {

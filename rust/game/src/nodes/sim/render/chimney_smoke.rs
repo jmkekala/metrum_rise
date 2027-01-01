@@ -20,6 +20,7 @@
 //!   again only if one of them came to be lived in or empty, or worked more or less than drawn.
 
 use crate::assets::asset::{ChimneyKind, MeshPart};
+use crate::nodes::sim::core::BuildingsKey;
 use crate::nodes::sim::render::building_lod::pack_transform;
 use crate::nodes::sim::render::building_lod::spatial::placed_part;
 use crate::nodes::sim::render::building_lod::window_lighting::mix;
@@ -129,20 +130,11 @@ pub(crate) struct ChunkSmoke {
     queued: bool,
 }
 
-// What moves with the buildings: the world, the registry and the allocator's two revisions.
-#[derive(Clone, Copy, PartialEq)]
-struct Key {
-    world: u64,
-    assets: u64,
-    buildings: u64,
-    looks: u64,
-}
-
 /// The smoking chimneys of the world by building chunk, and which chunks the renderer has not
 /// taken yet.
 #[derive(Default)]
 pub(crate) struct ChimneySmoke {
-    key: Option<Key>,
+    key: Option<BuildingsKey>,
     day: Option<u32>,
     // The chunks with a chimney that can smoke, and the chunk of each building that has one.
     chunks: HashMap<ChunkKey, ChunkSmoke>,
@@ -163,12 +155,7 @@ impl ChimneySmoke {
     /// ([`Self::changed`]). Called once a frame, with the building chunk index ready
     /// (`SimCore::prepare_site_queries`). See the module for its cost.
     pub(crate) fn update(&mut self, allocator: &BuildingAllocator, world: u64, day: u32) -> bool {
-        let key = Key {
-            world,
-            assets: allocator.registry.revision(),
-            buildings: allocator.building_ref_revision(),
-            looks: allocator.building_visual_revision,
-        };
+        let key = BuildingsKey::of(allocator, world);
         if self.day.replace(day) != Some(day) {
             self.queue_turn();
         }
@@ -179,6 +166,17 @@ impl ChimneySmoke {
             self.dirty = dirty;
         }
         self.look_at_next(allocator);
+        self.has_changed()
+    }
+
+    /// Whether [`Self::update`] would find nothing to do for the buildings of `key` on `day`: a
+    /// frame then needs no buildings at all (`CODE-32`). `O(1)`.
+    pub(crate) fn is_current(&self, key: BuildingsKey, day: u32) -> bool {
+        self.key == Some(key) && self.day == Some(day) && self.turn.is_empty()
+    }
+
+    /// Whether chunks wait to be handed over.
+    pub(crate) fn has_changed(&self) -> bool {
         !self.changed.is_empty()
     }
 
@@ -210,7 +208,7 @@ impl ChimneySmoke {
 
     // Lists in `dirty` the chunks whose buildings changed since the last key, each once: where
     // each named building stood and where it stands.
-    fn mark(&mut self, allocator: &BuildingAllocator, key: Key) {
+    fn mark(&mut self, allocator: &BuildingAllocator, key: BuildingsKey) {
         let [rows, looks] = &mut self.named;
         let known = self.key.replace(key).is_some_and(|last| {
             (last.world, last.assets) == (key.world, key.assets)

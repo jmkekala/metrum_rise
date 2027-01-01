@@ -85,6 +85,8 @@ pub(crate) struct Draw {
     pub(super) seen: Vec<Seen>,
     // The world was replaced: `still` holds the old one's rows, also when the new one has no site.
     is_stale: bool,
+    /// The generation of the site rows last followed.
+    pub(crate) generation: u64,
     // Whether the game runs.
     pub(super) runs: bool,
     // How long the diggers have dug and the cranes swung, seconds: while the game runs, by day.
@@ -335,6 +337,12 @@ fn sand(rows: &mut Batches, pose: Mat4, lot: LotRect, p: f32) {
 }
 
 impl Draw {
+    /// Whether sites are drawn, shown by the debug override or to be drawn anew: then every frame
+    /// needs the core (`CODE-32`). `O(1)`.
+    pub(crate) fn has_work(&self) -> bool {
+        self.is_stale || !self.seen.is_empty() || self.override_site().is_some()
+    }
+
     // The machines work by day while the game runs, at one speed however fast the days go. The crane
     // ends its round first, so nothing hangs from it over night.
     fn run_clocks(&mut self, runs: bool, is_night: bool) {

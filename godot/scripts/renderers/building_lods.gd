@@ -333,7 +333,8 @@ func update(camera: Camera3D) -> bool:
 	if frame.get("busy", true):
 		core_busy = true
 		return false
-	site_generation = frame.site_generation
+	# Absent in a frame that followed the camera without the core (`CODE-32`): the sites wait.
+	site_generation = frame.get("site_generation", site_generation)
 	if frame.has("sites"):
 		site_changes.merge(frame.sites, true)
 	evaluated_parts = int(frame.get("evaluated_parts", 0))
