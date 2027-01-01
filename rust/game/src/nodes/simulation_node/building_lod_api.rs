@@ -279,8 +279,10 @@ impl SimulationNode {
     }
 
     /// Registers the mesh and material override (an invalid RID: none) a group draws with,
-    /// built by `building_lods.gd` when [`Self::update_building_lods`] named it missing.
+    /// built by `building_lods.gd` when [`Self::update_building_lods`] named it missing, and whether
+    /// a surface of it blends over what lies behind (see-through glass).
     #[func]
+    #[allow(clippy::too_many_arguments)]
     pub fn register_building_lod_look(
         &mut self,
         part: i64,
@@ -289,6 +291,7 @@ impl SimulationNode {
         scheme: i64,
         mesh: Rid,
         material: Rid,
+        blends: bool,
     ) {
         let Some(draw) = self.building_draw.as_mut() else {
             return;
@@ -298,6 +301,7 @@ impl SimulationNode {
             material: material
                 .is_valid()
                 .then(|| draw.backend.push_material(material)),
+            blends,
         };
         let key = BatchKey {
             part: part as usize,

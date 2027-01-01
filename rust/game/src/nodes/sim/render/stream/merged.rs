@@ -33,8 +33,9 @@ pub(crate) type Planes = [[f32; 4]; 6];
 /// What a camera sees by: its planes and its eye.
 pub(crate) type Seen = (Planes, [f32; 3]);
 
-/// Looks of a layer at once at most: the levels of every mesh and two a square of the drawn map, far
-/// fewer.
+/// Looks of a layer at once at most: those of the batches installed now, one a mesh, level and
+/// material, and two a square of the drawn map. The installed packs have some 7,000 in all, of which
+/// a view holds tens.
 const LOOK_LIMIT: usize = 8192;
 const SPARE_LOOKS: usize = 128;
 /// How far outside the view a batch counts as in it, metres: single precision's slack.
@@ -332,10 +333,11 @@ impl<K: Copy + Ord> Merged<K> {
                 self.show_cell(backend, at);
             }
         }
+        // A look whose last batch went gives its slot back, so what was seen once costs nothing.
         if relisted {
             let pool = &mut self.pool;
             self.looks.retain(|look| {
-                let leaves = look.key.cell.is_some() && look.parts.is_empty();
+                let leaves = look.parts.is_empty();
                 if leaves {
                     pool.release(backend, look.slot);
                 }

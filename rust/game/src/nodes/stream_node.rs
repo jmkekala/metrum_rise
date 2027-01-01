@@ -196,7 +196,6 @@ pub struct StreamNode {
     horizon: Horizon,
     horizon_from: Option<(std::sync::Arc<Occluders>, [f32; 3])>,
     horizon_on: bool,
-    // The near plants draw by look over all patches (`RENDER-158`), and that work's time this frame.
     // The layers whose batches each draw by themselves (a comparison), and the merged draws' time
     // this frame, microseconds: plants, parked cars.
     apart: [bool; 2],

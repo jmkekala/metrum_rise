@@ -3303,6 +3303,9 @@ stays with a batch's own slot (the record, the shadow) is as for the plants; the
 - **Buildings** keep their 32 m extra margin in the test against the view, since a terrain stroke lifts them in the
   shader. Their reflection proxies stay with the batches. Window light and schedule travel in the instance's custom
   data, and a colour scheme is a material, so it draws with its own kind.
+- **See-through glass stays apart.** The engine draws blended surfaces far to near by the middle of each draw's bounds,
+  and a draw over the whole view has no distance of its own to a lake behind one of its buildings. Groups with such a
+  surface (`WindowMaterials.blends`: the near levels of four models) draw batch by batch as before.
 - **Parked cars** keep each batch's distance range, so a tier's draw holds the batches whose cars may show in it; the
   shader picks the tier car by car as before.
 - **Same mesh, same draw.** A mesh or material registered twice now has one number, so two parts or variants that share
@@ -3341,6 +3344,7 @@ render thread, 80 to 100 draws with their shadows, so merging could save less th
 
 **Tests.** A turning and moving camera over chunks that come, change, grow and leave, for the buildings and for the cars:
 every instance in view drawn once, none gone or out of range, the same shadows and mirrors as a layer drawn apart. A
+look goes with its last batch, so models seen once cost nothing later. A
 plant that changed in the frame its mirrors' world was replaced was listed twice; the merging now lists each owner once.
 
 ### Each impostor is lit by its own yaw (2026-09-25)

@@ -18,7 +18,8 @@
 ##   parked cars draws by itself, not with its look over the whole map (`RENDER-158`, `RENDER-159`).
 ## - `hide_buildings`, `hide_agents`, `hide_parked`, `hide_roads`, `hide_signs`, `hide_lights`: a city layer draws in no pass, its
 ##   shadows and its props with it (HIDDEN_LAYERS). Its instances drop out of every render layer, so
-##   its scripts run on and the price is the drawing's; an instance made later still draws.
+##   its scripts run on and the price is the drawing's; an instance made later still draws (a merged
+##   building or car draw made in the turn, so their price is a little low).
 ## - `no_clouds`, `no_contact`: without the cloud pass, the contact shadow pass.
 ##
 ## The work that only follows an effect stays (the mirrors' vote and proxies), so a part's price is

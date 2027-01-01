@@ -10,6 +10,7 @@ use super::super::super::merged_fixtures::{assert_draws_alike, drawn, wedge};
 use super::*;
 use crate::assets::lod_policy::LodQuality;
 use crate::nodes::sim::render::building_lod::{Chunk, Instance, Part, View};
+use std::collections::BTreeSet;
 use glam::{Mat4, Quat, Vec2, Vec3};
 
 fn key(part: usize, lod: usize) -> BatchKey {
@@ -46,8 +47,8 @@ fn change(chunk: ChunkKey, key: BatchKey, rows: &[[f32; 16]]) -> Change<'_> {
 
 fn layer() -> BuildingLayer {
     let mut layer = BuildingLayer::new(64, 16);
-    layer.register(key(1, 0), Look { mesh: 3, material: None });
-    layer.register(key(1, 1), Look { mesh: 4, material: Some(2) });
+    layer.register(key(1, 0), Look { mesh: 3, material: None, blends: false });
+    layer.register(key(1, 1), Look { mesh: 4, material: Some(2), blends: false });
     layer
 }
 
@@ -168,8 +169,8 @@ fn a_frame_the_full_pool_refuses_waits_whole_and_draws_once_a_slot_frees() {
     // frame drawn, and draws whole when a later frame's removal makes room.
     let mut backend = Recorder::new();
     let mut layer = BuildingLayer::new(2, 2);
-    layer.register(key(1, 0), Look { mesh: 3, material: None });
-    layer.register(key(1, 1), Look { mesh: 4, material: None });
+    layer.register(key(1, 0), Look { mesh: 3, material: None, blends: false });
+    layer.register(key(1, 1), Look { mesh: 4, material: None, blends: false });
     let (a, b, c) = (rows(3, 0.0), rows(4, 50.0), rows(5, 100.0));
     let first = [change((0, 0), key(1, 0), &a), change((0, 0), key(1, 1), &b)];
     assert_eq!(layer.apply(&mut backend, &[], first.into_iter()).written, 2);
@@ -210,8 +211,8 @@ fn a_batch_that_outgrows_its_slot_in_a_full_pool_is_drawn_once_or_waits_whole() 
     };
     let mut backend = Recorder::new();
     let mut layer = BuildingLayer::new(2, 0);
-    layer.register(key(1, 0), Look { mesh: 3, material: None });
-    layer.register(key(1, 1), Look { mesh: 4, material: None });
+    layer.register(key(1, 0), Look { mesh: 3, material: None, blends: false });
+    layer.register(key(1, 1), Look { mesh: 4, material: None, blends: false });
     let (small, other, medium) = (rows(5, 0.0), rows(6, 50.0), rows(40, 0.0));
     let (huge, new, empty) = (rows(200, 0.0), rows(3, 900.0), rows(0, 0.0));
     layer.apply(
@@ -335,7 +336,7 @@ fn a_waiting_chunk_keeps_an_emptied_batch_through_a_resync_and_draws_each_buildi
     let mut backend = Recorder::new();
     let mut layer = BuildingLayer::new(3, 0);
     for lod in 0..3 {
-        layer.register(BatchKey { lod, ..key(0, 0) }, Look { mesh: 3 + lod as u32, material: None });
+        layer.register(BatchKey { lod, ..key(0, 0) }, Look { mesh: 3 + lod as u32, material: None, blends: false });
     }
     let (a, b): (ChunkKey, ChunkKey) = ((0, 0), (1, 0));
     let mut chunk = Chunk::default();
@@ -394,8 +395,8 @@ fn a_view_over_the_slot_limit_keeps_drawing_the_chunks_that_fit() {
     // every chunk that fits are drawn, and a later change of a drawn chunk is drawn at once.
     let mut backend = Recorder::new();
     let mut layer = BuildingLayer::new(2, 0);
-    layer.register(key(1, 0), Look { mesh: 3, material: None });
-    layer.register(key(1, 1), Look { mesh: 4, material: None });
+    layer.register(key(1, 0), Look { mesh: 3, material: None, blends: false });
+    layer.register(key(1, 1), Look { mesh: 4, material: None, blends: false });
     let (a, b, c) = (rows(3, 0.0), rows(4, 50.0), rows(5, 100.0));
     let first = [change((0, 0), key(1, 0), &a), change((1, 0), key(1, 0), &b)];
     assert_eq!(layer.apply(&mut backend, &[], first.into_iter()).written, 2);
@@ -438,14 +439,16 @@ fn the_looks_draw_what_the_batches_drew() {
     let (mut merged, mut plain) = (layer(), layer());
     for layer in [&mut merged, &mut plain] {
         // Two groups of one look.
-        layer.register(key(2, 0), Look { mesh: 3, material: None });
+        layer.register(key(2, 0), Look { mesh: 3, material: None, blends: false });
+        // One with see-through glass.
+        layer.register(key(3, 0), Look { mesh: 5, material: None, blends: true });
     }
     merged.set_merging(&mut backend, true);
     let mut drew = 0;
     for step in 0..150usize {
         let chunk = ((step % 5) as i32 - 2, (step / 5 % 4) as i32 - 2);
-        let keys = [key(1, 0), key(1, 1), key(2, 0)];
-        let mut rows = [step % 3, (step + 1) % 20, step % 2].map(|count| rows(count, chunk.0 as f32 * 90.0));
+        let keys = [key(1, 0), key(1, 1), key(2, 0), key(3, 0)];
+        let mut rows = [step % 3, (step + 1) % 20, step % 2, (step + 1) % 3].map(|count| rows(count, chunk.0 as f32 * 90.0));
         for (group, rows) in rows.iter_mut().enumerate() {
             for (at, row) in rows.iter_mut().enumerate() {
                 row[11] = chunk.1 as f32 * 90.0 + group as f32;
@@ -468,6 +471,15 @@ fn the_looks_draw_what_the_batches_drew() {
         let view = wedge(eye, step as f32 * 0.11);
         merged.draw_merged(&mut backend, Some(view));
         drew += assert_draws_alike(&backend, &plain_backend, view, step);
+        let (mut merging, mut own) = (BTreeSet::new(), BTreeSet::new());
+        for (_, key, slot) in merged.batches() {
+            let mesh = merged.looks[&key].mesh;
+            merging.extend((key.part != 3).then_some(mesh));
+            own.extend(merged.pool().slot(slot).drawn(Role::Main).filter(|drawn| drawn.shadow != Shadow::ShadowsOnly && drawn.visible).map(|_| mesh));
+        }
+        assert!(own.iter().all(|&mesh| mesh == 5), "only see-through glass draws by itself");
+        let looks: BTreeSet<_> = merged.merged().pool().live_slots().map(|slot| slot.kind().mesh).collect();
+        assert_eq!(looks, merging, "a look goes with its last batch");
         let commands = backend.commands.len();
         merged.draw_merged(&mut backend, Some(view));
         assert_eq!(backend.commands.len(), commands, "the same frame again sends nothing");

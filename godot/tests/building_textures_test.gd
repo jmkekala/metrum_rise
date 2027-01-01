@@ -107,3 +107,11 @@ func _check_glass_share() -> void:
 	var unmasked := WindowMaterials.create_building(StandardMaterial3D.new())
 	_expect(not unmasked.shader.code.contains("#define WINDOW_ROOMS"),
 		"An unbound black mask cannot enable glass")
+	for transparency: int in [BaseMaterial3D.TRANSPARENCY_DISABLED, BaseMaterial3D.TRANSPARENCY_ALPHA,
+			BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR, BaseMaterial3D.TRANSPARENCY_ALPHA_HASH,
+			BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS]:
+		var source := StandardMaterial3D.new()
+		source.transparency = transparency
+		var see_through := transparency in [BaseMaterial3D.TRANSPARENCY_ALPHA, BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS]
+		_expect(WindowMaterials.blends(WindowMaterials.create_building(source)) == see_through
+			and WindowMaterials.blends(source) == see_through, "See-through glass is told from a cut-out edge")

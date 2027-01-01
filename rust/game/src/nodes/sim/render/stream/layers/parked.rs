@@ -161,8 +161,9 @@ pub(crate) struct ParkedLayer {
     parts: Vec<Part>,
     split_rows: Vec<f32>,
     cell_starts: Vec<usize>,
-    // The colour of the batches, by mesh.
+    // The colour of the batches, by mesh; of the cars only, whose slots keep their rows for it.
     merged: Merged<(ChunkKey, Batch)>,
+    merges: bool,
 }
 
 impl ParkedLayer {
@@ -182,6 +183,7 @@ impl ParkedLayer {
             split_rows: Vec::new(),
             cell_starts: Vec::new(),
             merged: Merged::new(EXTRA_MARGIN_M),
+            merges: true,
         }
     }
 
@@ -202,6 +204,7 @@ impl ParkedLayer {
         let mut layer = Self::new(PAINT_SLOT_LIMIT, PAINT_SPARE_LIMIT, PAINT_DRAW_DISTANCE_M);
         layer.cast_shadows = false;
         layer.stride = PAINT_STRIDE;
+        layer.merges = false;
         layer
     }
 
@@ -211,6 +214,7 @@ impl ParkedLayer {
         let mut layer = Self::new(PAINT_SLOT_LIMIT, PAINT_SPARE_LIMIT, EDGE_DRAW_DISTANCE_M);
         layer.cast_shadows = false;
         layer.stride = EDGE_STRIDE;
+        layer.merges = false;
         layer
     }
 
@@ -227,6 +231,7 @@ impl ParkedLayer {
         )
         .splitting_above(fences::SPLIT_ABOVE_LOT_ROWS);
         layer.stride = EDGE_STRIDE;
+        layer.merges = false;
         layer
     }
 
@@ -251,6 +256,7 @@ impl ParkedLayer {
     /// Draws the batches of all chunks together by mesh ([`Merged`]) or, as at the start, each by
     /// itself. `O(drawn batches)` on a change.
     pub(crate) fn set_merging(&mut self, backend: &mut impl RenderBackend, on: bool) {
+        let on = on && self.merges;
         if self.merged.is_on() != on {
             self.merged.set_on(on);
             self.apply_own(backend);
@@ -487,7 +493,11 @@ impl ParkedLayer {
             }
         };
         let (bounds, reach) = drawn_bounds(&bucket.bounds, rows, self.stride);
-        self.pool.fill_kept(backend, slot, rows, part.count, bounds);
+        if self.merges {
+            self.pool.fill_kept(backend, slot, rows, part.count, bounds);
+        } else {
+            self.pool.fill(backend, slot, rows, part.count, bounds);
+        }
         self.merged.mark_changed((chunk, part.batch));
         self.draw(backend, slot, batch_range(bucket.band, reach, self.draw_distance));
     }

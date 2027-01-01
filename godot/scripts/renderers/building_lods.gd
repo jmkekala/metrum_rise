@@ -368,14 +368,18 @@ func _register_look(part: int, lod: int, deserted: bool, scheme: int) -> void:
 		var group := _scheme_group(part, lod, scheme)
 		mesh = group["mesh"]
 		override = group["override"]
+	var blends := false
 	if override != null:
 		PackTextures.want(override)
+		blends = WindowMaterials.blends(override)
 	else:
 		for surface in mesh.get_surface_count():
-			PackTextures.want(mesh.surface_get_material(surface))
+			var material := mesh.surface_get_material(surface)
+			PackTextures.want(material)
+			blends = blends or WindowMaterials.blends(material)
 	_looks[Vector4i(part, lod, int(deserted), scheme)] = [mesh, override]
 	simulation_node.register_building_lod_look(part, lod, deserted, scheme, mesh.get_rid(),
-		override.get_rid() if override != null else RID())
+		override.get_rid() if override != null else RID(), blends)
 
 ## The mesh and override registered for a group (tests), or an empty array.
 func look(part: int, lod: int, deserted: bool, scheme: int) -> Array:

@@ -33,7 +33,7 @@
 //! In the game the colour of the batches is drawn together by look over all chunks ([`Merged`],
 //! `RENDER-159`): a city chunk holds one or two buildings of a model, so a batch by itself is a
 //! draw a building. A batch's own instance then only casts its shadow, and its proxy still draws in
-//! the reflection's world.
+//! the reflection's world. Groups with see-through glass stay apart ([`Look::blends`]).
 
 use super::super::backend::{
     Drawn, RenderBackend, Role, Shadow, SlotId, SlotKind, SlotPool, capacity_class,
@@ -68,6 +68,10 @@ pub(crate) struct Look {
     pub(crate) mesh: u32,
     /// Material override index (`None`: the mesh's own materials).
     pub(crate) material: Option<u32>,
+    /// Some surface is blended over what lies behind it. The engine draws such instances far to
+    /// near by the middle of their bounds, so its batches draw by themselves: a draw over the whole
+    /// view has no distance of its own to a lake behind one of its buildings.
+    pub(crate) blends: bool,
 }
 
 /// One changed batch of a frame.
@@ -179,9 +183,9 @@ impl BuildingLayer {
     /// Draws the looks for the camera (`None`: everything), after the frame's last change
     /// ([`Merged`]'s module states the costs).
     pub(crate) fn draw_merged(&mut self, backend: &mut impl RenderBackend, view: Option<Seen>) {
-        let drawn = &self.drawn;
+        let (drawn, looks) = (&self.drawn, &self.looks);
         self.merged.update(backend, &self.pool, view, drawn.keys().copied(), |key| {
-            drawn.get(&key).map(|&slot| Shown { key, slot, by_square: false, hidden: false }).into_iter()
+            drawn.get(&key).filter(|_| !looks[&key.1].blends).map(|&slot| Shown { key, slot, by_square: false, hidden: false }).into_iter()
         });
     }
 
@@ -191,15 +195,15 @@ impl BuildingLayer {
     }
 
     // How a batch's own instance draws: its shadow, and whether it is shown at all.
-    fn own(&self) -> (Shadow, bool) {
+    fn own(&self, look: Look) -> (Shadow, bool) {
         let shadow = if self.cast_shadows { Shadow::On } else { Shadow::Off };
-        let merges = self.merged.is_on();
+        let merges = self.merged.is_on() && !look.blends;
         (own_shadow(shadow, merges), self.cast_shadows || !merges)
     }
 
     fn apply_own(&mut self, backend: &mut impl RenderBackend) {
-        let (shadow, shown) = self.own();
-        for &slot in self.drawn.values() {
+        for (at, &slot) in &self.drawn {
+            let (shadow, shown) = self.own(self.looks[&at.1]);
             self.pool.set_shadow(backend, slot, Role::Main, shadow, shown);
         }
     }
@@ -373,7 +377,7 @@ impl BuildingLayer {
     // track are sent to an instance as it is made.
     fn draw(&mut self, backend: &mut impl RenderBackend, slot: SlotId, look: Look) {
         let fresh = self.pool.slot(slot).drawn(Role::Main).is_none();
-        let (shadow, visible) = self.own();
+        let (shadow, visible) = self.own(look);
         let main = Drawn {
             origin: [0.0; 3],
             aabb: Aabb::default(),
