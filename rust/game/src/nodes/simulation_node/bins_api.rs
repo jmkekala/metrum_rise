@@ -68,7 +68,7 @@ impl SimulationNode {
         let mut falls = VarDictionary::new();
         let mut litter = VarDictionary::new();
         let high = corner + Vector2::splat(side_m);
-        let stamp = core.garbage_ground_stamp(corner, high);
+        let stamp = core.garbage_ground_stamps(corner, side_m, 1)[0];
         let whole = each_planned(&mut core, corner, high, |core, i| {
             let (key, _, bins) = core.garbage_of(i);
             let bins = bins.to_vec();
@@ -91,20 +91,17 @@ impl SimulationNode {
 
     /// A number for each of `across` by `across` squares of `side_m` from `corner`, x first: another
     /// one once a building there came, went or changed, so that only those squares need
-    /// [`Self::get_garbage_bins`] again (`RENDER-162`). `false` while the simulation is busy.
-    /// `O(buildings of the chunks each touches)`, for when some building changed.
+    /// [`Self::get_garbage_bins`] again (`RENDER-162`); `side_m` is a power of two and `corner` a
+    /// multiple of it. `false` while the simulation is busy. `O(buildings of the chunks they touch)`,
+    /// for when some building changed.
     #[func]
     pub fn get_garbage_stamps(&self, corner: Vector2, side_m: f32, across: i32) -> Variant {
-        let Some(core) = self.try_lock_core() else {
+        let Some(mut core) = self.try_lock_core() else {
             return false.to_variant();
         };
-        (0..across * across)
-            .map(|k| {
-                let low = corner + Vector2::new((k % across) as f32, (k / across) as f32) * side_m;
-                core.garbage_ground_stamp(low, low + Vector2::splat(side_m))
-            })
-            .collect::<PackedInt64Array>()
-            .to_variant()
+        core.prepare_site_queries();
+        let stamps = core.garbage_ground_stamps(corner, side_m, across.max(0) as usize);
+        PackedInt64Array::from(stamps).to_variant()
     }
 
     /// Buildings within `radius_m` with a full bin or spill, nearest first and at most `most`:

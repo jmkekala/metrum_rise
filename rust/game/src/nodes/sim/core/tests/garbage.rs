@@ -63,7 +63,29 @@ fn a_neighbour_that_goes_takes_only_its_own_garbage() {
     let [first, second] = works(&mut core);
     days(&mut core, 1);
     let left = litres(&core, second);
+    // Only the square of the building that goes is asked for again (`RENDER-162`).
+    const SIDE_M: f32 = 64.0;
+    let corner = Vector2::new(-256.0, -256.0);
+    let stamps = |core: &mut SimCore| {
+        core.prepare_site_queries();
+        core.garbage_ground_stamps(corner, SIDE_M, 8)
+    };
+    let squares = [first, second].map(|i| {
+        let b = &core.allocator.buildings[i];
+        let at = ((Vector2::new(b.center_x, b.center_y) - corner) / SIDE_M).floor();
+        at.y as usize * 8 + at.x as usize
+    });
+    let before = stamps(&mut core);
+    assert_eq!(before, stamps(&mut core));
+    for (k, stamp) in before.iter().enumerate() {
+        let low = corner + Vector2::new((k % 8) as f32, (k / 8) as f32) * SIDE_M;
+        assert_eq!(core.garbage_ground_stamps(low, SIDE_M, 1), [*stamp], "asked for alone");
+    }
     assert!(core.bulldoze_building(first));
+    let changed: Vec<usize> =
+        before.iter().zip(stamps(&mut core)).enumerate().filter(|(_, (a, b))| *a != b).map(|(k, _)| k).collect();
+    assert_eq!(changed, [squares[0]]);
+    assert_ne!(squares[0], squares[1]);
     let garbage = core.saved_garbage();
     assert_eq!(garbage.stores.len(), 1);
     assert_eq!((garbage.stores[0].0, litres(&core, 0)), (0, left));

@@ -210,6 +210,10 @@ impl Book {
         let Some(ground) = self.squares.get_mut(&square) else { return };
         for bin in std::mem::take(&mut ground.bins) {
             let name = name_of(bin.home);
+            // Another square's by now: its building was replaced by one with its middle there.
+            if self.index.get(&name).is_none_or(|held| held.0 != square) {
+                continue;
+            }
             self.index.remove(&name);
             for square in bin.solid_squares() {
                 self.forget_solid(square, name);
@@ -227,7 +231,13 @@ impl Book {
             self.empty(square);
             for (i, bin) in bins.iter().enumerate() {
                 let name = name_of(bin.home);
-                self.index.insert(name, (square, i));
+                if let Some((other, k)) = self.index.insert(name, (square, i))
+                    && other != square
+                {
+                    for square in self.squares[&other].bins[k].solid_squares() {
+                        self.forget_solid(square, name);
+                    }
+                }
                 for square in bin.solid_squares() {
                     self.solid.entry(square).or_default().push(name);
                 }
@@ -537,7 +547,7 @@ impl GarbageView {
         let mut out = VarDictionary::new();
         for name in self.book.solid.get(&square_of(at, SOLID_M)).into_iter().flatten() {
             if !self.book.taken.contains(name) {
-                let (square, i) = self.book.index[name];
+                let Some(&(square, i)) = self.book.index.get(name) else { continue };
                 let bin = &self.book.squares[&square].bins[i];
                 out.set(bin.home, Vector2::new(bin.yaw, bin.kind as f32));
             }
@@ -647,6 +657,15 @@ mod tests {
         book.change(home, |bin| bin.fall = Some(Vector4::new(18.0, 0.0, 18.0, 0.0)));
         assert!(!book.solid.contains_key(&(0, 0)) && book.solid.contains_key(&(4, 4)));
         book.put((0, 0), Vec::new(), 0, true, 0);
+        assert!(book.solid.is_empty() && book.index.is_empty());
+
+        // The building is replaced by one whose middle lies in the next square.
+        book.put((0, 0), vec![bin(2.0, 2.0, 0, 0)], 0, true, 0);
+        book.put((1, 0), vec![bin(2.0, 2.0, BIG_GREEN, 0)], 0, true, 0);
+        book.put((0, 0), Vec::new(), 0, true, 0);
+        assert_eq!(book.bin(home).unwrap().kind, BIG_GREEN);
+        assert_eq!(book.solid[&(0, 0)].len(), 1);
+        book.put((1, 0), Vec::new(), 0, true, 0);
         assert!(book.solid.is_empty() && book.index.is_empty());
     }
 

@@ -20,9 +20,10 @@ impl SimulationNode {
         radius_m: f32,
         asset_ids: PackedStringArray,
     ) -> Variant {
-        let Some(core) = self.try_lock_core() else {
+        let Some(mut core) = self.try_lock_core() else {
             return false.to_variant();
         };
+        core.prepare_site_queries();
         let wanted: Vec<String> = asset_ids.as_slice().iter().map(GString::to_string).collect();
         let (middle, reach) = (Vector2::new(near.x, near.z), Vector2::splat(radius_m));
         let mut found = VarArray::new();
