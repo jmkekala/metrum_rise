@@ -18787,7 +18787,7 @@ a world load under a budget of their own (below). The rules and constants are th
   points but the first far-to-ground settle, where they differ from each other); the stream
   goldens replay unchanged.
 - **One payload list in Rust (`RENDER-51` step 1 and the payload part of `RENDER-58`,
-  2027-01-01; not yet timed).** The terrain and the water each had a payload state of their own in
+  2027-01-01).** The terrain and the water each had a payload state of their own in
   Rust, and `terrain.gd` and `water.gd` mirrored both in lists of requested, ready and refused
   patches that they polled and pruned every frame. Now there is one: `PayloadJobs`, behind the
   handle `PatchPayloads` that the `SimulationNode` and the `StreamNode` share. The scripts only
@@ -18802,6 +18802,10 @@ a world load under a budget of their own (below). The rules and constants are th
   A road commit now redraws the built water patches it covers in the frame their payloads arrive:
   before, and since the payloads are built by jobs, one that was not ready at the commit was never
   drawn, and the water's cut under the road stayed old until the next water edit.
+  Timed against `dev` (C B B C, two runs a side, released builds, as played): in a 10,000-resident
+  city a turning frame 7.35 to 7.13 ms and a still one 3.85 to 4.01 (two runs of one build differ by
+  0.4); over Kuopio a panning frame 4.46 to 4.37 ms, its slowest hundredth 7.4-7.7 to 7.2-7.3, a still
+  one 2.81 to 2.76. No loss, and no gain worth the name: the scripts' share was 0.35 ms.
   Left: the pair's decision in Rust (step 2), the water's frame scheduler in the install ledger
   (step 3, with `RENDER-161`).
 - **Deleted.** `terrain.gd` 3,357 to 2,628 lines and `water.gd` 2,522 to 2,015 (1,479 out, 245
