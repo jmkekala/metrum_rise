@@ -146,9 +146,8 @@ fn apply(core: &mut SimCore, edit: Edit) {
     }
 }
 
-// Every edit's road meshes carry the revision their acknowledgement is compared with, whether its
-// water changed after they were made or not: else the edit's ground and roads stay undrawn for good
-// (`RENDER-51`, the world editor).
+// Every edit's road meshes can be acknowledged, whether its water changed after they were made or
+// not: else the edit's ground and roads stay undrawn for good (`RENDER-51`, the world editor).
 #[test]
 fn an_edit_that_changes_a_lake_can_be_acknowledged() {
     let mut core = edit_world();
