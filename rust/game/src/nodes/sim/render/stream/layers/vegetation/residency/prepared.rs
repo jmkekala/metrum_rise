@@ -448,6 +448,7 @@ impl VegetationResidency {
             }
         }
         let mut finished = true;
+        let outer = super::outer_grid(settings.subdivision);
         let mut variants = [Bands::default(); 4];
         'keys: for &key in &entering {
             let record = self.record(key);
@@ -465,7 +466,10 @@ impl VegetationResidency {
                 record.map(|record| record.bands),
                 &mut variants,
             );
-            for &bands in &variants[..count] {
+            // An outer patch is cut before it needs near meshes (`RENDER-136`), so nothing asks for
+            // that variant.
+            let cut = outer == Some(key[2]);
+            for &bands in variants[..count].iter().filter(|bands| !(cut && bands.near_band)) {
                 match self.prepare_variant(settings, key, bands, jobs) {
                     Step::Done => {}
                     // One prepare of a patch at a time: this variant follows when it lands.

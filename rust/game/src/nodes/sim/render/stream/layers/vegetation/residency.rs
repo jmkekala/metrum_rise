@@ -6,21 +6,24 @@
 //! stays drawn meanwhile. It drives the install layer ([`super::VegetationLayer`]) and the
 //! background jobs ([`PatchJobs`]); `vegetation.gd` keeps the catalogue and the settings.
 //!
-//! - **Tiers.** A resident terrain block (pushed by `terrain.gd`) is carried on the fine grid
-//!   (`subdivision`² patches) when its nearest corner is within the fine radius, else as one
+//! - **Tiers.** A resident terrain block (pushed by `terrain.gd`) is carried on the fine grids
+//!   when its nearest corner is within the fine radius, else as one
 //!   coarse patch within the canopy's far range; a fine patch is wanted within the far range of
-//!   its centre. An eye high above the ground (`VEG-36`) carries only the patches whose square
+//!   its centre. At the shipped subdivision of 8 the fine tier has two sides (`RENDER-136`): the
+//!   block's 128 m patches, each cut into four of 64 m where near trees can stand in it
+//!   ([`ResidencySettings::splits`]); at 4 or less it has one. An eye high above the ground (`VEG-36`) carries only the patches whose square
 //!   can lie within the far range in three dimensions ([`ResidencySettings::within_far`], the eye's
 //!   rise above the map's source ceiling); at a low eye that cut changes nothing and is skipped
 //!   ([`ResidencySettings::rise_floor`]). The tiers live in a [`RingSet`] over the terrain grid,
 //!   evaluated where the script evaluated them: on a frame whose camera changed its fine-grid
 //!   cell or whose terrain residency changed, at that frame's camera, and on a frame whose rise
-//!   changed above the floor. A crossing re-evaluates the ring boundary blocks only, a jump or a
+//!   changed above the floor, and on a frame that is about to build a 128 m patch the camera has
+//!   come close enough to cut. A crossing re-evaluates the ring boundary blocks only, a jump or a
 //!   rise change the old and new sets.
 //! - **Stand-ins.** A patch that leaves the wanted set stays drawn until the wanted patches over
 //!   its area are installed, then is hidden into the cache (within the far range) or freed. While
-//!   a block's coarse patch draws, the install layer keeps the block's fine patches hidden, so an
-//!   area draws from one grid tier in every frame.
+//!   a patch draws, the install layer keeps the smaller ones over its area hidden, so an
+//!   area draws from one grid in every frame.
 //! - **Bands.** Understory, near canopy and shadow caster by patch-centre distance, with
 //!   hysteresis around the installed record. A drawn patch waits in [`TravelBuckets`] for the
 //!   travel at which a band can first change, so a moving frame checks only the patches due.
@@ -46,7 +49,7 @@ mod rules;
 pub(crate) use prepared::PREPARED_CAP_BYTES;
 pub(crate) use rules::{Bands, ResidencySettings};
 
-use super::{PatchKey, VegetationLayer};
+use super::{PatchKey, VegetationLayer, inner_grids, outer_grid, patch_over, patches_under};
 use crate::nodes::sim::render::stream::backend::RenderBackend;
 use crate::nodes::sim::render::stream::rings::{Cell, Lattice, RING_SLACK_M, RingBand, RingSet, TravelBuckets};
 use rules::{HALF_DIAGONAL, camera_cell, distance_squared, key_centre, key_distance, key_origin, key_span, owner};
@@ -129,12 +132,33 @@ pub(crate) enum Standing {
     Cached,
 }
 
-// A terrain block's tier and, on the fine grid, its wanted patches (bit `column x subdivision +
-// row`).
+// A terrain block's tier and, on the fine tier, its wanted patches of the finest grid and of the
+// outer one (bit `column x divisor + row`, [`grid_bit`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct BlockState {
     tier: Tier,
     fine: u64,
+    outer: u16,
+}
+
+impl BlockState {
+    // Whether the state of `block`, cut by `subdivision`, wants its patch `key`. `O(1)`.
+    fn wants(&self, subdivision: i32, block: Cell, key: PatchKey) -> bool {
+        match self.tier {
+            Tier::Out => false,
+            Tier::Coarse => key[2] == 1,
+            Tier::Fine if key[2] <= 1 => false,
+            Tier::Fine if key[2] == subdivision => self.fine & (1 << grid_bit(block, key)) != 0,
+            Tier::Fine => {
+                outer_grid(subdivision) == Some(key[2]) && self.outer & (1 << grid_bit(block, key)) != 0
+            }
+        }
+    }
+}
+
+// The bit of `block`'s patch `key` in its grid's mask.
+fn grid_bit(block: Cell, key: PatchKey) -> i32 {
+    (key[0] - block[0] * key[2]) * key[2] + (key[1] - block[1] * key[2])
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -436,16 +460,8 @@ impl VegetationResidency {
         }
         let rise = self.rise(&settings, eye[1]);
         let camera = [eye[0], eye[2]];
-        let state = block_state(&settings, self.terrain_span, &self.resident, block, camera, rise);
-        let divisor = settings.subdivision;
-        match (state.tier, key[2] > 1) {
-            (Tier::Coarse, false) => true,
-            (Tier::Fine, true) if key[2] == divisor => {
-                let at = (key[0] - block[0] * divisor) * divisor + (key[1] - block[1] * divisor);
-                state.fine & (1 << at) != 0
-            }
-            _ => false,
-        }
+        block_state(&settings, self.terrain_span, &self.resident, block, camera, rise)
+            .wants(settings.subdivision, block, key)
     }
 
     /// Reads the map's source ceiling from `jobs` (`VEG-36`), once a frame before the patch
@@ -605,11 +621,16 @@ impl VegetationResidency {
         if fresh && !self.dirty.is_empty() {
             self.check_stale_owners(&settings);
         }
-        self.request(&settings, camera, layer, jobs);
+        // A patch to build is too near for its side: the tiers are evaluated here instead of at the
+        // next crossing, and no patch wanted at this camera is too near for it then.
+        if self.request(&settings, camera, layer, jobs) {
+            self.evaluate(&settings, camera, rise, layer, backend, jobs);
+            self.request(&settings, camera, layer, jobs);
+        }
         // Whether a stand-in's area is built changes only with the wanted set and the drawn
         // patches: the evaluation here and the installs (`take_installs`, which checks after
         // them), so a frame without either has nothing to put away (AUDIT-stream finding 14).
-        if evaluate && !self.standins.is_empty() {
+        if self.work.evaluated && !self.standins.is_empty() {
             self.release_standins(&settings, camera, layer, backend);
         }
     }
@@ -781,14 +802,13 @@ impl VegetationResidency {
 
     // Every drawn patch of the owners an edit moved (`O(subdivision² + 1)` each).
     fn check_stale_owners(&mut self, settings: &ResidencySettings) {
-        let divisor = settings.subdivision;
         let mut dirty = std::mem::take(&mut self.dirty);
         let mut promote = false;
         for &block in &dirty {
             self.dirty_set.remove(&block);
-            let keys = std::iter::once([block[0], block[1], 1]).chain((0..divisor * divisor).map(
-                |at| [block[0] * divisor + at / divisor, block[1] * divisor + at % divisor, divisor],
-            ));
+            let coarse = [block[0], block[1], 1];
+            let keys = std::iter::once(coarse)
+                .chain(inner_grids(settings.subdivision).flat_map(|divisor| patches_under(coarse, divisor)));
             for key in keys {
                 let Some(record) = self.patches.get(&key) else {
                     continue;
@@ -860,39 +880,31 @@ impl VegetationResidency {
             let reach = far + side;
             (reach * reach - rise * rise).max(0.0).sqrt()
         };
-        let mut bands = [
-            RingBand {
-                radius: fine_radius + block_reach,
-                reach: 0.0,
-            },
-            RingBand {
-                radius: far + terrain_span,
-                reach: 0.0,
-            },
-            // A fine block's patches cross the far range within a block's half-diagonal of it.
-            RingBand {
-                radius: far + span,
-                reach: block_reach,
-            },
-            RingBand {
-                radius: cut(terrain_span),
-                reach: block_reach,
-            },
-            RingBand {
-                radius: cut(span),
-                reach: block_reach,
-            },
-        ];
-        let fine_patches_reach = far + span - block_reach - moved - RING_SLACK_M;
-        let mut band_count = if fine_patches_reach > fine_radius + 2.0 * block_reach {
-            2
-        } else {
-            3
+        let outer_span = outer_grid(settings.subdivision).map(|outer| terrain_span / f64::from(outer));
+        let mut bands = [RingBand { radius: 0.0, reach: 0.0 }; 8];
+        let mut band_count = 0;
+        let mut band = |radius: f64, reach: f64| {
+            bands[band_count] = RingBand { radius, reach };
+            band_count += 1;
         };
+        band(fine_radius + block_reach, 0.0);
+        band(far + terrain_span, 0.0);
+        // A fine block's patches cross the far range within a block's half-diagonal of it, the
+        // finest first.
+        let fine_patches_reach = far + span - block_reach - moved - RING_SLACK_M;
+        if fine_patches_reach <= fine_radius + 2.0 * block_reach {
+            for side in [Some(span), outer_span].into_iter().flatten() {
+                band(far + side, block_reach);
+            }
+        }
+        // An outer patch is cut at the near band's entry (`ResidencySettings::splits`).
+        if let Some(side) = outer_span {
+            band(settings.product.near_m + side * HALF_DIAGONAL, block_reach);
+        }
         if rise > 0.0 {
-            bands[band_count] = bands[3];
-            bands[band_count + 1] = bands[4];
-            band_count += 2;
+            for side in [Some(terrain_span), Some(span), outer_span].into_iter().flatten() {
+                band(cut(side), block_reach);
+            }
         }
         let Self {
             ring,
@@ -1001,8 +1013,6 @@ impl VegetationResidency {
     ) {
         let world = settings.world;
         let terrain_span = self.terrain_span;
-        let divisor = settings.subdivision;
-        let span = terrain_span / f64::from(divisor);
         let far = settings.product.far_m;
         let fine_keep = settings.fine_radius() + terrain_span * (1.0 + HALF_DIAGONAL);
         let moved = self.cache_camera.map_or(f64::INFINITY, |last| {
@@ -1018,11 +1028,13 @@ impl VegetationResidency {
             let point = [f64::from(camera[0]), f64::from(camera[1])];
             let origin = [-f64::from(world[0]) * 0.5, -f64::from(world[1]) * 0.5];
             let width = moved + RING_SLACK_M;
-            for (cell, divisor, radius) in [
-                (terrain_span, 1, far + terrain_span),
-                (span, divisor, far + span),
-                (span, divisor, fine_keep),
-            ] {
+            let fine = inner_grids(settings.subdivision).flat_map(|divisor| {
+                let cell = terrain_span / f64::from(divisor);
+                [(cell, divisor, far + cell), (cell, divisor, fine_keep)]
+            });
+            for (cell, divisor, radius) in
+                std::iter::once((terrain_span, 1, far + terrain_span)).chain(fine)
+            {
                 let lattice = Lattice { origin, cell };
                 let cache = &self.cache;
                 lattice.for_each_in_annulus(point, radius - width, radius + width, |at| {
@@ -1068,15 +1080,18 @@ impl VegetationResidency {
 
     // `_upload_patch` up to the budget: a drawn patch neither stale nor out of its bands, or one
     // in flight with the same bands and generations, is not asked again; a refused request stays
-    // queued and ends the frame's requests.
+    // queued and ends the frame's requests. True when an outer patch to build is near enough to be
+    // cut ([`ResidencySettings::splits`]): it stays queued for the evaluation the caller runs,
+    // which takes it out, so no outer patch is built with near meshes.
     fn request(
         &mut self,
         settings: &ResidencySettings,
         camera: [f32; 2],
         layer: &mut VegetationLayer,
         jobs: &mut impl PatchJobs,
-    ) {
-        let mut budget = settings.upload_budget;
+    ) -> bool {
+        let outer = outer_grid(settings.subdivision);
+        let mut budget = settings.upload_budget.saturating_sub(self.work.requests);
         while budget > 0 {
             let Some(key) = self.queue.pop_back() else {
                 break;
@@ -1084,6 +1099,10 @@ impl VegetationResidency {
             self.queued.remove(&key);
             let distance = key_distance(key, self.terrain_span, settings.world, camera);
             let span = key_span(key, self.terrain_span);
+            if outer == Some(key[2]) && self.wanted.contains(&key) && settings.splits(distance, span) {
+                self.queue_patch(key);
+                return true;
+            }
             let previous = self.patches.get(&key).copied();
             let bands = settings.bands(distance, span, previous.map(|record| record.bands));
             if let Some(record) = previous
@@ -1140,6 +1159,7 @@ impl VegetationResidency {
             self.work.requests += 1;
             self.totals[0] += 1;
         }
+        false
     }
 
     // `_release_standins`: every stand-in whose area the wanted patches now cover is put away.
@@ -1165,17 +1185,17 @@ impl VegetationResidency {
         self.scratch = keys;
     }
 
-    // `_area_built`: no wanted patch over this key's area still waits for its first install.
+    // `_area_built`: no wanted patch over this key's area, larger or smaller, still waits for its
+    // first install.
     fn area_built(&self, settings: &ResidencySettings, key: PatchKey) -> bool {
-        let divisor = settings.subdivision;
         let waiting = |key: PatchKey| self.wanted.contains(&key) && !self.patches.contains_key(&key);
-        if key[2] == 1 {
-            return !(0..divisor * divisor).any(|at| {
-                waiting([key[0] * divisor + at / divisor, key[1] * divisor + at % divisor, divisor])
-            });
-        }
-        let block = owner(key);
-        !waiting([block[0], block[1], 1])
+        !std::iter::once(1).chain(inner_grids(settings.subdivision)).any(|divisor| {
+            if divisor > key[2] {
+                patches_under(key, divisor).any(waiting)
+            } else {
+                divisor < key[2] && waiting(patch_over(key, divisor))
+            }
+        })
     }
 
     // `_put_away`: hidden into the cache within the far range, else freed.
@@ -1208,7 +1228,7 @@ fn travel(a: [f32; 3], b: [f32; 3]) -> f64 {
 
 // A block's tier at `camera` (`vegetation.gd`'s residency pass): out unless resident; fine when
 // its nearest corner is within the fine radius, with the patches whose centre is within the far
-// range; else coarse within the far range. An eye `rise` metres above the highest ground keeps
+// range, each outer patch cut into the finest ones where near trees can stand in it; else coarse within the far range. An eye `rise` metres above the highest ground keeps
 // only the patches that pass the far range in three dimensions (`VEG-36`,
 // [`ResidencySettings::within_far`]; none cut at 0). `O(subdivision²)`.
 fn block_state(
@@ -1225,30 +1245,43 @@ fn block_state(
     let world = settings.world;
     let far = settings.product.far_m;
     let distance = key_distance([block[0], block[1], 1], terrain_span, world, camera);
+    let coarse = [block[0], block[1], 1];
     if distance - terrain_span * HALF_DIAGONAL <= settings.fine_radius() {
         let divisor = settings.subdivision;
-        let span = terrain_span / f64::from(divisor);
-        let mut fine = 0u64;
-        for at in 0..divisor * divisor {
-            let key = [block[0] * divisor + at / divisor, block[1] * divisor + at % divisor, divisor];
-            if key_distance(key, terrain_span, world, camera) <= far + span
+        let in_range = |key: PatchKey, distance: f64| {
+            let span = key_span(key, terrain_span);
+            distance <= far + span
                 && settings.within_far(key_origin(key, terrain_span, world), span, camera, rise)
-            {
-                fine |= 1 << at;
+        };
+        let finest = |over: PatchKey| {
+            patches_under(over, divisor)
+                .filter(|&key| in_range(key, key_distance(key, terrain_span, world, camera)))
+                .fold(0u64, |mask, key| mask | 1 << grid_bit(block, key))
+        };
+        let mut state = BlockState {
+            tier: Tier::Fine,
+            ..BlockState::default()
+        };
+        let Some(outer) = outer_grid(divisor) else {
+            state.fine = finest(coarse);
+            return state;
+        };
+        for key in patches_under(coarse, outer) {
+            let distance = key_distance(key, terrain_span, world, camera);
+            if settings.splits(distance, key_span(key, terrain_span)) {
+                state.fine |= finest(key);
+            } else if in_range(key, distance) {
+                state.outer |= 1 << grid_bit(block, key);
             }
         }
-        return BlockState {
-            tier: Tier::Fine,
-            fine,
-        };
+        return state;
     }
-    let coarse = [block[0], block[1], 1];
     if distance <= far + terrain_span
         && settings.within_far(key_origin(coarse, terrain_span, world), terrain_span, camera, rise)
     {
         return BlockState {
             tier: Tier::Coarse,
-            fine: 0,
+            ..BlockState::default()
         };
     }
     BlockState::default()
@@ -1256,7 +1289,7 @@ fn block_state(
 
 // The wanted keys a block's state change removes and adds.
 fn diff_keys(
-    divisor: i32,
+    subdivision: i32,
     block: Cell,
     old: BlockState,
     new: BlockState,
@@ -1264,20 +1297,22 @@ fn diff_keys(
     entering: &mut Vec<PatchKey>,
 ) {
     let coarse = [block[0], block[1], 1];
-    match (old.tier == Tier::Coarse, new.tier == Tier::Coarse) {
-        (true, false) => leaving.push(coarse),
-        (false, true) => entering.push(coarse),
+    let mut compare = |key: PatchKey, old: bool, new: bool| match (old, new) {
+        (true, false) => leaving.push(key),
+        (false, true) => entering.push(key),
         _ => {}
+    };
+    compare(coarse, old.tier == Tier::Coarse, new.tier == Tier::Coarse);
+    if old.fine != new.fine {
+        for key in patches_under(coarse, subdivision) {
+            let bit = 1 << grid_bit(block, key);
+            compare(key, old.fine & bit != 0, new.fine & bit != 0);
+        }
     }
-    let fine = |state: BlockState| if state.tier == Tier::Fine { state.fine } else { 0 };
-    let (old, new) = (fine(old), fine(new));
-    for at in 0..divisor * divisor {
-        let bit = 1u64 << at;
-        let key = [block[0] * divisor + at / divisor, block[1] * divisor + at % divisor, divisor];
-        match (old & bit != 0, new & bit != 0) {
-            (true, false) => leaving.push(key),
-            (false, true) => entering.push(key),
-            _ => {}
+    if let Some(outer) = outer_grid(subdivision).filter(|_| old.outer != new.outer) {
+        for key in patches_under(coarse, outer) {
+            let bit = 1 << grid_bit(block, key);
+            compare(key, old.outer & bit != 0, new.outer & bit != 0);
         }
     }
 }
