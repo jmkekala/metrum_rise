@@ -18732,7 +18732,7 @@ a world load under a budget of their own (below). The rules and constants are th
   the terrain's residency and built nodes' surface generations inside the same pass. A dirty edit
   keeps the patch's installed step (the core owns it; the control re-evaluated the step at the
   commit). The world editor scene gains a `StreamNode`.
-- **A water edit's dirty patches (`RENDER-148`, 2026-12-27).** `water.gd` `update_water_visuals`
+- **A water edit's dirty patches (`RENDER-148`, 2026-12-27).** `water.gd` `_show_water_batch`
   draws each dirty patch once an edit: a patch whose payload is of the edit's revision or a later
   one is not asked for again while the others wait, and a payload held since before the edit does
   not count. The edit is acknowledged when all its built patches are drawn. Before, every frame
@@ -18806,8 +18806,28 @@ a world load under a budget of their own (below). The rules and constants are th
   city a turning frame 7.35 to 7.13 ms and a still one 3.85 to 4.01 (two runs of one build differ by
   0.4); over Kuopio a panning frame 4.46 to 4.37 ms, its slowest hundredth 7.4-7.7 to 7.2-7.3, a still
   one 2.81 to 2.76. No loss, and no gain worth the name: the scripts' share was 0.35 ms.
-  Left: the pair's decision in Rust (step 2), the water's frame scheduler in the install ledger
-  (step 3, with `RENDER-161`).
+  Left: the water's frame scheduler in the install ledger (step 3, with `RENDER-161`).
+- **One visual batch in Rust (`RENDER-51` step 2, 2027-01-01).** `NetworkRenderer` and `terrain.gd`
+  each read the dirty patches, the dirty flags and the road generation for themselves, the pair read
+  the generation five times, and both renderers kept lists of acknowledgements to repeat. Now Rust
+  decides once (`simulation_node/visual_batch.rs`). What an edit changed is one batch, read in one
+  hold of the published snapshot: the roads with the ground under them while the network is dirty,
+  for `NetworkRenderer`, else the ground alone, for `terrain.gd` (`take_visual_batch`); each gets
+  only its own, so the scene's process order does not matter to the pair. In a scene that draws no
+  roads (the world editor) `terrain.gd` gets every batch: before, a sculpt or a new world left the
+  network dirty there for good, and no patch came into view after it. The script asks for the
+  batch's missing payloads in one job, stages every part, and asks once whether the batch is still
+  what there is to draw (`is_visual_batch_current`); then the swaps cannot fail, and road and ground
+  change in one frame. `acknowledge_visual_batch` acknowledges patches and network in one hold of the
+  core and one snapshot write. If the core is busy, Rust keeps the acknowledgement and repeats it in
+  the payloads' frame, which tries the core once a frame anyway; until then no batch is given and the
+  renderers count as unsettled. The water's edits are acknowledged the same way (`take_water_batch`).
+  What follows a pair (the road tool's topology, the water under the road, the no-build overlay) runs
+  once it is accepted (`take_accepted_pair`), if need be in a later frame.
+  A pair that a newer road edit overtook between the check and the acknowledgement stays drawn and is
+  refused whole: its patches stay dirty and come again with the newer roads. Before, they were
+  acknowledged without the roads, and the water under them was then not redrawn. A reset of the world
+  drops what waits. Guards: the tests in `visual_batch.rs` and `network_tool_chunk_renderer_test.gd`.
 - **Deleted.** `terrain.gd` 3,357 to 2,628 lines and `water.gd` 2,522 to 2,015 (1,479 out, 245
   in): `_sync_patch_residency`, the bounds helpers, both LOD sweeps
   and queues, both prewarm queues, the water's follow-the-terrain pass, 22 terrain and 18 water
@@ -18981,8 +19001,8 @@ always. `road_chunk_hydration.gd` executes a unit: Rust packs the chunk from the
 (`get_road_mesh_hydration_chunk`, no lock), the road tool's own builder makes its mesh and its own
 commit installs it with its lights and signs, so a chunk draws as the full snapshot drew it. A
 newer network revision waiting answers busy (no unit runs until `NetworkRenderer` installs it, so
-a chunk never draws a revision its terrain has not); that revision's acknowledgement takes its
-chunks out of the source (`road_hydration_acknowledged`), so the hydration never draws an older
+a chunk never draws a revision its terrain has not); that revision's swap takes its
+chunks out of the source (`road_hydration_outdone`), so the hydration never draws an older
 version over a newer one; a reset of the road tool (another world) cancels it. The load's
 hand-over also waits for no road chunk within the near ring (`_await_world_ready`), and the
 stream benchmark's settled waits for the hydration. The road chunks' one-time resources (the 26
@@ -26313,12 +26333,12 @@ whole-map render buffers.
 
 Current deterministic rules:
 
-- `terrain.gd` consumes `get_terrain_patch_layout()`, generation-tagged dirty patch states,
+- `terrain.gd` consumes `get_terrain_patch_layout()`, generation-tagged batches of changed patches
+  (`take_visual_batch()`, the road and terrain pair through `NetworkRenderer`),
   `take_terrain_patch_payload()` (which asks for a payload not yet held),
-  `acknowledge_terrain_patches()`, and `get_terrain_border_loop()`
-- `water.gd` consumes generation-tagged dirty patch states,
-  `take_water_patch_payload()`, `acknowledge_water_patches()`, and
-  `get_water_border_depths()`
+  `acknowledge_visual_batch()`, and `get_terrain_border_loop()`
+- `water.gd` consumes `take_water_batch()`, `take_water_patch_payload()`,
+  `acknowledge_water_batch()`, and `get_water_border_depths()`
 - dirty acknowledgements clear only the exact uploaded patch/network revision; a mutation between
   upload and acknowledgement remains dirty, and live terrain brush steps advance touched patch
   revisions before their asynchronous payloads are requested
