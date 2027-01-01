@@ -114,7 +114,7 @@ const LILY_SALT: u32 = 0x1117_0047;
 // A sample's bed value is its suitability times (lift + noise); the bed starts at EDGE.0 and is
 // full by EDGE.1, so its edge is about one sample wide. The lift sets how much of the best
 // water a bed covers: about two thirds for reeds, under half for lilies, whose
-// patches the renderer thins further (understory_floor.gd BED_FILL).
+// patches the renderer thins further (`floor_layout/rules.rs` BED_FILL).
 const REED_LIFT: f32 = 0.1;
 const LILY_LIFT: f32 = 0.0;
 const EDGE: (f32, f32) = (0.5, 0.58);

@@ -373,7 +373,7 @@ func _test_bins(city: City) -> void:
 	bins.set_process(false)
 	# One across the edge of two squares, turned a quarter.
 	var rows := PackedFloat32Array([4.1, 0.0, 9.0, PI * 0.5, 2.0, 0.0])
-	bins._set_solid(rows, true)
+	bins._view.put(Vector2i.ZERO, {"bins": rows, "ids": PackedInt64Array([7, 0]), "falls": {}, "litter": {}}, 0)
 	var obstacles := DriveObstacles.new()
 	obstacles.begin(city, self, Vector2.ZERO)
 	expect(not obstacles.hit(Vector2(3.6, 9.0), 0.3, 0.0).is_empty(), "a garbage bin is solid")
@@ -383,8 +383,8 @@ func _test_bins(city: City) -> void:
 	expect(obstacles.hit(Vector2(3.6, 9.0), 0.3, 0.0).is_empty(), "nothing stands where one was taken from")
 	bins.take(Vector3(4.1, 0.0, 9.0), false)
 	expect(not obstacles.hit(Vector2(3.6, 9.0), 0.3, 0.0).is_empty(), "until it is back")
-	bins._set_solid(rows, false)
-	expect(bins._solid.is_empty() and obstacles.hit(Vector2(3.6, 9.0), 0.3, 0.0).is_empty(), "and gone with its house")
+	bins._view.put(Vector2i.ZERO, {"bins": PackedFloat32Array(), "ids": PackedInt64Array(), "falls": {}, "litter": {}}, 0)
+	expect(bins.solid_at(Vector2(3.6, 9.0)).is_empty() and obstacles.hit(Vector2(3.6, 9.0), 0.3, 0.0).is_empty(), "and gone with its house")
 	root.remove_child(bins)
 	bins.free()
 

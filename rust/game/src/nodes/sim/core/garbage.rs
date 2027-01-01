@@ -244,6 +244,21 @@ impl SimCore {
         }
     }
 
+    /// For each of `across` by `across` squares of `side_m`, a power of two, from `corner`, one of
+    /// its multiples, x first: a number that changes when a building there comes, goes or changes so
+    /// that its bins may stand elsewhere. Needs [`Self::prepare_site_queries`]. O(buildings of the
+    /// 512 m chunks they touch), once for them all.
+    pub(crate) fn garbage_ground_stamps(&self, corner: Vector2, side_m: f32, across: usize) -> Vec<i64> {
+        let mut stamps = vec![0_u64; across * across];
+        for i in self.buildings_in(corner, corner + Vector2::splat(side_m * across as f32)) {
+            let b = &self.allocator.buildings[i];
+            let square = (Vector2::new(b.center_x, b.center_y) / side_m).floor() - corner / side_m;
+            let stamp = &mut stamps[square.y as usize * across + square.x as usize];
+            *stamp = mix(mix(*stamp ^ self.building_key(i) as u64) ^ self.garbage_stamp(i));
+        }
+        stamps.into_iter().map(|stamp| stamp as i64).collect()
+    }
+
     // Changes when the plan of building `i` may.
     fn garbage_stamp(&self, i: usize) -> u64 {
         let building = &self.allocator.buildings[i];

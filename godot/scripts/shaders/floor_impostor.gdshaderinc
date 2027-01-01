@@ -61,7 +61,7 @@ const vec2 PATCH_PULL = vec2(0.15, 0.003);
 // down to a degree above the water.
 const float FLOAT_SLIDE = 50.0;
 #ifdef FLOOR_IMPOSTOR_FLAT
-// The far chunk's cover lattice (understory_floor.gd _far_cover_row: open ground, the floor's set
+// The far chunk's cover lattice (floor_layout/far.rs far_cover: open ground, the floor's set
 // and the stand ramp, 0 to 1) and its bounds (origin xz, size xz). A patch draws a pixel where a
 // hash of its ground point's PATCH_FRAY_M cell lies under the cover there, so the floor frays
 // into meadow and keeps off roads at about a plant's grain, as the plants do, not by its squares.
@@ -88,7 +88,7 @@ float patch_fray_hash(vec2 cell, uint salt) {
 // (INSTANCE_CUSTOM.w), so scattered patches overlap without straight seams.
 const float PATCH_EDGE_M = 1.5;
 const float PATCH_RAGGED = 0.2;
-// A group (VEG-56; its seed, INSTANCE_CUSTOM.w, is understory_floor.gd GROUP_SEED): no rim, as each
+// A group (VEG-56; its seed, INSTANCE_CUSTOM.w, is floor_layout/far.rs GROUP_SEED): no rim, as each
 // plant lies in one group, and its instance basis is sheared along the ground's slope.
 const float GROUP_SEED = 1.5;
 const float GROUP_LIFT_M = 3.0;
@@ -429,7 +429,7 @@ void fragment() {
 	}
 	vec2 rim = abs(patch_frame.xy) / PATCH_EDGE_M;
 	rim *= rim;
-	// Seeded per patch: its INSTANCE_CUSTOM.w, thousandths 0 to 0.999 (understory_floor.gd).
+	// Seeded per patch: its INSTANCE_CUSTOM.w, thousandths 0 to 0.999 (floor_layout/far.rs).
 	float ragged = patch_fray_hash(cell, uint(patch_frame.z * 1000.0 + 0.5) + 1u);
 	if (!group && sqrt(sqrt(dot(rim, rim))) > 1.0 - PATCH_RAGGED * ragged) {
 		discard;

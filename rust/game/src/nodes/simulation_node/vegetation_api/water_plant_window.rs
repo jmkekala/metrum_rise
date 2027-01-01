@@ -63,6 +63,30 @@ impl WaterPlantGrid {
         })
     }
 
+    /// A grid of given densities over `bounds`, 8 m a texel (tests).
+    #[cfg(test)]
+    pub(super) fn of(bounds: Vector4, reed: Vec<u8>, lily: Vec<u8>) -> Self {
+        let (width, height) = ((bounds.z / 8.0) as usize, (bounds.w / 8.0) as usize);
+        Self { reed, lily, sand: vec![0; width * height], bounds, width, height, revision: 0 }
+    }
+
+    /// One density of each over the whole `bounds` (tests).
+    #[cfg(test)]
+    pub(super) fn even(bounds: Vector4, reed: u8, lily: u8) -> Self {
+        let all = |of: u8| vec![of; (bounds.z * bounds.w / 64.0) as usize];
+        Self::of(bounds, all(reed), all(lily))
+    }
+
+    /// The densities of the reeds and of the lilies, a byte a texel, row by row.
+    pub(super) fn beds(&self) -> [&[u8]; 2] {
+        [&self.reed, &self.lily]
+    }
+
+    /// The square the texels cover (corner and sides) and the texels a side.
+    pub(super) fn extent(&self) -> (Vector4, usize, usize) {
+        (self.bounds, self.width, self.height)
+    }
+
     /// The script's dictionary (`get_water_plant_grid`). `O(texels)` copied.
     pub(crate) fn to_dictionary(&self) -> VarDictionary {
         let mut out = VarDictionary::new();

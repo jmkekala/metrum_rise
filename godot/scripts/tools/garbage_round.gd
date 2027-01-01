@@ -630,7 +630,7 @@ func _find_way(goals: PackedVector3Array, from: Vector3) -> bool:
 		if not bin.shed.is_finite() and (bin.model == null or not _held.has(bin)):
 			var half := Vector2(0.9, 0.7) if bin.is_big() else Vector2(0.5, 0.6)
 			if bin.fall.is_finite():
-				half = GarbageBins.halves(bin.kind, true) + Vector2(0.2, 0.2)
+				half = GarbageView.halves(bin.kind, true) + Vector2(0.2, 0.2)
 			var yaw := bin.fall.w if bin.fall.is_finite() else bin.yaw
 			keep_off.append(_keep_off(bin.ground(), yaw, Rect2(-half, half * 2.0)))
 	_way = FootWay.new(simulation_node, obstacles, from, goals, keep_off, DETOUR_M)
@@ -649,7 +649,7 @@ static func _keep_off(at: Vector3, yaw: float, rect: Rect2) -> FootWay.KeepOff:
 func _take_hold() -> void:
 	# A car may have moved the bin during the walk.
 	for bin in _held:
-		if bins._ids.has(bin.at) and bins._falls.get(bin.at, Vector4.INF) != bin.fall:
+		if bins.has_moved(bin.at, bin.fall):
 			_held.clear()
 			_look_s = 0.0
 			_go(Step.SEARCHING)
@@ -881,7 +881,7 @@ func _draw_held() -> void:
 				if bin.fall.is_finite():
 					var stood := smoothstep(0.0, STAND_UP_S, _step_s)
 					var upright := Transform3D(Basis(Vector3.UP, bin.yaw), bin.ground())
-					pose = GarbageBins.lying(bin.fall, bin.is_big()).interpolate_with(upright, stood)
+					pose = GarbageView.lying(bin.fall, bin.is_big()).interpolate_with(upright, stood)
 					pose = pose.interpolate_with(_pushed(bin, _helper.facing, _swing.y, share), share)
 					bin.lid.transform = GarbageBins.lid_pose(bin.is_big(), 1.0 - stood)
 					if bin.sack != null:

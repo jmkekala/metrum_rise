@@ -2066,7 +2066,7 @@ off onto the shore within reach, or into the water, and it floats there until th
   Lily pads slip under it, come up again within 4 seconds, and rock on its wake. A car in the shallows
   bends them too. It shares the [pressed plants'](#drive-mode) map; per point four reads of it within 30 m of
   the hull and one of the wake, for the beds' plants only. What the hull runs through is heard by
-  `UnderstoryFloor.beds_under`, some ten lattice points ten times a second.
+  `get_beds_under` (`floor_layout/rules.rs`), some ten lattice points ten times a second.
 - **Falling.** Hitting something solid at 6 m/s, or running aground at 9.6 m/s, throws the rider into the
   water, unharmed: over the bars and clear of the hull, the way it was going or as near to that as there is
   deep, open water, and backwards over the stern when that is all there is. They come up beside it and the player swims them: back to it, where the right button or F climbs
@@ -2508,6 +2508,13 @@ nothing further away. Sacks and litter share MultiMeshes by model to 130 m. The 
 sack, white bag and torn sack switch to simpler models at 32 m. At one building in four a bin with
 three sacks may also have a pizza box or two bottles beside it. One 64 m square is requested per frame
 at most, with nearby squares refreshed every few seconds.
+
+`GarbageView` in Rust (`nodes/garbage_view.rs`, `RENDER-162`) keeps what the squares hold, says which one to ask for, and
+lays out every model's instances when the camera has moved 5 m or a bin changed; the script holds the models
+and moves a bin that falls. When a building site changes anywhere, one call gives a stamp for each of the 81
+squares in reach (`get_garbage_stamps`), and only those whose buildings changed are asked for again. A
+bin that fell or was emptied more than 130 m away shows it once the camera comes nearer. In the
+10,000-resident city's 1 s turn the script went from 0.20 to 0.10 ms a frame (2027-01-01).
 
 Only the player's vehicle tips a loose bin. The speed into its side must reach 4 m/s for 240 l or
 8 m/s for 660 l. Walking, helpers, passengers and city traffic leave it standing. Sheds, their contents

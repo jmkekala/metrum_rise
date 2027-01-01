@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Bake deterministic hemi-octahedral tree albedo/normal atlases on the CPU.
 
-Usage: python3 tools/bake_tree_impostors.py /tmp/tree-meshes.json
-Export with Godot's tests/vegetation_lod_measure.gd first. NumPy is the only
+Usage: METRUM_VEGETATION_PACK=<pack> python3 tools/bake_tree_impostors.py <export.json>
+Export with Godot's tests/vegetation_lod_measure.gd first, from the same pack. It writes the
+pack's vegetation/impostors, or --output. NumPy is the only
 non-stdlib dependency. One form per near variant, baked from the reduced tree that the
 impostor replaces; forms run in separate worker processes.
-No lighting is baked. Colours are filtered in linear space and stored as sRGB;
+No lighting is baked. A card's colour varies by its atlas and by the card shader's depth term.
+Colours are filtered in linear space and stored as sRGB;
 normals retain the authored object-space direction on both sides of a card.
 """
 
@@ -15,16 +17,25 @@ from concurrent.futures import ProcessPoolExecutor
 import hashlib
 import json
 from multiprocessing import get_context
+import os
 from pathlib import Path
+import struct
 
 import numpy as np
 
-from bake_foliage_atlas import THRESHOLD, correct, coverage, write_dds
-from vegetation_lod_measure import ROOT, atlas_mips, prepare, sample_alpha
+from bake_foliage_atlas import THRESHOLD, correct, coverage
+from vegetation_lod_measure import atlas_mips, bilinear, mask_path, prepare, sample_alpha
 
 SPECIES_NAMES = ("conifer", "broadleaf")
 FRAMES = 8
-FRAME_PX = 64
+FRAME_PX = 128
+# The depth term of vegetation_wind_cards.gdshader, which reads the 32-texel level of the mask.
+LEAF_DEPTH_WEIGHT = .55
+LEAF_DEPTH_PX = 32
+# Texels past the crop that vegetation_impostor.gdshaderinc (impostor_crop_pad) still draws, and
+# how far a bilinear sample reaches past a texel's own edge.
+CROP_MARGIN_TEXELS = 1.5
+FILTER_REACH_TEXELS = .5
 
 
 def hemi_decode(uv):
@@ -51,6 +62,47 @@ def srgb(linear):
                     1.055 * np.maximum(linear, 0) ** (1 / 2.4) - .055)
 
 
+def linear(encoded):
+    return np.where(encoded <= .04045, encoded / 12.92, ((encoded + .055) / 1.055) ** 2.4)
+
+
+def colour_mips(path):
+    """Linear RGB of every level of an uncompressed RGBA8 mask, beside atlas_mips' alpha."""
+    data = mask_path(path).read_bytes()
+    header = struct.unpack_from("<31I", data, 4)
+    height, width, count = header[2], header[3], header[6]
+    levels, offset = [], 128
+    for _ in range(count):
+        texels = np.frombuffer(data, np.uint8, width * height * 4, offset).reshape(height, width, 4)
+        levels.append(linear(texels[:, :, :3] / 255.))
+        offset += width * height * 4
+        height, width = max(1, height // 2), max(1, width // 2)
+    return levels
+
+
+def load_card(path):
+    """What one foliage mask gives the bake: alpha levels, colour levels over the mask's own mean
+    (the shader's `leaf_mean`, from the form's row in trees.json) and the depth level."""
+    alpha = atlas_mips(path)
+    form = Path(path).name.removesuffix("_foliage.dds")
+    mean = json.loads((mask_path(path).parent / "trees.json").read_text())[form]["leaf_mean"]
+    depth = next(level for level in alpha if level.shape[0] == LEAF_DEPTH_PX)
+    return alpha, [level / mean for level in colour_mips(path)], depth
+
+
+def card_colour(card, uv, derivatives, depth_mean):
+    """The card shader's colour over the vertex colour: the atlas colour over its mean, filtered
+    at the level `sample_alpha` reads, and the depth term."""
+    _, colours, depth = card
+    sample = lambda level: np.stack([bilinear(level[:, :, c], uv) for c in range(3)], axis=-1)
+    footprint = max(np.linalg.norm(derivatives[:, 0]), np.linalg.norm(derivatives[:, 1]))
+    level = float(np.clip(np.log2(max(footprint * colours[0].shape[0], 1)), 0, len(colours) - 1))
+    low = int(level)
+    leaf = sample(colours[low]) * (1 - level + low) \
+        + sample(colours[min(low + 1, len(colours) - 1)]) * (level - low)
+    return leaf * (1 + LEAF_DEPTH_WEIGHT * (depth_mean - bilinear(depth, uv)))[:, None]
+
+
 def raster_frame(mesh, direction, atlases, frame_px, samples):
     """Orthographic z buffer at samples x samples subpixels per output pixel."""
     size, centre = mesh["size"], np.asarray(mesh["centre"])
@@ -66,7 +118,8 @@ def raster_frame(mesh, direction, atlases, frame_px, samples):
         projected[:, :2] = (projected[:, :2] / size + .5) * resolution
         cards = surface["shader"] == "vegetation_wind_cards.gdshader"
         if cards:
-            mips = atlases[surface["parameters"]["foliage_mask"]]
+            card = atlases[surface["parameters"]["foliage_mask"]]
+            depth_mean = surface["parameters"]["leaf_depth_mean"]
         for tri in surface["indices"]:
             p = projected[tri]
             edges = (p[1:, :2] - p[0, :2]).T
@@ -88,12 +141,14 @@ def raster_frame(mesh, direction, atlases, frame_px, samples):
             if cards:
                 uv = surface["uv"][tri]
                 derivatives = (uv[1:] - uv[0]).T @ inv
-                keep &= sample_alpha(mips, bary @ uv, derivatives) >= .4
+                keep &= sample_alpha(card[0], bary @ uv, derivatives) >= .4
             if not np.any(keep):
                 continue
             ids, bary = ids[keep], bary[keep]
             depth[ids] = z[keep]
             color[ids] = bary @ surface["colors"][tri, :3]
+            if cards:
+                color[ids] *= card_colour(card, bary @ uv, derivatives, depth_mean)
             normal[ids] = normalized(bary @ surface["normals"][tri])
     visible = np.isfinite(depth)
     mean = color[visible].mean(axis=0) if visible.any() else np.zeros(3)
@@ -217,24 +272,99 @@ def mip_chain(rgb, normal, alpha, frames):
     return albedos, normals, report
 
 
-def frame_bounds(alpha, frames):
-    """Per view, the frame UV rectangle holding every texel with any coverage, as
-    [u0, v0, u1, v1]. Coarser mips only scale texels this rectangle already holds, so the
-    impostor crops its quad to it and pads by the mip it samples. An empty view is a point."""
-    step = alpha.shape[0] // frames
+def frame_bounds(levels, frames):
+    """Per view, the frame UV rectangle the impostor crops its quad to, as [u0, v0, u1, v1].
+
+    `levels` are the corrected alpha levels down to one texel per frame. A filtered sample can
+    reach the cutoff only where a texel it reads does, so the quad must hold every such texel with
+    the bilinear filter's reach around it, at every level. The shaders add CROP_MARGIN_TEXELS of
+    the level they sample, which the rectangle leaves out. An empty view is a point."""
+    inset = CROP_MARGIN_TEXELS - FILTER_REACH_TEXELS
     bounds = []
-    for y in range(0, alpha.shape[0], step):
-        for x in range(0, alpha.shape[1], step):
-            rows, cols = np.nonzero(alpha[y:y+step, x:x+step])
-            if not rows.size:
-                bounds.append([.5, .5, .5, .5])
-                continue
-            bounds.append([cols.min() / step, rows.min() / step,
-                           (cols.max() + 1) / step, (rows.max() + 1) / step])
+    for cy in range(frames):
+        for cx in range(frames):
+            view = [np.inf, np.inf, -np.inf, -np.inf]
+            for alpha in levels:
+                step = alpha.shape[0] // frames
+                rows, cols = np.nonzero(
+                    alpha[cy*step:(cy+1)*step, cx*step:(cx+1)*step] >= THRESHOLD * 255)
+                if rows.size:
+                    view = [min(view[0], (cols.min() + inset) / step),
+                            min(view[1], (rows.min() + inset) / step),
+                            max(view[2], (cols.max() + 1 - inset) / step),
+                            max(view[3], (rows.max() + 1 - inset) / step)]
+            bounds.append([float(v) for v in view] if view[0] < np.inf else [.5, .5, .5, .5])
     return bounds
 
 
-def bake(mesh, frames=FRAMES, frame_px=FRAME_PX, samples=4, load=atlas_mips):
+def write_bc3(path, levels):
+    """RGBA8 levels as a BC3 (DXT5) DDS: 128 px views take the memory of uncompressed 64 px ones."""
+    height, width = levels[0].shape[:2]
+    header = [124, 0xA1007, height, width, width * height, 0, len(levels)] + [0] * 11
+    header += [32, 0x4, int.from_bytes(b"DXT5", "little"), 0, 0, 0, 0, 0]
+    header += [0x401008, 0, 0, 0, 0]
+    path.write_bytes(b"DDS " + struct.pack("<31I", *header) + b"".join(map(bc3_level, levels)))
+
+
+def bc3_level(image):
+    """The BC3 blocks of one level, each encoded by itself. O(texels)."""
+    image = np.pad(image, [(0, -image.shape[0] % 4), (0, -image.shape[1] % 4), (0, 0)], "edge")
+    height, width = image.shape[:2]
+    texels = image.reshape(height // 4, 4, width // 4, 4, 4).transpose(0, 2, 1, 3, 4).reshape(-1, 16, 4)
+    colours, alpha = texels[:, :, :3].astype(float), texels[:, :, 3].astype(int)
+    blocks = np.zeros((len(texels), 16), dtype=np.uint8)
+
+    # Alpha: the block's extremes and the six values between them.
+    high, low = alpha.max(axis=1), alpha.min(axis=1)
+    span = np.maximum(high - low, 1)[:, None]
+    step = np.rint((alpha - low[:, None]) / span * 7).astype(int)
+    index = np.where(high[:, None] == low[:, None], 0, np.where(step == 7, 0, np.where(step == 0, 1, 8 - step)))
+    bits = np.bitwise_or.reduce(index.astype(np.uint64) << (3 * np.arange(16, dtype=np.uint64)), axis=1)
+    blocks[:, 0], blocks[:, 1] = high, low
+    blocks[:, 2:8] = bits.astype("<u8")[:, None].view(np.uint8).reshape(-1, 8)[:, :6]
+
+    # Colour: the visible texels' box, drawn in by a sixteenth, along whichever of its four
+    # diagonals leaves the least error. Invisible texels hold fill and do not widen the box.
+    visible = alpha > 0
+    visible[~visible.any(axis=1)] = True
+    top = np.where(visible[..., None], colours, -np.inf).max(axis=1)
+    bottom = np.where(visible[..., None], colours, np.inf).min(axis=1)
+    top, bottom = top - (top - bottom) / 16, bottom + (top - bottom) / 16
+    best = None
+    for diagonal in ([1, 1, 1], [1, 1, 0], [1, 0, 1], [1, 0, 0]):
+        along = np.array(diagonal, dtype=bool)
+        ends = [pack_565(np.where(along, top, bottom)), pack_565(np.where(along, bottom, top))]
+        # Four-colour blocks keep the larger endpoint first.
+        ends = np.maximum(*ends), np.minimum(*ends)
+        first, last = map(unpack_565, ends)
+        palette = np.stack([first, last, (2 * first + last) / 3, (first + 2 * last) / 3], axis=1)
+        distance = ((colours[:, :, None] - palette[:, None]) ** 2).sum(axis=-1)
+        choice = distance.argmin(axis=-1)
+        error = (distance.min(axis=-1) * visible).sum(axis=1)
+        if best is None:
+            best = [error, *ends, choice]
+            continue
+        better = error < best[0]
+        for slot, value in enumerate((error, *ends, choice)):
+            best[slot] = np.where(better.reshape(-1, *[1] * (value.ndim - 1)), value, best[slot])
+    _, first, last, choice = best
+    blocks[:, 8:12] = np.column_stack((first, last)).astype("<u2").view(np.uint8).reshape(-1, 4)
+    bits = np.bitwise_or.reduce(choice.astype(np.uint32) << (2 * np.arange(16, dtype=np.uint32)), axis=1)
+    blocks[:, 12:16] = bits.astype("<u4")[:, None].view(np.uint8).reshape(-1, 4)
+    return blocks.tobytes()
+
+
+def pack_565(colour):
+    r, g, b = np.rint(colour / 255 * [31, 63, 31]).astype(int).T
+    return r << 11 | g << 5 | b
+
+
+def unpack_565(packed):
+    r, g, b = packed >> 11, packed >> 5 & 63, packed & 31
+    return np.stack((r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2), axis=-1).astype(float)
+
+
+def bake(mesh, frames=FRAMES, frame_px=FRAME_PX, samples=4, load=load_card):
     mesh = prepare(mesh)
     # Each card surface names its own foliage atlas; read each file once per form.
     atlases = {s["parameters"]["foliage_mask"]: None for s in mesh["surfaces"]
@@ -249,21 +379,25 @@ def bake(mesh, frames=FRAMES, frame_px=FRAME_PX, samples=4, load=atlas_mips):
             color, n, a = raster_frame(mesh, direction, atlases, frame_px, samples)
             region = np.s_[cy*frame_px:(cy+1)*frame_px, cx*frame_px:(cx+1)*frame_px]
             rgb[region], normal[region], alpha[region] = color, n, a
-    return mip_chain(rgb, normal, alpha, frames) + (frame_bounds(alpha, frames),)
+    albedos, normals, report = mip_chain(rgb, normal, alpha, frames)
+    bounds = frame_bounds([level[:, :, 3] for level in albedos if level.shape[0] >= frames], frames)
+    return albedos, normals, report, bounds
 
 
 def bake_form(form, mesh, output):
     albedo, normal, report, bounds = bake(mesh)
-    write_dds(output / f"tree_impostor_{form}_albedo.dds", albedo)
-    write_dds(output / f"tree_impostor_{form}_normal.dds", normal)
+    write_bc3(output / f"tree_impostor_{form}_albedo.dds", albedo)
+    write_bc3(output / f"tree_impostor_{form}_normal.dds", normal)
     return dict(centre=mesh["centre"], size=mesh["size"], frame_bounds=bounds, coverage=report)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path)
-    parser.add_argument("--output", type=Path, default=ROOT / "godot/assets/textures/vegetation")
+    parser.add_argument("--output", type=Path, help="default: the pack's own impostors")
     args = parser.parse_args()
+    if args.output is None:
+        args.output = Path(os.environ["METRUM_VEGETATION_PACK"]) / "vegetation/impostors"
     data = json.loads(args.export.read_text())
     source = data["impostor_source_json"]
     meshes = json.loads(source)

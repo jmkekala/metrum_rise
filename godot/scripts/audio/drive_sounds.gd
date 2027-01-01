@@ -671,7 +671,7 @@ func slap(mps: float) -> void:
 
 
 ## One frame, after sail(), of the water scooter's hull at `pace` m/s on what it touches: the `beds` it runs
-## through (UnderstoryFloor.beds_under) and the bottom, which it `rubs` on 0 to 1, of `ground` ("rock" or not).
+## through (SimulationNode.get_beds_under) and the bottom, which it `rubs` on 0 to 1, of `ground` ("rock" or not).
 func brush(delta: float, beds: Vector2, rubs: float, ground: String, pace: float) -> void:
 	if not _running:
 		return

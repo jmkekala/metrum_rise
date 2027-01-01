@@ -83,7 +83,7 @@ func _run() -> void:
 	fallen["falls"] = {0: Vector4(5, 0, 4, PI)}
 	var cleanup := _round([fallen])
 	_serve(cleanup)
-	expect(cleanup.cargo == 1 and cleanup.bins._taken.is_empty(), "a fallen bin is emptied and returned")
+	expect(cleanup.cargo == 1 and cleanup.bins._view.taken_count() == 0, "a fallen bin is emptied and returned")
 	expect(cleanup.simulation_node.held.is_empty(), "the helper releases the bin")
 	cleanup.queue_free()
 	print("garbage_round_test: %s" % ("PASS" if failures == 0 else "FAIL"))
@@ -145,7 +145,7 @@ func _test_bins() -> void:
 	expect(round_.cargo == 7, "two small bins, one with sacks beside it, and a big one: %d" % round_.cargo)
 	expect((round_.get_child(0) as City).emptied.size() == 3, "the simulation is told of each")
 	expect(took < 75.0, "it takes %.0f s" % took)
-	expect(round_._held.is_empty() and round_.bins._taken.is_empty(), "every bin stands in its place")
+	expect(round_._held.is_empty() and round_.bins._view.taken_count() == 0, "every bin stands in its place")
 	expect(round_.lifter == 0.0, "the lifter is down")
 	print("two trips took %.1f s" % took)
 	round_.queue_free()
@@ -171,7 +171,7 @@ func _test_shed() -> void:
 	var round_ := _round([_place(4, rows, shed)])
 	var took := _serve(round_)
 	expect(round_.cargo == 13, "two trips count for the whole shed: %d" % round_.cargo)
-	expect(round_._shed == null and round_.bins._taken.is_empty(), "its door is shut and the bins are in it")
+	expect(round_._shed == null and round_.bins._view.taken_count() == 0, "its door is shut and the bins are in it")
 	print("the shed took %.1f s" % took)
 	round_.queue_free()
 
@@ -189,7 +189,7 @@ func _test_leaves() -> void:
 		van.origin.z -= 10.0 * STEP
 		round_.advance(STEP, van, 10.0)
 		round_.seat.draw(van)
-	expect(round_._held.is_empty() and round_.bins._taken.is_empty() and round_.cargo == 0, "the bin stands where it was, still full")
+	expect(round_._held.is_empty() and round_.bins._view.taken_count() == 0 and round_.cargo == 0, "the bin stands where it was, still full")
 	expect(round_.step == GarbageRound.Step.IN_CAB, "the helper is in the cab again")
 	round_.queue_free()
 
@@ -239,30 +239,35 @@ func _test_sacks() -> void:
 	bins.set_process(false)
 	var rows := PackedFloat32Array([5, 0, 5, 0, 0, 2, 6, 0, 5, 0, 1, 0,
 		30, 0, 30, 0, 3, 0, 31.2, 0, 31.4, 0, 2, 2, 31.2, 0, 29.9, 0, 2, 3])
-	bins._replace(Vector2i.ZERO, {"bins": rows, "ids": PackedInt64Array([1,0,1,1,2,0,2,1,2,2]), "falls": {}, "litter": {}})
-	bins._draw_round(Vector3.ZERO)
+	var answer := {"bins": rows, "ids": PackedInt64Array([1,0,1,1,2,0,2,1,2,2]), "falls": {}, "litter": {}}
+	bins._view.put(Vector2i.ZERO, answer, 0)
+	bins._draw(Vector3.ZERO)
 	expect(_count(bins, 0) == 2 and _count(bins, 16) == 3, "two near sacks and three distant ones at a shed")
 	bins.clear_sacks(Vector3(5, 0, 5))
-	bins._draw_round(Vector3.ZERO)
+	bins._draw(Vector3.ZERO)
 	expect(_count(bins, 0) == 0 and _count(bins, 16) == 3, "an emptied bin has none")
 	var home := Vector3(5, 0, 5)
-	var fall := Vector4(5, 0, 7, 0)
-	bins._replace(Vector2i.ZERO, {"bins": rows, "ids": PackedInt64Array([1,0,1,1,2,0,2,1,2,2]),
-		"falls": {home: fall}, "litter": {home: PackedFloat32Array([5, 0, 9, 0, 4, 6, 0, 9, 0, 5])}})
-	bins._draw_round(Vector3.ZERO)
+	answer["falls"] = {home: Vector4(5, 0, 7, 0)}
+	answer["litter"] = {home: PackedFloat32Array([5, 0, 9, 0, 4, 6, 0, 9, 0, 5])}
+	bins._view.put(Vector2i.ZERO, answer, 0)
+	bins._draw(Vector3.ZERO)
 	expect(bins._drawn[GarbageBins.DOWN].multimesh.instance_count == 1, "the fallen bin is drawn")
-	expect(bins._pieces[4].visible and bins._pieces[5].visible, "torn sack and paper are drawn")
-	bins._draw_round(Vector3(0, 0, 500))
-	expect(not bins._pieces[4].visible and not bins._pieces[5].visible, "nothing beyond the bins")
+	expect(bins._drawn[PIECES + 4].visible and bins._drawn[PIECES + 5].visible, "torn sack and paper are drawn")
+	bins._draw(Vector3(0, 0, 500))
+	expect(not bins._drawn[PIECES + 4].visible and not bins._drawn[PIECES + 5].visible, "nothing beyond the bins")
 	bins.clear_sacks(home)
-	bins._draw_round(Vector3.ZERO)
-	expect(not bins._drawn[GarbageBins.DOWN].visible and not bins._pieces[5].visible, "cleanup removes the spill")
+	bins._draw(Vector3.ZERO)
+	expect(not bins._drawn[GarbageBins.DOWN].visible and not bins._drawn[PIECES + 5].visible, "cleanup removes the spill")
 	bins.free()
 	city.free()
+
+
+# The first draw of the pieces of litter, after the bins standing and lying.
+const PIECES := GarbageBins.DOWN + 2 * GarbageBins.Kind.SHED
 
 
 func _count(bins: GarbageBins, start: int) -> int:
 	var total := 0
 	for i in range(start, start + 5):
-		total += bins._pieces[i].multimesh.instance_count
+		total += bins._drawn[PIECES + i].multimesh.instance_count
 	return total

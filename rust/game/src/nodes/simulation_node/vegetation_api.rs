@@ -31,6 +31,7 @@ pub(super) mod bedrock;
 mod brush;
 mod building_hum;
 mod built;
+mod floor_layout;
 mod floor_readings;
 mod hedge_runs;
 pub(crate) mod jobs;
@@ -412,12 +413,6 @@ impl SimulationNode {
         )
     }
 
-    /// Height for a loose stone on a natural slab, using the camera's triangle query.
-    #[func]
-    pub fn get_slab_height(&self, pos: Vector2) -> f32 {
-        self.camera_ground(pos)
-    }
-
     /// The shore's water plants over `rect` (x world x, y world z) on the patch textures' 8 m
     /// texels, laid out as [`Self::get_biome_grid`]'s (`VEG-47`): `reed` and `lily`
     /// (PackedByteArray, one density a texel, 0 none to 255 full, row-major `width` x `height`),
@@ -437,6 +432,18 @@ impl SimulationNode {
         let mut cache = self.water_plants.lock().unwrap();
         WaterPlantGrid::read(&self.frame_queries(), &self.biome_map(), &mut cache, rect)
             .map_or_else(VarDictionary::new, |grid| grid.to_dictionary())
+    }
+
+    /// What a hull at `at`, pointing `along` and `half` its half sizes, runs through in the lake's
+    /// beds: the shares of its ground that stand in stems (x) and in floating pads (y), 0 to 1, by
+    /// the floor's own plants. As [`Self::get_water_plant_grid`] over 16 m, and
+    /// `O(lattice points under the hull)`.
+    #[func]
+    pub fn get_beds_under(&self, at: Vector2, along: Vector2, half: Vector2) -> Vector2 {
+        let rect = Rect2::new(at - Vector2::splat(8.0), Vector2::splat(16.0));
+        let mut cache = self.water_plants.lock().unwrap();
+        WaterPlantGrid::read(&self.frame_queries(), &self.biome_map(), &mut cache, rect)
+            .map_or(Vector2::ZERO, |grid| floor_layout::beds_under(&grid, at, along, half))
     }
 
     /// Reads [`Self::get_water_plant_grid`] over `rect` on the background pool, for a window too
@@ -2340,7 +2347,7 @@ fn road_verge_m(
     verge
 }
 
-// The floor's lattice for [`SimulationNode::take_floor_reading`]: `n` points a side at `step`
+// The floor's lattice for [`SimulationNode::take_floor_layout`]: `n` points a side at `step`
 // from `origin`, row-major, with the ground heights, the open ground, and over visible water its
 // depth and surface height (0 on land). A point in water stays closed: only the shore's water
 // forms read the depth. The caller has prepared the site queries.
@@ -2351,26 +2358,6 @@ struct FloorLattice {
     margin: Vec<u8>,
     water_depth: Vec<f32>,
     water_level: Vec<f32>,
-}
-
-impl FloorLattice {
-    // The ground's dictionary. O(points).
-    fn to_dictionary(&self) -> VarDictionary {
-        let mut out = VarDictionary::new();
-        out.set("n", self.n as i64);
-        out.set("heights", PackedFloat32Array::from(self.heights.as_slice()));
-        out.set("open", PackedByteArray::from(self.open.as_slice()));
-        out.set("margin", PackedByteArray::from(self.margin.as_slice()));
-        out.set(
-            "water_depth",
-            PackedFloat32Array::from(self.water_depth.as_slice()),
-        );
-        out.set(
-            "water_level",
-            PackedFloat32Array::from(self.water_level.as_slice()),
-        );
-        out
-    }
 }
 
 // The side of the blocks [`floor_lattice`] reads its points in.
@@ -2634,7 +2621,7 @@ mod fixtures;
 #[cfg(test)]
 mod tests;
 
-// The source samples under `span` at `origin` for [`SimulationNode::take_floor_reading`], widened to
+// The source samples under `span` at `origin` for [`SimulationNode::take_floor_layout`], widened to
 // whole 64 m tiles (the coarsest drawn cell the forest floor's rings meet), clamped to the map.
 #[derive(Debug, PartialEq)]
 struct FloorBase {
@@ -2668,13 +2655,5 @@ impl FloorBase {
             size: Vector2i::new((x1 + 1 - x0) as i32, (z1 + 1 - z0) as i32),
             cell_m: cell,
         }
-    }
-
-    // Into the ground's dictionary. O(samples).
-    fn publish(&self, out: &mut VarDictionary) {
-        out.set("base", PackedFloat32Array::from(self.heights.as_slice()));
-        out.set("base_first", self.first);
-        out.set("base_size", self.size);
-        out.set("cell_m", self.cell_m);
     }
 }

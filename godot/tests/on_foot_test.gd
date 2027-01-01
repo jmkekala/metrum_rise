@@ -32,7 +32,7 @@ class Ground extends Node:
 	func get_surface_below(at: Vector2, from_y: float) -> float:
 		if top.call(at) <= from_y: return top.call(at)
 		return 0.0 if absf(at.x) < bore * 0.5 else NAN
-	func get_water_plant_grid(_area: Rect2) -> Dictionary: return {}
+	func get_beds_under(_at: Vector2, _along: Vector2, _half: Vector2) -> Vector2: return Vector2.ZERO
 	func get_camera_water_surface_at(at: Vector2) -> float: return water.call(at)
 	func get_terrain_world_size() -> Vector2: return Vector2(400.0, 400.0)
 	# No map of the lakes.
@@ -265,9 +265,9 @@ func _run() -> void:
 
 	var bins: DriveMode.GarbageBins = mode._bins
 	body = _begin(mode)
-	bins._set_solid(PackedFloat32Array([0, 0, -3, 0, 0, 0]), true)
+	bins._view.put(Vector2i.ZERO, {"bins": PackedFloat32Array([0, 0, -3, 0, 0, 0]), "ids": PackedInt64Array([7, 0]), "falls": {}, "litter": {}}, 0)
 	_walk(mode, 10.0, Vector2(0, 1), true)
-	expect(body.at.z > -3.0 and body.at.z < -2.0 and bins._falls.is_empty(), "ten seconds against a bin leave it standing")
+	expect(body.at.z > -3.0 and body.at.z < -2.0 and not bins.fall_of(Vector3(0, 0, -3)).is_finite(), "ten seconds against a bin leave it standing")
 	bins.clear()
 
 	# Out of the car, round it, not through it, and in again.

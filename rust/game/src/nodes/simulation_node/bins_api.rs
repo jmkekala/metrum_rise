@@ -54,7 +54,8 @@ impl SimulationNode {
     /// The bins of the buildings whose middle lies in the square of `side_m` from `corner`:
     /// `bins`, six floats each: x, y, z, the turn (0 has the front along +Z), the kind
     /// ([`BinKind`]) and the sacks beside it. `whole` says whether all are planned. There are
-    /// also key and place pairs, and by home position any fallen pose and litter (xyz, yaw, model).
+    /// also key and place pairs, by home position any fallen pose and litter (xyz, yaw, model), and
+    /// the square's `stamp` ([`Self::get_garbage_stamps`]).
     /// The simulation plans the others one after the other, for a later call. `O(buildings of the chunks it touches)`.
     #[func]
     pub fn get_garbage_bins(&self, corner: Vector2, side_m: f32) -> Variant {
@@ -66,7 +67,9 @@ impl SimulationNode {
         let mut ids = Vec::new();
         let mut falls = VarDictionary::new();
         let mut litter = VarDictionary::new();
-        let whole = each_planned(&mut core, corner, corner + Vector2::splat(side_m), |core, i| {
+        let high = corner + Vector2::splat(side_m);
+        let stamp = core.garbage_ground_stamps(corner, side_m, 1)[0];
+        let whole = each_planned(&mut core, corner, high, |core, i| {
             let (key, _, bins) = core.garbage_of(i);
             let bins = bins.to_vec();
             for (k, bin) in bins.iter().enumerate() {
@@ -83,7 +86,22 @@ impl SimulationNode {
             }
         });
         vdict! { "bins": PackedFloat32Array::from(rows), "whole": whole,
-            "ids": PackedInt64Array::from(ids), "falls": falls, "litter": litter }.to_variant()
+            "ids": PackedInt64Array::from(ids), "falls": falls, "litter": litter, "stamp": stamp }.to_variant()
+    }
+
+    /// A number for each of `across` by `across` squares of `side_m` from `corner`, x first: another
+    /// one once a building there came, went or changed, so that only those squares need
+    /// [`Self::get_garbage_bins`] again (`RENDER-162`); `side_m` is a power of two and `corner` a
+    /// multiple of it. `false` while the simulation is busy. `O(buildings of the chunks they touch)`,
+    /// for when some building changed.
+    #[func]
+    pub fn get_garbage_stamps(&self, corner: Vector2, side_m: f32, across: i32) -> Variant {
+        let Some(mut core) = self.try_lock_core() else {
+            return false.to_variant();
+        };
+        core.prepare_site_queries();
+        let stamps = core.garbage_ground_stamps(corner, side_m, across.max(0) as usize);
+        PackedInt64Array::from(stamps).to_variant()
     }
 
     /// Buildings within `radius_m` with a full bin or spill, nearest first and at most `most`:
