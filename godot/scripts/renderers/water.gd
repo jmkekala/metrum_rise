@@ -118,6 +118,10 @@ var _extras_sent := Vector2i(-1, -1)
 var resident_patch_lookup: Dictionary = {}
 # Patches whose own draw the stream node holds (stream_hold_draw).
 var _held_draws := {}
+# Built patches a road commit changed that draw no payload of the new road surface yet.
+var _road_redraws := {}
+# The last look at a water edit found a patch whose payload is not there yet.
+var _edit_waits := false
 var pending_water_ack_states: PackedInt64Array = PackedInt64Array()
 # The mesh requests by cause (`TERRAIN-41` L2): `mesh_refresh_queue` for holes (a wet resident
 # patch whose node draws no mesh of its cover and depth), `mesh_upgrade_queue` for upgrades (it
@@ -279,6 +283,8 @@ func _process(delta: float) -> void:
 		var border_start_us := Time.get_ticks_usec()
 		_rebuild_water_border()
 		border_elapsed_ms = float(Time.get_ticks_usec() - border_start_us) / 1000.0
+	for key: Vector2i in _road_redraws.keys():
+		_upload_patch(key)
 
 	var mesh_work := (
 		not mesh_refresh_queue.is_empty()
@@ -347,6 +353,7 @@ func update_water_visuals() -> bool:
 	var dirty_keys := _dirty_water_patch_keys_from_states(dirty_states)
 	var dirty_upload_pending := false
 	if dirty_keys.is_empty():
+		_edit_waits = false
 		return not simulation_node.is_water_dirty()
 	else:
 		for index in dirty_keys.size():
@@ -358,6 +365,7 @@ func update_water_visuals() -> bool:
 					_refresh_terrain_patch_binding(key)
 				else:
 					dirty_upload_pending = true
+	_edit_waits = dirty_upload_pending
 	if dirty_upload_pending:
 		return false
 	_rebuild_water_border()
@@ -394,14 +402,15 @@ func get_pending_render_work_counts() -> Dictionary:
 		"stream_pending": 1 if _stream.has_water_pending_work() else 0,
 	}
 
-## Payloads requested (the prewarm's only with the background cache) or arrived for an edit not drawn
-## yet, an acknowledgement or mesh work waiting, or the streaming core's water patches with work; with the background cache also
-## payloads held for a later build.
+## Payloads requested (the prewarm's only with the background cache), an edit or a road commit not
+## drawn yet, an acknowledgement or mesh work waiting, or the streaming core's water patches with
+## work; with the background cache also payloads held for a later build.
 func has_pending_render_work(include_background_cache: bool = true) -> bool:
 	var payloads: Vector4i = simulation_node.get_water_patch_payload_counts()
 	return (
 		payloads.x > 0
-		or (payloads.z > 0 and simulation_node.is_water_dirty())
+		or (_edit_waits and simulation_node.is_water_dirty())
+		or not _road_redraws.is_empty()
 		or not pending_water_ack_states.is_empty()
 		or not mesh_refresh_queue.is_empty()
 		or not mesh_refresh_requested_lod.is_empty()
@@ -541,12 +550,15 @@ func _create_patch(key: Vector2i, initial_lod_step: int) -> void:
 		"last_patch_data": _payload_metadata(patch_data),
 	}
 
+## Draws the built ones of `flat_pairs` anew after a road commit, whose surface cuts the water: at
+## once if the payload is there, else in the frame it arrives.
 func refresh_road_covered_patches(flat_pairs: PackedInt32Array) -> void:
 	var dirty_keys: Array[Vector2i] = _dirty_patch_keys(flat_pairs)
 	if not dirty_keys.is_empty() and simulation_node.has_method("drop_unrequested_water_patch_meshes"):
 		simulation_node.drop_unrequested_water_patch_meshes(flat_pairs)
 	for key in dirty_keys:
 		if patches.has(key):
+			_road_redraws[key] = true
 			_upload_patch(key)
 
 # Draws built `key` from its current payload; false while there is none (it is asked for then).
@@ -561,6 +573,7 @@ func _upload_patch(key: Vector2i) -> bool:
 	fetch_elapsed_ms += float(Time.get_ticks_usec() - fetch_start_us) / 1000.0
 	if patch_data.is_empty():
 		return false
+	_road_redraws.erase(key)
 
 	patch["last_patch_data"] = _payload_metadata(patch_data)
 	var texture_width := int(patch_data["texture_width"])
@@ -828,6 +841,7 @@ func _free_patch(key: Vector2i) -> void:
 	_release_water_patch_resources(patch)
 	patches.erase(key)
 	resident_patch_lookup.erase(key)
+	_road_redraws.erase(key)
 	mesh_refresh_requested_lod.erase(key)
 	mesh_pending_lod.erase(key)
 	_refresh_terrain_patch_binding(key)
@@ -847,6 +861,8 @@ func _clear_patches() -> void:
 	mesh_kept_apply_queue.clear()
 	resident_patch_lookup.clear()
 	_held_draws.clear()
+	_road_redraws.clear()
+	_edit_waits = false
 	patches_cleared.emit()
 	pending_water_ack_states = PackedInt64Array()
 	mesh_refresh_queue.clear()

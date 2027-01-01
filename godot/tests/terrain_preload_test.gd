@@ -11,7 +11,7 @@
 ## 0"; then, the camera still, no terrain or water patch builds, shows or is released. A load
 ## without the preload (the tools' and tests' loads) never preloads. A load left in the middle of
 ## its preload (the scene freed, as a quit to the menu does) and a new load after it hand over
-## with the payload request books' asserts silent (`TERRAIN-35`). A 512 m world hands over too.
+## (`TERRAIN-35`). A 512 m world hands over too.
 ## Headless; the game scene with its input manager running the load flow.
 extends SceneTree
 

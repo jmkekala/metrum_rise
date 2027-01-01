@@ -812,6 +812,8 @@ func _check_staged_commit(host: Node3D, simulation: SimulationNode, terrain) -> 
 	var staged := 0
 	var largest_step := 0
 	var committed := false
+	var edited_again := false
+	var wanted := {}
 	for frame in TIMEOUT_FRAMES:
 		await process_frame
 		if simulation.is_network_dirty():
@@ -820,12 +822,24 @@ func _check_staged_commit(host: Node3D, simulation: SimulationNode, terrain) -> 
 		var now: int = terrain._dirty_stages.size()
 		largest_step = maxi(largest_step, now - staged)
 		staged = now
+		# An edit under the patch staged first: its kept stage is of an older generation now.
+		if now > 0 and not edited_again:
+			edited_again = true
+			simulation.sculpt_terrain(point, 24.0, 1.0)
+		var states: PackedInt64Array = simulation.get_dirty_terrain_patch_payload_states()
+		for at in range(0, states.size(), 3):
+			wanted[Vector2i(states[at], states[at + 1])] = states[at + 2]
 		if dirty > 0 and not simulation.is_terrain_dirty():
 			committed = true
 			break
 	process_frame.disconnect(spend)
 	_expect(dirty >= 2, "the sculpt dirties several patches: %d" % dirty)
 	_expect(committed, "the staged commit completes with the ledger spent")
+	_expect(edited_again, "the second edit met a kept stage")
+	for key: Vector2i in wanted:
+		if terrain.patches.has(key):
+			_expect(terrain.get_patch_surface_generation(key) == wanted[key],
+				"patch %s draws the last edit, not its kept stage" % key)
 	_expect(largest_step <= 1, "at most one patch stages a frame with the ledger spent: %d" % largest_step)
 	print("graded staged commit: %d dirty patches, at most %d staged a frame" % [dirty, largest_step])
 	_expect(await _settle_production(terrain, simulation), "the sculpt's terrain must settle: %s" % terrain.get_pending_render_work_counts())

@@ -482,7 +482,7 @@ impl SimulationNode {
 
     /// Takes the payload patch `key` is built or changed from, as it is published now: its
     /// heights, shading masks, land cover and `surface_generation`. Empty when no job has built it
-    /// yet or `generation` (-1: any) is no longer the patch's; it is asked for then.
+    /// yet (it is asked for then), or when `generation` (-1: any) is no longer the patch's.
     #[func]
     pub fn take_terrain_patch_payload(&self, key: Vector2i, generation: i64) -> VarDictionary {
         let (Ok(x), Ok(z)) = (usize::try_from(key.x), usize::try_from(key.y)) else {

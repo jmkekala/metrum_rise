@@ -81,6 +81,8 @@ class DirtySimulation extends RecordingSimulation:
 		return flat
 	func is_water_dirty() -> bool:
 		return not acknowledged
+	func get_water_patch_payload_counts() -> Vector4i:
+		return Vector4i(0, 0, payloads.size(), 0)
 	func acknowledge_water_patches(_flat: PackedInt64Array) -> bool:
 		acknowledged = true
 		return true
@@ -127,6 +129,7 @@ func _run() -> void:
 	_test_books()
 	_test_shown_patch_changed_while_its_mesh_is_out()
 	_test_dirty_patches_all_drawn()
+	_test_road_covered_patch_is_drawn()
 	await _test_world()
 	await _test_preload()
 	print("Water kept mesh tests: %d failures" % _failures)
@@ -346,6 +349,34 @@ func _test_dirty_patches_all_drawn() -> void:
 	_expect(sim.asked_total == 6, "each dirty patch is asked for once (%d requests)" % sim.asked_total)
 	for key: Vector2i in sim.dirty:
 		_expect(int(water.patches[key]["depth_signature"]) == 9, "patch %s draws the edit's depth" % key)
+	_free_books([water, sim, stream])
+
+# A built patch that a road commit covers draws the payload of the new surface when that arrives
+# frames later, the renderer is not settled until then, and a freed patch is not waited for.
+func _test_road_covered_patch_is_drawn() -> void:
+	var water: Node = WaterRenderer.new()
+	var sim := DirtySimulation.new()
+	var stream := RecordingStream.new()
+	water.simulation_node = sim
+	water._stream = stream
+	sim.acknowledged = true
+	sim.generation = 2
+	var keys: Array[Vector2i] = [Vector2i(0, 0), Vector2i(1, 0)]
+	for key in keys:
+		_hidden_wet(water, key, 8, 7)
+		water.patches[key]["depth_image"] = Image.create(4, 4, false, Image.FORMAT_RF)
+		water.patches[key]["depth_texture"] = ImageTexture.create_from_image(water.patches[key]["depth_image"])
+	water.refresh_road_covered_patches(PackedInt32Array([0, 0, 1, 0, 2, 0]))
+	_expect(water._road_redraws.size() == 2, "the built patches wait for their payloads")
+	water.patches.erase(keys[1])
+	water._road_redraws.erase(keys[1])
+	water._process(0.016)
+	_expect(int(water.patches[keys[0]]["depth_signature"]) == 7 and water.has_pending_render_work(false),
+		"without its payload the patch waits, and the renderer is not settled")
+	sim.payloads[keys[0]] = _payload(keys[0], 2, 9)
+	water._process(0.016)
+	_expect(int(water.patches[keys[0]]["depth_signature"]) == 9, "the patch draws the payload in the frame it arrives")
+	_expect(water._road_redraws.is_empty(), "and waits for no more")
 	_free_books([water, sim, stream])
 
 func _payload(key: Vector2i, generation: int, depth: int) -> Dictionary:

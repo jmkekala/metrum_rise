@@ -18776,8 +18776,9 @@ a world load under a budget of their own (below). The rules and constants are th
   patch stayed wanted, requested and missing (sky), and the world never settled. From then until
   `RENDER-51` the scripts held a third book and debug asserts compared the three at each poll.
   Guards: `no_wanted_patch_waits_for_nothing` (`async_terrain/patch_payloads.rs`) runs the core
-  and the jobs together through edits, undos, moved squares and late and failed jobs, and asks
-  after every frame that each patch the core waits for is held by the jobs or has its news coming;
+  and the jobs together through edits, undos, moved squares and late and failed jobs, and asks at
+  the end that every wanted patch is drawn at its own generation and that nothing is left asked for
+  or held; `no_asker_waits_for_nothing` (`payload_jobs.rs`) asks after every step;
   `terrain_payload_request_test.gd` commits roads in a fresh 20 km world's first frames (on `dev`
   `fefcc00cb` 12 patches along the road never drew). A later release of patches (`TERRAIN-41` B1)
   keeps the rule. `TERRAIN-35` was measured on the shipped Kuopio stream row (turns, pan, zoom,
@@ -18798,6 +18799,9 @@ a world load under a budget of their own (below). The rules and constants are th
   function (`prepare_terrain_visual_update`); a commit is still all or none, and together with
   its road. The payload's `render_step_mm`, 0 for every patch since the graded tiles, is gone.
   A held water payload whose water or road cover moved is asked again instead of being built stale.
+  A road commit now redraws the built water patches it covers in the frame their payloads arrive:
+  before, and since the payloads are built by jobs, one that was not ready at the commit was never
+  drawn, and the water's cut under the road stayed old until the next water edit.
   Left: the pair's decision in Rust (step 2), the water's frame scheduler in the install ledger
   (step 3, with `RENDER-161`).
 - **Deleted.** `terrain.gd` 3,357 to 2,628 lines and `water.gd` 2,522 to 2,015 (1,479 out, 245

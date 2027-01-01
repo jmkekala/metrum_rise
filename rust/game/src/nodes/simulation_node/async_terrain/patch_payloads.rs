@@ -476,24 +476,22 @@ mod tests {
             self.built.contains_key(&at)
         }
 
-        // `terrain.gd`'s edit commit: the drawn patches that changed take their new payloads,
-        // all or none; a hidden one is released.
+        // `terrain.gd`'s edit commit: the drawn patches that changed take their new payloads, a
+        // hidden one is released. The script keeps what it took until the batch is whole; here each
+        // is drawn at once, as only the payloads' way matters.
         fn commit(&mut self, layer: &mut PatchStream) {
             let dirty: Vec<PatchAt> = (self.built.iter())
                 .filter(|&(&at, &generation)| generation != self.generation(at))
                 .map(|(&at, _)| at)
                 .collect();
-            let mut taken = Vec::new();
             for &at in &dirty {
                 if !self.shown.contains(&at) {
                     self.built.remove(&at);
                     layer.patch_removed(key(at));
                 } else if let Some(generation) = self.take(at) {
-                    taken.push((at, generation));
+                    self.built.insert(at, generation);
                 }
             }
-            // The script keeps what it took until the batch is whole; here it is taken again.
-            self.built.extend(taken);
         }
     }
 

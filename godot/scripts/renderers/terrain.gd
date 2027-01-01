@@ -220,6 +220,8 @@ var _commit_us := PackedFloat64Array([0, 0, 0])
 # while it is of the key's dirty generation and its spare texture, so an edit's patches stage a few a
 # frame inside the frame's install ledger and commit together.
 var _dirty_stages := {}
+# The last look at an edit found a patch that could not be staged yet.
+var _edit_waits := false
 var pending_terrain_ack_states: PackedInt64Array = PackedInt64Array()
 var patch_mesh_cache: Dictionary = {}
 var patch_resource_pool: Array[Dictionary] = []
@@ -637,15 +639,15 @@ func get_blocked_dirty_patch_failures() -> Array[Dictionary]:
 func has_blocked_dirty_patch_failure() -> bool:
 	return false
 
-## Payloads requested (prewarm's only with the background cache) or arrived for an edit not drawn
-## yet, an acknowledgement or a drawn patch's water texture sync waiting, land covers asked or handed over and not uploaded, or the
-## streaming core's patches missing, leaving or queued for a level check; with the background
-## cache also payloads held for a later build and the syncs of patches not drawn.
+## Payloads requested (prewarm's only with the background cache), an edit not drawn yet, an
+## acknowledgement or a drawn patch's water texture sync waiting, land covers asked or handed over
+## and not uploaded, or the streaming core's patches missing, leaving or queued for a level check;
+## with the background cache also payloads held for a later build and the syncs of patches not drawn.
 func has_pending_render_work(include_background_cache: bool = true) -> bool:
 	var payloads: Vector4i = simulation_node.get_terrain_patch_payload_counts()
 	return (
 		payloads.x > 0
-		or (payloads.z > 0 and simulation_node.is_terrain_dirty())
+		or (_edit_waits and simulation_node.is_terrain_dirty())
 		or not _land_cover_asked.is_empty()
 		or not _land_cover_landed.is_empty()
 		or not pending_terrain_ack_states.is_empty()
@@ -819,6 +821,7 @@ func prepare_terrain_visual_update(budgeted: bool = false) -> Dictionary:
 	var dirty_keys := _dirty_patch_payload_keys_from_states(dirty_states)
 	if dirty_keys.is_empty():
 		_dirty_stages.clear()
+		_edit_waits = false
 		if simulation_node.is_terrain_dirty():
 			return {}
 		return {
@@ -871,9 +874,10 @@ func prepare_terrain_visual_update(budgeted: bool = false) -> Dictionary:
 			land_cover_waits = land_cover_waits or (stage["land_cover"] as Dictionary).is_empty()
 		stages[key] = stage
 	_dirty_stages = stages
+	_edit_waits = not complete or land_cover_waits
 	if land_cover_waits and _build_perf:
 		_land_cover_perf[2] += 1
-	if not complete or land_cover_waits:
+	if _edit_waits:
 		return {}
 	var border_stage: Dictionary = {}
 	if _dirty_patch_keys_touch_border(dirty_keys):
@@ -1515,6 +1519,7 @@ func _clear_patches() -> void:
 	if graded_tiles != null and not graded_tiles.resident_keys().is_empty():
 		graded_tiles.forget_patches()
 	_dirty_stages.clear()
+	_edit_waits = false
 	pending_terrain_ack_states = PackedInt64Array()
 	# A load restarts both epoch counters, so an old value could match a new world.
 	_land_cover_clean_epoch = -1
