@@ -1018,7 +1018,7 @@ fn the_new_streets_of_two_edits_do_not_hang_on_when_they_are_asked_for() {
     let made = |asked_between: bool| {
         let mut lanes = LaneSystem::new();
         let mut road = RegionGraph::new();
-        let ends = [-100.0, 100.0].map(|x| road.add_node(Vector3::new(x, 0.0, 0.0), NodeType::Junction));
+        let ends = [-100.0, 100.0].map(|x| road.add_node(Vector3::new(x, 0.0, 50.0), NodeType::Junction));
         add_road_edge(&mut road, ends[0], ends[1]);
         road.rebuild_adjacency_list();
         lanes.rebuild(&mut road);
