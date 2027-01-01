@@ -3250,9 +3250,21 @@ grass's mask and the far patches.
 - Costs follow the chunk: its lattice points and plants. Effect on happiness: none, drawing only.
 
 **The same floor.** Old script and new code laid out 1,440 chunks from the same readings, over Kuopio and a
-10,000-resident city with three seeds: 2.5 million plants, each in its place to within about a millimetre.
+10,000-resident city with three seeds: 2.5 million plants, each in its place to within about a millimetre. That run
+gave the drawn steps as a plain list; `biome_map_api_test` holds the graded renderer's typed one to it.
 
-@@TIMING@@
+Measured against `dev` at `d337d0736` in the 10,000-resident city (`tools/stream_benchmark.py`, two loads a build in the
+order old, new, new, old, one more each for the scripts' times); mean ms:
+
+| 1 s turn | Before | After |
+|---|---|---|
+| frame (the two loads) | 9.39 (9.32, 9.46) | 8.05 (7.45, 8.66) |
+| `understory_floor.gd` | 0.53 | 0.35 |
+| all scripts | 2.29 | 1.97 |
+
+The two new loads lie 1.2 ms apart, so the gain is sure but its size is not. With the camera still the loads of one
+build differ by more than the builds do. Laying out a near chunk went from about 20 ms to 0.15, a far one from 34 to 0.3,
+on background threads.
 
 **Tests.** The rules, the drape, the beds and the constants that the water's and the floor's shaders repeat are tested
 in Rust (`floor_layout/rules/tests.rs`, `near.rs`, `far.rs`), the way over the bridge in `biome_map_api_test`, and the
