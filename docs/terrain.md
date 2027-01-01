@@ -18751,8 +18751,9 @@ a world load under a budget of their own (below). The rules and constants are th
   roadbed was not current was neither taken nor asked again (now answered as a busy core). Cost as
   before, `O(work in flight)`. With every acknowledgement held back until a request was out, the
   old code failed three runs of three and the new code none. Guards:
-  `a_late_acknowledgement_keeps_the_mesh_the_renderer_waits_for`,
-  `_test_shown_patch_changed_while_its_mesh_is_out`.
+  since `RENDER-58` step 3, where a request is part of its patch's record and no acknowledgement
+  drops one, `a_mesh_of_another_cover_or_depth_is_never_uploaded` and
+  `a_busy_core_is_asked_again_and_a_newer_one_waits_for_the_payload`.
 - **A payload request's life (`TERRAIN-35`, 2026-11-25; one book since `RENDER-51`, 2027-01-01).**
   Two books hold a request, both in Rust: the core marks the patch requested (`REQUESTED`, until
   news), and the layer's payload jobs (`PayloadJobs`, `async_terrain/payload_jobs.rs`, one type for
@@ -18806,7 +18807,35 @@ a world load under a budget of their own (below). The rules and constants are th
   city a turning frame 7.35 to 7.13 ms and a still one 3.85 to 4.01 (two runs of one build differ by
   0.4); over Kuopio a panning frame 4.46 to 4.37 ms, its slowest hundredth 7.4-7.7 to 7.2-7.3, a still
   one 2.81 to 2.76. No loss, and no gain worth the name: the scripts' share was 0.35 ms.
-  Left: the water's frame scheduler in the install ledger (step 3, with `RENDER-161`).
+  Left then: the water's frame scheduler in the install ledger (step 3, below).
+- **One book of the water's meshes (`RENDER-58` step 3, 2027-01-01).** A water mesh passed two
+  schedulers: ten queues and 30 budget constants in `water.gd`, and the mesh jobs in Rust with lists of
+  their own. Now one book in Rust holds both (`WaterMeshes`, `async_terrain/water_meshes.rs`), behind a
+  handle that the `SimulationNode` and the `StreamNode` share as they share the payloads.
+  - *A record a built patch*: the cover and depth it draws, whether it is wet and shown, its step, the
+    mesh its node holds, the meshes built for it, and at most one request. Why a mesh is wanted is read
+    from the record: a **hole** (shown, wet, no mesh of its cover and depth), an **upgrade** (shown, it
+    holds one of another step) or a **kept** one (hidden, asked for by the kept meshes' book). Every
+    change decides the request anew, so nothing else queues, and a finished mesh that is not its
+    record's is never uploaded. `O(1)` a change.
+  - *What feeds it*: the stream node tells it each show, hide, build, step and release after the
+    script's call; `water.gd` tells it each payload it draws (`water_patch_drawn`, which answers
+    whether the node's mesh goes at once). What the ground and the kept meshes' book must hear
+    (`TERRAIN-58`, `TERRAIN-63`) is the book's news, read by the stream node in each of its passes.
+  - *Building*: once a frame the waiting requests go to one job, holes, then upgrades, then kept
+    ones, nearest first, while fewer than 48 are being built (during a load's preload 256 built or
+    waiting for their upload, and 64 MB of the largest meshes of their steps). The job reads the
+    sources itself, 32 patches a lock, and never waits for the core: busy, the request waits again;
+    already newer, it waits for the payload that comes. The main thread reads no source any more.
+  - *Upload*: in the stream node's frame, under its one budget and the ledger's owner `Water`: holes
+    before the patch units (the frame's first always), upgrades after them with the holes' reserve
+    left free, kept ones last in the room that is left. The price is predicted from the mesh's bytes
+    (`mesh_us`, `schedule.rs`). Rust makes the `ArrayMesh`; patches wet all over share one grid by
+    size and step, made when the water is reset. `water.gd` only hangs it (`stream_set_mesh`).
+  Gone: the script's queues, sorts, budgets, boosts and byte counts, and the jobs' `requested`,
+  `ready` and `cache` lists. Nothing drawn in a settled view changes. Guards: the book's tests
+  (`water_meshes/tests.rs`, among them a random walk of 30,000 changes that ends with every shown
+  wet patch on its own mesh), `water_kept_mesh_test.gd`, `terrain_backdrop_handover_test.gd`.
 - **One visual batch in Rust (`RENDER-51` step 2, 2027-01-01).** `NetworkRenderer` and `terrain.gd`
   each read the dirty patches, the dirty flags and the road generation for themselves, the pair read
   the generation five times, and both renderers kept lists of acknowledgements to repeat. Now Rust
@@ -18837,8 +18866,7 @@ a world load under a budget of their own (below). The rules and constants are th
   in): `_sync_patch_residency`, the bounds helpers, both LOD sweeps
   and queues, both prewarm queues, the water's follow-the-terrain pass, 22 terrain and 18 water
   budget constants. The water's mesh job pipeline (its request, submit, poll and apply budgets,
-  about 30 constants) is the water's product path and stays; its install collapse into the
-  scheduler is carried (below).
+  about 30 constants) stayed then; `RENDER-58` step 3 replaced it (above).
 
 **Step 0, the pond of record** (the user's choice, 2026-11-12). The recipe is the ignored test
 `nodes::sim::core::tests::stream_pond_fixture::generate_stream_pond_fixture`: from the timing
@@ -18975,8 +19003,7 @@ prewarm builds nothing beyond its wanted square, as the control's did in effect:
 first pass built hidden came to 0 extra resident patches at 30k, Kuopio and 100k, and the core
 keeps the control's behaviour. (3) A dirty edit keeps the patch's installed step. (4) The water's
 units run before the terrain's (a shore draws a frame after its ground). (5) The water's mesh job
-pipeline (about 30 budget constants) stays the water's product path; its applies through the
-scheduler are carried to `RENDER-32-Q`.
+pipeline (about 30 budget constants) stayed the water's product path until `RENDER-58` step 3.
 
 ### Road hydration at a load, parked cars and zoning masks on the core (`RENDER-32-P`, 2026-11-12)
 
@@ -23399,7 +23426,9 @@ each sample's end (`patch_units`), and `tools/stream_benchmark.py flight` prints
 a second. `terrain_wanted_changes` is now the frame's count. None of it is read by a decision: the
 unit prices and the order are `dev`'s.
 
-**Water meshes by cause** (`water.gd`). A water patch records the mesh its node draws (`held_mesh`:
+**Water meshes by cause** (then in `water.gd`; the causes and their order stand, the queues and
+the return are gone since [one book in Rust](#streaming-core-render-32) holds them, `RENDER-58` step
+3). A water patch records the mesh its node draws (`held_mesh`:
 step, cover generation, depth signature; cleared where the node gets the empty mesh). A patch shown
 again asks for a mesh only when it lacks the one for its step, cover and depth, and a level change
 back to the step its node draws asks for none and drops the request in flight. A request is a
@@ -23429,9 +23458,11 @@ budget's and a replay reads it back: no input of its own (plan probe P5: a trace
 budget answer as an input, `< budget 0|1`, in order, and a replay returns the recorded answers).
 Builds a shown tile waits for, the variant builds and the load's unbudgeted settle are unchanged.
 
-**Counters.** The water record: `mesh_hole_submitted_count`, `mesh_upgrade_submitted_count`,
-`mesh_upgrade_submit_held_count`, `mesh_hole_applied_count`, `mesh_upgrade_applied_count`,
-`mesh_upgrade_returned_count`, `mesh_reshow_kept_count`, `mesh_upgrade_queue_count`. The graded
+**Counters.** The water record (since `RENDER-58` step 3): the meshes given to a job and uploaded by
+cause (`mesh_<hole|upgrade|kept>_submitted_count`, `_applied_count`), the requests `mesh_waiting`,
+`mesh_building`, `mesh_ready` and `mesh_behind`, each also as `mesh_kept_<stage>`, the bytes held
+(`mesh_bytes`, `kept_mesh_bytes`), `mesh_upload_us`, `mesh_upload_max_us`, `mesh_core_busy_count` and
+`mesh_reshow_kept_count`. The graded
 frame parts: `builds_held` (1 when a build waited) and `builds_queued`. The stream benchmark checks
 at every settle point that every wet resident water patch draws a mesh of its own step
 (`patch_digests[].water_meshes`); `tools/stream_benchmark.py digests` reports it as the
@@ -23530,8 +23561,8 @@ for, from the layout's own sizes (`terrain/budget.rs`): the height texture (R32F
 four-texel border a side), the land cover (RGBA8 at the vegetation's 8 m texel, a texel of border
 a side; R8 until the forest floor field, `VEG-52`) and the water depth (R32F, a texel of border a
 side): 38,740 + 17,956 = 56,696 bytes at 8 m cells (43,628 with the R8 land cover), the same at every detail step, an edge patch charged in full. The extras are reported by the
-scripts once a frame as totals (`set_patch_extras`): the spare height and land cover textures of
-built patches, the bytes of the water meshes the built water patches hold (the arrays uploaded;
+scripts once a frame as totals (`set_patch_extras`; the water meshes' by their book since
+`RENDER-58` step 3): the spare height and land cover textures of built patches, the bytes of the water meshes the built water patches hold (the arrays uploaded;
 since `TERRAIN-63` less the kept water meshes, counted apart in the room the places leave:
 [record](#kept-water-meshes-terrain-63-plan-round-w1-2026-11-26)), and the resource sets in each
 pool (a place of its layer each). Counted bytes are the built places
@@ -23567,9 +23598,8 @@ ring (none without a budget). A budget below the wanted square and its ring is a
   that frame).
 - **Executed by the scripts** (`stream_release` on `terrain.gd` and `water.gd`): the node, material
   and textures go back to the pool (now 256 sets a layer), the terrain's reflection copy and graded
-  hold go (`patch_render_will_change`, `release_patch`), the water's baked meshes leave the Rust
-  mesh cache by a per-patch index (`WaterPatchMeshAsyncState`, `O(meshes of the patch)` instead of a
-  walk of the cache). The core then drops the patch's surface generation, as for a node a script
+  hold go (`patch_render_will_change`, `release_patch`), the water's built meshes go with the
+  patch's record (`WaterMeshes`). The core then drops the patch's surface generation, as for a node a script
   freed itself. A build creates its patch's height texture from the payload, recycled sets
   included, and never writes a pooled texture in place: Godot's rendering device tracks a texture
   written after its creation at every draw that binds it, and the base terrain draws hundreds of
@@ -24526,10 +24556,10 @@ layer or without a graded book holds nothing: the patch then draws its bed rathe
   after the patch units), and its last report, dry or holding a mesh; and the hold as sent. Fed by
   events, `O(changes)` a frame, nothing allocated on the frame path (the news vectors are reused);
   a block whose readiness changes re-reads its 256 patches once.
-- `water.gd` only reports: its answer to an activation or a build is the water's state (0 dry, 1 a
-  mesh of its cover and depth, 2 wet without one) where the terrain's answers a surface generation
-  (the stream node's `WaterExecutor` keeps it; the layer sees -1 as before, so the units, their order
-  and prices are L1's and the stream goldens replay unchanged); `water_patch_state` when a shown patch
+- The meshes' book answers (`RENDER-58` step 3; before it `water.gd` did): a patch's state after
+  its show or build (dry, a mesh of its cover and depth, or wet without one; the stream node's
+  `WaterExecutor` keeps it, and the layer sees -1 as before, so the units, their order and prices are
+  L1's and the stream goldens replay unchanged), and news when a shown patch
   takes its first mesh, when a built patch dries, when a patch turns wet (shown or hidden: an
   edit's flood, or a payload that lands after its patch was shown with the old one) and when a
   hidden one's mesh no longer matches. Only a shown patch whose mesh no longer matches keeps its
@@ -25334,12 +25364,12 @@ patches, and two lists of patch indices, sorted by the fill's order (exact squar
 from the eye, then index) only when they changed or the eye's patch moved, and only in a frame
 that asks or drops (`O(n log n)` then, nothing otherwise). It is fed by the events the backdrop's
 holds read (`TERRAIN-58`): the water's answers to builds and activations, its shows, hides and
-releases, `water_patch_state`, a script's own free and a reset; `O(1)` each. In debug builds a
+releases, the meshes' book's news, a script's own free and a reset; `O(1)` each. In debug builds a
 cross-check after every frame asserts that the book and the backdrop agree on every built patch's
-water (wet, holding a mesh), `O(patches)`. `water.gd` executes and decides nothing:
-`stream_request_meshes(keys)` queues each key by the kept cause (answering the keys it cannot take
-with their state) and `stream_drop_mesh(key)` empties a kept mesh's node and answers the bytes
-freed. Neither calls the stream node back. A "kept" mesh is one that came by this cause to a patch
+water (wet, holding a mesh), `O(patches)`. The meshes' book (`RENDER-58` step 3) executes and decides
+nothing: `ask_kept` takes a request for each key (answering the keys it cannot take with their
+state) and `drop_kept` gives a kept mesh up and answers the bytes freed. A "kept" mesh is one that
+came by this cause to a patch
 not shown since; a show makes it the patch's ordinary mesh (counted with the extras and kept after
 a later hide, as before).
 
@@ -25351,8 +25381,7 @@ replaced by a coarser one.
 
 **Pricing** (decision D5 (a)): kept meshes take the room the places leave and never a place. The
 places `N`, the ring and the keep and release rectangles are computed as before from the extras
-**without** the kept meshes' bytes `H` (`water.gd` reports its mesh bytes less `H` as the extras and
-`H` apart, `set_kept_water_mesh_bytes`, after its mesh pipeline each frame), so every set that
+**without** the kept meshes' bytes `H` (the meshes' book sums both apart), so every set that
 existed before (drawn, built, kept, released) is the same at every target. With `W` the largest
 mesh of the kept step on the grid (`kept_mesh_bytes_max`: every mesh cell drawn on its own, 8 x 8
 cells of 6 vertices of 32 bytes, 12,288 bytes at 8 m; a fully wet patch's indexed grid is 4,128),
@@ -25368,12 +25397,11 @@ load, `W`, and `kept_held` (what held the requests back in the last frame).
 **Rate** (in the background; behind the loading screen see round W2 below): requests go out only
 in a frame after the load's hold and the post-load window, in which neither layer has a hole, hide
 or level change waiting, no unit was held back, no ground is held for its water, the vegetation has
-no patch the view waits for, and the frame's install ledger has room for one kept apply (priced 85
-us, its measured mean); at most 8 a frame and 16 out at once. In `water.gd` the kept cause is a
-third queue beside holes and upgrades: submitted after them, applied after them, each submit and apply only inside the
-ledger's upgrade room (`_upgrade_room_us`, as upgrades); the polled kept meshes wait in their own
-apply queue, so they never take the view's apply queue's room, and the kept requests are left out
-of what a settled view waits for (`has_pending_render_work` and the ready-backlog estimate).
+no patch the view waits for, and the frame's install ledger has room for one kept upload (of the
+largest kept mesh, `mesh_us`); at most 8 a frame and 16 out at once. In the meshes' book the kept
+cause comes after holes and upgrades, in building and in upload, and uploads only in the room the
+frame's other work and the holes' reserve leave. Kept requests are left out of what a settled view
+waits for (`has_pending_render_work`).
 
 **The four risks, each with its rule:**
 
@@ -25383,15 +25411,11 @@ of what a settled view waits for (`has_pending_render_work` and the ready-backlo
    absent key (nothing). `water_reflection_math_test` holds hidden patches with wet meshes beside
    shown ones: the hull holds the shown patches only, the kept rectangle equals the walk's, a shown
    kept patch enters with its mesh box at once and leaves when hidden.
-2. *The mesh pipeline's resident-only gates and a release while a kept request is in flight.* A
-   hole or upgrade keeps its resident-only gates; a kept request passes for a built, hidden, wet
-   patch without a mesh, and its result applies only to such a patch, of the kept step, cover and
-   depth it was asked for. A show ends a kept request (the show asks for its own step if it must),
-   a submitted kept request makes the patch busy for a release (`stream_release` answers 3; the
-   core takes the next candidate and retries it later), a queued one is dropped with the release.
-   The mesh jobs publish a result only while its key is still in flight: a patch released while its
-   job ran (an existing race for holes, seen in a test) used to leave its mesh in the jobs' cache
-   for good; it is now dropped.
+2. *A release while a kept request is in flight.* A kept request stands for a built, hidden, wet
+   patch without a mesh, and a mesh is given only to a record of its cover and depth. A show ends a
+   kept request (the show asks for its own step if it must), and a release takes the record with its
+   request and meshes; a job that still runs then changes nothing. (Until `RENDER-58` step 3 a
+   submitted request made the release wait.)
 3. *One step kept a patch; what a zoom-out and a zoom-in do.* A kept patch shown is never a hole:
    its state answers "holds a mesh", so its ground is not held (`TERRAIN-58`), and a finer step is
    an upgrade under the ledger.
@@ -25508,14 +25532,12 @@ the places the built sets are those of before. The loading screen's water unit o
 waits for the same thing (asked, or wanting with room), so the bar reaches its last unit exactly
 when `done` does. After the hand-over a still camera asks for, applies and drops nothing.
 
-**The pipeline behind the loading screen.** No gameplay frame is shown during the preload, so the
-water mesh pipeline's per-frame counts, which made its rate the display's (8 requests, 4 to 6
-applies a frame), give way to a time slice for all three causes: applies until 25 ms of the frame
-(the preload's texture sync slice), every arrived mesh polled, submits within 5 ms while fewer than
-256 requests and 64 MB of their largest meshes are out or waiting for their apply (a step-1 mesh is
-up to 786 KB; the bound keeps a near view's arrays from holding hundreds of megabytes), the ledger's
-room not consulted (`water.gd`: the cap functions read one flag set once a frame and return
-today's numbers outside the preload). What is asked and in which order does not change.
+**The meshes behind the loading screen.** No gameplay frame is shown during the preload, so the
+uploads of all three causes count on the preload's slice of the frame, as its patches do, not on the
+ledger, and the jobs take requests while fewer than 256 are being built or wait for their upload and
+their largest meshes stay under 64 MB (a step-1 mesh is up to 786 KB; the bound keeps a near view's
+arrays from holding hundreds of megabytes). What is asked and in which order does not change.
+(Rewritten for `RENDER-58` step 3; before it `water.gd` had a 25 ms slice of its own.)
 
 **Measured** (untimed, release libraries, `dev` `75ee58e08` against the branch, the stream
 benchmark on P-cores, one run a side unless named):
@@ -26410,17 +26432,14 @@ Current deterministic rules:
   mesh instead of relying on shader discard, and road-touched water patches suppress every water
   cell touched by the road footprint after a network edit instead of emitting partial transparent
   clip fragments
-- water patch mesh topology is generated through async Rust/Rayon cache jobs by patch, LOD,
-  road-clip signature, and depth signature; Godot submits requests in small time-capped batches,
-  Rust owns the ready queue, and Godot polls completed mesh buffers without rebuilding pending-key
-  request lists every frame
-- the water mesh queue exports request/cache/job/ready/stale perf counters and compacts stale queued
-  patch keys before submission when the queue grows beyond the deduped request set
-- water mesh uploads apply under a measured per-frame time budget with pending-job backpressure,
-  estimated payload-byte limits, and pending-job backpressure; Godot rejects stale ready meshes
-  whose road/depth signatures no longer match the current resident patch before `ArrayMesh` upload
+- water patch mesh topology is built by background jobs by patch, LOD, road-clip signature and depth
+  signature; one book in Rust (`WaterMeshes`, `RENDER-58`) holds what each patch draws, the one mesh
+  it waits for and why, and never uploads a mesh whose signatures are not its patch's any more
+- water meshes upload in the streaming node's frame under its one install budget, holes before
+  finer steps before kept meshes, nearest first; the perf channel's water record carries the
+  requests by stage and cause and the uploads' time
 - fully wet unclipped water patches use indexed grid mesh buffers instead of expanded per-cell
-  triangles so large still-water interiors upload less duplicate vertex data, and Godot reuses
+  triangles so large still-water interiors upload less duplicate vertex data, and Rust reuses
   shared `ArrayMesh` resources for matching full-grid LOD/topology/size variants; regular
   full-grid variants are prewarmed during renderer load so the first matching lake patch can hit
   the cache instead of creating the mesh on the visible apply path
@@ -32263,15 +32282,9 @@ What is implemented now:
 - save/load and renderer boundaries still use dense materialization
 - terrain shoreline/debug water sampling now binds the Water renderer's resident patch depth
   texture directly instead of materializing a second terrain-aligned water texture
-- water mesh refresh now uses async Rust/Rayon preparation plus a Rust-owned ready queue,
-  Godot-side ready polling, pending-job backpressure, stale road/depth signature rejection, and a
-  measured time/byte apply budget, with indexed buffers for fully wet unclipped patches, shared
-  Godot `ArrayMesh` reuse for matching full-grid variants, and Godot-side stale queue compaction
-  guided by request/cache/job perf counters; ready polling is adaptive and fills a bounded
-  camera-sorted apply queue, ready/apply drainage receives a conservative headroom boost only while
-  backlog is high, and the mesh refresh scheduler polls ready work, applies ready uploads, then
-  submits new work last so cache-hit request work does not compete with expensive `ArrayMesh`
-  uploads in the same frame
+- water meshes are built by background jobs and uploaded in the streaming node's frame from one book
+  in Rust (`RENDER-58`), with indexed buffers for fully wet unclipped patches and one shared
+  `ArrayMesh` for those of equal size and step
 - terrain/water non-mesh patch payloads for residency, speculative prewarm, and resident dirty
   uploads now prepare asynchronously in Rust and are polled by Godot before main-thread resource
   apply; patch texture uploads consume Rust-provided byte payloads, regular terrain mesh variants
@@ -32327,8 +32340,7 @@ What is implemented now:
   `4 ms`; this is still `O(k)` with `k <= 12`, while cached/cheap rotation handoffs are no longer
   forced through the old two-patch-per-frame bottleneck
 - ordinary terrain payload requests may enqueue `32` camera-prioritized patches per frame
-- ready water mesh uploads apply at most `4` patches normally or `6` only under the existing
-  measured-headroom boost, with `2.5/3.5 ms` and `1.4/2.2 MB` time/byte limits respectively
+- ready water mesh uploads share the streaming node's one install budget (`RENDER-58`)
 - terrain/water LOD refreshes are movement-gated and cap checked/changed patches per frame so
   periodic LOD validation does not rescan or rebuild the whole resident set in one frame; new
   movement-triggered resident sweeps replace stale pending sweep entries and expose replaced-count
