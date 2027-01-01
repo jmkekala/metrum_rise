@@ -341,6 +341,11 @@ impl Slot {
         self.count
     }
 
+    /// The rows last written by [`SlotPool::fill_kept`]; empty after a plain fill.
+    pub(crate) fn kept_rows(&self) -> &[f32] {
+        &self.kept
+    }
+
     /// The `MultiMesh`'s own bounds as last set (zero size: the engine's).
     pub(crate) fn multimesh_aabb(&self) -> Aabb {
         self.multimesh_aabb.unwrap_or_default()

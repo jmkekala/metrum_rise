@@ -3148,7 +3148,7 @@ many patches (6,990 to 3,480 over three turns), a pan 1,253 to 675. Patches in t
 **Less than designed for.** The design expected about 2 ms in the turn, taking every patch to cost alike. They do
 not: a near patch draws each of its tree, bush and rock variants by itself. In the still view about 390 of the 1,780 plant
 draws' instances are near trees of some three plants each, with two or three surfaces. 128 m patches everywhere save more
-because they merge those too, and pay with a fifth more triangles. Those draws are `RENDER-156`.
+because they merge those too, and pay with a fifth more triangles. Those draws are `RENDER-158`.
 
 **How** (`residency.rs`, `residency/rules.rs`, `vegetation.rs`, `rings.rs`; a key already carried its divisor):
 
@@ -3251,6 +3251,46 @@ The 4 s turn draws 3,360 things a frame, 4,330 before, and takes 0.05 ms less of
 3840x2160, the wider margin included. In the 1 s turn a mirror seldom rests, as the view moves past the margin within a
 frame. The still view has one lake, so its gain is the slabs'. A mirror in turns is a change of look: the player judges
 it in play.
+
+
+### Plants of one model in one draw (2027-01-01, `RENDER-158`)
+
+Every 64 m and 128 m patch drew each of its plant models by itself, about four trees a draw, and its
+flat far trees again in the main view and in both lake mirrors: in a still view over Kuopio 682 of
+the main view's 1,689 draws, for 45 models. Now the plants of one look (mesh, lanes, material) draw
+together (`layers/vegetation/merged.rs`). The patches' own slots stay the record of what is installed
+and cast the shadows as before; only their colour pass moved.
+
+- **Near plants** are picked for the view by the engine's own rules, batch by batch: the frustum
+  against the batch's bounds and its visibility range. A look's buffer holds the batches of a view
+  8 m and 15 % of the distance wider than the camera's, and is written again only when a batch enters
+  the view that it lacks, or one leaves its range or its patch.
+- **Far trees**, two triangles each, are not picked: each 1,024 m square of the map holds one draw a
+  species, which the engine culls whole and which the mirrors share. Of the trees submitted in the
+  still view 7 % more lie outside it. A square is written again when one of its patches changes.
+- The picture is the same: the shaders fade and choose levels tree by tree, and the instances stand
+  where the patches put them, in the same single precision.
+- Ground cover, rocks and hedges now have bounds from their meshes' (`set_vegetation_catalogue`), so
+  the terrain can hide their patches too (`RENDER-112`); a patch holding one was never hidden.
+- Effect on happiness: none, drawing only.
+
+Measured on one build, the plants merged against apart (`apart_plants`, which
+`StreamNode.set_plants_merged(false)` switches) in turn within one load, 2 s turns, medians; the
+spread of equal blocks in brackets:
+
+| View | Still, ms | Turning, ms | Draws turning |
+|---|---|---|---|
+| Kuopio, 1080p | 3.58 -> 2.95 (0.17) | 7.88 -> 7.32 (0.25) | -948 |
+| Kuopio, 4K | 4.60 -> 4.22 (0.14) | 9.97 -> 9.34 (0.39) | -987 |
+| Near the ground, 1080p | 2.86 -> 2.39 (0.16) | 7.13 -> 6.16 (0.05) | -1,082 |
+| City of 10,000, 1080p | no difference | no difference | -196 |
+| Kuopio, 1080p, on the efficiency cores | 8.08 -> 6.33 (0.48) | 17.47 -> 16.80 (0.57) | -1,098 |
+
+The graphics time of a turn did not change (within 0.1 ms). The city has few trees; its draws are
+buildings and parked cars (`RENDER-159`). A first 4K run was too noisy to tell (spread 0.85 ms) and was
+repeated. A Rust test drives a merged layer and a separate one through 120 steps of a moving and turning
+camera with patches arriving, replaced, hidden and freed, and compares every drawn row, shadow and
+mirror.
 
 ### Each impostor is lit by its own yaw (2026-09-25)
 

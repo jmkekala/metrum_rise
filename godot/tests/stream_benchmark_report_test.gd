@@ -42,7 +42,7 @@ func _initialize() -> void:
 	other.benchmark = "idle_frame"
 	_expect(not Stream.report_errors(other).is_empty(), "another benchmark's report fails")
 	_expect(Stream.stats(PackedFloat64Array()).p50 == 0.0, "empty statistics are zeros")
-	for variant: String in ["full", "no_mirrors", "no_slabs+no_trees", "veg_grid4+trees_2km+low"]:
+	for variant: String in ["full", "no_mirrors", "no_slabs+no_trees", "hide_buildings+hide_roads+apart_plants", "veg_grid4+trees_2km+low"]:
 		_expect(Effects.is_known(variant), "%s is a variant" % variant)
 	for variant: String in ["no_such", "no_mirrors+no_such", "no_mirrors+one_mirror", "low+medium"]:
 		_expect(not Effects.is_known(variant), "%s is no variant" % variant)

@@ -138,23 +138,29 @@ func _ready() -> void:
 	_register_catalogue()
 
 ## Hands the stream node what it draws patches with, by RID (the scripts keep the resources
-## alive): every near mesh, three levels a variant (a one-level species repeats its own), then the
+## alive), each mesh with its bounds: every near mesh, three levels a variant (a one-level species repeats its own), then the
 ## impostor quad, the distant hedge run and each garden variant's far tier (`VEG-41` round V41b;
 ## an empty mesh for a shrub); the impostor materials and their shadow casters; and the draw rules
 ## it applies. Again after `meshes` changes; installed patches keep theirs.
 func _register_catalogue() -> void:
-	var mesh_rids: Array[RID] = []
+	var drawn: Array[Mesh] = []
 	for species in range(TreeSpecies.SPECIES_COUNT):
 		for variant in range(TreeSpecies.VARIANT_COUNTS[species]):
 			var levels: Array = meshes[species][variant]
 			for level in range(3):
-				mesh_rids.append((levels[mini(level, levels.size() - 1)] as Mesh).get_rid())
-	mesh_rids.append(TreeSpecies.impostor_mesh().get_rid())
-	mesh_rids.append(TreeSpecies.hedge_run_mesh().get_rid())
+				drawn.append(levels[mini(level, levels.size() - 1)])
+	drawn.append(TreeSpecies.impostor_mesh())
+	drawn.append(TreeSpecies.hedge_run_mesh())
 	for variant in range(TreeSpecies.GARDEN_FIRST_VARIANT, TreeSpecies.VARIANT_COUNTS[TreeSpecies.BUSH]):
 		var garden := TreeSpecies.garden_meshes(TreeSpecies.GARDEN_MODEL_DIR,
 			variant - TreeSpecies.GARDEN_FIRST_VARIANT)
-		mesh_rids.append((garden[3] as Mesh).get_rid())
+		drawn.append(garden[3])
+	var mesh_rids: Array[RID] = []
+	var mesh_bounds := PackedFloat32Array()
+	for mesh in drawn:
+		var box := mesh.get_aabb()
+		mesh_rids.append(mesh.get_rid())
+		mesh_bounds.append_array([box.position.x, box.position.y, box.position.z, box.size.x, box.size.y, box.size.z])
 	var material_rids: Array[RID] = [
 		TreeSpecies.impostor_material(TreeSpecies.CONIFER).get_rid(),
 		TreeSpecies.impostor_material(TreeSpecies.BROADLEAF).get_rid(),
@@ -172,7 +178,7 @@ func _register_catalogue() -> void:
 			rules.append_array(PackedFloat64Array([TreeSpecies.garden_near_reach_m(member),
 				TreeSpecies.garden_middle_m(member)]))
 	_catalogue_registered = stream.set_vegetation_catalogue(get_world_3d().scenario, mesh_rids,
-		material_rids, rules)
+		mesh_bounds, material_rids, rules)
 	if _catalogue_registered:
 		stream.set_vegetation_scatter_detail(TreeSpecies.scatter_detail_m())
 		TreeSpecies.report_scatter_fallback()

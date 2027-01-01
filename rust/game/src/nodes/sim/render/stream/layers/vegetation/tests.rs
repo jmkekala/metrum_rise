@@ -13,7 +13,7 @@ use crate::nodes::sim::render::vegetation_product::{
     PLACEMENT_STRIDE, ProductCatalogue, ProductInputs, ProductSettings, build_product,
 };
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const RULES: VegetationRules = VegetationRules {
     near_detail_m: 45.0,
@@ -816,4 +816,175 @@ fn a_patch_draws_what_its_product_names() {
         }
     }
     assert!(batches.next().is_none());
+}
+
+// A frustum without near or far planes: a wedge of half angle 35 degrees about `yaw`, open above
+// and below, normals out.
+fn wedge(eye: [f32; 3], yaw: f32) -> Planes {
+    let side = |angle: f32| {
+        let normal = [angle.cos(), 0.0, angle.sin()];
+        [normal[0], 0.0, normal[2], normal[0] * eye[0] + normal[2] * eye[2]]
+    };
+    let open = [0.0, 1.0, 0.0, 1.0e6];
+    let half = 35.0f32.to_radians();
+    let quarter = std::f32::consts::FRAC_PI_2;
+    [side(yaw + half + quarter), side(yaw - half - quarter), open, open, open, open]
+}
+
+// What a scenario draws of the near plants or the `impostors`: each row in world space with its
+// mesh, material and `hands_over`, and how often; of the instances that `colour` (their colour
+// pass) or else cast.
+fn drawn_rows(backend: &Recorder, scenario: Scenario, impostors: bool, colour: bool) -> BTreeMap<(u32, Vec<u32>), usize> {
+    let mut rows = BTreeMap::new();
+    for (_, instance) in backend.visible(scenario) {
+        let wanted = if colour {
+            instance.shadow != Shadow::ShadowsOnly
+        } else {
+            instance.shadow != Shadow::Off
+        };
+        let multimesh = &backend.multimeshes[&instance.base];
+        if !wanted || instance.material.is_some() != impostors {
+            continue;
+        }
+        let stride = 12 + 4 * usize::from(multimesh.colors) + 4 * usize::from(multimesh.custom);
+        let count = multimesh.visible_count.unwrap_or(multimesh.capacity) as usize;
+        for row in multimesh.rows.chunks_exact(stride).take(count) {
+            let mut row = row.to_vec();
+            for axis in 0..3 {
+                row[axis * 4 + 3] += instance.origin[axis];
+            }
+            row.extend(instance.material.map(|material| material as f32));
+            row.extend(instance.parameters.iter().map(|(_, value)| *value));
+            *rows.entry((multimesh.mesh.unwrap(), row.iter().map(|lane| lane.to_bits()).collect())).or_default() += 1;
+        }
+    }
+    rows
+}
+
+// The rows of `layer`'s shown near batches that `view` holds within `margin(distance)` metres,
+// by the engine's own culling (bounds and range).
+fn rows_in_view(
+    layer: &VegetationLayer,
+    backend: &Recorder,
+    (planes, eye): (Planes, [f32; 3]),
+    margin: impl Fn(f32) -> f32,
+) -> BTreeSet<(u32, Vec<u32>)> {
+    let mut seen = BTreeSet::new();
+    for patch in layer.installed.iter().filter(|(key, patch)| layer.is_drawn(**key) && !patch.hidden).map(|(_, patch)| patch) {
+        for batch in patch.batches.iter().filter(|batch| batch.lod != LOD_IMPOSTOR && !batch.stand_in) {
+            let slot = layer.pool.slot(batch.slot);
+            let instance = &backend.instances[&slot.instance(Role::Main).unwrap()];
+            let centre: [f32; 3] = std::array::from_fn(|axis| {
+                instance.origin[axis] + instance.aabb.position[axis] + instance.aabb.size[axis] * 0.5
+            });
+            let distance = distance(centre, eye);
+            if instance.range[1] > 0.0 && !(instance.range[0]..=instance.range[1]).contains(&distance) {
+                continue;
+            }
+            let outside = planes.iter().map(|plane| {
+                let reach: f32 = (0..3).map(|axis| instance.aabb.size[axis] * 0.5 * plane[axis].abs()).sum();
+                (0..3).map(|axis| plane[axis] * centre[axis]).sum::<f32>() - reach - plane[3]
+            });
+            if outside.fold(f32::NEG_INFINITY, f32::max) > margin(distance) {
+                continue;
+            }
+            for row in slot.kept_rows().chunks_exact(slot.kind().stride()) {
+                let mut row = row.to_vec();
+                for axis in 0..3 {
+                    row[axis * 4 + 3] += instance.origin[axis];
+                }
+                row.extend(instance.parameters.iter().map(|(_, value)| *value));
+                seen.insert((slot.kind().mesh, row.iter().map(|lane| lane.to_bits()).collect()));
+            }
+        }
+    }
+    seen
+}
+
+// `RENDER-158`: over a turning and moving camera, with patches arriving, replaced, hidden and
+// freed, the merged looks draw every plant the patches' own instances would have drawn in the
+// view, each once, none from outside the wider view or its range, and the shadows stay the same.
+#[test]
+fn merged_plants_draw_what_the_patches_drew() {
+    let (mut backend, mut plain_backend) = (Recorder::new(), Recorder::new());
+    let (mut merged, mut plain) = (layer(1024, 64), layer(1024, 64));
+    let clock = StepClock::new(1.0);
+    for layer in [&mut merged, &mut plain] {
+        layer.set_mesh_bounds(vec![Aabb::new([-0.5, 0.0, -0.5], [1.0; 3]); MESH_COUNT]);
+    }
+    merged.set_merging(&mut backend, true);
+    let mut serial = 0;
+    let (mut drew, mut far, mut wrote) = (0, 0, 0);
+    for step in 0..120i32 {
+        // Patches about the origin come, are replaced, and go.
+        let key = [step % 6 - 3, step / 6 % 6 - 3, 4];
+        for (layer, backend) in [(&mut merged, &mut backend), (&mut plain, &mut plain_backend)] {
+            if step < 60 {
+                serial += 1;
+                layer.deliver(delivery(key, serial, product(64, (step * 7 % 11) as usize, true, true)));
+            } else if step % 7 == 0 {
+                layer.free(backend, key);
+            } else if step % 7 == 1 {
+                layer.set_visible(backend, key, step % 2 == 0);
+            } else if step % 7 == 2 {
+                let over = step as f32;
+                layer.set_hidden(backend, |low, _, _| low[0] > over);
+            }
+        }
+        let eye = [(step % 40) as f32 * 9.0 - 150.0, 30.0, (step % 25) as f32 * 11.0 - 120.0];
+        let view = (wedge(eye, step as f32 * 0.11), eye);
+        for (layer, backend) in [(&mut merged, &mut backend), (&mut plain, &mut plain_backend)] {
+            layer.set_camera(Some(eye));
+            layer.refresh(backend);
+            layer.install(backend, &mut FrameBudget::new(1.0e9), &clock, &nowhere, true);
+            layer.take_spent().for_each(drop);
+        }
+        merged.draw_merged(&mut backend, Some(view));
+        let rows = drawn_rows(&backend, Scenario::Main, false, true);
+        assert!(rows.values().all(|&times| times == 1), "step {step}: a plant drawn twice");
+        let rows: BTreeSet<_> = rows.into_keys().collect();
+        let needed = rows_in_view(&plain, &plain_backend, view, |_| 0.0);
+        assert!(needed.is_subset(&rows), "step {step}: a plant in the view is missing");
+        // The margin is taken when a look is written; the camera moves on and turns until the
+        // next writing, so only range and residence bind what is drawn beside the view.
+        let allowed = rows_in_view(&plain, &plain_backend, view, |_| f32::INFINITY);
+        assert!(rows.is_subset(&allowed), "step {step}: a plant gone or out of range is drawn");
+        for impostors in [false, true] {
+            let shadows = [&backend, &plain_backend].map(|backend| drawn_rows(backend, Scenario::Main, impostors, false));
+            assert_eq!(shadows[0], shadows[1], "step {step}: shadows");
+        }
+        // The far trees: every one the patches drew, once; beside them at most those of a patch
+        // the terrain hides, in a square with one it does not. The mirrors draw the same trees.
+        let cards = drawn_rows(&backend, Scenario::Main, true, true);
+        assert!(cards.values().all(|&times| times == 1), "step {step}: a far tree drawn twice");
+        let mirrored = drawn_rows(&backend, Scenario::Reflection, true, true);
+        assert_eq!(mirrored, drawn_rows(&plain_backend, Scenario::Reflection, true, true), "step {step}: mirrors");
+        assert!(cards.keys().all(|row| mirrored.contains_key(row)), "step {step}: a far tree gone is drawn");
+        let plain_cards = drawn_rows(&plain_backend, Scenario::Main, true, true);
+        assert!(plain_cards.keys().all(|row| cards.contains_key(row)), "step {step}: a far tree is missing");
+        far += plain_cards.len();
+        drew += needed.len();
+        // The same frame again writes nothing.
+        let commands = backend.commands.len();
+        merged.draw_merged(&mut backend, Some(view));
+        assert_eq!(backend.commands.len(), commands);
+        wrote = merged.merged().written()[0];
+    }
+    assert!(drew > 1000 && far > 1000 && wrote > 100, "{drew} {far} {wrote}");
+    // The mirrors' world goes and comes back.
+    for (layer, backend) in [(&mut merged, &mut backend), (&mut plain, &mut plain_backend)] {
+        layer.drop_reflections(backend);
+        layer.redraw_reflections(backend);
+        layer.draw_merged(backend, None);
+    }
+    let mirrors = |backend: &Recorder| drawn_rows(backend, Scenario::Reflection, true, true);
+    assert_eq!(mirrors(&backend), mirrors(&plain_backend));
+    // Apart again, each patch draws as it did.
+    merged.set_merging(&mut backend, false);
+    merged.draw_merged(&mut backend, None);
+    assert_eq!(mirrors(&backend), mirrors(&plain_backend));
+    for impostors in [false, true] {
+        let drawn = [&backend, &plain_backend].map(|backend| drawn_rows(backend, Scenario::Main, impostors, true));
+        assert_eq!(drawn[0], drawn[1]);
+    }
 }

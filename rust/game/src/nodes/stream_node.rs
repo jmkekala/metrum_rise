@@ -196,6 +196,9 @@ pub struct StreamNode {
     horizon: Horizon,
     horizon_from: Option<(std::sync::Arc<Occluders>, [f32; 3])>,
     horizon_on: bool,
+    // The near plants draw by look over all patches (`RENDER-158`), and that work's time this frame.
+    plants_merged: bool,
+    plants_merged_us: f64,
     horizon_us: f64,
     // The whole map draws from the backdrop's cells (`RENDER-128`).
     far_map: bool,
@@ -319,6 +322,8 @@ impl INode for StreamNode {
             horizon: Horizon::default(),
             horizon_from: None,
             horizon_on: true,
+            plants_merged: true,
+            plants_merged_us: 0.0,
             horizon_us: 0.0,
             backdrop_layer: BackdropLayer::default(),
             far_map: false,
@@ -375,6 +380,7 @@ impl StreamNode {
     fn pre_draw(&mut self) {
         self.keep_agent_casters();
         self.run_pass(false);
+        self.draw_merged_plants();
         if self.perf {
             self.record_perf();
         }
@@ -392,6 +398,21 @@ impl StreamNode {
     #[func]
     pub fn set_horizon_culling(&mut self, on: bool) {
         self.horizon_on = on;
+    }
+
+    /// Draws the near plants of all patches together by look (`RENDER-158`, on from the start; off
+    /// for a comparison).
+    #[func]
+    pub fn set_plants_merged(&mut self, on: bool) {
+        self.plants_merged = on;
+    }
+
+    /// The merged plants' picking and writing this frame, microseconds, then the looks and the
+    /// instances written since the start.
+    #[func]
+    pub fn get_plants_merged_stats(&self) -> PackedFloat64Array {
+        let [looks, instances] = self.vegetation.merged().written();
+        PackedFloat64Array::from([self.plants_merged_us, looks as f64, instances as f64])
     }
 
     /// The last look's time, microseconds.
@@ -436,13 +457,15 @@ impl StreamNode {
         &mut self,
         scenario: Rid,
         meshes: Array<Rid>,
+        bounds: PackedFloat32Array,
         materials: Array<Rid>,
         rules: PackedFloat64Array,
     ) -> bool {
-        let (Some(rules), Some(garden), true, true, true) = (
+        let (Some(rules), Some(garden), true, true, true, true) = (
             VegetationRules::from_lanes(rules.as_slice()),
             GardenRules::from_lanes(rules.as_slice()),
             meshes.len() == MESH_COUNT,
+            bounds.len() == MESH_COUNT * 6,
             materials.len() == MATERIAL_COUNT,
             scenario.is_valid(),
         ) else {
@@ -458,6 +481,11 @@ impl StreamNode {
             vec![StringName::from("hands_over")],
         );
         self.vegetation.set_rules(rules);
+        self.vegetation.set_mesh_bounds(
+            (bounds.as_slice().as_chunks::<6>().0.iter())
+                .map(|&[x, y, z, width, height, depth]| Aabb::new([x, y, z], [width, height, depth]))
+                .collect(),
+        );
         self.vegetation.set_garden_rules(garden);
         true
     }
@@ -1734,6 +1762,7 @@ impl StreamNode {
     pub fn get_draw_census(&self, layer: GString) -> VarDictionary {
         match layer.to_string().as_str() {
             "vegetation" => slot_census(self.vegetation.pool()),
+            "plants" => slot_census(self.vegetation.merged().pool()),
             "parked" => self
                 .parked
                 .as_ref()
@@ -2904,6 +2933,18 @@ impl StreamNode {
         with_ledger(Engine::singleton().get_process_frames(), |ledger| {
             ledger.charge(Owner::AgentCasters, us, us)
         });
+    }
+
+    // The near plants picked for the frame's final camera, after its last install.
+    fn draw_merged_plants(&mut self) {
+        let start = std::time::Instant::now();
+        let eye = self.view.map(|view| view.eye);
+        let view = self.camera_frustum().zip(eye);
+        if let Some(backend) = self.backend.as_mut() {
+            self.vegetation.set_merging(backend, self.plants_merged);
+            self.vegetation.draw_merged(backend, view);
+        }
+        self.plants_merged_us = start.elapsed().as_secs_f64() * 1e6;
     }
 
     fn record_perf(&mut self) {
