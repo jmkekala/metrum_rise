@@ -9006,7 +9006,7 @@ the coverage finding and the reference renders. Fresh runs on this branch.
   renderers, and `graded_cells_shader_test.gd` checks the base cell in the Compatibility renderer
   again.
 - **Item 4 (done).** `terrain.gd` `graded_tiles_enabled` defaults on: every patch requests its
-  plain payload (`_terrain_patch_payload_render_step_mm` returns 0) and no patch requires the
+  plain payload (a step of 0; the step itself went with `RENDER-51`) and no patch requires the
   engineered refinement, so the game never requests a refined CDT patch. Godot's
   `get_world_surface_height` and `intersect_world_surface` answer from `surface_height_at` and
   `raycast_surface` ([query table](#queries-for-consumers)). The exact cut stays reachable from
@@ -9206,9 +9206,9 @@ branch unless marked.
   request Rust refused by contract came back as a retry and was asked again every frame. The
   build source now says why it has none (`PayloadDeferral`): a transient state Godot retries (a
   stale generation, a roadbed not yet current, a terrain stroke in progress) or a refusal by
-  contract (today a patch outside the world). `poll_ready_terrain_patch_payloads` reports
-  refusals apart (`refused_requests`, `refused_reasons`); `terrain.gd` logs each once on the
-  `terrain` debug channel, never requests that patch at that step again and counts it
+  contract (today a patch outside the world). The payload jobs keep a refused patch until a world
+  loads (`RENDER-51`; `terrain.gd` before), log it once on the `terrain` debug channel, never
+  build it again and count it
   (`get_pending_render_work_counts()["refused"]`), and `graded_tile_renderer_test.gd` fails on
   any (`a_request_outside_the_world_is_refused_not_retried` checks the Rust half).
 - **Re-entrant scratch (fixed).** `kuopio_t2_wall`'s session aborted with "RefCell already
@@ -14852,23 +14852,22 @@ tools/stream_benchmark.py census "$ARTIFACTS/c30-census.census"
   far-to-ground zoom (40 km to 10 m in 4.8 s) at the default pitch, each from a settled start
   ([record](#entered-to-drawn-and-the-vegetations-prepared-set-render-32-n-code-12-2026-11-13)).
 - The flight phases (`--phases flight_low`, `flight_high`, `flight_jump`; `TERRAIN-41`, not in the
-  default matrix, one a fresh load of a large world) travel 20 km along x through the world's
-  centre at the game's default pitch, looking along the flight: at keyboard pan speed for an
-  800 m orbit (480 m/s) and a 4,000 m orbit (2,400 m/s), or in one frame. Each records its start's
-  settle from the load's pose (`<phase>_start`), the motion, a 1 s 180-degree turn right after it
-  (`_turn`) and the settle after it (`_settle`). With `--drawn` every row carries the terrain's and
-  water's backlog (`backlog`: waiting, oldest wait in frames, waiting with the payload ready,
-  in-view holes, `StreamDrawnProbe.backlog`); the end of every leg but the turn records what a built
-  terrain patch holds (`patch_bytes`: over 16 built patches, the textures only they name, read
-  back, the images and arrays they keep, one layer of the shared mask pages); every sample its
-  end's memory (`memory`: resident set, Godot's static memory, texture, buffer and video memory);
-  every row's terrain counters the built patches (`built`). `METRUM_STREAM_SHOTS=<dir>` (untimed)
-  saves the view at a quarter, half and three quarters of each motion and after its turn. With
-  the perf channel the `terrain` record carries the payload poll's answers (`poll_*`: payloads
-  completed, retried, emitted, stale, Rust's ready queue and requests before the poll, the Rust
-  call's own time) and the payload workers' times since the last poll (`worker_*`: jobs queued and
-  running, payloads built and retried, the queue wait, the sources under the core lock, the masks'
-  bake, the run and the longest run), the payload prune (`payload_prune`) and the built patches
+  default matrix, one a fresh load of a large world) travel 20 km along x through the world's centre
+  at the game's default pitch, looking along the flight: at keyboard pan speed for an 800 m orbit
+  (480 m/s) and a 4,000 m orbit (2,400 m/s), or in one frame. Each records its start's settle from
+  the load's pose (`<phase>_start`), the motion, a 1 s 180-degree turn right after it (`_turn`) and
+  the settle after it (`_settle`). With `--drawn` every row carries the terrain's and water's
+  backlog (`backlog`: waiting, oldest wait in frames, waiting with the payload ready, in-view holes,
+  `StreamDrawnProbe.backlog`); the end of every leg but the turn records what a built terrain patch
+  holds (`patch_bytes`: over 16 built patches, the textures only they name, read back, the images
+  and arrays they keep, one layer of the shared mask pages); every sample its end's memory
+  (`memory`: resident set, Godot's static memory, texture, buffer and video memory); every row's
+  terrain counters the built patches (`built`). `METRUM_STREAM_SHOTS=<dir>` (untimed) saves the view
+  at a quarter, half and three quarters of each motion and after its turn. With the perf channel the
+  `terrain` record carries the payload workers' times since the last record (`worker_*`: jobs queued
+  and running, payloads built and retried, the queue wait, the sources under the core lock, the
+  masks' bake, the run and the longest run; the script's poll and prune went with `RENDER-51`, whose
+  successor is inside the `StreamNode`'s `frame_us`) and the built patches
   ([record](#base-terrain-streaming-on-a-60-km-map-terrain-41-step-1-round-t41a-2026-11-24)).
 - `--still-s` (`METRUM_STREAM_STILL_S`) records the still for that many seconds instead of its
   180 frames, and `--settle-cap-s` (`METRUM_STREAM_SETTLE_CAP_S`) starts a phase unsettled after
@@ -18725,11 +18724,11 @@ a world load under a budget of their own (below). The rules and constants are th
   (`_apply_constant_patch_parameters`; a template duplicated per material cost 0.31 ms and was
   dropped). A build is 0.16 ms (land cover 0.016, parameters 0.029, resources 0.082 with the
   constants). The perf channel splits the builds (`build_*`).
-- **The scripts' side.** `stream_request` (answers keys already held or refused at once),
-  `stream_activate` (answers the status and the node's surface generation), `stream_deactivate`,
-  `stream_build` and `stream_set_lod`; the executors never call the `StreamNode` back (it is
-  mid-frame): a payload's news (`terrain_payload`, `water_payload`) and a node freed by a failed
-  upload (`terrain_patch_removed`) come from the scripts' own frames. The vegetation's tiers follow
+- **The scripts' side.** `stream_activate` (answers the status and the node's surface
+  generation), `stream_deactivate`, `stream_build` and `stream_set_lod`; the executors never call
+  the `StreamNode` back (it is mid-frame): a node freed by a failed upload
+  (`terrain_patch_removed`) comes from the scripts' own frames. Payloads are asked for and their
+  news taken in Rust (`RENDER-51`, below). The vegetation's tiers follow
   the terrain's residency and built nodes' surface generations inside the same pass. A dirty edit
   keeps the patch's installed step (the core owns it; the control re-evaluated the step at the
   commit). The world editor scene gains a `StreamNode`.
@@ -18754,38 +18753,53 @@ a world load under a budget of their own (below). The rules and constants are th
   old code failed three runs of three and the new code none. Guards:
   `a_late_acknowledgement_keeps_the_mesh_the_renderer_waits_for`,
   `_test_shown_patch_changed_while_its_mesh_is_out`.
-- **A payload request's life (`TERRAIN-35`, 2026-11-25).** Three books hold a request: the core
-  marks the patch requested (`REQUESTED`, until news), the script tracks it with the generation the
-  payload jobs took it at (`patch_payload_requested`; the water's a set), and the payload jobs
-  (`TerrainPatchPayloadAsyncState`, `WaterPatchPayloadAsyncState`) hold it until they answer. The
-  jobs answer every request exactly once through the script's poll: a current payload (news 1), a
-  retry (news 0: the job failed, the payload's generation moved by the time it was polled, a ready
-  payload went missing, or the request waited behind a job for an older generation of its patch,
-  one job a key, and that job ended, or an undo or a bulldoze dropped the jobs' work), or a
-  refusal (news 2). Only the jobs' generation check retires a request whose patch an edit moved;
-  the script never drops a core request without news. Its other ends are news too: the payload
-  prune (outside the wanted square), a held payload an edit made stale
-  (`_dirty_patch_payload_keys_from_states`), and a world reset (all three books start over). A built patch's own dirty request (`patches.has(key)`) is the script's, retired at
-  the edit and asked again at the new generation; the core never marks a patch with a node
-  requested. Before, the dirty pass dropped an in-flight core request silently, a request made
+- **A payload request's life (`TERRAIN-35`, 2026-11-25; one book since `RENDER-51`, 2027-01-01).**
+  Two books hold a request, both in Rust: the core marks the patch requested (`REQUESTED`, until
+  news), and the layer's payload jobs (`PayloadJobs`, `async_terrain/payload_jobs.rs`, one type for
+  the terrain and the water) hold the request until they answer, and the payload until it is taken.
+  The jobs answer every request exactly once: a current payload, a retry (the job failed, the
+  payload went stale before it was taken, or the request waited behind a job for an older
+  generation of its patch, one job a key, and that job ended, or an undo or a bulldoze dropped the
+  jobs' work), or a refusal (a patch outside the world), which stays until a world loads and is
+  logged once. At the start of its frame the `StreamNode` drops what an edit made stale, forgets
+  what stands outside the wanted square once the square moved (a built patch's own payload stays),
+  and takes the news (`PatchPayloads::frame`); every one of these ends is news to the core. A
+  built patch's request after an edit is the renderer's own: asked at the dirty generation, taken
+  by `take_terrain_patch_payload(key, generation)` and never marked in the core. A world reset
+  starts both books over.
+  A job that an undo, a bulldoze or a world reset dropped from the jobs' book still runs; its
+  late end is no key's job and changes nothing (`TERRAIN-111`,
+  [record](#gameplay-terrain-shaping): "A dropped job's late end").
+  Before `TERRAIN-35` the dirty pass dropped an in-flight core request silently, a request made
   behind an older job was answered by nobody, an undo or a bulldoze cleared every in-flight
   request without an answer, and the water dropped a stale ready payload without a retry: the
-  patch stayed wanted, requested and missing (sky), and the world never settled.
-  A job that an undo, a bulldoze or a world reset dropped from the jobs' book still runs; its
-  late end is no key's job and changes nothing, and only a request the jobs hold is reported as
-  tracked (`TERRAIN-111`, [record](#gameplay-terrain-shaping): "A dropped job's late end").
-  Guard: each poll asserts the core's requested count (`StreamNode.get_patch_requests`) is at most
-  the script's tracked requests and those at most the jobs' (`requested_after_count`), `O(1)`,
-  evaluated in debug builds only (every gate run); a request lost behind the core's back breaks the
-  first at once (the second found the undo's silent clear in `road_builder_test`).
-  `terrain_payload_request_test.gd` commits roads in a fresh 20 km world's first frames: on `dev`
-  `fefcc00cb` 12 patches along the road never drew, now it settles. A later release of patches
-  (`TERRAIN-41` B1) keeps the rule: a released patch's request either stays to be answered or is
-  ended with news, and the asserts check it in every gate run. Measured on the shipped Kuopio
-  stream row (turns, pan, zoom, jump; two C B B C sessions against `fefcc00cb`, pooled, four runs
-  a side): every phase level at the median and the maximum; the settle digests equal `dev`'s
-  wherever two `dev` runs agree (all points but the first far-to-ground settle, where they differ
-  from each other); the stream goldens replay unchanged.
+  patch stayed wanted, requested and missing (sky), and the world never settled. From then until
+  `RENDER-51` the scripts held a third book and debug asserts compared the three at each poll.
+  Guards: `no_wanted_patch_waits_for_nothing` (`async_terrain/patch_payloads.rs`) runs the core
+  and the jobs together through edits, undos, moved squares and late and failed jobs, and asks
+  after every frame that each patch the core waits for is held by the jobs or has its news coming;
+  `terrain_payload_request_test.gd` commits roads in a fresh 20 km world's first frames (on `dev`
+  `fefcc00cb` 12 patches along the road never drew). A later release of patches (`TERRAIN-41` B1)
+  keeps the rule. `TERRAIN-35` was measured on the shipped Kuopio stream row (turns, pan, zoom,
+  jump; two C B B C sessions against `fefcc00cb`, pooled, four runs a side): every phase level at
+  the median and the maximum; the settle digests equal `dev`'s wherever two `dev` runs agree (all
+  points but the first far-to-ground settle, where they differ from each other); the stream
+  goldens replay unchanged.
+- **One payload list in Rust (`RENDER-51` step 1 and the payload part of `RENDER-58`,
+  2027-01-01; not yet timed).** The terrain and the water each had a payload state of their own in
+  Rust, and `terrain.gd` and `water.gd` mirrored both in lists of requested, ready and refused
+  patches that they polled and pruned every frame. Now there is one: `PayloadJobs`, behind the
+  handle `PatchPayloads` that the `SimulationNode` and the `StreamNode` share. The scripts only
+  take a payload where they build or stage its patch, and read the counts
+  (`get_terrain_patch_payload_counts`, `get_water_patch_payload_counts`). Nothing waits for the
+  simulation core: a request, a take and the news do not touch it, and a worker that finds it busy
+  answers with a retry. The limits of 32 terrain and 64 water requests a frame stay.
+  The standalone terrain update and the road and terrain pair now prepare their stage by one
+  function (`prepare_terrain_visual_update`); a commit is still all or none, and together with
+  its road. The payload's `render_step_mm`, 0 for every patch since the graded tiles, is gone.
+  A held water payload whose water or road cover moved is asked again instead of being built stale.
+  Left: the pair's decision in Rust (step 2), the water's frame scheduler in the install ledger
+  (step 3, with `RENDER-161`).
 - **Deleted.** `terrain.gd` 3,357 to 2,628 lines and `water.gd` 2,522 to 2,015 (1,479 out, 245
   in): `_sync_patch_residency`, the bounds helpers, both LOD sweeps
   and queues, both prewarm queues, the water's follow-the-terrain pass, 22 terrain and 18 water
@@ -26292,10 +26306,10 @@ whole-map render buffers.
 Current deterministic rules:
 
 - `terrain.gd` consumes `get_terrain_patch_layout()`, generation-tagged dirty patch states,
-  `request_terrain_patch_payloads()`, `poll_ready_terrain_patch_payloads()`,
+  `take_terrain_patch_payload()` (which asks for a payload not yet held),
   `acknowledge_terrain_patches()`, and `get_terrain_border_loop()`
-- `water.gd` consumes generation-tagged dirty patch states, `request_water_patch_payloads()`,
-  `poll_ready_water_patch_payloads()`, `acknowledge_water_patches()`, and
+- `water.gd` consumes generation-tagged dirty patch states,
+  `take_water_patch_payload()`, `acknowledge_water_patches()`, and
   `get_water_border_depths()`
 - dirty acknowledgements clear only the exact uploaded patch/network revision; a mutation between
   upload and acknowledgement remains dirty, and live terrain brush steps advance touched patch
