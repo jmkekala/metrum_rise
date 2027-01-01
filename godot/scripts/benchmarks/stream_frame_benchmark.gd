@@ -12,7 +12,8 @@
 ## night pan started where the night turns left the terrain catching up). `post_load` records
 ## the frames from the load call's return until settled, with the hand-over's time (`ready_ms`).
 ## METRUM_STREAM_PHASES picks phases (still, turns, pan, zoom, jump, night, water, water_turns, post_load;
-## and `wake`, not in the default matrix: a still view while a water scooter's waves run out),
+## and, not in the default matrix, `wake`: a still view while a water scooter's waves run out, and
+## `drive`: DRIVE_S at full throttle straight on from the longest street near the view),
 ## METRUM_STREAM_TURNS the turn durations in seconds, METRUM_STREAM_STILL_S the still's length in
 ## seconds of wall time instead of its frames (a still with the simulation running, `PL1`). Each row
 ## also records the wall clock at its frame's end (`t_unix`), to join a profile's samples to frames.
@@ -148,6 +149,9 @@ const ProcessSplit := preload("res://scripts/benchmarks/process_split.gd")
 const SCHEMA_VERSION := 1
 const WARMUP_FRAMES := 120
 const STILL_FRAMES := 180
+# The `drive` phase's length and how far from the view its street may be.
+const DRIVE_S := 10.0
+const DRIVE_FROM_M := 300
 const SETTLED_FRAMES := 30
 const TURN_RADIANS := PI
 const PITCH_RAD := -0.1
@@ -568,6 +572,8 @@ func run(bench: Node) -> void:
 		wake.splash(Vector2.ZERO, 1.0)
 		_report.samples.append(await _capture_frames(bench, "wake_still", WATER_FRAMES))
 		wake.queue_free()
+	if phases.has("drive") and not await _drive(bench, base):
+		return
 	if phases.has("water_turns") and not await _water_turns(bench, turns, base, world):
 		return
 	for flight: String in ["flight_low", "flight_high", "flight_jump"]:
@@ -622,6 +628,57 @@ static func report_errors(report: Dictionary) -> PackedStringArray:
 					errors.append("%s frame %s lacks %s" % [label, str(row.get("frame", "?")), key])
 					return errors
 	return errors
+
+# The `drive` phase: full throttle for DRIVE_S straight on from the longest street within
+# DRIVE_FROM_M of the base view's pivot, as the player drives; `driven_m` in its sample says how far
+# the car came. False when there is no street or the car did not move.
+func _drive(bench: Node, base: PackedFloat32Array) -> bool:
+	if not await _start_from(bench, base):
+		bench._fail("drive: the base view did not settle")
+		return false
+	var edge := -1
+	var longest := PackedVector3Array()
+	var length := 0.0
+	for z in range(-DRIVE_FROM_M, DRIVE_FROM_M + 1, 10):
+		for x in range(-DRIVE_FROM_M, DRIVE_FROM_M + 1, 10):
+			var hovered: int = bench.simulation_node.get_hovered_edge(base[0] + x, base[2] + z)
+			if hovered < 0:
+				continue
+			var line: PackedVector3Array = bench.simulation_node.get_edge_geometry_3d(hovered)
+			if line.size() > 1 and line[0].distance_to(line[-1]) > length:
+				edge = hovered
+				longest = line
+				length = line[0].distance_to(line[-1])
+	if edge < 0:
+		bench._fail("drive: no street near the view")
+		return false
+	var drive: Node = bench.input_manager.drive_mode
+	var ahead := longest[-1] - longest[0]
+	drive.start_on_edge(edge, longest[0].lerp(longest[-1], 0.1), Vector2(ahead.x, ahead.z))
+	# What stands round the start, and the camera's new place, load before the clock runs.
+	if not await _wait_settled(bench):
+		bench._fail("drive: the start did not settle")
+		return false
+	var from: Vector3 = drive.car_position
+	_throttle(true)
+	var sample := await _capture_for(bench, "drive", DRIVE_S)
+	_throttle(false)
+	sample["driven_m"] = from.distance_to(drive.car_position)
+	_report.samples.append(sample)
+	drive.stop()
+	if sample.driven_m < 1.0:
+		bench._fail("drive: the car did not move")
+		return false
+	return true
+
+
+func _throttle(pressed: bool) -> void:
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_W
+	key.keycode = KEY_W
+	key.pressed = pressed
+	Input.parse_input_event(key)
+
 
 # The `census` phase (`RENDER-44`, untimed; METRUM_STREAM_CENSUS_DIR): `draw_census.gd` at the
 # settled base pose, three street-level views (CENSUS_STREET_M from the base pivot, pitch

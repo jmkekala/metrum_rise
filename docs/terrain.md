@@ -14876,6 +14876,10 @@ tools/stream_benchmark.py census "$ARTIFACTS/c30-census.census"
   exceeds `--bar` (3). The zoom phase ends with a far zoom-out (800 m to 40 km in 2.3 s) and a
   far-to-ground zoom (40 km to 10 m in 4.8 s) at the default pitch, each from a settled start
   ([record](#entered-to-drawn-and-the-vegetations-prepared-set-render-32-n-code-12-2026-11-13)).
+- `--phases drive` (not in the default matrix): 10 s at full throttle straight on from the longest street
+  within 300 m of the view, as a player drives; the sample's `driven_m` says how far the car came. With
+  `--speed 1 --detail` its rows say how long the drive's scripts waited for the simulation: 7.5 ms in all
+  over 276 m of a running 10,000-resident city, two frames over 1 ms (2027-01-02), so those queries stay.
 - The flight phases (`--phases flight_low`, `flight_high`, `flight_jump`; `TERRAIN-41`, not in the
   default matrix, one a fresh load of a large world) travel 20 km along x through the world's centre
   at the game's default pitch, looking along the flight: at keyboard pan speed for an 800 m orbit
