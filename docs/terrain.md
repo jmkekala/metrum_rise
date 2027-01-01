@@ -170,7 +170,7 @@ The stills tool also loaded the packs twice more; it no longer does.
   400 ms on a first run. Three things were drawn there first and never in the menu: the forest floor's opaque plants
   and its duff, the floor's plant cards, and the leaves on the streets. The leaves had a template, but it was a
   `MultiMesh`, which `pipeline_prewarm.gd` passed over without a word; a template that is no mesh is an error now. The
-  menu's group `floor` holds the floor's four pairs (about 1 s in the background). Longest frame of the first zoom,
+  menu's group `close_view` holds the floor's four pairs and the leaves (about 1 s in the background). Longest frame of the first zoom,
   cold: 339 and 398 ms before, 27 to 32 ms after in three runs. A player who leaves the menu of a first launch before
   the group is done (about 10 s), and a tool that loads past the menu, still meet them on first sight. Effect on happiness: none, drawing only.
 - **The first buildings of a new city** (`RENDER-145`). The menu's warm-up drew the building shader only plain, though

@@ -116,9 +116,12 @@ static func groups() -> Array[Dictionary]:
 		pairs.append_array(TerrainRenderer.pipeline_prewarm_border())
 		pairs.append_array(WaterRenderer.pipeline_prewarm_border())
 		return pairs))
-	# The first close view's forest floor (its plants, their cards, its patches and duff), paced
-	# like every later group.
-	out.append(_group("floor", func() -> Array: return UnderstoryFloor.pipeline_prewarm_surfaces()))
+	# The first close view: the forest floor (its plants, their cards, its patches and duff) and the
+	# leaves on the streets, paced like every later group.
+	out.append(_group("close_view", func() -> Array:
+		var pairs := UnderstoryFloor.pipeline_prewarm_surfaces()
+		pairs.append_array(StreetLitter.pipeline_prewarm_surfaces())
+		return pairs))
 	# The graded tiles' base cells: the terrain shader on the lattice's vertex format.
 	out.append(_group("base_cells", func() -> Array:
 		return TerrainGradedTiles.pipeline_prewarm_base_cells()))
@@ -157,7 +160,6 @@ static func groups() -> Array[Dictionary]:
 		pairs.append_array(RotorDust.pipeline_prewarm_surfaces())
 		pairs.append_array(RainFall.pipeline_prewarm_surfaces())
 		pairs.append_array(StreetSpray.pipeline_prewarm_surfaces())
-		pairs.append_array(StreetLitter.pipeline_prewarm_surfaces())
 		return pairs))
 	return out
 

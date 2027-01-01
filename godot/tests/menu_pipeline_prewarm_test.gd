@@ -148,11 +148,17 @@ func _test_floor_pairs() -> void:
 	var duff := floor_node._add_duff(arrays, floor_node)
 	_expect(duff != null, "the floor fixture produces duff")
 	var pairs := [[duff.mesh, duff.material_override]]
-	# The cards and the patches on their quads, and the street's leaves.
-	for shader: Shader in [UnderstoryFloor.IMPOSTOR_SHADER, UnderstoryFloor.PATCH_SHADER]:
-		pairs.append([QuadMesh.new(), PipelineTemplate.bare(shader)])
 	pairs.append([StreetLitter.leaf(), PipelineTemplate.bare(StreetLitter.SHADER)])
 	if VegetationPack.available():
+		# The cards and the patches as the floor draws them.
+		floor_node._load_impostors()
+		floor_node._load_patches()
+		var instance := PackedFloat32Array()
+		instance.resize(16)
+		for draw: MultiMeshInstance3D in [floor_node._impostor_draw(1, instance),
+				floor_node._impostor_draw(1, instance, floor_node._patch_material, floor_node._patch_quad)]:
+			pairs.append([draw.multimesh.mesh, draw.material_override])
+			draw.free()
 		for model in ["lichen_0", "lichen_0_lod1"]:
 			pairs.append([floor_node._mesh(model), null])
 	for pair: Array in pairs:

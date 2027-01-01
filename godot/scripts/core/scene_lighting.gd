@@ -443,7 +443,7 @@ func _apply_day_cycle() -> void:
 # keeps its settings and all of them have come to rest.
 func _follow_camera() -> void:
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
-	var taken := [] if camera == null else [camera.global_transform, camera.fov, camera.size, camera.near,
+	var taken := [] if camera == null or _sun == null else [camera.global_transform, camera.fov, camera.size, camera.near,
 		camera.far, camera.get_viewport().get_visible_rect().size, _height_over_ground(camera),
 		_sun.directional_shadow_mode, _sun.directional_shadow_max_distance, _sun.directional_shadow_blend_splits,
 		_sun.light_angular_distance]
