@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod golden;
 mod height;
-
+mod split;
 
 const TERRAIN_SPAN: f64 = 510.0;
 const WORLD: [f32; 2] = [10200.0, 10200.0];
@@ -182,6 +182,10 @@ struct World {
 
 impl World {
     fn new(resident: impl IntoIterator<Item = Cell>) -> Self {
+        Self::with(settings(), resident)
+    }
+
+    fn with(settings: ResidencySettings, resident: impl IntoIterator<Item = Cell>) -> Self {
         let mut world = Self {
             residency: VegetationResidency::default(),
             layer: VegetationLayer::new(1 << 16, 1024),
@@ -190,7 +194,7 @@ impl World {
             clock: MonotonicClock::default(),
         };
         world.layer.set_rules(RULES);
-        world.layer.set_subdivision(settings().subdivision);
+        world.layer.set_subdivision(settings.subdivision);
         world.residency.set_terrain_span(TERRAIN_SPAN);
         for block in resident {
             world.residency.set_resident(block, true);
@@ -204,7 +208,7 @@ impl World {
             jobs,
             ..
         } = &mut world;
-        residency.reset(settings(), layer, backend, jobs);
+        residency.reset(settings, layer, backend, jobs);
         world
     }
 
@@ -285,27 +289,25 @@ impl World {
     }
 }
 
-// One grid tier per area: no block draws its coarse patch and a fine patch at once, read from the
-// recorder's visible main instances.
+// One grid per area: no patch draws while a larger one over it does, read from the recorder's
+// visible main instances.
 fn check_one_tier(layer: &VegetationLayer, backend: &Recorder) {
-    let mut coarse = BTreeSet::new();
-    let mut fine = BTreeSet::new();
-    for (key, patch) in &layer.installed {
-        let draws = patch.batches.iter().any(|batch| {
-            let main = layer.pool.slot(batch.slot).instance(Role::Main).unwrap();
-            backend.instances[&main].visible
-        });
-        if draws {
-            let block = super::super::coarse_of(*key);
-            if key[2] == 1 {
-                coarse.insert(block);
-            } else {
-                fine.insert(block);
-            }
+    let draws: BTreeSet<PatchKey> = layer
+        .installed
+        .iter()
+        .filter(|(_, patch)| {
+            patch.batches.iter().any(|batch| {
+                let main = layer.pool.slot(batch.slot).instance(Role::Main).unwrap();
+                backend.instances[&main].visible
+            })
+        })
+        .map(|(key, _)| *key)
+        .collect();
+    for &key in &draws {
+        for divisor in (1..key[2]).filter(|divisor| key[2] % divisor == 0) {
+            assert!(!draws.contains(&patch_over(key, divisor)), "two grids draw over {key:?}");
         }
     }
-    let both: Vec<_> = coarse.intersection(&fine).collect();
-    assert!(both.is_empty(), "two tiers draw over {both:?}");
 }
 
 // The tier rule before `VEG-36`, kept as the reference for every eye on the ground: out unless
@@ -337,12 +339,13 @@ fn ground_block_state(
         return BlockState {
             tier: Tier::Fine,
             fine,
+            outer: 0,
         };
     }
     if distance <= far + terrain_span {
         return BlockState {
             tier: Tier::Coarse,
-            fine: 0,
+            ..BlockState::default()
         };
     }
     BlockState::default()
@@ -656,7 +659,7 @@ fn a_tier_change_draws_one_tier_and_no_hole() {
         let fine_drawn = world
             .drawn()
             .iter()
-            .filter(|key| key[2] == 4 && super::super::coarse_of(**key) == coarse)
+            .filter(|key| key[2] == 4 && patch_over(**key, 1) == coarse)
             .count();
         let coarse_drawn = world.drawn().contains(&coarse);
         assert!(coarse_drawn || fine_drawn == 16, "no hole over {block:?}");

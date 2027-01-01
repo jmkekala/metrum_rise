@@ -18,9 +18,9 @@
 //!
 //! One version of a patch draws at a time: an install hides and releases the patch's previous
 //! version in the same unit that shows the new one, so neither a hole nor two overlapping
-//! versions are ever drawn. One grid tier draws over an area: a fine patch (subdivision `z > 1`)
-//! is kept hidden while the coarse patch of its terrain block is installed and shown, and is
-//! shown in the same call that hides or frees that coarse patch. Costs: an install is
+//! versions are ever drawn. One grid draws over an area: a patch is kept hidden while a larger
+//! one over it (its block's coarse patch, or the 128 m patch over a 64 m one, `RENDER-136`) is
+//! installed and shown, and is shown in the same call that hides or frees that patch. Costs: an install is
 //! `O(batches + instances)` (the buffer copy); show, hide and free `O(batches)`, a coarse patch's
 //! `O(batches x subdivision²)`; the camera refresh `O(patches due + buckets passed)` on frames the
 //! camera moved and zero otherwise; nothing allocates once the storage has grown.
@@ -554,51 +554,44 @@ impl VegetationLayer {
             .is_some_and(|patch| patch.visible && !self.covered(key))
     }
 
-    // Whether `key` is a fine patch whose block's coarse patch is installed and shown.
+    // Whether a larger patch over `key`'s area is installed and shown.
     fn covered(&self, key: PatchKey) -> bool {
-        key[2] > 1
-            && self
-                .installed
-                .get(&coarse_of(key))
-                .is_some_and(|coarse| coarse.visible)
+        std::iter::once(1)
+            .chain(inner_grids(self.subdivision))
+            .filter(|divisor| *divisor < key[2] && key[2] % divisor == 0)
+            .any(|divisor| self.shown(patch_over(key, divisor)))
     }
 
-    // Applies the visibility of every installed fine patch of `coarse`'s block (its cover moved).
+    fn shown(&self, key: PatchKey) -> bool {
+        self.installed.get(&key).is_some_and(|patch| patch.visible)
+    }
+
+    // Applies the visibility of every installed smaller patch over `key`'s area (its cover moved).
     // `O(subdivision²)`.
-    fn apply_block(&mut self, backend: &mut impl RenderBackend, coarse: PatchKey) {
-        let divisor = self.subdivision;
-        if coarse[2] != 1 || divisor <= 1 {
-            return;
-        }
-        for at in 0..divisor * divisor {
-            let key = [
-                coarse[0] * divisor + at / divisor,
-                coarse[1] * divisor + at % divisor,
-                divisor,
-            ];
-            if let Some(patch) = self.installed.remove(&key) {
-                self.apply_visibility(backend, key, &patch);
-                self.installed.insert(key, patch);
+    fn apply_under(&mut self, backend: &mut impl RenderBackend, key: PatchKey) {
+        for divisor in inner_grids(self.subdivision).filter(|divisor| *divisor > key[2]) {
+            for under in patches_under(key, divisor) {
+                if let Some(patch) = self.installed.remove(&under) {
+                    self.apply_visibility(backend, under, &patch);
+                    self.installed.insert(under, patch);
+                }
             }
         }
     }
 
     /// The stream benchmark's drawn probe (`RENDER-32-N`): whether `key` draws, whether another
-    /// tier draws over its area (a fine patch's coarse patch, a coarse patch's fine stand-ins)
+    /// grid draws over its area (a larger patch over it, smaller stand-ins under it)
     /// and whether a product of it waits for its install. `O(pending + subdivision²)`.
     pub(crate) fn probe_state(&self, key: PatchKey) -> (bool, bool, bool) {
-        let shown = |key: PatchKey| self.installed.get(&key).is_some_and(|patch| patch.visible);
-        let covered = if key[2] > 1 {
-            shown(coarse_of(key))
-        } else {
-            let divisor = self.subdivision;
-            (0..divisor * divisor).any(|at| shown([key[0] * divisor + at / divisor, key[1] * divisor + at % divisor, divisor]))
-        };
+        let covered = self.covered(key)
+            || inner_grids(self.subdivision)
+                .filter(|divisor| *divisor > key[2])
+                .any(|divisor| patches_under(key, divisor).any(|under| self.shown(under)));
         let ready = self.pending.iter().any(|pending| pending.delivery.key == key && !pending.installed);
         (self.is_drawn(key), covered, ready)
     }
 
-    /// The fine grid's subdivision, whose patches a coarse patch covers.
+    /// The finest grid's subdivision, which names the grids under a coarse patch ([`inner_grids`]).
     pub(crate) fn set_subdivision(&mut self, subdivision: i32) {
         self.subdivision = subdivision;
     }
@@ -687,7 +680,7 @@ impl VegetationLayer {
         }
         self.apply_visibility(backend, key, &patch);
         self.installed.insert(key, patch);
-        self.apply_block(backend, key);
+        self.apply_under(backend, key);
     }
 
     /// Asks `hides` of every installed patch whether the terrain hides it from the camera
@@ -723,7 +716,7 @@ impl VegetationLayer {
         if let Some(patch) = self.installed.remove(&key) {
             self.detail_due.remove(key);
             self.release(backend, patch);
-            self.apply_block(backend, key);
+            self.apply_under(backend, key);
         }
     }
 
@@ -1306,7 +1299,7 @@ impl VegetationLayer {
         }
         self.bucket_detail(key, &patch);
         self.installed.insert(key, patch);
-        self.apply_block(backend, key);
+        self.apply_under(backend, key);
     }
 
     // Returns a version's slots to the pool (its key's detail check is the caller's).
@@ -1784,10 +1777,31 @@ fn garden_margin(rules: &GardenRules, camera: [f32; 3], patch: &Installed) -> f6
     margin
 }
 
-/// The coarse patch of the terrain block a patch lies in.
-pub(crate) fn coarse_of(key: PatchKey) -> PatchKey {
-    let divisor = key[2].max(1);
-    [key[0].div_euclid(divisor), key[1].div_euclid(divisor), 1]
+/// The patch of the larger grid `divisor` (one that divides the key's; 1: the coarse patch) over
+/// `key`'s area.
+pub(crate) fn patch_over(key: PatchKey, divisor: i32) -> PatchKey {
+    let ratio = (key[2] / divisor).max(1);
+    [key[0].div_euclid(ratio), key[1].div_euclid(ratio), divisor]
+}
+
+/// The patches of the smaller grid `divisor` (a multiple of the key's) over `key`'s area, column
+/// by column.
+pub(crate) fn patches_under(key: PatchKey, divisor: i32) -> impl Iterator<Item = PatchKey> {
+    let ratio = divisor / key[2].max(1);
+    (0..ratio * ratio).map(move |at| [key[0] * ratio + at / ratio, key[1] * ratio + at % ratio, divisor])
+}
+
+/// The grid of the fine tier's patches away from the near trees (`RENDER-136`): 128 m patches
+/// beside the 64 m ones of the shipped subdivision of 8, none for the probes' other grids.
+pub(crate) fn outer_grid(subdivision: i32) -> Option<i32> {
+    (subdivision == 8).then_some(4)
+}
+
+/// The grids a terrain block is cut into below its coarse patch, the larger patches first.
+pub(crate) fn inner_grids(subdivision: i32) -> impl Iterator<Item = i32> {
+    outer_grid(subdivision)
+        .into_iter()
+        .chain((subdivision > 1).then_some(subdivision))
 }
 
 fn eye_travel(a: [f32; 3], b: [f32; 3]) -> f64 {

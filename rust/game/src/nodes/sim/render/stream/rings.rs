@@ -172,6 +172,11 @@ impl<T: Copy + PartialEq + Default> RingSet<T> {
         self.members.iter().map(|(cell, state)| (*cell, *state))
     }
 
+    /// The state of `cell`.
+    pub(crate) fn state(&self, cell: Cell) -> T {
+        self.members.get(&cell).copied().unwrap_or_default()
+    }
+
     /// The cells the last update and refreshes since visited.
     pub(crate) fn visited(&self) -> usize {
         self.visited
@@ -204,6 +209,20 @@ impl<T: Copy + PartialEq + Default> RingSet<T> {
         bands: &[RingBand],
         full: bool,
         mut evaluate: impl FnMut(Cell) -> T,
+        changed: impl FnMut(Cell, T, T),
+    ) {
+        self.update_from(point, bands, full, |cell, _| evaluate(cell), changed);
+    }
+
+    /// [`Self::update`] for a rule with hysteresis: `evaluate(cell, old)` also gets the cell's
+    /// state so far. Every threshold the rule can use needs its band, and evaluating a cell twice
+    /// at one point must give the same state.
+    pub(crate) fn update_from(
+        &mut self,
+        point: [f64; 2],
+        bands: &[RingBand],
+        full: bool,
+        mut evaluate: impl FnMut(Cell, T) -> T,
         mut changed: impl FnMut(Cell, T, T),
     ) {
         let moved = self.point.map(|last| distance(last, point));
@@ -246,11 +265,11 @@ impl<T: Copy + PartialEq + Default> RingSet<T> {
     }
 
     /// Re-evaluates one cell at the current point (an input of the rule other than the point
-    /// changed for it).
+    /// changed for it); `evaluate` as in [`Self::update_from`].
     pub(crate) fn refresh(
         &mut self,
         cell: Cell,
-        mut evaluate: impl FnMut(Cell) -> T,
+        mut evaluate: impl FnMut(Cell, T) -> T,
         mut changed: impl FnMut(Cell, T, T),
     ) {
         self.visited += 1;
@@ -260,7 +279,7 @@ impl<T: Copy + PartialEq + Default> RingSet<T> {
     fn visit(
         &mut self,
         cell: Cell,
-        evaluate: &mut impl FnMut(Cell) -> T,
+        evaluate: &mut impl FnMut(Cell, T) -> T,
         changed: &mut impl FnMut(Cell, T, T),
     ) {
         self.visited += 1;
@@ -271,11 +290,11 @@ impl<T: Copy + PartialEq + Default> RingSet<T> {
 fn visit_cell<T: Copy + PartialEq + Default>(
     members: &mut Map<Cell, T>,
     cell: Cell,
-    evaluate: &mut impl FnMut(Cell) -> T,
+    evaluate: &mut impl FnMut(Cell, T) -> T,
     changed: &mut impl FnMut(Cell, T, T),
 ) {
     let old = members.get(&cell).copied().unwrap_or_default();
-    let new = evaluate(cell);
+    let new = evaluate(cell, old);
     if new == old {
         return;
     }

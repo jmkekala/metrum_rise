@@ -63,7 +63,17 @@ impl ResidencySettings {
         })
     }
 
-    /// Distance within which a terrain block is carried on the fine grid (`_fine_tier_radius`).
+    /// Whether a patch of the outer grid (`RENDER-136`) whose centre is `distance` away is cut
+    /// into patches of the finest grid: where any part of it can fall inside the near band, whose
+    /// plants need the small side. So an outer patch never holds near meshes. One cut already
+    /// (`cut`) stays so through the near band's hysteresis: a finest patch keeps its near meshes,
+    /// bushes and rocks up to `near + its half-diagonal + hysteresis`, and its centre lies its
+    /// half-diagonal from the outer patch's, so it has lost them when the outer patch replaces it.
+    pub(crate) fn splits(&self, distance: f64, span: f64, cut: bool) -> bool {
+        self.near_band(distance, span, cut)
+    }
+
+    /// Distance within which a terrain block is carried on the fine grids (`_fine_tier_radius`).
     pub(crate) fn fine_radius(&self) -> f64 {
         let p = &self.product;
         p.near_m.max(p.bush_range_m.max(p.rock_range_m))

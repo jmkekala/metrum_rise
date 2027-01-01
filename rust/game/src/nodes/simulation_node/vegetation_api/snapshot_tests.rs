@@ -252,6 +252,35 @@ fn snapshot_queries_equal_live_queries_bitwise_on_a_populated_fixture() {
     );
 }
 
+// `RENDER-136`: the renderer draws an area from one 128 m patch or from four 64 m ones.
+#[test]
+fn a_patch_holds_the_plants_and_rocks_of_the_four_over_its_area() {
+    let core = populated();
+    let layout = PatchLayout::new(&core);
+    let span = layout.span / 4.0;
+    let first = ((layout.half_w - 350.0) / span).floor() as i32;
+    let plants = |origin: Vector2, span: f32| -> Vec<[u32; 6]> {
+        let placements = decorative_tree_patch(&core, origin, span, true);
+        placements.as_chunks::<6>().0.iter().map(|plant| plant.map(f32::to_bits)).collect()
+    };
+    let mut seen = 0;
+    for (x, z) in (first..first + 8).flat_map(|x| (first..first + 8).map(move |z| (x, z))) {
+        let at = |x: i32, z: i32, span: f32| {
+            Vector2::new(x as f32 * span - layout.half_w, z as f32 * span - layout.half_h)
+        };
+        let mut whole = plants(at(x, z, span), span);
+        let half = span * 0.5;
+        let mut parts: Vec<[u32; 6]> = (0..4)
+            .flat_map(|i| plants(at(x * 2 + i / 2, z * 2 + i % 2, half), half))
+            .collect();
+        whole.sort_unstable();
+        parts.sort_unstable();
+        assert_eq!(whole, parts, "patch {x}, {z}");
+        seen += whole.len();
+    }
+    assert!(seen > 2000, "{seen} plants");
+}
+
 // `ECON-51` round PT-4c: an extraction area over the generated scatter and across the patches'
 // lines hides the same plants from the core and from a snapshot, and none outside it.
 #[test]
