@@ -18824,6 +18824,11 @@ a world load under a budget of their own (below). The rules and constants are th
   renderers count as unsettled. The water's edits are acknowledged the same way (`take_water_batch`).
   What follows a pair (the road tool's topology, the water under the road, the no-build overlay) runs
   once it is accepted (`take_accepted_pair`), if need be in a later frame.
+  A water change that moves the surface's revision takes the meshes of an undrawn road edit with it
+  (`note_water_surface_changed`): else a brush stroke that changed a lake in the world editor left an
+  edit nobody could acknowledge. The payload job reads 32 patches' sources in one hold of the core.
+  Timed against step 1 as it landed (10,000 residents, C B B C, two runs a side): a turning frame 7.38
+  to 7.30 ms, a still one 3.81 to 3.78.
   A pair that a newer road edit overtook between the check and the acknowledgement stays drawn and is
   refused whole: its patches stay dirty and come again with the newer roads. Before, they were
   acknowledged without the roads, and the water under them was then not redrawn. A reset of the world
