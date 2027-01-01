@@ -104,6 +104,9 @@ impl SimCore {
             Arc::make_mut(&mut self.pending_road_mesh_chunks).extend(target_chunks.iter().copied());
             self.transit_network.roadbed.clear_changed_chunks();
             self.cached_road_mesh_generation = self.road_tool_surface_generation;
+            if !target_chunks.is_empty() {
+                self.road_mesh_change_generation = self.cached_road_mesh_generation;
+            }
             self.road_mesh_lane_generation = Some(self.transit_network.roadbed.generation());
         }
         if road_debug {

@@ -895,8 +895,7 @@ impl SimCore {
                 .expect("undo baseline water snapshot must match the live water dimensions");
             // The water no longer is what the kept book solved (`TERRAIN-38`).
             self.authored_water_book = None;
-            self.water_dirty = true;
-            self.bump_road_tool_query_generation();
+            self.note_water_surface_changed();
         }
         if let Some(tr_graph) = trans_graph {
             restored_topology_scope = Some(tr_graph.affected_topology_ids(
