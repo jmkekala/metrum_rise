@@ -255,15 +255,9 @@ impl Coverage {
         out
     }
 
-    /// The floor channels ([`Self::floor_bytes`]) in the bridge format, without revisions: the
-    /// 3D floor's chunk builds read the field the terrain and the grass draw by.
-    pub(super) fn floor_grid(&self, bytes: &[u8]) -> VarDictionary {
-        self.dictionary(PackedByteArray::from(bytes), FLOOR_CHANNELS as i32)
-    }
-
     /// The floor channels ([`Self::floor_bytes`]) in the bridge format, with `generations`.
     pub(super) fn floor_payload(&self, bytes: &[u8], generations: [i64; 18]) -> VarDictionary {
-        let mut data = self.floor_grid(bytes);
+        let mut data = self.dictionary(PackedByteArray::from(bytes), FLOOR_CHANNELS as i32);
         data.set(
             "generations",
             PackedInt64Array::from(generations.as_slice()),
@@ -335,19 +329,23 @@ impl Coverage {
         (self.stand_bytes(radius), self.width, self.height, bounds)
     }
 
-    // The published grid's dictionary: `channels` bytes a texel.
-    fn dictionary(&self, bytes: PackedByteArray, channels: i32) -> VarDictionary {
+    /// The square the published texels cover (corner and sides) and the texels a side.
+    pub(super) fn floor_extent(&self) -> (Vector4, usize, usize) {
         let (w, h) = (self.width - 2 * self.extra, self.height - 2 * self.extra);
         let origin = self.origin + Vector2::splat(self.extra as f32 * TEXEL_M);
+        let sides = Vector2::new(w as f32, h as f32) * TEXEL_M;
+        (Vector4::new(origin.x, origin.y, sides.x, sides.y), w, h)
+    }
+
+    // The published grid's dictionary: `channels` bytes a texel.
+    fn dictionary(&self, bytes: PackedByteArray, channels: i32) -> VarDictionary {
+        let (bounds, w, h) = self.floor_extent();
         let mut data = VarDictionary::new();
         data.set("width", w as i32);
         data.set("height", h as i32);
         data.set("channels", channels);
         data.set("bytes", bytes);
-        data.set(
-            "world_bounds",
-            Vector4::new(origin.x, origin.y, w as f32 * TEXEL_M, h as f32 * TEXEL_M),
-        );
+        data.set("world_bounds", bounds);
         data
     }
 }

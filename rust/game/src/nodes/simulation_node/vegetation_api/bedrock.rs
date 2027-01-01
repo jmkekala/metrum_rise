@@ -164,6 +164,19 @@ fn top(
     ground
 }
 
+/// The top of the open ground at `p` of a published `surface`, with the bedrock `map` lays over it.
+pub(super) fn surface_top(
+    surface: &crate::nodes::sim::core::SurfaceView,
+    map: Option<&crate::simulation::biome::BiomeMap>,
+    p: Vector2,
+) -> f32 {
+    let height = |q| surface.height_at(q);
+    match map {
+        Some(map) if map.exposure_at(p.x, p.y) > 0.0 => top(surface.roadbed(), map, p, height),
+        _ => height(p),
+    }
+}
+
 impl SimulationNode {
     /// Camera clearance uses the published world even before patch streaming starts.
     pub(crate) fn camera_ground(&self, p: Vector2) -> f32 {
@@ -171,11 +184,7 @@ impl SimulationNode {
         let Some(surface) = &snapshot.queries.surface else {
             return 0.0;
         };
-        let height = |q| surface.height_at(q);
-        match &snapshot.biome_map {
-            Some(map) if map.exposure_at(p.x, p.y) > 0.0 => top(surface.roadbed(), map, p, height),
-            _ => height(p),
-        }
+        surface_top(surface, snapshot.biome_map.as_deref(), p)
     }
 
     /// `y`, or the top of the bedrock over it where `y` is the open ground at `p`.

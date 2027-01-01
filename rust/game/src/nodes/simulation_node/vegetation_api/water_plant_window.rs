@@ -63,6 +63,16 @@ impl WaterPlantGrid {
         })
     }
 
+    /// The densities of the reeds and of the lilies, a byte a texel, row by row.
+    pub(super) fn beds(&self) -> [&[u8]; 2] {
+        [&self.reed, &self.lily]
+    }
+
+    /// The square the texels cover (corner and sides) and the texels a side.
+    pub(super) fn extent(&self) -> (Vector4, usize, usize) {
+        (self.bounds, self.width, self.height)
+    }
+
     /// The script's dictionary (`get_water_plant_grid`). `O(texels)` copied.
     pub(crate) fn to_dictionary(&self) -> VarDictionary {
         let mut out = VarDictionary::new();
