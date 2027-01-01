@@ -3,6 +3,7 @@
 //! Async terrain and water payload preparation helpers for `SimulationNode`.
 
 mod node_jobs;
+mod payload_jobs;
 mod state;
 
 pub(in crate::nodes::simulation_node) use state::{
