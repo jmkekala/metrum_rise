@@ -439,11 +439,14 @@ func _apply_day_cycle() -> void:
 	_apply_sky_palette(_day_sample, clouds.z, air.x, deck)
 
 # What hangs on the camera under an unchanged sky: the shadow grid, the haze near the ground and the
-# baked cloud shadows' window. Nothing once the camera stands and all of them have come to rest.
+# baked cloud shadows' window. Nothing once the camera stands over unchanged ground, the sun's shadow
+# keeps its settings and all of them have come to rest.
 func _follow_camera() -> void:
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
-	var taken := [] if camera == null else [camera.global_transform, camera.fov, camera.size, camera.near,
-		camera.far, camera.get_viewport().get_visible_rect().size]
+	var taken := [] if camera == null or _sun == null else [camera.global_transform, camera.fov, camera.size, camera.near,
+		camera.far, camera.get_viewport().get_visible_rect().size, _height_over_ground(camera),
+		_sun.directional_shadow_mode, _sun.directional_shadow_max_distance, _sun.directional_shadow_blend_splits,
+		_sun.light_angular_distance]
 	if taken == _camera_taken and _shadow_grid.is_settled():
 		return
 	# The cloud shadows' window is published a frame after it is set, so one more pass follows a change.
@@ -483,7 +486,7 @@ func pin_hour_of_day(hour: float, day_choice := "") -> void:
 	_apply_day_cycle()
 
 ## Returns the lighting state the last applied frame resolved to. Read-only: the node rewrites
-## it every frame.
+## it whenever the sky changes.
 func current_sample() -> DayCycleConfig.Sample:
 	return _day_sample
 
@@ -539,13 +542,17 @@ func _key_light_basis(direction: Vector3) -> Basis:
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if camera == null:
 		return _shadow_grid.turn(direction, Vector3.ZERO)
-	var at := camera.global_position
-	var height := at.y
-	if _simulation != null and _simulation.has_method("get_world_surface_height"):
-		height -= _simulation.get_world_surface_height(Vector2(at.x, at.z))
+	var height := _height_over_ground(camera)
 	if _sun.shadow_enabled:
 		_shadow_grid.fit(_sun, camera, height)
 	return _shadow_grid.turn(direction, SunShadowGrid.focus_of(camera, height))
+
+# The camera's height over the ground, or over zero where there is no world.
+func _height_over_ground(camera: Camera3D) -> float:
+	var at := camera.global_position
+	if _simulation != null and _simulation.has_method("get_world_surface_height"):
+		return at.y - _simulation.get_world_surface_height(Vector2(at.x, at.z))
+	return at.y
 
 func _request_hdr() -> void:
 	var window := get_window()
@@ -597,9 +604,7 @@ func _apply_sun_haze(sample: DayCycleConfig.Sample, clear: float) -> void:
 		share = 0.0
 	var camera := get_viewport().get_camera_3d() if share > 0.0 else null
 	if camera != null and _simulation != null and _simulation.has_method("get_world_surface_height"):
-		var at := camera.global_position
-		share *= 1.0 - smoothstep(HAZE_HEIGHT_M.x, HAZE_HEIGHT_M.y,
-			at.y - _simulation.get_world_surface_height(Vector2(at.x, at.z)))
+		share *= 1.0 - smoothstep(HAZE_HEIGHT_M.x, HAZE_HEIGHT_M.y, _height_over_ground(camera))
 	_distance_fade_environment.volumetric_fog_enabled = share > 0.01
 	_distance_fade_environment.volumetric_fog_density = HAZE_DENSITY * share
 

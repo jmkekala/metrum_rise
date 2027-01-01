@@ -170,6 +170,7 @@ func clear() -> void:
 		motion.model.queue_free()
 	_moving.clear()
 	_pushed_square = Vector2i.MAX
+	_search_at = 0
 	_is_due = true
 
 
@@ -344,14 +345,12 @@ func _process(delta: float) -> void:
 	var generation: int = _buildings.site_rows_generation if _buildings != null else 0
 	if generation != _generation:
 		_generation = generation
-		for square in _rows:
-			_stale[square] = true
+		_make_all_stale()
 	_advance_falls(delta)
 	if Time.get_ticks_msec() >= _right_at:
 		_right_at = Time.get_ticks_msec() + 1000
 		if simulation_node.right_empty_bins(at):
-			for square in _rows:
-				_stale[square] = true
+			_make_all_stale()
 	_ask_near(Vector2(at.x, at.z))
 	if _is_due or at.distance_to(_at) > MOVED_M:
 		_at = at
@@ -359,13 +358,21 @@ func _process(delta: float) -> void:
 		_draw_round(at)
 
 
+func _make_all_stale() -> void:
+	for square in _rows:
+		_stale[square] = true
+	_search_at = 0
+
+
 # Asks for the nearest square in reach that is missing or stale, and forgets those left behind.
 func _ask_near(at: Vector2) -> void:
 	var home := Vector2i((at / SIDE_M).floor())
 	var now := Time.get_ticks_msec()
-	if home == _searched and now < _search_at and _pushed_square == Vector2i.MAX:
+	if home != _searched:
+		_searched = home
+		_search_at = 0
+	if now < _search_at and _pushed_square == Vector2i.MAX:
 		return
-	_searched = home
 	var reach := ceili(FAR_M / SIDE_M)
 	var best := Vector2i.MAX
 	var least := FAR_M + SIDE_M

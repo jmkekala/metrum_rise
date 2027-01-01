@@ -6,6 +6,8 @@
 ## draw and is back at its launch value after the prewarm and after a menu left in the middle of
 ## a mirror group, the root viewport's MSAA never changes, and the templates of static meshes
 ## (the street lights, the signs, the grass cards) have their real meshes' vertex formats.
+## The first zoom's floor pairs also match their real meshes and keep their shaders alive,
+## and no template is anything but a mesh.
 extends SceneTree
 
 const MenuPipelinePrewarm := preload("res://scripts/core/menu_pipeline_prewarm.gd")
@@ -14,6 +16,10 @@ const WaterReflection := preload("res://scripts/renderers/water_reflection.gd")
 const StreetLights := preload("res://scripts/renderers/street_lights.gd")
 const RoadSigns := preload("res://scripts/renderers/road_signs.gd")
 const GrassRenderer := preload("res://scripts/renderers/grass.gd")
+const UnderstoryFloor := preload("res://scripts/renderers/understory_floor.gd")
+const VegetationPack := preload("res://scripts/renderers/vegetation_pack.gd")
+const StreetLitter := preload("res://scripts/tools/street_litter.gd")
+const PipelineTemplate := preload("res://scripts/renderers/pipeline_template.gd")
 const PipelineInventory := preload("res://scripts/benchmarks/pipeline_inventory.gd")
 const MSAA_SETTING := "rendering/anti_aliasing/quality/msaa_3d"
 const MAX_FRAMES := 6000
@@ -28,6 +34,7 @@ func _initialize() -> void:
 	await _test_order_and_swing(setting, root_msaa)
 	await _test_exit_in_mirror(setting, root_msaa)
 	_test_formats()
+	_test_floor_pairs()
 	quit(1 if _failures > 0 else 0)
 
 func _expect(condition: bool, message: String) -> void:
@@ -115,6 +122,54 @@ func _test_formats() -> void:
 	var cards := _formats(GrassRenderer._card_mesh())
 	_expect(cards == grass_template, "the grass cards' format %s is their template's %s" % [
 		str(cards), str(grass_template)])
+
+# The first zoom publishes opaque plants and duff. Match the real products, including shader
+# identity: recreating the duff shader after the menu loses its precompiled pipelines.
+func _test_floor_pairs() -> void:
+	var templates := {}
+	for pair: Array in PipelinePrewarm.templates():
+		var mesh := pair[0] as Mesh
+		_expect(mesh != null, "every template is a mesh, not %s" % str(pair[0]))
+		if mesh == null:
+			continue
+		for surface in mesh.get_surface_count():
+			var material: Material = pair[1] if pair[1] != null else mesh.surface_get_material(surface)
+			if material is ShaderMaterial:
+				templates[PipelineInventory.surface_key(mesh, surface, material)] = material.shader
+	var floor_node := UnderstoryFloor.new()
+	var field := PackedByteArray()
+	for _texel in 16:
+		field.append_array(PackedByteArray([255, 0, 0, 0]))
+	var arrays := floor_node._duff_arrays({"n": 2, "origin": Vector2.ZERO,
+		"cover": PackedByteArray([255, 255, 255, 255]),
+		"ground": {"heights": PackedFloat32Array([0, 0, 0, 0]),
+			"margin": PackedByteArray([255, 255, 255, 255])},
+		"biome": {"world_bounds": Vector4(-128, -128, 256, 256), "width": 4, "bytes": field}})
+	var duff := floor_node._add_duff(arrays, floor_node)
+	_expect(duff != null, "the floor fixture produces duff")
+	var pairs := [[duff.mesh, duff.material_override]]
+	pairs.append([StreetLitter.leaf(), PipelineTemplate.bare(StreetLitter.SHADER)])
+	if VegetationPack.available():
+		# The cards and the patches as the floor draws them.
+		floor_node._load_impostors()
+		floor_node._load_patches()
+		var instance := PackedFloat32Array()
+		instance.resize(16)
+		for draw: MultiMeshInstance3D in [floor_node._impostor_draw(1, instance),
+				floor_node._impostor_draw(1, instance, floor_node._patch_material, floor_node._patch_quad)]:
+			pairs.append([draw.multimesh.mesh, draw.material_override])
+			draw.free()
+		for model in ["lichen_0", "lichen_0_lod1"]:
+			pairs.append([floor_node._mesh(model), null])
+	for pair: Array in pairs:
+		var mesh := pair[0] as Mesh
+		_expect(mesh.get_surface_count() > 0, "the floor fixture has a surface")
+		for surface in mesh.get_surface_count():
+			var material: ShaderMaterial = pair[1] if pair[1] != null else mesh.surface_get_material(surface)
+			var key := PipelineInventory.surface_key(mesh, surface, material)
+			_expect(templates.has(key), "first-zoom floor pair is prewarmed: " + key)
+			_expect(templates.get(key) == material.shader, "the floor keeps its prewarmed shader: " + key)
+	floor_node.free()
 
 # Each surface's vertex format as a pipeline sees it (`PipelineInventory.FORMAT_MASK`).
 func _formats(mesh: Mesh) -> Array[int]:
