@@ -641,6 +641,7 @@ The tree baker applies relative spray colour and the card shader’s 32 px
 depth term to visible samples before averaging. Keep the 0.55 depth weight
 in sync with `vegetation_wind_cards.gdshader`. The radiance multipliers
 for this bake are 1.025 for conifers and 1.188 for broadleaf trees.
+`tools/bake_tree_impostors.py` here makes the same bake since 2027-01-01 (record below).
 The impostor still samples the same albedo and normal atlases.
 Birch and aspen vary exposure along a shoot so the shading survives filtering.
 For each tree impostor view the baker checks all seven corrected mip levels.
@@ -654,6 +655,25 @@ canopy edits. The game uses the existing impostor radiance and wrap uniforms to
 match those bakes. Check both lighting directions at the handover and at distance
 with `vegetation_level_match_test.gd`. Placement, wind, cloud shadows, alpha testing
 and the 512 px coverage-preserving mip chains retain their existing contracts.
+
+**2027-01-01, the stale stamp and the light against the sun (`VEG-43`, `VEG-65`).** The pack's
+tree bake is the bake of its present trees; only its `source_sha256` was not. This repository's
+baker now writes the pack's format (128 px views in BC3, leaf colour and depth term, the crop over
+all corrected mips). From the present trees it gives the pack's coverage report and crop
+rectangles exactly, for all 33 forms, and the colours within 1/255 on average at full size; what
+differs is the rounding of the BC3 encoder. The stamp also covers inputs the bake never reads
+(sway weights, bark UVs, every float shader parameter), so one of those changed after the bake;
+which one is not known: leaving out any set of the shader parameters does not give the old stamp,
+nor does any other value tried for them.
+
+The level match failed because one wrapped diffuse response cannot fit the broadleaf crowns from
+both sides: over a grid of (lift gain, wrap floor, wrap gain) the best spread of the 54 poses was
+12.3% either side of its middle, against a tolerance of 12%. The impostor was too dark with the
+sun behind the camera and too bright against it. Scattered texels now turn toward the viewer, not
+toward up (`volume_turn_gain`, in place of a lift that both species had at zero): the bake sees
+far cards through a crown's gaps, which the near crown's cards close as they shrink on the screen.
+Broadleaf takes (1.4, 0, 1.0) with the same radiance match; conifers keep a turn of zero and draw
+as before. Broadleaf poses went from 0.886-1.136 to 0.925-1.073, conifers stay at 0.898-1.100.
 
 ## Forest floor detail by distance — VEG-64
 
