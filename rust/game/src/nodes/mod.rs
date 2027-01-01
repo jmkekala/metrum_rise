@@ -15,6 +15,7 @@ mod atmosphere;
 mod building_texture_mask;
 pub mod camera_node;
 pub mod debug_bridge;
+pub mod garbage_view;
 pub mod lod_policy;
 pub mod music_files;
 pub mod road_wording;

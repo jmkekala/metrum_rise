@@ -3,10 +3,12 @@
 ## The garbage bins and bin sheds of the buildings round the camera (docs/vehicles.md "Garbage
 ## collection"). Which stand where comes from the simulation, a square of ground at a time; the near ones are
 ## drawn in full, the rest simpler, and none far off. Sacks lie before those that are overfull, and
-## outside a shed. O(squares in reach) a frame, O(bins in reach) when the camera has moved on or a bin
-## was taken.
+## outside a shed. GarbageView keeps them, says which square to ask for and lays out the draws
+## (RENDER-162); this script holds the models and moves a bin that falls. O(1) a frame, O(bins in reach)
+## when the camera has moved on or a bin was taken.
 ##
-## Rust methods called: get_garbage_bins(), push_garbage_bin(), right_empty_bins()
+## Rust methods called: GarbageView, get_garbage_bins(), get_garbage_stamps(), push_garbage_bin(),
+## right_empty_bins()
 extends Node3D
 
 const WindowMaterials := preload("res://scripts/renderers/window_materials.gd")
@@ -47,59 +49,22 @@ const PIECES: Array[PackedScene] = [
 	preload("res://assets/models/garbage/sack_torn_low.glb"),
 ]
 const ROUGH := [0.36, 0.36, 0.5, 0.5, 0.36, 0.9, 0.6, 0.7, 0.16, 0.16, 0.16, 0.34, 0.34, 0.9, 0.85, 0.85]
+# The first of the draws of GarbageView.lay that hold the bins lying down.
 const DOWN := 8
 const FALL_S := 0.5
 ## The simple small bin is green; a brown one is painted over.
 const BROWN := Color(0.155, 0.075, 0.035)
-const SIDE_M := 64.0
-## How far each tier is drawn.
-const NEAR_M := 32.0
+## How far the bins are drawn.
 const FAR_M := 240.0
-# The rows are sorted into the tiers anew after so far.
-const MOVED_M := 5.0
-const FLOATS := 6
-## Sacks are drawn this near; a square there is asked for again after so long, one at a time.
-const SACKS_M := 130.0
-const AGAIN_MS := 3000
-const AGAIN_APART_MS := 200
-# Where the sacks lie in a bin's own frame, the third on top of the others: a small bin's, a big one's
-# and a shed's, clear of its door.
-const SACK_PLACES: Array[Array] = [
-	[Vector3(0.24, 0.0, 0.70), Vector3(-0.33, 0.0, 0.74), Vector3(-0.03, 0.5, 0.70)],
-	[Vector3(0.30, 0.0, 0.76), Vector3(-0.29, 0.0, 0.72), Vector3(0.02, 0.5, 0.72)],
-	[Vector3(1.05, 0.0, 3.02), Vector3(1.64, 0.0, 3.06), Vector3(1.34, 0.5, 3.02)],
-]
-# A shed's own bins stand this near its middle.
-const IN_SHED_M := 2.6
-# The solid ones are kept in squares of this side, each in every square it reaches into.
-const SOLID_M := 4.0
-# From a kind's middle to its walls, by kind; the most of them and a car's or a walker's own half width.
-const HALVES: Array[Vector2] = [Vector2(0.28, 0.34), Vector2(0.28, 0.34), Vector2(0.66, 0.37), Vector2(1.82, 2.62)]
-const SOLID_REACH_M := 2.0
 
 var simulation_node: Node
 
 static var _materials: Dictionary[String, Material] = {}
 
-# By square: the bins' rows, and the squares to be asked for again.
-var _rows: Dictionary[Vector2i, PackedFloat32Array] = {}
-var _stale: Dictionary[Vector2i, bool] = {}
-# When each was last asked for.
-var _asked: Dictionary[Vector2i, int] = {}
-# The square last searched from, and when to search from it again.
-var _searched := Vector2i.MAX
-var _search_at := 0
-var _taken: Dictionary[Vector3, bool] = {}
-# By square of SOLID_M: where each stands, and yaw and kind.
-var _solid: Dictionary[Vector2i, Dictionary] = {}
+var _view := GarbageView.new()
 var _drawn: Array[MultiMeshInstance3D] = []
-var _pieces: Array[MultiMeshInstance3D] = []
-# The home position stays the key even when the bin moves.
-var _ids: Dictionary[Vector3, Array] = {}
-var _falls: Dictionary[Vector3, Vector4] = {}
-var _litter: Dictionary[Vector3, PackedFloat32Array] = {}
+# Falling ones, by where they stood.
 var _moving: Dictionary[Vector3, Motion] = {}
-var _pushed_square := Vector2i.MAX
 var _right_at := 0
 
 
@@ -115,8 +80,6 @@ class Motion:
 
 var _buildings: Node
 var _generation := -1
-var _at := Vector3.INF
-var _is_due := false
 
 
 func _init(simulation: Node) -> void:
@@ -143,7 +106,7 @@ func _ready() -> void:
 		var part := model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 		var drawn := _many(part.mesh)
 		drawn.material_override = part.get_surface_override_material(0)
-		_pieces.append(drawn)
+		_drawn.append(drawn)
 		model.free()
 
 
@@ -158,89 +121,45 @@ func _many(mesh: Mesh) -> MultiMeshInstance3D:
 
 ## Forgets the city.
 func clear() -> void:
-	_rows.clear()
-	_stale.clear()
-	_asked.clear()
-	_taken.clear()
-	_solid.clear()
-	_ids.clear()
-	_falls.clear()
-	_litter.clear()
+	_view.clear()
 	for motion in _moving.values():
 		motion.model.queue_free()
 	_moving.clear()
-	_pushed_square = Vector2i.MAX
-	_search_at = 0
-	_is_due = true
 
 
-## Leaves the bin or shed that stands at `at` undrawn, or draws it again.
+## Leaves the bin or shed that stands at `at` undrawn and out of the way, or draws it again.
 func take(at: Vector3, is_taken := true) -> void:
-	if is_taken:
-		_taken[at] = true
-	else:
-		_taken.erase(at)
-	_is_due = true
+	_view.take(at, is_taken)
 
 
-## The sacks beside the bin at `at` are gone; the simulation tells of new ones.
+## The bin at `at` stands upright without the sacks beside it; the simulation tells of new ones.
 func clear_sacks(at: Vector3) -> void:
-	if not _ids.has(at):
-		return
-	var id := _ids[at]
-	var rows := _rows[id[2]]
-	var i: int = id[3]
-	_solid_row(rows, i, false)
-	_falls.erase(at)
-	_litter.erase(at)
-	rows[i + 5] = 0.0
-	_solid_row(rows, i, true)
-	_rows[id[2]] = rows
-	_is_due = true
+	_view.clear_sacks(at)
 
 
 ## What stands about `at`: yaw and kind by place, without the ones moved about. O(1).
 func solid_at(at: Vector2) -> Dictionary:
-	return _solid.get(Vector2i((at / SOLID_M).floor()), {})
+	return _view.solid_at(at)
 
 
-## Whether the one at `at` is moved about, so nothing stands there.
-func is_taken(at: Vector3) -> bool:
-	return _taken.has(at)
+## Where the one of `home` lies (GarbageView.fall_of), or infinite.
+func fall_of(home: Vector3) -> Vector4:
+	return _view.fall_of(home)
 
 
-# The rows of one square of ground come or go among the solid ones.
-func _set_solid(rows: PackedFloat32Array, stands: bool) -> void:
-	for i in range(0, rows.size(), FLOATS):
-		_solid_row(rows, i, stands)
+## Whether the one of `home` is known to lie elsewhere than at `fall` (infinite: to stand).
+func has_moved(home: Vector3, fall: Vector4) -> bool:
+	return _view.has_moved(home, fall)
 
 
-func _solid_row(rows: PackedFloat32Array, i: int, stands: bool) -> void:
-	var home := Vector3(rows[i], rows[i + 1], rows[i + 2])
-	var fall: Vector4 = _falls.get(home, Vector4.INF)
-	var place := Vector3(fall.x, fall.y, fall.z) if fall.is_finite() else home
-	var room := halves(int(rows[i + 4]), fall.is_finite()).length() + SOLID_REACH_M
-	var low := Vector2i(((Vector2(place.x, place.z) - Vector2.ONE * room) / SOLID_M).floor())
-	var high := Vector2i(((Vector2(place.x, place.z) + Vector2.ONE * room) / SOLID_M).floor())
-	for x in range(low.x, high.x + 1):
-		for y in range(low.y, high.y + 1):
-			if stands:
-				_solid.get_or_add(Vector2i(x, y), {})[home] = Vector2(rows[i + 3], rows[i + 4])
-			elif _solid.has(Vector2i(x, y)):
-				_solid[Vector2i(x, y)].erase(home)
-				if _solid[Vector2i(x, y)].is_empty():
-					_solid.erase(Vector2i(x, y))
+## Whether the one of `home` is on its way down.
+func is_falling(home: Vector3) -> bool:
+	return _moving.has(home)
 
 
 ## A model of its own, for one that is moved about; its lid or door is the second child.
 static func make(kind: Kind) -> Node3D:
 	return _lit((MODELS[kind][0] as PackedScene).instantiate())
-
-
-static func halves(kind: int, down: bool) -> Vector2:
-	if down:
-		return Vector2(0.69, 0.59) if kind == Kind.BIG_GREEN else Vector2(0.30, 0.54)
-	return HALVES[kind]
 
 
 static func _piece(i: int) -> Node3D:
@@ -257,19 +176,7 @@ static func _piece(i: int) -> Node3D:
 
 
 static func make_sack(key: int, place: int, big: bool) -> Node3D:
-	return _piece(_sack_kind(key, place, 0) if big else 3)
-
-
-static func _sack_kind(key: int, place: int, k: int) -> int:
-	if k == 2:
-		return 3
-	return [0, 1, 0, 1, 2, 0, 1, 2][hash(Vector3i(key, key >> 32, place * 3 + k)) & 7]
-
-
-static func lying(fall: Vector4, big: bool) -> Transform3D:
-	var basis_of := Basis(Vector3.UP, fall.w) * Basis(Vector3.RIGHT, PI / 2)
-	var centre := Vector3(fall.x, fall.y + (0.41 if big else 0.38), fall.z)
-	return Transform3D(basis_of, centre - basis_of.y * (0.59 if big else 0.54))
+	return _piece(GarbageView.first_sack(key, place, big))
 
 
 static func lid_pose(big: bool, share: float) -> Transform3D:
@@ -279,36 +186,30 @@ static func lid_pose(big: bool, share: float) -> Transform3D:
 
 
 func push(home: Vector3, velocity: Vector2) -> bool:
-	if not _ids.has(home) or is_taken(home) or _moving.has(home):
+	var bin: Dictionary = _view.loose(home)
+	if bin.is_empty():
 		return false
-	var id := _ids[home]
-	var fall: Variant = simulation_node.push_garbage_bin(id[0], id[1], velocity)
+	var fall: Variant = simulation_node.push_garbage_bin(bin["key"], bin["place"], velocity)
 	if not fall is Vector4:
 		return false
-	var rows := _rows[id[2]]
-	var i: int = id[3]
-	var kind := int(rows[i + 4])
 	var motion := Motion.new()
-	motion.big = kind == Kind.BIG_GREEN
-	motion.model = make(kind)
+	motion.big = bin["kind"] == Kind.BIG_GREEN
+	motion.model = make(bin["kind"])
 	motion.lid = motion.model.find_child("*_lid*", true, false)
-	motion.sliding = _falls.has(home)
-	motion.start = lying(_falls[home], motion.big) if motion.sliding else Transform3D(Basis(Vector3.UP, rows[i + 3]), home)
-	motion.end = lying(fall, motion.big)
+	var lay := _view.fall_of(home)
+	motion.sliding = lay.is_finite()
+	motion.start = GarbageView.lying(lay, motion.big) if motion.sliding \
+		else Transform3D(Basis(Vector3.UP, bin["yaw"]), home)
+	motion.end = GarbageView.lying(fall, motion.big)
 	motion.yaw = fall.w
 	motion.model.transform = motion.start
 	add_child(motion.model)
 	_moving[home] = motion
-	_solid_row(rows, i, false)
-	_falls[home] = fall
-	_solid_row(rows, i, true)
-	_stale[id[2]] = true
-	_pushed_square = id[2]
-	_is_due = true
+	_view.pushed(home, fall)
 	return true
 
 
-func _advance_falls(delta: float) -> void:
+func _advance_falls(delta: float, eye: Vector3) -> void:
 	if _moving.is_empty():
 		return
 	for home: Vector3 in _moving.keys():
@@ -323,11 +224,11 @@ func _advance_falls(delta: float) -> void:
 			pose.origin.y += (0.41 if m.big else 0.38) * (sin(t * PI / 2) - t)
 		m.model.transform = pose
 		m.lid.transform = lid_pose(m.big, 1.0 if m.sliding else t)
-		m.model.visible = home.distance_to(_at) < FAR_M and not is_taken(home)
+		m.model.visible = home.distance_to(eye) < FAR_M and not _view.is_taken(home)
 		if t >= 1.0:
 			m.model.queue_free()
 			_moving.erase(home)
-			_is_due = true
+			_view.landed(home)
 
 
 static func _lit(model: Node3D) -> Node3D:
@@ -342,197 +243,43 @@ func _process(delta: float) -> void:
 	if camera == null:
 		return
 	var at := camera.global_position
-	var generation: int = _buildings.site_rows_generation if _buildings != null else 0
-	if generation != _generation:
-		_generation = generation
-		_make_all_stale()
-	_advance_falls(delta)
-	if Time.get_ticks_msec() >= _right_at:
-		_right_at = Time.get_ticks_msec() + 1000
-		if simulation_node.right_empty_bins(at):
-			_make_all_stale()
-	_ask_near(Vector2(at.x, at.z))
-	if _is_due or at.distance_to(_at) > MOVED_M:
-		_at = at
-		_is_due = false
-		_draw_round(at)
-
-
-func _make_all_stale() -> void:
-	for square in _rows:
-		_stale[square] = true
-	_search_at = 0
-
-
-# Asks for the nearest square in reach that is missing or stale, and forgets those left behind.
-func _ask_near(at: Vector2) -> void:
-	var home := Vector2i((at / SIDE_M).floor())
+	var flat := Vector2(at.x, at.z)
 	var now := Time.get_ticks_msec()
-	if home != _searched:
-		_searched = home
-		_search_at = 0
-	if now < _search_at and _pushed_square == Vector2i.MAX:
+	_follow_buildings(flat)
+	_advance_falls(delta, at)
+	if now >= _right_at:
+		_right_at = now + 1000
+		if simulation_node.right_empty_bins(at):
+			_view.refresh()
+	for square: Vector2i in _view.next(flat, now):
+		var answer: Variant = simulation_node.get_garbage_bins(Vector2(square) * GarbageView.SIDE_M, GarbageView.SIDE_M)
+		if not answer is bool:
+			_view.put(square, answer, now)
+	_draw(at)
+
+
+# After a building changed, only the squares that hold one that did are asked for again.
+func _follow_buildings(at: Vector2) -> void:
+	var generation: int = _buildings.site_rows_generation if _buildings != null else _generation
+	if generation == _generation:
 		return
-	var reach := ceili(FAR_M / SIDE_M)
-	var best := Vector2i.MAX
-	var least := FAR_M + SIDE_M
-	var oldest := Vector2i.MAX
-	var since := now - AGAIN_MS
-	for x in range(home.x - reach, home.x + reach + 1):
-		for y in range(home.y - reach, home.y + reach + 1):
-			var square := Vector2i(x, y)
-			var far := at.distance_to((Vector2(square) + Vector2(0.5, 0.5)) * SIDE_M)
-			if _rows.has(square) and not _stale.has(square):
-				if far < SACKS_M and _asked[square] < since:
-					since = _asked[square]
-					oldest = square
-				continue
-			if far < least:
-				least = far
-				best = square
-	if _pushed_square != Vector2i.MAX:
-		best = _pushed_square
-	if best == Vector2i.MAX:
-		# All are here: one is asked for again, and then none for a while.
-		_search_at = now + AGAIN_APART_MS
-		best = oldest
-	if best == Vector2i.MAX:
-		return
-	var answer: Variant = simulation_node.get_garbage_bins(Vector2(best) * SIDE_M, SIDE_M)
-	if answer is bool:
-		return
-	_pushed_square = Vector2i.MAX
-	_asked[best] = now
-	if answer["whole"]:
-		_stale.erase(best)
-	else:
-		_stale[best] = true
-	_replace(best, answer)
-	if _rows.size() > 4 * (2 * reach + 1) * (2 * reach + 1):
-		for square: Vector2i in _rows.keys():
-			if maxi(absi(square.x - home.x), absi(square.y - home.y)) > reach:
-				_drop(square)
-				_rows.erase(square)
-				_stale.erase(square)
-				_asked.erase(square)
+	var first := _view.first_square(at)
+	var stamps: Variant = simulation_node.get_garbage_stamps(Vector2(first) * GarbageView.SIDE_M,
+		GarbageView.SIDE_M, GarbageView.ACROSS)
+	if not stamps is bool:
+		_generation = generation
+		_view.compare(first, stamps)
 
 
-func _drop(square: Vector2i) -> void:
-	var rows := _rows[square]
-	_set_solid(rows, false)
-	for i in range(0, rows.size(), FLOATS):
-		var home := Vector3(rows[i], rows[i + 1], rows[i + 2])
-		_ids.erase(home)
-		_falls.erase(home)
-		_litter.erase(home)
-
-
-func _replace(square: Vector2i, answer: Dictionary) -> void:
-	var rows: PackedFloat32Array = answer["bins"]
-	var ids: PackedInt64Array = answer["ids"]
-	if _rows.get(square) == rows:
-		var same := true
-		for i in range(0, rows.size(), FLOATS):
-			var home := Vector3(rows[i], rows[i + 1], rows[i + 2])
-			if (_falls.get(home) != answer["falls"].get(home)
-					or _litter.get(home) != answer["litter"].get(home)
-					or _ids[home][0] != ids[i / 3] or _ids[home][1] != ids[i / 3 + 1]):
-				same = false
-				break
-		if same:
-			return
-	if _rows.has(square):
-		_drop(square)
-	_rows[square] = rows
-	for i in range(0, rows.size(), FLOATS):
-		var home := Vector3(rows[i], rows[i + 1], rows[i + 2])
-		_ids[home] = [ids[i / 3], ids[i / 3 + 1], square, i]
-		if answer["falls"].has(home):
-			_falls[home] = answer["falls"][home]
-		if answer["litter"].has(home):
-			_litter[home] = answer["litter"][home]
-	_set_solid(rows, true)
-	_is_due = true
-
-
-func _draw_round(at: Vector3) -> void:
-	var poses: Array[PackedFloat32Array] = []
-	for drawn in _drawn:
-		poses.append(PackedFloat32Array())
-	var pieces: Array[PackedFloat32Array] = []
-	for drawn in _pieces:
-		pieces.append(PackedFloat32Array())
-	for rows: PackedFloat32Array in _rows.values():
-		# A shed comes before its bins; their sacks lie outside it together.
-		var shed := Transform3D.IDENTITY
-		var in_shed := -1
-		for i in range(0, rows.size(), FLOATS):
-			var place := Vector3(rows[i], rows[i + 1], rows[i + 2])
-			var far := place.distance_to(at)
-			if far > FAR_M:
-				continue
-			var kind := int(rows[i + 4])
-			var pose := Transform3D(Basis(Vector3.UP, rows[i + 3]), place)
-			if kind == Kind.SHED:
-				shed = pose
-				in_shed = 0
-			elif in_shed >= 0 and place.distance_to(shed.origin) > IN_SHED_M:
-				in_shed = -1
-			var low := far > NEAR_M
-			if far < SACKS_M and not _taken.has(place) and _litter.has(place):
-				var trash := _litter[place]
-				for j in range(0, trash.size(), 5):
-					var index := int(trash[j + 4])
-					if low and index < 5:
-						index += ROUGH.size()
-					_append(pieces[index], Transform3D(Basis(Vector3.UP, trash[j + 3]), Vector3(trash[j], trash[j + 1], trash[j + 2])))
-			if far < SACKS_M and rows[i + 5] > 0.0:
-				var id := _ids[place]
-				if in_shed >= 0:
-					for k in range(in_shed, mini(in_shed + int(rows[i + 5]), 3)):
-						_add_sack(pieces, shed, SACK_PLACES[2][k], k, id, low)
-					in_shed = mini(in_shed + int(rows[i + 5]), 3)
-				elif not _taken.has(place):
-					if _falls.has(place):
-						pose.origin += pose.basis.x * 0.17
-					for k in int(rows[i + 5]):
-						_add_sack(pieces, pose, SACK_PLACES[1 if kind == Kind.BIG_GREEN else 0][k], k, id, low)
-			if _taken.has(place) or _moving.has(place):
-				continue
-			var slot := kind * 2 + (1 if far > NEAR_M else 0)
-			if _falls.has(place):
-				_append(poses[DOWN + slot], lying(_falls[place], kind == Kind.BIG_GREEN))
-				continue
-			var c := cos(rows[i + 3])
-			var s := sin(rows[i + 3])
-			poses[slot].append_array([c, 0.0, s, place.x, 0.0, 1.0, 0.0, place.y, -s, 0.0, c, place.z])
-	for i in _drawn.size():
-		_fill(_drawn[i], poses[i])
-	for i in _pieces.size():
-		_fill(_pieces[i], pieces[i])
-
-
-func _fill(drawn: MultiMeshInstance3D, poses: PackedFloat32Array) -> void:
-	drawn.visible = not poses.is_empty()
-	drawn.multimesh.instance_count = poses.size() / 12
-	if drawn.visible:
-		drawn.multimesh.buffer = poses
-
-
-static func _append(poses: PackedFloat32Array, pose: Transform3D) -> void:
-	var b := pose.basis
-	var p := pose.origin
-	poses.append_array([b.x.x, b.y.x, b.z.x, p.x, b.x.y, b.y.y, b.z.y, p.y, b.x.z, b.y.z, b.z.z, p.z])
-
-
-static func _add_sack(pieces: Array[PackedFloat32Array], of: Transform3D, at: Vector3, k: int, id: Array, low: bool) -> void:
-	var index := _sack_kind(id[0], id[1], k)
-	var poses := pieces[index + (ROUGH.size() if low else 0)]
-	var place := of * at
-	var turn := fposmod(place.x * 7.3 + place.z * 5.1 + k * 2.4, TAU)
-	var c := cos(turn)
-	var s := sin(turn)
-	poses.append_array([c, 0.0, s, place.x, 0.0, 1.0, 0.0, place.y, -s, 0.0, c, place.z])
+# Fills the draws anew when the camera has moved on or a bin changed.
+func _draw(eye: Vector3) -> void:
+	var buffers: Array[PackedFloat32Array] = _view.lay(eye)
+	for i in buffers.size():
+		var many := _drawn[i].multimesh
+		_drawn[i].visible = not buffers[i].is_empty()
+		many.instance_count = buffers[i].size() / 12
+		if _drawn[i].visible:
+			many.buffer = buffers[i]
 
 
 # The model's parts as one mesh, a surface for each material.

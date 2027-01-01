@@ -312,8 +312,8 @@ func _test_bins(mode: Node3D, ground: Ground) -> void:
 		mode.start(Vector3.ZERO, 0.0)
 		mode.set_process(false)
 		var home := Vector3(0, 0, -mode._size.x * 0.5 - 0.2)
-		bins._replace(Vector2i.ZERO, {"bins": PackedFloat32Array([0, 0, home.z, 0, trial[1], 0]),
-			"ids": PackedInt64Array([7, 0]), "falls": {}, "litter": {}})
+		bins._view.put(Vector2i.ZERO, {"bins": PackedFloat32Array([0, 0, home.z, 0, trial[1], 0]),
+			"ids": PackedInt64Array([7, 0]), "falls": {}, "litter": {}}, 0)
 		ground.answer = Vector4(0, 0, home.z - 1.7, PI) if trial[2] else null
 		ground.push = Vector2.ZERO
 		# Add a sideways component to the parking tap.
@@ -323,12 +323,12 @@ func _test_bins(mode: Node3D, ground: Ground) -> void:
 			mode.travel = acos(0.1)
 		mode._collide(STEP)
 		expect(ground.push.is_equal_approx(Vector2.UP * trial[0]), "only speed into the bin is sent")
-		expect(bins._falls.has(home) == trial[2], "the car follows the simulation's answer")
+		expect(bins.fall_of(home).is_finite() == trial[2], "the car follows the simulation's answer")
 		if trial[2] and bins._moving.has(home):
 			expect(mode.speed > 5.0 and mode.speed < 6.0, "a knock slows the car a little")
-			bins._advance_falls(0.25)
+			bins._advance_falls(0.25, Vector3.ZERO)
 			expect(bins._moving[home].model.basis.y.y > 0.1 and bins._moving[home].model.basis.y.y < 0.9, "part way down")
-			bins._advance_falls(0.25)
+			bins._advance_falls(0.25, Vector3.ZERO)
 			expect(not mode._obstacles.hit(Vector2(0, home.z - 2.2), 0.1, 0).is_empty(), "the fallen outline is solid")
 			expect(mode._obstacles.hit(Vector2(0, home.z), 0.1, 0).is_empty(), "the old place is clear")
 	bins.clear()

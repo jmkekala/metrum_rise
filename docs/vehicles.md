@@ -2509,6 +2509,11 @@ sack, white bag and torn sack switch to simpler models at 32 m. At one building 
 three sacks may also have a pizza box or two bottles beside it. One 64 m square is requested per frame
 at most, with nearby squares refreshed every few seconds.
 
+`GarbageView` in Rust (`nodes/garbage_view.rs`, `RENDER-162`) keeps what the squares hold, says which one to ask for, and
+lays out every model's instances when the camera has moved 5 m or a bin changed; the script holds the models
+and moves a bin that falls. When a building site changes anywhere, one call gives a stamp for each of the 81
+squares in reach (`get_garbage_stamps`), and only those whose buildings changed are asked for again.
+
 Only the player's vehicle tips a loose bin. The speed into its side must reach 4 m/s for 240 l or
 8 m/s for 660 l. Walking, helpers, passengers and city traffic leave it standing. Sheds, their contents
 and bins in hand cannot be tipped. The car loses a little speed. In half a second the bin falls and

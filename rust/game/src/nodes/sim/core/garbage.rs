@@ -244,6 +244,14 @@ impl SimCore {
         }
     }
 
+    /// Changes when a building in the square from `low` to `high` comes, goes or changes so that its
+    /// bins may stand elsewhere. O(buildings of the 512 m chunks it touches).
+    pub(crate) fn garbage_ground_stamp(&self, low: Vector2, high: Vector2) -> i64 {
+        (self.buildings_in(low, high).into_iter()).fold(0, |stamp, i| {
+            mix(mix(stamp ^ self.building_key(i) as u64) ^ self.garbage_stamp(i))
+        }) as i64
+    }
+
     // Changes when the plan of building `i` may.
     fn garbage_stamp(&self, i: usize) -> u64 {
         let building = &self.allocator.buildings[i];

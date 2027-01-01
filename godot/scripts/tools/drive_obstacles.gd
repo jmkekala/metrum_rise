@@ -322,10 +322,9 @@ func hit(at: Vector2, radius: float, y: float, signs := true, on_steps := false)
 	if is_instance_valid(_bins):
 		var near := _bins.solid_at(at)
 		for place: Vector3 in near:
-			if not _bins.is_taken(place):
-				var contact := _touch(_bin(place, near[place]), at, radius, y)
-				if not contact.is_empty():
-					return contact
+			var contact := _touch(_bin(place, near[place]), at, radius, y)
+			if not contact.is_empty():
+				return contact
 	if is_instance_valid(_sites):
 		for box: PackedFloat32Array in _sites.solid_at(at):
 			if not _site_shapes.has(box):
@@ -360,14 +359,14 @@ func _is_low(at: Vector2, on_wall: Vector2, y: float) -> bool:
 func _bin(place: Vector3, turned: Vector2) -> Shape:
 	var home := place
 	var cached: Shape = _bin_shapes.get(home)
-	var fall: Vector4 = _bins._falls.get(home, Vector4.INF)
+	var fall: Vector4 = _bins.fall_of(home)
 	if cached and cached.bin_pose == fall and cached.bin_turn == turned:
 		return cached
 	var original := turned
 	if fall.is_finite():
 		place = Vector3(fall.x, fall.y, fall.z)
 		turned.x = fall.w
-	var half := GarbageBins.halves(int(turned.y), fall.is_finite())
+	var half := GarbageView.halves(int(turned.y), fall.is_finite())
 	var ahead := Vector2(sin(turned.x), cos(turned.x))
 	var shape := _box(Vector2(place.x, place.z), ahead * half.y, ahead.orthogonal() * half.x, place.y)
 	shape.bin_home = home
@@ -381,10 +380,10 @@ func _bin(place: Vector3, turned: Vector2) -> Shape:
 func clear_passed_bins(at: Vector2, axis: Vector2, radius: float) -> void:
 	for i in range(_passing.size() - 1, -1, -1):
 		var home := _passing[i]
-		var fall: Vector4 = _bins._falls.get(home, Vector4.INF)
+		var fall: Vector4 = _bins.fall_of(home)
 		if not fall.is_finite():
 			_passing.remove_at(i)
-		elif not _bins._moving.has(home):
+		elif not _bins.is_falling(home):
 			var centre := Vector2(fall.x, fall.z)
 			var near := Geometry2D.get_closest_point_to_segment(centre, at - axis, at + axis)
 			if centre.distance_to(near) > radius + 0.91:
@@ -392,7 +391,7 @@ func clear_passed_bins(at: Vector2, axis: Vector2, radius: float) -> void:
 
 
 func passing_bin(home: Vector3) -> bool:
-	return _passing.has(home) or _bins._moving.has(home)
+	return _passing.has(home) or _bins.is_falling(home)
 
 
 # Only the driven vehicle calls this. Walking shares the outline alone.
