@@ -3330,7 +3330,8 @@ which looks up from under the surface, and the shore, and the patch's shader thr
 - **Rule.** A mirror draws a ground patch only if its highest point reaches within 0.5 m of that mirror's lake
   (`WET_MARGIN_M` in `water_reflection.gd`; the margin holds the soft edge of the shader's clip). The two mirrors have
   lakes at different levels, so each has a render layer of its own in the mirrors' world, and a patch is on the layers of
-  the mirrors that can show some of it. The picture is the same.
+  the mirrors that can show some of it. The picture is the same, but for the clip's soft edge, half a pixel wide, where
+  a far bank drops over a metre in one pixel.
 - **The highest point** comes with the patch's payload (`highest_m`, found by the payload's job). Under a held brush the
   shown heights are ahead of the payload, so the patch is in both mirrors until the stroke's payload is drawn.
 - **Cost.** `O(1)` with each patch event the mirrors follow already, and `O(drawn patches)` once when a mirror takes

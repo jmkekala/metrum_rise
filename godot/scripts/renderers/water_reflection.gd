@@ -33,11 +33,11 @@ const WATER_LAYER := 1 << 17
 const KEY_LIGHT_LAYER := 1 << 18
 # Must match WATER_REFLECTION_LAYER in water_reflection.gdshaderinc.
 const REFLECTION_LAYER := 1 << 19
-# Layer 17 holds nothing; it is in the second mirror camera's mask only, so a shader can tell the
-# mirrors apart. Must match WATER_REFLECTION_SECOND_LAYER in water_reflection.gdshaderinc.
+# Layer 17 is in the second mirror camera's mask only, so a shader can tell the mirrors apart, and
+# holds the ground that only that mirror draws. Must match WATER_REFLECTION_SECOND_LAYER in water_reflection.gdshaderinc.
 const SECOND_MIRROR_LAYER := 1 << 16
 # Layer 16 of the mirrors' own world is in the first camera's mask only. With the one above it says
-# which mirror draws a ground patch (_proxy_layers).
+# which mirror draws a ground patch (_choose_mirrors).
 const FIRST_MIRROR_LAYER := 1 << 15
 ## Lakes at distinct levels reflected at once, each by its own pass. Two cover a lake beside a
 ## lake, and a river's steps, which a single mirror left to the thin screen march by turns.
@@ -68,8 +68,8 @@ const FADE_S := 1.0
 ## held for its whole sweep the mirrors behind it were a third of its frame's draws (`RENDER-135`).
 const HOLD_SPEED_M_S := 40.0
 # A ground patch whose highest point lies deeper than this under a mirror's lake is not drawn in it
-# (`RENDER-164`): the patch's shader would clip every pixel. The margin holds the clip's soft edge,
-# half a pixel of ground that just reaches the surface.
+# (`RENDER-164`): the patch's shader would clip it. The margin holds the clip's soft edge, half a
+# pixel of the map; only where ground drops over a metre in one pixel, far off, is that edge wider.
 const WET_MARGIN_M := 0.5
 # Water levels this near a mirror's plane are its lake's, as Rust's vote has it.
 const PLANE_TOLERANCE_M := 0.5
@@ -393,8 +393,10 @@ func _update_mirrors() -> void:
 		_set_active(mirror, true)
 	if moved:
 		# A mirror took another lake: O(drawn patches), once.
+		var choose_start := Time.get_ticks_usec()
 		for proxy: Array in _proxies.values():
 			_choose_mirrors(proxy, proxy[6])
+		_proxy_us += Time.get_ticks_usec() - choose_start
 	_publish_planes()
 
 # The level of mirror `index`: the vote's, or while its mirror lasts without that the last one,
