@@ -4,11 +4,11 @@
 //! backdrop's product ([`backdrop`](crate::nodes::sim::render::stream::layers::backdrop)) equal
 //! to the heightmap and the authored water.
 //!
-//! The patch payloads' frame (`PatchPayloads::frame`), which holds the core under `try_lock`,
-//! publishes the sources' key: the world epoch, the terrain's source generation and the water grid's address
-//! ([`source_key`], `O(1)`). The streaming node compares it once a frame ([`check`]) with the key
-//! the job last sampled; only when it moved does a job run, on the background pool, one at a time.
-//! Nothing here adds a lock of the core to a frame. The job takes the core under `try_lock` (a busy core ends it; the next frame
+//! The patch payloads' frame (`PatchPayloads::frame`) hands on the sources' key as the simulation
+//! published it with the render snapshot (`FrameQueries::sources`, `CODE-32`): the world epoch, the
+//! terrain's source generation and the water grid's address ([`source_key`], `O(1)`). The streaming
+//! node compares it once a frame ([`check`]) with the key the job last sampled; only when it moved
+//! does a job run, on the background pool, one at a time. No frame takes the core for it. The job takes the core under `try_lock` (a busy core ends it; the next frame
 //! asks again; only a world's setup waits, [`run_now`]) for `O(storage chunks)` pointer copies of the terrain's source grid and one `Arc`
 //! of the water's depth grid, and samples off the core:
 //!

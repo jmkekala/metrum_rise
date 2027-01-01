@@ -33,8 +33,8 @@
 //! - **Requests**: a queue, edits before missing patches before band changes and nearest first as of the last
 //!   evaluation, taken up to the upload budget a frame.
 //!
-//! Costs: a still frame `O(1)` (one `try_lock` read of the land cover epoch and one of the source
-//! ceiling), stand-ins waiting
+//! Costs: a still frame `O(1)` (the land cover epoch and the source ceiling, read from the render
+//! snapshot), stand-ins waiting
 //! or not: they are checked only after an evaluation or an install, the only changes that can
 //! build their area (`O(stand-ins x subdivision²)` then); a crossing
 //! `O(ring boundary blocks + changes + queue log queue)`; a rise change above the floor (a zoom

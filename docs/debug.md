@@ -770,9 +770,11 @@ rule for game code (`CODE-25`):
   the far ground, the vegetation's generations and height limits. The core is tried only for what
   only the city holds: changed buildings, buildings first seen, a road edit's graded tiles, a
   visual batch to acknowledge. `update_building_lods` then follows the camera alone with the
-  buildings it has. Left on purpose: the garbage bins (`bins_api.rs`), which read the city itself
+  buildings it has. Two places still try each frame while there is work: the building levels while a
+  building is under construction anywhere, and the chimneys' smoke while a new day's turn is under
+  way. Left on purpose: the garbage bins (`bins_api.rs`), which read the city itself
   each frame. Core tries a frame in the 10,000-resident city before and after (2027-01-01, rates,
-  not times): still 7.2 and 1.3, turning 9.9 and 1.4; `stream_benchmark.py run --detail` counts them.
+  not times): still 7.2 and 1.2, turning 9.9 and 1.4; `stream_benchmark.py run --detail` counts them.
 - **Hovers keep their last answer.** A hover asks `hover_world_surface` or `hover_terrain`,
   which answer `false` while the core is held, and keeps that frame's outline, ring, ghost,
   label or cursor as it was; `null` still means nothing under the pointer. The bulldoze hover
