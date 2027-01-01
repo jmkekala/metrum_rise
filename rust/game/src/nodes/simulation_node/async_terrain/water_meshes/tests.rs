@@ -351,6 +351,7 @@ fn a_random_walk_ends_with_every_shown_wet_patch_drawn() {
                 let (world, asked) = jobs.swap_remove(pick(jobs.len() as u64) as usize);
                 match pick(6) {
                     0 => book.unread(world, &asked, Unread::Busy),
+                    1 => book.unread(world, &asked, Unread::Behind),
                     _ => book.finish(world, mesh(asked)),
                 }
             }
@@ -370,6 +371,16 @@ fn a_random_walk_ends_with_every_shown_wet_patch_drawn() {
     }
     for (world, asked) in std::mem::take(&mut jobs) {
         book.finish(world, mesh(asked));
+    }
+    // Where the core was ahead, the ground is drawn anew, and the water on it.
+    let behind = book.patches.iter().filter(|(_, patch)| {
+        patch.request.is_some_and(|request| request.stage == Stage::Behind)
+    });
+    for (key, cover, signature) in behind
+        .map(|(key, patch)| (*key, patch.cover + 1, patch.signature))
+        .collect::<Vec<_>>()
+    {
+        book.drawn(key, cover, signature, true);
     }
     serve(&mut book);
     serve(&mut book);

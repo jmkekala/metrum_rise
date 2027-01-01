@@ -5,8 +5,9 @@
 use super::*;
 
 // A request for the payload of patch (0, 0) at what `core` holds now.
-fn water_request(core: &SimCore) -> PayloadRequest<(u64, u64)> {
-    let generation = (core.watermap.render_generation(), core.cached_road_mesh_generation);
+fn water_request(core: &SimCore) -> PayloadRequest<WaterGeneration> {
+    let cover = core.terrain_payload_generation_for_patch(0, 0);
+    let generation = (core.watermap.render_generation(), core.cached_road_mesh_generation, cover);
     PayloadRequest { at: (0, 0), id: 1, generation }
 }
 

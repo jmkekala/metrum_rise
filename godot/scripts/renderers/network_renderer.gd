@@ -100,16 +100,13 @@ func _show_pair(pair: PackedInt64Array) -> void:
 	_part_ms["road_mesh"] = float(Time.get_ticks_usec() - road_start_us) / 1000.0
 
 # What reads the live network follows a pair once the simulation accepted it, in the frame that drew
-# it or a later one: the road tool's topology, the water under the roads, the no-build overlay.
+# it or a later one: the road tool's topology, the no-build overlay. The water looks itself which
+# ground was drawn anew (`take_wet_patches_on_new_ground`).
 func _follow_accepted_pair() -> void:
 	var patches: Variant = simulation_node.take_accepted_pair()
 	if patches == null:
 		return
 	road_tool.mark_network_topology_dirty()
-	var water_start_us := Time.get_ticks_usec()
-	if water:
-		water.refresh_road_covered_patches(patches)
-	_part_ms["water_visuals"] = float(Time.get_ticks_usec() - water_start_us) / 1000.0
 	if zoning_overlay:
 		zoning_overlay.mark_no_build_dirty()
 	if _road_debug_enabled:

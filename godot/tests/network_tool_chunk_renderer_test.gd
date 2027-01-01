@@ -141,14 +141,6 @@ class MockTerrain:
 	func commit_prepared_terrain_visual_update(_prepared: Dictionary) -> void:
 		commit_count += 1
 
-class MockWater:
-	extends Node
-
-	var refresh_count: int = 0
-
-	func refresh_road_covered_patches(_keys: PackedInt32Array) -> void:
-		refresh_count += 1
-
 class MockZoningOverlay:
 	extends Node
 
@@ -238,7 +230,7 @@ func _run() -> void:
 	var terrain := MockTerrain.new()
 	terrain.name = "Terrain"
 	host.add_child(terrain)
-	var water := MockWater.new()
+	var water := Node.new()
 	water.name = "Water"
 	host.add_child(water)
 	var zoning_overlay := MockZoningOverlay.new()
@@ -476,7 +468,6 @@ func _run() -> void:
 	)
 	_expect(simulation.acknowledged_generations == [10], "the complete pair must be acknowledged once")
 	_expect(simulation.dirty, "a waiting acknowledgement must retain network dirtiness")
-	_expect(water.refresh_count == 0, "water clipping must wait for the acknowledgement")
 	_expect(zoning_overlay.dirty_count == 0, "zoning visuals must wait for the acknowledgement")
 	_expect(
 		road_tool.topology_dirty_count == atomic_previous_topology_dirty_count,
@@ -485,12 +476,11 @@ func _run() -> void:
 
 	network_renderer._process(0.0)
 	_expect(terrain.commit_count == 1, "a pair whose acknowledgement waits must not be drawn again")
-	_expect(water.refresh_count == 0, "nothing follows while the acknowledgement waits")
+	_expect(zoning_overlay.dirty_count == 0, "nothing follows while the acknowledgement waits")
 	simulation.repeat_acknowledgement()
 	for frame in 2:
 		network_renderer._process(0.0)
 	_expect(simulation.acknowledged_generations == [10], "the scripts must not repeat an acknowledgement")
-	_expect(water.refresh_count == 1, "water clipping must refresh after exact acknowledgement")
 	_expect(zoning_overlay.dirty_count == 1, "zoning visuals must refresh after exact acknowledgement")
 	_expect(
 		road_tool.topology_dirty_count == atomic_previous_topology_dirty_count + 1,
@@ -512,7 +502,7 @@ func _test_streamed_hydration() -> void:
 	var simulation := MockSimulation.new()
 	simulation.name = "SimulationNode"
 	host.add_child(simulation)
-	for mock: Node in [MockTerrain.new(), MockWater.new(), MockZoningOverlay.new()]:
+	for mock: Node in [MockTerrain.new(), Node.new(), MockZoningOverlay.new()]:
 		mock.name = ["Terrain", "Water", "ZoningOverlay"][host.get_child_count() - 1]
 		host.add_child(mock)
 	var road_tool := TestRoadTool.new()

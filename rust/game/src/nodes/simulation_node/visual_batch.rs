@@ -7,9 +7,11 @@
 //! the network is dirty the batch is the roads with the ground under them, for `NetworkRenderer`;
 //! else the ground alone, for `terrain.gd`, which gets every batch in a scene without roads (the
 //! world editor). An acknowledgement that finds the core busy waits here and is repeated in the
-//! payloads' frame ([`PatchPayloads::frame`]); no batch is given meanwhile.
+//! payloads' frame ([`PatchPayloads::frame`]); no batch is given meanwhile. The water on the ground
+//! of an acknowledged batch is drawn anew: roads and building sites take cells out of it.
 
 use super::*;
+use std::collections::BTreeSet;
 
 /// Patches by column and row, each at the payload generation it changed to.
 type PatchStates = Arc<Vec<(usize, usize, u64)>>;
@@ -50,6 +52,8 @@ enum Showing<B> {
 pub(super) struct VisualBatches {
     ground: Showing<VisualBatch>,
     water: Showing<PatchStates>,
+    /// The patches whose ground was drawn anew and acknowledged, until the water asks for them.
+    new_ground: BTreeSet<(usize, usize)>,
     /// Someone has asked for a pair: the scene draws roads.
     roads_drawn: bool,
 }
@@ -89,6 +93,7 @@ impl VisualBatches {
                     // ground alone.
                     core.publish_terrain_render_state(&mut snapshot);
                     core.publish_network_render_state(&mut snapshot);
+                    self.new_ground.extend(batch.patches.iter().map(|&(x, z, _)| (x, z)));
                     if pair && self.roads_drawn {
                         Showing::Accepted(batch)
                     } else {
@@ -144,6 +149,10 @@ impl PatchPayloads {
         let patches = Arc::clone(&batch.patches);
         batches.ground = Showing::Nothing;
         Some(patches)
+    }
+
+    fn take_new_ground(&self) -> BTreeSet<(usize, usize)> {
+        std::mem::take(&mut self.visual().new_ground)
     }
 
     fn take_water_batch(&self) -> Option<PatchStates> {
@@ -229,6 +238,20 @@ impl SimulationNode {
         self.patch_payloads.has_pending_visual_batch()
     }
 
+    /// The built water patches with water (flat x, z pairs) whose ground a road, a site or a brush
+    /// changed and a batch drew since the last call: their water is to be drawn anew.
+    /// `O(changed patches)`.
+    #[func]
+    pub fn take_wet_patches_on_new_ground(&self) -> PackedInt32Array {
+        let new_ground = self.patch_payloads.take_new_ground();
+        if new_ground.is_empty() {
+            return PackedInt32Array::new();
+        }
+        let book = self.water_meshes.lock();
+        let keys = new_ground.into_iter().map(|(x, z)| [x as i32, z as i32]);
+        keys.filter(|&key| book.is_wet(key)).flatten().collect()
+    }
+
     /// The water patches an edit changed, as `(x, z, generation)`; empty while an acknowledgement
     /// waits.
     #[func]
@@ -248,6 +271,7 @@ impl SimulationNode {
 mod tests {
     use super::*;
     use crate::nodes::sim::render::stream::layers::terrain::{Limits, PatchStream, TERRAIN_COSTS};
+    use async_terrain::{CorePayload, PatchAt};
     use fixtures::test_core_with_flat_terrain;
 
     // The scripts' side of a small flat world with one patch's ground changed.
@@ -413,6 +437,45 @@ mod tests {
         assert!(!payloads.core.lock().unwrap().network_dirty && payloads.published_batch().is_none());
         assert!(payloads.take_accepted_pair().is_some(), "accepted in a later frame");
         assert!(!payloads.has_pending_visual_batch());
+    }
+
+    // A site or a brush changes the ground alone, and with it what the water's mesh leaves out
+    // (its cover): each patch is named once, when its ground is drawn and acknowledged, and a
+    // payload made before is not drawn.
+    #[test]
+    fn water_is_drawn_anew_on_any_new_ground() {
+        let mut world = World::new();
+        world.payloads.take_new_ground();
+        for roads in [false, true] {
+            let held = |world: &World, (x, z): PatchAt| {
+                let core = world.payloads.core.lock().unwrap();
+                core.terrain_payload_generation_for_patch(x, z)
+            };
+            world.edit(0.0, roads);
+            let batch = world.payloads.take_visual_batch(roads).expect("the changed ground");
+            let &(x, z, cover) = batch.patches.first().expect("a changed patch");
+            assert_eq!(held(&world, (x, z)), cover);
+            let of = |world: &World| {
+                WaterPatchPayload::generation(&world.payloads.snapshot.read().unwrap(), (x, z))
+            };
+            let before = of(&world);
+            assert_eq!(before.2, cover, "a payload is of its patch's ground");
+            assert!(world.payloads.take_new_ground().is_empty(), "the ground is not drawn yet");
+            world.with_the_core_busy(|payloads| {
+                payloads.visual_batch_drawn();
+                assert!(payloads.take_new_ground().is_empty(), "nor acknowledged");
+            });
+            world.frame();
+            let drawn = batch.patches.iter().map(|&(x, z, _)| (x, z)).collect::<BTreeSet<_>>();
+            assert_eq!(world.payloads.take_new_ground(), drawn);
+            assert!(world.payloads.take_new_ground().is_empty(), "once");
+            world.payloads.take_accepted_pair();
+            world.edit(0.0, false);
+            assert_ne!(of(&world), before, "a payload made before is none of the new ground's");
+            world.payloads.take_visual_batch(false).expect("the ground alone");
+            world.payloads.visual_batch_drawn();
+            world.payloads.take_new_ground();
+        }
     }
 
     #[test]

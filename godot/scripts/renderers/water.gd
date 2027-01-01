@@ -71,8 +71,8 @@ var _pooled_sent: int = -1
 var resident_patch_lookup: Dictionary = {}
 # Patches whose own draw the stream node holds (stream_hold_draw).
 var _held_draws := {}
-# Built patches a road commit changed that draw no payload of the new road surface yet.
-var _road_redraws := {}
+# Built wet patches whose ground was drawn anew and that draw no payload of it yet.
+var _ground_redraws := {}
 var patch_resource_pool: Array[Dictionary] = []
 var terrain_world_size: Vector2 = Vector2.ZERO
 var terrain_patch_interval_cells: int = 1
@@ -182,8 +182,7 @@ func _process(delta: float) -> void:
 		var border_start_us := Time.get_ticks_usec()
 		_rebuild_water_border()
 		border_elapsed_ms = float(Time.get_ticks_usec() - border_start_us) / 1000.0
-	for key: Vector2i in _road_redraws.keys():
-		_upload_patch(key)
+	_redraw_on_new_ground()
 
 	# The changed patches' work, charged to the frame's install ledger (`RENDER-32-Q`).
 	if upload_elapsed_ms > 0.0:
@@ -270,7 +269,7 @@ func has_pending_render_work(include_background_cache: bool = true) -> bool:
 	return (
 		payloads.x > 0
 		or simulation_node.is_water_dirty()
-		or not _road_redraws.is_empty()
+		or not _ground_redraws.is_empty()
 		or simulation_node.has_pending_water_meshes()
 		or _stream.has_water_pending_work()
 		or (include_background_cache and (payloads.y > 0 or payloads.z > 0))
@@ -408,17 +407,18 @@ func _tell_payload_drawn(key: Vector2i, patch_data: Dictionary) -> bool:
 	return simulation_node.water_patch_drawn(key, int(patch_data.get("cover_generation", 0)),
 		int(patch_data.get("depth_signature", 0)), _patch_visible_depth_count(patch_data) > 0)
 
-## Draws the built ones of `flat_pairs` anew after a road commit, whose surface cuts the water: at
-## once if the payload is there, else in the frame it arrives.
-func refresh_road_covered_patches(flat_pairs: PackedInt32Array) -> void:
-	var built := PackedInt32Array()
-	for key in _dirty_patch_keys(flat_pairs):
-		if patches.has(key):
-			_road_redraws[key] = true
-			built.append_array([key.x, key.y])
-	if not built.is_empty():
-		simulation_node.request_water_patch_payloads(built)
-	for key in _dirty_patch_keys(built):
+# Draws the water anew whose ground was: roads and building sites take cells out of it. Each in the
+# frame its payload is there.
+func _redraw_on_new_ground() -> void:
+	var on_new_ground: PackedInt32Array = simulation_node.take_wet_patches_on_new_ground()
+	if not on_new_ground.is_empty():
+		simulation_node.request_water_patch_payloads(on_new_ground)
+		for key in _dirty_patch_keys(on_new_ground):
+			_ground_redraws[key] = true
+	for key: Vector2i in _ground_redraws.keys():
+		if not patches.has(key):
+			_ground_redraws.erase(key)
+			continue
 		_upload_patch(key)
 
 # Draws built `key` from its current payload; false while there is none (it is asked for then).
@@ -433,7 +433,7 @@ func _upload_patch(key: Vector2i) -> bool:
 	fetch_elapsed_ms += float(Time.get_ticks_usec() - fetch_start_us) / 1000.0
 	if patch_data.is_empty():
 		return false
-	_road_redraws.erase(key)
+	_ground_redraws.erase(key)
 
 	patch["last_patch_data"] = _payload_metadata(patch_data)
 	var texture_width := int(patch_data["texture_width"])
@@ -623,7 +623,7 @@ func _free_patch(key: Vector2i) -> void:
 	_release_water_patch_resources(patch)
 	patches.erase(key)
 	resident_patch_lookup.erase(key)
-	_road_redraws.erase(key)
+	_ground_redraws.erase(key)
 	_refresh_terrain_patch_binding(key)
 	patch_bounds_changed.emit(key)
 	_water_debug_patch_removes += 1
@@ -635,7 +635,7 @@ func _clear_patches() -> void:
 	patches.clear()
 	resident_patch_lookup.clear()
 	_held_draws.clear()
-	_road_redraws.clear()
+	_ground_redraws.clear()
 	patches_cleared.emit()
 
 func _prewarm_water_patch_resource_pool() -> void:

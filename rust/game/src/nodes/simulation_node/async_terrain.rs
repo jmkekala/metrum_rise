@@ -14,9 +14,9 @@ pub(crate) use water_meshes::{MeshCause, ReadyMesh, WaterMeshes};
 
 #[cfg(test)]
 pub(in crate::nodes::simulation_node) use patch_payloads::{
-    CorePayload, PayloadDeferral, build_sources,
+    CorePayload, PayloadDeferral, WaterGeneration, build_sources,
 };
 #[cfg(test)]
-pub(in crate::nodes::simulation_node) use payload_jobs::PayloadRequest;
+pub(in crate::nodes::simulation_node) use payload_jobs::{PatchAt, PayloadRequest};
 #[cfg(test)]
 pub(in crate::nodes::simulation_node) use water_meshes::{current_mesh_key, read_mesh_sources};

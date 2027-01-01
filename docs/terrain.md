@@ -18826,7 +18826,13 @@ a world load under a budget of their own (below). The rules and constants are th
     ones, nearest first, while fewer than 48 are being built (during a load's preload 256 built or
     waiting for their upload, and 64 MB of the largest meshes of their steps). The job reads the
     sources itself, 32 patches a lock, and never waits for the core: busy, the request waits again;
-    already newer, it waits for the payload that comes. The main thread reads no source any more.
+    already newer, it waits until the patch is drawn anew. The main thread reads no source any more.
+  - *New ground under water* (found in review): a building site or a brush moves a patch's cover like
+    a road does, yet only roads had the water drawn anew. A patch with a house built on its shore
+    kept its mesh for good: coarse when the camera came near, or none at all. Now every acknowledged
+    batch names the patches whose ground it drew (`VisualBatches::new_ground`), `water.gd` asks for
+    the wet ones each frame (`take_wet_patches_on_new_ground`), and a water payload is of its patch's
+    ground too, so one made before is not drawn. `O(changed patches)`.
   - *Upload*: in the stream node's frame, under its one budget and the ledger's owner `Water`: holes
     before the patch units (the frame's first always), upgrades after them with the holes' reserve
     left free, kept ones last in the room that is left. The price is predicted from the mesh's bytes

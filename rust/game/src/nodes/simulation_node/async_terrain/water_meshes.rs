@@ -47,7 +47,8 @@ enum Stage {
     Building,
     /// Built, for its upload.
     Ready,
-    /// The core is past the record: the payload that comes will change the record.
+    /// The core is past the record: the patch is drawn anew once its new ground or water is
+    /// (`take_wet_patches_on_new_ground`, `take_water_batch`), which changes the record.
     Behind,
 }
 
@@ -302,6 +303,11 @@ impl MeshBook {
     /// `key` was built hidden. Returns its water.
     pub(crate) fn built(&self, key: PatchKey) -> Option<WaterState> {
         self.patches.get(&key).map(Patch::state)
+    }
+
+    /// Whether the built patch `key` has water.
+    pub(in crate::nodes::simulation_node) fn is_wet(&self, key: PatchKey) -> bool {
+        self.patches.get(&key).is_some_and(|patch| patch.wet)
     }
 
     /// `key` draws at `step` from now on.

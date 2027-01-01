@@ -4,7 +4,7 @@
 
 use super::async_terrain::{
     current_mesh_key, read_mesh_sources,
-    CorePayload, PayloadDeferral, PayloadRequest, TerrainPatchPayload, WaterPatchPayload,
+    CorePayload, PayloadDeferral, PayloadRequest, TerrainPatchPayload, WaterGeneration, WaterPatchPayload,
     build_sources,
 };
 use super::*;

@@ -80,6 +80,7 @@
 //! | | `intersect_world_surface` | `road_tool.gd`, `select_tool.gd`, `input_manager.gd` |
 //! | **Water** | `is_water_dirty` | `water.gd` |
 //! | | `take_water_batch`, `acknowledge_water_batch`, `request_water_patch_payloads` | `water.gd` |
+//! | | `take_wet_patches_on_new_ground` | `water.gd` |
 //! | | `take_water_patch_payload`, `get_water_patch_payload_counts` | `water.gd` |
 //! | | `water_patch_drawn`, `has_pending_water_meshes`, `get_water_mesh_counts` | `water.gd` |
 //! | | `get_water_patch_debug` | `water.gd` |

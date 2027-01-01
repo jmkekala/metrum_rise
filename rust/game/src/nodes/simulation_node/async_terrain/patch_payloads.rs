@@ -27,12 +27,15 @@ pub(in crate::nodes::simulation_node) struct TerrainPatchPayload {
 
 /// A water patch's depths, at the water's source generation and the road surface's.
 pub(in crate::nodes::simulation_node) struct WaterPatchPayload {
-    pub(in crate::nodes::simulation_node) request: PayloadRequest<(u64, u64)>,
+    pub(in crate::nodes::simulation_node) request: PayloadRequest<WaterGeneration>,
     pub(in crate::nodes::simulation_node) patch: WaterPatchSnapshot,
     pub(in crate::nodes::simulation_node) depth_bytes: Vec<u8>,
-    /// The patch's terrain payload generation, which keys its mesh (`WaterPatchMeshCacheKey`).
-    pub(in crate::nodes::simulation_node) cover_generation: u64,
 }
+
+/// What a water payload is of: the water's generation, the road meshes', and the patch's terrain
+/// payload generation, which keys its mesh (`WaterPatchMeshCacheKey::cover_generation`): a site or a
+/// brush moves it alone.
+pub(in crate::nodes::simulation_node) type WaterGeneration = (u64, u64, u64);
 
 impl PatchPayload for TerrainPatchPayload {
     type Generation = u64;
@@ -42,8 +45,8 @@ impl PatchPayload for TerrainPatchPayload {
 }
 
 impl PatchPayload for WaterPatchPayload {
-    type Generation = (u64, u64);
-    fn request(&self) -> PayloadRequest<(u64, u64)> {
+    type Generation = WaterGeneration;
+    fn request(&self) -> PayloadRequest<WaterGeneration> {
         self.request
     }
 }
@@ -124,16 +127,19 @@ impl CorePayload for WaterPatchPayload {
         &of.water
     }
 
-    fn generation(snapshot: &RenderSnapshot, _: PatchAt) -> (u64, u64) {
-        (snapshot.water_payload_generation, snapshot.network_generation)
+    fn generation(snapshot: &RenderSnapshot, (x, z): PatchAt) -> WaterGeneration {
+        let cover = snapshot.terrain_payload_generation_for_patch(x, z);
+        (snapshot.water_payload_generation, snapshot.network_generation, cover)
     }
 
     fn build(
         core: &mut SimCore,
-        request: PayloadRequest<(u64, u64)>,
+        request: PayloadRequest<WaterGeneration>,
     ) -> Result<Self, PayloadDeferral> {
         let (x, z) = request.at;
-        let generation = (core.watermap.render_generation(), core.cached_road_mesh_generation);
+        let cover = core.terrain_payload_generation_for_patch(x, z);
+        let generation =
+            (core.watermap.render_generation(), core.cached_road_mesh_generation, cover);
         if generation != request.generation || !core.transit_network.roadbed.is_current() {
             return Err(PayloadDeferral::Retry);
         }
@@ -143,7 +149,6 @@ impl CorePayload for WaterPatchPayload {
             request,
             depth_bytes: SimulationNode::f32_bytes_vec(&patch.depth_data),
             patch,
-            cover_generation: core.terrain_payload_generation_for_patch(x, z),
         })
     }
 }

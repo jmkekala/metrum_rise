@@ -68,7 +68,7 @@ impl SimulationNode {
         );
         dict.set(
             "cover_generation",
-            i64::try_from(payload.cover_generation).unwrap_or(i64::MAX),
+            i64::try_from(payload.request.generation.2).unwrap_or(i64::MAX),
         );
         dict
     }
