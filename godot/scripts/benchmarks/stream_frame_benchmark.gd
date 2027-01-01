@@ -474,9 +474,13 @@ func run(bench: Node) -> void:
 		if not settled:
 			bench._fail("the zoom's start did not settle")
 			return
+		if OS.get_environment("METRUM_STREAM_INVENTORY") == "1":
+			_report["zoom_inventory"] = {"before": PipelineInventory.collect(main)}
 		for zoom: Array in [["zoom_in", DISTANCE_M, ZOOM_NEAR_M], ["zoom_out", ZOOM_NEAR_M, DISTANCE_M],
 				["zoom_in_repeat", DISTANCE_M, ZOOM_NEAR_M]]:
 			_report.samples.append(await _capture_view(bench, zoom[0], ZOOM_S, base, 5, zoom[1], zoom[2], true))
+			if zoom[0] == "zoom_in" and OS.get_environment("METRUM_STREAM_INVENTORY") == "1":
+				_report.zoom_inventory["after"] = PipelineInventory.collect(main)
 		# The far zooms (`RENDER-32-N`), each from a settled start; the last is followed by a
 		# settle, so what entered in its last frames draws inside the run.
 		var near := base.duplicate()

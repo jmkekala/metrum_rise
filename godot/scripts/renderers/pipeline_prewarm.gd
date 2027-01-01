@@ -38,6 +38,7 @@ const ChimneySmoke := preload("res://scripts/renderers/chimney_smoke.gd")
 const RotorDust := preload("res://scripts/tools/rotor_dust.gd")
 const StreetLitter := preload("res://scripts/tools/street_litter.gd")
 const StreetSpray := preload("res://scripts/tools/street_spray.gd")
+const UnderstoryFloor := preload("res://scripts/renderers/understory_floor.gd")
 
 ## A group's name, its pairs' builder (a Callable answering `[Mesh, Material or null]` pairs) and
 ## whether the water mirror draws it (its pipelines are also wanted at the mirror's MSAA).
@@ -56,7 +57,10 @@ func add(scenario: RID, pairs: Array) -> void:
 	_pairs.append_array(pairs)
 	for pair: Array in pairs:
 		var mesh := pair[0] as Mesh
-		if mesh == null or mesh.get_surface_count() == 0:
+		if mesh == null:
+			push_error("Pipeline prewarm: a template that is no mesh compiles nothing: %s" % str(pair))
+			continue
+		if mesh.get_surface_count() == 0:
 			continue
 		var instance := RenderingServer.instance_create()
 		RenderingServer.instance_set_visible(instance, false)
@@ -112,6 +116,9 @@ static func groups() -> Array[Dictionary]:
 		pairs.append_array(TerrainRenderer.pipeline_prewarm_border())
 		pairs.append_array(WaterRenderer.pipeline_prewarm_border())
 		return pairs))
+	# The first close view's forest floor (its plants, their cards, its patches and duff), paced
+	# like every later group.
+	out.append(_group("floor", func() -> Array: return UnderstoryFloor.pipeline_prewarm_surfaces()))
 	# The graded tiles' base cells: the terrain shader on the lattice's vertex format.
 	out.append(_group("base_cells", func() -> Array:
 		return TerrainGradedTiles.pipeline_prewarm_base_cells()))
