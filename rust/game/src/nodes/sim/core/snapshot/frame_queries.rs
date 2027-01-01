@@ -23,7 +23,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use godot::prelude::{Vector2, Vector2i, Vector3};
 
@@ -238,6 +238,30 @@ impl SurfaceView {
             query_index: None,
         };
         SCRATCH.with_borrow_mut(|scratch| query(&surface, scratch))
+    }
+}
+
+/// The ground height last asked for, and the surface and place it was for. Beside a yard's walls one
+/// surface query takes 0.05 ms, and the scripts of a frame ask for the same place.
+#[derive(Default)]
+pub(crate) struct GroundAsked {
+    // Weak: it holds no old world, and while it stands no other surface can take its address.
+    surface: Weak<SurfaceView>,
+    at: Vector2,
+    height: f32,
+}
+
+impl GroundAsked {
+    /// [`SurfaceView::surface_height_at`] of `surface` at `pos`, asked only when either changed.
+    pub(crate) fn height(&mut self, surface: &Arc<SurfaceView>, pos: Vector2) -> f32 {
+        if self.at != pos || !std::ptr::eq(self.surface.as_ptr(), Arc::as_ptr(surface)) {
+            *self = Self {
+                surface: Arc::downgrade(surface),
+                at: pos,
+                height: surface.surface_height_at(pos),
+            };
+        }
+        self.height
     }
 }
 

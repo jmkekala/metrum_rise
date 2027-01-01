@@ -63,6 +63,11 @@ func fit(sun: DirectionalLight3D, camera: Camera3D, height: float) -> void:
 	_texels = texels
 
 
+## Whether another `fit()` for the same camera would leave the cascades as they are.
+func is_settled() -> bool:
+	return _angle == _seen_angle
+
+
 ## Texels along a side of the map that holds every cascade: twice the project's for four of them.
 static func atlas_size(splits: int) -> int:
 	var size: int = ProjectSettings.get_setting_with_override("rendering/lights_and_shadows/directional_shadow/size")

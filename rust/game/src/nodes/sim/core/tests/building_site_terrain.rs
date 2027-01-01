@@ -3,6 +3,7 @@
 //! Zoned yard coverage on sloping roads, using production placement and terrain compilation.
 
 use super::*;
+use crate::nodes::sim::core::GroundAsked;
 use crate::nodes::sim::core::street_scene::make_explicit;
 use crate::simulation::terrain::graded::{
     GradedSurface, GroundClass, QueryScratch, TerrainQueryIndex,
@@ -300,15 +301,26 @@ fn terrain_query_index_stays_fresh_across_road_load_site_and_base_mutations() {
 // publishes nothing.
 fn assert_frame_queries_current(core: &mut SimCore, stage: &str) {
     let before = core.frame_queries().sequence;
+    let former = core.frame_queries().surface.clone();
     assert!(core.refresh_frame_queries().is_some(), "{stage}: the edit republishes");
     assert!(core.frame_queries().sequence > before, "{stage}: sequence");
     assert!(core.refresh_frame_queries().is_none(), "{stage}: a second refresh publishes");
     let queries = core.frame_queries().clone();
     let surface = queries.surface.as_ref().expect("a publication has a surface");
     core.prepare_site_queries();
+    // Asked twice for each place, and first for a place the surface before answered.
+    let mut asked = GroundAsked::default();
+    asked.height(former.as_ref().unwrap_or(surface), Vector2::new(-219.63, -219.81));
     for z in (-220..=220).step_by(11) {
         for x in (-220..=220).step_by(13) {
             let pos = Vector2::new(x as f32 + 0.37, z as f32 + 0.19);
+            for _ in 0..2 {
+                assert_eq!(
+                    asked.height(surface, pos).to_bits(),
+                    surface.surface_height_at(pos).to_bits(),
+                    "{stage}: the kept height at {pos:?}"
+                );
+            }
             assert_eq!(
                 surface.surface_height_at(pos).to_bits(),
                 core.get_world_surface_height_internal(pos).to_bits(),

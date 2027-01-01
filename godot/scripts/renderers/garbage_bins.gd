@@ -84,9 +84,11 @@ static var _materials: Dictionary[String, Material] = {}
 # By square: the bins' rows, and the squares to be asked for again.
 var _rows: Dictionary[Vector2i, PackedFloat32Array] = {}
 var _stale: Dictionary[Vector2i, bool] = {}
-# When each was last asked for, and any was again.
+# When each was last asked for.
 var _asked: Dictionary[Vector2i, int] = {}
-var _again := 0
+# The square last searched from, and when to search from it again.
+var _searched := Vector2i.MAX
+var _search_at := 0
 var _taken: Dictionary[Vector3, bool] = {}
 # By square of SOLID_M: where each stands, and yaw and kind.
 var _solid: Dictionary[Vector2i, Dictionary] = {}
@@ -360,10 +362,13 @@ func _process(delta: float) -> void:
 # Asks for the nearest square in reach that is missing or stale, and forgets those left behind.
 func _ask_near(at: Vector2) -> void:
 	var home := Vector2i((at / SIDE_M).floor())
+	var now := Time.get_ticks_msec()
+	if home == _searched and now < _search_at and _pushed_square == Vector2i.MAX:
+		return
+	_searched = home
 	var reach := ceili(FAR_M / SIDE_M)
 	var best := Vector2i.MAX
 	var least := FAR_M + SIDE_M
-	var now := Time.get_ticks_msec()
 	var oldest := Vector2i.MAX
 	var since := now - AGAIN_MS
 	for x in range(home.x - reach, home.x + reach + 1):
@@ -380,11 +385,12 @@ func _ask_near(at: Vector2) -> void:
 				best = square
 	if _pushed_square != Vector2i.MAX:
 		best = _pushed_square
-	if best == Vector2i.MAX and now > _again + AGAIN_APART_MS:
+	if best == Vector2i.MAX:
+		# All are here: one is asked for again, and then none for a while.
+		_search_at = now + AGAIN_APART_MS
 		best = oldest
 	if best == Vector2i.MAX:
 		return
-	_again = now
 	var answer: Variant = simulation_node.get_garbage_bins(Vector2(best) * SIDE_M, SIDE_M)
 	if answer is bool:
 		return

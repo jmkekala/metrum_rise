@@ -310,6 +310,9 @@ var _stroke_change_shown := false
 # The last strokes' changes, a texture layer and a column each: first sample XZ, spacing and the
 # stroke's number, 0 for a free layer (`TERRAIN-105`).
 var _stroke_change_strokes := NO_STROKES
+## Moves whenever a patch's material, mesh or place may have changed, so that what copies them (grass.gd)
+## reads them only then.
+var material_revision := 0
 ## The last stroke's number, counted from 1.
 var stroke_number := 0
 var _stroke_held := false
@@ -605,9 +608,10 @@ func _process_graded_tiles() -> void:
 	graded_tiles.process(eye, _graded_materials_changed)
 	_graded_materials_changed.clear()
 
-# A material parameter of patch `key` the graded cells copy may have changed (`key` null for a
-# patch dictionary without one: nothing to sync).
+# A material parameter of patch `key` the graded cells or the grass copy may have changed (`key` null
+# for a patch dictionary without one: nothing to sync).
 func _graded_material_changed(key: Variant) -> void:
+	material_revision += 1
 	if graded_tiles != null and key is Vector2i:
 		_graded_materials_changed[key] = true
 
@@ -621,6 +625,7 @@ func _patch_parameters_changed(patch: Dictionary, names: Array[StringName]) -> v
 # Lends the graded tiles patch `key`'s node, material and culling box after its residency,
 # payload or LOD step changed; a patch that is not resident or has no payload lends none.
 func _graded_patch_changed(key: Vector2i) -> void:
+	material_revision += 1
 	if graded_tiles == null:
 		return
 	var patch: Dictionary = patches.get(key, {})
@@ -2922,6 +2927,7 @@ func _refresh_work_area_masks() -> void:
 		_rebind_work_areas()
 
 func _rebind_work_areas() -> void:
+	material_revision += 1
 	for key in patches.keys():
 		_bind_work_areas(patches[key]["material"])
 	for material in _backdrop.materials:

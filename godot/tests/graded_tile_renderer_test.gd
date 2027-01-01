@@ -641,6 +641,7 @@ func _check_production_renderer(host: Node3D, simulation: SimulationNode) -> voi
 	_check_grass_cards(grass)
 	for frame in 3:
 		await process_frame
+	_check_grass_bindings(grass, terrain)
 	var idle_before := graded.get_pool_counters()
 	var mask_renders_before := grass.mask_renders
 	var mask_syncs_before := grass.mask_mirror_syncs
@@ -673,6 +674,7 @@ func _check_production_renderer(host: Node3D, simulation: SimulationNode) -> voi
 		"a changed payload refreshes the grass mask")
 	_expect(grass.mask_mirror_syncs > edit_mask_syncs_before,
 		"a changed payload refreshes the grass-mask mirrors")
+	_check_grass_bindings(grass, terrain)
 	if DisplayServer.get_name() != "headless":
 		await _check_grass_ground(grass, simulation, terrain)
 	var faces := 0
@@ -706,6 +708,23 @@ func _check_production_renderer(host: Node3D, simulation: SimulationNode) -> voi
 	terrain.free()
 	camera.free()
 	water.free()
+
+# The grass copies its patches' materials only when the terrain says one may have changed
+# (`material_revision`): what it draws with must be what the patches hold.
+func _check_grass_bindings(grass: Node3D, terrain: Node3D) -> void:
+	var checked := 0
+	for slot in grass._keys.size():
+		if grass._keys[slot] == Vector2i(-1, -1) or not grass._far_draws[slot].visible:
+			continue
+		var held := terrain.patches[grass._keys[slot]]["material"] as ShaderMaterial
+		for layer: Array in [grass._draws, grass._near_draws, grass._far_draws]:
+			if not layer[slot].visible or layer[slot].multimesh.visible_instance_count == 0:
+				continue
+			for parameter: StringName in GrassRenderer.TERRAIN_PARAMETERS:
+				_expect(layer[slot].material_override.get_shader_parameter(parameter) == held.get_shader_parameter(parameter),
+					"the grass draws with its patch's %s" % parameter)
+				checked += 1
+	_expect(checked > 0, "a grass layer is in view")
 
 # VEG-38: every grass layer draws the card mesh (UV2 across each card, the shader's mesh contract):
 # the meadow three cards a cell in two segments, the near layer six in one, the far layer one

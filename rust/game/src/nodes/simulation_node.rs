@@ -290,6 +290,8 @@ pub struct SimulationNode {
     watched_car: std::cell::Cell<i64>,
     /// The doors near the player on foot and the people of the player's jobs (`RENDER-149`).
     doors_near: std::cell::RefCell<crate::nodes::sim::core::DoorsNear>,
+    /// The last answer of `get_world_surface_height` (`PERF-53`).
+    ground_asked: std::cell::RefCell<crate::nodes::sim::core::GroundAsked>,
     /// The caster candidates handed to the stream node's shadow-only twins (`RENDER-15`).
     agent_caster_feed: crate::nodes::sim::render::agent_frame::SharedCasterFeed,
     /// Last camera origin reported with agent culling, shared by interpolated vehicle grounding.
@@ -649,6 +651,7 @@ impl INode3D for SimulationNode {
             watched_origin: None,
             watched_car: std::cell::Cell::new(-1),
             doors_near: std::cell::RefCell::default(),
+            ground_asked: std::cell::RefCell::default(),
             agent_caster_feed: Default::default(),
             render_camera_position: None,
             render_eye: None,
