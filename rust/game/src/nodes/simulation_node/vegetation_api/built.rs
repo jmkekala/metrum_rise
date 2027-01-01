@@ -2,7 +2,7 @@
 
 //! Forest exclusion from occupied lots and the exposed road verge lattice.
 
-use super::{SimCore, bedrock::cut};
+use super::{VegetationWorld, bedrock::cut};
 use godot::prelude::Vector2;
 
 const CLEAR_M: f32 = 1.5;
@@ -62,28 +62,17 @@ pub(super) fn ramp(outside: f32) -> u8 {
     (255.0 * t * t * (3.0 - 2.0 * t)).round() as u8
 }
 
-// Gather once per lattice. Site cells index the support, which may be
-// inset from the occupied rectangle by up to a site diameter.
+// Gather once per lattice.
 pub(super) fn apply_lots(
-    world: &SimCore,
+    world: &impl VegetationWorld,
     origin: Vector2,
     n: usize,
     step: f32,
     open: &mut [u8],
     margin: &mut [u8],
 ) {
-    let a = &world.allocator;
-    if a.building_sites.is_empty() {
-        return;
-    }
     let span = (n - 1) as f32 * step;
-    let reach = EDGE_M + 2.0 * a.max_site_radius_m;
-    let low = origin - Vector2::splat(reach);
-    let high = origin + Vector2::splat(span + reach);
-    let mut lots = Vec::new();
-    a.site_cells.visit([low.x, low.y, high.x, high.y], |i| {
-        lots.push(a.building_sites[i].lot_footprint_world);
-    });
+    let lots = world.lots_near(origin, span);
     if lots.is_empty() {
         return;
     }

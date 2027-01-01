@@ -54,6 +54,11 @@ pub(crate) trait VegetationWorld: Sync {
     }
     /// Authored visible water depth.
     fn water_depth(&self, pos: Vector2) -> f32;
+    /// The water surface the renderer draws over the point (`WaterSystem::visible_surface_world`).
+    fn drawn_water_surface(&self, pos: Vector2) -> Option<f32>;
+    /// Every occupied lot within `built::EDGE_M` of the `span` metre square at `origin`, and
+    /// perhaps others farther off.
+    fn lots_near(&self, origin: Vector2, span: f32) -> Vec<[Vector2; 4]>;
     /// Whether a committed field or extraction area covers the point.
     fn work_area_covers(&self, pos: Vector2) -> bool;
     /// Whether the point lies in a bare compartment of a forest area (`ECON-82`), where no
@@ -121,6 +126,28 @@ impl VegetationWorld for SimCore {
 
     fn water_depth(&self, pos: Vector2) -> f32 {
         self.watermap.visible_depth_world(pos.x, pos.y)
+    }
+
+    fn drawn_water_surface(&self, pos: Vector2) -> Option<f32> {
+        self.watermap
+            .visible_surface_world(pos.x, pos.y, |x, z| self.heightmap.get_height(x, z))
+    }
+
+    fn lots_near(&self, origin: Vector2, span: f32) -> Vec<[Vector2; 4]> {
+        let a = &self.allocator;
+        let mut lots = Vec::new();
+        if a.building_sites.is_empty() {
+            return lots;
+        }
+        // Site cells index the support, which may be inset from the occupied rectangle by up to
+        // a site diameter.
+        let reach = built::EDGE_M + 2.0 * a.max_site_radius_m;
+        let low = origin - Vector2::splat(reach);
+        let high = origin + Vector2::splat(span + reach);
+        a.site_cells.visit([low.x, low.y, high.x, high.y], |i| {
+            lots.push(a.building_sites[i].lot_footprint_world);
+        });
+        lots
     }
 
     fn work_area_covers(&self, pos: Vector2) -> bool {
@@ -355,6 +382,19 @@ impl VegetationWorld for VegetationPatchInputs {
 
     fn water_depth(&self, pos: Vector2) -> f32 {
         self.water.at_world(pos.x, pos.y)
+    }
+
+    fn drawn_water_surface(&self, pos: Vector2) -> Option<f32> {
+        self.water
+            .surface_at_world(pos.x, pos.y, |x, z| self.terrain.get_height(x, z))
+    }
+
+    fn lots_near(&self, origin: Vector2, span: f32) -> Vec<[Vector2; 4]> {
+        debug_assert!(
+            self.holds(origin) && self.holds(origin + Vector2::splat(span)),
+            "vegetation snapshot read outside its window"
+        );
+        self.sites.grass_lots().collect()
     }
 
     fn work_area_covers(&self, pos: Vector2) -> bool {

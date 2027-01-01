@@ -11,6 +11,7 @@ use crate::simulation::water::plants::WaterPlantCache;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What `get_water_plant_grid` returns, row-major `width` x `height`.
+#[derive(Debug, PartialEq)]
 pub(crate) struct WaterPlantGrid {
     reed: Vec<u8>,
     lily: Vec<u8>,

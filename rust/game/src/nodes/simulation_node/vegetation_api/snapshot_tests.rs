@@ -8,7 +8,9 @@
 
 use super::jobs::{PatchRequest, VegetationJobs, prepare_patch};
 use super::land_cover::Coverage;
-use super::fixtures::{commit_vegetation_test_road, core, square_yard, vegetation_test_path};
+use super::fixtures::{
+    commit_vegetation_test_road, core, live_floor_lattice, square_yard, vegetation_test_path,
+};
 use super::world::VegetationPatchInputs;
 use super::*;
 use crate::nodes::sim::render::vegetation_product::{
@@ -692,7 +694,82 @@ fn assert_floor_channels(
         .count()
 }
 
-// The 3D floor's chunk field (`get_vegetation_floor_field`) holds the patch's land cover bytes at
+// What a forest floor chunk reads on the background pool (`RENDER-155`) is what the live core
+// answers, bit for bit: every near and far chunk about the fixture's roads, yard, field and
+// stands, with a pond, its bank and bare rock.
+#[test]
+fn a_floor_reading_from_the_snapshot_equals_the_live_core() {
+    use super::floor_readings::{FloorInputs, FloorReading, FloorRequest};
+    use crate::nodes::simulation_node::biome_api::floor::FloorBlend;
+    let mut core = populated();
+    let (gx, gz) = core.watermap.world_to_grid_cell_clamped(-70.0, -40.0);
+    let (last_x, _) = core.watermap.world_to_grid_cell_clamped(1.0e6, 1.0e6);
+    let mut depth = core.watermap.clone_baseline_depth_dense();
+    for z in gz - 2..=gz + 2 {
+        for x in gx - 2..=gx + 2 {
+            depth[z * (last_x + 1) + x] = 0.6;
+        }
+        core.heightmap.set_height(gx + 3, z, core.heightmap.get_height(gx + 2, z) + 2.0);
+    }
+    core.watermap.replace_baseline_depth_from_dense(&depth).unwrap();
+    let (w, h) = core.biome_map.grid_dimensions();
+    let bare: Vec<u8> = (0..w * h).map(|i| if i % w > w / 2 { 255 } else { 0 }).collect();
+    Arc::make_mut(&mut core.biome_map).replace_exposure_from_dense(&bare).unwrap();
+    let lake: Vec<_> = (0..w * h)
+        .map(|i| (i % w, i / w))
+        .filter(|&(x, z)| {
+            let (sx, sz) = core.biome_map.sample_position(x, z);
+            (sx + 70.0).hypot(sz + 40.0) < 24.0
+        })
+        .map(|(x, z)| (x, z, Biome::Water as u8))
+        .collect();
+    Arc::make_mut(&mut core.biome_map).write_samples(&lake);
+    drop(core.build_snapshot());
+    core.prepare_site_queries();
+    let (mut cache, queries) = (Default::default(), core.frame_queries().clone());
+    let (mut closed, mut stones, mut wet, mut thinned, mut beds) = (0, 0, 0, 0, 0);
+    for (span, step, extent) in [(24.0, 1.0, 13), (96.0, 1.5, 3)] {
+        for at in 0..4 * extent * extent {
+            let (x, z) = (at % (2 * extent) - extent, at / (2 * extent) - extent);
+            let origin = Vector2::new(x as f32, z as f32) * span;
+            let request = FloorRequest::new(origin, span, step, 11.5).unwrap();
+            let inputs = FloorInputs::take(&mut core, &request).expect("inputs ready");
+            let read = FloorReading::read(&inputs, &queries, &mut cache, &request);
+            let live = live_floor_lattice(&core, origin, span, step);
+            let lattice = &read.lattice;
+            assert_eq!(lattice.n, live.n);
+            assert_eq!(bits(&lattice.heights), bits(&live.heights), "{origin} {span}");
+            assert_eq!(lattice.open, live.open, "{origin} {span}");
+            assert_eq!(lattice.margin, live.margin, "{origin} {span}");
+            assert_eq!(bits(&lattice.water_depth), bits(&live.water_depth), "{origin} {span}");
+            assert_eq!(bits(&lattice.water_level), bits(&live.water_level), "{origin} {span}");
+            let field =
+                Coverage::build_bordered(&core, origin, span, land_cover::FLOOR_BORDER_TEXELS);
+            assert_eq!(read.field_bytes, field.floor_bytes(core.biome_map()), "{origin} {span}");
+            assert_eq!(read.base, FloorBase::read(&core.heightmap, origin, span), "{origin} {span}");
+            let padded = |by: f32| {
+                Rect2::new(origin - Vector2::splat(by), Vector2::splat(span + 2.0 * by))
+            };
+            let (bounds, ..) = rect_texel_grid(padded(11.5)).unwrap();
+            let blend = FloorBlend::read(core.biome_map(), bounds);
+            assert_eq!(read.blend, blend, "{origin} {span}");
+            let plants = blend.as_ref().is_some_and(FloorBlend::wet).then(|| {
+                let mut fresh = Default::default();
+                WaterPlantGrid::read(&queries, core.biome_map(), &mut fresh, padded(land_cover::TEXEL_M))
+            });
+            assert_eq!(read.plants, plants.flatten(), "{origin} {span}");
+            beds += usize::from(read.plants.is_some());
+            closed += live.open.iter().filter(|&&o| o == 0).count();
+            stones += live.open.iter().filter(|&&o| o == 2).count();
+            wet += live.water_depth.iter().filter(|&&d| d > 0.0).count();
+            thinned += live.margin.iter().filter(|&&m| m > 0 && m < 255).count();
+        }
+    }
+    assert!(closed > 0 && stones > 0 && wet > 0 && thinned > 0, "{closed} {stones} {wet} {thinned}");
+    assert!(beds > 0);
+}
+
+// The 3D floor's chunk field (`take_floor_reading`) holds the patch's land cover bytes at
 // every texel the two share, so the floor's plants and the terrain's floor colour read one field:
 // a 24 m chunk at the patch's corner and one straddling its far edge.
 fn assert_chunk_field_matches(core: &SimCore, origin: Vector2, span: f32, patch: &[u8]) {

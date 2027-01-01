@@ -4,15 +4,15 @@
 ## (tools/understory_tiles.py, one file per floor set in the vegetation pack's understory/tiles)
 ## stamped over CHUNK_M chunks wherever the biome map has forest floor and trees stand.
 ##
-## Each chunk reads its ground once (get_floor_ground: heights and where wild cover may grow, off
-## roads, paving, pads, fields and water), the biome grid (get_floor_blend, native samples) and the
-## forest floor field (get_vegetation_floor_field: the stand's crowns and the open-canopy share,
-## the terrain's own). A plant stands where its own set is the biome's
+## Each chunk asks once for what it reads of the world, which the simulation reads in the background
+## (request_floor_reading): its ground (heights and where wild cover may grow, off roads, paving,
+## pads, fields and water), the biome grid (native samples) and the forest floor field (the stand's
+## crowns and the open-canopy share, the terrain's own). A plant stands where its own set is the biome's
 ## (sampled with a jitter of a few metres, so set borders interleave instead of following the
 ## texels), the ground is open and the stand is closed enough (a ramp, so the floor frays into
 ## meadow). Each 12 m cell picks a tile variant, a quarter turn and a mirror from a hash.
 ## The water's plants (WATER_FORMS) stand on a lattice of their own over the water plant field's
-## beds (get_water_plant_grid), the same plants at every level (_bed_plant).
+## beds (the reading's `plants`), the same plants at every level (_bed_plant).
 ##
 ## Levels: each plant draws its full model out to its own switch distance (_switch_m: SMALL_SWITCH_M
 ## for the low cover, LARGE_SWITCH_M for rocks and logs) and its reduced model beyond, handing over
@@ -103,7 +103,7 @@ const BED_SEDGE := 0.42
 # How far a water edit moves the field (plants.rs FETCH_REACH_M): a chunk with water keys its
 # revision over this much around it.
 const FIELD_REACH_M := 512.0
-# A floating form's height over the water the game draws: get_floor_ground's water_level is the
+# A floating form's height over the water the game draws: the floor ground's water_level is the
 # surface's level, and water.gdshader draws it WATER_SURFACE_LIFT_M above that (its constant of
 # the name). A pad has no thickness, so at the level itself it lay under the drawn surface and the
 # water drew over it near the camera. It floats FLOAT_M over the drawn surface, at every level
@@ -226,6 +226,10 @@ const BUILD_BUDGET_US := 3000
 const CATCH_UP_BUDGET_US := 9000
 # Chunks laid out at once on worker threads (_lay, _lay_far); an edited chunk may start one more.
 const BUILD_JOBS := 3
+# Chunks asked for beyond those: their readings come in while the workers lay out the others.
+const READ_AHEAD := 2
+# What a chunk's biome grid holds past its square: the border jitter's reach and a texel.
+const BLEND_PAD_M := BORDER_JITTER_M + 8.0
 # The crown cover's ramp, 0 to 1 of the 40 m average, over which the floor fades in.
 const STAND_RAMP := Vector2(0.015, 0.07)
 # The ramp's wander (understory_share.gdshaderinc UNDERSTORY_WANDER_M and UNDERSTORY_WANDER).
@@ -235,7 +239,7 @@ const WANDER := 0.018
 # UNDERSTORY_ROCK_WANDER).
 const ROCK_WANDER := 0.16
 const MASK_32 := 0xffffffff
-# Bytes a texel of the floor field (get_vegetation_floor_field): R crowns, G stand, B open, A the
+# Bytes a texel of the floor field (take_floor_reading): R crowns, G stand, B open, A the
 # exposed bedrock.
 const FIELD_CHANNELS := 4
 const BORDER_JITTER_M := 3.5
@@ -323,13 +327,17 @@ class Chunk:
 	# the map's stroke counter and the wider rebuild footprint above.
 	var soil_generation := 0
 
-# A chunk being built. The main thread reads the simulation into `build` (_begin, _begin_far), a
-# worker lays the plants out and packs the draws' arrays (_lay, _lay_far), and the main thread
-# publishes them (_finish, _finish_far). `build` is the worker's alone until its task is done: what
+# A chunk being built. The simulation reads the world for it in the background (_ask), the main
+# thread takes the reading into `build` (_begin, _begin_far), a worker lays the plants out and packs
+# the draws' arrays (_lay, _lay_far), and the main thread publishes them (_finish, _finish_far). `build` is the worker's alone until its task is done: what
 # the main thread asks of a running job is held here.
 class Job:
 	var build := {}
 	var far := false
+	## Renews a chunk whose world was edited: it goes ahead of the others (_ask).
+	var edit := false
+	## The reading asked for (request_floor_reading), 0 once it is taken; then the worker's task.
+	var reading := 0
 	var task := -1
 	## Its ground, biome or need changed: its result is thrown away.
 	var stale := false
@@ -337,8 +345,13 @@ class Job:
 	var origin: Vector2
 	var level := 0
 	var wet := false
+	## The revisions when the reading was asked for, which is never older than they are:
+	## _ground_revision (over the wider square once the chunk proves `wet`) and _biome_generation.
 	var ground_revision := 0
+	var wet_revision := 0
 	var biome_generation := 0
+	## The terrain strokes released when it was asked for.
+	var strokes := 0
 	## The biome stamp a far chunk was read at (_check_biome).
 	var revision := 0
 
@@ -502,7 +515,8 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	for job in _jobs:
-		WorkerThreadPool.wait_for_task_completion(job.task)
+		if job.task != -1:
+			WorkerThreadPool.wait_for_task_completion(job.task)
 	_jobs.clear()
 
 ## The floor models that become impostors past IMPOSTOR_SWITCH_M: every model a tile set places,
@@ -666,7 +680,8 @@ func _process(_delta: float) -> void:
 	_stream()
 	frame_us += Time.get_ticks_usec() - entered
 
-# Publishes the chunks laid out since the last frame and starts the ones the camera wants next.
+# Publishes the chunks laid out since the last frame, hands the readings that came in to the workers
+# and asks for the ones the camera wants next.
 func _stream() -> void:
 	var camera := get_viewport().get_camera_3d()
 	if _debug and Engine.get_process_frames() % 120 == 0:
@@ -737,7 +752,8 @@ func _stream() -> void:
 	_frame_budget_us = maxi(_budget_us, CATCH_UP_BUDGET_US) \
 		if (near_edit or far_edit) and not _strokes_pending else _budget_us
 	# Publish what is laid out, in the order it began: the far chunk under a near one lands first.
-	while not _jobs.is_empty() and WorkerThreadPool.is_task_completed(_jobs[0].task) \
+	while not _jobs.is_empty() and _jobs[0].task != -1 \
+			and WorkerThreadPool.is_task_completed(_jobs[0].task) \
 			and Time.get_ticks_usec() - started < _frame_budget_us:
 		var job: Job = _jobs.pop_front()
 		WorkerThreadPool.wait_for_task_completion(job.task)
@@ -755,7 +771,7 @@ func _stream() -> void:
 		far_next = _next_far(far_wanted)
 		near_edit = _chunks.has(next) and _chunks[next].level < 0
 		far_edit = _far.has(far_next)
-		if _jobs.size() >= BUILD_JOBS + int(near_edit or far_edit):
+		if _jobs.size() >= BUILD_JOBS + READ_AHEAD + int(near_edit or far_edit):
 			break
 		var near_d := INF
 		if wanted.has(next):
@@ -769,10 +785,11 @@ func _stream() -> void:
 		var reading := Time.get_ticks_usec()
 		if (near_edit and not far_edit) or (near_edit == far_edit and near_d <= far_d \
 				and not (painted and near_d >= PATCH_SWITCH_M)):
-			_start(_begin(next, wanted[next]), false)
+			_ask(next, wanted[next], false, near_edit)
 		else:
-			_start(_begin_far(far_next), true)
+			_ask(far_next, 0, true, far_edit)
 		read_us += Time.get_ticks_usec() - reading
+	_take_readings(BUILD_JOBS, started)
 	if _near_shown and _range_eye != camera.global_position:
 		_range_eye = camera.global_position
 		for key: Vector2i in _chunks:
@@ -783,28 +800,89 @@ func _stream() -> void:
 		_strokes_pending = not _terrain.drop_released_strokes()
 	_update_mask(eye)
 
-# Hands a chunk's readings to a worker. O(1).
-func _start(build: Dictionary, far: bool) -> void:
+# Asks for a chunk's reading and notes the revisions it will be at least as new as. An `edit` goes
+# ahead of every chunk not being laid out yet. O(_jobs).
+func _ask(key: Vector2i, level: int, far: bool, edit: bool) -> void:
+	var size := FAR_CHUNK_M if far else CHUNK_M
 	var job := Job.new()
-	job.build = build
 	job.far = far
-	job.key = build["key"]
-	job.origin = build["origin"]
-	job.level = build.get("level", 0)
-	job.wet = build["wet"]
-	job.ground_revision = build["ground_revision"]
-	job.biome_generation = build["biome_generation"]
-	job.revision = build.get("revision", 0)
-	job.task = WorkerThreadPool.add_task((_lay_far if far else _lay).bind(build), false,
-		"Forest floor chunk")
-	_jobs.append(job)
+	job.edit = edit
+	job.key = key
+	job.origin = Vector2(key) * size
+	job.level = level
+	job.ground_revision = _ground_revision(job.origin, size)
+	job.wet_revision = _ground_revision(job.origin, size, true)
+	job.biome_generation = _biome_generation(job.origin, size)
+	job.strokes = _terrain.released_strokes() if _terrain != null else 0
+	job.revision = _stamp
+	job.reading = _sim.request_floor_reading(job.origin, size, FAR_STEP_M if far else GROUND_STEP_M,
+		BLEND_PAD_M)
+	var at := _jobs.size()
+	while edit and at > 0 and _jobs[at - 1].task == -1 and not _jobs[at - 1].edit:
+		at -= 1
+	_jobs.insert(at, job)
 
-# Throws away every build under way. The tasks run out; _process collects them.
+# Hands the readings that came in to the workers while fewer than `most` chunks are being laid out (an
+# edit may be one more) and the frame's budget lasts. One whose world changed since it was asked for
+# goes, and its chunk is asked for again. The first that has not come in holds those after it: chunks
+# are published in the order of _jobs, so one laid out ahead of it would keep a worker's place, and
+# enough of them would leave none for it. O(_jobs).
+func _take_readings(most: int, started: int) -> void:
+	var held := false
+	var laying := 0
+	for job in _jobs:
+		laying += int(job.task != -1)
+	var at := 0
+	while at < _jobs.size():
+		var job: Job = _jobs[at]
+		if job.task != -1:
+			at += 1
+			continue
+		if job.stale:
+			_sim.cancel_floor_reading(job.reading)
+			_jobs.remove_at(at)
+			continue
+		held = held or laying >= most + int(job.edit) \
+			or Time.get_ticks_usec() - started >= _frame_budget_us
+		if held:
+			at += 1
+			continue
+		var reading := Time.get_ticks_usec()
+		var read: Dictionary = _sim.take_floor_reading(job.reading)
+		if read.is_empty():
+			held = true
+			at += 1
+			continue
+		if read.has("gone") or not _serves(job, read):
+			_jobs.remove_at(at)
+			continue
+		job.reading = 0
+		job.build = _begin_far(job, read) if job.far else _begin(job, read)
+		job.task = WorkerThreadPool.add_task((_lay_far if job.far else _lay).bind(job.build), false,
+			"Forest floor chunk")
+		laying += 1
+		at += 1
+		read_us += Time.get_ticks_usec() - reading
+
+# Whether a reading still stands, now that it shows whether its chunk is wet: a wet chunk's ground
+# reaches farther than _check_ground has looked, and a terrain stroke begun or released since would
+# be half in it.
+func _serves(job: Job, read: Dictionary) -> bool:
+	var size := FAR_CHUNK_M if job.far else CHUNK_M
+	job.wet = read["biome"].get("wet", false)
+	if job.wet:
+		job.ground_revision = job.wet_revision
+		if job.wet_revision != _ground_revision(job.origin, size, true):
+			return false
+	return not _held_under(job.origin, size) \
+		and (_terrain == null or job.strokes == _terrain.released_strokes())
+
+# Throws away every build under way. The tasks run out; _stream collects them and the readings.
 func _drop_jobs() -> void:
 	for job in _jobs:
 		job.stale = true
 
-# Whether a build under way will serve the chunk. O(BUILD_JOBS).
+# Whether a build under way will serve the chunk. O(_jobs).
 func _under_way(key: Vector2i, far: bool) -> bool:
 	for job in _jobs:
 		if job.key == key and job.far == far and not job.stale:
@@ -1184,24 +1262,17 @@ func _drop(key: Vector2i) -> void:
 	_refresh_parent(key)
 	_mask_dirty = true
 
-# Reads the chunk's ground, biome and stand from the simulation and the terrain; _lay does the rest.
-func _begin(key: Vector2i, level: int) -> Dictionary:
-	var origin := Vector2(key) * CHUNK_M
-	var ground: Dictionary = _sim.get_floor_ground(origin, CHUNK_M, GROUND_STEP_M)
-	_read_drawn(ground, origin)
-	var pad := BORDER_JITTER_M + 8.0
-	var biome: Dictionary = _sim.get_floor_blend(Rect2(origin - Vector2.ONE * pad,
-		Vector2.ONE * (CHUNK_M + 2.0 * pad)))
-	var field: Dictionary = _sim.get_vegetation_floor_field(origin, CHUNK_M)
-	var n := int(ground.get("n", 0))
-	var wet: bool = biome.get("wet", false)
-	var build := {"key": key, "level": level, "origin": origin, "ground": ground, "biome": biome,
-		"field": field, "n": n, "transforms": {}, IMPOSTOR_KEY: [], WATER_IMPOSTOR_KEY: [],
-		"stones": [], "packed": {}, "wet": wet, "ground_revision": _ground_revision(origin, CHUNK_M, wet),
-		"biome_generation": _biome_generation(origin, CHUNK_M),
-		"strokes": _terrain.released_strokes() if _terrain != null else 0}
-	if wet and n > 0 and not biome.is_empty():
-		build["plants"] = _plant_grid(origin, CHUNK_M)
+# The chunk's build from its reading and the terrain as it is drawn; _lay does the rest.
+func _begin(job: Job, read: Dictionary) -> Dictionary:
+	var ground: Dictionary = read["ground"]
+	_read_drawn(ground, job.origin)
+	var build := {"key": job.key, "level": job.level, "origin": job.origin, "ground": ground,
+		"biome": read["biome"], "field": read["field"], "n": int(ground["n"]), "transforms": {},
+		IMPOSTOR_KEY: [], WATER_IMPOSTOR_KEY: [], "stones": [], "packed": {}, "wet": job.wet,
+		"ground_revision": job.ground_revision, "biome_generation": job.biome_generation,
+		"strokes": job.strokes}
+	if read.has("plants"):
+		build["plants"] = read["plants"]
 	return build
 
 # A chunk's plants, duff and grass mask, on a worker thread: it touches `build` and what _ready made
@@ -2048,11 +2119,6 @@ func _set_at(build: Dictionary, xz: Vector2) -> String:
 		return "dry_heath"
 	return "mesic"
 
-# The water plant field over a square of `size` from `origin`, padded by a texel
-# (get_water_plant_grid: reed and lily densities, 0 to 255, on the biome map's 8 m texels).
-func _plant_grid(origin: Vector2, size: float) -> Dictionary:
-	return _sim.get_water_plant_grid(Rect2(origin - Vector2.ONE * 8.0, Vector2.ONE * (size + 16.0)))
-
 # The bed's density at a point, 0 to 1: reeds for a rooted form (`water` 1), lilies for a
 # floating one (2), bilinear between the texel centres. 0 without a field. O(1).
 static func _bed_at(build: Dictionary, xz: Vector2, water: int) -> float:
@@ -2100,7 +2166,7 @@ static func _water_kind(model_name: String) -> int:
 		return 0
 	return 2 if SURFACE_FORMS.has(form) else 1
 
-# The height a water form stands at, at xz on the floor ground's lattice (get_floor_ground, `n`
+# The height a water form stands at, at xz on the floor ground's lattice (take_floor_reading, `n`
 # points of `step` from `origin`): FLOAT_M over the drawn water surface for a floating form (or
 # SUNK_M under it for SUNK_SHARE of them, by a hash of xz), the bed for a rooted one, or
 # WATER_ROOT_M under the surface where the bed lies deeper, read at the nearest lattice point.
@@ -2303,26 +2369,18 @@ func _next_far(wanted: Dictionary) -> Vector2i:
 			best = key
 	return best
 
-# A far chunk reads its ground at FAR_STEP_M, its biome grid and stand; its patch cells then lay
-# out in rows.
-func _begin_far(key: Vector2i) -> Dictionary:
-	var origin := Vector2(key) * FAR_CHUNK_M
-	var ground: Dictionary = _sim.get_floor_ground(origin, FAR_CHUNK_M, FAR_STEP_M)
-	var pad := BORDER_JITTER_M + 8.0
-	var biome: Dictionary = _sim.get_floor_blend(Rect2(origin - Vector2.ONE * pad,
-		Vector2.ONE * (FAR_CHUNK_M + 2.0 * pad)))
-	var wet: bool = biome.get("wet", false)
-	var build := {"key": key, "origin": origin, "ground": ground, "biome": biome,
-		"field": _sim.get_vegetation_floor_field(origin, FAR_CHUNK_M), "n": int(ground.get("n", 0)),
-		"step": FAR_STEP_M, "transforms": [], "layers": [], "revision": _stamp,
-		"water_transforms": [], "water_layers": [], "wet": wet,
-		"ground_revision": _ground_revision(origin, FAR_CHUNK_M, wet),
-		"biome_generation": _biome_generation(origin, FAR_CHUNK_M),
-		"strokes": _terrain.released_strokes() if _terrain != null else 0}
-	if wet and _far_water_material != null:
-		build["plants"] = _plant_grid(origin, FAR_CHUNK_M)
+# A far chunk's ground stands at FAR_STEP_M; its patch cells then lay out in rows.
+func _begin_far(job: Job, read: Dictionary) -> Dictionary:
+	var ground: Dictionary = read["ground"]
+	var build := {"key": job.key, "origin": job.origin, "ground": ground, "biome": read["biome"],
+		"field": read["field"], "n": int(ground["n"]), "step": FAR_STEP_M, "transforms": [],
+		"layers": [], "revision": job.revision, "water_transforms": [], "water_layers": [],
+		"wet": job.wet, "ground_revision": job.ground_revision,
+		"biome_generation": job.biome_generation, "strokes": job.strokes}
+	if read.has("plants") and _far_water_material != null:
+		build["plants"] = read["plants"]
 	if _group_first >= 0:
-		_read_drawn(ground, origin, FAR_STEP_M)
+		_read_drawn(ground, job.origin, FAR_STEP_M)
 	return build
 
 # The cover lattice's rows first (FAR_STEP_M, as a near chunk's cover at GROUND_STEP_M), then the

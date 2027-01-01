@@ -89,3 +89,13 @@ pub(super) fn square_yard(key: (u64, u32), min: Vector2, max: Vector2) -> YardEv
         planting: Vec::new(),
     }
 }
+
+// The floor's lattice read on the live core, its road widths from the graph.
+pub(super) fn live_floor_lattice(
+    core: &SimCore,
+    origin: Vector2,
+    span: f32,
+    step: f32,
+) -> super::FloorLattice {
+    super::floor_lattice(core, &|id| super::piece_width_m(&core.region_graph, id), origin, span, step)
+}

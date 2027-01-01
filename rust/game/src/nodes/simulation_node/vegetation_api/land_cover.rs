@@ -257,16 +257,13 @@ impl Coverage {
 
     /// The floor channels ([`Self::floor_bytes`]) in the bridge format, without revisions: the
     /// 3D floor's chunk builds read the field the terrain and the grass draw by.
-    pub(super) fn floor_grid(&self, biomes: &BiomeMap) -> VarDictionary {
-        self.dictionary(
-            PackedByteArray::from(self.floor_bytes(biomes).as_slice()),
-            FLOOR_CHANNELS as i32,
-        )
+    pub(super) fn floor_grid(&self, bytes: &[u8]) -> VarDictionary {
+        self.dictionary(PackedByteArray::from(bytes), FLOOR_CHANNELS as i32)
     }
 
     /// The floor channels ([`Self::floor_bytes`]) in the bridge format, with `generations`.
     pub(super) fn floor_payload(&self, bytes: &[u8], generations: [i64; 18]) -> VarDictionary {
-        let mut data = self.dictionary(PackedByteArray::from(bytes), FLOOR_CHANNELS as i32);
+        let mut data = self.floor_grid(bytes);
         data.set(
             "generations",
             PackedInt64Array::from(generations.as_slice()),

@@ -11,9 +11,11 @@
 //! turnstile while it waits for the core, and the simulation thread passes the turnstile before
 //! it takes the core: it cannot take the core again ahead of a thread already waiting, which
 //! gets the core when the frame or edit in progress ends. Per-frame queries that only try the
-//! core (`try_lock`) never touch the turnstile.
+//! core (`try_lock`) never touch the turnstile. A background job that such tries keep refusing
+//! waits at it too, but for a bounded time ([`CoreTurnstile::wait_at_most`]).
 
 use std::sync::{LockResult, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::time::{Duration, Instant};
 
 /// Keeps the simulation thread from taking the core again ahead of a thread waiting for it.
 #[derive(Default)]
@@ -31,6 +33,31 @@ impl CoreTurnstile {
                 // Held until the core is ours: the simulation thread's next `take` waits here.
                 let _turn = self.0.lock().unwrap_or_else(PoisonError::into_inner);
                 core.lock()
+            }
+        }
+    }
+
+    /// [`Self::wait_for`] for a job on the background pool: gives up after `longest`, or at once
+    /// while another thread waits. Such a job must never wait without end: who holds the core may
+    /// itself wait for a background job, which Rayon may have set aside on this very thread.
+    pub(crate) fn wait_at_most<'a, T>(
+        &self,
+        core: &'a Mutex<T>,
+        longest: Duration,
+    ) -> Option<MutexGuard<'a, T>> {
+        let _turn = match self.0.try_lock() {
+            Ok(turn) => turn,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        let start = Instant::now();
+        loop {
+            match core.try_lock() {
+                Ok(core) => return Some(core),
+                Err(TryLockError::WouldBlock) if start.elapsed() < longest => {
+                    std::thread::sleep(Duration::from_micros(100));
+                }
+                Err(_) => return None,
             }
         }
     }
@@ -101,6 +128,34 @@ mod tests {
         }
         stop.store(true, Ordering::Release);
         simulation.join().unwrap();
+    }
+
+    // A bounded wait gets the core between two frames that run back to back, and gives up on a core
+    // that stays held, leaving the turnstile free.
+    #[test]
+    fn a_bounded_wait_gets_the_core_or_gives_up() {
+        let core = Arc::new(Mutex::new(()));
+        let turnstile = Arc::new(CoreTurnstile::default());
+        let stop = Arc::new(AtomicBool::new(false));
+        let simulation = {
+            let (core, turnstile, stop) =
+                (Arc::clone(&core), Arc::clone(&turnstile), Arc::clone(&stop));
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Acquire) {
+                    let _core = turnstile.take(&core).unwrap();
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            })
+        };
+        for _ in 0..20 {
+            assert!(turnstile.wait_at_most(&core, Duration::from_secs(60)).is_some());
+        }
+        stop.store(true, Ordering::Release);
+        simulation.join().unwrap();
+        let held = core.lock().unwrap();
+        assert!(turnstile.wait_at_most(&core, Duration::from_millis(2)).is_none());
+        assert!(!turnstile.has_waiter());
+        drop(held);
     }
 
     // `has_waiter` names a thread blocked in `wait_for` while the core is held.

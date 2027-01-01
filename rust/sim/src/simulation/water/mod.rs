@@ -586,24 +586,13 @@ impl WaterSystem {
         world_z: f32,
         ground: impl Fn(usize, usize) -> f32,
     ) -> Option<f32> {
-        let (world_w, world_h) = self.world_size();
-        let grid_x = (world_x + world_w * 0.5) / self.cell_size;
-        let grid_z = (world_z + world_h * 0.5) / self.cell_size;
-        let (max_x, max_z) = (self.width.saturating_sub(1), self.height.saturating_sub(1));
-        if !(0.0..=max_x as f32).contains(&grid_x) || !(0.0..=max_z as f32).contains(&grid_z) {
-            return None;
-        }
-        let (x0, z0) = (grid_x as usize, grid_z as usize);
-        let (x1, z1) = ((x0 + 1).min(max_x), (z0 + 1).min(max_z));
-        let (mut sum, mut wet) = (0.0, 0.0);
-        for (x, z) in [(x0, z0), (x1, z0), (x0, z1), (x1, z1)] {
-            let depth = self.baseline.depth.get(x, z);
-            if depth > WATER_DEBUG_VISIBLE_EPSILON {
-                sum += ground(x, z) + depth;
-                wet += 1.0;
-            }
-        }
-        (wet > 0.0).then(|| sum / wet)
+        surface_at_world(
+            [self.width, self.height],
+            self.cell_size,
+            &self.baseline.depth,
+            (world_x, world_z),
+            ground,
+        )
     }
 
     /// Whether visible authored water stands at a world XZ point: the corridor check's test
@@ -644,6 +633,50 @@ impl VisibleDepth {
             world_z,
         )
     }
+
+    /// [`WaterSystem::visible_surface_world`] over the shared depth.
+    pub fn surface_at_world(
+        &self,
+        world_x: f32,
+        world_z: f32,
+        ground: impl Fn(usize, usize) -> f32,
+    ) -> Option<f32> {
+        surface_at_world(
+            [self.width, self.height],
+            self.cell_size,
+            &self.depth,
+            (world_x, world_z),
+            ground,
+        )
+    }
+}
+
+// The drawn water surface at a world position ([`WaterSystem::visible_surface_world`]).
+fn surface_at_world(
+    [width, height]: [usize; 2],
+    cell_size: f32,
+    depth: &SparseChunkGrid<f32>,
+    (world_x, world_z): (f32, f32),
+    ground: impl Fn(usize, usize) -> f32,
+) -> Option<f32> {
+    let (max_x, max_z) = (width.saturating_sub(1), height.saturating_sub(1));
+    let (world_w, world_h) = (max_x as f32 * cell_size, max_z as f32 * cell_size);
+    let grid_x = (world_x + world_w * 0.5) / cell_size;
+    let grid_z = (world_z + world_h * 0.5) / cell_size;
+    if !(0.0..=max_x as f32).contains(&grid_x) || !(0.0..=max_z as f32).contains(&grid_z) {
+        return None;
+    }
+    let (x0, z0) = (grid_x as usize, grid_z as usize);
+    let (x1, z1) = ((x0 + 1).min(max_x), (z0 + 1).min(max_z));
+    let (mut sum, mut wet) = (0.0, 0.0);
+    for (x, z) in [(x0, z0), (x1, z0), (x0, z1), (x1, z1)] {
+        let depth = depth.get(x, z);
+        if depth > WATER_DEBUG_VISIBLE_EPSILON {
+            sum += ground(x, z) + depth;
+            wet += 1.0;
+        }
+    }
+    (wet > 0.0).then(|| sum / wet)
 }
 
 // Bilinear authored depth at a world position, zero outside the world.
