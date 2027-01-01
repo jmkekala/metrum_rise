@@ -20,8 +20,7 @@ class Ground extends Node:
 	# A city without streets.
 	func get_edge_geometry_3d(_edge: int) -> PackedVector3Array:
 		return PackedVector3Array()
-	func get_edge_nodes(_edge: int) -> Vector2i:
-		return Vector2i(-1, -1)
+	func get_streets_near(_at: Vector3, _radius: float) -> Variant: return false
 	func get_paved_lot(points: PackedVector2Array, _beside: float) -> PackedVector2Array:
 		var none := PackedVector2Array()
 		none.resize(points.size())

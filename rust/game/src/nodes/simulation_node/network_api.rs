@@ -9,8 +9,10 @@ use crate::nodes::sim::road_tool::height::{DraftSection, draft_batch, segment_dr
 use crate::nodes::sim::zebra::ZebraPreview;
 use crate::simulation::network::graph::{Edge, RoadMedian, RoadParking, SidewalkSides, SidewalkWidths};
 use crate::simulation::network::road_edit::RoadProfile;
-use crate::simulation::network::road_types::{RoadAttributes, validate_footpath_width};
-use crate::simulation::network::types::TransitType;
+use crate::simulation::network::road_types::{
+    RoadAttributes, RoadCrossSection, validate_footpath_width,
+};
+use crate::simulation::network::types::{EdgeClass, TransitType};
 
 mod road_holds;
 pub(super) mod road_tool;
@@ -72,6 +74,39 @@ impl SimulationNode {
         }
         let edge = core.region_graph.edge(edge_idx as usize);
         PackedVector3Array::from_iter(edge.physical_geometry.iter().cloned())
+    }
+
+    /// The roads within `radius_m` of `at` that carry vehicles in the open, by edge id: `ids`,
+    /// `counts` (each one's points), `points` (their lines, one after the other) and `widths` (each
+    /// one's width between the kerbs, then its left and its right sidewalk's). `false` while the
+    /// simulation thread holds the core. `O(log roads + the near ones' points)`.
+    #[func]
+    pub fn get_streets_near(&self, at: Vector3, radius_m: f32) -> Variant {
+        let Some(core) = self.try_lock_core() else {
+            return false.to_variant();
+        };
+        let graph = &core.region_graph;
+        let mut near = graph.get_edges_near_point(at, radius_m);
+        near.sort_unstable();
+        let mut ids = PackedInt32Array::new();
+        let mut counts = PackedInt32Array::new();
+        let mut points = PackedVector3Array::new();
+        let mut widths = PackedVector3Array::new();
+        for id in near {
+            let edge = graph.edge(id);
+            if edge.deleted
+                || edge.primary_type != TransitType::Road
+                || edge.class == EdgeClass::Tunnel
+            {
+                continue;
+            }
+            let walks = RoadCrossSection::of_edge(edge).sidewalk_widths;
+            ids.push(id as i32);
+            counts.push(edge.physical_geometry.len() as i32);
+            points.extend_array(&PackedVector3Array::from_iter(edge.physical_geometry.iter().copied()));
+            widths.push(Vector3::new(edge.width, walks.on_lateral(false), walks.on_lateral(true)));
+        }
+        vdict! { "ids": ids, "counts": counts, "points": points, "widths": widths }.to_variant()
     }
 
     /// What the select tool draws a road's highlight ribbon from, in one core lock: `points` (the
