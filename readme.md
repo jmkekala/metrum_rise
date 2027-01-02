@@ -62,8 +62,8 @@ from the previous release still load.
 - **People and traffic**: residents travel to work, to school, to shops and home again by car, by
   bicycle and on foot. Cars park at the kerb, in driveways and in parking lots; trucks deliver goods
   to shops and factories.
-- **Lives**: children go to school, grow up and move out; people age, fall ill and die. A happiness
-  score shows how each family fares, and the unhappy move away.
+- **Lives**: children are born, go to school, grow up and move out; people age, fall ill and die. A
+  happiness score shows how each family fares, and the unhappy move away.
 - **City services**: schools, a hospital with ambulances, churches and cemeteries with hearses,
   garbage trucks and street sweepers, all driving in the same traffic as everyone else.
 - **Economy**: farms, forests, mines, factories, power plants and shops trade goods along supply
