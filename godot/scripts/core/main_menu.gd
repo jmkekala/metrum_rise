@@ -10,6 +10,7 @@ const OptionsMenu = preload("res://scripts/ui/options_menu.gd")
 const OptionsRows = preload("res://scripts/ui/options_rows.gd")
 const SaveBrowser = preload("res://scripts/ui/save_browser.gd")
 const MusicPanel = preload("res://scripts/ui/music_panel.gd")
+const PackWindow = preload("res://scripts/ui/pack_window.gd")
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
 const GameSettings = preload("res://scripts/core/game_settings.gd")
 const MenuPipelinePrewarm = preload("res://scripts/core/menu_pipeline_prewarm.gd")
@@ -41,6 +42,10 @@ func _ready() -> void:
 	var refusal: Dictionary = LaunchState.take_refusal()
 	if not refusal.is_empty():
 		_show_refusal(refusal)
+	elif LaunchState.offer_packs and not LaunchState.has_pending_gameplay_request():
+		# Once a start: the menu after a city does not ask again.
+		LaunchState.offer_packs = false
+		PackWindow.offer(self)
 	if LaunchState.benchmark_menu_dwell_s >= 0.0:
 		# The menu's frames, its prewarm's build frames included, for the benchmark's report.
 		LaunchState.benchmark_menu = {"longest_frame_ms": 0.0, "frames": 0}

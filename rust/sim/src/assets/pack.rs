@@ -127,7 +127,7 @@ impl<'a> PackSettings<'a> {
 }
 
 /// Semantic Versioning 2.0.0: `MAJOR.MINOR.PATCH[-pre.release][+build.metadata]`.
-fn is_valid_semver(version: &str) -> bool {
+pub(super) fn is_valid_semver(version: &str) -> bool {
     fn identifiers(text: &str, numeric_rules: bool) -> bool {
         text.split('.').all(|id| {
             !id.is_empty()

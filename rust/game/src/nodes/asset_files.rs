@@ -8,6 +8,7 @@ use crate::assets::archive;
 use crate::assets::authoring::{colours, files};
 use crate::assets::bundled::{self, Action, Operation};
 use crate::assets::pack::{PackSettings, bump_version, compare_versions};
+use crate::assets::pack_downloads;
 use crate::assets::vegetation_pack::{self, VegetationPack};
 use crate::assets::authoring::door_steps::measured_tomls;
 use crate::assets::asset_export::ExportParams;
@@ -359,6 +360,27 @@ impl AssetAuthoringFiles {
             Ok(pack_id) => vdict! { "pack_id": pack_id },
             Err(error) => vdict! { "error": error },
         }
+    }
+
+    /// What the game offers to download for the packs in `mods` (`TOOLS-85`), by the list
+    /// compiled in and the versions the player declined (pack id to version). Returns `offers`,
+    /// dictionaries with `id`, `version`, `url`, `sha256`, `bytes`, `title` and `installed` (the
+    /// older version it would replace, empty for a pack that is not installed), or `error` for a
+    /// malformed list. Reads one `pack.toml` a listed pack.
+    #[func]
+    pub fn pack_offers(mods: GString, declined: VarDictionary) -> VarDictionary {
+        pack_offers_dictionary(pack_downloads::LIST, mods, &declined)
+    }
+
+    /// As `pack_offers`, of `list` instead of the game's. For the download test's fake packs
+    /// only; the game never calls it.
+    #[func]
+    pub fn pack_offers_for_test(
+        list: GString,
+        mods: GString,
+        declined: VarDictionary,
+    ) -> VarDictionary {
+        pack_offers_dictionary(&list.to_string(), mods, &declined)
     }
 
     /// Folder of an installed pack that may be moved to Trash; bundled ids are refused.
@@ -753,6 +775,33 @@ fn vegetation_dictionary(dir: &Path, pack: Result<Option<VegetationPack>, String
     };
     entry.set("path", dir.to_string_lossy().as_ref());
     entry
+}
+
+fn pack_offers_dictionary(list: &str, mods: GString, declined: &VarDictionary) -> VarDictionary {
+    let list = match pack_downloads::parse(list) {
+        Ok(list) => list,
+        Err(error) => return vdict! { "error": error },
+    };
+    let declined = declined
+        .iter_shared()
+        .map(|(id, version)| (id.to_string(), version.to_string()))
+        .collect();
+    let offers: Array<VarDictionary> =
+        pack_downloads::offers(&list, &native_path(mods), &declined)
+            .into_iter()
+            .map(|offer| {
+                vdict! {
+                    "id": offer.pack.id,
+                    "version": offer.pack.version,
+                    "url": offer.pack.url,
+                    "sha256": offer.pack.sha256,
+                    "bytes": offer.pack.bytes as i64,
+                    "title": offer.pack.title,
+                    "installed": offer.installed.unwrap_or_default(),
+                }
+            })
+            .collect();
+    vdict! { "offers": offers }
 }
 
 fn bundled_plan_dictionary(manifest: &str, profile: GString) -> VarDictionary {

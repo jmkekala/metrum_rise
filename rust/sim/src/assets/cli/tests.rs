@@ -649,6 +649,27 @@ fn check_counts_and_refuses_grave_beds() {
     assert!(status == 1 && text.contains("graves must be 5"), "{text}");
 }
 
+// A prop without a block of its own kind has no site: its bounds are checked, not a building's rules.
+#[test]
+fn check_of_a_plain_prop_reads_its_bounds() {
+    use crate::assets::asset::grave_row::fixtures::row_toml;
+    let fixture = Fixture::new("plain-prop");
+    let dir = fixture.dir().parent().unwrap().join("prop.grave.hautarivi_1");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("row_lod0.glb"), boxes_glb(&[[-2.915, 0.0, -0.37, 2.915, 1.26, 0.37]])).unwrap();
+    let row = row_toml(1);
+    let block = row.find("[prop.grave_row]").unwrap()..row.find("\n[[lods]]").unwrap();
+    let plain = row.replace(&row[block], "");
+    let check = |toml: &str| {
+        std::fs::write(dir.join("asset.toml"), toml).unwrap();
+        execute(&["check".to_owned(), dir.to_string_lossy().into_owned()]).unwrap()
+    };
+    let (text, status) = check(&plain);
+    assert_eq!((status, text.contains("Ready to export")), (0, true), "{text}");
+    let (text, status) = check(&plain.replace("[5.83, 1.26, 0.74]", "[5.83, 1.3, 0.74]"));
+    assert!(status == 1 && text.contains("its bounding_size_m is"), "{text}");
+}
+
 // `ECON-66`: the editor's type change, with the profile the type needs bound in the same edit.
 #[test]
 fn a_building_becomes_placed_industry_and_back() {

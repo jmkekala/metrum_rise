@@ -18,6 +18,11 @@ var benchmark_menu_ms := [-1, -1]
 # and its prewarm's report (`menu_pipeline_prewarm.gd`).
 var benchmark_menu := {}
 
+# Set on a player's own launch with a display (launch_router.gd): the main menu may open its
+# download window (`TOOLS-85`), and clears this when it has asked. A test, a benchmark and an
+# editor never set it.
+var offer_packs := false
+
 # A gameplay request the world scene could not start, for the main menu to show where the
 # player chose it: "kind" ("save" or "world") and "message" (Rust's refusal); empty without one.
 var refusal := {}

@@ -3,7 +3,7 @@
 # profile, it starts a new game through tools/ci/smoke_driver.gd and then requires:
 #   - the driver's "SMOKE result=ok" (a real SimulationNode in the gameplay scene, and the
 #     vegetation pack shipped beside the executable drawn, VEG-54),
-#   - no ERROR/WARNING lines except Godot's release-template popup messages (UI-11),
+#   - no ERROR/WARNING lines,
 #   - first-run packs and worlds byte-identical to the export's bootstrap manifest,
 #   - no Git LFS pointer files among them,
 #   - an install receipt (user://bundled.toml) naming each bundled pack and world as the game's,
@@ -35,9 +35,6 @@ limit=${SMOKE_TIMEOUT:-300}
 unset METRUM_VEGETATION_PACK
 work=$(mktemp -d)
 trap 'rm -f "$game/override.cfg"; rm -rf "$work"' EXIT
-
-# UI-11: Godot's release templates log these whenever a popup opens or closes (godot#87626).
-allowed="^ERROR: (Attempt to disconnect a nonexistent connection from 'root:<Window#[0-9]+>'\. Signal: '(focus_entered|tree_exited)', callable: ''\.|Signal '(focus_entered|tree_exited)' is already connected to given callable '' in that object\.)$"
 
 case $platform in
   linux)
@@ -97,7 +94,7 @@ start_game() {
   [ "$status" -eq 0 ] || fail "exit status $status"
   grep -q '^SMOKE result=ok' "$log" || fail "the driver did not report a running game"
   local unexpected
-  unexpected=$(grep -E '^(ERROR|WARNING|SCRIPT ERROR|USER ERROR|USER WARNING)' "$log" | grep -vE "$allowed")
+  unexpected=$(grep -E '^(ERROR|WARNING|SCRIPT ERROR|USER ERROR|USER WARNING)' "$log")
   [ -z "$unexpected" ] || fail "unexpected log lines:"$'\n'"$unexpected"
 }
 

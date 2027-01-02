@@ -24,6 +24,7 @@ pub mod lod_policy;
 pub mod music_pack;
 pub mod outline;
 pub mod pack;
+pub mod pack_downloads;
 pub mod registry;
 pub mod scanner;
 pub mod vegetation_pack;

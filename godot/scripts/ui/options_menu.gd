@@ -214,7 +214,7 @@ func _on_cancel_pressed() -> void:
 	closed.emit()
 
 func _on_apply_pressed() -> void:
-	var restart_required := false
+	var packs_changed := false
 	for panel in _all_panels():
 		if not panel.has_pending_changes():
 			continue
@@ -223,8 +223,8 @@ func _on_apply_pressed() -> void:
 			_sync_footer_state()
 			return
 		if panel is PackManager:
-			restart_required = true
-	_status_label.text = "Saved. Restart to load the pack changes." if restart_required else "Saved."
+			packs_changed = true
+	_status_label.text = "Saved. Pack changes take effect in the next city." if packs_changed else "Saved."
 	_sync_footer_state()
 
 func _discard_pending_changes() -> void:

@@ -44,8 +44,8 @@ under `GPL-3.0-or-later`. Each asset folder has a `credits.txt` with the exact t
 - [Kuopio test pack](godot/tests/mods/kuopio-test/pack.toml): a frozen copy of sixteen Kuopio
   buildings from the Metrum Rise models repository, used by tests only, not in release packages;
   CC BY 4.0, as its `pack.toml` states.
-- Kuopio building pack (`kuopio`, the `.metrum.zip` attached beside each release, pinned in
-  [`tools/ci/content_packs.txt`](tools/ci/content_packs.txt)): buildings from the Metrum Rise
+- Kuopio building pack (`kuopio`, not in release packages; the game offers to download it, as listed
+  in [`tools/ci/content_packs.txt`](tools/ci/content_packs.txt)): buildings from the Metrum Rise
   models repository; CC BY 4.0, as its `pack.toml` states.
 
 ## Third-party assets
@@ -64,7 +64,9 @@ under `GPL-3.0-or-later`. Each asset folder has a `credits.txt` with the exact t
   299 block outlines of Kuopio, Tampere, Espoo and Helsinki with their street edges, and results
   derived from them. Contains data from the National Land Survey of Finland Cadastral Index Map,
   12/2026, and Topographic Database, 11/2026. Licence: CC BY 4.0.
-  packages. Licence: CC0 1.0.
+- Music pack (`scott-buckley`, not in release packages; the game offers to download it): 51 songs by
+  [Scott Buckley](https://www.scottbuckley.com.au). Licence: CC BY 4.0. The pack's `music.toml` and
+  `music/credits.txt` hold each song's attribution, and the music player's credits show it.
 - [Open Sans](https://github.com/googlefonts/opensans) SemiCondensed (the building inspector's
   card): copyright 2020 The Open Sans Project Authors. Licence: SIL Open Font License 1.1
   ([text](godot/assets/ui/fonts/OFL.txt)).

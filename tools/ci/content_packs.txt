@@ -1,5 +1,8 @@
-# Content packs every release attaches beside the game packages (docs/release.md, TOOLS-59).
-# One pack per line: <pack_id> <version> <https url> <sha256 of the .metrum.zip>
-# A published file never changes or moves: a new pack version gets a new file name and a new
-# line here, and that commit builds a release.
-kuopio 0.3.1 https://metrumrise.com/packs/kuopio/kuopio-0.3.1.metrum.zip 32943cfc17cd9a9feed7edcfee404adbd3798e7cd45cf93b718e0bb5574c5025
+# The packs the game offers to download from its main menu and Options > Mods (docs/release.md,
+# TOOLS-85). The game compiles this list in, and every release downloads and checks each line.
+# One pack per line, its title running to the end of the line:
+#   <pack_id> <version> <https url> <sha256 of the .metrum.zip> <its size in bytes> <title>
+# A published file never changes, moves or disappears: a new pack version gets a new file name and
+# a new line here, and that commit builds a release.
+kuopio 0.3.10 https://metrumrise.com/packs/kuopio/kuopio-0.3.10.metrum.zip 846bc3efd0a6024a8ea8c08cb441d31824cddafa2d93794b51d8972fdde02e46 508706718 Buildings: Kuopio
+scott-buckley 0.1.0 https://metrumrise.com/packs/music/scott-buckley/scott-buckley-0.1.0.metrum.zip 5cba06c1bd06780a73b12a816c0433ae585e8f3b7de7b46e9967cebd134eff0b 415858569 Music: 51 songs by Scott Buckley
