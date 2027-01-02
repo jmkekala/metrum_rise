@@ -7,7 +7,8 @@
 ## starter pack; an explicitly saved empty list disables all packs.
 ##
 ## Pack loading happens in buildings.gd via load_asset_packs(). This script manages the
-## config file and the UI; `Import pack…` hands share archives to pack_import.gd, and the
+## config file and the UI; `Import pack…` hands share archives to pack_import.gd, `Download packs…`
+## opens the main menu's window (pack_window.gd) for the game's own list (`TOOLS-85`), and the
 ## per-pack Verify / Show folder / Restore / Remove buttons go through pack_actions.gd. A bundled
 ## pack the player changed says so and offers Restore (`TOOLS-17`).
 extends VBoxContainer
@@ -17,6 +18,8 @@ const UIStyle = preload("res://scripts/ui/ui_style.gd")
 const ModPackConfig = preload("res://scripts/core/mod_pack_config.gd")
 const PackImport = preload("res://scripts/ui/pack_import.gd")
 const PackActions = preload("res://scripts/ui/pack_actions.gd")
+const PackDownload = preload("res://scripts/ui/pack_download.gd")
+const PackWindow = preload("res://scripts/ui/pack_window.gd")
 
 const MODS_DIR := "user://mods/"
 
@@ -27,10 +30,12 @@ var _checks: Dictionary = {}   # pack_id -> CheckBox
 var _initial_enabled: Array = []
 var _list: VBoxContainer
 var _status_label: Label
+var _download_btn: Button
 ## Options is open over a running city, whose enabled packs must stay as they are.
 var in_game := false
 var importer: PackImport
 var actions: PackActions
+var download: PackDownload
 
 func _ready() -> void:
 	_build_ui()
@@ -52,6 +57,15 @@ func _build_ui() -> void:
 	actions.pack_in_use = _pack_in_use
 	actions.removed.connect(_on_pack_removed)
 	actions.restored.connect(_on_pack_restored)
+	download = PackDownload.new(self)
+	download.pack_in_use = _pack_in_use
+	download.installed.connect(_on_pack_downloaded)
+	_download_btn = UIStyle.menu_text_button("Download packs…", 12, false)
+	_download_btn.name = "DownloadPacks"
+	_download_btn.size_flags_vertical = Control.SIZE_SHRINK_END
+	_download_btn.pressed.connect(func(): PackWindow.open(self, download, false))
+	header.add_theme_constant_override("separation", 16)
+	header.add_child(_download_btn)
 	var import_btn := UIStyle.menu_text_button("Import pack…", 12, false)
 	import_btn.name = "ImportPack"
 	import_btn.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -71,7 +85,7 @@ func _build_ui() -> void:
 	add_child(_status_label)
 
 	var restart_lbl := Label.new()
-	restart_lbl.text = "Pack changes take effect after restarting the game."
+	restart_lbl.text = "Pack changes take effect in the next city you start or load, a music pack's when the game starts."
 	restart_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	restart_lbl.add_theme_color_override("font_color", UIStyle.TEXT_DIM)
 	UIStyle.set_font_size(restart_lbl, 12)
@@ -95,7 +109,7 @@ func apply_changes() -> Error:
 		push_warning("Could not save active pack selection (error %d)." % err)
 		return err
 	_initial_enabled = enabled
-	_status_label.text = "Pack selection saved. Restart required."
+	_status_label.text = "Pack selection saved."
 	emit_signal("packs_changed")
 	_emit_dirty_state()
 	return OK
@@ -112,6 +126,8 @@ func _refresh_list(list: VBoxContainer) -> void:
 		list.remove_child(child)
 		child.queue_free()
 	_checks.clear()
+	# Hidden once every listed pack is installed at its version or a newer one.
+	_download_btn.visible = not download.offers(true).is_empty()
 
 	var enabled := _load_enabled_packs()
 	var mods_native := ProjectSettings.globalize_path(MODS_DIR)
@@ -152,6 +168,13 @@ func _on_pack_installed(pack_id: String, replaced: bool) -> void:
 		message += " Could not update the active pack selection; uncheck it and apply."
 	_reload(message)
 
+# A downloaded pack is enabled already when it is new; a replaced one keeps its state.
+func _on_pack_downloaded(pack_id: String, replaced: bool) -> void:
+	if not replaced and not pack_id in _initial_enabled:
+		_initial_enabled.append(pack_id)
+		_initial_enabled.sort()
+	_reload("Installed %s." % pack_id, "" if replaced else pack_id)
+
 func _on_pack_restored(pack_id: String) -> void:
 	_reload("Restored the game's version of %s. Your copy is in the system Trash." % pack_id)
 
@@ -162,9 +185,10 @@ func _on_pack_removed(pack_id: String) -> void:
 	_initial_enabled.erase(pack_id)
 	_reload(message)
 
-# Rebuilds the list after an install or removal without losing unapplied checkbox changes.
-func _reload(message: String) -> void:
-	var pending := _selected_pack_ids()
+# Rebuilds the list after an install or removal without losing unapplied checkbox changes;
+# `enabled` is a pack that is ticked besides.
+func _reload(message: String, enabled: String = "") -> void:
+	var pending := _selected_pack_ids() + [enabled]
 	_refresh_list(_list)
 	for id in _checks:
 		(_checks[id] as CheckBox).button_pressed = id in pending

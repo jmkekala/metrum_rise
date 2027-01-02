@@ -46,6 +46,14 @@ static func save_enabled_pack_ids(enabled_pack_ids: Array) -> Error:
 	cfg.set_value("packs", OFFERED_KEY, BUNDLED_ENABLED_PACK_IDS.duplicate())
 	return cfg.save(CFG_PATH)
 
+## Enables a pack the player just had the game install (`TOOLS-85`), keeping the rest as it is.
+static func enable_pack(pack_id: String) -> Error:
+	var enabled := load_enabled_pack_ids()
+	if pack_id in enabled:
+		return OK
+	enabled.append(pack_id)
+	return save_enabled_pack_ids(enabled)
+
 static func seed_default_config_if_missing() -> void:
 	if FileAccess.file_exists(CFG_PATH):
 		return

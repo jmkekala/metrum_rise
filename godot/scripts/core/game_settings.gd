@@ -22,6 +22,9 @@ const KEY_MUSIC_PAUSED := "music_paused"
 const KEY_MUSIC_SHUFFLED := "music_shuffled"
 ## The folders and playlists of the player's own music, native paths in playing order.
 const KEY_MUSIC_SOURCES := "music_sources"
+## The main menu's download window (`TOOLS-85`); see scripts/ui/pack_window.gd.
+const SECTION_PACKS := "packs"
+const KEY_DECLINED := "declined"
 ## Audio bus -> the `sound` key holding its volume in percent (SOUND-01).
 const SOUND_VOLUME_KEYS := {
 	"Master": "volume_master",
@@ -522,6 +525,14 @@ static func get_sound_volume(bus: String) -> int:
 
 static func default_sound_volume(bus: String) -> int:
 	return DEFAULT_MUSIC_VOLUME if bus == "Music" else DEFAULT_SOUND_VOLUME
+
+## The listed packs the player declined to download, pack id to version (`TOOLS-85`).
+static func get_declined_packs() -> Dictionary:
+	var saved: Variant = get_value(SECTION_PACKS, KEY_DECLINED, {})
+	return saved if saved is Dictionary else {}
+
+static func save_declined_packs(declined: Dictionary) -> Error:
+	return set_value(SECTION_PACKS, KEY_DECLINED, declined)
 
 static func get_music_paused() -> bool:
 	return bool(get_value(SECTION_SOUND, KEY_MUSIC_PAUSED, false))
