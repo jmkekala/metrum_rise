@@ -278,7 +278,7 @@ fn tiles_of(from: &Variant) -> Option<Vec<Vector2i>> {
 /// The level of detail a chunk is laid out for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FloorLevel {
-    /// A near chunk in a distance band of the script's `BANDS_M`.
+    /// A near chunk in a distance band of the script's `_bands_m`.
     Near(u8),
     Far,
 }

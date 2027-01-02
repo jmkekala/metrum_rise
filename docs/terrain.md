@@ -734,8 +734,8 @@ tracing:
   into the terrain's flat colour. Each set's 12 m tiles are cut into six 3 m squares
   (`PATCH_M`, `understory_floor.gd` `patch_layouts`), and the bake (`bake_floor_impostors.py`)
   renders each square's plants, rocks and logs excepted, as one impostor at 64 px a view
-  (`floor_patch_impostor.gdshader`, `IMPOSTOR_FRAME_PX` 64; 42 layers). Past `PATCH_SWITCH_M`
-  (40 m) the per-plant levels end and 96 m far chunks lay the patches on a 3 m lattice, a set
+  (`floor_patch_impostor.gdshader`, `IMPOSTOR_FRAME_PX` 64; 42 layers). Past `GraphicsLevels.FLOOR_PLANTS_M`
+  (40 m then, [by level](#the-floors-single-plants-reach-farther-2027-01-02-render-171) since 2027-01-02) the per-plant levels end and 96 m far chunks lay the patches on a 3 m lattice, a set
   per cell from the biome map, a variant and quarter turn from the cell's hash, out to
   their end (dissolving over 216-270 m at the High [level](#the-graphics-levels-2027-01-02-render-134): the 220 m-plus-height rule for hand-high cover). The
   hand-over is by plant (2026-12-15): the patches fade in over 24-32 m, each by its own hash, so
@@ -780,7 +780,7 @@ tracing:
   brown soil and the groups 6 %, as they stand nearer along the view than the soil sheet that hides
   the lowest mats near the camera, and the blend of three views closes their gaps. The mesic soil was
   darkened from a mauve brown to litter brown so the two differ less; the groups still look softer.
-  The hand-over runs over `32`-`40 m` instead of `24`-`40 m` (`PATCH_BAND_M` 8): nearer than that a
+  The hand-over runs over `32`-`40 m` instead of `24`-`40 m` (`PATCH_BAND_SHARE` 0.2): nearer than that a
   few neighbouring groups showed as a flat green strip among the plants. It costs 0.1-0.2 ms on the
   M2 Pro, panning and zooming fullscreen over a forest hill.
 - **Textured ground behind the cover (2026-12-14).** The terrain's far floor colour was one
@@ -3234,6 +3234,28 @@ RX 7900 XTX; milliseconds a frame, High's own beside it, in brackets the spread 
 - There is no switch for the clouds: their pass also makes the cloud shadows and the sky in the lakes.
 
 **Not measured:** rain, any other machine, a graphics card with little memory.
+
+### The floor's single plants reach farther (2027-01-02, `RENDER-171`)
+
+Near the ground the forest floor changed 40 m from the camera, at every graphics level, from single plants to
+patches, which are lighter and greener: a visible ring that moved with the camera. The levels had moved only where the
+patches end. The single plants now reach 40 m at Low, 64 at Medium and 80 at High and Ultra (`FLOOR_PLANTS_M`), and give
+way over the last fifth. From 36 m on they are pictures of one plant each (`IMPOSTOR_SWITCH_M`), so the reach is cheap.
+Graphics card, 1920x1080, a new game with `more` trees, still:
+
+| View | 40 m | 64 m | 80 m |
+| --- | ---: | ---: | ---: |
+| Low over a forest | 3.57 | 3.67 | 3.85 |
+| In a forest, 32 m | 6.32 | 6.54 | 6.56 |
+| In another, 32 m | 6.02 | 6.28 | 6.31 |
+| `city_low`, 20 m over the ground | 5.19 | 5.62 | 5.83 |
+
+From 120 m up nothing changes. In a turn near the ground 64 m cost 0.4 ms a frame over 40, and 80 m no more than that
+within the noise (C B B C). The distance stays the camera's, as the other levels of detail: it is a plant's size on the
+screen.
+
+**Left.** The single plants' ring ends at 88 m (`FLOOR_FADE_M`), so Ultra reaches no farther than High. The patches' colour
+still differs from the near floor's (`VEG-46`, `VEG-56`): the ring is farther out, not gone.
 
 ### Plants in larger groups farther out (2027-01-01, `RENDER-136`)
 

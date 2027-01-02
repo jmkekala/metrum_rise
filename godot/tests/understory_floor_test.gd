@@ -14,6 +14,7 @@ var _failures := 0
 
 func _initialize() -> void:
 	_water_kept()
+	_patch_switch()
 	_far_colours()
 	if _failures > 0:
 		push_error("understory_floor_test: %d failures" % _failures)
@@ -36,7 +37,7 @@ func _water_kept() -> void:
 	_expect(tiles[0]["kept"] == PackedInt32Array([2]), "kept past the patches: the rocks; the bed lattice places the water forms, got %s" % tiles[0]["kept"])
 	floor_node._impostor_layers = {"shore_sedge_0": 0, "lily_0": 1, "reed_0": 2}
 	floor_node._patch_sets = {"lakeshore": [0]}
-	var far := Floor.BANDS_M.size()
+	var far := Floor._bands_m().size()
 	_expect(floor_node._levels("shore_sedge_0", far) == 0, "a land plant gives way to its patch")
 	_expect(floor_node._levels("lily_0", far) == Floor.WATER_CARD, "a lily keeps its impostor")
 	_expect(floor_node._levels("reed_0", far) == Floor.WATER_CARD, "a reed keeps its impostor")
@@ -49,6 +50,15 @@ func _water_kept() -> void:
 	_expect(Floor._water_kind("reed_common") == 1, "a reed roots")
 	_expect(Floor._water_kind("lichen_cup") == 0 and Floor._water_kind("rock_lily") == 0, "land forms")
 	floor_node.free()
+
+# At every graphics level the patches take over past the models' switches, inside the ring of single
+# plants and before the patches themselves thin out.
+func _patch_switch() -> void:
+	var levels := Floor.GraphicsLevels
+	for level in levels.NAMES.size():
+		var plants_m: float = levels.FLOOR_PLANTS_M[level]
+		_expect(plants_m > Floor.MODEL_BANDS_M.max() and plants_m <= Floor.FLOOR_FADE_M.y
+			and plants_m <= levels.FLOOR_END_M[level].x, "%s's single plants reach %s m" % [levels.NAMES[level], plants_m])
 
 func _far_colours() -> void:
 	var code := FileAccess.get_file_as_string("res://scripts/shaders/terrain_surface.gdshaderinc")
