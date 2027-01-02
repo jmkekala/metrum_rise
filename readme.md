@@ -134,7 +134,7 @@ Copyright © 2026 the Metrum Rise authors. Authors, assets and third-party softw
 
 ![Two undertakers carry a coffin to the hearse](screenshots/hearse.jpg)
 
-![Flying a helicopter past blocks of flats](screenshots/helicopter.jpg)
+![A helicopter over the reeds of a pond in the evening sun](screenshots/helicopter.jpg)
 
 ### State of the Game (12/2026)
 
