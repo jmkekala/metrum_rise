@@ -4,11 +4,16 @@
 ## its impostor, which no patch replaces (VEG-47), and the floor's far colour is one constant: the
 ## terrain's mirrors the duff's. Where the plants stand is the simulation's (floor_layout/rules/tests.rs).
 ## With `-- --patch-colours` also whether the heaths' far colour is what their patches draw, which it
-## is not at present (VEG-46): the gate runs without.
+## is not at present (VEG-46): the gate runs without. And that every world shader fits a Mac, which
+## the floor's patches did not (VEG-68).
 extends SceneTree
 
 const Floor := preload("res://scripts/renderers/understory_floor.gd")
 const VegetationPack := preload("res://scripts/renderers/vegetation_pack.gd")
+
+# Metal's varyings a shader, one fewer than Vulkan's on most cards, and those the engine takes of them.
+const METAL_VARYINGS := 31
+const ENGINE_VARYINGS := 15
 
 var _failures := 0
 
@@ -16,6 +21,7 @@ func _initialize() -> void:
 	_water_kept()
 	_patch_switch()
 	_far_colours()
+	_varyings_fit_metal()
 	if _failures > 0:
 		push_error("understory_floor_test: %d failures" % _failures)
 		quit(1)
@@ -156,6 +162,50 @@ static func _patch_lit_mean(set_name: String) -> Vector3:
 			lit += sum_lit / count
 			frames += 1
 	return lit / frames
+
+# A shader over Metal's limit does not compile on a Mac, and what it draws is missing there, while
+# the gate's Vulkan takes it.
+func _varyings_fit_metal() -> void:
+	for folder: String in ["res://scripts/shaders", "res://assets/materials"]:
+		for file in DirAccess.get_files_at(folder):
+			if file.get_extension() != "gdshader":
+				continue
+			var path := folder.path_join(file)
+			if not FileAccess.get_file_as_string(path).contains("shader_type spatial"):
+				continue
+			var used := ENGINE_VARYINGS + _varying_slots(path, {})
+			_expect(used <= METAL_VARYINGS, "%s uses %d varyings, a Mac takes %d" % [file, used, METAL_VARYINGS])
+	_expect(_varying_slots("res://scripts/shaders/floor_patch_impostor.gdshader", {}) >= 10, "the count follows the includes")
+
+# The varyings a shader file declares with its includes under `defines` (added to), a matrix one a
+# column. An `#if` counts unless it asks for the compatibility renderer, which the game does not use.
+static func _varying_slots(path: String, defines: Dictionary) -> int:
+	var slots := 0
+	var open: Array[bool] = [true]
+	for line in FileAccess.get_file_as_string(path).split("\n"):
+		var words := line.strip_edges().split(" ", false)
+		if words.is_empty():
+			continue
+		match words[0]:
+			"#ifdef":
+				open.append(open.back() and defines.has(words[1]))
+			"#ifndef":
+				open.append(open.back() and not defines.has(words[1]))
+			"#if":
+				open.append(open.back() and not words.has("=="))
+			"#else":
+				var was: bool = open.pop_back()
+				open.append(open.back() and not was)
+			"#endif":
+				open.pop_back()
+			"#define" when open.back():
+				defines[words[1]] = true
+			"#include" when open.back():
+				slots += _varying_slots(line.get_slice("\"", 1), defines)
+			"varying" when open.back():
+				var type := words[2] if words[1] in ["flat", "smooth"] else words[1]
+				slots += int(type.right(1)) if type.begins_with("mat") else 1
+	return slots
 
 func _near(value: float, expected: float, message: String) -> void:
 	_expect(absf(value - expected) < 1e-4, "%s: %f, expected %f" % [message, value, expected])
