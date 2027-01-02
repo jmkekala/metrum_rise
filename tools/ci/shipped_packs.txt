@@ -2,3 +2,4 @@
 # One pack per line: <pack_id> <version> <https url> <sha256 of the .metrum.zip>
 # The rules of content_packs.txt hold: a published file never changes or moves, and a new pack
 # version is a new file name and a new line here. Without a line the release job fails.
+vegetation-high 0.1.1 https://metrumrise.com/packs/vegetation-high/vegetation-high-0.1.1.metrum.zip d407b61b5d474df9dc090a7388777848904632a7f41134cad564df46d2a59e85

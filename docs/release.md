@@ -112,8 +112,8 @@ The vegetation pack goes inside every package (`VEG-54`), so the plants come wit
   hosting rules hold. `tools/ci/fetch_packs.sh --shipped` makes the same archive checks but
   `metrum-asset check` (the pack has no assets) and leaves the pack unpacked. The smoke test
   proves that the exported game draws from it.
-- **No pack is pinned yet: it has no web address.** Until one is, the job fails with "no
-  vegetation pack pinned" and nothing is released.
+- Without a pinned vegetation pack the job fails with "no vegetation pack pinned" and nothing is
+  released.
 - To pin or update it: upload `vegetation-high-<version>.metrum.zip` (one root folder
   `vegetation-high`, with the version in its `pack.toml`) under a new name, then write the line
   with its URL and SHA-256.

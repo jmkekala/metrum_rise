@@ -12,7 +12,8 @@
 //! (an invalid block blocks with the manifest's own message, never falling to the site check),
 //! and its LOD0 model's bounds against its `bounding_size_m`, its footprint and its lamp's heads
 //! (`PARCEL-94`). O(one model read). So are a grave row (`[prop.grave_row]`, `PARCEL-98`) and a log
-//! stack (`[prop.log_stack]`, `ECON-82`): the bounds, and the model inside its cell.
+//! stack (`[prop.log_stack]`, `ECON-82`): the bounds, and the model inside its cell. A prop with none
+//! of these blocks has its bounds checked alone.
 
 use crate::assets::{AssetManifest, GateHand, LineRole, family_issues};
 use serde_json::{Value, json};
@@ -28,16 +29,17 @@ pub(super) fn is_line_piece(dir: &Path) -> bool {
         .is_some_and(|m| m.prop_line().is_some())
 }
 
-/// Whether the manifest in `dir` holds a `[prop.yard]` (round P13x), a `[prop.grave_row]`
-/// (`PARCEL-98`) or a `[prop.log_stack]` (`ECON-82`) table, valid or not.
+/// Whether the manifest in `dir` holds a `[prop]` table, valid or not, that is no line piece's: a
+/// `[prop.yard]` (round P13x), a `[prop.grave_row]` (`PARCEL-98`), a `[prop.log_stack]` (`ECON-82`)
+/// or a plain prop. None has a site for the ordinary check to read.
 pub(super) fn is_lot_prop(dir: &Path) -> bool {
     (std::fs::read_to_string(dir.join("asset.toml")).ok())
         .and_then(|text| text.parse::<toml::Table>().ok())
         .and_then(|t| t.get("prop").cloned())
-        .is_some_and(|prop| ["yard", "grave_row", "log_stack"].iter().any(|key| prop.get(key).is_some()))
+        .is_some_and(|prop| prop.get("line").is_none())
 }
 
-/// The yard prop's, grave row's or log stack's report in `check`'s shape (round P13x, `PARCEL-98`):
+/// The yard prop's, grave row's, log stack's or plain prop's report in `check`'s shape (round P13x, `PARCEL-98`):
 /// `verdict`, `issues`, `warnings`. An invalid manifest blocks with its error; else LOD0's plan and height are its
 /// `bounding_size_m` and its footprint lies inside LOD0's plan (a grave row: the model lies in its
 /// cell about its pivot), to the facts' rounding.
@@ -56,8 +58,8 @@ pub(super) fn yard_report(dir: &Path) -> Result<Value, String> {
     // the cell and the pivot of a model that fills a bed
     let cell = (row.map(|row| (row.cell_m, row.pivot_m)))
         .or(stack.map(|stack| (stack.cell_m, stack.pivot_m)));
-    let Some(prop) = manifest.prop.as_ref().filter(|_| yard.is_some() || cell.is_some()) else {
-        return Err("neither a yard prop, a grave row nor a log stack".into());
+    let Some(prop) = manifest.prop.as_ref().filter(|prop| prop.line.is_none()) else {
+        return Err("not a prop, or a line piece".into());
     };
     let mut issues: Vec<String> = Vec::new();
     match manifest.lods.first() {

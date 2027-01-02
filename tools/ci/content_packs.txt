@@ -2,4 +2,4 @@
 # One pack per line: <pack_id> <version> <https url> <sha256 of the .metrum.zip>
 # A published file never changes or moves: a new pack version gets a new file name and a new
 # line here, and that commit builds a release.
-kuopio 0.3.1 https://metrumrise.com/packs/kuopio/kuopio-0.3.1.metrum.zip 32943cfc17cd9a9feed7edcfee404adbd3798e7cd45cf93b718e0bb5574c5025
+kuopio 0.3.10 https://metrumrise.com/packs/kuopio/kuopio-0.3.10.metrum.zip 846bc3efd0a6024a8ea8c08cb441d31824cddafa2d93794b51d8972fdde02e46
