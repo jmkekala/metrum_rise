@@ -688,7 +688,7 @@ godot_bridge_chain() {
         fi
         run_godot_bridge_test "$script" || return 1
     done
-    for script in asset_document_test asset_authoring_test asset_workspace_test asset_layout_test asset_selection_test asset_browser_test asset_editor_preview_test asset_passage_test asset_car_route_test asset_waypoint_test asset_site_tools_test asset_parcel_page_test asset_colour_schemes_test asset_pack_export_test pack_import_test pack_actions_test; do
+    for script in asset_document_test asset_authoring_test asset_workspace_test asset_layout_test asset_selection_test asset_browser_test asset_editor_preview_test asset_passage_test asset_car_route_test asset_waypoint_test asset_site_tools_test asset_parcel_page_test asset_colour_schemes_test asset_pack_export_test pack_import_test pack_download_test pack_actions_test; do
         run_godot_asset_test "$script" || return 1
     done
 }

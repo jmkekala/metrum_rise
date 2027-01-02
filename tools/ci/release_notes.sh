@@ -40,10 +40,11 @@ else
   fi
 fi
 echo
-# The content packs attached beside the packages (tools/ci/content_packs.txt, TOOLS-59).
-while read -r id pack_version _; do
+# The packs the game downloads itself (tools/ci/content_packs.txt, TOOLS-85).
+echo "The game comes without buildings and music. Its main menu offers to download them, and Options → Mods → Download packs… does so later:"
+while read -r id pack_version _ _ _ title; do
   case $id in '' | '#'*) continue ;; esac
-  echo "- Building pack \`$id\` $pack_version: download \`$id-$pack_version.metrum.zip\` below and install it in the game with Options → Mods → Import pack…, then enable it in the pack list"
+  echo "- $title ($pack_version)"
 done < "$(dirname "$0")/content_packs.txt"
 echo
 echo "The builds are not signed. Windows shows a SmartScreen warning (More info → Run anyway); on macOS, choose Open Anyway under System Settings → Privacy & Security."

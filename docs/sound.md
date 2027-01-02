@@ -384,8 +384,11 @@ licence or credit, or whose files are missing or outside `music/`; the reason go
 log. The pack is imported, enabled and exported as any other (Options > Mods; enabling takes effect
 at the next start), and everything in `music/` travels with it, so a `credits.txt` there does too.
 
-**No songs of its own.** The game bundles no music since 2026-12-31: a player without music of
-their own or a music pack hears none, and the note icon stays hidden.
+**No songs of its own.** The game bundles no music since 2026-12-31. The main menu offers a music
+pack of 51 songs by Scott Buckley to download
+([pack downloads](asset_editor.md#downloading-packs-in-the-game--tools-85), `TOOLS-85`), which plays
+as soon as it is installed. A player without music of their own or a music pack hears none, and the
+note icon stays hidden.
 
 **Playlist.** One list: the player's own music in the order it is listed, then every enabled music
 pack in the order of their ids. It wraps at both ends. Every launch starts at the top of the list,

@@ -7,6 +7,7 @@
 ## --gameplay-road-benchmark → Main.tscn with the deterministic Kuopio harness.
 extends Node
 
+const PackDownload = preload("res://scripts/ui/pack_download.gd")
 const UserDataBootstrap = preload("res://scripts/core/user_data_bootstrap.gd")
 
 func _ready() -> void:
@@ -33,4 +34,6 @@ func _ready() -> void:
 	else:
 		# After the bootstrap, which brings the installed packs up to date.
 		Music.start()
+		PackDownload.sweep()
+		LaunchState.offer_packs = DisplayServer.get_name() != "headless"
 		get_tree().change_scene_to_file.call_deferred("res://scenes/MainMenu.tscn")

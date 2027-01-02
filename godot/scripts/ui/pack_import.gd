@@ -3,24 +3,7 @@
 ## Share-archive import for Options → Mods (`TOOLS-10`).
 ## Rust verifies, stages and installs the archive; this script only drives the file picker,
 ## the SHA-256 prompt and the confirmation, and keeps the work off the main thread.
-extends RefCounted
-
-const BackgroundTask = preload("res://scripts/core/background_task.gd")
-
-const MODS := "user://mods"
-const BUNDLED := "res://bootstrap/mods"
-
-## `replaced` is false for a pack that was not installed before.
-signal installed(pack_id: String, replaced: bool)
-
-var host: Control
-## Replaceable for tests: the isolated profile must not reach the desktop Trash.
-var trash_operation: Callable = OS.move_to_trash
-## Returns true while `pack_id` is loaded by a running city, which must not be replaced.
-var pack_in_use: Callable = func(_pack_id: String) -> bool: return false
-
-func _init(owner: Control) -> void:
-	host = owner
+extends "res://scripts/ui/pack_installer.gd"
 
 func pick() -> FileDialog:
 	var picker := FileDialog.new()
@@ -109,10 +92,7 @@ func _confirm(dialog: ConfirmationDialog, state: Dictionary) -> void:
 		_fit(dialog)
 		return
 	state.status.text = "Checking the pack…"
-	var mods := ProjectSettings.globalize_path(MODS)
-	var archive: String = state.path
-	var bundled := DirAccess.get_directories_at(BUNDLED)
-	var staged := await BackgroundTask.run(host.get_tree(), func(): return AssetAuthoringFiles.stage_import(mods, archive, expected, bundled))
+	var staged := await BackgroundTask.run(host.get_tree(), stage_work(state.path, expected))
 	state.staging = str(staged.get("staging", ""))
 	if not is_instance_valid(dialog):
 		_discard(state)
@@ -151,17 +131,10 @@ func _review(dialog: ConfirmationDialog, state: Dictionary, staged: Dictionary) 
 func _install(dialog: ConfirmationDialog, state: Dictionary) -> void:
 	var pack_id := str(state.staged.pack_id)
 	var replacing := str(state.staged.installed) == "different"
-	if replacing:
-		var target := ProjectSettings.globalize_path(MODS).path_join(pack_id)
-		var error: int = trash_operation.call(target)
-		if error != OK:
-			_fail(dialog, state, "Could not move the installed %s to Trash (%s). Nothing was changed." % [pack_id, error_string(error)])
-			return
-	var result := AssetAuthoringFiles.commit_import(ProjectSettings.globalize_path(MODS), state.staging)
-	# Commit consumes the staging folder whether or not it succeeds.
-	state.staging = ""
-	if result.has("error"):
-		_fail(dialog, state, "Install failed: %s%s" % [result.error, "\nThe previous copy is in the system Trash." if replacing else ""])
+	var error := install(state.staged)
+	state.staging = state.staged.staging
+	if not error.is_empty():
+		_fail(dialog, state, error)
 		return
 	_finish(dialog, state, "Installed %s. Enable it in the pack list and apply; packs load when a city starts." % pack_id)
 	installed.emit(pack_id, replacing)
@@ -179,9 +152,7 @@ func _finish(dialog: ConfirmationDialog, state: Dictionary, message: String) -> 
 	_fit(dialog)
 
 func _discard(state: Dictionary) -> void:
-	if state.staging.is_empty(): return
-	var error := AssetAuthoringFiles.discard_import(ProjectSettings.globalize_path(MODS), state.staging)
-	if not error.is_empty(): push_warning("Could not remove import staging folder: " + error)
+	discard(state.staging)
 	state.staging = ""
 
 func _label(body: VBoxContainer, text: String) -> Label:
