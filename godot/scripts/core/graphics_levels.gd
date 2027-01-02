@@ -25,6 +25,9 @@ const BUSH_M: Array[float] = [150.0, 280.0, 420.0, 800.0]
 ## fifth dissolving: the floor's patches stand under 0.4 m.
 const FLOOR_END_M: Array[Vector2] = [
 	Vector2(66.0, 88.0), Vector2(130.0, 165.0), Vector2(216.0, 270.0), Vector2(330.0, 420.0)]
+## Where the forest floor's single plants have given way to its patches, flat pictures of a few square
+## metres. At most the ring of single plants (understory_floor.gd FLOOR_FADE_M), hence Ultra as High.
+const FLOOR_PLANTS_M: Array[float] = [40.0, 64.0, 80.0, 80.0]
 ## The outer grass; 0 for none. At most half a terrain patch (grass.gd).
 const GRASS_M: Array[float] = [0.0, 100.0, 150.0, 250.0]
 ## The bedrock slabs; 0 for none.
@@ -54,6 +57,10 @@ static func bush_range_m() -> float:
 
 static func floor_end_m() -> Vector2:
 	return FLOOR_END_M[level_of(GameSettings.KEY_DETAILS)]
+
+
+static func floor_plants_m() -> float:
+	return FLOOR_PLANTS_M[level_of(GameSettings.KEY_DETAILS)]
 
 
 static func grass_range_m() -> float:

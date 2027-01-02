@@ -15,7 +15,7 @@
 ## plant by plant over SWITCH_BAND_M (floor_fade.gdshaderinc). Past IMPOSTOR_SWITCH_M a plant with
 ## a baked impostor
 ## (impostor_models; the vegetation pack's impostors/floor_impostors.json) draws that instead, one
-## quad, handing over the same way. Past PATCH_SWITCH_M the plants give way to patches
+## quad, handing over the same way. Past GraphicsLevels.FLOOR_PLANTS_M the plants give way to patches
 ## (patch_layouts): PATCH_M squares cut from the tiles, each baked as one impostor
 ## (impostors/floor_patches.json), scattered PATCH_STEP_M apart at any turn and overlapping by
 ## their ragged edges (floor_impostor.gdshaderinc) out to GraphicsLevels.FLOOR_END_M, where they
@@ -85,8 +85,8 @@ const SET_NAMES := ["mesic", "dry_heath", "rocky", "spruce_mire", "pine_mire", "
 const SMALL_SWITCH_M := 12.0
 const LARGE_SWITCH_M := 36.0
 const SWITCH_BAND_M := 3.0
-# Past this a plant with an impostor draws it instead of its reduced model: just short of the patch
-# switch, as a leafy plant's impostor nearer is a flat blob. The litter's switches at
+# Past this a plant with an impostor draws it instead of its reduced model: a leafy plant's
+# impostor nearer is a flat blob. The litter's switches at
 # LITTER_SWITCH_M: half the floor's reduced triangles, and specks that far off either way.
 const IMPOSTOR_SWITCH_M := 36.0
 const LITTER_SWITCH_M := 16.0
@@ -105,10 +105,9 @@ const REDUCED := 2
 const CARD := 4
 const WATER_CARD := 8
 const IMPOSTOR_FILE := "impostors/floor_impostors.json"
-# Past this a plant gives way to its patch (rocks and logs excepted), handing over by distance
-# over the last PATCH_BAND_M before it.
-const PATCH_SWITCH_M := 40.0
-const PATCH_BAND_M := 8.0
+# Past GraphicsLevels.floor_plants_m a plant gives way to its patch (rocks and logs excepted),
+# handing over by distance over this last share of it.
+const PATCH_BAND_SHARE := 0.2
 # A patch: a PATCH_M square of a tile's plants. PATCHES_PER_SET squares of each set, at
 # PATCH_SQUARES of the tile's 4 x 4 (row-major from the tile's -x, -z corner), from its tiles in
 # turn: spread over the tiles so the patches differ.
@@ -130,8 +129,9 @@ const GROUP_M := 3.0
 const GROUP_SET := "mesic"
 const GROUP_FILE := "impostors/floor_groups.json"
 const PATCH_FILE := "impostors/floor_patches.json"
-# Chunk bands: a chunk whose nearest point lies beyond a switch draws no level that ends there.
-const BANDS_M := [SMALL_SWITCH_M, LITTER_SWITCH_M, LARGE_SWITCH_M, PATCH_SWITCH_M]
+# Chunk bands: a chunk whose nearest point lies beyond a switch draws no level that ends there. The
+# patches' switch follows them (_bands_m).
+const MODEL_BANDS_M: Array[float] = [SMALL_SWITCH_M, LITTER_SWITCH_M, LARGE_SWITCH_M]
 # How far the chunks of single plants reach.
 const REDUCED_M := 90.0
 # The band over which the plants and the duff thin out by their distance from the camera, ending
@@ -197,8 +197,9 @@ var _patch_quad: QuadMesh
 var _ground: Texture2DArray
 # What the grass was told last (thin_grass).
 var _thinned_by: Texture2D
-# Where the floor was last told to end.
-var _laid_to_m := Vector2.ZERO
+# Where the floor was last told to end, its single plants to give way to patches (z) and the sun's
+# shadows to end (w).
+var _laid_to_m := Vector4.ZERO
 var _thinned_over := Vector4.ZERO
 ## Main-thread time of the models' and the catalogue's making, for the captures.
 var mesh_warm_us := 0
@@ -247,17 +248,25 @@ func _exit_tree() -> void:
 	if is_instance_valid(_stream):
 		_stream.detach_floor()
 
-## Lays the floor as far as the player chose. Another reach streams it anew.
+## Lays the floor as far as the player chose, under shadows that reach as far as chosen. Another reach
+## streams it anew: a far chunk draws with a copy of the patches' material.
 func apply_graphics_settings() -> void:
 	RenderingServer.global_shader_parameter_set(&"floor_view_end_m", GraphicsLevels.floor_end_m())
-	if _patch_material != null:
-		TreeSpecies.apply_shadow_range(_patch_material)
-	if _laid_to_m == GraphicsLevels.floor_end_m():
+	var end := GraphicsLevels.floor_end_m()
+	var plants_m := GraphicsLevels.floor_plants_m()
+	var laid := Vector4(end.x, end.y, plants_m, TreeSpecies.SceneLightingConfig.shadow_max_distance_m())
+	if _laid_to_m == laid:
 		return
-	_laid_to_m = GraphicsLevels.floor_end_m()
-	for material: ShaderMaterial in [_patch_material, _far_water_material]:
-		if material != null:
-			material.set_shader_parameter("floor_fade_m", _laid_to_m)
+	_laid_to_m = laid
+	# Without patches the plants' impostors last to the ring's end.
+	if _patch_material != null:
+		var patch_band := Vector2(plants_m * (1.0 - PATCH_BAND_SHARE), plants_m)
+		_patch_material.set_shader_parameter("floor_fade_in_m", patch_band)
+		_patch_material.set_shader_parameter("floor_fade_m", end)
+		_impostor_material.set_shader_parameter("floor_fade_m", patch_band)
+		_far_water_material.set_shader_parameter("floor_fade_m", end)
+		TreeSpecies.apply_shadow_range(_patch_material)
+		TreeSpecies.apply_shadow_range(_impostor_material)
 	if is_instance_valid(_stream):
 		_stream.attach_floor(self, get_parent().get_node("SimulationNode"), get_parent().get_node_or_null("Terrain"), _catalogue())
 
@@ -465,7 +474,8 @@ func _catalogue() -> Dictionary:
 			_far_water_material, _duff_material()]:
 		materials.append(material.get_rid() if material != null else RID())
 	var levels := []
-	for band in BANDS_M.size() + 1:
+	var bands := _bands_m()
+	for band in bands.size() + 1:
 		var drawn := PackedByteArray()
 		for name in _models:
 			drawn.append(_levels(name, band))
@@ -478,24 +488,28 @@ func _catalogue() -> Dictionary:
 		patches.append(PackedInt32Array(_patch_sets.get(set_name, [])))
 		duff.append_array(PackedColorArray(DUFF[set_name]))
 	return {"flags": flags, "cards": cards, "sways": sways, "bounds": bounds, "ends": ends, "levels": levels,
-		"patched_from": BANDS_M.find(PATCH_SWITCH_M) + 1 if not _patch_sets.is_empty() else levels.size(),
+		"patched_from": bands.size() if not _patch_sets.is_empty() else levels.size(),
 		"tiles": tiles, "patches": patches, "duff": duff, "beds": Array(_bed_models.slice(1), TYPE_NIL, &"", null),
 		"groups_from": _group_first, "far_water": _far_water_material != null,
 		"casts": casts, "open_sky": open, "mesh_sways": mesh_sways, "meshes": meshes, "materials": materials,
 		"patch_material": _patch_material if not _patch_sets.is_empty() else null,
-		"bands_m": PackedFloat32Array(BANDS_M), "cards_m": IMPOSTOR_SWITCH_M, "near_m": REDUCED_M,
+		"bands_m": PackedFloat32Array(bands), "cards_m": IMPOSTOR_SWITCH_M, "near_m": REDUCED_M,
 		"far_m": GraphicsLevels.floor_end_m().y}
+
+# The switches between the chunks' levels, ascending: the models', then the patches'.
+static func _bands_m() -> Array[float]:
+	return MODEL_BANDS_M + ([GraphicsLevels.floor_plants_m()] as Array[float])
 
 # The levels a plant draws in a chunk of `band`: the full model while the chunk's nearest point
 # lies inside its switch, the reduced one unless its impostor has taken over, and its impostor if
 # it has one.
 func _levels(name: String, band: int) -> int:
-	var nearest: float = 0.0 if band == 0 else BANDS_M[band - 1]
+	var nearest: float = 0.0 if band == 0 else _bands_m()[band - 1]
 	var form := name.get_slice("_", 0)
 	var patched := not _patch_sets.is_empty()
 	var impostor := _impostor_layers.has(name)
 	var water_kept := patched and WATER_FORMS.has(form) and impostor
-	if nearest >= PATCH_SWITCH_M and patched and not SHADOW_FORMS.has(form) and not water_kept:
+	if band > MODEL_BANDS_M.size() and patched and not SHADOW_FORMS.has(form) and not water_kept:
 		return 0
 	var levels := FULL if nearest < _switch_m(name) else 0
 	if not impostor or nearest < _impostor_switch_m(name):
@@ -625,14 +639,11 @@ func _load_patches() -> void:
 		data.set_pixel(65, row, answer)
 		(_patch_sets.get_or_add(layout.get("set", ""), []) as Array).append(row)
 	material.set_shader_parameter("layer_data", ImageTexture.create_from_image(data))
-	# Both sides choose the same lattice cell despite jittered roots.
-	var patch_band := Vector2(PATCH_SWITCH_M - PATCH_BAND_M, PATCH_SWITCH_M)
-	material.set_shader_parameter("floor_fade_in_m", patch_band)
+	# Both sides choose the same lattice cell despite jittered roots; apply_graphics_settings says
+	# where they hand over and end.
 	material.set_shader_parameter("handoff_cell_m", PATCH_STEP_M)
-	material.set_shader_parameter("floor_fade_m", GraphicsLevels.floor_end_m())
 	# Patches reach past the near shadow cascades: they take the trees' shadows and, past them,
-	# the canopy shade the trees' impostors take (tree_species.gd _apply_canopy_shading).
-	TreeSpecies.apply_shadow_range(material)
+	# the canopy shade the trees' impostors take (apply_graphics_settings says from where).
 	material.set_shader_parameter("canopy_shade",
 		TreeSpecies.SceneLightingConfig.canopy_shade_strength())
 	material.set_shader_parameter("ground_shadow_ambient", TreeSpecies.SceneLightingConfig.GROUND_SHADOW_AMBIENT)
@@ -643,8 +654,6 @@ func _load_patches() -> void:
 	_water_impostor_material = _impostor_material.duplicate()
 	_far_water_material = _impostor_material.duplicate()
 	_far_water_material.set_shader_parameter("floor_fade_in_m", FLOOR_FADE_M)
-	_far_water_material.set_shader_parameter("floor_fade_m", GraphicsLevels.floor_end_m())
-	_impostor_material.set_shader_parameter("floor_fade_m", patch_band)
 	_impostor_material.set_shader_parameter("handoff_cell_m", PATCH_STEP_M)
 	for water: ShaderMaterial in [_water_impostor_material, _far_water_material]:
 		water.set_shader_parameter("open_sky_share", 1.0)

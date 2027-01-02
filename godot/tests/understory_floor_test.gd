@@ -14,6 +14,7 @@ var _failures := 0
 
 func _initialize() -> void:
 	_water_kept()
+	_patch_switch()
 	_far_colours()
 	if _failures > 0:
 		push_error("understory_floor_test: %d failures" % _failures)
@@ -36,7 +37,7 @@ func _water_kept() -> void:
 	_expect(tiles[0]["kept"] == PackedInt32Array([2]), "kept past the patches: the rocks; the bed lattice places the water forms, got %s" % tiles[0]["kept"])
 	floor_node._impostor_layers = {"shore_sedge_0": 0, "lily_0": 1, "reed_0": 2}
 	floor_node._patch_sets = {"lakeshore": [0]}
-	var far := Floor.BANDS_M.size()
+	var far := Floor._bands_m().size()
 	_expect(floor_node._levels("shore_sedge_0", far) == 0, "a land plant gives way to its patch")
 	_expect(floor_node._levels("lily_0", far) == Floor.WATER_CARD, "a lily keeps its impostor")
 	_expect(floor_node._levels("reed_0", far) == Floor.WATER_CARD, "a reed keeps its impostor")
@@ -48,6 +49,28 @@ func _water_kept() -> void:
 	_expect(Floor._water_kind("lily_white_a") == 2, "a lily floats")
 	_expect(Floor._water_kind("reed_common") == 1, "a reed roots")
 	_expect(Floor._water_kind("lichen_cup") == 0 and Floor._water_kind("rock_lily") == 0, "land forms")
+	floor_node.free()
+
+# At every graphics level the patches take over past the models' switches, inside the ring of single
+# plants and before the patches themselves thin out.
+func _patch_switch() -> void:
+	var levels := Floor.GraphicsLevels
+	for level in levels.NAMES.size():
+		var plants_m: float = levels.FLOOR_PLANTS_M[level]
+		_expect(plants_m > Floor.MODEL_BANDS_M.max() and plants_m <= Floor.FLOOR_FADE_M.y
+			and plants_m <= levels.FLOOR_END_M[level].x, "%s's single plants reach %s m" % [levels.NAMES[level], plants_m])
+	# The plants end where the patches begin, and both take the sun's shadows as far.
+	var floor_node: Node3D = Floor.new()
+	floor_node._patch_material = ShaderMaterial.new()
+	floor_node._impostor_material = ShaderMaterial.new()
+	floor_node._far_water_material = ShaderMaterial.new()
+	floor_node.apply_graphics_settings()
+	var band: Variant = floor_node._patch_material.get_shader_parameter("floor_fade_in_m")
+	_expect(band is Vector2 and band.y == levels.floor_plants_m(), "the patches fade in to the plants' end, got %s" % band)
+	_expect(floor_node._impostor_material.get_shader_parameter("floor_fade_m") == band, "the plants fade out over the same band")
+	for name in ["tree_receive_begin_m", "tree_receive_end_m"]:
+		var range_m: Variant = floor_node._patch_material.get_shader_parameter(name)
+		_expect(range_m != null and floor_node._impostor_material.get_shader_parameter(name) == range_m, "one %s for plants and patches" % name)
 	floor_node.free()
 
 func _far_colours() -> void:
