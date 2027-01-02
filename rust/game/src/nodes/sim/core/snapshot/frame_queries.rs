@@ -172,7 +172,7 @@ impl SurfaceView {
     /// For each point that lies on a yard's paving, not on a road, its ground height and the share of
     /// the four points `beside_m` from it along the axes that are neither paving nor road, 0 to 1:
     /// how near the paving's edge it is. NaN for any other point. One surface gather over the
-    /// points' box, then up to five class queries a point.
+    /// points' box, then a paving query a point; for a paved one up to nine more and its height.
     pub(crate) fn paved_lot_at(&self, points: &[Vector2], beside_m: f32) -> Vec<Vector2> {
         let Some(&first) = points.first() else {
             return Vec::new();

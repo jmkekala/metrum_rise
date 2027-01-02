@@ -11,6 +11,9 @@ use godot::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::{PI, TAU};
 
+use crate::simulation::network::graph::{Edge, RegionGraph};
+use crate::simulation::network::road_types::RoadCrossSection;
+use crate::simulation::network::types::{EdgeClass, TransitType};
 use crate::simulation::parcels::hash::mix;
 
 /// A stretch of a street is laid out when its middle comes within this (and half a stretch), and
@@ -80,6 +83,23 @@ struct Street<'a> {
     line: &'a [Vector3],
     half_m: f32,
     walks_m: [f32; 2],
+}
+
+/// The roads near `at` that carry vehicles in the open, by edge id, each with the width of its left and
+/// its right sidewalk, 0 for none. `O(log roads + near ones)`.
+pub(super) fn streets_near(
+    graph: &RegionGraph,
+    at: Vector3,
+    radius_m: f32,
+) -> impl Iterator<Item = (usize, &Edge, [f32; 2])> {
+    let mut near = graph.get_edges_near_point(at, radius_m);
+    near.sort_unstable();
+    near.into_iter().map(|id| (id, graph.edge(id))).filter_map(|(id, edge)| {
+        let open = edge.primary_type == TransitType::Road && edge.class != EdgeClass::Tunnel;
+        let (sides, widths) = (edge.sidewalk_sides(), RoadCrossSection::of_edge(edge).sidewalk_widths);
+        let walk = |right| if sides.on_lateral(right) { widths.on_lateral(right) } else { 0.0 };
+        (open && !edge.deleted).then(|| (id, edge, [walk(false), walk(true)]))
+    })
 }
 
 /// A stretch that waits to be laid out, on its own piece of the street's line.
@@ -157,9 +177,14 @@ fn stretches(span: f32) -> usize {
     if span > 1.0 { (span / STRETCH_M).ceil().max(1.0) as usize } else { 0 }
 }
 
-// The stretches of `street` whose middles lie within reach of `here`, each on its own piece of the
-// line: one walk down it. `O(points + stretches)`.
-fn near_stretches(street: &Street, here: Vector2, mut take: impl FnMut(Stretch)) {
+// The stretches of `street` whose middles lie within reach of `here` and that `wanted` names, each
+// on its own piece of the line: one walk down it. `O(points + stretches)`.
+fn near_stretches(
+    street: &Street,
+    here: Vector2,
+    wanted: impl Fn(Cell) -> bool,
+    mut take: impl FnMut(Stretch),
+) {
     let line = street.line;
     let whole = line.windows(2).map(|w| w[0].distance_to(w[1])).sum::<f32>() - 2.0 * END_M;
     let parts = stretches(whole);
@@ -172,6 +197,11 @@ fn near_stretches(street: &Street, here: Vector2, mut take: impl FnMut(Stretch))
             gone += line[i].distance_to(line[i + 1]);
             i += 1;
         }
+        let key = (street.id, part as i32);
+        let middle = along_line(&line[i..], start - gone + span * 0.5, 0.0);
+        if flat(middle).distance_to(here) >= NEAR_M + STRETCH_M * 0.5 || !wanted(key) {
+            continue;
+        }
         let mut piece = vec![along_line(&line[i..], start - gone, 0.0)];
         let mut long = 0.0;
         for &point in &line[i + 1..] {
@@ -181,17 +211,14 @@ fn near_stretches(street: &Street, here: Vector2, mut take: impl FnMut(Stretch))
                 break;
             }
         }
-        let middle = along_line(&piece, span * 0.5, 0.0);
-        if flat(middle).distance_to(here) < NEAR_M + STRETCH_M * 0.5 {
-            take(Stretch {
-                key: (street.id, part as i32),
-                line: piece,
-                span,
-                half_m: street.half_m,
-                walks_m: street.walks_m,
-                middle,
-            });
-        }
+        take(Stretch {
+            key,
+            line: piece,
+            span,
+            half_m: street.half_m,
+            walks_m: street.walks_m,
+            middle,
+        });
     }
 }
 
@@ -320,11 +347,8 @@ impl Book {
         });
         self.waiting.clear();
         for street in streets.filter(|street| street.half_m > 1.0) {
-            near_stretches(&street, here, |stretch| {
-                if !self.streets.contains_key(&stretch.key) {
-                    self.waiting.push(stretch);
-                }
-            });
+            let (held, waiting) = (&self.streets, &mut self.waiting);
+            near_stretches(&street, here, |key| !held.contains_key(&key), |of| waiting.push(of));
         }
         let away = |of: &Stretch| flat(of.middle).distance_squared_to(here);
         (self.waiting).sort_by(|a, b| away(b).total_cmp(&away(a)).then(b.key.cmp(&a.key)));
@@ -472,6 +496,8 @@ fn draw_of(laid: Option<(i64, Pieces)>) -> VarDictionary {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simulation::network::graph::SidewalkSides;
+    use crate::simulation::network::types::{NodeType, TransitFlags};
 
     const ROW: usize = 20;
 
@@ -520,6 +546,39 @@ mod tests {
         assert!(again.iter().zip(&laid).all(|(a, b)| a.0 != b.0 && a.1.buffer == b.1.buffer));
     }
 
+    #[test]
+    fn streets_are_the_open_roads_nearby_with_the_sidewalks_they_have() {
+        let mut graph = RegionGraph::new();
+        let mut road = |z: f32, sides: SidewalkSides, change: fn(&mut Edge)| {
+            let points = vec![Vector3::new(0.0, 0.0, z), Vector3::new(50.0, 0.0, z)];
+            let [start_node, end_node] =
+                [0, 1].map(|i| graph.add_node(points[i], NodeType::Junction));
+            let mut edge = Edge {
+                start_node,
+                end_node,
+                primary_type: TransitType::Road,
+                allowed_types: TransitFlags::CAR,
+                geometry: points.clone(),
+                physical_geometry: points,
+                ..Default::default()
+            };
+            edge.set_sidewalks(sides);
+            change(&mut edge);
+            graph.add_edge(edge)
+        };
+        let both = road(0.0, SidewalkSides::BOTH, |_| ());
+        let right = road(10.0, SidewalkSides::RIGHT, |_| ());
+        let country = road(20.0, SidewalkSides::NONE, |_| ());
+        road(30.0, SidewalkSides::BOTH, |edge| edge.class = EdgeClass::Tunnel);
+        road(40.0, SidewalkSides::BOTH, |edge| edge.primary_type = TransitType::Foot);
+        road(900.0, SidewalkSides::BOTH, |_| ());
+        let near: Vec<(usize, [bool; 2])> = streets_near(&graph, Vector3::ZERO, 100.0)
+            .map(|(id, _, walks)| (id, walks.map(|wide| wide > 1.0)))
+            .collect();
+        let expected = [(both, [true; 2]), (right, [false, true]), (country, [false; 2])];
+        assert_eq!(near, expected);
+    }
+
     // A stretch cut from a long winding road lies where the whole road has it, on few points.
     #[test]
     fn a_stretch_of_a_long_road_lies_on_it() {
@@ -531,7 +590,7 @@ mod tests {
         let span = whole / stretches(whole) as f32;
         let mut seen = 0;
         for x in (0..3200).step_by(160) {
-            near_stretches(&street(&road), Vector2::new(x as f32, 0.0), |of| {
+            near_stretches(&street(&road), Vector2::new(x as f32, 0.0), |_| true, |of| {
                 seen += 1;
                 assert!(of.line.len() < 20 && (of.span - span).abs() < 0.001);
                 let start = END_M + span * of.key.1 as f32;

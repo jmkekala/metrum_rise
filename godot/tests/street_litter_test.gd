@@ -50,6 +50,11 @@ func _run() -> void:
 	var pieces: MultiMesh = (litter.get_child(0) as MultiMeshInstance3D).multimesh
 	expect.call(pieces.instance_count > 300 and pieces.buffer.size() == pieces.instance_count * 20, "the buffer fits its draw")
 	city.roads = 1
+	city.busy = true
+	litter.follow(Vector3(30, 0, 0))
+	await process_frame
+	expect.call(litter.get_child_count() == 2, "the litter stays while the simulation is busy")
+	city.busy = false
 	litter.follow(Vector3(30, 0, 0))
 	await process_frame
 	expect.call(litter.get_child_count() == 1, "a changed road lays its streets anew")

@@ -34,15 +34,14 @@ func _init(simulation_node: Object) -> void:
 
 
 func follow(at: Vector3) -> void:
-	if _city.has_method("get_network_render_generation"):
-		var roads: int = _city.get_network_render_generation()
-		if roads != _roads:
-			clear()
-			_roads = roads
-	if _at.distance_to(at) > MOVED_M:
-		# A busy simulation is asked again in the next frame.
+	var roads: int = _city.get_network_render_generation() if _city.has_method("get_network_render_generation") else -1
+	if _at.distance_to(at) > MOVED_M or roads != _roads:
+		# A busy simulation is asked again in the next frame; what lies there stays until then.
 		var streets: Variant = _city.get_streets_near(at, LitterField.REACH_M)
 		if streets is Dictionary:
+			if roads != _roads:
+				clear()
+				_roads = roads
 			_at = at
 			for id in _field.choose(at, streets):
 				_draws[id].queue_free()
