@@ -194,9 +194,9 @@ impl FloorCatalogue {
         self.groups_from.is_some()
     }
 
-    /// By model: the distance at which its reduced mesh takes over from the full one.
-    pub(crate) fn switches_m(&self) -> impl Iterator<Item = f32> + '_ {
-        self.models.iter().map(|model| model.ends_m[0])
+    /// The number of its models.
+    pub(crate) fn model_count(&self) -> usize {
+        self.models.len()
     }
 }
 

@@ -125,29 +125,26 @@ impl Pack {
         };
         let (casts, open, sways) = (bytes("casts")?, bytes("open_sky")?, floats("mesh_sways")?);
         let patches = from.get("patch_material")?.try_to::<Gd<ShaderMaterial>>().ok();
-        let switches: Vec<f32> = layouts.switches_m().collect();
-        let count = switches.len();
+        let count = layouts.model_count();
         let (meshes, materials) = (rids("meshes")?, rids("materials")?);
         let sized = [casts.len(), open.len(), sways.len() / 2] == [count; 3]
             && meshes.len() == 2 * count + 2
             && materials.len() == MATERIALS;
         let models = sized.then(|| {
-            let look = |(i, switch_m)| ModelLook {
-                switch_m,
+            let look = |i: usize| ModelLook {
                 casts: casts[i] != 0,
                 sway_m: [sways[2 * i], sways[2 * i + 1]],
                 open_sky: open[i] != 0,
             };
-            switches.into_iter().enumerate().map(look).collect()
+            (0..count).map(look).collect()
         })?;
         let reach = FloorReach {
             bands_m: floats("bands_m")?.to_vec(),
-            cards_m: float("cards_m")?,
             near_m: float("near_m")?,
             far_m: float("far_m")?,
             has_patches: patches.is_some(),
         };
-        let look = FloorLook { models, cards_m: reach.cards_m, ..FloorLook::default() };
+        let look = FloorLook { models, ..FloorLook::default() };
         reach.is_whole().then_some(Self { layouts, look, reach, meshes, materials, patches })
     }
 }

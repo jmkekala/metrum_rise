@@ -699,7 +699,7 @@ tracing:
   floor models have a material per level (`tree_species.gd` `_understory_materials`), sharing one
   atlas.
 - **Step 2, floor impostors (2026-12-14).** Past `IMPOSTOR_SWITCH_M` (36 m; litter and
-  duff past `LITTER_SWITCH_M`, 16 m) each floor plant with
+  duff past `LITTER_SWITCH_M`, 16 m; bilberry and moss [farther](#bilberry-and-moss-stay-models-to-the-patches-2027-01-02-veg-46)) each floor plant with
   a reduced level, less rocks, bedrock and logs (61 models: `understory_floor.gd`
   `impostor_models`), draws a baked impostor: one camera-facing quad cropped to its views, three
   of the 8x8 hemi-octahedral views blended (`floor_impostor.gdshader`, sharing
@@ -3255,8 +3255,31 @@ within the noise; a camera moving fast 60 m from its pivot pays 0.3 to 0.6 ms at
 frames (C B B C). The distance stays the camera's, as the other levels of detail: it is a plant's size on the
 screen.
 
-**Left.** The single plants' ring ends at 88 m (`FLOOR_FADE_M`), so Ultra reaches no farther than High. The patches' colour
-still differs from the near floor's (`VEG-46`, `VEG-56`): the ring is farther out, not gone.
+**Left.** The single plants' ring ends at 88 m (`FLOOR_FADE_M`), so Ultra reaches no farther than High.
+
+### Bilberry and moss stay models to the patches (2027-01-02, `VEG-46`)
+
+Between 36 m and the patches the floor still looked unlike the near floor: smooth pale green blots, with no litter or
+soil between them. Two causes, found against the same ground drawn with its near plants to 70 m:
+
+- **Colour.** Seen from above at noon the impostors drew 0.73, 0.82 and 0.72 of the near plants' red, green and blue, the
+  mesic patches 1.18, 1.16 and 0.96. `PICTURE_GAIN` and `PATCH_GAIN` (`understory_floor.gd`) correct both. At noon the
+  patches then draw 0.99, 0.98 and 0.91, and at 21 h 1.10, 1.05 and 1.06; at a slant they are within 9 %.
+- **Shape.** An impostor of bilberry (2 m and more across, in few texels) is filled where the plant has gaps, and hides the
+  litter; the moss's is a glossy pebble. Neither a higher alpha cut nor litter laid over the moss helped.
+
+**Rule.** Bilberry and moss (`COVER_FORMS`), which with the litter make up nearly all of the mesic tiles, keep their reduced
+models until the patches begin to come in: 64 m at High and Ultra, 51 at Medium, 36 at Low as before. Their impostors serve
+only the hand-over. All other plants turn to impostors at 36 m, as they did. A chunk's draw is told how near its chunk may
+lie (`floor_from_m`), and the shader keeps the inner edge of a level whose predecessor ends nearer than that; before, Rust worked it out from
+distances copied from the script, one for all impostors.
+
+Price, 1920x1080, a new game, C B B C: turning low over a dense forest 1.1 ms a frame at High (0.4 of it the graphics
+card's), 0.9 at Medium; with the camera at rest 0.3 ms of the graphics card; in the city nothing beyond the noise. All
+land plants as models cost 1.5 ms in the same turn and looked the same. Moss has a material of its own (`cover`): the opaque
+plants share one a kind and level, and its distances are the last model's made (the bank's plants: `VEG-67`).
+
+**Left.** The gains were measured on the mesic floor, which nearly every forest draws; the other sets' patches keep their bake's colour.
 
 ### Plants in larger groups farther out (2027-01-01, `RENDER-136`)
 

@@ -149,16 +149,15 @@ impl Clock for Still {
 fn book() -> FloorBook {
     let reach = FloorReach {
         bands_m: vec![12.0, 16.0, 36.0, 40.0],
-        cards_m: 36.0,
         near_m: 90.0,
         far_m: 270.0,
         has_patches: true,
     };
     let models = vec![
-        ModelLook { switch_m: 12.0, casts: false, sway_m: [0.9, 0.8], open_sky: true },
-        ModelLook { switch_m: 36.0, casts: true, ..ModelLook::default() },
+        ModelLook { casts: false, sway_m: [0.9, 0.8], open_sky: true },
+        ModelLook { casts: true, ..ModelLook::default() },
     ];
-    FloorBook::new(reach, FloorLook { models, cards_m: 36.0, ..FloorLook::default() })
+    FloorBook::new(reach, FloorLook { models, ..FloorLook::default() })
 }
 
 struct Floor {
