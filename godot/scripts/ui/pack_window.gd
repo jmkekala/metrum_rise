@@ -180,7 +180,8 @@ func _choose() -> void:
 	_ticks.clear()
 	for entry: Dictionary in _offers:
 		_add_row(entry)
-	_show("These packs do not come with the game itself. Choose what to download; the game checks and installs it.",
+	_show("These packs do not come with the game itself. Choose what to download; the game checks and installs it."
+			+ (" You can also do this later in Options > Mods." if _from_menu else ""),
 		_list, "Not now" if _from_menu else "Close", _not_now if _from_menu else _close, "Download", _start)
 	# Esc puts the question off; only `Not now` is an answer.
 	_on_escape = _close

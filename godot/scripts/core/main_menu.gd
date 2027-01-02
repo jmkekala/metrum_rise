@@ -43,6 +43,8 @@ func _ready() -> void:
 	if not refusal.is_empty():
 		_show_refusal(refusal)
 	elif LaunchState.offer_packs and not LaunchState.has_pending_gameplay_request():
+		# Once a start: the menu after a city does not ask again.
+		LaunchState.offer_packs = false
 		PackWindow.offer(self)
 	if LaunchState.benchmark_menu_dwell_s >= 0.0:
 		# The menu's frames, its prewarm's build frames included, for the benchmark's report.

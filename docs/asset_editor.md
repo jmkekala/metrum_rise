@@ -528,8 +528,9 @@ The game ships no building pack (`TOOLS-32`) and no music (`SOUND-03`). Its main
   headless run. Each pack is a tick with its title and size, all ticked, with the total on the button: `Download` or
   `Not now`. `Not now` stores the versions (`settings.cfg`, section `packs`), and the menu does not ask again until the
   list names a newer one; so does a pack left unticked, once the others are installed. Esc only puts the question off to
-  the next time the menu opens. `Download packs…` in Options → Mods opens the same window, with declined packs too, and is
-  hidden when there is nothing to offer.
+  the next start of the game: the menu asks once a start, not again after a city. `Download packs…` in Options → Mods,
+  which the menu's window names, opens the same window, with declined packs too, and is hidden when there is nothing to
+  offer.
 - **Transfer** (`godot/scripts/ui/pack_download.gd`). Godot's `HTTPRequest` writes one pack after another to
   `user://pack-download.part`, over HTTPS only: redirects are followed one by one and refused to any other address. A
   progress bar and `Cancel` show meanwhile. An answer longer than the list says ends the transfer, and so do 30 seconds

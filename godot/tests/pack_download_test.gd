@@ -219,15 +219,22 @@ func _test_main_menu() -> void:
 	root.add_child(menu)
 	var window = menu.get_node_or_null("PackWindow")
 	_expect(window != null and window._ticks.size() == 2, "a player's menu offers the game's packs")
-	_button(window, "Secondary").pressed.emit()
-	await process_frame
+	_expect(_text(window).contains("Options > Mods"), "the menu's window says where to find it later: " + _text(window))
+	_press(KEY_ESCAPE)
+	await _gone(window)
+	_expect(GameSettings.get_declined_packs().is_empty(), "Esc in the menu declines nothing")
 	menu.free()
 	menu = script.new()
 	root.add_child(menu)
-	_expect(menu.get_node_or_null("PackWindow") == null, "the next menu does not ask again")
+	_expect(menu.get_node_or_null("PackWindow") == null, "the next menu of the same start does not ask again")
+	menu.free()
+	# The next start asks again after Esc.
+	launch.offer_packs = true
+	menu = script.new()
+	root.add_child(menu)
+	_expect(menu.get_node_or_null("PackWindow") != null, "the next start asks again after Esc")
 	menu.free()
 	launch.offer_packs = false
-	GameSettings.save_declined_packs({})
 
 func _test_mods_page() -> void:
 	_list = _line(PROPS, "1.2.0")
@@ -242,6 +249,7 @@ func _test_mods_page() -> void:
 	manager._checks[SONGS].button_pressed = false
 	button.pressed.emit()
 	var window = manager.get_node("PackWindow")
+	_expect(not _text(window).contains("Options > Mods"), "opened from Options, it does not point there")
 	_button(window, "Primary").pressed.emit()
 	await _until(func(): return _text(window).begins_with("Installed:"))
 	_expect(manager._checks[PROPS].button_pressed and not manager._checks[SONGS].button_pressed, "the new pack is listed enabled, the unapplied change kept")
