@@ -227,6 +227,7 @@ impl World {
             .install(&mut self.backend, &mut budget, &self.clock, &|_, _| true, true);
         self.residency
             .take_installs(&mut self.layer, &mut self.backend);
+        self.residency.make_room(&mut self.layer, &mut self.backend);
         self.layer.take_spent().for_each(drop);
         check_one_tier(&self.layer, &self.backend);
         work
@@ -263,6 +264,7 @@ impl World {
             .install(&mut self.backend, &mut budget, &self.clock, &|_, _| true, true);
         self.residency
             .take_installs(&mut self.layer, &mut self.backend);
+        self.residency.make_room(&mut self.layer, &mut self.backend);
         self.layer.take_spent().for_each(drop);
         self.residency.take_prepared_spent().for_each(drop);
         check_one_tier(&self.layer, &self.backend);
@@ -791,7 +793,9 @@ fn patches_kept_for_a_return_give_way_to_wanted_ones() {
     tight.layer = VegetationLayer::new(limit, 64);
     tight.layer.set_rules(RULES);
     tight.layer.set_subdivision(settings().subdivision);
-    assert_eq!(settled(tight, &tour).drawn(), roomy.drawn());
+    let tight = settled(tight, &tour);
+    assert_eq!(tight.drawn(), roomy.drawn());
+    assert!(!tight.residency.cache.is_empty(), "only as many as the wanted ones lacked");
 }
 
 #[test]

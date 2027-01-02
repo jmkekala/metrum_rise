@@ -397,6 +397,8 @@ pub(crate) struct VegetationLayer {
     cursor: usize,
     cursor_closed: bool,
     units_ran: bool,
+    // Slots the last `install` lacked for the products the limit refused.
+    short: usize,
     waits_total: InstallWaits,
     waits_frame: InstallWaits,
     waits_window: InstallWaits,
@@ -443,6 +445,7 @@ impl VegetationLayer {
             cursor: 0,
             cursor_closed: false,
             units_ran: false,
+            short: 0,
             waits_total: InstallWaits::default(),
             waits_frame: InstallWaits::default(),
             waits_window: InstallWaits::default(),
@@ -732,6 +735,11 @@ impl VegetationLayer {
         self.pending.iter().any(|pending| pending.class <= Class::Hole)
     }
 
+    /// Slots still missing for the products the last [`Self::install`] refused. `O(1)`.
+    pub(crate) fn slots_short(&self) -> usize {
+        self.short.saturating_sub(self.pool.available())
+    }
+
     /// Products waiting.
     pub(crate) fn pending(&self) -> usize {
         self.pending.len()
@@ -998,6 +1006,7 @@ impl VegetationLayer {
         if !std::mem::take(&mut self.units_ran) {
             self.status.blocked = 0;
         }
+        self.short = 0;
         if self.pending.is_empty() || self.rules.is_none() {
             return 0;
         }
@@ -1123,6 +1132,7 @@ impl VegetationLayer {
             // Every slot of the limit is live: this patch waits; a later one (a replacement
             // that frees its own slots) may still fit.
             self.status.blocked += 1;
+            self.short += needed - freed(self);
             return Some(false);
         }
         self.install_unit(backend, budget, clock, at, predicted);

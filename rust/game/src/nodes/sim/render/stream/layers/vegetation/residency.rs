@@ -61,6 +61,9 @@ type Set<K> = HashSet<K, foldhash::fast::FixedState>;
 
 // Travel per bucket of the band checks, metres.
 const BAND_BUCKET_M: f64 = 8.0;
+// Slots a pass takes from the cache at most when wanted patches find none: some fifty patches, so the
+// frees are no burst (`RENDER-134`).
+const ROOM_SLOTS: usize = 256;
 
 /// A patch the jobs are asked to prepare.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -697,12 +700,41 @@ impl VegetationResidency {
         self.retain_installed(&accepted, layer);
         self.prepared.accepted = accepted;
         self.work.installs += installs;
-        if layer.status().blocked > 0 && let Some(camera) = self.camera {
-            self.free_farthest_cached(&settings, camera, layer, backend);
-        }
         if installs > 0 && !self.standins.is_empty() && let Some(camera) = self.camera {
             self.release_standins(&settings, camera, layer, backend);
         }
+    }
+
+    /// Frees cached patches, farthest first, for the wanted ones the pass's install had no slot for
+    /// (`RENDER-134`): the cache only serves a return, and nothing else would free it while the
+    /// camera stands still. Called once a pass, after its last install; at most [`ROOM_SLOTS`] and a
+    /// patch a pass, the next one goes on. `O(1)` unless slots are short, else `O(C log C)`, C
+    /// cached patches.
+    pub(crate) fn make_room(&mut self, layer: &mut VegetationLayer, backend: &mut impl RenderBackend) {
+        let short = layer.slots_short().min(ROOM_SLOTS);
+        let (Some(settings), Some(camera)) = (self.settings, self.camera) else {
+            return;
+        };
+        if short == 0 || self.cache.is_empty() {
+            return;
+        }
+        let mut keys = std::mem::take(&mut self.scratch);
+        keys.clear();
+        keys.extend(self.cache.keys().copied());
+        // The key decides between equal distances, so a run repeats.
+        let distance = |key: &PatchKey| key_distance(*key, self.terrain_span, settings.world, camera);
+        keys.sort_unstable_by(|a, b| distance(b).total_cmp(&distance(a)).then_with(|| a.cmp(b)));
+        let enough = layer.pool().available() + short;
+        for &key in &keys {
+            if layer.pool().available() >= enough {
+                break;
+            }
+            self.cache.remove(&key);
+            layer.free(backend, key);
+            self.totals[2] += 1;
+        }
+        keys.clear();
+        self.scratch = keys;
     }
 
     // Brings the vegetation revisions up to date; the owners whose revision moved are marked for
@@ -1010,32 +1042,6 @@ impl VegetationResidency {
         self.leaving = leaving;
         self.entering = entering;
         self.sort_queue(settings, camera);
-    }
-
-    // Gives the slots of the farther half of the cached patches back, as the pool had none for a
-    // patch the camera wants (`RENDER-134`): the cache only serves a return, and nothing else would
-    // free it while the camera stands still. Only after a pass that refused one, O(cache log cache).
-    fn free_farthest_cached(
-        &mut self,
-        settings: &ResidencySettings,
-        camera: [f32; 2],
-        layer: &mut VegetationLayer,
-        backend: &mut impl RenderBackend,
-    ) {
-        let mut keys = std::mem::take(&mut self.scratch);
-        keys.clear();
-        keys.extend(self.cache.keys().copied());
-        // The key decides between equal distances, so a run repeats.
-        let distance = |key: &PatchKey| key_distance(*key, self.terrain_span, settings.world, camera);
-        keys.sort_unstable_by(|a, b| distance(b).total_cmp(&distance(a)).then_with(|| a.cmp(b)));
-        keys.truncate(keys.len().div_ceil(2));
-        for &key in &keys {
-            self.cache.remove(&key);
-            layer.free(backend, key);
-            self.totals[2] += 1;
-        }
-        keys.clear();
-        self.scratch = keys;
     }
 
     // Frees the cached patches the camera left behind: past the far range, or a fine patch past

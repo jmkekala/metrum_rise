@@ -2805,6 +2805,7 @@ impl StreamNode {
                 .install(backend, &mut self.budget, &self.clock, &test, false);
         self.vegetation.end_pass();
         self.residency.take_installs(&mut self.vegetation, backend);
+        self.residency.make_room(&mut self.vegetation, backend);
         self.frame_copy_us += backend.take_copy_us();
         let free_us = backend.take_free_us();
         self.budget.add_spent(free_us);

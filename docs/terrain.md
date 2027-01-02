@@ -3213,8 +3213,8 @@ RX 7900 XTX; milliseconds a frame, High's own beside it, in brackets the spread 
   were written into each patch's material, as was the shadow range itself, which only the debug views read.
 - The flat trees grow past the High shadow range at every level, so a forest keeps its density.
 - Bushes and rocks the player placed are drawn with the others, so Low shortens their reach but never drops them.
-- The vegetation's slot limit is 12,288, and patches kept for a return give way: when a patch in view finds no slot, the
-  farther half of the kept ones is freed (`free_farthest_cached`). Before, a turn at Ultra filled the limit of 6,144
+- The vegetation's slot limit is 12,288, and patches kept for a return give way: when patches in view find no slot, the
+  farthest kept ones are freed for them (`make_room`), at most 256 slots a pass. Before, a turn at Ultra filled the limit of 6,144
   with kept patches and the last patches in view waited for ever. A slot is a batch of one plant model in one patch, not
   a tree, so the new game's choice of forest moves it little in a still view; a turn adds the kept ones:
 
@@ -3224,10 +3224,10 @@ RX 7900 XTX; milliseconds a frame, High's own beside it, in brackets the spread 
   | New game, `less`, near the ground | 1,883 | | 4,551 | |
   | New game, `less`, over the lakes | | 4,534 | | 12,212 |
   | New game, `more`, near the ground | 2,086 | | 4,938 | |
-  | New game, `more`, over the lakes | | 6,167 | | 12,285 |
+  | New game, `more`, over the lakes | | 6,167 | | 12,288 |
 
   No patch in view waits once the camera rests, in any of them. With `more` a turn at Ultra works at the limit, so it
-  builds again what it gave up: it costs 6.4 ms over High, with `less` 4.0.
+  builds again what it gave up: it costs 5.0 ms over High, with `less` 4.0.
 - With samples, the contact shadow and the clouds are laid on after the water and the glass: Godot resolves the samples
   over what an effect wrote before them. What is see-through before the sky, such as smoke, should then
   lie under the clouds (inferred, not looked at).

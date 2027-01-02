@@ -132,7 +132,7 @@ func run(bench: Node) -> void:
 		loaded = bench.input_manager.menu_load_game_from_path(save_path)
 	else:
 		loaded = bench._load_benchmark_world()
-	_report["forest"] = OS.get_environment("METRUM_BENCH_FOREST")
+	_report["forest"] = OS.get_environment("METRUM_BENCH_FOREST") if save_path.is_empty() else ""
 	if not loaded:
 		bench._fail("failed to load %s" % (save_path if not save_path.is_empty() else bench.world_path))
 		return
