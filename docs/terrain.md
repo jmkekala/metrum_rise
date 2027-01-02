@@ -3065,7 +3065,8 @@ Near the ground Godot built all twelve materials' uniforms anew in every moving 
   instance uniform), which costs a few bytes and no material.
 - The grass draws its own picture of each patch's ground (`grass_mask`) anew when one of the patch's graded tiles
   changes, in a pan in two frames of five. The same patch's picture now waits until the last is 50 ms old
-  (`MASK_REST_MS`); a patch new to its slot is drawn at once. So after an edit the grass may follow 50 ms later.
+  (`MASK_REST_MS`); a patch new to its slot, or without a mask yet, is drawn at once. So after an edit the
+  grass may follow 50 ms later.
 
 From 60 m over a 10,000-resident city, three runs a side in turn, ms a frame: a pan 5.88 to 5.19, a 2 s turn 5.25 to
 4.78. The same grass stands in the same places.
@@ -3118,8 +3119,8 @@ The rest is what the merged look draws. In the turn there are 1,700 draws more t
 fourfold patches, the shadow casters (+260), bedrock slabs (+300) and the second lake's mirror. Those are for the
 graphics levels (`RENDER-134`).
 
-`tools/stream_benchmark.py run --processes` records every script's own `_process` time a frame, and `summary`
-prints it by script.
+`tools/stream_benchmark.py run --processes` records every script's own `_process` time a frame (but the
+forest floor's, which must stay on), and `summary` prints it by script.
 
 ### What each effect costs (2027-01-01, `RENDER-134`)
 
@@ -3427,6 +3428,9 @@ stays with a batch's own slot (the record, the shadow) is as for the plants; the
 - **Same mesh, same draw.** A mesh or material registered twice now has one number, so two parts or variants that share
   a model draw together.
 - Each layer names its own batches as what changes; a building that changes its level of detail relists its two batches.
+- **A draw is kept for the next turn** (`RENDER-167`, 2027-01-02). A model takes its draw when it is first seen, not when
+  it is listed, and 512 released buffers are kept, the oldest freed first. Before, the buffers of models never in view
+  filled the 128 places there were, so a turning camera freed and made draws in nearly every frame.
 - Effect on happiness: none, drawing only.
 
 Measured as for the plants, each layer merged against apart (`apart_buildings`, `apart_cars`), 1080p:

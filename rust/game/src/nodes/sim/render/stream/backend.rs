@@ -345,7 +345,8 @@ pub(crate) struct Slot {
     drawn: [Option<Drawn>; 3],
     kind: SlotKind,
     capacity: u32,
-    spare: bool,
+    // Which release made it a spare, 0 while in use.
+    spared: u64,
     // The `MultiMesh`'s visible instance count and own bounds as last sent (`None`: unknown).
     count: Option<u32>,
     multimesh_aabb: Option<Aabb>,
@@ -404,7 +405,7 @@ pub(crate) struct SlotPool {
     vacant: Vec<SlotId>,
     spare: Map<SlotKind, Vec<SlotId>>,
     // Spares oldest first, for eviction; a slot taken back out stays here until met.
-    spare_order: VecDeque<SlotId>,
+    spare_order: VecDeque<(SlotId, u64)>,
     live: usize,
     spares: usize,
     limit: usize,
@@ -414,6 +415,7 @@ pub(crate) struct SlotPool {
     created: u64,
     freed: u64,
     fillings: u64,
+    releases: u64,
 }
 
 impl SlotPool {
@@ -432,6 +434,7 @@ impl SlotPool {
             created: 0,
             freed: 0,
             fillings: 0,
+            releases: 0,
         }
     }
 
@@ -483,7 +486,7 @@ impl SlotPool {
     /// The live slots, those in use and not spare, in slot order (the benchmark's draw census,
     /// `RENDER-44`). `O(slots)`; nothing calls it on a frame path.
     pub(crate) fn live_slots(&self) -> impl Iterator<Item = &Slot> + '_ {
-        self.slots.iter().flatten().filter(|slot| !slot.spare)
+        self.slots.iter().flatten().filter(|slot| slot.spared == 0)
     }
 
     /// A live slot.
@@ -507,7 +510,7 @@ impl SlotPool {
             self.live += 1;
             let fresh = self.fresh;
             let slot = self.slot_mut(id);
-            slot.spare = false;
+            slot.spared = 0;
             if fresh {
                 backend.multimesh_reallocate(
                     slot.multimesh,
@@ -547,7 +550,7 @@ impl SlotPool {
             drawn: [None; 3],
             kind,
             capacity,
-            spare: false,
+            spared: 0,
             // A new `MultiMesh` draws all its instances, without bounds of its own.
             count: Some(capacity),
             multimesh_aabb: Some(Aabb::default()),
@@ -566,13 +569,10 @@ impl SlotPool {
     }
 
     fn evict_oldest_spare(&mut self, backend: &mut impl RenderBackend) {
-        while let Some(id) = self.spare_order.pop_front() {
-            let Some(slot) = self.slots[id as usize].as_ref() else {
+        while let Some((id, release)) = self.spare_order.pop_front() {
+            let Some(slot) = self.slots[id as usize].as_ref().filter(|slot| slot.spared == release) else {
                 continue;
             };
-            if !slot.spare {
-                continue;
-            }
             let kind = slot.kind;
             if let Some(list) = self.spare.get_mut(&kind)
                 && let Some(at) = list.iter().position(|&spare| spare == id)
@@ -595,11 +595,12 @@ impl SlotPool {
         self.freed += 1;
     }
 
-    /// Returns a live slot: hidden at once, then kept as a spare or freed past the spare limit.
-    /// `O(1)` amortised.
+    /// Returns a live slot: hidden at once, then kept as a spare; past the spare limit the oldest
+    /// spare is freed, so what a view needs again and again stays. `O(1)` amortised.
     pub(crate) fn release(&mut self, backend: &mut impl RenderBackend, id: SlotId) {
         self.live -= 1;
-        let full = self.spares >= self.spare_limit;
+        self.releases += 1;
+        let release = self.releases;
         let slot = self.slot_mut(id);
         for role in [Role::Main, Role::Caster, Role::Reflection] {
             if let (Some(handle), Some(drawn)) = (
@@ -611,20 +612,19 @@ impl SlotPool {
                 backend.instance_set_visible(handle, false);
             }
         }
-        if full {
-            self.free_slot(backend, id);
-            return;
-        }
-        slot.spare = true;
+        slot.spared = release;
         let kind = slot.kind;
         self.spare.entry(kind).or_default().push(id);
-        self.spare_order.push_back(id);
+        self.spare_order.push_back((id, release));
         self.spares += 1;
+        if self.spares > self.spare_limit {
+            self.evict_oldest_spare(backend);
+        }
         // Stale entries (slots taken back out) are dropped once they outnumber the spares.
         if self.spare_order.len() > 2 * self.spares.max(16) {
             let slots = &self.slots;
             self.spare_order
-                .retain(|&id| slots[id as usize].as_ref().is_some_and(|slot| slot.spare));
+                .retain(|&(id, release)| slots[id as usize].as_ref().is_some_and(|slot| slot.spared == release));
         }
     }
 

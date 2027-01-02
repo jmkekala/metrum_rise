@@ -13,7 +13,8 @@ render_mode cull_disabled;
 
 // The draw's first cell (x, z) and its columns. They follow the camera, so they are the instance's:
 // set on the material they would have Godot fill its whole uniform block anew in every moving frame.
-instance uniform ivec3 card_window = ivec3(0, 0, 1);
+// Whole numbers in floats: the Compatibility renderer does not read an integer instance uniform.
+instance uniform vec3 card_window = vec3(0.0, 0.0, 1.0);
 // One set of cards per cell of this size. The near layer (grass.gd) draws a finer grid of its
 // own, with its own hash salt, between the far layer's, and fades out by `near_fade_m.y`.
 uniform float cell_m = 0.8;
@@ -190,7 +191,8 @@ bool uncut_or_regrown(vec2 world_xz) {
 }
 
 void vertex() {
-	ivec2 cell = card_window.xy + ivec2(INSTANCE_ID % card_window.z, INSTANCE_ID / card_window.z);
+	int columns = int(card_window.z);
+	ivec2 cell = ivec2(card_window.xy) + ivec2(INSTANCE_ID % columns, INSTANCE_ID / columns);
 	vec2 jitter = vec2(cell_random(cell, 17u), cell_random(cell, 71u)) - 0.5;
 	vec2 xz = (vec2(cell) + 0.5 + jitter * 0.72) * cell_m;
 	field_cover = step(0.5, overlay_at(field_overlay_texture, field_overlay_world_bounds, xz));

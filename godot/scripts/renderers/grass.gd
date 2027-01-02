@@ -35,7 +35,7 @@ const FAR_WINDOW_CELLS := 151
 # Kept round the cells the view can show: a card's own reach and the camera's move in a frame.
 const VIEW_MARGIN_M := 6.0
 const MASK_SIZE := 1024
-# A mask is drawn again this much later at the soonest.
+# The mask of a patch whose ground tiles change is drawn again this much later at the soonest.
 const MASK_REST_MS := 50
 const PATCH_SLOTS := 4
 # Copy bindings, never images, when `material_revision` of the terrain says that one may have changed:
@@ -311,7 +311,7 @@ func _place_layer(
 	var window := Vector3i(cells.position.x, cells.position.y, counts.x)
 	if _windows[index] != window:
 		_windows[index] = window
-		draw.set_instance_shader_parameter(&"card_window", window)
+		draw.set_instance_shader_parameter(&"card_window", Vector3(window))
 	if _bound[index] == source_state:
 		return
 	_bound[index] = source_state
@@ -423,9 +423,9 @@ func _sync_graded_mask(
 	if _graded_mask_revisions[slot] == revision:
 		return
 	# Under a moving camera the ground's tiles change nearly every frame: the same patch's mask waits
-	# for the next ones of MASK_REST_MS. A patch new to the slot does not.
+	# for the next ones of MASK_REST_MS. A patch new to the slot does not, nor one without a mask yet.
 	var now := Time.get_ticks_msec()
-	if _keys[slot] == key and now < _mask_rests_until[slot]:
+	if _keys[slot] == key and _graded_mask_revisions[slot] >= 0 and now < _mask_rests_until[slot]:
 		return
 	_mask_rests_until[slot] = now + MASK_REST_MS
 	mask_mirror_syncs += 1

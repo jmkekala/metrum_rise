@@ -267,16 +267,21 @@ func thin_grass(mask: Texture2D, bounds: Vector4) -> void:
 	var grass: Node = get_parent().get_node_or_null("Grass")
 	if grass == null:
 		return
+	tell_grass(grass, mask, bounds, FLOOR_FADE_M, mask != _thinned_by)
+	_thinned_by = mask
+	_thinned_over = bounds
+
+## Tells every draw of `grass` the square to thin over, and when it `is_new` the `mask` itself and the
+## distances it fades out between.
+static func tell_grass(grass: Node, mask: Texture2D, bounds: Vector4, fade_m: Vector2, is_new: bool) -> void:
 	for i in grass.get_child_count():
 		var draw := grass.get_child(i) as MultiMeshInstance3D
 		var material := draw.material_override as ShaderMaterial if draw != null else null
 		if material != null:
-			if mask != _thinned_by:
+			if is_new:
 				material.set_shader_parameter("understory_mask", mask)
-				material.set_shader_parameter("understory_fade_m", FLOOR_FADE_M)
+				material.set_shader_parameter("understory_fade_m", fade_m)
 			material.set_shader_parameter("understory_world_bounds", bounds)
-	_thinned_by = mask
-	_thinned_over = bounds
 
 ## The floor models that become impostors past IMPOSTOR_SWITCH_M: every model a tile set places,
 ## less the rocks and logs (which keep their reduced model to the ring's end), sorted; an impostor

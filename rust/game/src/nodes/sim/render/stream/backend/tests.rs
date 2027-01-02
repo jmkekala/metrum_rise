@@ -133,11 +133,11 @@ fn the_pool_holds_its_limits_and_evicts_the_oldest_spare() {
     assert_eq!(
         (pool.live(), pool.spares()),
         (0, 2),
-        "past the spare limit a slot is freed"
+        "past the spare limit the oldest spare is freed"
     );
     assert_eq!(backend.multimeshes.len(), 2);
-    // The spares are meshes 0 and 1 (2 and 3 found the spare limit reached and were freed); a new
-    // kind evicts the oldest of them only once the limit is reached.
+    // The spares are meshes 2 and 3, released last; a new kind evicts the oldest of them only once
+    // the limit is reached.
     let a = pool.acquire(&mut backend, kind(10, 4)).unwrap();
     let b = pool.acquire(&mut backend, kind(11, 4)).unwrap();
     assert_eq!(backend.multimeshes.len(), 4);
@@ -148,7 +148,7 @@ fn the_pool_holds_its_limits_and_evicts_the_oldest_spare() {
         .map(|multimesh| multimesh.mesh)
         .collect();
     assert!(
-        !meshes.contains(&Some(0)) && meshes.contains(&Some(1)),
+        !meshes.contains(&Some(2)) && meshes.contains(&Some(3)),
         "the oldest spare goes first"
     );
     assert_eq!(pool.live(), 3);
@@ -158,6 +158,14 @@ fn the_pool_holds_its_limits_and_evicts_the_oldest_spare() {
     for slot in [a, b, c, d] {
         pool.release(&mut backend, slot);
     }
+    // A spare taken out and returned is the newest, not as old as at its first release.
+    let c = pool.acquire(&mut backend, kind(12, 4)).unwrap();
+    pool.release(&mut backend, c);
+    let e = pool.acquire(&mut backend, kind(14, 4)).unwrap();
+    pool.release(&mut backend, e);
+    let mut left: Vec<_> = backend.multimeshes.values().filter_map(|multimesh| multimesh.mesh).collect();
+    left.sort_unstable();
+    assert_eq!(left, [12, 14]);
     pool.clear(&mut backend);
     assert!(backend.multimeshes.is_empty() && backend.instances.is_empty());
     let (created, freed) = pool.churn();

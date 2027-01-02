@@ -310,7 +310,8 @@ fn a_scripted_sequence_draws_one_version_and_its_command_digest_is_pinned() {
 // and fallen trunks, so the later meshes register later (it was `0x27961db512a462d7`).
 // `RENDER-141` re-pinned it: the near canopy casts through stand-ins, which the last patches ask back
 // when the slots run out (it was `0x09c3bb4b2852f2bb`).
-const GOLDEN_DIGEST: u64 = 0x10bf41066e7de5a0;
+// `RENDER-167` re-pinned it: past the spare limit the oldest spare is freed, not the slot just returned.
+const GOLDEN_DIGEST: u64 = 0xf02accde386e6f0c;
 
 #[test]
 fn installs_take_class_then_distance_then_key_order_within_the_budget() {

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Every script's own `_process` time in the stream benchmark (`tools/stream_benchmark.py run
+## Every script's own `_process` time, but the forest floor's, in the stream benchmark (`tools/stream_benchmark.py run
 ## --processes`, a diagnostic run): takes over the `_process` of each processing script node and
 ## calls them itself, in the engine's order (priority, then tree), timing each. A renderer without
 ## perf records shows here; native `process` work (the simulation, stream and camera nodes) does not.
