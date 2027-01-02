@@ -51,16 +51,25 @@ from the previous release still load.
 
 - **Real terrain**: an 18 km × 18 km map of Kuopio, Finland, from the National Land Survey of
   Finland's elevation model, with its lakes, forests and hills. Reshape the ground where you build.
-- **Roads**: curved roads, junctions, roundabouts, turn pockets, speed limits, sidewalks, zebra
-  crossings, bridges and tunnels.
+- **Roads**: curved roads, gravel roads with ditches, junctions, roundabouts, turning circles, turn
+  pockets, speed limits, sidewalks, zebra crossings, bridges and tunnels.
 - **Zoning and growth**: paint residential, commercial and industrial land and the city grows on
   it, lot by lot.
-- **People and traffic**: residents travel to work, to shops and home again by car and on foot.
-  Cars park at the kerb, in driveways and in parking lots; trucks deliver goods to shops and
-  factories.
-- **Economy**: farms, mines, factories, power plants and shops trade goods along supply chains,
-  and the city trades with the outside world.
-- **Day and night**: lit windows, street lights, headlights, clouds and water reflections.
+- **People and traffic**: residents travel to work, to school, to shops and home again by car, by
+  bicycle and on foot. Cars park at the kerb, in driveways and in parking lots; trucks deliver goods
+  to shops and factories.
+- **Lives**: children go to school, grow up and move out; people age, fall ill and die. A happiness
+  score shows how each family fares, and the unhappy move away.
+- **City services**: schools, a hospital with ambulances, churches and cemeteries with hearses,
+  garbage trucks and street sweepers, all driving in the same traffic as everyone else.
+- **Economy**: farms, forests, mines, factories, power plants and shops trade goods along supply
+  chains, and the city trades with the outside world. Industry brings smoke and noise to its
+  neighbours.
+- **Drive it yourself**: take a car, a garbage truck, an ambulance, a helicopter or a water scooter
+  through your city, drive a taxi, or walk its streets.
+- **Day, night and weather**: lit windows, street lights, headlights, clouds, rain and water
+  reflections.
+- **Music**: a player for music packs and for your own folders and playlists.
 - **Modding**: an asset editor for buildings, vehicles and parking lots, and packs you can share
   as `.metrum.zip` files.
 
