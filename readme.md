@@ -35,6 +35,10 @@ The game itself comes without buildings and music. Its main menu offers to downl
 buildings (485 MiB) and 51 songs by Scott Buckley (397 MiB) and installs what you tick. You can do it
 later too, with *Options → Mods → Download packs…*.
 
+The music is by [Scott Buckley](https://www.scottbuckley.com.au), released under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The game's music player shows the credit
+of each song.
+
 ### Requirements
 
 - Windows 10 or 11 (64-bit), Linux (glibc 2.35 or newer, as in Ubuntu 22.04) or macOS (12 on
