@@ -2168,6 +2168,7 @@ reopening requires a current reproduction, not an assumption that the old geomet
 
 ## Recent Structural Changes
 
+- The main menu downloads the Kuopio buildings and a music pack and installs them, checked against the SHA-256 compiled into the game (`TOOLS-85`, 2027-01-02; [as built](asset_editor.md#downloading-packs-in-the-game--tools-85)); also from Options → Mods. Releases attach no packs, and their job still checks the listed ones. No save step.
 - The game plays music (`SOUND-03`, 2026-12-29; [the player](sound.md#music-player)): the player's own folders and playlists, and music packs, in MP3, Ogg Vorbis, WAV and FLAC. The `symphonia` crate (MPL-2.0) reads tags and decodes FLAC. Isolated test projects play no sound. The three songs first bundled left the game on 2026-12-31.
 - No building is left hanging over or under its street by the terrain brush (`TERRAIN-94`, 2026-12-29; [rule](terrain.md#gameplay-terrain-shaping)): where no height gives it a drive of 12 %, it takes one of up to 1:2, and where that fails too the stroke is undone with a notice. No save step.
 - Residents who walk or ride to work and school leave by the time their own way takes, crossings and riding included, so riders no longer come almost an hour early (`ROAD-154`, 2026-12-29; [the plan](traffic.md#cycling-road-153), [landing record](simulation.md#landing-record-of-the-leaving-times-road-154-2026-12-29)). No save step.

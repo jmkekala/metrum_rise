@@ -29,11 +29,11 @@ The builds are not signed:
 - **macOS** refuses to open the app at first: choose *Open Anyway* under *System Settings →
   Privacy & Security*.
 
-### Buildings
+### Buildings and music
 
-The game itself comes without buildings. Download the Kuopio building pack
-(`kuopio-<version>.metrum.zip`) from the same release, then in the game choose *Options → Mods →
-Import pack…*, pick the file and enable the pack in the list.
+The game itself comes without buildings and music. Its main menu offers to download the Kuopio
+buildings (485 MiB) and 51 songs by Scott Buckley (397 MiB) and installs what you tick. You can do it
+later too, with *Options → Mods → Download packs…*.
 
 ### Requirements
 

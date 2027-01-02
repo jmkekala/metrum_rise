@@ -511,29 +511,38 @@ Each row in Options → Mods carries three buttons (`godot/scripts/ui/pack_actio
 
 ### Downloading packs in the game — `TOOLS-85`
 
-Design, 2027-01-02, accepted by the user; not built. The game ships no building pack (`TOOLS-32`) and no music
-(`SOUND-03`), so a new player had to find the zips on the release page and import them by hand. The main menu offers
-them instead, and a release then attaches no packs.
+The game ships no building pack (`TOOLS-32`) and no music (`SOUND-03`). Its main menu offers them in one window
+(`godot/scripts/ui/pack_window.gd`), and a release attaches no packs.
 
-- **One list.** `tools/ci/content_packs.txt` gives each pack's id, version, HTTPS address, SHA-256 and size. The
-  game compiles it in with `include_str!`, and the release job downloads and checks the same lines, so a game
+- **One list.** `tools/ci/content_packs.txt` gives each pack's id, version, HTTPS address, SHA-256, size and title. The
+  game compiles it in, and the release job downloads and checks the same lines, so a game
   installs exactly the bytes its release was checked with. The sums on the server are for people who download by
   hand; the game never reads them, since whoever can change an archive there can change its sum too. A new pack
   version therefore reaches players with a new game release, and a published file never changes, moves or
   disappears.
-- **When.** The main menu asks when a listed pack is missing or older than the list's version. Each pack is a tick
-  with its name and size, all ticked, with the total on the button: `Download` or `Not now`. After `Not now` the menu
-  does not ask again until the list names a newer version; the same downloads stay under Options → Mods.
-- **Transfer.** Godot's `HTTPRequest` writes to a temporary file in `user://`, over HTTPS only, redirects included,
-  with a progress bar and `Cancel`. A failed or refused download says why and offers `Try again`. Nothing contacts
+- **What is offered.** `rust/sim/src/assets/pack_downloads.rs` reads the list and holds the one rule: a listed pack that
+  is not installed, or installed at an older version, unless the player declined that version or a newer one. A copy
+  whose version cannot be read, or that is a link to another folder, is left alone. It costs one read of each listed
+  pack's `pack.toml` when a menu opens, and nothing in play.
+- **When.** The main menu asks on a player's own launch with a display, never in a test, a benchmark, an editor or a
+  headless run. Each pack is a tick with its title and size, all ticked, with the total on the button: `Download` or
+  `Not now`. `Not now` stores the versions (`settings.cfg`, section `packs`), and the menu does not ask again until the
+  list names a newer one; so does a pack left unticked, once the others are installed. Esc only puts the question off to
+  the next time the menu opens. `Download packs…` in Options → Mods opens the same window, with declined packs too, and is
+  hidden when there is nothing to offer.
+- **Transfer** (`godot/scripts/ui/pack_download.gd`). Godot's `HTTPRequest` writes one pack after another to
+  `user://pack-download.part`, over HTTPS only: redirects are followed one by one and refused to any other address. A
+  progress bar and `Cancel` show meanwhile. An answer longer than the list says ends the transfer, and so do 30 seconds
+  without a byte. A failure says why and offers `Try again`, which starts that pack from its beginning. Nothing contacts
   the server before the player presses `Download`.
-- **Installing** is the import above: `stage_import` with the list's SHA-256, `commit_import`, then the pack is
-  enabled. A pack the player has changed (`verify_installed_pack`) is replaced only after a question.
-- **Rules in Rust, window in GDScript.** What to offer, and why, is one Rust function of the list, the installed
-  packs and the versions the player declined; the script draws it and moves the bytes. It costs one read of each
-  listed pack's `pack.toml` when the menu opens, and nothing in play.
-- **Open.** Whether a pack enabled in the main menu is used at once. Buildings are read when a game starts, the
-  playlist at launch, so the music may need a reload of its own; failing that, the window ends with `Restart`.
+- **Installing** is the import above, which shares `pack_installer.gd`: the size, then `stage_import` with the list's
+  SHA-256 and `commit_import`. A new pack is enabled; a replaced one keeps its state and its old copy goes to the system
+  Trash. A pack with changes of the player's (`verify_installed_pack`), or without the checksums to tell, is replaced
+  only after a question, asked before the download. In a running city an enabled pack cannot be updated.
+- **Nothing stays behind** after a success, a failure, a cancel, a closed window or a quit, also in the middle of
+  unpacking: no temporary file and no staging folder. The file a crash leaves goes at the next start of the game.
+- **No restart.** A city reads the enabled packs when it starts or loads, and the music player starts over with the
+  songs once they are installed.
 - **Happiness:** no effect.
 
 ## Integrity, Corruption, And Authenticity
