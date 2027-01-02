@@ -64,7 +64,17 @@ func _patch_switch() -> void:
 	floor_node._patch_material = ShaderMaterial.new()
 	floor_node._impostor_material = ShaderMaterial.new()
 	floor_node._far_water_material = ShaderMaterial.new()
+	floor_node._impostor_layers = {"bilberry_0": 0, "fern_0": 1}
+	floor_node._impostor_data = Image.create(67, 2, false, Image.FORMAT_RGBAF)
 	floor_node.apply_graphics_settings()
+	# The plants that cover the floor stay models until the patches come in; the picture of each begins
+	# where its model ends.
+	var fade_in: Vector2 = floor_node._patch_material.get_shader_parameter("floor_fade_in_m")
+	for name: String in floor_node._impostor_layers:
+		var told: Color = floor_node._impostor_data.get_pixel(66, floor_node._impostor_layers[name])
+		_near(told.g, Floor._impostor_switch_m(name), "%s's picture takes over where its model ends" % name)
+	_near(Floor._impostor_switch_m("bilberry_0"), maxf(fade_in.x, Floor.IMPOSTOR_SWITCH_M), "bilberry's model reaches the patches")
+	_near(Floor._impostor_switch_m("fern_0"), Floor.IMPOSTOR_SWITCH_M, "a fern's does not")
 	var band: Variant = floor_node._patch_material.get_shader_parameter("floor_fade_in_m")
 	_expect(band is Vector2 and band.y == levels.floor_plants_m(), "the patches fade in to the plants' end, got %s" % band)
 	_expect(floor_node._impostor_material.get_shader_parameter("floor_fade_m") == band, "the plants fade out over the same band")

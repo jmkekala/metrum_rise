@@ -43,6 +43,12 @@ uniform float open_sky_share = 0.0;
 // the water's plants cut lower, or a bed would thin to specks as the camera draws back.
 uniform float alpha_cut = 0.4;
 uniform float ground_shadow_ambient = 0.5;
+// What brings the bake's colour to that of the plants it stands for, seen on the same ground (VEG-46):
+// one for every plant's picture, and a patch's own by layer (layer_data texel 66).
+uniform vec3 picture_gain = vec3(1.0);
+#ifdef FLOOR_IMPOSTOR_FLAT
+varying flat vec3 patch_gain;
+#endif
 global uniform vec4 scene_floor_ambient_light : source_color;
 // Standing stems (layer_data texel 66 z) are far thinner than a texel, so a texel holds a share of
 // them, and one cut over the whole view drew a clump as a solid block about three times its cover.
@@ -179,7 +185,9 @@ void vertex() {
 	vec3 centre = bounds.xyz;
 	vec4 answer = texelFetch(layer_data, ivec2(65, layer), 0);
 	response = vec4(answer.xyz, 0.0);
-#ifndef FLOOR_IMPOSTOR_FLAT
+#ifdef FLOOR_IMPOSTOR_FLAT
+	patch_gain = texelFetch(layer_data, ivec2(66, layer), 0).rgb;
+#else
 	response.w = INSTANCE_CUSTOM.w > 0.5 ? 1.0 - answer.z : 0.0;
 	stem_columns = texelFetch(layer_data, ivec2(66, layer), 0).z > 0.5
 		? vec2(bounds.w * length(MODEL_MATRIX[0].xyz) / STEM_M, fract(dot(MODEL_MATRIX[3].xz, vec2(0.137, 0.291))) * 977.0)
@@ -368,8 +376,7 @@ void vertex() {
 		} else if (parent) {
 			keep = floor_fade_hash(root.xz) < 1.0 - smoothstep(floor_fade_m.x, floor_fade_m.y, view_distance_m);
 		} else {
-			keep = near_side && (floor_hold || floor_fade_hash(root.xz) >=
-				floor_share(floor_fade_in_m, view_distance_m));
+			keep = near_side && floor_fade_hash(root.xz) >= floor_taken(floor_fade_in_m, view_distance_m);
 		}
 #ifndef FLOOR_IMPOSTOR_FLAT
 		keep = keep && floor_published(parent || handoff_cell_m > 0.0 ? root.xz : anchor);
@@ -377,8 +384,8 @@ void vertex() {
 	}
 #ifndef FLOOR_IMPOSTOR_FLAT
 	// Each layer takes over from its reduced model at its own distance.
-	keep = keep && (floor_hold || floor_fade_hash(root.xz)
-		>= floor_share(texelFetch(layer_data, ivec2(66, layer), 0).xy, view_distance_m));
+	keep = keep && floor_fade_hash(root.xz)
+		>= floor_taken(texelFetch(layer_data, ivec2(66, layer), 0).xy, view_distance_m);
 #endif
 	if (!keep) {
 		VERTEX = vec3(0.0);
@@ -450,6 +457,11 @@ void fragment() {
 	vec3 answer = response.xyz;
 	// The bank's blades are told from the wood's floor by their light passed (OPEN_FORMS).
 	float open_sky = max(open_sky_share, smoothstep(1.0, 3.0, answer.z));
+#ifdef FLOOR_IMPOSTOR_FLAT
+	albedo.rgb *= patch_gain;
+#else
+	albedo.rgb *= mix(picture_gain, vec3(1.0), open_sky);
+#endif
 	// The near models of the lake's plants (building_windows.gdshader) draw their colour as painted.
 	vec3 colour = mix(foliage_colour(albedo.rgb), albedo.rgb, max(response.w, open_sky));
 #ifdef FLOOR_IMPOSTOR_FLAT

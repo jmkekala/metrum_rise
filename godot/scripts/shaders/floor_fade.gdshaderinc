@@ -6,11 +6,12 @@
 // it costs no fragment discard. The shadow passes keep the main camera's distance.
 
 // Materials outside the floor keep the default band, which drops nothing.
-// A resident reduced draw without its full counterpart keeps its inner edge.
+// The nearest the draw's chunk may lie at its level, metres. A level that ends nearer is not in the
+// chunk, so what takes over from it keeps its inner edge (floor_taken).
 instance uniform float floor_cut = 1.0;
 // Previous nearest band and fraction of newly available detail.
 instance uniform vec2 floor_detail = vec2(0.0, 1.0);
-instance uniform bool floor_hold = false;
+instance uniform float floor_from_m = 0.0;
 // Terrain strokes in the ground this draw was built on (understory_floor.gd `_stand_on`), for
 // terrain_stroke_change_since; other users of these shaders keep -1 and follow the live one alone.
 instance uniform int floor_strokes = -1;
@@ -54,16 +55,21 @@ float floor_share(vec2 band, float d) {
 	return band.y > 0.0 && band.y <= floor_detail.x ? min(share, floor_detail.y) : share;
 }
 
+// The share of the plants `d` metres away that the level before, ending over `band`, still draws.
+float floor_taken(vec2 band, float d) {
+	return band.y <= floor_from_m ? 0.0 : floor_share(band, d);
+}
+
 // Whether the floor plant at `origin` is drawn from `main_camera`. Call from vertex(), where
 // MODEL_MATRIX includes the MultiMesh instance's transform.
 bool floor_fade_keeps(vec3 origin, vec3 main_camera) {
 	float d = distance(origin, main_camera);
 	float share = floor_share(floor_fade_m, d);
-	float taken = floor_share(floor_fade_in_m, d);
+	float taken = floor_taken(floor_fade_in_m, d);
 #ifndef FLOOR_DUFF
 	if (!floor_published(origin.xz)) {
 		return false;
 	}
 #endif
-	return floor_fade_hash(origin.xz) < share && (floor_hold || floor_fade_hash(origin.xz) >= taken);
+	return floor_fade_hash(origin.xz) < share && floor_fade_hash(origin.xz) >= taken;
 }

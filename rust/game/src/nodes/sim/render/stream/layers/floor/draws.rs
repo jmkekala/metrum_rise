@@ -18,7 +18,7 @@ use godot::builtin::Vector3;
 /// The names of the instance and material parameters, in the order of the numbers below.
 pub(crate) const PARAMETERS: [&str; 10] = [
     "floor_strokes",
-    "floor_hold",
+    "floor_from_m",
     "floor_cut",
     "floor_detail",
     "floor_sway_height_m",
@@ -29,7 +29,7 @@ pub(crate) const PARAMETERS: [&str; 10] = [
     "patch_cover_bounds",
 ];
 const STROKES: u32 = 0;
-const HOLD: u32 = 1;
+const FROM: u32 = 1;
 const CUT: u32 = 2;
 const DETAIL: u32 = 3;
 const SWAY: u32 = 4;
@@ -62,8 +62,6 @@ const SPARES: usize = 512;
 /// What a floor model's draws take beside its meshes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct ModelLook {
-    /// Where its reduced mesh takes over from the full one, metres.
-    pub(crate) switch_m: f32,
     /// Whether its full mesh casts a shadow.
     pub(crate) casts: bool,
     /// By level (full, reduced): the height its mesh sways by, 0 for one that stands still.
@@ -79,8 +77,6 @@ pub(crate) struct FloorLook {
     pub(crate) range: CatalogueRange,
     /// By model.
     pub(crate) models: Vec<ModelLook>,
-    /// Where the cards take over, metres.
-    pub(crate) cards_m: f32,
 }
 
 // What an instance was last told of its parameters, so that an unchanged one is not sent again. A
@@ -88,7 +84,7 @@ pub(crate) struct FloorLook {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Told {
     strokes: i32,
-    hold: bool,
+    from_m: f32,
     cut: f32,
     detail: [f32; 2],
     sway_m: f32,
@@ -102,7 +98,7 @@ impl Default for Told {
     fn default() -> Self {
         Self {
             strokes: -1,
-            hold: false,
+            from_m: 0.0,
             cut: 1.0,
             detail: [0.0, 1.0],
             sway_m: 0.0,
@@ -226,7 +222,7 @@ impl FloorDraws {
         laid: &NearLayout,
         start: &NearStart,
     ) -> DrawSet {
-        let (models, cards_m) = (self.look.models.len() as u32, self.look.cards_m);
+        let models = self.look.models.len() as u32;
         let told = Told {
             strokes: start.strokes as i32,
             cut: start.cut,
@@ -247,15 +243,15 @@ impl FloorDraws {
             let (mesh, material, told, casts) = match group.draw {
                 Draw::Card | Draw::WaterCard => {
                     let material = if group.draw == Draw::Card { CARDS } else { WATER_CARDS };
-                    let hold = start.nearest_m >= cards_m;
-                    (2 * models, Some(material), Told { hold, ..told }, false)
+                    let told = Told { from_m: start.nearest_m, ..told };
+                    (2 * models, Some(material), told, false)
                 }
                 Draw::Full(model) | Draw::Reduced(model) => {
                     let look = self.look.models[usize::from(model)];
                     let reduced = matches!(group.draw, Draw::Reduced(_));
                     let told = Told {
-                        // The full model of such a level lies nearer than any plant of the chunk.
-                        hold: reduced && start.nearest_m >= look.switch_m,
+                        // No level comes before a full model.
+                        from_m: if reduced { start.nearest_m } else { 0.0 },
                         sway_m: look.sway_m[usize::from(reduced)],
                         open_sky: look.open_sky,
                         ..told
@@ -422,15 +418,12 @@ impl FloorDraws {
                 backend.instance_set_parameter(instance, parameter(at), value);
             }
         };
+        float(FROM, last.from_m, told.from_m);
         float(CUT, last.cut, told.cut);
         float(SWAY, last.sway_m, told.sway_m);
-        let mut flag = |at, last: bool, value: bool| {
-            if last != value {
-                backend.instance_set_flag_parameter(instance, parameter(at), value);
-            }
-        };
-        flag(HOLD, last.hold, told.hold);
-        flag(OPEN_SKY, last.open_sky, told.open_sky);
+        if last.open_sky != told.open_sky {
+            backend.instance_set_flag_parameter(instance, parameter(OPEN_SKY), told.open_sky);
+        }
         let mut vector = |at, last: Vector, value: Vector| {
             if last != value {
                 backend.instance_set_vector(instance, parameter(at), value);

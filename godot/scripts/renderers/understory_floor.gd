@@ -12,8 +12,8 @@
 ##
 ## Levels: each plant draws its full model out to its own switch distance (_switch_m: SMALL_SWITCH_M
 ## for the low cover, LARGE_SWITCH_M for rocks and logs) and its reduced model beyond, handing over
-## plant by plant over SWITCH_BAND_M (floor_fade.gdshaderinc). Past IMPOSTOR_SWITCH_M a plant with
-## a baked impostor
+## plant by plant over SWITCH_BAND_M (floor_fade.gdshaderinc). Past IMPOSTOR_SWITCH_M, or
+## for COVER_FORMS where the patches begin to come in, a plant with a baked impostor
 ## (impostor_models; the vegetation pack's impostors/floor_impostors.json) draws that instead, one
 ## quad, handing over the same way. Past GraphicsLevels.FLOOR_PLANTS_M the plants give way to patches
 ## (patch_layouts): PATCH_M squares cut from the tiles, each baked as one impostor
@@ -96,6 +96,9 @@ const SHORE_SWITCH_M := 8.0
 const SHORE_BLADE_SWITCH_M := 24.0
 const SHORE_BLADES := ["shore_sedge", "shore_green", "shore_reed"]
 const LITTER_FORMS := ["litter", "duff"]
+# The plants that cover most of the forest floor. Seen at a slant their impostors are smooth pale blots that
+# hide the litter between them, so their models reach on to the patches (_models_m).
+const COVER_FORMS := ["bilberry", "moss"]
 # The levels a plant may draw at (_levels). A water form's impostor is one of its own: no patch
 # carries the water's plants (the patch bake lays a set's land plants), so a lily or reed keeps its
 # impostor to the ring's end, with a material that fades at FLOOR_FADE_M instead of at the patch
@@ -166,6 +169,10 @@ const DUFF := {
 	"lakeshore": [Color(0.110, 0.190, 0.008), Color(0.185, 0.315, 0.012), Color(0.108, 0.140, 0.036)],
 }
 const FAR_BAND_M := Vector2(15.0, 45.0)
+# What brings the plants' pictures and the patches to the colour of the near plants (VEG-46): the
+# mean over spots of the same ground drawn each way, sunlit, at noon and at 21 h.
+const PICTURE_GAIN := Vector3(1.31, 1.25, 1.30)
+const PATCH_GAIN := {"mesic": Color(0.88, 0.88, 1.04)}
 
 ## Per set: Array of tiles, each a Dictionary of PackedArrays (model, x, z, yaw, size).
 var _sets := {}
@@ -186,6 +193,9 @@ var _far_water_material: ShaderMaterial
 # BED_MODELS as model indices (_index_bed_models).
 var _bed_models: Array[PackedInt32Array] = []
 var _impostor_quad: QuadMesh
+# The impostors' layer_data, whose hand-over bands follow the graphics level (_hand_over).
+var _impostor_data: Image
+var _impostor_rows: ImageTexture
 ## Patch array layers per floor set; empty when the pack has no patch bake.
 var _patch_sets := {}
 ## The first group's array layer; -1 when the pack has no group bake.
@@ -258,6 +268,7 @@ func apply_graphics_settings() -> void:
 	if _laid_to_m == laid:
 		return
 	_laid_to_m = laid
+	_hand_over()
 	# Without patches the plants' impostors last to the ring's end.
 	if _patch_material != null:
 		var patch_band := Vector2(plants_m * (1.0 - PATCH_BAND_SHARE), plants_m)
@@ -493,12 +504,16 @@ func _catalogue() -> Dictionary:
 		"groups_from": _group_first, "far_water": _far_water_material != null,
 		"casts": casts, "open_sky": open, "mesh_sways": mesh_sways, "meshes": meshes, "materials": materials,
 		"patch_material": _patch_material if not _patch_sets.is_empty() else null,
-		"bands_m": PackedFloat32Array(bands), "cards_m": IMPOSTOR_SWITCH_M, "near_m": REDUCED_M,
+		"bands_m": PackedFloat32Array(bands), "near_m": REDUCED_M,
 		"far_m": GraphicsLevels.floor_end_m().y}
 
 # The switches between the chunks' levels, ascending: the models', then the patches'.
 static func _bands_m() -> Array[float]:
-	return MODEL_BANDS_M + ([GraphicsLevels.floor_plants_m()] as Array[float])
+	var bands := MODEL_BANDS_M.duplicate()
+	if _models_m() > bands[-1]:
+		bands.append(_models_m())
+	bands.append(GraphicsLevels.floor_plants_m())
+	return bands
 
 # The levels a plant draws in a chunk of `band`: the full model while the chunk's nearest point
 # lies inside its switch, the reduced one unless its impostor has taken over, and its impostor if
@@ -509,7 +524,7 @@ func _levels(name: String, band: int) -> int:
 	var patched := not _patch_sets.is_empty()
 	var impostor := _impostor_layers.has(name)
 	var water_kept := patched and WATER_FORMS.has(form) and impostor
-	if band > MODEL_BANDS_M.size() and patched and not SHADOW_FORMS.has(form) and not water_kept:
+	if band == _bands_m().size() and patched and not SHADOW_FORMS.has(form) and not water_kept:
 		return 0
 	var levels := FULL if nearest < _switch_m(name) else 0
 	if not impostor or nearest < _impostor_switch_m(name):
@@ -528,7 +543,13 @@ static func _switch_m(name: String) -> float:
 static func _impostor_switch_m(name: String) -> float:
 	if _shore_blade(name):
 		return SHORE_BLADE_SWITCH_M
-	return LITTER_SWITCH_M if LITTER_FORMS.has(name.get_slice("_", 0)) else IMPOSTOR_SWITCH_M
+	var form := name.get_slice("_", 0)
+	return LITTER_SWITCH_M if LITTER_FORMS.has(form) else _models_m() if COVER_FORMS.has(form) else IMPOSTOR_SWITCH_M
+
+# Where the land's plants turn from their reduced models to their impostors: where the patches begin
+# to take over, and never nearer than IMPOSTOR_SWITCH_M.
+static func _models_m() -> float:
+	return maxf(IMPOSTOR_SWITCH_M, GraphicsLevels.floor_plants_m() * (1.0 - PATCH_BAND_SHARE))
 
 static func _shore_blade(name: String) -> bool:
 	return SHORE_BLADES.has("_".join(name.split("_").slice(0, 2)))
@@ -567,11 +588,13 @@ func _load_impostors() -> void:
 		var blades := OPEN_FORMS.has(String(layers[row]).get_slice("_", 0))
 		data.set_pixel(65, row, Color(0.0, 1.0, 1.0, 8.0) if cards
 			else Color(0.5, 0.92, WATER_TRANSMISSION if blades else 0.0, 8.0))
-		var switch := _impostor_switch_m(layers[row])
 		var stems := WATER_SHADOW_FORMS.has(String(layers[row]).get_slice("_", 0)) or _shore_blade(layers[row])
-		data.set_pixel(66, row, Color(switch - SWITCH_BAND_M, switch, 1.0 if stems else 0.0))
-	material.set_shader_parameter("layer_data", ImageTexture.create_from_image(data))
+		data.set_pixel(66, row, Color(0.0, 0.0, 1.0 if stems else 0.0))
+	_impostor_data = data
+	_impostor_rows = ImageTexture.create_from_image(data)
+	material.set_shader_parameter("layer_data", _impostor_rows)
 	material.set_shader_parameter("floor_fade_m", FLOOR_FADE_M)
+	material.set_shader_parameter("picture_gain", PICTURE_GAIN)
 	_impostor_material = material
 	# The shader places the quad's corners; the mesh's size only bounds the plants for culling.
 	_impostor_quad = QuadMesh.new()
@@ -615,7 +638,7 @@ func _load_patches() -> void:
 			push_error("Understory floor: the floor patch %s array did not build" % channel)
 			return
 		material.set_shader_parameter(channel + "_atlas", array)
-	var data := Image.create(66, layers.size(), false, Image.FORMAT_RGBAF)
+	var data := Image.create(67, layers.size(), false, Image.FORMAT_RGBAF)
 	for row in layers.size():
 		var patch: Dictionary = layers[row]["bake"]
 		var views: int = patch["frame_bounds"].size()
@@ -637,6 +660,7 @@ func _load_patches() -> void:
 			answer = Color(0.5, 0.92, WATER_TRANSMISSION)
 		answer.a = sqrt(float(views))
 		data.set_pixel(65, row, answer)
+		data.set_pixel(66, row, PATCH_GAIN.get(layout.get("set", ""), Color.WHITE))
 		(_patch_sets.get_or_add(layout.get("set", ""), []) as Array).append(row)
 	material.set_shader_parameter("layer_data", ImageTexture.create_from_image(data))
 	# Both sides choose the same lattice cell despite jittered roots; apply_graphics_settings says
@@ -722,13 +746,28 @@ func _mesh(name: String) -> ArrayMesh:
 		material.set_shader_parameter("floor_fade_in_m", band)
 		if not thins:
 			continue
-		# A reduced model with an impostor ends where the impostor takes over.
-		var base := name.trim_suffix("_lod1")
-		var end := _impostor_switch_m(base)
-		material.set_shader_parameter("floor_fade_m", Vector2(end - SWITCH_BAND_M, end) \
-			if _impostor_layers.has(base) else FLOOR_FADE_M)
+		material.set_shader_parameter("floor_fade_m", _reduced_band_m(name.trim_suffix("_lod1")))
 	_meshes[name] = mesh
 	return mesh
+
+# The band over which a reduced model ends: where its impostor takes over, or the ring's end.
+func _reduced_band_m(base: String) -> Vector2:
+	var end := _impostor_switch_m(base)
+	return Vector2(end - SWITCH_BAND_M, end) if _impostor_layers.has(base) else FLOOR_FADE_M
+
+# Tells the impostors and the reduced models made so far where the one takes over from the other.
+func _hand_over() -> void:
+	for base: String in _impostor_layers:
+		var band := _reduced_band_m(base)
+		var row: int = _impostor_layers[base]
+		_impostor_data.set_pixel(66, row, Color(band.x, band.y, _impostor_data.get_pixel(66, row).b))
+		var mesh: ArrayMesh = _meshes.get(base + "_lod1")
+		for surface in mesh.get_surface_count() if mesh != null else 0:
+			var material := mesh.surface_get_material(surface) as ShaderMaterial
+			if material != null:
+				material.set_shader_parameter("floor_fade_m", band)
+	if _impostor_rows != null:
+		_impostor_rows.update(_impostor_data)
 
 # A mesh's height in its model's metres when its form sways (SWAY_FORMS), else 0: the floor's
 # opaque material bends it by its share of this (floor_sway_height_m). Once per mesh.

@@ -92,8 +92,6 @@ pub(crate) struct FloorReach {
     /// The switches between levels, ascending; a near chunk's level counts those its nearest point
     /// has passed. The first ends the full models of the low cover, the last the single plants.
     pub(crate) bands_m: Vec<f32>,
-    /// Where the plants' cards take over from their reduced models.
-    pub(crate) cards_m: f32,
     /// The near chunks' reach.
     pub(crate) near_m: f32,
     /// The far chunks' reach.
@@ -111,7 +109,7 @@ impl FloorReach {
         ordered
             && !self.bands_m.is_empty()
             && self.bands_m.iter().copied().all(good)
-            && [self.cards_m, self.near_m, self.far_m].into_iter().all(good)
+            && [self.near_m, self.far_m].into_iter().all(good)
     }
 
     // The level of a chunk `d` metres away.
