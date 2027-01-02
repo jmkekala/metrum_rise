@@ -197,8 +197,9 @@ var _patch_quad: QuadMesh
 var _ground: Texture2DArray
 # What the grass was told last (thin_grass).
 var _thinned_by: Texture2D
-# Where the floor was last told to end, and its single plants to give way to patches (z).
-var _laid_to_m := Vector3.ZERO
+# Where the floor was last told to end, its single plants to give way to patches (z) and the sun's
+# shadows to end (w).
+var _laid_to_m := Vector4.ZERO
 var _thinned_over := Vector4.ZERO
 ## Main-thread time of the models' and the catalogue's making, for the captures.
 var mesh_warm_us := 0
@@ -247,16 +248,16 @@ func _exit_tree() -> void:
 	if is_instance_valid(_stream):
 		_stream.detach_floor()
 
-## Lays the floor as far as the player chose. Another reach streams it anew.
+## Lays the floor as far as the player chose, under shadows that reach as far as chosen. Another reach
+## streams it anew: a far chunk draws with a copy of the patches' material.
 func apply_graphics_settings() -> void:
 	RenderingServer.global_shader_parameter_set(&"floor_view_end_m", GraphicsLevels.floor_end_m())
-	if _patch_material != null:
-		TreeSpecies.apply_shadow_range(_patch_material)
 	var end := GraphicsLevels.floor_end_m()
 	var plants_m := GraphicsLevels.floor_plants_m()
-	if _laid_to_m == Vector3(end.x, end.y, plants_m):
+	var laid := Vector4(end.x, end.y, plants_m, TreeSpecies.SceneLightingConfig.shadow_max_distance_m())
+	if _laid_to_m == laid:
 		return
-	_laid_to_m = Vector3(end.x, end.y, plants_m)
+	_laid_to_m = laid
 	# Without patches the plants' impostors last to the ring's end.
 	if _patch_material != null:
 		var patch_band := Vector2(plants_m * (1.0 - PATCH_BAND_SHARE), plants_m)
@@ -264,6 +265,8 @@ func apply_graphics_settings() -> void:
 		_patch_material.set_shader_parameter("floor_fade_m", end)
 		_impostor_material.set_shader_parameter("floor_fade_m", patch_band)
 		_far_water_material.set_shader_parameter("floor_fade_m", end)
+		TreeSpecies.apply_shadow_range(_patch_material)
+		TreeSpecies.apply_shadow_range(_impostor_material)
 	if is_instance_valid(_stream):
 		_stream.attach_floor(self, get_parent().get_node("SimulationNode"), get_parent().get_node_or_null("Terrain"), _catalogue())
 
@@ -640,8 +643,7 @@ func _load_patches() -> void:
 	# where they hand over and end.
 	material.set_shader_parameter("handoff_cell_m", PATCH_STEP_M)
 	# Patches reach past the near shadow cascades: they take the trees' shadows and, past them,
-	# the canopy shade the trees' impostors take (tree_species.gd _apply_canopy_shading).
-	TreeSpecies.apply_shadow_range(material)
+	# the canopy shade the trees' impostors take (apply_graphics_settings says from where).
 	material.set_shader_parameter("canopy_shade",
 		TreeSpecies.SceneLightingConfig.canopy_shade_strength())
 	material.set_shader_parameter("ground_shadow_ambient", TreeSpecies.SceneLightingConfig.GROUND_SHADOW_AMBIENT)

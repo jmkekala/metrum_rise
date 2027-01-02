@@ -3173,7 +3173,7 @@ patch. Happiness: no effect, looks only.
 |---|---|---|---|---|
 | Trees: models to, flat ones to | 100 m, 2.5 km | 150 m, 3.5 km | 200 m, 4.5 km | 400 m, 8 km |
 | Small details: bushes and rocks | 150 m | 280 m | 420 m | 800 m |
-| forest floor | 88 m | 165 m | 270 m | 420 m |
+| forest floor: single plants, patches | 40 m, 88 m | 64 m, 165 m | 80 m, 270 m | 80 m, 420 m |
 | outer grass | none | 100 m | 150 m | 250 m |
 | rock slabs | none | 2 km | 4 km | 8 km |
 | Water reflections: lakes mirrored | none (the sky and the screen) | one | two, by turns | two, every frame |
@@ -3251,7 +3251,8 @@ Graphics card, 1920x1080, a new game with `more` trees, still:
 | `city_low`, 20 m over the ground | 5.19 | 5.62 | 5.83 |
 
 From 120 m up nothing changes. In a turn near the ground 64 m cost 0.4 ms a frame over 40, and 80 m no more than that
-within the noise (C B B C). The distance stays the camera's, as the other levels of detail: it is a plant's size on the
+within the noise; a camera moving fast 60 m from its pivot pays 0.3 to 0.6 ms at 80 m, 7.1 to 7.6 in all, and no longer
+frames (C B B C). The distance stays the camera's, as the other levels of detail: it is a plant's size on the
 screen.
 
 **Left.** The single plants' ring ends at 88 m (`FLOOR_FADE_M`), so Ultra reaches no farther than High. The patches' colour

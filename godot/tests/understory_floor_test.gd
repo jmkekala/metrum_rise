@@ -59,6 +59,19 @@ func _patch_switch() -> void:
 		var plants_m: float = levels.FLOOR_PLANTS_M[level]
 		_expect(plants_m > Floor.MODEL_BANDS_M.max() and plants_m <= Floor.FLOOR_FADE_M.y
 			and plants_m <= levels.FLOOR_END_M[level].x, "%s's single plants reach %s m" % [levels.NAMES[level], plants_m])
+	# The plants end where the patches begin, and both take the sun's shadows as far.
+	var floor_node: Node3D = Floor.new()
+	floor_node._patch_material = ShaderMaterial.new()
+	floor_node._impostor_material = ShaderMaterial.new()
+	floor_node._far_water_material = ShaderMaterial.new()
+	floor_node.apply_graphics_settings()
+	var band: Variant = floor_node._patch_material.get_shader_parameter("floor_fade_in_m")
+	_expect(band is Vector2 and band.y == levels.floor_plants_m(), "the patches fade in to the plants' end, got %s" % band)
+	_expect(floor_node._impostor_material.get_shader_parameter("floor_fade_m") == band, "the plants fade out over the same band")
+	for name in ["tree_receive_begin_m", "tree_receive_end_m"]:
+		var range_m: Variant = floor_node._patch_material.get_shader_parameter(name)
+		_expect(range_m != null and floor_node._impostor_material.get_shader_parameter(name) == range_m, "one %s for plants and patches" % name)
+	floor_node.free()
 
 func _far_colours() -> void:
 	var code := FileAccess.get_file_as_string("res://scripts/shaders/terrain_surface.gdshaderinc")
