@@ -408,6 +408,14 @@ terrain_grass_visual_debug_mode={
 "type": "int",
 "value": 0
 }
+ground_view_ranges={
+"type": "vec4",
+"value": Vector4(327.6, 420, 4000, 4500)
+}
+floor_view_end_m={
+"type": "vec2",
+"value": Vector2(216, 270)
+}
 terrain_relief_light={
 "type": "vec2",
 "value": Vector2(1, 0)

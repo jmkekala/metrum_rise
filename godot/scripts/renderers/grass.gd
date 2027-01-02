@@ -8,6 +8,7 @@ extends Node3D
 const TerrainBiomeDebug := preload("res://scripts/renderers/terrain_biome_debug.gd")
 
 const GameSettings := preload("res://scripts/core/game_settings.gd")
+const GraphicsLevels := preload("res://scripts/core/graphics_levels.gd")
 const GRASS_SHADER := preload("res://scripts/shaders/grass.gdshader")
 const MASK_SHADER := preload("res://scripts/shaders/grass_surface_mask.gdshader")
 const GRADED_MASK_SHADER := preload("res://scripts/shaders/grass_graded_mask.gdshader")
@@ -30,8 +31,7 @@ const NEAR_WINDOW_CELLS := 75
 const NEAR_LAYER_SALT := 1
 # One quad per outer cell. Limit the diameter to two overlapping patches per axis.
 const FAR_CELL_M := 2.0
-const FAR_RADIUS_M := 150.0
-const FAR_WINDOW_CELLS := 151
+# The detail level says how far it reaches (graphics_levels.gd).
 # Kept round the cells the view can show: a card's own reach and the camera's move in a frame.
 const VIEW_MARGIN_M := 6.0
 const MASK_SIZE := 1024
@@ -62,6 +62,8 @@ var _draws: Array[MultiMeshInstance3D] = []
 # Per slot, the near layer's draw over the same patch; index-aligned with _draws.
 var _near_draws: Array[MultiMeshInstance3D] = []
 var _far_draws: Array[MultiMeshInstance3D] = []
+# The outer layer's reach in effect, 0 without one.
+var _far_radius_m := -1.0
 var _masks: Array[SubViewport] = []
 var _mask_meshes: Array[MeshInstance3D] = []
 # Per mask slot, mirrors of the graded renderer's cell MultiMeshes (`RenderingServer` instances of
@@ -100,7 +102,7 @@ func _ready() -> void:
 		near_material.set_shader_parameter("layer_salt", NEAR_LAYER_SALT)
 		near_material.set_shader_parameter("near_fade_m", NEAR_FADE_M)
 		_near_draws.append(near)
-		var outer := _create_draw(sparse, FAR_RADIUS_M, FAR_WINDOW_CELLS, slot)
+		var outer := _create_draw(sparse, RADIUS_M, 1, slot)
 		var outer_material := outer.material_override as ShaderMaterial
 		outer_material.set_shader_parameter("cell_m", FAR_CELL_M)
 		outer_material.set_shader_parameter("layer_salt", 2)
@@ -108,6 +110,8 @@ func _ready() -> void:
 		_keys.append(Vector2i(-1, -1))
 		_graded_mask_revisions.append(-1)
 		_mask_rests_until.append(0)
+	apply_graphics_settings()
+	add_to_group("graphics_settings")
 	_windows.resize(PATCH_SLOTS * 3)
 	_bindings.resize(PATCH_SLOTS * 3)
 	for index in _bindings.size():
@@ -119,12 +123,30 @@ func _create_draw(
 ) -> MultiMeshInstance3D:
 	var draw := MultiMeshInstance3D.new()
 	draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Shader height is not represented in the small source mesh.
-	draw.custom_aabb = AABB(Vector3(-radius_m - 2.0, -1200, -radius_m - 2.0),
-		Vector3(2.0 * radius_m + 4.0, 4400, 2.0 * radius_m + 4.0))
 	draw.multimesh = MultiMesh.new()
 	draw.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	draw.multimesh.mesh = mesh
+	_size_window(draw, radius_m, window_cells)
+	var material := ShaderMaterial.new()
+	material.shader = GRASS_SHADER
+	material.set_shader_parameter("surface_mask", _masks[slot].get_texture())
+	draw.material_override = material
+	add_child(draw)
+	return draw
+
+## Draws the outer grass as far as the player chose, or none.
+func apply_graphics_settings() -> void:
+	var radius_m := GraphicsLevels.grass_range_m()
+	if radius_m == _far_radius_m:
+		return
+	_far_radius_m = radius_m
+	for draw in _far_draws:
+		_size_window(draw, radius_m, 2 * ceili(radius_m / FAR_CELL_M) + 1)
+
+func _size_window(draw: MultiMeshInstance3D, radius_m: float, window_cells: int) -> void:
+	# Shader height is not represented in the small source mesh.
+	draw.custom_aabb = AABB(Vector3(-radius_m - 2.0, -1200, -radius_m - 2.0),
+		Vector3(2.0 * radius_m + 4.0, 4400, 2.0 * radius_m + 4.0))
 	draw.multimesh.instance_count = window_cells * window_cells
 	draw.multimesh.visible_instance_count = 0
 	# Static identity buffers only; the vertex shader owns every instance position.
@@ -135,12 +157,6 @@ func _create_draw(
 		buffer[instance * 12 + 5] = 1.0
 		buffer[instance * 12 + 10] = 1.0
 	draw.multimesh.buffer = buffer
-	var material := ShaderMaterial.new()
-	material.shader = GRASS_SHADER
-	material.set_shader_parameter("surface_mask", _masks[slot].get_texture())
-	draw.material_override = material
-	add_child(draw)
-	return draw
 
 # Graded cell revision numbers and RIDs may be reused after loading a save.
 func rebuild_from_simulation_state() -> void:
@@ -172,7 +188,8 @@ func _process(_delta: float) -> void:
 		ground_y = float(_simulation.get_world_surface_height(center))
 	var height := camera.global_position.y - ground_y
 	var reach := sqrt(maxf(RADIUS_M * RADIUS_M - height * height, 0.0))
-	var far_radius := minf(FAR_RADIUS_M, span * 0.5 - FAR_CELL_M)
+	# Without outer grass the main layer's reach says which patches show any.
+	var far_radius := maxf(minf(_far_radius_m, span * 0.5 - FAR_CELL_M), RADIUS_M)
 	var far_reach := sqrt(maxf(far_radius * far_radius - height * height, 0.0))
 	if far_reach <= FAR_CELL_M:
 		for slot in PATCH_SLOTS:
@@ -204,7 +221,7 @@ func _process(_delta: float) -> void:
 			# beside yards, waits until it does (`RENDER-108`).
 			shown = _layer_cells(patch_min, patch_size, center, FAR_CELL_M, far_half, view, far_reach).has_area()
 		_draws[slot].visible = shown and reach > CELL_M
-		_far_draws[slot].visible = shown
+		_far_draws[slot].visible = shown and _far_radius_m > 0.0
 		_near_draws[slot].visible = shown and near_reach > NEAR_CELL_M
 		if not shown:
 			continue
@@ -233,9 +250,10 @@ func _process(_delta: float) -> void:
 		var mask_size := (_masks[slot].get_node("Camera") as Camera3D).size
 		var mask_bounds := Vector4(source.position.x - mask_size * 0.5,
 			source.position.z - mask_size * 0.5, mask_size, mask_size)
-		_set_binding(outer_index, &"far_radius_m", far_radius)
-		_place_layer(outer_index, source_state, source, terrain_material, patch_min, patch_size, mask_bounds,
-			center, FAR_CELL_M, far_half, view, far_reach)
+		if _far_draws[slot].visible:
+			_set_binding(outer_index, &"far_radius_m", far_radius)
+			_place_layer(outer_index, source_state, source, terrain_material, patch_min, patch_size, mask_bounds,
+				center, FAR_CELL_M, far_half, view, far_reach)
 		if _draws[slot].visible:
 			_place_layer(slot, source_state, source, terrain_material, patch_min, patch_size, mask_bounds,
 				center, CELL_M, half_cells, view, reach)

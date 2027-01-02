@@ -49,6 +49,7 @@ const SceneLightingConfig := preload("res://scripts/core/scene_lighting.gd")
 const TreeSpecies := preload("res://scripts/renderers/tree_species.gd")
 const PerfDebug := preload("res://scripts/core/perf_debug.gd")
 const GameSettings := preload("res://scripts/core/game_settings.gd")
+const GraphicsLevels := preload("res://scripts/core/graphics_levels.gd")
 # The payload's sample arrays a built patch drops once uploaded (`TERRAIN-41` B2).
 const PAYLOAD_BYTE_FIELDS: Array[String] = ["height_bytes", "mask_bytes", "land_cover"]
 # One texel of a 32-bit format: what a trimmed upload image keeps (shared, never written).
@@ -340,6 +341,11 @@ func _ready() -> void:
 ## set to the new target through its units (fill and releases) under the install ledger.
 func apply_graphics_settings() -> void:
 	apply_terrain_memory()
+	for patch: Dictionary in patches.values():
+		var node := patch.get("node") as Node
+		var slabs := node.get_node_or_null(^"Bedrock") as MeshInstance3D if is_instance_valid(node) else null
+		if slabs != null:
+			_show_slabs(slabs)
 
 ## The base terrain's memory budget (`TERRAIN-41`): the player's Terrain memory, a target, unless
 ## METRUM_TERRAIN_BUDGET_MB names one (benchmarks and tests; 0 or less: every patch fits).
@@ -1793,9 +1799,6 @@ func _slab_mesh(data: Dictionary) -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods)
 	return mesh
 
-# How far the bedrock slabs draw (`RENDER-154`): past it one is a pixel or two of grey on ground that
-# has the rock's colour itself, and those slabs took 0.9 ms of a turn over Kuopio.
-const SLAB_RANGE_M := 4000.0
 # The band over which the heath on them fades out.
 const SHELF_HEATH_FADE_M := Vector2(90.0, 150.0)
 
@@ -1830,6 +1833,16 @@ func _shelf_plants(data: Dictionary) -> MultiMesh:
 	batch.buffer = transforms
 	return batch
 
+# Draws the slabs as far as the detail level says (graphics_levels.gd; `RENDER-154`): far off one is a
+# pixel or two of grey on ground that has the rock's colour itself.
+func _show_slabs(slabs: MeshInstance3D) -> void:
+	if slabs.mesh == null:
+		return
+	var range_m := GraphicsLevels.slab_range_m()
+	# Measured to the middle of the slabs' bounds, as the engine does.
+	slabs.visibility_range_end = range_m + 0.5 * slabs.mesh.get_aabb().size.length()
+	slabs.visible = range_m > 0.0
+
 func _commit_slabs(parent: MeshInstance3D, stage: Dictionary) -> void:
 	var mesh: ArrayMesh = stage.get("slabs")
 	var slabs := parent.get_node_or_null(^"Bedrock") as MeshInstance3D
@@ -1846,9 +1859,7 @@ func _commit_slabs(parent: MeshInstance3D, stage: Dictionary) -> void:
 	if slabs.mesh == mesh:
 		return
 	slabs.mesh = mesh
-	# Measured to the middle of the slabs' bounds, as the engine does.
-	var reach := 0.5 * mesh.get_aabb().size.length() if mesh != null else 0.0
-	slabs.visibility_range_end = SLAB_RANGE_M + reach
+	_show_slabs(slabs)
 	var plants := slabs.get_node_or_null(^"Heath") as MultiMeshInstance3D
 	var batch: MultiMesh = stage.get("heath")
 	if plants == null:
@@ -1858,7 +1869,7 @@ func _commit_slabs(parent: MeshInstance3D, stage: Dictionary) -> void:
 		plants.name = "Heath"
 		slabs.add_child(plants)
 	plants.multimesh = batch
-	plants.visibility_range_end = SHELF_HEATH_FADE_M.y + reach
+	plants.visibility_range_end = SHELF_HEATH_FADE_M.y + (0.5 * mesh.get_aabb().size.length() if mesh != null else 0.0)
 
 func _commit_patch_land_cover(patch: Dictionary, stage: Dictionary) -> void:
 	_graded_material_changed(patch.get("key"))

@@ -686,9 +686,9 @@ float water_beach_share(vec2 world_xz, float depth_m) {
 	return textureLod(water_sand_map, uv, 0.0).r
 		* (1.0 - smoothstep(BEACH_WATER_DEEP_M.x, BEACH_WATER_DEEP_M.y, depth_m));
 }
-// The floor draws the plants themselves out to PATCH_END_M (understory_floor.gd); the water draws
+// The floor draws the plants themselves out to the detail level's end (understory_floor.gd); the water draws
 // the same plants as its own colour from there on, coming in over the band they dissolve over.
-const vec2 WATER_PLANT_TINT_M = vec2(216.0, 270.0);
+global uniform vec2 floor_view_end_m;
 // Per kind (floor_layout/rules.rs Bed: reed, lily, club-rush, sedge) the models' mean linear
 // colour from above, with the radius of one plant in metres, and the share of the water under it
 // that it hides: a lily's pads leave gaps between them, a club-rush is mostly open water.
@@ -740,7 +740,7 @@ vec4 water_plant_bed(vec2 world_xz, float view_distance_m, float footprint_m) {
 	vec2 uv = (world_xz - water_plant_bounds.xy) / water_plant_bounds.zw;
 	vec2 inside = min(uv, 1.0 - uv) * water_plant_bounds.zw;
 	float keep = smoothstep(0.0, WATER_PLANT_EDGE_M, min(inside.x, inside.y))
-		* smoothstep(WATER_PLANT_TINT_M.x, WATER_PLANT_TINT_M.y, view_distance_m);
+		* smoothstep(floor_view_end_m.x, floor_view_end_m.y, view_distance_m);
 	if (keep <= 0.0) {
 		return vec4(0.0);
 	}

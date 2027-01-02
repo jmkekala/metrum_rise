@@ -737,7 +737,7 @@ tracing:
   (`floor_patch_impostor.gdshader`, `IMPOSTOR_FRAME_PX` 64; 42 layers). Past `PATCH_SWITCH_M`
   (40 m) the per-plant levels end and 96 m far chunks lay the patches on a 3 m lattice, a set
   per cell from the biome map, a variant and quarter turn from the cell's hash, out to
-  `PATCH_END_M` (dissolving over 216-270 m: the 220 m-plus-height rule for hand-high cover). The
+  their end (dissolving over 216-270 m at the High [level](#the-graphics-levels-2027-01-02-render-134): the 220 m-plus-height rule for hand-high cover). The
   hand-over is by plant (2026-12-15): the patches fade in over 24-32 m, each by its own hash, so
   all are in before the plants' impostors fade out over 32-40 m, each by its own; a plant goes
   over its patch, never over bare ground. It had gone by 3 m cell, the plants reading their
@@ -2161,7 +2161,7 @@ each member has one far-tier slot (a tree's last tier once more as one tier past
 shrub). All are built at load from the same imported tiers. A tier takes over at `703.7 h / switch_px`
 metres (1080p, 75 degrees, `h` the member's height) and dissolves over `[d, 1.2 d]`; the last
 tier is drawn to `min(703.7 h / 2, 420) / 1.2` and dissolves to that distance times 1.2, which
-is the member's batch range (never past `BUSH_RANGE_M`, the fine tier's 420 m). For the 5 m
+is the member's batch range (never past `GARDEN_RANGE_M`, 420 m). For the 5 m
 fixture tree: 23.5, 70.4 and 293.2 m, gone at 420 m; for the 1.2 m shrub 5.6 and 16.9 m.
 
 **Members as imported** (round V41c, from the sidecars and the converted files, every file
@@ -2729,7 +2729,7 @@ floor-shade ratios are now linearised before comparison; it had failed since it 
 
 ### The ground stands in for the trees past the far range (2026-09-25)
 
-Past `TREE_FAR_M` (`4500 m`) no tree is drawn, and the only trace of a stand was the forest-floor
+Past `TREE_FAR_M` (`4500 m`; other [levels](#the-graphics-levels-2027-01-02-render-134) differ) no tree is drawn, and the only trace of a stand was the forest-floor
 hue and the floor shade, both weighted by the published crown coverage: the share of the ground
 the crowns cover seen from above. A far stand is seen at a few degrees, where crowns hide far more
 ground than they cover from above, so in play an island that read as forest turned pale meadow
@@ -4910,7 +4910,7 @@ plus pixel overdraw. Matched `E13` sweeps on one release binary each, same world
 | `4x` understory, no bush shadows | `+7.48 ms` | `9.7 M` | shipped |
 
 Draw calls moved by six across the canopy experiment, so this is entirely primitive cost.
-Canopy reaches `TREE_FAR_M = 4500 m` and understory only `BUSH_RANGE_M = 420 m`, a ratio of
+Canopy reaches `TREE_FAR_M = 4500 m` and understory only `420 m`, a ratio of
 `115x` in area, which is why quadrupling the understory costs a fifth of what quadrupling the
 canopy costs and buys most of the same closed-forest read.
 

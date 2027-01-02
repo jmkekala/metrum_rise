@@ -102,8 +102,9 @@ uniform float ground_shadow_sun_strength = 0.36;
 uniform float ground_shadow_min_visibility = 0.10;
 // Forest-floor shading past the shadow cascades; the crown half of the same term lives in
 // vegetation_wind.gdshaderinc.
-uniform float canopy_floor_shade_begin_m = 327.6;
-uniform float canopy_floor_shade_end_m = 420.0;
+// Where the sun's shadows begin to fade and end (x, y), and where the last trees do (z, w), metres
+// (scene_lighting.gd publish_view_ranges): the graphics levels move them for the whole map at once.
+global uniform vec4 ground_view_ranges;
 uniform float canopy_floor_shade : hint_range(0.0, 2.0) = 1.0;
 // Share of the sky light a floor under closed crowns still receives, through and off the
 // crowns. See CANOPY_FLOOR_SKY_TRANSMISSION in scene_lighting.gd.
@@ -124,9 +125,7 @@ const float CANOPY_FLOOR_CLOSED_COVER = 0.7;
 const float CANOPY_SHADOW_HEIGHT_M = 15.0;
 const float CANOPY_SHADOW_MAX_OFFSET_M = 120.0;
 // Past the distance the trees stop being drawn, the ground stands in for the crowns on it. Set
-// from tree_species.gd; the defaults leave the term off.
-uniform float canopy_far_begin_m = 1.0e9;
-uniform float canopy_far_end_m = 1.0e9;
+// from tree_species.gd; `ground_view_ranges` says where.
 // Crown area seen from the side over crown area seen from above.
 uniform float canopy_far_side_ratio = 1.0;
 uniform vec3 canopy_far_albedo = vec3(0.12, 0.13, 0.05);
@@ -1366,8 +1365,8 @@ void fragment() {
 			// only ground a crown actually stands over goes dark. Coverage comes from the accepted
 			// population and never from the stand field.
 			float floor_shade_ramp = smoothstep(
-				canopy_floor_shade_begin_m,
-				canopy_floor_shade_end_m,
+				ground_view_ranges.x,
+				ground_view_ranges.y,
 				var_view_distance_m
 			) * canopy_floor_shade;
 			if (floor_shade_ramp > 0.0) {
@@ -1413,7 +1412,7 @@ void fragment() {
 			// so for a random stand the chance it reaches the ground falls from (1 - cover) to
 			// (1 - cover) ^ (1 + side_ratio * cot(a)). At a few degrees a stand that covers a tenth
 			// of the ground from above hides most of it. O(1): one pow, on a fetch already made.
-			float far_ramp = smoothstep(canopy_far_begin_m, canopy_far_end_m, var_view_distance_m);
+			float far_ramp = smoothstep(ground_view_ranges.z, ground_view_ranges.w, var_view_distance_m);
 			float crowns_seen = 0.0;
 			if (far_ramp > 0.0) {
 				vec3 to_camera = CAMERA_POSITION_WORLD - var_world_pos;
@@ -1427,7 +1426,7 @@ void fragment() {
 				// and a single tap there would shimmer, while cells grown to the pixel drew blotches.
 				// So the pixel sums the cells along its longer footprint axis and divides by the root
 				// of their count, which keeps one tap's variance and zero mean. At most eight taps,
-				// and only past canopy_far_begin_m.
+				// and only past ground_view_ranges.z.
 				vec2 xz = var_world_pos.xz;
 				vec2 axis = dot(across, across) > dot(along, along) ? across : along;
 				float taps = clamp(ceil(length(axis) / CANOPY_FAR_SPECKLE_CELL_M), 1.0, 8.0);

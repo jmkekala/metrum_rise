@@ -9,6 +9,7 @@ const MeshExport = preload("res://tests/vegetation_lod_measure.gd")
 const FloorExport = preload("res://tests/floor_impostor_export.gd")
 const Floor = preload("res://scripts/renderers/understory_floor.gd")
 const Species = preload("res://scripts/renderers/tree_species.gd")
+const GraphicsLevels = preload("res://scripts/core/graphics_levels.gd")
 const VegetationPack := preload("res://scripts/renderers/vegetation_pack.gd")
 const SPAN = 510.0
 class Terrain extends Node:
@@ -196,7 +197,7 @@ func run():
 			var half: float = main["aabb"].size.length() * 0.5
 			var range_m: Vector2 = main["range"]
 			if species >= Species.BUSH:
-				var reach: float = Vegetation.BUSH_RANGE_M if species == Species.BUSH else Vegetation.ROCK_RANGE_M
+				var reach: float = GraphicsLevels.BUSH_M[GraphicsLevels.HIGH]
 				var stagger := lerpf(0.75, 1.0, fmod(float(variant) * 0.6180339887498949, 1.0))
 				assert(range_m.x == 0.0)
 				# The range is stored in single precision.

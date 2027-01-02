@@ -217,8 +217,8 @@ func _run() -> void:
 	# nearly black. The camera looks straight down, so the stand-in covers the whole view.
 	material.set_shader_parameter("land_cover_texture", _texture(Color.WHITE))
 	material.set_shader_parameter("canopy_floor_shade", 0.0)
-	material.set_shader_parameter("canopy_far_begin_m", 0.0)
-	material.set_shader_parameter("canopy_far_end_m", 1.0)
+	var ranges := Vector4(327.6, 420.0, 4000.0, 4500.0)
+	RenderingServer.global_shader_parameter_set(&"ground_view_ranges", Vector4(ranges.x, ranges.y, 0.0, 1.0))
 	camera.position = Vector3(0.0, 10.0, 0.0)
 	camera.look_at(Vector3.ZERO, Vector3(0.0, 0.0, -1.0))
 	var crown_sky := {}
@@ -232,6 +232,7 @@ func _run() -> void:
 		"the crowns the far ground stands in for must see the open sky, not the floor's share"
 	)
 	material.set_shader_parameter("canopy_floor_shade", 1.0)
+	RenderingServer.global_shader_parameter_set(&"ground_view_ranges", ranges)
 	viewport.queue_free()
 	await process_frame
 	print("Terrain overlay shader tests: %d failures" % _failures)

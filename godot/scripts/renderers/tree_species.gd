@@ -183,7 +183,7 @@ const GARDEN_MEMBERS: Array[String] = [
 # switches are stated in these pixels.
 const GARDEN_PX_PER_RAD := 703.7
 # The last tier is drawn down to this many pixels, or to GARDEN_RANGE_M (vegetation.gd's
-# BUSH_RANGE_M, the fine tier's reach), whichever is nearer, and dissolves on its way there.
+# bushes' range at the High level, the fine tier's reach), whichever is nearer, and dissolves on its way there.
 const GARDEN_FAR_PX := 2.0
 const GARDEN_RANGE_M := 420.0
 # A switch at `d` dissolves over [d, GARDEN_FADE d]; garden_plant.gdshaderinc's GARDEN_FADE.
@@ -1005,7 +1005,8 @@ static func impostor_material(species: int) -> ShaderMaterial:
 		material.set_shader_parameter("volume_turn_gain", volume.x)
 		material.set_shader_parameter("volume_wrap_floor", volume.y)
 		material.set_shader_parameter("volume_wrap_gain", volume.z)
-		var growth_begin := SceneLightingConfig.shadow_max_distance_m()
+		# The authored range at every shadow level: the forest keeps its density.
+		var growth_begin := SceneLightingConfig.SHADOW_MAX_DISTANCE_M
 		material.set_shader_parameter("crown_growth", CROWN_GROWTH)
 		material.set_shader_parameter("crown_growth_begin_m", growth_begin)
 		material.set_shader_parameter("crown_growth_end_m", growth_begin + CROWN_GROWTH_SPAN_M)
@@ -1040,8 +1041,9 @@ static func impostor_shadow_material(species: int) -> ShaderMaterial:
 	return _impostor_shadow_materials[species]
 
 ## Moves the far fade of the impostors to end on `end_m`, as set_crossfade does for the handover.
-## The ground term keeps TREE_FAR_M, so a probe that draws trees farther also draws both there.
+## The ground's far canopy takes over there too (publish_view_ranges).
 static func set_far(end_m: float) -> void:
+	SceneLightingConfig.publish_view_ranges(end_m, TREE_FAR_FADE_M)
 	for material in _impostor_materials:
 		if material != null:
 			_apply_far(material, end_m)
@@ -1050,10 +1052,8 @@ static func _apply_far(material: ShaderMaterial, end_m: float) -> void:
 	material.set_shader_parameter("tree_far_begin_m", end_m - TREE_FAR_FADE_M)
 	material.set_shader_parameter("tree_far_end_m", end_m)
 
-## The ground half of the far fade, for one terrain material.
+## The ground half of the far fade, for one terrain material; where it lies is a global (set_far).
 static func apply_far_canopy(material: ShaderMaterial) -> void:
-	material.set_shader_parameter("canopy_far_begin_m", TREE_FAR_M - TREE_FAR_FADE_M)
-	material.set_shader_parameter("canopy_far_end_m", TREE_FAR_M)
 	material.set_shader_parameter("canopy_far_side_ratio", CANOPY_FAR_SIDE_RATIO)
 	material.set_shader_parameter("canopy_far_crown_area", CANOPY_FAR_CROWN_AREA)
 	material.set_shader_parameter("canopy_far_albedo", CANOPY_FAR_ALBEDO)
@@ -1098,14 +1098,24 @@ static func _apply_wind_visibility(material: ShaderMaterial) -> void:
 		"camera_projection_scale", 1.0 / tan(deg_to_rad(CAMERA_FOV_DEG * 0.5))
 	)
 
+## Moves the distance every tree stops taking cast shadows at to the sun's shadow range in effect.
+static func set_shadow_range() -> void:
+	for material in _impostor_materials + _canopy_materials:
+		if material != null:
+			apply_shadow_range(material)
+
+## The same for one material.
+static func apply_shadow_range(material: ShaderMaterial) -> void:
+	var receive_end := SceneLightingConfig.shadow_max_distance_m() - TREE_RECEIVE_MARGIN_M
+	material.set_shader_parameter("tree_receive_begin_m", maxf(receive_end - TREE_RECEIVE_FADE_M, 0.0))
+	material.set_shader_parameter("tree_receive_end_m", receive_end)
+
 static func _apply_canopy_shading(material: ShaderMaterial) -> void:
 	_apply_crossfade(material, TREE_CROSSFADE_END_M)
 	material.set_shader_parameter("tree_shadow_handover_m", TREE_SHADOW_HANDOVER_M)
 	_apply_detail(material, TREE_NEAR_DETAIL_M)
 	material.set_shader_parameter("canopy_base_begin_m", TREE_CROSSFADE_END_M)
-	var receive_end := SceneLightingConfig.shadow_max_distance_m() - TREE_RECEIVE_MARGIN_M
-	material.set_shader_parameter("tree_receive_begin_m", receive_end - TREE_RECEIVE_FADE_M)
-	material.set_shader_parameter("tree_receive_end_m", receive_end)
+	apply_shadow_range(material)
 	material.set_shader_parameter("canopy_shade", SceneLightingConfig.canopy_shade_strength())
 
 ## A stone or floor tile with mipmaps. These import without them, so past a few metres every pixel
