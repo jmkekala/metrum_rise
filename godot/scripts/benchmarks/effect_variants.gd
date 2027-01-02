@@ -83,11 +83,10 @@ static func shadow_part(variant: String) -> String:
 ## as the game has it. The caller then waits for the view to settle.
 static func apply(main: Node, sun: DirectionalLight3D, variant: String) -> void:
 	var parts := variant.split("+")
-	_set_levels(main, parts)
+	set_levels(main, variant)
 	var lighting := main.get_node("SceneLighting")
 	ShadowVariants.apply(lighting, sun, shadow_part(variant))
-	if variant.contains("shade_") or variant.contains("level_"):
-		lighting.apply_graphics_settings()
+	apply_shadow_level(lighting)
 	_set_mirrors(main, "no_mirrors" if parts.has("no_mirrors") else "one_mirror" if parts.has("one_mirror")
 		else "both_mirrors" if parts.has("both_mirrors") else "")
 	_set_mirror_ground(not parts.has("mirror_no_ground"))
@@ -125,11 +124,20 @@ static func _level_part(part: String) -> Array:
 	var level := LEVELS.find(part.substr(at + 1))
 	return [LEVEL_KEYS[part.left(at)], level] if at > 0 and level >= 0 and LEVEL_KEYS.has(part.left(at)) else []
 
-# Draws to the levels `parts` name, every other setting as the game has it.
-static func _set_levels(main: Node, parts: PackedStringArray) -> void:
+## Whether `variant` names graphics levels only.
+static func is_levels(variant: String) -> bool:
+	return not Array(variant.split("+")).any(func(part: String) -> bool: return _level_part(part).is_empty())
+
+## Gives the sun's shadows back to the level `set_levels` chose, which `ShadowVariants.apply` takes them from.
+static func apply_shadow_level(lighting: Node) -> void:
+	if preload("res://scripts/core/game_settings.gd").graphics_overrides.has("shadow_quality"):
+		lighting.apply_graphics_settings()
+
+## Draws to the graphics levels `variant` names, every other setting as the game has it.
+static func set_levels(main: Node, variant: String) -> void:
 	var settings := preload("res://scripts/core/game_settings.gd")
 	var chosen := {}
-	for part in parts:
+	for part in variant.split("+"):
 		var level := _level_part(part)
 		if not level.is_empty() and level[0] == "level":
 			chosen.merge(GraphicsLevels.preset(level[1]), true)

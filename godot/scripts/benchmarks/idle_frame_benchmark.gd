@@ -68,6 +68,7 @@ const RELIEF_VARIANTS := {"relief_0": Vector2(0.0, 0.0), "relief_05": Vector2(0.
 const RELIEF_GLOBAL := "terrain_relief_light"
 const VARIANTS := ["full", "relief_0", "relief_05", "relief_10", "relief_15", "relief_ratio", "relief_ratio2", "no_vegetation", "no_floor", "no_grass", "no_ssil_glow", "no_ssil", "no_glow", "no_shadows", "minimal", "no_water", "no_terrain", "no_clouds", "no_cloud_shadows", "no_pcss", "no_blend_splits", "filter2", "filter3", "low", "no_casters"]
 const ShadowVariants := preload("res://scripts/benchmarks/shadow_variants.gd")
+const EffectVariants := preload("res://scripts/benchmarks/effect_variants.gd")
 # This matrix's names for the shared shadow variants; any other variant keeps full shadows.
 const SHADOW_VARIANTS := {"no_shadows": "none", "minimal": "none", "no_blend_splits": "no_blend"}
 const DEFAULT_WARMUP_FRAMES := 120
@@ -102,9 +103,10 @@ func run(bench: Node) -> void:
 	var warmup_frames: int = bench._environment_int("METRUM_IDLE_BENCH_WARMUP_FRAMES", DEFAULT_WARMUP_FRAMES, 0)
 	var capture_frames: int = bench._environment_int("METRUM_IDLE_BENCH_FRAMES", DEFAULT_CAPTURE_FRAMES, 10)
 	var variants := _selected(OS.get_environment("METRUM_IDLE_BENCH_VARIANTS"), VARIANTS)
-	# Any other sun-shadow variant `shadow_variants.gd` knows, in the order asked (`RENDER-15`).
+	# Any other sun-shadow variant `shadow_variants.gd` knows (`RENDER-15`) and the graphics levels of
+	# `effect_variants.gd`, in the order asked.
 	for name in OS.get_environment("METRUM_IDLE_BENCH_VARIANTS").split(",", false):
-		if not name in VARIANTS and ShadowVariants.is_known(name):
+		if not name in VARIANTS and (ShadowVariants.is_known(name) or EffectVariants.is_levels(name)):
 			variants.append(name)
 	_report = {
 		"schema_version": 1, "benchmark": "idle_frame", "success": false, "mode": bench.mode,
@@ -405,7 +407,9 @@ func _apply_variant(variant: String) -> void:
 	_lighting.ssil_allowed = effects and variant != "no_ssil"
 	_environment.glow_enabled = effects and variant != "no_glow"
 	# The sun's shadows and the receivers' cloud lookup (`shadow_variants.gd`).
-	ShadowVariants.apply(_lighting, _sun, SHADOW_VARIANTS.get(variant, variant))
+	EffectVariants.set_levels(_grass.get_parent(), variant)
+	ShadowVariants.apply(_lighting, _sun, "full" if EffectVariants.is_levels(variant) else SHADOW_VARIANTS.get(variant, variant))
+	EffectVariants.apply_shadow_level(_lighting)
 	_water.visible = variant != "no_water"
 	_terrain.visible = variant != "no_terrain"
 	# The cloud pass and the receivers' cloud lookups, measured apart.

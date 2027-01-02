@@ -34,6 +34,7 @@ The full gate takes half the time it took on 2026-12-30, and a list with a ceili
 
 [Roadside ditches (ROAD-155)](roads.md#roadside-ditches-road-155) now shape the ground beside gravel and paved shoulders, with rain-darkened bottoms and pipe mouths at through junctions.
 
+Options → Graphics has [levels](terrain.md#the-graphics-levels-2027-01-02-render-134) from Low to Ultra (`RENDER-134`, 2027-01-02).
 The game draws faster since 2027-01-01 (`RENDER-134` track): scripts [rest while nothing changes](terrain.md#scripts-rest-while-nothing-changes-2027-01-01-perf-53)
 (`PERF-53`), and the forest floor is [read](terrain.md#the-forest-floor-is-read-in-the-background-2027-01-01-render-155) (`RENDER-155`)
 and [laid out](terrain.md#the-forest-floor-is-laid-out-in-rust-2027-01-01-render-151) (`RENDER-151`) in the background in Rust. The water's meshes and the

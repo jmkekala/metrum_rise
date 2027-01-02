@@ -241,7 +241,7 @@ func _bake_noise() -> void:
 	_rd.compute_list_end()
 
 func _render_callback(callback_type: int, render_data: RenderData) -> void:
-	if callback_type != EFFECT_CALLBACK_TYPE_POST_SKY or _rd == null:
+	if callback_type != effect_callback_type or _rd == null:
 		return
 	var shape := WeatherCloudShape.shape_texture()
 	if shape == null:

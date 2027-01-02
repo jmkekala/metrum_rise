@@ -406,11 +406,11 @@ pub(crate) struct VegetationLayer {
 /// entries of the engine's global shader buffer: 16 an instance (Godot's per-instance uniform
 /// limit, as the engine reserves them; not re-read in the engine source), of the
 /// `limits/global_shader_variables/buffer_size` entries `godot/project.godot` sets (1,048,576), so
-/// 65,536 instances in all. 6,144 slots of at most three instances (main, caster, reflection)
-/// take at most 294,912 entries, 28 % of the buffer; a forest hill holds about 2,100 slots on the
-/// 64 m grid. If the limit binds (`status.blocked`), the
-/// slots are the bound, not the buffer.
-pub(crate) const SLOT_LIMIT: usize = 6144;
+/// 65,536 instances in all. 12,288 slots of at most three instances (main, caster, reflection)
+/// take at most 589,824 entries, 56 % of the buffer. At the High graphics level a view holds about
+/// 2,400 slots, at Ultra 8,000 (`RENDER-134`, over the map's lakes). If the limit binds
+/// (`status.blocked`), patches wait for ever: the slots are the bound, not the buffer.
+pub(crate) const SLOT_LIMIT: usize = 12288;
 /// Spare slots kept for reuse.
 pub(crate) const SPARE_LIMIT: usize = 1536;
 
