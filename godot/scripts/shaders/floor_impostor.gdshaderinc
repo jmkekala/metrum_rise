@@ -101,16 +101,16 @@ const float GROUP_LIFT_M = 3.0;
 // The height the baked views are lined up on, about the carpet's own: see plane_point.
 const float PATCH_PLANE_M = 0.08;
 // The pixel's ground point in the patch's own frame (xy) and the patch's edge seed (z, the same
-// at every corner): one varying, as the shader stands at the stage's limit.
+// at every corner): one varying, as the shader stands near Metal's limit, one below Vulkan's here
+// (understory_floor_test.gd counts them).
 varying vec3 patch_frame;
+// The ground point under each pixel, world xz, and the signed child progress (y).
 varying vec3 patch_ground;
-#endif
-
+#else
 // World XZ of the quad's point, where a brush footprint is drawn as on the ground under it.
 varying vec2 brush_xz;
-// Where the zoning overlay is read: a plant's foot (one colour a plant, as grass takes its root's)
-// or, on a patch, the ground point under each pixel.
-varying vec3 zoning_at;
+#endif
+
 // Frame UVs 0 (xy) and 1 (zw).
 varying vec4 frame_uv01;
 // Frame UV 2 (xy), the array layer (z) and the shadow keep (w).
@@ -322,15 +322,10 @@ void vertex() {
 #endif
 	normal_to_view = mat3(VIEW_MATRIX) * turn * transpose(to_frame);
 #ifdef FLOOR_IMPOSTOR_FLAT
-	zoning_at = (MODEL_MATRIX * vec4(VERTEX - lift, 1.0)).xyz;
-	brush_xz = zoning_at.xz;
-#else
-	brush_xz = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
-	zoning_at = MODEL_MATRIX[3].xyz;
-#endif
-#ifdef FLOOR_IMPOSTOR_FLAT
 	patch_ground = (MODEL_MATRIX * vec4(VERTEX - lift, 1.0)).xyz;
 	patch_ground.y = 0.0; // Signed child progress. Only xz carries position.
+#else
+	brush_xz = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 #endif
 	frame_uv01 = vec4(project_view(offset, cell0, views), project_view(offset, cell1, views));
 	cells01 = vec4(cell0, cell1);
@@ -494,7 +489,11 @@ void fragment() {
 	// The zoning overlay and brush footprint the ground and grass draw: the floor covers the
 	// ground, so it carries them too.
 	if (vegetation_brush_enabled) {
+#ifdef FLOOR_IMPOSTOR_FLAT
+		apply_vegetation_brush(patch_ground.xz, ALBEDO, EMISSION);
+#else
 		apply_vegetation_brush(brush_xz, ALBEDO, EMISSION);
+#endif
 	}
 	if (terrain_brush_enabled) {
 		apply_terrain_brush((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, ALBEDO, EMISSION);

@@ -3281,6 +3281,12 @@ plants share one a kind and level, and its distances are the last model's made (
 
 **Left.** The gains were measured on the mesic floor, which nearly every forest draws; the other sets' patches keep their bake's colour.
 
+**A Mac's limit (`VEG-68`).** The patches' own gain took their shader to 32 varyings. Vulkan took it on the cards the game is
+tested on; Metal takes 31, so on a Mac the shader did not compile and no patch was drawn. The zoning's point, which nothing
+read any more, is gone, and a patch's brush reads the ground point it carries already: 30 now, 29 for the plants' pictures.
+`understory_floor_test` counts every world shader's varyings as its file stands, with the 15 the engine takes, against Metal's
+limit. `terrain_backdrop.gdshader` stands at 31: it takes no more.
+
 ### Plants in larger groups farther out (2027-01-01, `RENDER-136`)
 
 A terrain block (512 m) whose nearest corner is within 420 m was cut into 64 m patches, all of it: on average 468
