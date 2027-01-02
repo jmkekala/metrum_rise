@@ -95,8 +95,8 @@ global uniform vec4 scene_ambient_light : source_color;
 // The ambient floor of growing ground, meadow and forest floor: the plants' ambient (day_cycle.gd
 // floor_ambient_light), so the ground keeps the night of the trees and plants standing on it.
 global uniform vec4 scene_floor_ambient_light : source_color;
-uniform float scene_shadow_max_distance_m = 1800.0;
-uniform vec3 scene_shadow_split_distances_m = vec3(144.0, 396.0, 900.0);
+// Where the sun's cascades split, as shares of their range: SHADOW_SPLIT_1 to 3 in scene_lighting.gd.
+const vec3 SHADOW_SPLITS = vec3(0.10, 0.28, 0.58);
 uniform float ground_shadow_ambient = 0.64;
 uniform float ground_shadow_sun_strength = 0.36;
 uniform float ground_shadow_min_visibility = 0.10;
@@ -585,9 +585,9 @@ vec3 terrain_visual_debug_color(
 		vec3 sun_dir = normalize(scene_sun_direction);
 		float sun_facing = clamp(dot(normalize(normal), sun_dir), 0.0, 1.0);
 		float camera_distance_m = var_view_distance_m;
-		float split0 = scene_shadow_split_distances_m.x;
-		float split1 = scene_shadow_split_distances_m.y;
-		float split2 = scene_shadow_split_distances_m.z;
+		float split0 = ground_view_ranges.y * SHADOW_SPLITS.x;
+		float split1 = ground_view_ranges.y * SHADOW_SPLITS.y;
+		float split2 = ground_view_ranges.y * SHADOW_SPLITS.z;
 		float cascade_index = 3.0;
 		if (camera_distance_m < split0) {
 			cascade_index = 0.0;

@@ -54,8 +54,10 @@ global uniform float scene_ambient_strength;
 // scale the sun glitter, whose strength is otherwise a fixed constant: without it the moon lays
 // down a noon-bright specular path across the lake.
 global uniform vec4 scene_ambient_light : source_color;
-uniform float scene_shadow_max_distance_m = 1800.0;
-uniform vec3 scene_shadow_split_distances_m = vec3(144.0, 396.0, 900.0);
+// Where the sun's cascades split, as shares of their range: SHADOW_SPLIT_1 to 3 in scene_lighting.gd.
+const vec3 SHADOW_SPLITS = vec3(0.10, 0.28, 0.58);
+// y: the sun's shadow range (scene_lighting.gd publish_view_ranges).
+global uniform vec4 ground_view_ranges;
 uniform vec2 water_debug_patch_key = vec2(0.0);
 uniform float water_debug_lod_step = 1.0;
 uniform vec2 watermap_texture_size = vec2(1.0, 1.0);
@@ -618,11 +620,12 @@ vec3 water_lighting_debug_color(
 	float sun_facing = clamp(dot(world_normal, sun_dir), 0.0, 1.0);
 	float camera_distance_m = var_view_distance_m;
 	vec3 cascade_color = vec3(1.00, 0.20, 0.14);
-	if (camera_distance_m < scene_shadow_split_distances_m.x) {
+	vec3 splits_m = ground_view_ranges.y * SHADOW_SPLITS;
+	if (camera_distance_m < splits_m.x) {
 		cascade_color = vec3(0.20, 0.82, 0.28);
-	} else if (camera_distance_m < scene_shadow_split_distances_m.y) {
+	} else if (camera_distance_m < splits_m.y) {
 		cascade_color = vec3(0.12, 0.58, 1.00);
-	} else if (camera_distance_m < scene_shadow_split_distances_m.z) {
+	} else if (camera_distance_m < splits_m.z) {
 		cascade_color = vec3(1.00, 0.78, 0.16);
 	}
 	vec3 color = mix(vec3(0.02, 0.04, 0.08), scene_sun_color.rgb, sun_facing);

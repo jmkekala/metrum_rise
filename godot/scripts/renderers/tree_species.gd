@@ -1041,9 +1041,9 @@ static func impostor_shadow_material(species: int) -> ShaderMaterial:
 	return _impostor_shadow_materials[species]
 
 ## Moves the far fade of the impostors to end on `end_m`, as set_crossfade does for the handover.
-## The ground's far canopy takes over there too (publish_view_ranges).
+## The ground's far canopy takes over there too (set_trees_end).
 static func set_far(end_m: float) -> void:
-	SceneLightingConfig.publish_view_ranges(end_m, TREE_FAR_FADE_M)
+	SceneLightingConfig.set_trees_end(end_m - TREE_FAR_FADE_M, end_m)
 	for material in _impostor_materials:
 		if material != null:
 			_apply_far(material, end_m)
@@ -1070,6 +1070,9 @@ static func set_crossfade(end_m: float) -> void:
 static func _apply_crossfade(material: ShaderMaterial, end_m: float) -> void:
 	material.set_shader_parameter("tree_crossfade_begin_m", end_m - TREE_CROSSFADE_M)
 	material.set_shader_parameter("tree_crossfade_end_m", end_m)
+	# Never nearer, so a stand looks the same at Low; farther at Ultra, as both levels must first have
+	# handed over (vegetation_wind.gdshaderinc).
+	material.set_shader_parameter("canopy_base_begin_m", maxf(end_m, TREE_CROSSFADE_END_M))
 
 ## Moves the handover of every branched tree material from its full to its reduced level to begin
 ## on `begin_m`. The renderer calls this with its own detail distance, as with set_crossfade.
@@ -1114,7 +1117,6 @@ static func _apply_canopy_shading(material: ShaderMaterial) -> void:
 	_apply_crossfade(material, TREE_CROSSFADE_END_M)
 	material.set_shader_parameter("tree_shadow_handover_m", TREE_SHADOW_HANDOVER_M)
 	_apply_detail(material, TREE_NEAR_DETAIL_M)
-	material.set_shader_parameter("canopy_base_begin_m", TREE_CROSSFADE_END_M)
 	apply_shadow_range(material)
 	material.set_shader_parameter("canopy_shade", SceneLightingConfig.canopy_shade_strength())
 

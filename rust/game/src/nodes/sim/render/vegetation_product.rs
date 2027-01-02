@@ -112,9 +112,9 @@ pub(crate) struct ProductSettings {
     pub(crate) crossfade_begin_m: f64,
     /// The canopy far range (`canopy_far_m`).
     pub(crate) far_m: f64,
-    /// Ground cover range (`BUSH_RANGE_M`).
+    /// Ground cover range (`GraphicsLevels.bush_range_m`).
     pub(crate) bush_range_m: f64,
-    /// Rock range (`ROCK_RANGE_M`).
+    /// Rock range (the bushes').
     pub(crate) rock_range_m: f64,
 }
 

@@ -114,9 +114,8 @@ var _previous_view_projection := Projection.IDENTITY
 var _previous_camera_height := INF
 
 func _init() -> void:
-	# Writes the clouds into the colour texture after the sky. The project renders without
-	# MSAA; with MSAA the opaque pass would keep drawing into the multisampled target and its
-	# final resolve would overwrite this composite, so enabling MSAA needs another composite path.
+	# Writes the clouds into the colour texture after the sky. With MSAA the pictures' final resolve
+	# would overwrite that, so scene_lighting.gd then moves it after the transparent pass.
 	effect_callback_type = EFFECT_CALLBACK_TYPE_POST_SKY
 	access_resolved_depth = true
 	RenderingServer.call_on_render_thread(_initialize)

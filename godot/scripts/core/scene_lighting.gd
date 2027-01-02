@@ -279,12 +279,20 @@ static func apply_canopy_floor_shading(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("canopy_floor_sun_visibility", CANOPY_FLOOR_SUN_VISIBILITY)
 	material.set_shader_parameter("canopy_floor_shade", canopy_shade_strength())
 
-## Tells every ground material at once where the sun's shadows fade out and end, and where the last
-## trees do: from there the ground stands in for the crowns on it.
-static func publish_view_ranges(tree_far_m: float, tree_fade_m: float) -> void:
+# Where the last trees fade out and end, as told last; before any, the authored range.
+static var _trees_end_m := Vector2(4000.0, 4500.0)
+
+## Tells every ground material where the last trees fade out and end: from there the ground stands in
+## for the crowns on it.
+static func set_trees_end(begin_m: float, end_m: float) -> void:
+	_trees_end_m = Vector2(begin_m, end_m)
+	publish_view_ranges()
+
+## Tells every ground and water material at once where the sun's shadows fade out and end, and the trees.
+static func publish_view_ranges() -> void:
 	var shadow_m := shadow_max_distance_m()
-	RenderingServer.global_shader_parameter_set(&"ground_view_ranges", Vector4(
-		shadow_m * SHADOW_FADE_START, shadow_m, tree_far_m - tree_fade_m, tree_far_m))
+	RenderingServer.global_shader_parameter_set(&"ground_view_ranges",
+		Vector4(shadow_m * SHADOW_FADE_START, shadow_m, _trees_end_m.x, _trees_end_m.y))
 
 static func apply_shadow_policy(
 	instance: GeometryInstance3D,
@@ -1069,6 +1077,7 @@ func _apply_effects() -> void:
 
 func _apply_shadow_quality(sun: DirectionalLight3D) -> void:
 	sun.set("directional_shadow_max_distance", shadow_max_distance_m())
+	publish_view_ranges()
 	apply_shadow_quality(sun, GameSettings.get_shadow_quality())
 	_sun_penumbra_deg = sun.light_angular_distance
 	_sun_blur = sun.shadow_blur

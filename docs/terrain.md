@@ -3210,7 +3210,7 @@ RX 7900 XTX; milliseconds a frame, High's own beside it, in brackets the spread 
 
 - Where the shadows fade and the last trees stand is one global of all ground and water materials,
   `ground_view_ranges` (`scene_lighting.gd` `publish_view_ranges`), and the floor's end another, `floor_view_end_m`. They
-  were written into each patch's material.
+  were written into each patch's material, as was the shadow range itself, which only the debug views read.
 - The flat trees grow past the High shadow range at every level, so a forest keeps its density.
 - Bushes and rocks the player placed are drawn with the others, so Low shortens their reach but never drops them.
 - The vegetation's slot limit is 12,288: Ultra holds 8,047 over the lakes, and at the limit of 6,144 its last patches

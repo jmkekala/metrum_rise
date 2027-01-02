@@ -221,9 +221,14 @@ static func get_render_scale() -> float:
 			return choice
 	return DEFAULT_RENDER_SCALE
 
+## The stored shadow quality. O(1) after the first read.
 static func get_shadow_quality() -> int:
-	var value := int(_graphics_value(KEY_SHADOW_QUALITY, DEFAULT_SHADOW_QUALITY))
-	return value if value in SHADOW_QUALITY_CHOICES else DEFAULT_SHADOW_QUALITY
+	if graphics_overrides.has(KEY_SHADOW_QUALITY):
+		return graphics_overrides[KEY_SHADOW_QUALITY]
+	if not _levels.has(KEY_SHADOW_QUALITY):
+		var value := int(_graphics_value(KEY_SHADOW_QUALITY, DEFAULT_SHADOW_QUALITY))
+		_levels[KEY_SHADOW_QUALITY] = value if value in SHADOW_QUALITY_CHOICES else DEFAULT_SHADOW_QUALITY
+	return _levels[KEY_SHADOW_QUALITY]
 
 ## The level (0 to 3) stored under KEY_TREES, KEY_DETAILS or KEY_WATER. O(1) after the first read.
 static func get_level(key: String) -> int:

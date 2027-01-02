@@ -952,13 +952,6 @@ func _create_patch(key: Vector2i, initial_lod_step: int) -> void:
 	material.set_shader_parameter("world_size", terrain_world_size)
 	material.set_shader_parameter("terrain_debug_patch_key", Vector2(key.x, key.y))
 	material.set_shader_parameter("terrain_debug_lod_step", float(initial_lod_step))
-	material.set_shader_parameter(
-		"scene_shadow_max_distance_m", SceneLightingConfig.shadow_max_distance_m()
-	)
-	material.set_shader_parameter(
-		"scene_shadow_split_distances_m",
-		SceneLightingConfig.shadow_split_distances()
-	)
 	SceneLightingConfig.apply_canopy_floor_shading(material)
 	material.set_shader_parameter("heightmap_texture_size", Vector2(texture_width, texture_height))
 	material.set_shader_parameter("inner_sample_offset_texels", Vector2(inner_offset_x, inner_offset_z))
@@ -1608,12 +1601,6 @@ func _configure_backdrop_material(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("terrain_grain_albedo", grain_albedo_texture)
 	material.set_shader_parameter("peat_ground_texture", peat_ground_texture)
 	material.set_shader_parameter("world_size", terrain_world_size)
-	material.set_shader_parameter(
-		"scene_shadow_max_distance_m", SceneLightingConfig.shadow_max_distance_m()
-	)
-	material.set_shader_parameter(
-		"scene_shadow_split_distances_m", SceneLightingConfig.shadow_split_distances()
-	)
 	SceneLightingConfig.apply_canopy_floor_shading(material)
 
 func _new_terrain_patch_resources() -> Dictionary:

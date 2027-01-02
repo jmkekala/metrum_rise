@@ -325,11 +325,13 @@ func _update_before_draw() -> void:
 
 func _update_mirrors() -> void:
 	var scaffold_start := Time.get_ticks_usec()
-	_building_proxies.sync()
+	var mirrored := GraphicsLevels.mirror_count()
+	# Without mirrors what changed waits in its book, one mark a source.
+	if mirrored > 0:
+		_building_proxies.sync()
 	_scaffold_us = Time.get_ticks_usec() - scaffold_start
 	var main_viewport := get_viewport()
 	var main_camera := main_viewport.get_camera_3d() if main_viewport != null else null
-	var mirrored := GraphicsLevels.mirror_count()
 	if main_camera == null or _sun == null or mirrored == 0:
 		for mirror in _mirrors:
 			_set_active(mirror, false)

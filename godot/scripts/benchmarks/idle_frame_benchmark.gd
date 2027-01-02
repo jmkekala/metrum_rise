@@ -118,8 +118,8 @@ func run(bench: Node) -> void:
 	bench._metrics = _report
 
 	_report["terrain"] = "graded"
-	# Probe: draw trees out to this distance instead of TreeSpecies.TREE_FAR_M (the ground term
-	# keeps its own range), so a stand drawn as trees can be compared with the ground standing in.
+	# Probe: draw trees out to this distance instead of the level's (the ground stands in
+	# from there on), so a stand drawn as trees can be compared with the ground standing in.
 	var tree_far_m := float(OS.get_environment("METRUM_IDLE_BENCH_TREE_FAR_M"))
 	if tree_far_m > 0.0:
 		_vegetation.far_range_override_m = tree_far_m

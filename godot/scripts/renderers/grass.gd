@@ -140,6 +140,10 @@ func apply_graphics_settings() -> void:
 	if radius_m == _far_radius_m:
 		return
 	_far_radius_m = radius_m
+	# The outer layer's binding also says whose mask a slot holds (_process); without outer grass none
+	# is made, and the last one would keep a patch's mask after the slot drew another's.
+	for index in range(2 * PATCH_SLOTS, _bound.size()):
+		_bound[index].clear()
 	for draw in _far_draws:
 		_size_window(draw, radius_m, 2 * ceili(radius_m / FAR_CELL_M) + 1)
 

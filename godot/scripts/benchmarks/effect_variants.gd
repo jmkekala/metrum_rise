@@ -31,7 +31,9 @@
 extends RefCounted
 
 const ShadowVariants := preload("res://scripts/benchmarks/shadow_variants.gd")
-const GraphicsLevels := preload("res://scripts/core/graphics_levels.gd")
+# The graphics levels and their settings, loaded by path: a control tree from before them has none.
+const LEVELS_PATH := "res://scripts/core/graphics_levels.gd"
+const SETTINGS_PATH := "res://scripts/core/game_settings.gd"
 
 const NAMES: Array[String] = ["no_mirrors", "one_mirror", "both_mirrors",
 	"mirror_no_plants", "mirror_no_ground", "no_slabs",
@@ -95,7 +97,7 @@ static func apply(main: Node, sun: DirectionalLight3D, variant: String) -> void:
 		main.get_node("StreamNode").set_vegetation_reflection_scenario(
 			_reflection.call("reflection_scenario") if _mirror_plants else RID())
 	for slabs: MeshInstance3D in _slabs(main):
-		slabs.visible = not parts.has("no_slabs") and GraphicsLevels.slab_range_m() > 0.0
+		slabs.visible = not parts.has("no_slabs") and (not _has_levels() or load(LEVELS_PATH).slab_range_m() > 0.0)
 		slabs.set_meta(&"effect_variant", true)
 	for part: String in HIDDEN_LAYERS:
 		if parts.has(part) != _hidden.has(part):
@@ -116,10 +118,15 @@ static func apply(main: Node, sun: DirectionalLight3D, variant: String) -> void:
 		vegetation.rebuild_from_simulation_state()
 	lighting.get("_cloud_effect").enabled = not parts.has("no_clouds")
 	lighting.get("_contact_effect").enabled = not parts.has("no_contact") \
-		and preload("res://scripts/core/game_settings.gd").get_contact_shadows()
+		and (not _has_levels() or load(SETTINGS_PATH).get_contact_shadows())
 
-# The setting and level `part` names, empty for another part.
+static func _has_levels() -> bool:
+	return ResourceLoader.exists(LEVELS_PATH)
+
+# The setting and level `part` names, empty for another part and in a tree without levels.
 static func _level_part(part: String) -> Array:
+	if not _has_levels():
+		return []
 	var at := part.rfind("_")
 	var level := LEVELS.find(part.substr(at + 1))
 	return [LEVEL_KEYS[part.left(at)], level] if at > 0 and level >= 0 and LEVEL_KEYS.has(part.left(at)) else []
@@ -130,17 +137,19 @@ static func is_levels(variant: String) -> bool:
 
 ## Gives the sun's shadows back to the level `set_levels` chose, which `ShadowVariants.apply` takes them from.
 static func apply_shadow_level(lighting: Node) -> void:
-	if preload("res://scripts/core/game_settings.gd").graphics_overrides.has("shadow_quality"):
+	if _has_levels() and load(SETTINGS_PATH).graphics_overrides.has("shadow_quality"):
 		lighting.apply_graphics_settings()
 
 ## Draws to the graphics levels `variant` names, every other setting as the game has it.
 static func set_levels(main: Node, variant: String) -> void:
-	var settings := preload("res://scripts/core/game_settings.gd")
+	if not _has_levels():
+		return
+	var settings: GDScript = load(SETTINGS_PATH)
 	var chosen := {}
 	for part in variant.split("+"):
 		var level := _level_part(part)
 		if not level.is_empty() and level[0] == "level":
-			chosen.merge(GraphicsLevels.preset(level[1]), true)
+			chosen.merge(load(LEVELS_PATH).preset(level[1]), true)
 		elif not level.is_empty():
 			chosen[level[0]] = settings.SHADOW_QUALITY_CHOICES[level[1]] if level[0] == "shadow_quality" else level[1]
 	if chosen == settings.graphics_overrides:
