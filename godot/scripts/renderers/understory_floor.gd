@@ -199,6 +199,9 @@ var _patch_material: ShaderMaterial
 var _patch_quad: QuadMesh
 ## The floor seen from above per set, for the terrain (global understory_ground).
 var _ground: Texture2DArray
+# What the grass was told last (thin_grass).
+var _thinned_by: Texture2D
+var _thinned_over := Vector4.ZERO
 ## Main-thread time of the models' and the catalogue's making, for the captures.
 var mesh_warm_us := 0
 
@@ -255,18 +258,30 @@ func rebuild_from_simulation_state() -> void:
 		_stream.reset_floor()
 
 ## Hands the grass the cover of the near chunks to thin under (`StreamNode`, whenever it changed): a
-## byte a metre, over the square `bounds` (x, z, width, depth). O(grass draws).
+## byte a metre, over the square `bounds` (x, z, width, depth). While chunks blend that is every frame,
+## most with the texture's own texels new and no more: a parameter set again would have Godot build each
+## grass material's uniforms anew (`RENDER-166`). O(grass draws).
 func thin_grass(mask: Texture2D, bounds: Vector4) -> void:
+	if mask == _thinned_by and bounds == _thinned_over:
+		return
 	var grass: Node = get_parent().get_node_or_null("Grass")
 	if grass == null:
 		return
+	tell_grass(grass, mask, bounds, FLOOR_FADE_M, mask != _thinned_by)
+	_thinned_by = mask
+	_thinned_over = bounds
+
+## Tells every draw of `grass` the square to thin over, and when it `is_new` the `mask` itself and the
+## distances it fades out between.
+static func tell_grass(grass: Node, mask: Texture2D, bounds: Vector4, fade_m: Vector2, is_new: bool) -> void:
 	for i in grass.get_child_count():
 		var draw := grass.get_child(i) as MultiMeshInstance3D
 		var material := draw.material_override as ShaderMaterial if draw != null else null
 		if material != null:
-			material.set_shader_parameter("understory_mask", mask)
+			if is_new:
+				material.set_shader_parameter("understory_mask", mask)
+				material.set_shader_parameter("understory_fade_m", fade_m)
 			material.set_shader_parameter("understory_world_bounds", bounds)
-			material.set_shader_parameter("understory_fade_m", FLOOR_FADE_M)
 
 ## The floor models that become impostors past IMPOSTOR_SWITCH_M: every model a tile set places,
 ## less the rocks and logs (which keep their reduced model to the ring's end), sorted; an impostor

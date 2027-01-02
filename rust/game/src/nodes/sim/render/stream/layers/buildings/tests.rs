@@ -431,6 +431,45 @@ fn a_view_over_the_slot_limit_keeps_drawing_the_chunks_that_fit() {
     assert_eq!(drawn_rows(&backend), vec![c.as_flattened().to_vec(); 2]);
 }
 
+// `RENDER-167`: a look takes its draw when it is first seen, and a camera that turns over more looks
+// than a view holds makes and frees none once it has turned round.
+#[test]
+fn a_turning_camera_keeps_the_looks_draws() {
+    let mut backend = Recorder::new();
+    let mut layer = BuildingLayer::new(1024, 16);
+    // 300 models in a ring, each with a few buildings on one side and many on the other, so its draw
+    // grows and shrinks once a turn.
+    let places: Vec<_> = (0..300u16)
+        .map(|at| {
+            let (sin, cos) = (f32::from(at) * std::f32::consts::TAU / 300.0).sin_cos();
+            (key(usize::from(at), 0), [[cos * 900.0, sin * 900.0], [-cos * 900.0, -sin * 900.0]])
+        })
+        .collect();
+    for (at, &(key, places)) in places.iter().enumerate() {
+        layer.register(key, Look { mesh: 100 + at as u32, material: None, blends: false });
+        for (ring, [x, z]) in places.into_iter().enumerate() {
+            let rows = rows(3 + 67 * ring, x);
+            let bounds = Aabb::new([x, 0.0, z], [70.0, 8.0, 1.0]);
+            layer.apply(&mut backend, &[], [Change { bounds, ..change((ring as i32, 0), key, &rows) }].into_iter());
+        }
+    }
+    layer.set_merging(&mut backend, true);
+    let turn = |layer: &mut BuildingLayer, backend: &mut Recorder| {
+        for step in 0..120 {
+            let view = wedge([0.0, 30.0, 0.0], step as f32 * std::f32::consts::TAU / 120.0);
+            layer.draw_merged(backend, Some(view));
+        }
+        layer.merged().pool().churn()
+    };
+    layer.draw_merged(&mut backend, Some(wedge([0.0, 30.0, 0.0], 0.0)));
+    let first = layer.merged().pool().churn();
+    assert!((20..150).contains(&first.0), "only the looks in view have a draw: {first:?}");
+    turn(&mut layer, &mut backend);
+    let round = turn(&mut layer, &mut backend);
+    assert!(layer.merged().pool().spares() > 128 && round.1 == 0, "a turn frees no draw: {round:?}");
+    assert_eq!(turn(&mut layer, &mut backend), round, "nor makes one a second time");
+}
+
 // `RENDER-159`: over a turning and moving camera, with chunks coming, changing tiers, growing and
 // leaving, the looks draw every building the batches would have drawn in the view.
 #[test]
@@ -479,7 +518,7 @@ fn the_looks_draw_what_the_batches_drew() {
         }
         assert!(own.iter().all(|&mesh| mesh == 5), "only see-through glass draws by itself");
         let looks: BTreeSet<_> = merged.merged().pool().live_slots().map(|slot| slot.kind().mesh).collect();
-        assert_eq!(looks, merging, "a look goes with its last batch");
+        assert!(looks.is_subset(&merging), "a look goes with its last batch");
         let commands = backend.commands.len();
         merged.draw_merged(&mut backend, Some(view));
         assert_eq!(backend.commands.len(), commands, "the same frame again sends nothing");

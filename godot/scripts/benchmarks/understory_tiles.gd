@@ -179,14 +179,14 @@ func _mask_grass(sim: Node) -> void:
 			image.set_pixel(i, j, Color(c, 0.0, 0.0))
 	var texture := ImageTexture.create_from_image(image)
 	var bounds := Vector4(_origin().x, _origin().y, 2.0 * _half, 2.0 * _half)
+	# Through the game's floor, which knows what the grass was told last.
+	var floor_node: Node = sim.get_node_or_null("../UnderstoryFloor")
 	var grass: Node = sim.get_node_or_null("../Grass")
-	if grass == null:
-		return
-	for draw in grass.find_children("*", "MultiMeshInstance3D", true, false):
-		var material := (draw as MultiMeshInstance3D).material_override as ShaderMaterial
-		if material != null:
-			material.set_shader_parameter("understory_mask", texture)
-			material.set_shader_parameter("understory_world_bounds", bounds)
+	if floor_node != null:
+		floor_node.thin_grass(texture, bounds)
+	elif grass != null:
+		preload("res://scripts/renderers/understory_floor.gd").tell_grass(
+			grass, texture, bounds, Vector2(1.0e9, 2.0e9), true)
 
 # The duff under the stand: one sheet of FLOOR_CELL_M cells, each where its centre is in the stand.
 func _add_floor(sim: Node) -> void:

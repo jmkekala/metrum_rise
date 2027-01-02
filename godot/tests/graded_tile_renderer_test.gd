@@ -758,6 +758,8 @@ func _check_grass_ground(grass: Node3D, simulation: SimulationNode, terrain) -> 
 	simulation.sculpt_terrain(Vector2(60.0, 30.0), 16.0, 5.0)
 	_expect(await _settle_production(terrain, simulation, simulation.get_graded_edit_serial()),
 		"the hill's terrain must settle: %s" % terrain.get_pending_render_work_counts())
+	# The last tiles' mask may wait out the rest after the one before it.
+	await create_timer(2.0 * grass.MASK_REST_MS / 1000.0).timeout
 	for frame in 2:
 		await RenderingServer.frame_post_draw
 	var images: Array[Image] = []

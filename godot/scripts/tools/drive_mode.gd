@@ -619,7 +619,7 @@ func forget_city() -> void:
 ## The dirt and leaves on the streets the city view looks at, while nobody drives.
 func tend_streets(delta: float) -> void:
 	var camera := _camera()
-	if camera == null or not simulation_node.has_method("get_edge_geometry_3d"):
+	if camera == null or not simulation_node.has_method("get_streets_near"):
 		return
 	_make_sweeper()
 	_leave_bins(false)

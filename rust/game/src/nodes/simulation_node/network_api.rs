@@ -3,6 +3,7 @@
 //! Network, road-tool, and traffic-editing Godot API methods.
 
 use super::*;
+use crate::nodes::litter_field::streets_near;
 use crate::nodes::sim::core::RoadRejection;
 use crate::nodes::sim::road_tool::batch::draft_requests;
 use crate::nodes::sim::road_tool::height::{DraftSection, draft_batch, segment_draft};
@@ -72,6 +73,28 @@ impl SimulationNode {
         }
         let edge = core.region_graph.edge(edge_idx as usize);
         PackedVector3Array::from_iter(edge.physical_geometry.iter().cloned())
+    }
+
+    /// The roads within `radius_m` of `at` that carry vehicles in the open, by edge id: `ids`,
+    /// `counts` (each one's points), `points` (their lines, one after the other) and `widths` (each
+    /// one's width between the kerbs, then its left and its right sidewalk's, 0 for none). `false` while
+    /// the simulation thread holds the core. `O(log roads + the near ones' points)`.
+    #[func]
+    pub fn get_streets_near(&self, at: Vector3, radius_m: f32) -> Variant {
+        let Some(core) = self.try_lock_core() else {
+            return false.to_variant();
+        };
+        let mut ids = PackedInt32Array::new();
+        let mut counts = PackedInt32Array::new();
+        let mut points = PackedVector3Array::new();
+        let mut widths = PackedVector3Array::new();
+        for (id, edge, [left, right]) in streets_near(&core.region_graph, at, radius_m) {
+            ids.push(id as i32);
+            counts.push(edge.physical_geometry.len() as i32);
+            points.extend_array(&PackedVector3Array::from_iter(edge.physical_geometry.iter().copied()));
+            widths.push(Vector3::new(edge.width, left, right));
+        }
+        vdict! { "ids": ids, "counts": counts, "points": points, "widths": widths }.to_variant()
     }
 
     /// What the select tool draws a road's highlight ribbon from, in one core lock: `points` (the

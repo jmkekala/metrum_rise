@@ -37,7 +37,10 @@ pub(crate) type Seen = (Planes, [f32; 3]);
 /// material, and two a square of the drawn map. The installed packs have some 7,000 in all, of which
 /// a view holds tens.
 const LOOK_LIMIT: usize = 8192;
-const SPARE_LOOKS: usize = 128;
+/// Buffers kept for reuse. A turning camera grows and shrinks looks all the time, and a buffer freed
+/// and made again costs the engine its draw's pipelines and a pass over what depends on it. A view's
+/// looks times the few sizes each goes through.
+const SPARE_LOOKS: usize = 512;
 /// How far outside the view a batch counts as in it, metres: single precision's slack.
 const SEEN_M: f32 = 0.5;
 /// How far outside the view a written look still takes batches: so many metres, and this share of
@@ -89,13 +92,13 @@ struct Part<K> {
     takes: bool,
 }
 
-// A look's batches by owner and slot, its own slot and what its buffer holds.
+// A look's batches by owner and slot, its own slot with its class and what its buffer holds. It has
+// no slot before its first writing: most looks of a city are never in view.
 #[derive(Debug)]
 struct Look<K> {
     key: LookKey,
     parts: Vec<Part<K>>,
-    slot: SlotId,
-    class: u8,
+    slot: Option<(SlotId, u8)>,
     writing: u64,
     batches: usize,
 }
@@ -236,7 +239,7 @@ impl<K: Copy + Ord> Merged<K> {
         every: impl Iterator<Item = K>,
         shown: impl Fn(K) -> I,
     ) {
-        if !self.on && self.pool.live() == 0 {
+        if !self.on && self.looks.is_empty() {
             return;
         }
         let mut changed = std::mem::take(&mut self.changed);
@@ -250,7 +253,7 @@ impl<K: Copy + Ord> Merged<K> {
         if all || !changed.is_empty() {
             let on = self.on;
             let shown = changed.iter().filter(|_| on).flat_map(|&key| shown(key));
-            self.list(backend, source, all, &changed, shown);
+            self.list(source, all, &changed, shown);
         }
         changed.clear();
         self.changed = changed;
@@ -261,7 +264,6 @@ impl<K: Copy + Ord> Merged<K> {
     // with `all`. `source` holds their rows, bounds and ranges.
     fn list(
         &mut self,
-        backend: &mut impl RenderBackend,
         source: &SlotPool,
         all: bool,
         changed: &[K],
@@ -298,8 +300,7 @@ impl<K: Copy + Ord> Merged<K> {
             let cell = [0, 2].map(|axis| (drawn.origin[axis] / CELL_M).floor() as i32);
             let look = LookKey { kind, material: drawn.material, cell: by_square.then_some(cell) };
             let at = self.looks.iter().position(|other| other.key == look).unwrap_or_else(|| {
-                let slot = self.pool.acquire(backend, kind).expect("fewer looks than the limit");
-                self.looks.push(Look { key: look, parts: Vec::new(), slot, class: 0, writing: 0, batches: 0 });
+                self.looks.push(Look { key: look, parts: Vec::new(), slot: None, writing: 0, batches: 0 });
                 self.looks.len() - 1
             });
             // By owner and slot, so a buffer's order never depends on the order of arrival.
@@ -338,8 +339,8 @@ impl<K: Copy + Ord> Merged<K> {
             let pool = &mut self.pool;
             self.looks.retain(|look| {
                 let leaves = look.parts.is_empty();
-                if leaves {
-                    pool.release(backend, look.slot);
+                if let Some((slot, _)) = look.slot.filter(|_| leaves) {
+                    pool.release(backend, slot);
                 }
                 !leaves
             });
@@ -350,6 +351,9 @@ impl<K: Copy + Ord> Merged<K> {
     // the mirrors while it holds any. `O(its batches)`.
     fn show_cell(&mut self, backend: &mut impl RenderBackend, look: usize) {
         let look = &self.looks[look];
+        let Some((slot, _)) = look.slot else {
+            return;
+        };
         let drawn = Drawn {
             origin: [0.0; 3],
             aabb: Aabb::default(),
@@ -358,9 +362,9 @@ impl<K: Copy + Ord> Merged<K> {
             shadow: Shadow::Off,
             visible: look.parts.iter().any(|part| !part.hidden),
         };
-        self.pool.draw(backend, look.slot, Role::Main, drawn);
+        self.pool.draw(backend, slot, Role::Main, drawn);
         let mirrored = Drawn { visible: !look.parts.is_empty(), ..drawn };
-        self.pool.draw(backend, look.slot, Role::Reflection, mirrored);
+        self.pool.draw(backend, slot, Role::Reflection, mirrored);
     }
 
     /// Drops the instances in the reflection's world, which went or changed; the next draw makes
@@ -434,25 +438,27 @@ impl<K: Copy + Ord> Merged<K> {
         let count = (self.rows.len() / stride) as u32;
         if count > 0 {
             let (wanted, _) = capacity_class(count);
-            if wanted > look.class || wanted + SHRINK_CLASSES <= look.class {
-                self.pool.release(backend, look.slot);
-                look.slot = self
-                    .pool
-                    .acquire(backend, SlotKind { class: wanted, ..kind })
-                    .expect("the look gave its own slot back");
-                look.class = wanted;
+            let fits = |class: u8| wanted <= class && class < wanted + SHRINK_CLASSES;
+            if !look.slot.is_some_and(|(_, class)| fits(class)) {
+                if let Some((slot, _)) = look.slot {
+                    self.pool.release(backend, slot);
+                }
+                let slot = self.pool.acquire(backend, SlotKind { class: wanted, ..kind });
+                look.slot = Some((slot.expect("fewer looks than the limit"), wanted));
             }
             let bounds = Aabb {
                 position: low,
                 size: std::array::from_fn(|axis| high[axis] - low[axis]),
             };
-            self.pool.refill(backend, look.slot, &self.rows, count, bounds);
+            if let Some((slot, _)) = look.slot {
+                self.pool.refill(backend, slot, &self.rows, count, bounds);
+            }
             self.written[0] += 1;
             self.written[1] += u64::from(count);
         }
-        if look.key.cell.is_some() {
+        let Some((slot, _)) = look.slot.filter(|_| look.key.cell.is_none()) else {
             return;
-        }
+        };
         let drawn = Drawn {
             origin: [0.0; 3],
             aabb: Aabb::default(),
@@ -461,6 +467,6 @@ impl<K: Copy + Ord> Merged<K> {
             shadow: Shadow::Off,
             visible: count > 0,
         };
-        self.pool.draw(backend, look.slot, Role::Main, drawn);
+        self.pool.draw(backend, slot, Role::Main, drawn);
     }
 }

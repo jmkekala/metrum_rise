@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Every script's own `_process` time in the stream benchmark (`tools/stream_benchmark.py run
+## Every script's own `_process` time, but the forest floor's, in the stream benchmark (`tools/stream_benchmark.py run
 ## --processes`, a diagnostic run): takes over the `_process` of each processing script node and
 ## calls them itself, in the engine's order (priority, then tree), timing each. A renderer without
 ## perf records shows here; native `process` work (the simulation, stream and camera nodes) does not.
 extends Node
 
 const MIN_MS := 0.005
+# The stream node lays the forest floor only while the floor's own processing is on.
+const LEFT_ALONE := "understory_floor.gd"
 
 var _nodes: Array[Node] = []
 var _spent_us := {}
@@ -20,7 +22,8 @@ func collect() -> void:
 		var node: Node = open.pop_back()
 		open.append_array(node.get_children())
 		if node != self and node.get_script() != null and node.is_processing() and node.has_method(&"_process") \
-				and node.process_thread_group == Node.PROCESS_THREAD_GROUP_INHERIT:
+				and node.process_thread_group == Node.PROCESS_THREAD_GROUP_INHERIT \
+				and node.get_script().resource_path.get_file() != LEFT_ALONE:
 			fresh.append(node)
 	for node in fresh:
 		if not _nodes.has(node):
