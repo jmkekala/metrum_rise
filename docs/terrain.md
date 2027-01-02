@@ -3266,7 +3266,7 @@ soil between them. Two causes, found against the same ground drawn with its near
   mesic patches 1.18, 1.16 and 0.96. `PICTURE_GAIN` and `PATCH_GAIN` (`understory_floor.gd`) correct both. At noon the
   patches then draw 0.99, 0.98 and 0.91, and at 21 h 1.10, 1.05 and 1.06; at a slant they are within 9 %.
 - **Shape.** An impostor of bilberry (2 m and more across, in few texels) is filled where the plant has gaps, and hides the
-  litter. Neither a higher alpha cut nor litter laid over the moss helped, nor did moss models alone.
+  litter; the moss's is a glossy pebble. Neither a higher alpha cut nor litter laid over the moss helped.
 
 **Rule.** Bilberry and moss (`COVER_FORMS`), which with the litter make up nearly all of the mesic tiles, keep their reduced
 models until the patches begin to come in: 64 m at High and Ultra, 51 at Medium, 36 at Low as before. Their impostors serve
@@ -3274,9 +3274,10 @@ only the hand-over. All other plants turn to impostors at 36 m, as they did. A c
 lie (`floor_from_m`), and the shader keeps the inner edge of a level whose predecessor ends nearer than that; before, Rust worked it out from
 distances copied from the script, one for all impostors.
 
-Price, 1920x1080, a new game, C B B C: turning low over a dense forest 0.9 ms a frame at High (0.4 of it the graphics
-card's), about as much at Medium; with the camera at rest 0.25 ms of the graphics card; in the city nothing beyond the noise. All
-land plants as models cost 1.5 ms in the same turn and looked the same.
+Price, 1920x1080, a new game, C B B C: turning low over a dense forest 1.1 ms a frame at High (0.4 of it the graphics
+card's), 0.9 at Medium; with the camera at rest 0.3 ms of the graphics card; in the city nothing beyond the noise. All
+land plants as models cost 1.5 ms in the same turn and looked the same. Moss has a material of its own (`cover`): the opaque
+plants share one a kind and level, and its distances are the last model's made (the bank's plants: `VEG-67`).
 
 **Left.** The gains were measured on the mesic floor, which nearly every forest draws; the other sets' patches keep their bake's colour.
 

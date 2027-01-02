@@ -6,11 +6,11 @@
 // it costs no fragment discard. The shadow passes keep the main camera's distance.
 
 // Materials outside the floor keep the default band, which drops nothing.
-// The nearest the draw's chunk may lie at its level, metres. A level that ends nearer is not in the
-// chunk, so what takes over from it keeps its inner edge (floor_taken).
 instance uniform float floor_cut = 1.0;
 // Previous nearest band and fraction of newly available detail.
 instance uniform vec2 floor_detail = vec2(0.0, 1.0);
+// The nearest the draw's chunk may lie at its level, metres. A level that ends nearer is not in the
+// chunk, so what takes over from it keeps its inner edge (floor_taken).
 instance uniform float floor_from_m = 0.0;
 // Terrain strokes in the ground this draw was built on (understory_floor.gd `_stand_on`), for
 // terrain_stroke_change_since; other users of these shaders keep -1 and follow the live one alone.

@@ -728,9 +728,9 @@ func _mesh(name: String) -> ArrayMesh:
 	else:
 		var form := name.get_slice("_", 0)
 		mesh = TreeSpecies._understory_opaque(name, "solid" if SHADOW_FORMS.has(form) \
-			else "litter" if LITTER_FORMS.has(form) else "fade")
+			else "litter" if LITTER_FORMS.has(form) else "cover" if COVER_FORMS.has(form) else "fade")
 	# The floor's own materials, one per form (or opaque kind) and level: no other drawing shares
-	# them, and the models sharing one share their switch. A full model ends over its switch band
+	# them, and the models sharing one share their switch, but for the bank's (`VEG-67`). A full model ends over its switch band
 	# and its reduced model starts there; a reduced rock or log keeps to the ring unthinned.
 	var reduced := name.ends_with("_lod1")
 	var switch := _switch_m(name)
