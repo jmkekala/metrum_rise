@@ -4,9 +4,10 @@
 #   - the archive holds one root folder named after the pack (the TOOLS-09 share format), with a
 #     pack.toml that names the pinned pack id and version;
 #   - every file in the pack's checksums.sha256 matches it.
-# The packs attached beside the game's packages (tools/ci/content_packs.txt): every asset must also
-# pass the editor's Validate & export checks (`metrum-asset check`). Writes
-# <id>-<version>.metrum.zip and its .sha256 sidecar for each pack.
+# The packs the game offers to download (tools/ci/content_packs.txt, TOOLS-85): the archive's size
+# must be the listed one too, and every asset must pass the editor's Validate & export checks
+# (`metrum-asset check`); a pack without assets must be a music pack (a music.toml). Writes
+# <id>-<version>.metrum.zip and its .sha256 sidecar for each pack; nothing publishes them.
 # With --shipped, the packs that go inside the packages (tools/ci/shipped_packs.txt, VEG-54): there
 # must be a vegetation pack. Writes each pack unpacked, as <out-dir>/<id>/; the smoke test proves
 # that the game reads it.
@@ -27,9 +28,10 @@ toml_string() {
   sed -nE "s/^$1 *= *\"([^\"]*)\".*/\1/p" "$2" | head -1
 }
 
-# Downloads one pin into <dir> with its sidecar and unpacks it; sets $name and $pack.
+# Downloads one pin into <dir> with its sidecar and unpacks it; sets $name and $pack. The size in
+# bytes is checked where the list gives one.
 fetch() {
-  local dir=$1 id=$2 version=$3 url=$4 sha=$5 roots
+  local dir=$1 id=$2 version=$3 url=$4 sha=$5 bytes=${6:-} size roots
   [ -n "$sha" ] || fail "the pin of '$id' needs a version, url and sha256"
   name="$id-$version.metrum.zip"
   echo "== $name"
@@ -38,6 +40,8 @@ fetch() {
   echo "$sha  $name" > "$dir/$name.sha256"
   (cd "$dir" && sha256sum --check --strict "$name.sha256") \
     || fail "$name: the download's SHA-256 is not the pinned one"
+  size=$(stat -c %s "$dir/$name")
+  [ -z "$bytes" ] || [ "$size" = "$bytes" ] || fail "$name: $size bytes, the list says $bytes"
 
   roots=$(unzip -Z1 "$dir/$name" | cut -d/ -f1 | sort -u)
   [ "$roots" = "$id" ] || fail "$name: the archive must hold one root folder '$id', has: $roots"
@@ -69,17 +73,19 @@ fi
 out=$1
 checker=$2
 mkdir -p "$out"
-while read -r id version url sha; do
+while read -r id version url sha bytes title; do
   case $id in '' | '#'*) continue ;; esac
-  fetch "$out" "$id" "$version" "$url" "$sha"
+  [ -n "$title" ] || fail "the line of '$id' needs a size in bytes and a title"
+  fetch "$out" "$id" "$version" "$url" "$sha" "$bytes"
   checked=0
   for asset in "$pack"/assets/*/; do
+    [ -d "$asset" ] || continue
     "$checker" check "$asset" > "$work/check.log" 2>&1 || {
       cat "$work/check.log"
       fail "$name: $(basename "$asset") is blocked by metrum-asset check"
     }
     checked=$((checked + 1))
   done
-  [ "$checked" -gt 0 ] || fail "$name: no assets"
-  echo "$name: SHA-256 as pinned, $checked assets pass metrum-asset check"
+  [ "$checked" -gt 0 ] || [ -f "$pack/music.toml" ] || fail "$name: no assets and no music.toml"
+  echo "$name ($title): SHA-256 and size as listed, $checked assets pass metrum-asset check"
 done < "$here/content_packs.txt"

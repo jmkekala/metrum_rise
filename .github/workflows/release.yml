@@ -83,15 +83,9 @@ jobs:
           path: crate-licenses.txt
           if-no-files-found: error
           retention-days: 3
-      # The content packs each release attaches beside its packages (TOOLS-59): the pinned
-      # downloads, checked against their SHA-256 and by the metrum-asset tool this build made.
+      # The packs this build's game offers to download (TOOLS-85): each is on the server as listed,
+      # and passes the metrum-asset tool this build made. Players get them from the server.
       - run: tools/ci/fetch_packs.sh content-packs rust/target/release/metrum-asset
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: content-packs
-          path: content-packs/
-          if-no-files-found: error
-          retention-days: 7
 
   lib-windows:
     # Cross-built with MinGW, the path the first export trial tested (TOOLS-15).
@@ -357,10 +351,6 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package-macos
-          path: dist
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: content-packs
           path: dist
       - run: tools/ci/release_notes.sh "$VERSION" > notes.md && cat notes.md
       # A re-run of a released commit replaces its files; a new release appears only when complete.
