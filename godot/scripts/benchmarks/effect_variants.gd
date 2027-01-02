@@ -5,6 +5,8 @@
 ## `+`, also with the sun-shadow parts of `shadow_variants.gd` (`no_mirrors+low`); `full` is the
 ## game's own frame.
 ##
+## - `trees_low` to `trees_ultra`, and so for `details`, `water`, `shade` and `aa`: that setting at that
+##   graphics level; `level_low` to `level_ultra`: the whole preset (graphics_levels.gd).
 ## - `no_mirrors`: no lake mirror draws; the water marches the screen for its reflections, as it does
 ##   where a mirror does not reach. `one_mirror`: the second lake's mirror does not draw.
 ##   `both_mirrors`: with both drawing, both every frame rather than by turns (`RENDER-154`). The
@@ -29,6 +31,9 @@
 extends RefCounted
 
 const ShadowVariants := preload("res://scripts/benchmarks/shadow_variants.gd")
+# The graphics levels and their settings, loaded by path: a control tree from before them has none.
+const LEVELS_PATH := "res://scripts/core/graphics_levels.gd"
+const SETTINGS_PATH := "res://scripts/core/game_settings.gd"
 
 const NAMES: Array[String] = ["no_mirrors", "one_mirror", "both_mirrors",
 	"mirror_no_plants", "mirror_no_ground", "no_slabs",
@@ -42,6 +47,11 @@ const HIDDEN_LAYERS := {"hide_buildings": ["Buildings", "buildings"], "hide_agen
 	"hide_signs": ["RoadTool/RoadChunks/RoadSigns", ""], "hide_lights": ["RoadTool/RoadChunks/StreetLights", "lights"]}
 # The node meta keeping a hidden instance's render layers.
 const SAVED_LAYERS_META := &"effect_variant_layers"
+# The parts that are a graphics level of one setting (graphics_levels.gd), `trees_low` to `aa_ultra`;
+# `aa` takes Off, FXAA and the two sample counts in place of the levels, and `level_low` is the whole preset.
+const LEVELS: Array[String] = ["low", "medium", "high", "ultra"]
+const LEVEL_KEYS := {"trees": "trees_level", "details": "details_level", "water": "water_level",
+	"shade": "shadow_quality", "aa": "anti_aliasing", "level": "level"}
 # Parts of which a variant takes one at most.
 const EXCLUSIVE := [["no_mirrors", "one_mirror", "both_mirrors"],
 	["veg_grid4", "veg_grid2", "no_vegetation"], ["trees_2km", "no_vegetation"], ["apart_plants", "no_vegetation"]]
@@ -68,15 +78,17 @@ static func is_known(variant: String) -> bool:
 
 ## What is left of `variant` for `ShadowVariants`; `full` when nothing is.
 static func shadow_part(variant: String) -> String:
-	var rest := Array(variant.split("+")).filter(func(part: String) -> bool: return not NAMES.has(part))
+	var rest := Array(variant.split("+")).filter(func(part: String) -> bool: return not NAMES.has(part) and _level_part(part).is_empty())
 	return "full" if rest.is_empty() else "+".join(rest)
 
 ## Applies `variant` (see `is_known`) to the running world under `main`, each effect it does not name
 ## as the game has it. The caller then waits for the view to settle.
 static func apply(main: Node, sun: DirectionalLight3D, variant: String) -> void:
 	var parts := variant.split("+")
+	set_levels(main, variant)
 	var lighting := main.get_node("SceneLighting")
 	ShadowVariants.apply(lighting, sun, shadow_part(variant))
+	apply_shadow_level(lighting)
 	_set_mirrors(main, "no_mirrors" if parts.has("no_mirrors") else "one_mirror" if parts.has("one_mirror")
 		else "both_mirrors" if parts.has("both_mirrors") else "")
 	_set_mirror_ground(not parts.has("mirror_no_ground"))
@@ -85,7 +97,7 @@ static func apply(main: Node, sun: DirectionalLight3D, variant: String) -> void:
 		main.get_node("StreamNode").set_vegetation_reflection_scenario(
 			_reflection.call("reflection_scenario") if _mirror_plants else RID())
 	for slabs: MeshInstance3D in _slabs(main):
-		slabs.visible = not parts.has("no_slabs")
+		slabs.visible = not parts.has("no_slabs") and (not _has_levels() or load(LEVELS_PATH).slab_range_m() > 0.0)
 		slabs.set_meta(&"effect_variant", true)
 	for part: String in HIDDEN_LAYERS:
 		if parts.has(part) != _hidden.has(part):
@@ -105,7 +117,47 @@ static func apply(main: Node, sun: DirectionalLight3D, variant: String) -> void:
 		vegetation.far_range_override_m = rules[1]
 		vegetation.rebuild_from_simulation_state()
 	lighting.get("_cloud_effect").enabled = not parts.has("no_clouds")
-	lighting.get("_contact_effect").enabled = not parts.has("no_contact")
+	lighting.get("_contact_effect").enabled = not parts.has("no_contact") \
+		and (not _has_levels() or load(SETTINGS_PATH).get_contact_shadows())
+
+static func _has_levels() -> bool:
+	return ResourceLoader.exists(LEVELS_PATH)
+
+# The setting and level `part` names, empty for another part and in a tree without levels.
+static func _level_part(part: String) -> Array:
+	if not _has_levels():
+		return []
+	var at := part.rfind("_")
+	var level := LEVELS.find(part.substr(at + 1))
+	return [LEVEL_KEYS[part.left(at)], level] if at > 0 and level >= 0 and LEVEL_KEYS.has(part.left(at)) else []
+
+## Whether `variant` names graphics levels only.
+static func is_levels(variant: String) -> bool:
+	return not Array(variant.split("+")).any(func(part: String) -> bool: return _level_part(part).is_empty())
+
+## Gives the sun's shadows back to the level `set_levels` chose, which `ShadowVariants.apply` takes them from.
+static func apply_shadow_level(lighting: Node) -> void:
+	if _has_levels() and load(SETTINGS_PATH).graphics_overrides.has("shadow_quality"):
+		lighting.apply_graphics_settings()
+
+## Draws to the graphics levels `variant` names, every other setting as the game has it.
+static func set_levels(main: Node, variant: String) -> void:
+	if not _has_levels():
+		return
+	var settings: GDScript = load(SETTINGS_PATH)
+	var chosen := {}
+	for part in variant.split("+"):
+		var level := _level_part(part)
+		if not level.is_empty() and level[0] == "level":
+			chosen.merge(load(LEVELS_PATH).preset(level[1]), true)
+		elif not level.is_empty():
+			chosen[level[0]] = settings.SHADOW_QUALITY_CHOICES[level[1]] if level[0] == "shadow_quality" else level[1]
+	if chosen == settings.graphics_overrides:
+		return
+	settings.graphics_overrides = chosen
+	settings.apply_view_settings()
+	main.get_tree().call_group("graphics_settings", "apply_graphics_settings")
+	main.get_tree().call_group("building_lod_renderers", "set_quality", settings.get_building_lod_quality())
 
 ## The slabs made since the last `apply`, which a slab part did not reach.
 static func slabs_missed(main: Node) -> int:

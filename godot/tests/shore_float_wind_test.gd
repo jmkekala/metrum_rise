@@ -25,9 +25,9 @@ func _initialize() -> void:
 # The water's colour takes over where the plants end, on their lattice.
 func _shader_rule() -> void:
 	var code := FileAccess.get_file_as_string("res://assets/materials/water.gdshader")
-	for rule: String in ["float BED_STEP_M = %s;" % Floor.BED_STEP_M,
-			"vec2 WATER_PLANT_TINT_M = vec2%s;" % Floor.PATCH_END_M]:
-		_expect(code.contains("const " + rule), "water.gdshader's " + rule)
+	for rule: String in ["const float BED_STEP_M = %s;" % Floor.BED_STEP_M,
+			"smoothstep(floor_view_end_m.x, floor_view_end_m.y, view_distance_m)"]:
+		_expect(code.contains(rule), "water.gdshader's " + rule)
 
 # The opaque floor material bends a plant by floor_sway_height_m, which the lakeshore's upright
 # forms set and the rest leave at 0; the impostor bends and floats in its own shader.

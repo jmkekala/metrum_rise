@@ -54,8 +54,10 @@ global uniform float scene_ambient_strength;
 // scale the sun glitter, whose strength is otherwise a fixed constant: without it the moon lays
 // down a noon-bright specular path across the lake.
 global uniform vec4 scene_ambient_light : source_color;
-uniform float scene_shadow_max_distance_m = 1800.0;
-uniform vec3 scene_shadow_split_distances_m = vec3(144.0, 396.0, 900.0);
+// Where the sun's cascades split, as shares of their range: SHADOW_SPLIT_1 to 3 in scene_lighting.gd.
+const vec3 SHADOW_SPLITS = vec3(0.10, 0.28, 0.58);
+// y: the sun's shadow range (scene_lighting.gd publish_view_ranges).
+global uniform vec4 ground_view_ranges;
 uniform vec2 water_debug_patch_key = vec2(0.0);
 uniform float water_debug_lod_step = 1.0;
 uniform vec2 watermap_texture_size = vec2(1.0, 1.0);
@@ -618,11 +620,12 @@ vec3 water_lighting_debug_color(
 	float sun_facing = clamp(dot(world_normal, sun_dir), 0.0, 1.0);
 	float camera_distance_m = var_view_distance_m;
 	vec3 cascade_color = vec3(1.00, 0.20, 0.14);
-	if (camera_distance_m < scene_shadow_split_distances_m.x) {
+	vec3 splits_m = ground_view_ranges.y * SHADOW_SPLITS;
+	if (camera_distance_m < splits_m.x) {
 		cascade_color = vec3(0.20, 0.82, 0.28);
-	} else if (camera_distance_m < scene_shadow_split_distances_m.y) {
+	} else if (camera_distance_m < splits_m.y) {
 		cascade_color = vec3(0.12, 0.58, 1.00);
-	} else if (camera_distance_m < scene_shadow_split_distances_m.z) {
+	} else if (camera_distance_m < splits_m.z) {
 		cascade_color = vec3(1.00, 0.78, 0.16);
 	}
 	vec3 color = mix(vec3(0.02, 0.04, 0.08), scene_sun_color.rgb, sun_facing);
@@ -686,9 +689,9 @@ float water_beach_share(vec2 world_xz, float depth_m) {
 	return textureLod(water_sand_map, uv, 0.0).r
 		* (1.0 - smoothstep(BEACH_WATER_DEEP_M.x, BEACH_WATER_DEEP_M.y, depth_m));
 }
-// The floor draws the plants themselves out to PATCH_END_M (understory_floor.gd); the water draws
+// The floor draws the plants themselves out to the detail level's end (understory_floor.gd); the water draws
 // the same plants as its own colour from there on, coming in over the band they dissolve over.
-const vec2 WATER_PLANT_TINT_M = vec2(216.0, 270.0);
+global uniform vec2 floor_view_end_m;
 // Per kind (floor_layout/rules.rs Bed: reed, lily, club-rush, sedge) the models' mean linear
 // colour from above, with the radius of one plant in metres, and the share of the water under it
 // that it hides: a lily's pads leave gaps between them, a club-rush is mostly open water.
@@ -740,7 +743,7 @@ vec4 water_plant_bed(vec2 world_xz, float view_distance_m, float footprint_m) {
 	vec2 uv = (world_xz - water_plant_bounds.xy) / water_plant_bounds.zw;
 	vec2 inside = min(uv, 1.0 - uv) * water_plant_bounds.zw;
 	float keep = smoothstep(0.0, WATER_PLANT_EDGE_M, min(inside.x, inside.y))
-		* smoothstep(WATER_PLANT_TINT_M.x, WATER_PLANT_TINT_M.y, view_distance_m);
+		* smoothstep(floor_view_end_m.x, floor_view_end_m.y, view_distance_m);
 	if (keep <= 0.0) {
 		return vec4(0.0);
 	}

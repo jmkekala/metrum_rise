@@ -52,6 +52,12 @@ const KEY_VIEW_DISTANCE := "view_distance"
 const KEY_TERRAIN_RELIEF := "terrain_relief"
 const KEY_TERRAIN_MEMORY := "terrain_memory"
 const KEY_VEGETATION_QUALITY := "vegetation_quality"
+## The graphics levels (`RENDER-134`), 0 to 3 for Low to Ultra; what each draws is in graphics_levels.gd.
+const KEY_TREES := "trees_level"
+const KEY_DETAILS := "details_level"
+const KEY_WATER := "water_level"
+const KEY_CONTACT_SHADOWS := "contact_shadows"
+const KEY_ANTI_ALIASING := "anti_aliasing"
 const KEY_UI_SCALE := "ui_scale"
 const KEY_HAS_POSITION := "has_position"
 
@@ -73,14 +79,23 @@ const DEFAULT_SHOW_FPS := false
 const RENDER_SCALE_CHOICES := [1.0, 0.77, 0.67, 0.5]
 const DEFAULT_RENDER_SCALE := 1.0
 ## The stored shadow quality values keep their first meaning: an old settings file's Low stays
-## Low. The Options control lists them by cost, SHADOW_QUALITY_CHOICES.
+## Low. The Options control lists them by level, SHADOW_QUALITY_CHOICES.
 const SHADOW_QUALITY_HIGH := 0
 ## Plain PCF, two cascades and no cascade blending: the measured low-end shadow levers.
 const SHADOW_QUALITY_LOW := 1
 ## High's soft filter and penumbra over two cascades instead of four, unblended (`RENDER-15`).
 const SHADOW_QUALITY_MEDIUM := 2
-const SHADOW_QUALITY_CHOICES := [SHADOW_QUALITY_HIGH, SHADOW_QUALITY_MEDIUM, SHADOW_QUALITY_LOW]
+## High's shadows, farther (graphics_levels.gd).
+const SHADOW_QUALITY_ULTRA := 3
+## By level, Low to Ultra.
+const SHADOW_QUALITY_CHOICES := [SHADOW_QUALITY_LOW, SHADOW_QUALITY_MEDIUM, SHADOW_QUALITY_HIGH, SHADOW_QUALITY_ULTRA]
 const DEFAULT_SHADOW_QUALITY := SHADOW_QUALITY_HIGH
+const DEFAULT_LEVEL := 2
+const DEFAULT_CONTACT_SHADOWS := true
+## How edges are smoothed at native render scale: not at all, by a filter over the picture, or by two
+## or four samples a pixel. Leaves are cut out of pictures, which samples do not smooth.
+enum AntiAliasing { OFF, FXAA, MSAA_2X, MSAA_4X }
+const DEFAULT_ANTI_ALIASING := AntiAliasing.FXAA
 const VIEW_DISTANCE_FULL := 0
 ## Caps the camera far plane at REDUCED_VIEW_DISTANCE_M instead of growing it with zoom.
 const VIEW_DISTANCE_REDUCED := 1
@@ -119,6 +134,11 @@ static var _menu_frame_cap := false
 ## (any strength and form, never saved); null leaves the stored setting in charge.
 static var terrain_relief_override: Variant = null
 
+## What a benchmark draws instead of the stored graphics choices, by key.
+static var graphics_overrides := {}
+# The levels as last read, by key; empty after a save. Renderers ask for them many times a frame.
+static var _levels := {}
+
 # The interface scale as last read, NAN after a save: panels and signs ask for it many times a frame,
 # and each ask read the settings file (`RENDER-135`). Every writer goes through save_config.
 static var _ui_scale := NAN
@@ -136,6 +156,7 @@ static func load_config() -> ConfigFile:
 
 static func save_config(cfg: ConfigFile) -> Error:
 	_ui_scale = NAN
+	_levels.clear()
 	var err := cfg.save(CFG_PATH)
 	if err != OK:
 		push_warning("Could not save settings config '%s' (error %d)." % [CFG_PATH, err])
@@ -200,9 +221,41 @@ static func get_render_scale() -> float:
 			return choice
 	return DEFAULT_RENDER_SCALE
 
+## The stored shadow quality. O(1) after the first read.
 static func get_shadow_quality() -> int:
-	var value := int(_graphics_value(KEY_SHADOW_QUALITY, DEFAULT_SHADOW_QUALITY))
-	return value if value in SHADOW_QUALITY_CHOICES else DEFAULT_SHADOW_QUALITY
+	if graphics_overrides.has(KEY_SHADOW_QUALITY):
+		return graphics_overrides[KEY_SHADOW_QUALITY]
+	if not _levels.has(KEY_SHADOW_QUALITY):
+		var value := int(_graphics_value(KEY_SHADOW_QUALITY, DEFAULT_SHADOW_QUALITY))
+		_levels[KEY_SHADOW_QUALITY] = value if value in SHADOW_QUALITY_CHOICES else DEFAULT_SHADOW_QUALITY
+	return _levels[KEY_SHADOW_QUALITY]
+
+## The level (0 to 3) stored under KEY_TREES, KEY_DETAILS or KEY_WATER. O(1) after the first read.
+static func get_level(key: String) -> int:
+	if graphics_overrides.has(key):
+		return graphics_overrides[key]
+	if not _levels.has(key):
+		var value := int(_graphics_value(key, DEFAULT_LEVEL))
+		_levels[key] = value if value >= 0 and value <= 3 else DEFAULT_LEVEL
+	return _levels[key]
+
+static func get_contact_shadows() -> bool:
+	return bool(_graphics_value(KEY_CONTACT_SHADOWS, DEFAULT_CONTACT_SHADOWS))
+
+static func get_anti_aliasing() -> int:
+	var value := int(_graphics_value(KEY_ANTI_ALIASING, DEFAULT_ANTI_ALIASING))
+	return value if value in AntiAliasing.values() else DEFAULT_ANTI_ALIASING
+
+## The samples a pixel the 3D view draws with: none below native scale, whose upscaler smooths edges itself.
+static func get_samples() -> Viewport.MSAA:
+	if get_render_scale() < 1.0:
+		return Viewport.MSAA_DISABLED
+	match get_anti_aliasing():
+		AntiAliasing.MSAA_2X:
+			return Viewport.MSAA_2X
+		AntiAliasing.MSAA_4X:
+			return Viewport.MSAA_4X
+	return Viewport.MSAA_DISABLED
 
 static func get_view_distance() -> int:
 	var value := int(_graphics_value(KEY_VIEW_DISTANCE, DEFAULT_VIEW_DISTANCE))
@@ -250,6 +303,8 @@ static func automatic_terrain_memory_mb() -> int:
 
 # Benchmarks measure the authored frame, so the player's render settings do not reach them.
 static func _graphics_value(key: String, default_value: Variant) -> Variant:
+	if graphics_overrides.has(key):
+		return graphics_overrides[key]
 	if _is_benchmark_run():
 		return default_value
 	return get_value(SECTION_GRAPHICS, key, default_value)
@@ -336,12 +391,21 @@ static func apply_frame_settings() -> void:
 	DisplayServer.window_set_vsync_mode(
 		DisplayServer.VSYNC_ENABLED if get_vsync_enabled() else DisplayServer.VSYNC_DISABLED)
 	apply_max_fps()
+	apply_view_settings()
+
+## The 3D view's render scale and anti-aliasing.
+static func apply_view_settings() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var render_scale := get_render_scale()
+	# The project's setting too: Godot prepares a new mesh's pipelines for that sample count.
+	var samples := get_samples()
+	ProjectSettings.set_setting("rendering/anti_aliasing/quality/msaa_3d", samples)
+	root.msaa_3d = samples
 	if is_equal_approx(render_scale, 1.0):
 		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		root.scaling_3d_scale = 1.0
-		root.screen_space_aa = ProjectSettings.get_setting("rendering/anti_aliasing/quality/screen_space_aa")
+		root.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if get_anti_aliasing() == AntiAliasing.OFF \
+			else Viewport.SCREEN_SPACE_AA_FXAA
 	else:
 		root.scaling_3d_mode = temporal_upscaler()
 		root.scaling_3d_scale = render_scale

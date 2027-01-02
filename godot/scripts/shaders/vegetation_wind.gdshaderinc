@@ -463,9 +463,8 @@ float canopy_shade_noise(vec2 instance_xz) {
 // ground. Without it the whole trunk zone of a far stand was lit like the crown tops, and the
 // stand read as a canopy floating on a band of lit trunks.
 // The term fades in over CANOPY_BASE_FADE_M from canopy_base_begin_m, which is the end of the
-// shipped handover, so the branched tree and its impostor never disagree about it while both are
-// drawn. It has its own uniform rather than following tree_crossfade_end_m, because a probe that
-// moves the handover must still compare the two levels without it.
+// handover, or High's where that is farther, so the branched tree and its impostor never disagree
+// about it while both are drawn, and a probe that moves the handover compares them without it.
 uniform float canopy_base_begin_m = 200.0;
 const float CANOPY_BASE_SHADE = 0.30;
 const float CANOPY_BASE_TOP_M = 8.0;

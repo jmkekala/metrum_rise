@@ -43,6 +43,7 @@ func _run() -> void:
 		_test_building_quality()
 		_test_frame_settings()
 		_test_shadow_quality()
+		_test_graphics_levels()
 		_test_single_road_preview_mode()
 		await _test_overlay_swallows_clicks()
 	if had_config:
@@ -102,22 +103,47 @@ func _test_frame_settings() -> void:
 	_expect(panel.apply_changes() == OK and Engine.max_fps == 0 and is_equal_approx(root.scaling_3d_scale, 1.0), "Reset restores the uncapped native frame")
 	panel.free()
 
+# The top choice (`RENDER-134`) sets its level's choices at once and reads Custom once one differs;
+# the renderers then draw to that level's distances.
+func _test_graphics_levels() -> void:
+	const Levels := preload("res://scripts/core/graphics_levels.gd")
+	var panel := preload("res://scripts/ui/graphics_options.gd").new()
+	root.add_child(panel)
+	panel.reset_defaults()
+	_expect(panel._level.selected == Levels.HIGH, "The defaults are High")
+	panel._level.item_selected.emit(Levels.LOW)
+	_expect(panel._level.selected == Levels.LOW and panel.apply_changes() == OK, "Low is chosen whole")
+	_expect(Settings.get_level(Settings.KEY_TREES) == Levels.LOW and not Settings.get_contact_shadows()
+		and Settings.get_shadow_quality() == Settings.SHADOW_QUALITY_LOW, "Low is stored")
+	_expect(Levels.tree_far_m() == 2500.0 and Levels.shadow_range_m() == 150.0 and Levels.mirror_count() == 0,
+		"Low draws to its own distances")
+	panel._choices[Settings.KEY_TREES].item_selected.emit(Levels.ULTRA)
+	_expect(panel._level.selected == Levels.CUSTOM, "One choice apart reads Custom")
+	panel._level.item_selected.emit(Levels.ULTRA)
+	_expect(panel._level.selected == Levels.ULTRA, "Ultra is chosen whole")
+	panel._choices[Settings.KEY_ANTI_ALIASING].item_selected.emit(Settings.AntiAliasing.MSAA_4X)
+	_expect(panel.apply_changes() == OK and root.msaa_3d == Viewport.MSAA_4X, "Four samples reach the view")
+	panel.reset_defaults()
+	_expect(panel.apply_changes() == OK and root.msaa_3d == Viewport.MSAA_DISABLED
+		and Levels.tree_far_m() == 4500.0, "Reset restores High")
+	panel.free()
+
 # Medium (`RENDER-15`): stored as its own value so an old file's Low stays Low, listed between
-# High and Low, and High's sun exactly as before Medium existed.
+# Low and High, and High's sun exactly as before Medium existed.
 func _test_shadow_quality() -> void:
-	for pair in [[0, 0], [1, 1], [2, 2], [3, 0], [-1, 0]]:
+	for pair in [[0, 0], [1, 1], [2, 2], [3, 3], [4, 0], [-1, 0]]:
 		Settings.set_value(Settings.SECTION_GRAPHICS, Settings.KEY_SHADOW_QUALITY, pair[0])
 		_expect(Settings.get_shadow_quality() == pair[1], "Shadow quality %d reads back as %d" % pair)
 	Settings.set_value(Settings.SECTION_GRAPHICS, Settings.KEY_SHADOW_QUALITY, Settings.SHADOW_QUALITY_LOW)
 	var panel := preload("res://scripts/ui/graphics_options.gd").new()
 	root.add_child(panel)
-	_expect(panel._shadow_quality.item_count == 3 and panel._shadow_quality.selected == 2, "A saved Low shows as Low, the last of three")
+	_expect(panel._shadow_quality.item_count == 4 and panel._shadow_quality.selected == 0, "A saved Low shows as Low, the first of four")
 	panel._shadow_quality.item_selected.emit(1)
 	_expect(panel.apply_changes() == OK and Settings.get_shadow_quality() == Settings.SHADOW_QUALITY_MEDIUM, "Apply persists Medium")
 	panel.refresh()
-	_expect(panel._shadow_quality.selected == 1, "Medium reads back as the middle choice")
+	_expect(panel._shadow_quality.selected == 1, "Medium reads back as the second choice")
 	panel.reset_defaults()
-	_expect(panel._shadow_quality.selected == 0 and panel.apply_changes() == OK
+	_expect(panel._shadow_quality.selected == 2 and panel.apply_changes() == OK
 		and Settings.get_shadow_quality() == Settings.SHADOW_QUALITY_HIGH, "Reset restores High")
 	panel.free()
 	var lighting := preload("res://scripts/core/scene_lighting.gd")

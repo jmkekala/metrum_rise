@@ -16,6 +16,7 @@ extends Node3D
 const TreeSpecies := preload("res://scripts/renderers/tree_species.gd")
 # The shadow caster band is bounded by the sun's own range.
 const GameSettings := preload("res://scripts/core/game_settings.gd")
+const GraphicsLevels := preload("res://scripts/core/graphics_levels.gd")
 const SceneLightingConfig := preload("res://scripts/core/scene_lighting.gd")
 
 # Per-species draw ranges. Canopy trees use near meshes and impostors for the silhouette
@@ -61,11 +62,9 @@ const DETAIL_FULL := 0
 const DETAIL_REDUCED := 1
 const DETAIL_BLEND := 2
 const TREE_FAR_M := TreeSpecies.TREE_FAR_M
-const BUSH_RANGE_M := 420.0
 # Level of a patch's distant hedge runs. A hedge is part of a yard, so it stays as long as the
 # trees do: modules in the near band, one body per straight run beyond it.
 const HEDGE_RUN_LOD := 3
-const ROCK_RANGE_M := 420.0
 # Bush and rock carry a single level, so a variant that stops early drops nothing into a gap:
 # the plant ends and the rest of the patch carries on. The product (Rust) staggers the twelve
 # variants' ranges over the last quarter of the band, so the carpet dissolves there instead of
@@ -123,6 +122,8 @@ var _stream_fresh := false
 # The water reflection's world, handed to the stream node once the catalogue is registered.
 var _reflection_scenario := RID()
 var _catalogue_registered := false
+# What the stream node was last told (_settings).
+var _told_settings := PackedFloat64Array()
 
 func _ready() -> void:
 	meshes = TreeSpecies.build_meshes()
@@ -133,6 +134,7 @@ func _ready() -> void:
 	TreeSpecies.set_crossfade(canopy_near_m())
 	TreeSpecies.set_detail(near_detail_m())
 	TreeSpecies.set_far(canopy_far_m())
+	add_to_group("graphics_settings")
 	if simulation != null and simulation.is_class("SimulationNode"):
 		stream.attach_simulation(simulation)
 	_register_catalogue()
@@ -228,12 +230,12 @@ func _sync_stream() -> void:
 ## Canopy far range in effect. One accessor so the draw range and the patch residency test
 ## can never disagree about how far the scatter reaches.
 func canopy_far_m() -> float:
-	return far_range_override_m if far_range_override_m > canopy_near_m() else TREE_FAR_M
+	return far_range_override_m if far_range_override_m > canopy_near_m() else GraphicsLevels.tree_far_m()
 
 ## Distance every tree has finished its handover to the impostor by. The handover is per tree,
 ## so this no longer has to clear the patch diagonal; the patch ranges pay for that instead.
 func canopy_near_m() -> float:
-	return near_range_override_m if near_range_override_m > 0.0 else TreeSpecies.TREE_CROSSFADE_END_M
+	return near_range_override_m if near_range_override_m > 0.0 else GraphicsLevels.tree_near_m()
 
 ## Distance a tree begins its handover to the impostor on.
 func canopy_crossfade_begin_m() -> float:
@@ -258,7 +260,16 @@ func rebuild_from_simulation_state() -> void:
 	TreeSpecies.set_far(canopy_far_m())
 	_register_catalogue()
 	simulation.set_vegetation_product_catalogue(_product_catalogue())
-	stream.set_vegetation_settings(_settings())
+	_told_settings = _settings()
+	stream.set_vegetation_settings(_told_settings)
+
+## Draws to the distances the player chose: a change starts the vegetation over, as a load does.
+func apply_graphics_settings() -> void:
+	TreeSpecies.set_shadow_range()
+	if _settings() != _told_settings:
+		rebuild_from_simulation_state()
+	else:
+		TreeSpecies.set_far(canopy_far_m())
 
 ## The stream node's vegetation settings: the products' draw distances, the subdivision, the
 ## request budget (0: the subdivision squared), the sun's shadow range and the world's size. The
@@ -299,13 +310,13 @@ func metrics() -> Dictionary:
 		"patch_span_m": float(terrain.get_render_patch_span_m()) / patch_subdivision(),
 		"patch_subdivision": patch_subdivision(), "fine_patches": counts["fine"],
 		"coarse_patches": counts["coarse"],
-		"fine_tier_radius_m": maxf(canopy_near_m(), maxf(BUSH_RANGE_M, ROCK_RANGE_M)),
+		"fine_tier_radius_m": maxf(canopy_near_m(), GraphicsLevels.bush_range_m()),
 		"canopy_near_m": canopy_near_m(), "canopy_far_m": canopy_far_m()}
 
 ## The draw distances a product's ranges are measured with, overrides included.
 func _product_settings() -> PackedFloat64Array:
 	return PackedFloat64Array([density_fraction, canopy_near_m(), canopy_crossfade_begin_m(),
-		canopy_far_m(), BUSH_RANGE_M, ROCK_RANGE_M])
+		canopy_far_m(), GraphicsLevels.bush_range_m(), GraphicsLevels.bush_range_m()])
 
 ## The mesh catalogue as the product reads it, packed once: per canopy species the impostor
 ## material's baked form centres and sizes (its shader moves vertices outside the quad's own

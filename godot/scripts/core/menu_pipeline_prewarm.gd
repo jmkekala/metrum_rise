@@ -29,9 +29,9 @@
 ## The water mirror draws at its own MSAA (`WaterReflection.MIRROR_MSAA`), and Godot precompiles a
 ## surface's pipelines for one sample count, the project setting's
 ## (`rendering/anti_aliasing/quality/msaa_3d`, read by the precompilation every frame and by
-## nothing else after the launch: the root viewport took its MSAA at the start). So while a mirror
+## nothing else after the launch: the root viewport has its own, `GameSettings.apply_view_settings`). So while a mirror
 ## group's templates get their surfaces the view holds that setting at the mirror's: its first
-## draw queues their mirror sets, the setting is restored, the next draw queues their game sets
+## draw queues their mirror sets, the setting is the player's again, the next draw queues their game sets
 ## (the earlier groups' instances are already freed, so nothing else is recompiled). Nothing
 ## drawn changes. `_exit_tree` restores the setting whatever the stage. If a later Godot stops
 ## reading the setting there, the mirror's first draws are merely cold again.
@@ -43,6 +43,7 @@ signal group_finished(index: int, name: String)
 ## Emitted after the last group's `group_finished`.
 signal finished
 
+const GameSettings := preload("res://scripts/core/game_settings.gd")
 const PipelinePrewarm := preload("res://scripts/renderers/pipeline_prewarm.gd")
 const WaterReflection := preload("res://scripts/renderers/water_reflection.gd")
 const DEFAULT_ENVIRONMENT := preload("res://default_environment.tres")
@@ -71,8 +72,8 @@ var _pending: Array = []
 var _seen := {}
 # When this frame's slice was added (the slice frames' longest, `report`), 0 when none was.
 var _slice_us := 0
-# The project MSAA setting's value while a mirror group holds it at the mirror's, else null.
-var _swung_from: Variant = null
+# Whether a mirror group holds the project's MSAA setting at the mirror's.
+var _swung := false
 # Per group `{name, pairs, build_ms, added_ms, slices, slice_ms, finished_ms}`: its build's
 # main-thread time, when it was started (from the launch), its slice frames and the longest one
 # from the slice's add to the end of its draw, and when its marker ran (`report`).
@@ -148,7 +149,7 @@ func _start_group() -> void:
 	_ahead = []
 	_ahead_built = false
 	if _groups[_group][PipelinePrewarm.GROUP_MIRROR]:
-		_swung_from = ProjectSettings.get_setting(MSAA_SETTING)
+		_swung = true
 		ProjectSettings.set_setting(MSAA_SETTING, WaterReflection.MIRROR_MSAA)
 	_log.append({"name": _groups[_group][PipelinePrewarm.GROUP_NAME], "pairs": pairs.size(),
 		"build_ms": build_ms, "added_ms": Time.get_ticks_msec(), "slices": 0, "slice_ms": 0.0,
@@ -210,17 +211,18 @@ func _on_post_draw() -> void:
 		_slice_us = 0
 	if _stage != Stage.DRAW:
 		return
-	if _swung_from != null and _pending.is_empty():
+	if _swung and _pending.is_empty():
 		# The mirror sets are queued; the next draw queues the game's.
 		_restore_msaa()
 		return
 	_marker = PipelinePrewarm.queue_marker()
 	_stage = Stage.MARKER
 
+# To the player's choice, which Options may have changed meanwhile.
 func _restore_msaa() -> void:
-	if _swung_from != null:
-		ProjectSettings.set_setting(MSAA_SETTING, _swung_from)
-		_swung_from = null
+	if _swung:
+		ProjectSettings.set_setting(MSAA_SETTING, GameSettings.get_samples())
+		_swung = false
 
 func _finish_group() -> void:
 	_prewarm.release()

@@ -18,6 +18,7 @@
 extends Node
 
 const ReflectionSources := preload("res://scripts/renderers/water_reflection_sources.gd")
+const GraphicsLevels := preload("res://scripts/core/graphics_levels.gd")
 # The terrain patches' shader (terrain.gd's TERRAIN_SHADER; by path, as terrain.gd reaches this
 # script through scene_lighting.gd).
 const TERRAIN_SHADER := preload("res://assets/materials/terrain.gdshader")
@@ -230,16 +231,22 @@ func setup(
 ## a building renderer made later asks for it (`reflection_scenario`).
 func _link_vegetation() -> void:
 	if _vegetation != null and _world != null and _vegetation.has_method("set_reflection_scenario"):
-		_vegetation.set_reflection_scenario(_world.scenario)
+		_vegetation.set_reflection_scenario(reflection_scenario())
 	if _world != null and is_inside_tree():
-		get_tree().call_group("building_lod_renderers", "set_reflection_scenario", _world.scenario)
+		get_tree().call_group("building_lod_renderers", "set_reflection_scenario", reflection_scenario())
 
 ## The reflection's world, or an invalid RID before it exists.
 func reflection_scenario() -> RID:
-	return _world.scenario if _world != null else RID()
+	return _world.scenario if _world != null and GraphicsLevels.mirror_count() > 0 else RID()
+
+## Mirrors as many lakes as the player chose; for none, the plants and buildings leave the reflection's world.
+func apply_graphics_settings() -> void:
+	_link_vegetation()
+	_on_terrain_visibility_changed()
 
 func _ready() -> void:
 	add_to_group("water_reflections")
+	add_to_group("graphics_settings")
 	_rect_checking = OS.get_environment("METRUM_WATER_RECT_CHECK") == "1"
 	_world = World3D.new()
 	_link_vegetation()
@@ -318,11 +325,14 @@ func _update_before_draw() -> void:
 
 func _update_mirrors() -> void:
 	var scaffold_start := Time.get_ticks_usec()
-	_building_proxies.sync()
+	var mirrored := GraphicsLevels.mirror_count()
+	# Without mirrors what changed waits in its book, one mark a source.
+	if mirrored > 0:
+		_building_proxies.sync()
 	_scaffold_us = Time.get_ticks_usec() - scaffold_start
 	var main_viewport := get_viewport()
 	var main_camera := main_viewport.get_camera_3d() if main_viewport != null else null
-	if main_camera == null or _sun == null:
+	if main_camera == null or _sun == null or mirrored == 0:
 		for mirror in _mirrors:
 			_set_active(mirror, false)
 		_publish_planes()
@@ -351,14 +361,14 @@ func _update_mirrors() -> void:
 		main_camera.global_position.distance_to(_shown_from) / HOLD_SPEED_M_S)
 	_shown_from = main_camera.global_position
 	_turn = 1 - _turn
-	var both: bool = _mirrors[0][3] and _mirrors[1][3]
+	var both: bool = _mirrors[0][3] and _mirrors[1][3] and GraphicsLevels.mirrors_take_turns()
 	var target := _target_size(main_viewport)
 	var projection := main_camera.get_camera_projection()
 	for index in MIRROR_COUNT:
 		var mirror: Array = _mirrors[index]
 		var level := _held_level(index, levels[index], levels[1 - index], elapsed_s, held_s)
 		var height := main_camera.global_position.y - level
-		if is_nan(level) or height <= 0.0 or height >= FADE_END_HEIGHT_M:
+		if index >= mirrored or is_nan(level) or height <= 0.0 or height >= FADE_END_HEIGHT_M:
 			_shown[index] = 0.0
 			_set_active(mirror, false)
 			continue
@@ -968,7 +978,7 @@ func _drop_proxy(book: Dictionary, key: Vector2i) -> void:
 # Land-cover commits can replace just the child mesh on a pooled terrain patch.
 func _sync_slabs(key: Vector2i, node: MeshInstance3D, scenario: RID) -> void:
 	var slabs := node.get_node_or_null(^"Bedrock") as MeshInstance3D
-	if slabs == null or slabs.mesh == null:
+	if slabs == null or slabs.mesh == null or not slabs.visible:
 		_drop_proxy(_slab_proxies, key)
 		return
 	var material := _proxy_material(slabs.material_override as ShaderMaterial)

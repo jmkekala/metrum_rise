@@ -397,6 +397,8 @@ pub(crate) struct VegetationLayer {
     cursor: usize,
     cursor_closed: bool,
     units_ran: bool,
+    // Slots the last `install` lacked for the products the limit refused.
+    short: usize,
     waits_total: InstallWaits,
     waits_frame: InstallWaits,
     waits_window: InstallWaits,
@@ -406,11 +408,12 @@ pub(crate) struct VegetationLayer {
 /// entries of the engine's global shader buffer: 16 an instance (Godot's per-instance uniform
 /// limit, as the engine reserves them; not re-read in the engine source), of the
 /// `limits/global_shader_variables/buffer_size` entries `godot/project.godot` sets (1,048,576), so
-/// 65,536 instances in all. 6,144 slots of at most three instances (main, caster, reflection)
-/// take at most 294,912 entries, 28 % of the buffer; a forest hill holds about 2,100 slots on the
-/// 64 m grid. If the limit binds (`status.blocked`), the
-/// slots are the bound, not the buffer.
-pub(crate) const SLOT_LIMIT: usize = 6144;
+/// 65,536 instances in all. 12,288 slots of at most three instances (main, caster, reflection)
+/// take at most 589,824 entries, 56 % of the buffer. At Ultra a view needs about 4,000 to 5,000 and
+/// a turn fills the rest with patches kept for a return (`RENDER-134`), up to the limit in a new
+/// game with `more` trees. They give way when it binds (`status.blocked`): the slots are the bound,
+/// not the buffer.
+pub(crate) const SLOT_LIMIT: usize = 12288;
 /// Spare slots kept for reuse.
 pub(crate) const SPARE_LIMIT: usize = 1536;
 
@@ -442,6 +445,7 @@ impl VegetationLayer {
             cursor: 0,
             cursor_closed: false,
             units_ran: false,
+            short: 0,
             waits_total: InstallWaits::default(),
             waits_frame: InstallWaits::default(),
             waits_window: InstallWaits::default(),
@@ -731,6 +735,11 @@ impl VegetationLayer {
         self.pending.iter().any(|pending| pending.class <= Class::Hole)
     }
 
+    /// Slots still missing for the products the last [`Self::install`] refused. `O(1)`.
+    pub(crate) fn slots_short(&self) -> usize {
+        self.short.saturating_sub(self.pool.available())
+    }
+
     /// Products waiting.
     pub(crate) fn pending(&self) -> usize {
         self.pending.len()
@@ -997,6 +1006,7 @@ impl VegetationLayer {
         if !std::mem::take(&mut self.units_ran) {
             self.status.blocked = 0;
         }
+        self.short = 0;
         if self.pending.is_empty() || self.rules.is_none() {
             return 0;
         }
@@ -1122,6 +1132,7 @@ impl VegetationLayer {
             // Every slot of the limit is live: this patch waits; a later one (a replacement
             // that frees its own slots) may still fit.
             self.status.blocked += 1;
+            self.short += needed - freed(self);
             return Some(false);
         }
         self.install_unit(backend, budget, clock, at, predicted);

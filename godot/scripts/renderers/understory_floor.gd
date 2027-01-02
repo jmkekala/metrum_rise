@@ -18,9 +18,8 @@
 ## quad, handing over the same way. Past PATCH_SWITCH_M the plants give way to patches
 ## (patch_layouts): PATCH_M squares cut from the tiles, each baked as one impostor
 ## (impostors/floor_patches.json), scattered PATCH_STEP_M apart at any turn and overlapping by
-## their ragged edges (floor_impostor.gdshaderinc) out to
-## PATCH_END_M, where they dissolve by their distance from the camera into the ground the terrain
-## draws (understory_ground). Rocks and logs keep their reduced model to REDUCED_M, and the duff
+## their ragged edges (floor_impostor.gdshaderinc) out to GraphicsLevels.FLOOR_END_M, where they
+## dissolve by their distance from the camera into the ground the terrain draws (understory_ground). Rocks and logs keep their reduced model to REDUCED_M, and the duff
 ## thins out over FLOOR_FADE_M. Without a patch bake the plants' impostors last to FLOOR_FADE_M.
 ## No patch carries the water's plants: the far chunks lay their impostors over the field's beds
 ## instead, and past them the water takes the beds' colour
@@ -30,6 +29,7 @@ extends Node3D
 const TerrainBiomeDebug := preload("res://scripts/renderers/terrain_biome_debug.gd")
 
 const TreeSpecies := preload("res://scripts/renderers/tree_species.gd")
+const GraphicsLevels := preload("res://scripts/core/graphics_levels.gd")
 const VegetationPack := preload("res://scripts/renderers/vegetation_pack.gd")
 const PipelineTemplate := preload("res://scripts/renderers/pipeline_template.gd")
 const IMPOSTOR_SHADER := preload("res://scripts/shaders/floor_impostor.gdshader")
@@ -129,10 +129,6 @@ const TILE_M := 12.0
 const GROUP_M := 3.0
 const GROUP_SET := "mesic"
 const GROUP_FILE := "impostors/floor_groups.json"
-# Where the patches dissolve, as the scatter of a scanned-forest renderer draws its sub-2 m plants
-# to 220 m plus 130 m per metre of height, the last fifth dissolving: the floor's patches stand
-# under 0.4 m.
-const PATCH_END_M := Vector2(216.0, 270.0)
 const PATCH_FILE := "impostors/floor_patches.json"
 # Chunk bands: a chunk whose nearest point lies beyond a switch draws no level that ends there.
 const BANDS_M := [SMALL_SWITCH_M, LITTER_SWITCH_M, LARGE_SWITCH_M, PATCH_SWITCH_M]
@@ -201,6 +197,8 @@ var _patch_quad: QuadMesh
 var _ground: Texture2DArray
 # What the grass was told last (thin_grass).
 var _thinned_by: Texture2D
+# Where the floor was last told to end.
+var _laid_to_m := Vector2.ZERO
 var _thinned_over := Vector4.ZERO
 ## Main-thread time of the models' and the catalogue's making, for the captures.
 var mesh_warm_us := 0
@@ -231,6 +229,8 @@ func _ready() -> void:
 	_index_bed_models()
 	_load_impostors()
 	_load_patches()
+	apply_graphics_settings()
+	add_to_group("graphics_settings")
 	# Menu pipeline templates do not import the floor GLBs or convert their
 	# vertex colours. Prime both levels before the first streaming budget.
 	var started := Time.get_ticks_usec()
@@ -246,6 +246,20 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if is_instance_valid(_stream):
 		_stream.detach_floor()
+
+## Lays the floor as far as the player chose. Another reach streams it anew.
+func apply_graphics_settings() -> void:
+	RenderingServer.global_shader_parameter_set(&"floor_view_end_m", GraphicsLevels.floor_end_m())
+	if _patch_material != null:
+		TreeSpecies.apply_shadow_range(_patch_material)
+	if _laid_to_m == GraphicsLevels.floor_end_m():
+		return
+	_laid_to_m = GraphicsLevels.floor_end_m()
+	for material: ShaderMaterial in [_patch_material, _far_water_material]:
+		if material != null:
+			material.set_shader_parameter("floor_fade_m", _laid_to_m)
+	if is_instance_valid(_stream):
+		_stream.attach_floor(self, get_parent().get_node("SimulationNode"), get_parent().get_node_or_null("Terrain"), _catalogue())
 
 # Both the duff and the distant patch impostors hide the class map up to their fade. Their chunks stay
 # resident under it, so closing the map restores the same floor at once.
@@ -470,7 +484,7 @@ func _catalogue() -> Dictionary:
 		"casts": casts, "open_sky": open, "mesh_sways": mesh_sways, "meshes": meshes, "materials": materials,
 		"patch_material": _patch_material if not _patch_sets.is_empty() else null,
 		"bands_m": PackedFloat32Array(BANDS_M), "cards_m": IMPOSTOR_SWITCH_M, "near_m": REDUCED_M,
-		"far_m": PATCH_END_M.y}
+		"far_m": GraphicsLevels.floor_end_m().y}
 
 # The levels a plant draws in a chunk of `band`: the full model while the chunk's nearest point
 # lies inside its switch, the reduced one unless its impostor has taken over, and its impostor if
@@ -615,13 +629,10 @@ func _load_patches() -> void:
 	var patch_band := Vector2(PATCH_SWITCH_M - PATCH_BAND_M, PATCH_SWITCH_M)
 	material.set_shader_parameter("floor_fade_in_m", patch_band)
 	material.set_shader_parameter("handoff_cell_m", PATCH_STEP_M)
-	material.set_shader_parameter("floor_fade_m", PATCH_END_M)
+	material.set_shader_parameter("floor_fade_m", GraphicsLevels.floor_end_m())
 	# Patches reach past the near shadow cascades: they take the trees' shadows and, past them,
 	# the canopy shade the trees' impostors take (tree_species.gd _apply_canopy_shading).
-	var receive_end := TreeSpecies.SceneLightingConfig.shadow_max_distance_m() \
-		- TreeSpecies.TREE_RECEIVE_MARGIN_M
-	material.set_shader_parameter("tree_receive_begin_m", receive_end - TreeSpecies.TREE_RECEIVE_FADE_M)
-	material.set_shader_parameter("tree_receive_end_m", receive_end)
+	TreeSpecies.apply_shadow_range(material)
 	material.set_shader_parameter("canopy_shade",
 		TreeSpecies.SceneLightingConfig.canopy_shade_strength())
 	material.set_shader_parameter("ground_shadow_ambient", TreeSpecies.SceneLightingConfig.GROUND_SHADOW_AMBIENT)
@@ -632,7 +643,7 @@ func _load_patches() -> void:
 	_water_impostor_material = _impostor_material.duplicate()
 	_far_water_material = _impostor_material.duplicate()
 	_far_water_material.set_shader_parameter("floor_fade_in_m", FLOOR_FADE_M)
-	_far_water_material.set_shader_parameter("floor_fade_m", PATCH_END_M)
+	_far_water_material.set_shader_parameter("floor_fade_m", GraphicsLevels.floor_end_m())
 	_impostor_material.set_shader_parameter("floor_fade_m", patch_band)
 	_impostor_material.set_shader_parameter("handoff_cell_m", PATCH_STEP_M)
 	for water: ShaderMaterial in [_water_impostor_material, _far_water_material]:

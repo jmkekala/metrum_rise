@@ -227,6 +227,7 @@ impl World {
             .install(&mut self.backend, &mut budget, &self.clock, &|_, _| true, true);
         self.residency
             .take_installs(&mut self.layer, &mut self.backend);
+        self.residency.make_room(&mut self.layer, &mut self.backend);
         self.layer.take_spent().for_each(drop);
         check_one_tier(&self.layer, &self.backend);
         work
@@ -263,6 +264,7 @@ impl World {
             .install(&mut self.backend, &mut budget, &self.clock, &|_, _| true, true);
         self.residency
             .take_installs(&mut self.layer, &mut self.backend);
+        self.residency.make_room(&mut self.layer, &mut self.backend);
         self.layer.take_spent().for_each(drop);
         self.residency.take_prepared_spent().for_each(drop);
         check_one_tier(&self.layer, &self.backend);
@@ -773,6 +775,27 @@ fn the_bands_enter_at_their_boundary_and_keep_through_the_hysteresis() {
         assert!(rule(&settings, boundary + slack, span, true), "retreat keeps through the slack");
         assert!(!rule(&settings, boundary + slack + 1.0, span, true), "and drops past it");
     }
+}
+
+#[test]
+fn patches_kept_for_a_return_give_way_to_wanted_ones() {
+    let tour = [eye(0.0, 0.0), eye(600.0, 0.0), eye(600.0, 600.0), eye(0.0, 600.0)];
+    let world = || World::new(all_blocks());
+    let settled = |mut world: World, eyes: &[[f32; 3]]| {
+        eyes.iter().for_each(|eye| world.settle(*eye));
+        world
+    };
+    let needed = tour.map(|eye| settled(world(), &[eye]).layer.pool.live()).into_iter().max();
+    let limit = needed.expect("a tour") * 11 / 10;
+    let roomy = settled(world(), &tour);
+    assert!(roomy.layer.pool.live() > limit, "the tour's kept patches fill more than the limit");
+    let mut tight = world();
+    tight.layer = VegetationLayer::new(limit, 64);
+    tight.layer.set_rules(RULES);
+    tight.layer.set_subdivision(settings().subdivision);
+    let tight = settled(tight, &tour);
+    assert_eq!(tight.drawn(), roomy.drawn());
+    assert!(!tight.residency.cache.is_empty(), "only as many as the wanted ones lacked");
 }
 
 #[test]

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## Contact shadow where things meet: a wall on its yard, a hedge on its lawn, a rock on the forest
-## floor (`RENDER-95`). A compositor pass over the opaque frame, before the sky and the water.
+## floor (`RENDER-95`). A compositor pass over the opaque frame, before the sky and the water, or
+## after them where the picture has samples (scene_lighting.gd).
 ##
 ## It stands in for the engine's SSAO, whose picture it was matched to. That one reads a buffer of
 ## normals, and drawing it with the depth took 2.2-2.6 ms of its 2.6-2.9 ms a frame; this one takes
@@ -69,7 +70,7 @@ func _initialize() -> void:
 	_nearest = _rd.sampler_create(state)
 
 func _render_callback(callback_type: int, render_data: RenderData) -> void:
-	if callback_type != EFFECT_CALLBACK_TYPE_POST_OPAQUE or _pipelines.size() < PASSES.size():
+	if callback_type != effect_callback_type or _pipelines.size() < PASSES.size():
 		return
 	var buffers := render_data.get_render_scene_buffers() as RenderSceneBuffersRD
 	var scene := render_data.get_render_scene_data()

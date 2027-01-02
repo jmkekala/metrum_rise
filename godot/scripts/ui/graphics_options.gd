@@ -7,6 +7,7 @@
 extends VBoxContainer
 
 const GameSettings = preload("res://scripts/core/game_settings.gd")
+const GraphicsLevels = preload("res://scripts/core/graphics_levels.gd")
 const OptionsRows = preload("res://scripts/ui/options_rows.gd")
 const TreeSpecies = preload("res://scripts/renderers/tree_species.gd")
 const VegetationPack = preload("res://scripts/renderers/vegetation_pack.gd")
@@ -20,7 +21,7 @@ const ON_OFF := ["Off", "On"]
 # what it resolves to here.
 const TERRAIN_MEMORY_LABELS := ["Automatic (%d MB)", "256 MB", "512 MB", "1,024 MB", "Whole map"]
 const TOGGLES := [GameSettings.KEY_FULLSCREEN, GameSettings.KEY_VSYNC, GameSettings.KEY_SHOW_FPS,
-	GameSettings.KEY_HDR]
+	GameSettings.KEY_HDR, GameSettings.KEY_CONTACT_SHADOWS]
 
 var _initial := {}
 var _pending := {}
@@ -30,6 +31,8 @@ var _choices: Dictionary = {}
 var _max_fps: OptionsRows.Cycler
 var _shadow_quality: OptionsRows.Cycler
 var _lod_quality: OptionsRows.Cycler
+# Sets the levels below it at once; not stored, it reads Custom when they are not one level's.
+var _level: OptionsRows.Cycler
 
 func _ready() -> void:
 	_build_ui()
@@ -54,15 +57,31 @@ func _build_ui() -> void:
 		"Shows frames per second and frame time at the right end of the menu bar.")
 
 	add_child(OptionsRows.heading("Graphics"))
+	_level = OptionsRows.Cycler.new()
+	for item in GraphicsLevels.NAMES + (["Custom"] as Array[String]):
+		_level.add_item(item)
+	_level.item_selected.connect(_choose_level)
+	add_child(OptionsRows.row("Graphics level", _level,
+		"Sets everything from Trees to Contact shadows at once. A lower level draws faster; High is the picture the game was made for."))
+	_add_choice("Trees", GameSettings.KEY_TREES, GraphicsLevels.NAMES,
+		"How far trees are drawn, and how near they turn into flat pictures. The costliest thing in a forest.")
+	_add_choice("Small details", GameSettings.KEY_DETAILS, GraphicsLevels.NAMES,
+		"How far bushes, rocks, the forest floor and grass are drawn.")
+	_add_choice("Water reflections", GameSettings.KEY_WATER, ["Sky only", "One lake", "Two lakes", "Two, every frame"],
+		"How many lakes mirror the land around them at once. Two lakes may take turns when the camera rests.")
 	_add_choice("Render scale", GameSettings.KEY_RENDER_SCALE, RENDER_SCALE_LABELS,
 		"Renders the 3D view at a lower resolution and upscales it. The interface stays sharp.")
-	_shadow_quality = _add_choice("Shadows", GameSettings.KEY_SHADOW_QUALITY, ["High", "Medium", "Low"],
-		"Medium keeps soft shadows but draws them in two cascades instead of four, so distant shadows are coarser.\nLow also makes them hard-edged.")
+	_shadow_quality = _add_choice("Shadows", GameSettings.KEY_SHADOW_QUALITY, GraphicsLevels.NAMES,
+		"How far the sun's shadows reach. Medium also draws distant ones coarser, and Low makes them hard-edged.")
 	_add_choice("View distance", GameSettings.KEY_VIEW_DISTANCE, ["Full", "Reduced"],
 		"Reduced stops drawing the world beyond about 3 km from the camera, unless zoomed far out.")
 	_lod_quality = _add_choice("Building detail", GameSettings.KEY_BUILDING_LOD_QUALITY,
 		["Performance", "Balanced", "Quality"],
 		"Controls when buildings switch to simpler meshes. Does not affect simulation or remove distant buildings.")
+	_add_choice("Contact shadows", GameSettings.KEY_CONTACT_SHADOWS, ON_OFF,
+		"Soft darkening where things meet the ground.")
+	_add_choice("Anti-aliasing", GameSettings.KEY_ANTI_ALIASING, ["Off", "FXAA", "MSAA 2x", "MSAA 4x"],
+		"Smooths edges. MSAA keeps buildings, roads and cars sharper and costs more; leaves gain little from it. Not used below native render scale.")
 	_add_choice("Terrain relief shading", GameSettings.KEY_TERRAIN_RELIEF, ["Off", "Low", "Normal", "High"],
 		"How strongly the sun and moon shade hills and slopes. Off is the flat look of earlier versions.")
 	_add_choice("Vegetation", GameSettings.KEY_VEGETATION_QUALITY, ["High", "Standard"],
@@ -72,6 +91,14 @@ func _build_ui() -> void:
 	memory_labels[0] = memory_labels[0] % GameSettings.automatic_terrain_memory_mb()
 	_add_choice("Terrain memory", GameSettings.KEY_TERRAIN_MEMORY, memory_labels,
 		"A target for how much of the map stays loaded around the camera. More keeps places you have left ready to show again. Fast camera moves can go briefly over it.")
+
+func _choose_level(index: int) -> void:
+	if _syncing:
+		return
+	if index < GraphicsLevels.CUSTOM:
+		_pending.merge(GraphicsLevels.preset(index), true)
+	_sync_controls()
+	_emit_dirty_state()
 
 func _screen_labels() -> Array:
 	return range(DisplayServer.get_screen_count()).map(func(screen: int) -> String:
@@ -139,6 +166,11 @@ func reset_defaults() -> void:
 		GameSettings.KEY_TERRAIN_RELIEF: GameSettings.DEFAULT_TERRAIN_RELIEF,
 		GameSettings.KEY_TERRAIN_MEMORY: GameSettings.DEFAULT_TERRAIN_MEMORY,
 		GameSettings.KEY_VEGETATION_QUALITY: GameSettings.DEFAULT_VEGETATION_QUALITY,
+		GameSettings.KEY_TREES: GameSettings.DEFAULT_LEVEL,
+		GameSettings.KEY_DETAILS: GameSettings.DEFAULT_LEVEL,
+		GameSettings.KEY_WATER: GameSettings.DEFAULT_LEVEL,
+		GameSettings.KEY_CONTACT_SHADOWS: GameSettings.DEFAULT_CONTACT_SHADOWS,
+		GameSettings.KEY_ANTI_ALIASING: GameSettings.DEFAULT_ANTI_ALIASING,
 	}
 	_sync_controls()
 	_emit_dirty_state()
@@ -161,6 +193,11 @@ func _persisted_values() -> Dictionary:
 		GameSettings.KEY_TERRAIN_RELIEF: GameSettings.get_terrain_relief(),
 		GameSettings.KEY_TERRAIN_MEMORY: GameSettings.get_terrain_memory(),
 		GameSettings.KEY_VEGETATION_QUALITY: GameSettings.get_vegetation_quality(),
+		GameSettings.KEY_TREES: GameSettings.get_level(GameSettings.KEY_TREES),
+		GameSettings.KEY_DETAILS: GameSettings.get_level(GameSettings.KEY_DETAILS),
+		GameSettings.KEY_WATER: GameSettings.get_level(GameSettings.KEY_WATER),
+		GameSettings.KEY_CONTACT_SHADOWS: GameSettings.get_contact_shadows(),
+		GameSettings.KEY_ANTI_ALIASING: GameSettings.get_anti_aliasing(),
 	}
 
 # Option indices are stored directly except for On/Off toggles and values from a choice list.
@@ -204,6 +241,7 @@ func _set_pending(key: String, value: Variant) -> void:
 	if _syncing:
 		return
 	_pending[key] = value
+	_level.select(GraphicsLevels.level_in(_pending))
 	_emit_dirty_state()
 
 func _sync_controls() -> void:
@@ -212,6 +250,7 @@ func _sync_controls() -> void:
 	_syncing = true
 	for key in _choices:
 		(_choices[key] as OptionsRows.Cycler).select(_index_for_value(key, _pending[key]))
+	_level.select(GraphicsLevels.level_in(_pending))
 	_syncing = false
 
 func _emit_dirty_state() -> void:

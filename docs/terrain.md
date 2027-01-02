@@ -737,7 +737,7 @@ tracing:
   (`floor_patch_impostor.gdshader`, `IMPOSTOR_FRAME_PX` 64; 42 layers). Past `PATCH_SWITCH_M`
   (40 m) the per-plant levels end and 96 m far chunks lay the patches on a 3 m lattice, a set
   per cell from the biome map, a variant and quarter turn from the cell's hash, out to
-  `PATCH_END_M` (dissolving over 216-270 m: the 220 m-plus-height rule for hand-high cover). The
+  their end (dissolving over 216-270 m at the High [level](#the-graphics-levels-2027-01-02-render-134): the 220 m-plus-height rule for hand-high cover). The
   hand-over is by plant (2026-12-15): the patches fade in over 24-32 m, each by its own hash, so
   all are in before the plants' impostors fade out over 32-40 m, each by its own; a plant goes
   over its patch, never over bare ground. It had gone by 3 m cell, the plants reading their
@@ -1551,7 +1551,7 @@ is draws, and a few more long frames in the forest zoom, where the 95th percenti
 two milliseconds. A timing driver that moves `CameraNode` itself measures none of this: the
 stream follows the position that node publishes from its own moves, so the paths run on a plain
 `Camera3D`. A grid of 6 saved about a fifth of it. The forest hill holds 2,108 pool slots
-against 1,194 to 1,331, so the pool's limit doubled to 6,144.
+against 1,194 to 1,331, so the pool's limit doubled to 6,144 (12,288 since the [Ultra level](#the-graphics-levels-2027-01-02-render-134)).
 
 ### The level match test clears the cloud deck (2026-10-29)
 
@@ -2161,7 +2161,7 @@ each member has one far-tier slot (a tree's last tier once more as one tier past
 shrub). All are built at load from the same imported tiers. A tier takes over at `703.7 h / switch_px`
 metres (1080p, 75 degrees, `h` the member's height) and dissolves over `[d, 1.2 d]`; the last
 tier is drawn to `min(703.7 h / 2, 420) / 1.2` and dissolves to that distance times 1.2, which
-is the member's batch range (never past `BUSH_RANGE_M`, the fine tier's 420 m). For the 5 m
+is the member's batch range (never past `GARDEN_RANGE_M`, 420 m). For the 5 m
 fixture tree: 23.5, 70.4 and 293.2 m, gone at 420 m; for the 1.2 m shrub 5.6 and 16.9 m.
 
 **Members as imported** (round V41c, from the sidecars and the converted files, every file
@@ -2729,7 +2729,7 @@ floor-shade ratios are now linearised before comparison; it had failed since it 
 
 ### The ground stands in for the trees past the far range (2026-09-25)
 
-Past `TREE_FAR_M` (`4500 m`) no tree is drawn, and the only trace of a stand was the forest-floor
+Past `TREE_FAR_M` (`4500 m`; other [levels](#the-graphics-levels-2027-01-02-render-134) differ) no tree is drawn, and the only trace of a stand was the forest-floor
 hue and the floor shade, both weighted by the published crown coverage: the share of the ground
 the crowns cover seen from above. A far stand is seen at a few degrees, where crowns hide far more
 ground than they cover from above, so in play an island that read as forest turned pale meadow
@@ -3161,6 +3161,79 @@ frame took 4.3 to 5.1 ms with the camera still and 10.8 to 12.4 in the 1 s turn.
 
 The benchmark's `none` shadow part had switched nothing off since `RENDER-121`, whose lighting sets the sun's shadow
 every frame; it now goes through `shadows_allowed` in `scene_lighting.gd`, and the shadow pass reads zero draws.
+
+### The graphics levels (2027-01-02, `RENDER-134`)
+
+Options → Graphics has one choice, Low, Medium, High or Ultra, and under it the settings it stands for, each of which can
+be set apart (the choice then reads Custom). High is the picture the game is made for and the default. The values are in
+`graphics_levels.gd`, which each renderer asks when it starts and when Options applies a change; none asks per plant or
+patch. Happiness: no effect, looks only.
+
+| Setting | Low | Medium | High | Ultra |
+|---|---|---|---|---|
+| Trees: models to, flat ones to | 100 m, 2.5 km | 150 m, 3.5 km | 200 m, 4.5 km | 400 m, 8 km |
+| Small details: bushes and rocks | 150 m | 280 m | 420 m | 800 m |
+| forest floor | 88 m | 165 m | 270 m | 420 m |
+| outer grass | none | 100 m | 150 m | 250 m |
+| rock slabs | none | 2 km | 4 km | 8 km |
+| Water reflections: lakes mirrored | none (the sky and the screen) | one | two, by turns | two, every frame |
+| Shadows of the sun | 150 m, two splits, hard | 250 m, two splits | 420 m, four | 800 m, four |
+| Building detail | Performance | Balanced | Balanced | Quality |
+| Contact shadows | off | on | on | on |
+
+Anti-aliasing is apart from the levels: Off, FXAA (the default), MSAA 2x or 4x.
+
+**What they cost**, measured with `tools/stream_benchmark.py run --as-played --cpus 0,2,4,6,8,10 --shadows full,X,X,full`
+(parts `level_low`, `trees_ultra` and so on of `effect_variants.gd`): release build, no V-Sync, six P-cores of a 12900K,
+RX 7900 XTX; milliseconds a frame, High's own beside it, in brackets the spread between equal blocks.
+
+| View | High | Low | Medium | Ultra |
+|---|---|---|---|---|
+| Kuopio's lakes, 1 s turn | 8.2 | -4.62 (0.32) | -1.61 (0.36) | +4.35 (0.84) |
+| still | 2.9 | -1.01 (0.19) | -0.36 (0.13) | +1.09 (0.21) |
+| 10,000 residents from 800 m, turn | 9.1 | -2.99 (0.43) | -1.34 (0.64) | +2.42 (1.59) |
+| still | 3.9 | -0.91 (0.75) | -0.73 (0.03) | +0.93 (0.32) |
+| the same from 60 m, turn | 5.8 | -1.55 (0.23) | -0.60 (0.07) | +1.89 (0.16) |
+| still | 3.5 | -0.63 (0.14) | noise | +0.79 (0.64) |
+| from 800 m at 3840x2160, turn | 9.7 | -2.88 (0.64) | -1.14 (0.59) | +3.03 (1.33) |
+| still | 4.7 | -0.91 (0.07) | -0.35 (0.05) | +0.53 (0.04) |
+
+- **Which setting pays depends on the view.** Over the lakes the mirrors: none saves 3.11 (0.38) of the turn, Low trees
+  0.99 (0.24), Low details 0.42 (0.12); Ultra trees cost 2.34 (0.31), Ultra details 1.45 (0.48). Over a city the shadows:
+  Low saves 1.38 (0.42), Medium 0.79 (0.43), Ultra costs 1.17 (0.37); trees and details are within the noise there.
+- **The graphics card** at 3840x2160 gets back 1.46 ms (0.45) of the turn at Low and pays 2.64 (0.59) at Ultra.
+- **Anti-aliasing at 3840x2160**, still, over FXAA, from 800 m and 60 m: MSAA 2x costs 1.05 and 0.67 ms, 4x 2.00 and 1.20, all
+  of it the graphics card's; Off gives back 0.1. A turn, where the main thread is the limit, shows none of it.
+- **Two mirrors every frame** instead of by turns was within the noise here (0.24, spread 1.01).
+
+**What had to change for them:**
+
+- Where the shadows fade and the last trees stand is one global of all ground and water materials,
+  `ground_view_ranges` (`scene_lighting.gd` `publish_view_ranges`), and the floor's end another, `floor_view_end_m`. They
+  were written into each patch's material, as was the shadow range itself, which only the debug views read.
+- The flat trees grow past the High shadow range at every level, so a forest keeps its density.
+- Bushes and rocks the player placed are drawn with the others, so Low shortens their reach but never drops them.
+- The vegetation's slot limit is 12,288, and patches kept for a return give way: when patches in view find no slot, the
+  farthest kept ones are freed for them (`make_room`), at most 256 slots a pass. Before, a turn at Ultra filled the limit of 6,144
+  with kept patches and the last patches in view waited for ever. A slot is a batch of one plant model in one patch, not
+  a tree, so the new game's choice of forest moves it little in a still view; a turn adds the kept ones:
+
+  | Slots held | High, still | High, turn | Ultra, still | Ultra, turn |
+  | --- | ---: | ---: | ---: | ---: |
+  | 30 trees/ha, over the lakes | 2,442 | 3,675 | 4,047 | 10,772 |
+  | New game, `less`, near the ground | 1,883 | | 4,551 | |
+  | New game, `less`, over the lakes | | 4,534 | | 12,212 |
+  | New game, `more`, near the ground | 2,086 | | 4,938 | |
+  | New game, `more`, over the lakes | | 6,167 | | 12,288 |
+
+  No patch in view waits once the camera rests, in any of them. With `more` a turn at Ultra works at the limit, so it
+  builds again what it gave up: it costs 5.0 ms over High, with `less` 4.0.
+- With samples, the contact shadow and the clouds are laid on after the water and the glass: Godot resolves the samples
+  over what an effect wrote before them. What is see-through before the sky, such as smoke, should then
+  lie under the clouds (inferred, not looked at).
+- There is no switch for the clouds: their pass also makes the cloud shadows and the sky in the lakes.
+
+**Not measured:** rain, any other machine, a graphics card with little memory.
 
 ### Plants in larger groups farther out (2027-01-01, `RENDER-136`)
 
@@ -4910,7 +4983,7 @@ plus pixel overdraw. Matched `E13` sweeps on one release binary each, same world
 | `4x` understory, no bush shadows | `+7.48 ms` | `9.7 M` | shipped |
 
 Draw calls moved by six across the canopy experiment, so this is entirely primitive cost.
-Canopy reaches `TREE_FAR_M = 4500 m` and understory only `BUSH_RANGE_M = 420 m`, a ratio of
+Canopy reaches `TREE_FAR_M = 4500 m` and understory only `420 m`, a ratio of
 `115x` in area, which is why quadrupling the understory costs a fifth of what quadrupling the
 canopy costs and buys most of the same closed-forest read.
 
@@ -27146,7 +27219,8 @@ GPU p50 saved against `full` on the still, ms (same-binary spread), and the shad
 
 Frame budget after these changes, and canopy density (2026-10-03, `RENDER-04`): the idle matrix
 gains `forest` and `forest_low` poses (150 m and 30 m over one of Kuopio's densest canopy cells,
-about 510 trees per 400 m cell) and `METRUM_IDLE_BENCH_CANOPY_DENSITY`, which starts a new game
+about 510 trees per 400 m cell) and `METRUM_IDLE_BENCH_CANOPY_DENSITY` (since 2027-01-02
+`METRUM_BENCH_FOREST`, which also takes the dialog's `less` and `more`), which starts a new game
 on the pinned world at that many stems per hectare. Started at the default `30.47` it matches a
 plain load within `0.05 ms`. Benchmark runs now ignore the saved fullscreen state, building
 detail and the HiDPI UI scale: a fullscreen config had rendered the matrix at the display's

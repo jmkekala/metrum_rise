@@ -28,6 +28,7 @@
 extends SceneTree
 
 const Species = preload("res://scripts/renderers/tree_species.gd")
+const GraphicsLevels = preload("res://scripts/core/graphics_levels.gd")
 const Vegetation = preload("res://scripts/renderers/vegetation.gd")
 
 const FIXTURE_DIR := "res://tests/fixtures/garden/"
@@ -106,8 +107,8 @@ func _check_mirrors() -> void:
 		"GARDEN_MEMBERS %s must list garden.json's members %s in order" % [Species.GARDEN_MEMBERS, names])
 	_expect(Species.VARIANT_COUNTS[Species.BUSH] == Species.GARDEN_FIRST_VARIANT + names.size(),
 		"the bush variants must end with the garden members")
-	_expect(Species.GARDEN_RANGE_M == Vegetation.BUSH_RANGE_M,
-		"a garden plant's range is the fine tier's, BUSH_RANGE_M")
+	_expect(Species.GARDEN_RANGE_M == GraphicsLevels.BUSH_M[GraphicsLevels.HIGH],
+		"a garden plant's range is the bushes' of High")
 	var members: Array = Species.garden_info(Species.GARDEN_MODEL_DIR).members
 	for index in range(members.size()):
 		if members[index].get("reserved", false):

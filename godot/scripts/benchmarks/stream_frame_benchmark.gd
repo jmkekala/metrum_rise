@@ -975,6 +975,9 @@ func _wait_settled(bench: Node) -> bool:
 			_wait_end()
 			return true
 		if bench._elapsed_ms(start_us) > bench.settle_timeout_sec * 1000.0:
+			printerr("[STREAM] still unsettled: idle %s, terrain %s, vegetation %s, roads pending %s, fill left %d" % [
+				bench._is_idle(), _terrain.is_render_settled(), _vegetation.metrics(),
+				_roads != null and _roads.is_pending(), _fill_left()])
 			_wait_end()
 			return false
 		await bench.get_tree().process_frame

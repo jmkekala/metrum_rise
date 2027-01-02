@@ -39,6 +39,7 @@ const HDR_CLOUDS := 0.95
 const HDR_CLOUD_SUN := 8.0
 const DayCycleConfig := preload("res://scripts/core/day_cycle.gd")
 const GameSettings := preload("res://scripts/core/game_settings.gd")
+const GraphicsLevels := preload("res://scripts/core/graphics_levels.gd")
 const SunShadowGrid := preload("res://scripts/core/sun_shadow_grid.gd")
 const SKY_CLOUD_SHADER := preload("res://scripts/shaders/sky_cloud_cover.gdshader")
 const NightSkyBake := preload("res://scripts/renderers/night_sky_bake.gd")
@@ -231,13 +232,13 @@ var _sky_applied_coverage := INF
 var _sky_applied_haze := INF
 var _sky_applied_rain := INF
 
-## Shadow range in effect, in metres. `METRUM_SHADOW_FAR` replaces the authored range, so a
+## Shadow range in effect, in metres: the Shadows level's. `METRUM_SHADOW_FAR` replaces it, so a
 ## probe can separate the two discontinuities that sit near each other in a forest view: the
 ## end of shadow at SHADOW_MAX_DISTANCE_M, and the vegetation mesh change further out. Values
-## at or below zero keep the authored range.
+## at or below zero keep the level's.
 static func shadow_max_distance_m() -> float:
 	var override := OS.get_environment("METRUM_SHADOW_FAR").strip_edges().to_float()
-	return override if override > 0.0 else SHADOW_MAX_DISTANCE_M
+	return override if override > 0.0 else GraphicsLevels.shadow_range_m()
 
 static func shadow_split_distances() -> Vector3:
 	var far_m := shadow_max_distance_m()
@@ -269,16 +270,29 @@ static func canopy_shade_strength() -> float:
 ## Ties the forest-floor shading ramp to the shadow cascades, exactly as the canopy half in
 ## `tree_species.gd` is tied to them. The term begins where the cascades begin to fade and
 ## reaches full strength where they end, so inside shadow range the floor loses only the sky
-## its crowns hide, which holds at every distance.
+## its crowns hide, which holds at every distance. Where they end is the global `ground_view_ranges`
+## (publish_view_ranges), since the player can change it.
 static func apply_canopy_floor_shading(material: ShaderMaterial) -> void:
 	if material == null:
 		return
-	var far_m := shadow_max_distance_m()
-	material.set_shader_parameter("canopy_floor_shade_begin_m", far_m * SHADOW_FADE_START)
-	material.set_shader_parameter("canopy_floor_shade_end_m", far_m)
 	material.set_shader_parameter("canopy_floor_sky_transmission", CANOPY_FLOOR_SKY_TRANSMISSION)
 	material.set_shader_parameter("canopy_floor_sun_visibility", CANOPY_FLOOR_SUN_VISIBILITY)
 	material.set_shader_parameter("canopy_floor_shade", canopy_shade_strength())
+
+# Where the last trees fade out and end, as told last; before any, the authored range.
+static var _trees_end_m := Vector2(4000.0, 4500.0)
+
+## Tells every ground material where the last trees fade out and end: from there the ground stands in
+## for the crowns on it.
+static func set_trees_end(begin_m: float, end_m: float) -> void:
+	_trees_end_m = Vector2(begin_m, end_m)
+	publish_view_ranges()
+
+## Tells every ground and water material at once where the sun's shadows fade out and end, and the trees.
+static func publish_view_ranges() -> void:
+	var shadow_m := shadow_max_distance_m()
+	RenderingServer.global_shader_parameter_set(&"ground_view_ranges",
+		Vector4(shadow_m * SHADOW_FADE_START, shadow_m, _trees_end_m.x, _trees_end_m.y))
 
 static func apply_shadow_policy(
 	instance: GeometryInstance3D,
@@ -916,6 +930,7 @@ func _configure_environment(scene_root: Node) -> void:
 	_contact_effect = ContactShadowEffect.new()
 	_cloud_effect = WeatherCloudEffect.new()
 	_mist_effect = WeatherMistEffect.new()
+	_apply_effects()
 	var compositor := Compositor.new()
 	compositor.compositor_effects = [_contact_effect, _cloud_effect, _mist_effect]
 	world_environment.compositor = compositor
@@ -1029,7 +1044,6 @@ func _configure_sun(scene_root: Node) -> void:
 	sun.shadow_enabled = true
 	sun.shadow_bias = SHADOW_BIAS
 	sun.shadow_normal_bias = SHADOW_NORMAL_BIAS
-	sun.set("directional_shadow_max_distance", shadow_max_distance_m())
 	sun.set("directional_shadow_split_1", SHADOW_SPLIT_1)
 	sun.set("directional_shadow_split_2", SHADOW_SPLIT_2)
 	sun.set("directional_shadow_split_3", SHADOW_SPLIT_3)
@@ -1040,12 +1054,30 @@ func _configure_sun(scene_root: Node) -> void:
 func apply_graphics_settings() -> void:
 	if is_instance_valid(_sun):
 		_apply_shadow_quality(_sun)
+	_apply_effects()
 	_sky_taken.clear()
 	GameSettings.apply_terrain_relief()
 	if _distance_fade_environment != null:
 		_request_hdr()
 
+# The contact shadow, which the player can leave out, and where the effects stand. With samples in the
+# picture they come after the water and the glass: Godot resolves over what they write before those.
+func _apply_effects() -> void:
+	var sampled := GameSettings.get_samples() != Viewport.MSAA_DISABLED
+	if _cloud_effect != null:
+		_cloud_effect.effect_callback_type = CompositorEffect.EFFECT_CALLBACK_TYPE_POST_TRANSPARENT if sampled \
+			else CompositorEffect.EFFECT_CALLBACK_TYPE_POST_SKY
+	if _contact_effect != null:
+		_contact_effect.enabled = GameSettings.get_contact_shadows()
+		_contact_effect.access_resolved_depth = sampled
+		_contact_effect.effect_callback_type = CompositorEffect.EFFECT_CALLBACK_TYPE_POST_TRANSPARENT if sampled \
+			else CompositorEffect.EFFECT_CALLBACK_TYPE_POST_OPAQUE
+	if _mist_effect != null:
+		_mist_effect.access_resolved_depth = sampled
+
 func _apply_shadow_quality(sun: DirectionalLight3D) -> void:
+	sun.set("directional_shadow_max_distance", shadow_max_distance_m())
+	publish_view_ranges()
 	apply_shadow_quality(sun, GameSettings.get_shadow_quality())
 	_sun_penumbra_deg = sun.light_angular_distance
 	_sun_blur = sun.shadow_blur
@@ -1061,7 +1093,7 @@ static func apply_shadow_quality(sun: DirectionalLight3D, quality: int) -> void:
 	# two, blending cost 0.06-0.16 ms more and moved the image further from High's, its blend band
 	# reaching far into the second split (`RENDER-15`, SH2).
 	var low := quality == GameSettings.SHADOW_QUALITY_LOW
-	var splits := 4 if quality == GameSettings.SHADOW_QUALITY_HIGH else 2
+	var splits := 4 if quality in [GameSettings.SHADOW_QUALITY_HIGH, GameSettings.SHADOW_QUALITY_ULTRA] else 2
 	sun.light_angular_distance = 0.0 if low else SUN_ANGULAR_DISTANCE_DEG
 	sun.shadow_blur = 0.0 if low else SHADOW_BLUR
 	sun.set("directional_shadow_mode",

@@ -359,13 +359,6 @@ func _create_patch(key: Vector2i, initial_lod_step: int) -> void:
 	material.set_shader_parameter("water_sun_glitter_strength", WATER_SUN_GLITTER_STRENGTH)
 	material.set_shader_parameter("water_refraction_strength", WATER_REFRACTION_STRENGTH)
 	material.set_shader_parameter("water_refraction_mix", WATER_REFRACTION_MIX)
-	material.set_shader_parameter(
-		"scene_shadow_max_distance_m", SceneLightingConfig.shadow_max_distance_m()
-	)
-	material.set_shader_parameter(
-		"scene_shadow_split_distances_m",
-		SceneLightingConfig.shadow_split_distances()
-	)
 	material.set_shader_parameter("water_surface_smoothing", WATER_DISPLAY_SURFACE_SMOOTHING)
 	material.set_shader_parameter("water_surface_blend_radius_texels", WATER_DISPLAY_SURFACE_BLEND_RADIUS_TEXELS)
 	material.set_shader_parameter("water_debug_patch_key", Vector2(key.x, key.y))

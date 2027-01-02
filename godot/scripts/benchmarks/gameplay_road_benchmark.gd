@@ -72,6 +72,16 @@ func _resets_each_fixture() -> bool:
 func _load_benchmark_world() -> bool:
 	if matrix_name == "saved":
 		return input_manager.menu_load_game_from_path(save_path)
+	# A new game with the new-game dialog's forest, "less" or "more", or at so many canopy stems per
+	# hectare, in place of the plain world.
+	var forest := OS.get_environment("METRUM_BENCH_FOREST")
+	if not forest.is_empty() and not _uses_synthetic_world():
+		var options: Dictionary = VegetationOptions.new().get_presets()
+		if not options.has(forest) and not forest.is_valid_float():
+			push_error("METRUM_BENCH_FOREST takes less, more or stems per hectare, not %s" % forest)
+			return false
+		return input_manager.menu_start_new_game(world_path,
+			options.get(forest, {"canopy_stems_per_ha": float(forest)}))
 	if not _uses_synthetic_world():
 		return input_manager.menu_load_world_definition(world_path)
 	# Same terrain, grid origin, and local geometry for every paired/scaling fixture.
