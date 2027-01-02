@@ -4,7 +4,7 @@ An open-source city-building game on real Finnish terrain. Every resident is sim
 commute, shop, drive, park and walk, and the city's economy, traffic and growth come from what
 they do. Built with the Godot engine and a simulation written in Rust.
 
-![A town on the shore of a lake near Kuopio](screenshots/town.jpg)
+![A town at dawn, with its church and blocks of flats in the forest](screenshots/town_at_dawn.jpg)
 
 Metrum Rise is in early development. Expect bugs, missing features and saves that stop loading
 between versions.
@@ -77,7 +77,7 @@ from the previous release still load.
 - **Modding**: an asset editor for buildings, vehicles and parking lots, and packs you can share
   as `.metrum.zip` files.
 
-![A street of rowhouses with parked cars](screenshots/rowhouses.jpg)
+![Garbage trucks at a waste station](screenshots/waste_station.jpg)
 
 ## Build from source
 
@@ -128,11 +128,11 @@ Copyright © 2026 the Metrum Rise authors. Authors, assets and third-party softw
 
 ## Screenshots
 
-![Detached houses with hedges, driveways and parked cars](screenshots/homes.jpg)
+![Riding a water scooter among reeds and water lilies](screenshots/water_scooter.jpg)
 
-![A residential street at night](screenshots/cityscape.jpg)
+![Two undertakers carry a coffin to the hearse](screenshots/hearse.jpg)
 
-![A power plant at night, with a truck and pedestrians on the street](screenshots/power_plant_at_night.jpg)
+![Flying a helicopter past blocks of flats](screenshots/helicopter.jpg)
 
 ### State of the Game (12/2026)
 
