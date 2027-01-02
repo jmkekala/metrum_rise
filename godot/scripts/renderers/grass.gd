@@ -35,6 +35,8 @@ const FAR_WINDOW_CELLS := 151
 # Kept round the cells the view can show: a card's own reach and the camera's move in a frame.
 const VIEW_MARGIN_M := 6.0
 const MASK_SIZE := 1024
+# A mask is drawn again this much later at the soonest.
+const MASK_REST_MS := 50
 const PATCH_SLOTS := 4
 # Copy bindings, never images, when `material_revision` of the terrain says that one may have changed:
 # water uploads, crown edits and pooled materials among them.
@@ -67,7 +69,11 @@ var _mask_meshes: Array[MeshInstance3D] = []
 # the cell buffers and bind only the grading textures needed to classify grass roots.
 var _graded_mask_cells: Array[Array] = []
 var _graded_mask_revisions: Array[int] = []
+# Per mask slot, until when a change of the same patch's ground waits.
+var _mask_rests_until: Array[int] = []
 var _bindings: Array[Dictionary] = []
+# Per draw, the shader's `card_window` it was told last.
+var _windows: Array[Vector3i] = []
 # Per draw, the patch its `_bindings` were last copied from (_process `source_state`).
 var _bound: Array[Array] = []
 var _keys: Array[Vector2i] = []
@@ -101,6 +107,8 @@ func _ready() -> void:
 		_far_draws.append(outer)
 		_keys.append(Vector2i(-1, -1))
 		_graded_mask_revisions.append(-1)
+		_mask_rests_until.append(0)
+	_windows.resize(PATCH_SLOTS * 3)
 	_bindings.resize(PATCH_SLOTS * 3)
 	for index in _bindings.size():
 		_bindings[index] = {}
@@ -300,8 +308,10 @@ func _place_layer(
 	if counts.x == 0 or counts.y == 0:
 		return
 	draw.position = Vector3(snapped_center.x, 0.0, snapped_center.y)
-	_set_binding(index, &"window_cell", Vector2(cells.position))
-	_set_binding(index, &"window_columns", counts.x)
+	var window := Vector3i(cells.position.x, cells.position.y, counts.x)
+	if _windows[index] != window:
+		_windows[index] = window
+		draw.set_instance_shader_parameter(&"card_window", window)
 	if _bound[index] == source_state:
 		return
 	_bound[index] = source_state
@@ -412,6 +422,12 @@ func _sync_graded_mask(
 	var revision: int = _terrain.graded_tiles.mask_revision(key)
 	if _graded_mask_revisions[slot] == revision:
 		return
+	# Under a moving camera the ground's tiles change nearly every frame: the same patch's mask waits
+	# for the next ones of MASK_REST_MS. A patch new to the slot does not.
+	var now := Time.get_ticks_msec()
+	if _keys[slot] == key and now < _mask_rests_until[slot]:
+		return
+	_mask_rests_until[slot] = now + MASK_REST_MS
 	mask_mirror_syncs += 1
 	_graded_mask_revisions[slot] = revision
 	_render_mask_once(slot)

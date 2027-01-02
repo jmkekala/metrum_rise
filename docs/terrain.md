@@ -3052,6 +3052,28 @@ At one spot of the ridge road with forest on both sides (M2 Pro, 3456x2168 at re
 fell from 5.25 to 1.60 million, and the frame from 34.6 to 33.2 ms in clear weather and 35.7 to 34.4 ms in a
 storm. Tree shadows still take 4.0 ms there, so most of their cost is not the triangles. The pictures look alike.
 
+### The grass keeps its materials (2027-01-02, `RENDER-166`)
+
+The grass has twelve draws, one for each of its three layers and four terrain patches, each with a large material.
+Near the ground Godot built all twelve materials' uniforms anew in every moving frame, for three reasons:
+
+- The forest floor's mask, which thins the grass under the floor's chunks, changes in every frame in which a chunk
+  blends in. `thin_grass` then set the same texture on every material again, and setting a texture makes Godot build
+  the material's sets, though the texture is written in place. Now a material is told its texture once and its
+  bounds when the camera has crossed a chunk.
+- Each draw's first cell and columns follow the camera. They are the draw's own parameter now (`card_window`, an
+  instance uniform), which costs a few bytes and no material.
+- The grass draws its own picture of each patch's ground (`grass_mask`) anew when one of the patch's graded tiles
+  changes, in a pan in two frames of five. The same patch's picture now waits until the last is 50 ms old
+  (`MASK_REST_MS`); a patch new to its slot is drawn at once. So after an edit the grass may follow 50 ms later.
+
+From 60 m over a 10,000-resident city, three runs a side in turn, ms a frame: a pan 5.88 to 5.19, a 2 s turn 5.25 to
+4.78. The same grass stands in the same places.
+
+*A trap for timings.* `--processes` switched the forest floor off, as the stream node lays it only while the floor's
+own processing is on, and hid both the cost and the gain. It leaves the floor alone now. The machine's own speed also
+moved by up to half between sessions, with the same work and the same core clock, so only runs taken in turn compare.
+
 ### A moving frame's waste (2026-12-27, `RENDER-135`)
 
 After the vegetation, water and weather merge a frame of the stream benchmark's 1 s turn (half a circle of
@@ -3065,7 +3087,8 @@ recording and submitting them 1.0, scripts and freed nodes 2.3, the library 1.9,
 - **The forest floor** started chunks the camera had left before they could fade in, then freed them: 1.3 ms of
   script and 0.7 ms of freeing a frame. A chunk the camera leaves within `STAY_S` (0.25 s) at its present speed is
   not started. The mask that thins the grass under the chunks was also uploaded every frame, with new uniform sets
-  for each grass draw; a mask without a chunk is uploaded once.
+  for each grass draw; a mask without a chunk is uploaded once, and since `RENDER-166` an upload builds no sets
+  ([record](#the-grass-keeps-its-materials-2027-01-02-render-166)).
 - **The water plants' tint** read its 4 km window in one call, 10 to 12 ms every 30 frames, which made most of the
   frames over 25 ms. The window is read in the background (`request_water_plant_window`).
 - **The mirrors' hold** (`RENDER-116`): five seconds held both mirrors through a whole sweep, about 1,300 draws
