@@ -54,7 +54,9 @@ releases by hand.
 - Rust is pinned to the version developers use (`RUST_VERSION`), Godot to `GODOT_VERSION`.
   Libraries are built `--locked` and without debug info.
 - Godot exits 0 even when an import or export logs errors, so the export job fails on any `ERROR`
-  line itself.
+  line itself. A file that an autoload script preloads (a font, a shader) needs its `.import` file in
+  git: without it, a clean checkout's first import compiles the script before it knows the file's
+  importer, and logs errors.
 - Only GitHub's own actions are used, each pinned to a commit.
 
 ## Packages
@@ -73,7 +75,10 @@ releases by hand.
   downloaded copy ("Apple could not verify…") until the player picks Open Anyway under System
   Settings → Privacy & Security; only signing and notarization through a paid Apple Developer
   account would avoid that.
-- macOS minimums come from Godot's templates: macOS 13 on Apple silicon, 11 on Intel.
+- macOS minimums are Godot 4.8's for the Forward+ renderer: macOS 13 on Apple silicon, 12 on Intel
+  (its Intel template starts from 11, where only the OpenGL fallback runs, which cannot draw the
+  terrain). The templates hold one executable for each architecture, and the `universal` preset
+  joins them.
 - The Windows minimum is Windows 10 (64-bit): Rust has required it for `x86_64-pc-windows-gnu`
   since Rust 1.78.
 - Players keep saves and packs in `user://`, so an update replaces only the game folder.
@@ -181,8 +186,7 @@ when:
 
 - the driver reports a real `SimulationNode` in the gameplay scene, and a vegetation pack drawn
   (the fresh profile has none installed, so it is the shipped one);
-- the log has no `ERROR` or `WARNING` line, except Godot's release-template popup messages
-  (`UI-11`, upstream godot#87626);
+- the log has no `ERROR` or `WARNING` line;
 - the first-run packs and worlds match the export job's `bootstrap.sha256` byte for byte, with no
   Git LFS pointer files;
 - the install receipt `user://bundled.toml` names every bundled pack and world as the game's, at
@@ -216,6 +220,6 @@ valid bundle version; `main` builds carry `YYYY.M.N`.
 
 ## When Godot or Rust changes
 
-- New Godot: update `GODOT_VERSION`; when the release includes godot#123998, remove the `UI-11`
-  allowance in `smoke.sh` and close `UI-11`.
-- New Rust for development: update `RUST_VERSION` in the same change.
+- New Godot: update `GODOT_VERSION` and the version in `readme.md`, and commit the keys the new
+  editor adds to the `.import` files (4.8: `VEG-43`).
+- New Rust for development: update `RUST_VERSION` and the version in `readme.md` in the same change.

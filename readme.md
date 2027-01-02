@@ -37,7 +37,7 @@ Import pack…*, pick the file and enable the pack in the list.
 
 ### Requirements
 
-- Windows 10 or 11 (64-bit), Linux (glibc 2.35 or newer, as in Ubuntu 22.04) or macOS (11 on
+- Windows 10 or 11 (64-bit), Linux (glibc 2.35 or newer, as in Ubuntu 22.04) or macOS (12 on
   Intel, 13 on Apple silicon)
 - A graphics card with Vulkan (Windows, Linux) or Metal (macOS). The OpenGL fallback cannot draw
   the terrain yet.
@@ -72,7 +72,7 @@ Requirements:
 
 - Linux or macOS (Windows is not supported for development)
 - [Git LFS](https://git-lfs.com/)
-- [Godot](https://godotengine.org/) 4.7.2 and [Rust](https://rustup.rs/) 1.99.1, the versions the
+- [Godot](https://godotengine.org/) 4.8 and [Rust](https://rustup.rs/) 1.100.1, the versions the
   release builds use
 
 Set up Git LFS once per machine, then clone:

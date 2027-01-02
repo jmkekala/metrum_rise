@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dfxhd0lxh2utu"
+path="res://.godot/imported/weather_cloud_soften.glsl-b98ee9e5422989b71c62beddfdc7e098.res"
+
+[deps]
+
+source_file="res://scripts/shaders/weather_cloud_soften.glsl"
+dest_files=["res://.godot/imported/weather_cloud_soften.glsl-b98ee9e5422989b71c62beddfdc7e098.res"]
+
+[params]
+
