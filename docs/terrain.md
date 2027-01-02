@@ -3213,8 +3213,21 @@ RX 7900 XTX; milliseconds a frame, High's own beside it, in brackets the spread 
   were written into each patch's material, as was the shadow range itself, which only the debug views read.
 - The flat trees grow past the High shadow range at every level, so a forest keeps its density.
 - Bushes and rocks the player placed are drawn with the others, so Low shortens their reach but never drops them.
-- The vegetation's slot limit is 12,288: Ultra holds 8,047 over the lakes, and at the limit of 6,144 its last patches
-  waited for ever.
+- The vegetation's slot limit is 12,288, and patches kept for a return give way: when a patch in view finds no slot, the
+  farther half of the kept ones is freed (`free_farthest_cached`). Before, a turn at Ultra filled the limit of 6,144
+  with kept patches and the last patches in view waited for ever. A slot is a batch of one plant model in one patch, not
+  a tree, so the new game's choice of forest moves it little in a still view; a turn adds the kept ones:
+
+  | Slots held | High, still | High, turn | Ultra, still | Ultra, turn |
+  | --- | ---: | ---: | ---: | ---: |
+  | 30 trees/ha, over the lakes | 2,442 | 3,675 | 4,047 | 10,772 |
+  | New game, `less`, near the ground | 1,883 | | 4,551 | |
+  | New game, `less`, over the lakes | | 4,534 | | 12,212 |
+  | New game, `more`, near the ground | 2,086 | | 4,938 | |
+  | New game, `more`, over the lakes | | 6,167 | | 12,285 |
+
+  No patch in view waits once the camera rests, in any of them. With `more` a turn at Ultra works at the limit, so it
+  builds again what it gave up: it costs 6.4 ms over High, with `less` 4.0.
 - With samples, the contact shadow and the clouds are laid on after the water and the glass: Godot resolves the samples
   over what an effect wrote before them. What is see-through before the sky, such as smoke, should then
   lie under the clouds (inferred, not looked at).
@@ -27206,7 +27219,8 @@ GPU p50 saved against `full` on the still, ms (same-binary spread), and the shad
 
 Frame budget after these changes, and canopy density (2026-10-03, `RENDER-04`): the idle matrix
 gains `forest` and `forest_low` poses (150 m and 30 m over one of Kuopio's densest canopy cells,
-about 510 trees per 400 m cell) and `METRUM_IDLE_BENCH_CANOPY_DENSITY`, which starts a new game
+about 510 trees per 400 m cell) and `METRUM_IDLE_BENCH_CANOPY_DENSITY` (since 2027-01-02
+`METRUM_BENCH_FOREST`, which also takes the dialog's `less` and `more`), which starts a new game
 on the pinned world at that many stems per hectare. Started at the default `30.47` it matches a
 plain load within `0.05 ms`. Benchmark runs now ignore the saved fullscreen state, building
 detail and the HiDPI UI scale: a fullscreen config had rendered the matrix at the display's

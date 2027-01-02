@@ -21,7 +21,8 @@
 //!   come close enough to cut. A crossing re-evaluates the ring boundary blocks only, a jump or a
 //!   rise change the old and new sets.
 //! - **Stand-ins.** A patch that leaves the wanted set stays drawn until the wanted patches over
-//!   its area are installed, then is hidden into the cache (within the far range) or freed. While
+//!   its area are installed, then is hidden into the cache (within the far range) or freed. The
+//!   cache gives way, farthest first, when the pool has no slot for a wanted patch. While
 //!   a patch draws, the install layer keeps the smaller ones over its area hidden, so an
 //!   area draws from one grid in every frame.
 //! - **Bands.** Understory, near canopy and shadow caster by patch-centre distance, with
@@ -696,6 +697,9 @@ impl VegetationResidency {
         self.retain_installed(&accepted, layer);
         self.prepared.accepted = accepted;
         self.work.installs += installs;
+        if layer.status().blocked > 0 && let Some(camera) = self.camera {
+            self.free_farthest_cached(&settings, camera, layer, backend);
+        }
         if installs > 0 && !self.standins.is_empty() && let Some(camera) = self.camera {
             self.release_standins(&settings, camera, layer, backend);
         }
@@ -1006,6 +1010,32 @@ impl VegetationResidency {
         self.leaving = leaving;
         self.entering = entering;
         self.sort_queue(settings, camera);
+    }
+
+    // Gives the slots of the farther half of the cached patches back, as the pool had none for a
+    // patch the camera wants (`RENDER-134`): the cache only serves a return, and nothing else would
+    // free it while the camera stands still. Only after a pass that refused one, O(cache log cache).
+    fn free_farthest_cached(
+        &mut self,
+        settings: &ResidencySettings,
+        camera: [f32; 2],
+        layer: &mut VegetationLayer,
+        backend: &mut impl RenderBackend,
+    ) {
+        let mut keys = std::mem::take(&mut self.scratch);
+        keys.clear();
+        keys.extend(self.cache.keys().copied());
+        // The key decides between equal distances, so a run repeats.
+        let distance = |key: &PatchKey| key_distance(*key, self.terrain_span, settings.world, camera);
+        keys.sort_unstable_by(|a, b| distance(b).total_cmp(&distance(a)).then_with(|| a.cmp(b)));
+        keys.truncate(keys.len().div_ceil(2));
+        for &key in &keys {
+            self.cache.remove(&key);
+            layer.free(backend, key);
+            self.totals[2] += 1;
+        }
+        keys.clear();
+        self.scratch = keys;
     }
 
     // Frees the cached patches the camera left behind: past the far range, or a fine patch past

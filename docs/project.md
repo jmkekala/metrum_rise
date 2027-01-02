@@ -2903,8 +2903,8 @@ reopening requires a current reproduction, not an assumption that the old geomet
   Image unchanged, idle p50 `-0.13-0.28 ms` on M2 Pro. New `cliff` / `cliff_low` benchmark poses.
   See [`terrain.md`](terrain.md).
 
-- Idle-frame matrix: `forest` / `forest_low` poses and `METRUM_IDLE_BENCH_CANOPY_DENSITY` measure
-  denser canopy; at the `121.9/ha` ceiling vegetation costs up to `7.35 ms`, mostly tree vertex
+- Idle-frame matrix: `forest` / `forest_low` poses and `METRUM_IDLE_BENCH_CANOPY_DENSITY` (now
+  `METRUM_BENCH_FOREST`) measure denser canopy; at the `121.9/ha` ceiling vegetation costs up to `7.35 ms`, mostly tree vertex
   work. Benchmark runs no longer pick up the saved fullscreen state, building detail or HiDPI UI
   scale. See [`terrain.md`](terrain.md).
 

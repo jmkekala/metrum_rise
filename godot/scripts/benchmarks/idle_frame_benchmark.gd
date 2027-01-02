@@ -9,8 +9,8 @@
 ## streaming, LOD and vegetation work a moving view causes is measured on the same frames each run.
 ## METRUM_IDLE_BENCH_VSYNC=1 keeps vsync on (and METRUM_GAMEPLAY_BENCHMARK_MAX_FPS applies), so path
 ## frame pacing can be compared against the display refresh rather than measured as throughput.
-## METRUM_IDLE_BENCH_CANOPY_DENSITY starts a new game on the pinned world at that many canopy stems
-## per hectare instead of loading it with the default forest.
+## METRUM_BENCH_FOREST (any gameplay benchmark) starts a new game on the pinned world with the new-game dialog's
+## forest, "less" or "more", or that many canopy stems per hectare, instead of the default forest.
 ## METRUM_IDLE_BENCH_VIEWS adds explicit camera views, "name:x,z,yaw,pitch,distance;...".
 ## METRUM_IDLE_BENCH_TREE_FAR_M draws trees out to that distance, for comparing far stands drawn
 ## as trees with the terrain standing in for them.
@@ -127,17 +127,12 @@ func run(bench: Node) -> void:
 	var load_start_us := Time.get_ticks_usec()
 	print("[IDLE_BENCH] LOAD_BEGIN t_us=%d" % load_start_us)
 	var save_path := OS.get_environment("METRUM_IDLE_BENCH_SAVE_PATH")
-	# Canopy stems per hectare for a new game on the pinned world, as the new-game dialog sets it.
-	var canopy_density := OS.get_environment("METRUM_IDLE_BENCH_CANOPY_DENSITY")
 	var loaded: bool
 	if not save_path.is_empty():
 		loaded = bench.input_manager.menu_load_game_from_path(save_path)
-	elif not canopy_density.is_empty():
-		loaded = bench.input_manager.menu_start_new_game(bench.world_path,
-			{"canopy_stems_per_ha": float(canopy_density)})
 	else:
 		loaded = bench._load_benchmark_world()
-	_report["canopy_stems_per_ha"] = float(canopy_density) if not canopy_density.is_empty() else null
+	_report["forest"] = OS.get_environment("METRUM_BENCH_FOREST")
 	if not loaded:
 		bench._fail("failed to load %s" % (save_path if not save_path.is_empty() else bench.world_path))
 		return
@@ -262,6 +257,11 @@ func run(bench: Node) -> void:
 			var stream: Node = bench.get_tree().current_scene.get_node_or_null("StreamNode")
 			if stream != null and stream.has_method("get_backdrop"):
 				sample["backdrop"] = stream.get_backdrop()
+				# The draws the vegetation holds of its limit, and the patches it has no room for.
+				var plants: Dictionary = stream.get_stream_status().get("vegetation", {})
+				sample["vegetation"] = plants
+				print("[IDLE_BENCH] vegetation slots=%s spare=%s blocked=%s installed=%s" % [
+					plants.get("slots_live"), plants.get("slots_spare"), plants.get("blocked"), plants.get("installed")])
 			# Optional visual baseline: the last captured frame, for before/after image diffs.
 			var screenshot_dir := OS.get_environment("METRUM_IDLE_BENCH_SCREENSHOT_DIR")
 			if not screenshot_dir.is_empty():

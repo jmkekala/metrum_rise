@@ -776,6 +776,25 @@ fn the_bands_enter_at_their_boundary_and_keep_through_the_hysteresis() {
 }
 
 #[test]
+fn patches_kept_for_a_return_give_way_to_wanted_ones() {
+    let tour = [eye(0.0, 0.0), eye(600.0, 0.0), eye(600.0, 600.0), eye(0.0, 600.0)];
+    let world = || World::new(all_blocks());
+    let settled = |mut world: World, eyes: &[[f32; 3]]| {
+        eyes.iter().for_each(|eye| world.settle(*eye));
+        world
+    };
+    let needed = tour.map(|eye| settled(world(), &[eye]).layer.pool.live()).into_iter().max();
+    let limit = needed.expect("a tour") * 11 / 10;
+    let roomy = settled(world(), &tour);
+    assert!(roomy.layer.pool.live() > limit, "the tour's kept patches fill more than the limit");
+    let mut tight = world();
+    tight.layer = VegetationLayer::new(limit, 64);
+    tight.layer.set_rules(RULES);
+    tight.layer.set_subdivision(settings().subdivision);
+    assert_eq!(settled(tight, &tour).drawn(), roomy.drawn());
+}
+
+#[test]
 fn a_restored_patch_keeps_valid_content_and_rebuilds_only_when_edited() {
     let near = [20, 20];
     let mut world = World::new([near, [21, 20]]);
